@@ -7,6 +7,8 @@ import {
   CONNECTED_MESSAGE_TYPE,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
+  REACTIONS_CHECK_ALARM_NAME,
+  REACTIONS_CHECK_PERIOD_IN_MINUTES,
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
@@ -51,11 +53,19 @@ function isShowingRetryItem() {
   });
 }
 
+/** Where the revision of the reactions the menu was built from is kept while the browser runs. */
+const MENU_REVISION_KEY = "menuRevision";
+
+async function menuRevision() {
+  return (await api.storage.session.get(MENU_REVISION_KEY))[MENU_REVISION_KEY] ?? null;
+}
+
 async function buildMenus() {
   await api.contextMenus.removeAll();
   const reply = await sendToHost(api, listReactionsRequest());
   if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
     console.warn("Universal Like Button is not connected:", reply.detail ?? reply.error);
+    await api.storage.session.remove(MENU_REVISION_KEY);
     createMenuItem(retryMenuDefinition());
     // The application may be registered after the extension is loaded, so keep looking.
     await api.alarms.create(RETRY_ALARM_NAME, { periodInMinutes: RETRY_PERIOD_IN_MINUTES });
@@ -63,6 +73,7 @@ async function buildMenus() {
   }
   await api.alarms.clear(RETRY_ALARM_NAME);
   for (const definition of menuDefinitions(reply.reactions)) createMenuItem(definition);
+  await api.storage.session.set({ [MENU_REVISION_KEY]: reply.revision ?? null });
 }
 
 // Two rebuilds must not interleave, or the menu could end with both kinds of item.
@@ -72,6 +83,27 @@ let rebuilding = Promise.resolve();
 function rebuildMenus() {
   rebuilding = rebuilding.then(buildMenus, buildMenus);
   return rebuilding;
+}
+
+/**
+ * Rebuilds the menu when a reply from the application names other reactions than the
+ * menu was built from: they were added, renamed, reordered, removed or redrawn.
+ */
+async function rebuildMenusIfChanged(reply) {
+  if (typeof reply?.revision !== "string") return;
+  if (reply.revision !== (await menuRevision())) await rebuildMenus();
+}
+
+/** Asks the application for its reactions and rebuilds the menu if they changed. */
+async function checkReactions() {
+  await rebuildMenusIfChanged(await sendToHost(api, listReactionsRequest()));
+}
+
+/** Starts the minute-by-minute check for changed reactions. */
+async function scheduleReactionsCheck() {
+  if (!(await api.alarms.get(REACTIONS_CHECK_ALARM_NAME))) {
+    await api.alarms.create(REACTIONS_CHECK_ALARM_NAME, { periodInMinutes: REACTIONS_CHECK_PERIOD_IN_MINUTES });
+  }
 }
 
 /** Shows the result on the toolbar button for a moment. */
@@ -141,6 +173,7 @@ async function reloadIfNewerOnDisk() {
 
 // An alarm does not survive a reload, so every start of the worker makes sure of it.
 scheduleUpdateCheck().catch((error) => console.warn("The check for a newer copy of the extension was not started:", error));
+scheduleReactionsCheck().catch((error) => console.warn("The check for changed reactions was not started:", error));
 
 api.runtime.onInstalled.addListener(rebuildMenus);
 api.runtime.onStartup.addListener(rebuildMenus);
@@ -148,11 +181,12 @@ api.runtime.onStartup.addListener(rebuildMenus);
 api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RETRY_ALARM_NAME) return rebuildMenus();
   if (alarm.name === UPDATE_CHECK_ALARM_NAME) return reloadIfNewerOnDisk();
+  if (alarm.name === REACTIONS_CHECK_ALARM_NAME) return checkReactions();
 });
 
 api.runtime.onMessage.addListener((message) => {
   if (message?.type !== CONNECTED_MESSAGE_TYPE) return;
-  isShowingRetryItem().then((showing) => showing && rebuildMenus());
+  isShowingRetryItem().then((showing) => (showing ? rebuildMenus() : rebuildMenusIfChanged(message)));
 });
 
 /** Saves what a reaction's menu item was clicked on, and shows what came of it. */
@@ -174,6 +208,7 @@ async function saveFromMenuClick(info, tab, target) {
   }
   const reply = await sendToHost(api, request);
   if (reply.notConnected) await rebuildMenus();
+  else await rebuildMenusIfChanged(reply);
   await showOutcome(reply, menu.name, tab);
 }
 
@@ -203,6 +238,7 @@ async function saveFromMediaBar(message, tab) {
   }
   const reply = await sendToHost(api, saveRequestForMedia(tab, message.reaction, message.media.kind, resolved.address));
   if (reply.notConnected) await rebuildMenus();
+  else await rebuildMenusIfChanged(reply);
   await showOutcome(reply, menuName, tab);
   const title = outcomeTitle(reply, menuName);
   return { ...reply, complete: reply.ok && reply.saved === saveMenu(menuName).storedAs, title };
@@ -212,7 +248,10 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Only this extension's own scripts, running in a tab, send these.
   if (sender.id !== api.runtime.id || !sender.tab) return;
   if (message?.type === MEDIA_BAR_REACTIONS_MESSAGE_TYPE) {
-    sendToHost(api, listReactionsRequest()).then(sendResponse);
+    sendToHost(api, listReactionsRequest()).then((reply) => {
+      sendResponse(reply);
+      return rebuildMenusIfChanged(reply);
+    });
     return true;
   }
   if (message?.type === MEDIA_BAR_SAVE_MESSAGE_TYPE) {

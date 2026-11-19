@@ -97,7 +97,7 @@ test("menu clicks on a selection and on an image store both with the page they w
   assert.ok(image, `the image was stored as ${JSON.stringify(items.map((item) => item.payload))}`);
   // Named by the minute it was saved and the page it was on.
   assert.match(image.payload.image.fileName, /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} A test page\.png$/);
-  assert.equal(image.id, `Love/${image.payload.image.fileName}`);
+  assert.equal(image.id, `❤️ Love/${image.payload.image.fileName}`);
   assert.equal(image.reactionIdentifier, "heart");
   assert.equal(image.provenance.sourceURL, `${server.origin}/cat.png`);
   assert.equal(image.provenance.pageURL, pageURL);
@@ -309,4 +309,24 @@ test("the real popup lists the application's reactions and fits 320 pixels", { s
   } finally {
     await page.close();
   }
+});
+
+test("reactions changed in the store reach the menu at the next check", { skip }, async () => {
+  const menuHas = (reactionId) =>
+    worker.evaluate(
+      (id) => new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError))),
+      `save:page:${reactionId}`,
+    );
+  await waitFor(() => menuHas("heart"), "the menu with its reactions");
+  // The Finder stands in: one reaction's folder is added and another renamed.
+  const { mkdir, rename } = await import("node:fs/promises");
+  await mkdir(path.join(storeDirectory, "🎵 Music"));
+  await rename(path.join(storeDirectory, "❤️ Love"), path.join(storeDirectory, "😍 Adore"));
+  await worker.evaluate(() => chrome.alarms.onAlarm.dispatch({ name: "reactions-check" }));
+  await waitFor(() => menuHas("music"), "the added reaction in the menu");
+  // A renamed reaction keeps its identifier, and the menu shows its new name.
+  assert.equal(await menuHas("heart"), true);
+  const alarm = await worker.evaluate(() => chrome.alarms.get("reactions-check"));
+  assert.equal(alarm.periodInMinutes, 1);
+  await rename(path.join(storeDirectory, "😍 Adore"), path.join(storeDirectory, "❤️ Love"));
 });

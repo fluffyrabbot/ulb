@@ -4,6 +4,7 @@ import {
   CONNECTED_MESSAGE_TYPE,
   isWebAddress,
   listReactionsRequest,
+  reactionFace,
   saveRequestForPage,
   sendToHost,
 } from "./protocol.js";
@@ -43,12 +44,14 @@ async function start() {
     return;
   }
   // The context menu may still say the application is missing; let the worker rebuild it.
-  api.runtime.sendMessage({ type: CONNECTED_MESSAGE_TYPE }).catch(() => {});
+  // The reactions may have changed since the menu was built; the revision tells the worker.
+  const connected = typeof reply.revision === "string" ? { type: CONNECTED_MESSAGE_TYPE, revision: reply.revision } : { type: CONNECTED_MESSAGE_TYPE };
+  api.runtime.sendMessage(connected).catch(() => {});
   const canSave = isWebAddress(tab?.url);
   for (const reaction of reply.reactions) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = reaction.symbol;
+    button.append(reactionFace(document, reaction));
     button.title = reaction.title;
     button.setAttribute("aria-label", reaction.title);
     button.disabled = !canSave;

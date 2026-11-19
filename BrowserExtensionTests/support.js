@@ -67,16 +67,25 @@ export function temporaryDirectory(name) {
   return mkdtemp(path.join(os.tmpdir(), `like-button-${name}-`));
 }
 
-/** The reactions' folder names, which are their titles, and the identifiers they stand for. */
-const reactionFolders = {
-  Like: "thumbs-up",
-  Love: "heart",
-  Favorite: "star",
-  "Read Later": "bookmark",
-  Funny: "laugh",
-};
-
 const recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record";
+const reactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction";
+
+/** The identifier recorded on a reaction's folder, or null when it has none. */
+async function reactionIdentifierOf(folder) {
+  try {
+    const { stdout } = await execFileAsync("/usr/bin/xattr", ["-p", reactionAttributeName, folder]);
+    return JSON.parse(stdout).id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The reactions' folders in a store directory: every folder that is not hidden, with its name. */
+async function reactionFolders(storeDirectory) {
+  if (!existsSync(storeDirectory)) return [];
+  const entries = await readdir(storeDirectory, { withFileTypes: true });
+  return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
+}
 const imageExtensions = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"]);
 
 /** The record the application wrote on a file, or null when it has none. */
@@ -97,11 +106,11 @@ async function recordOf(file) {
  */
 export async function storedItems(storeDirectory) {
   const items = [];
-  for (const [title, reactionIdentifier] of Object.entries(reactionFolders)) {
-    const folder = path.join(storeDirectory, title);
-    if (!existsSync(folder)) continue;
+  for (const folderName of await reactionFolders(storeDirectory)) {
+    const folder = path.join(storeDirectory, folderName);
+    const reactionIdentifier = await reactionIdentifierOf(folder);
     for (const name of await readdir(folder)) {
-      if (name.startsWith(".")) continue;
+      if (name.startsWith(".") || name === "Icon\r") continue;
       const file = path.join(folder, name);
       const extension = path.extname(name).slice(1).toLowerCase();
       let payload;
@@ -117,7 +126,7 @@ export async function storedItems(storeDirectory) {
       }
       const record = await recordOf(file);
       items.push({
-        id: `${title}/${name}`,
+        id: `${folderName}/${name}`,
         reactionIdentifier,
         payload,
         provenance: record?.provenance ?? {},

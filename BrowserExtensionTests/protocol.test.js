@@ -14,9 +14,11 @@ import {
   menuDefinitions,
   menuItemId,
   menuItemTarget,
+  menuTitle,
   outcomeTitle,
   pageNotReadableReply,
   parentMenuId,
+  reactionFace,
   retryMenuDefinition,
   saveRequestForPage,
   saveRequestFromMenuClick,
@@ -221,7 +223,8 @@ test("an unusable reply becomes a failure", async () => {
 
 test("the manifest asks for no standing site access beyond the exception for X", async () => {
   const manifest = await readManifest();
-  assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting"]);
+  // Storage keeps, for the session, which reactions the menu was built from.
+  assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting", "storage"]);
   assert.equal(manifest.optional_host_permissions, undefined);
   // The exception itself is checked in xMedia.test.js.
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
@@ -250,4 +253,26 @@ test("a failed page search says nothing was saved", () => {
   assert.equal(reply.ok, false);
   assert.equal(reply.detail, "Cannot access contents of the page.");
   assert.match(outcomeTitle(reply, "image-behind-link"), /did not allow.*nothing was saved/);
+});
+
+test("a menu says what the application chose for a reaction, or its emoji and title from an older application", () => {
+  assert.equal(menuTitle({ id: "heart", symbol: "❤️", title: "Love", menuTitle: "Love" }), "Love");
+  assert.equal(menuTitle({ id: "heart", symbol: "❤️", title: "Love", menuTitle: "❤️ Love" }), "❤️ Love");
+  assert.equal(menuTitle({ id: "heart", symbol: "❤️", title: "Love" }), "❤️ Love");
+  const items = menuDefinitions([{ id: "heart", symbol: "❤️", title: "Love", menuTitle: "Love" }]);
+  assert.ok(items.filter((item) => item.id.endsWith(":heart")).every((item) => item.title === "Love"));
+});
+
+test("a reaction is drawn as the picture the application sent, and only as a data: image, else as its emoji", () => {
+  const document = {
+    createElement: (name) => ({ name, set textContent(text) { this.text = text; } }),
+  };
+  const picture = reactionFace(document, { symbol: "❤️", picture: "data:image/svg+xml;base64,PHN2Zy8+" });
+  assert.equal(picture.name, "img");
+  assert.equal(picture.src, "data:image/svg+xml;base64,PHN2Zy8+");
+  assert.equal(picture.alt, "");
+  const emoji = reactionFace(document, { symbol: "❤️" });
+  assert.deepEqual([emoji.name, emoji.text], ["span", "❤️"]);
+  const elsewhere = reactionFace(document, { symbol: "❤️", picture: "https://example.com/tracker.png" });
+  assert.deepEqual([elsewhere.name, elsewhere.text], ["span", "❤️"]);
 });

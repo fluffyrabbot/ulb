@@ -89,22 +89,22 @@ after(async () => {
  * Replaces the application and the embedding service with stand-ins. `connected` false
  * makes the application unreachable. Every request either is asked is recorded.
  */
-async function standIns({ connected = true, saved = "image" } = {}) {
+async function standIns({ connected = true, saved = "image", reactions = REACTIONS, revision = "first" } = {}) {
   await worker.evaluate(
-    ({ connected, saved, reactions, record }) => {
+    ({ connected, saved, reactions, revision, record }) => {
       globalThis.recorded = { application: [], service: [] };
       chrome.runtime.sendNativeMessage = async (host, request) => {
         globalThis.recorded.application.push(request);
         if (!connected) throw new Error("Specified native messaging host not found.");
-        if (request.action === "list-reactions") return { ok: true, reactions };
-        return { ok: true, saved: request.kind === "video" ? "file" : saved };
+        if (request.action === "list-reactions") return { ok: true, reactions, revision };
+        return { ok: true, saved: request.kind === "video" ? "file" : saved, revision };
       };
       globalThis.fetch = async (address) => {
         globalThis.recorded.service.push(String(address));
         return new Response(JSON.stringify(record), { headers: { "content-type": "application/json" } });
       };
     },
-    { connected, saved, reactions: REACTIONS, record: POST_RECORD },
+    { connected, saved, reactions, revision, record: POST_RECORD },
   );
 }
 
@@ -273,6 +273,39 @@ test("while the application is not connected, the bar says so", { skip }, async 
   try {
     await rightClick(page, "#photo");
     await page.getByRole("dialog").getByRole("status").filter({ hasText: "not connected" }).waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+/** A red square as an SVG `data:` address, standing in for an icon the application drew. */
+const RED_SQUARE =
+  "data:image/svg+xml;base64," +
+  Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FF3B30" d="M2 2H22V22H2Z"/></svg>').toString("base64");
+
+test("reactions changed in the application reach a page's next bar, drawn as the pictures it sends", { skip }, async () => {
+  await standIns();
+  const page = await openPost();
+  try {
+    await rightClick(page, "#photo");
+    await reactionButton(page, "Love").waitFor();
+    await page.keyboard.press("Escape");
+
+    const changed = REACTIONS.map((reaction) =>
+      reaction.id === "heart" ? { ...reaction, title: "Adore", menuTitle: "Adore", picture: RED_SQUARE } : reaction,
+    );
+    await standIns({ reactions: changed, revision: "second" });
+    await rightClick(page, "#photo");
+    // The page's earlier copy is shown at once, then replaced by the changed reactions.
+    await reactionButton(page, "Adore").waitFor();
+    const picture = await reactionButton(page, "Adore").evaluate((button) => {
+      const image = button.querySelector("img");
+      return image && { source: image.src, width: image.getBoundingClientRect().width, loaded: image.complete && image.naturalWidth > 0 };
+    });
+    assert.equal(picture.source, RED_SQUARE);
+    assert.equal(picture.width, 28);
+    assert.ok(picture.loaded, "a data: picture is allowed and drawn");
+    assert.equal(await reactionButton(page, "Love").count(), 0);
   } finally {
     await page.close();
   }

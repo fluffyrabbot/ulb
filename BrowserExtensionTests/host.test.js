@@ -41,8 +41,11 @@ test("the executable answers one request with exactly one framed reply and exits
     assert.equal(replies.length, 1);
     assert.equal(replies[0].ok, true);
     assert.ok(replies[0].reactions.length > 0);
+    assert.match(replies[0].revision, /^[0-9a-f]{16}$/);
     for (const reaction of replies[0].reactions) {
-      assert.deepEqual(Object.keys(reaction).sort(), ["id", "symbol", "title"]);
+      const keys = Object.keys(reaction).sort();
+      // A picture is sent when the application draws reactions as icons or one has a picture.
+      assert.deepEqual(keys.filter((key) => key !== "picture"), ["id", "menuTitle", "symbol", "title"]);
     }
     assert.deepEqual(await storedItems(storeDirectory), []);
   } finally {
@@ -61,7 +64,11 @@ test("a save request puts one item in the store named by the environment", { ski
       }),
     );
     assert.equal(result.status, 0);
-    assert.deepEqual(unframe(result.output), [{ ok: true, saved: "text" }]);
+    const [reply, ...rest] = unframe(result.output);
+    assert.deepEqual(rest, []);
+    // Every reply names the revision of the reactions, so a stale menu learns of changes.
+    assert.match(reply.revision, /^[0-9a-f]{16}$/);
+    assert.deepEqual({ ...reply, revision: undefined }, { ok: true, saved: "text", revision: undefined });
     const items = await storedItems(storeDirectory);
     assert.equal(items.length, 1);
     assert.deepEqual(items[0].payload, { text: { _0: "piped in" } });

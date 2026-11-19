@@ -70,6 +70,8 @@
     button:hover:not(:disabled)::before,
     button:focus-visible::before { background: rgb(10 132 255 / 0.35); }
     button:hover:not(:disabled), button:focus-visible { font-size: 30px; }
+    button .picture { width: 28px; height: 28px; border-radius: 5px; transition: width 80ms ease-out, height 80ms ease-out; }
+    button:hover:not(:disabled) .picture, button:focus-visible .picture { width: 34px; height: 34px; }
     button:disabled { cursor: default; opacity: 0.5; }
     button[data-saved] { opacity: 1; }
     button[data-saved]::before { background: rgb(52 199 89 / 0.45); }
@@ -93,8 +95,27 @@
     }
   `;
 
-  /** The application's reactions once they have been read, so a second bar opens at once. */
+  /**
+   * The application's reactions once they have been read, so a second bar opens at once,
+   * and the revision they were read at. Each bar asks again; a bar opened from this copy
+   * is filled again if the reactions turn out to have changed.
+   */
   let reactions = null;
+  let revision = null;
+
+  /** The element drawing a reaction: the picture the application sent, or the emoji. */
+  function face(reaction) {
+    if (typeof reaction.picture === "string" && reaction.picture.startsWith("data:image/")) {
+      const image = document.createElement("img");
+      image.src = reaction.picture;
+      image.alt = "";
+      image.className = "picture";
+      return image;
+    }
+    const symbol = document.createElement("span");
+    symbol.textContent = reaction.symbol;
+    return symbol;
+  }
   /** The bar shown now: its host element and the means to close it, or null. */
   let shown = null;
 
@@ -284,9 +305,7 @@
         button.type = "button";
         button.title = reaction.title;
         button.setAttribute("aria-label", reaction.title);
-        const symbol = document.createElement("span");
-        symbol.textContent = reaction.symbol;
-        button.append(symbol);
+        button.append(face(reaction));
         button.addEventListener("click", (event) => {
           // The page's own scripts can reach this root too; only a real click saves.
           if (event.isTrusted) save(reaction, button);
@@ -296,19 +315,24 @@
       place(bar, x, y);
     };
 
-    if (reactions) {
-      fill(reactions);
-      return;
-    }
-    showMessage("Loading reactions…");
+    const cached = reactions;
+    if (cached) fill(cached);
+    else showMessage("Loading reactions…");
     ask({ type: REACTIONS_MESSAGE_TYPE }).then((reply) => {
       if (disposed) return;
       if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
+        if (cached) return;
         showMessage(reply.error ?? "The reactions could not be loaded.", "error");
         closeLater(MESSAGE_DELAY);
         return;
       }
+      const changed = !cached || reply.revision !== revision;
       reactions = reply.reactions;
+      revision = reply.revision ?? null;
+      if (!changed) return;
+      // Nothing has been clicked yet unless the buttons are disabled by a save.
+      if (cached && group.querySelector("button:disabled")) return;
+      group.replaceChildren();
       showMessage("");
       fill(reactions);
     });

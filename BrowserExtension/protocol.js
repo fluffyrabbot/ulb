@@ -92,6 +92,36 @@ export function menuItemTarget(id) {
 }
 
 /**
+ * What a menu says for a reaction. The application chooses it, by how reactions are
+ * drawn; an application from before that sent only the emoji and title.
+ */
+export function menuTitle(reaction) {
+  if (typeof reaction.menuTitle === "string" && reaction.menuTitle) return reaction.menuTitle;
+  return `${reaction.symbol} ${reaction.title}`;
+}
+
+/**
+ * The element drawing a reaction: its picture, an icon or a picture the application
+ * sent as a `data:` address, or else its emoji as text.
+ */
+export function reactionFace(document, reaction) {
+  if (typeof reaction.picture === "string" && reaction.picture.startsWith("data:image/")) {
+    const image = document.createElement("img");
+    image.src = reaction.picture;
+    image.alt = "";
+    image.className = "picture";
+    return image;
+  }
+  const symbol = document.createElement("span");
+  symbol.textContent = reaction.symbol;
+  return symbol;
+}
+
+/** The alarm that asks the application, now and then, whether its reactions changed. */
+export const REACTIONS_CHECK_ALARM_NAME = "reactions-check";
+export const REACTIONS_CHECK_PERIOD_IN_MINUTES = 1;
+
+/**
  * Every context menu item to create for the given reactions, parents before their
  * children and in the order shown: the top-level menu, then each save menu's heading
  * or nested menu followed by one item per reaction.
@@ -101,7 +131,7 @@ export function menuDefinitions(reactions) {
     reactions.map((reaction) => ({
       id: menuItemId(menu.name, reaction.id),
       parentId,
-      title: `${reaction.symbol} ${reaction.title}`,
+      title: menuTitle(reaction),
       contexts: [menu.context],
     }));
   return [
