@@ -113,7 +113,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = reactions.first?.symbol ?? "👍"
+        if let image = MenuBarIcon.image() {
+            item.button?.image = image
+        } else {
+            item.button?.title = reactions.first?.symbol ?? "👍"
+        }
         item.button?.toolTip = "Universal Like Button"
 
         let menu = NSMenu()
