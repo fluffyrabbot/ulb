@@ -47,7 +47,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let panel = ReactionPanel(reactions: reactions)
+        let panel = ReactionPanel(reactions: reactions, preferences: preferences)
         panel.dropView.dropHandler = { [captureController] pasteboard, reaction, application in
             guard captureController.canSave(contentsOf: pasteboard) else { return false }
             captureController.save(contentsOf: pasteboard, reaction: reaction, method: .drop, application: application)

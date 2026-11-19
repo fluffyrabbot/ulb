@@ -11,7 +11,8 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   under the first reaction, and the menu bar item's Save Clipboard As saves it under
   any. To make a click on a reaction save the clipboard under it instead, choose
   Clicking the Button, then Saves the Clipboard, in the menu bar item.
-- Drag the button itself to move it. The menu bar item opens the history.
+- Drag the button itself to move it; it starts there the next time. The menu bar item
+  opens the history.
 - In a Chromium browser with the extension loaded: right-click and choose a reaction
   under the menu that names what will be saved (Save image with reaction, Save link
   with reaction, Save image behind link with reaction, Save selected text with
@@ -103,7 +104,13 @@ environment, replaces the default store location,
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
 - **A click opens the history unless set otherwise.** A click that silently writes the
   clipboard to the history is too easy to make by accident, so saving by click is a
-  setting, kept in user defaults under `ClickAction`.
+  setting, kept in user defaults under `ClickAction`. The history opens at the clicked
+  reaction; the tab selection belongs to the history, not its window, so this also
+  works when the window is already open.
+- **The button's position is kept in user defaults** under `ButtonOrigin`, not in the
+  window system's own frame record, so it can be judged before use: a position where
+  less than half of the first cell is on a connected screen is ignored and the button
+  starts at its default position.
 - **A clipboard is saved once per reaction.** A second request for the same clipboard
   contents under the same reaction, such as the second click of a double-click, adds
   nothing; copying again makes the contents new. The record is kept in memory, so after
