@@ -102,13 +102,18 @@ export const pngBytes = Buffer.from(
 
 /**
  * Serves the extension's files, plus the given extra routes, on a loopback port.
- * Returns the origin and a function that stops the server.
+ * A route is a `type` and `body`, or a `respond` function that writes the response
+ * itself. Returns the origin and a function that stops the server.
  */
 export async function startServer(routes = {}) {
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, "http://localhost").pathname;
     if (pathname in routes) {
-      const { type, body } = routes[pathname];
+      const { type, body, respond } = routes[pathname];
+      if (respond) {
+        respond(response);
+        return;
+      }
       response.writeHead(200, { "content-type": type });
       response.end(body);
       return;
@@ -124,7 +129,12 @@ export async function startServer(routes = {}) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     origin: `http://127.0.0.1:${server.address().port}`,
-    stop: () => new Promise((resolve) => server.close(resolve)),
+    stop: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        // A route may leave its response open; closing waits for nothing.
+        server.closeAllConnections();
+      }),
   };
 }
 

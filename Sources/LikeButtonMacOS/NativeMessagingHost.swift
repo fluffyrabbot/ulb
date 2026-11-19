@@ -145,12 +145,14 @@ struct MediaDownloader: Sendable {
 }
 
 /// Downloads one response body to a file, giving up as soon as it passes a size.
-private final class BoundedDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+private final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let destination: URL
     private let maximumSize: Int64
     // Touched only on the session's serial delegate queue, and before the task starts.
     private var continuation: CheckedContinuation<HTTPURLResponse?, Never>?
-    private var didStoreFile = false
+    private var file: FileHandle?
+    private var byteCount: Int64 = 0
+    private var didFail = false
 
     private init(destination: URL, maximumSize: Int) {
         self.destination = destination
@@ -170,28 +172,41 @@ private final class BoundedDownload: NSObject, URLSessionDownloadDelegate, @unch
         defer { session.finishTasksAndInvalidate() }
         return await withCheckedContinuation { continuation in
             download.continuation = continuation
-            session.downloadTask(with: request).resume()
+            session.dataTask(with: request).resume()
         }
     }
 
     func urlSession(
-        _ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
     ) {
-        // The declared length ends an oversized fetch at once; the running total ends
-        // one whose server declared none, or lied.
-        if totalBytesWritten > maximumSize || totalBytesExpectedToWrite > maximumSize {
-            downloadTask.cancel()
+        // A declared length over the limit ends the fetch before a byte of the body is kept.
+        guard response.expectedContentLength <= maximumSize,
+              FileManager.default.createFile(atPath: destination.path(percentEncoded: false), contents: nil),
+              let file = try? FileHandle(forWritingTo: destination)
+        else {
+            didFail = true
+            completionHandler(.cancel)
+            return
+        }
+        self.file = file
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        // The running total ends a fetch whose server declared no length, or lied.
+        byteCount += Int64(data.count)
+        guard byteCount <= maximumSize, (try? file?.write(contentsOf: data)) != nil else {
+            didFail = true
+            dataTask.cancel()
+            return
         }
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // The system removes `location` when this returns.
-        didStoreFile = (try? FileManager.default.moveItem(at: location, to: destination)) != nil
-    }
-
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let response = error == nil && didStoreFile ? task.response as? HTTPURLResponse : nil
+        try? file?.close()
+        file = nil
+        let response = error == nil && !didFail ? task.response as? HTTPURLResponse : nil
         continuation?.resume(returning: response)
         continuation = nil
     }

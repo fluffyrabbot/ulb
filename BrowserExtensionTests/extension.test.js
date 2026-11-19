@@ -39,6 +39,13 @@ before(async () => {
     "/clip.mp4": { type: "video/mp4", body: videoBytes },
     // What a site sends when it refuses the file: a page under the video's address.
     "/refused.mp4": { type: "video/mp4", body: Buffer.from("<!doctype html><title>Sign in</title>") },
+    // A video declared larger than the application keeps, whose body never ends.
+    "/oversized.mp4": {
+      respond: (response) => {
+        response.writeHead(200, { "content-type": "video/mp4", "content-length": String(300 * 1024 * 1024) });
+        response.write(videoBytes);
+      },
+    },
   });
   browser = await launchExtension();
   ({ context, worker, storeDirectory, identifier } = browser);
@@ -208,6 +215,15 @@ test("an address that does not send a video is stored as a link, and the toolbar
   const { items, title } = await saveVideo(`${server.origin}/refused.mp4`, "star");
   assert.deepEqual(items.map((item) => item.payload), [{ link: { _0: `${server.origin}/refused.mp4` } }]);
   assert.equal(title, "Saved as a link: the video itself could not be fetched");
+});
+
+test("a video over the size limit is given up at once and stored as a link", { skip }, async () => {
+  const started = Date.now();
+  const { items, title } = await saveVideo(`${server.origin}/oversized.mp4`, "bookmark");
+  assert.deepEqual(items.map((item) => item.payload), [{ link: { _0: `${server.origin}/oversized.mp4` } }]);
+  assert.equal(title, "Saved as a link: the video itself could not be fetched");
+  // Well inside the 20 seconds a fetch may take: the declared size ends it, not the clock.
+  assert.ok(Date.now() - started < 8000, `it took ${Date.now() - started} ms`);
 });
 
 test("a streamed video is stored as the page it plays on", { skip }, async () => {
