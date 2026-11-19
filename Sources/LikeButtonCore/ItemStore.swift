@@ -53,7 +53,9 @@ public struct ItemStore: Sendable {
                 sourceURL: capture.sourceURL,
                 title: capture.title
             ),
-            captureDate: date
+            // The date is reduced to the precision the record keeps, so the returned
+            // item equals the one read back later.
+            captureDate: Self.date(milliseconds: Self.milliseconds(of: date))
         )
         try Self.encoder.encode(item).write(to: staging.appending(path: Self.recordFileName))
 
@@ -121,15 +123,21 @@ public struct ItemStore: Sendable {
         }
     }
 
-    /// Dates are written as ISO 8601 with milliseconds, so that items captured
-    /// within the same second keep their order.
-    private static let dateStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    /// Dates are recorded as whole milliseconds since 1970: exact to read back,
+    /// and fine enough that items captured within the same second keep their order.
+    static func milliseconds(of date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    static func date(milliseconds: Int64) -> Date {
+        Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
 
     private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
-            try container.encode(date.formatted(dateStyle))
+            try container.encode(milliseconds(of: date))
         }
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return encoder
@@ -138,8 +146,7 @@ public struct ItemStore: Sendable {
     private static var decoder: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
-            let container = try decoder.singleValueContainer()
-            return try dateStyle.parse(try container.decode(String.self))
+            date(milliseconds: try decoder.singleValueContainer().decode(Int64.self))
         }
         return decoder
     }

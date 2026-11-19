@@ -13,10 +13,10 @@ public enum CaptureClassifier {
 
     /// Image formats in the order they are preferred when a source offers several.
     /// TIFF is last: AppKit offers it for every image and it is the largest encoding.
-    static let preferredImageTypes = [
+    public static let preferredImageTypes = [
         "public.png", "public.jpeg", "public.heic", "com.compuserve.gif", "org.webmproject.webp",
     ]
-    static let leastPreferredImageType = "public.tiff"
+    public static let leastPreferredImageType = "public.tiff"
 
     public static func capture(from representations: [Representation]) -> Capture? {
         let fileURL = url(ofType: fileURLType, in: representations).map(filePathURL)

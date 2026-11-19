@@ -48,6 +48,17 @@ final class TemporaryStore {
         #expect(temporary.store.payloadFileURL(of: saved) == nil)
     }
 
+    @Test(arguments: [0.0004, 0.1234567, 0.9996, 1.0 / 3.0, 0.0625])
+    func returnedItemEqualsTheStoredRecordForAnyDate(fraction: Double) throws {
+        let temporary = try TemporaryStore()
+        let saved = try temporary.store.save(
+            Capture(content: .text("note")), reaction: heart, method: .drop,
+            date: Date(timeIntervalSince1970: 1_800_000_000 + fraction)
+        )
+        #expect(try temporary.store.items() == [saved])
+        #expect(abs(saved.captureDate.timeIntervalSince1970 - (1_800_000_000 + fraction)) < 0.001)
+    }
+
     @Test func savedImageBytesAreWrittenBesideTheRecord() throws {
         let temporary = try TemporaryStore()
         let bytes = Data([0x89, 0x50, 0x4E, 0x47])
