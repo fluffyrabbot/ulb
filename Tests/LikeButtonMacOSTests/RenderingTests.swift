@@ -1,0 +1,85 @@
+import AppKit
+import SwiftUI
+import Testing
+import LikeButtonCore
+@testable import LikeButtonMacOS
+
+/// Draws views into bitmaps without a screen. Set `LIKE_BUTTON_RENDER_DIRECTORY`
+/// to also write each bitmap there as a PNG for inspection.
+@MainActor
+@Suite struct RenderingTests {
+    private let reactions = Reaction.standard
+
+    private func render(_ view: NSView, named name: String) throws -> NSBitmapImageRep {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {
+            let url = URL(fileURLWithPath: directory, isDirectory: true).appending(path: "\(name).png")
+            try bitmap.representation(using: .png, properties: [:])?.write(to: url)
+        }
+        return bitmap
+    }
+
+    /// The opacity at the middle of a cell's lower edge, inside the button body and clear of the symbol.
+    private func bodyAlpha(of bitmap: NSBitmapImageRep, cell index: Int) -> CGFloat {
+        let scale = CGFloat(bitmap.pixelsWide) / (ReactionDropView.cellSize * CGFloat(reactions.count))
+        let x = Int(ReactionDropView.cellSize * (CGFloat(index) + 0.5) * scale)
+        let y = bitmap.pixelsHigh - Int(4 * scale)
+        return bitmap.colorAt(x: x, y: y)?.alphaComponent ?? -1
+    }
+
+    @Test func collapsedButtonLeavesTheOtherCellsTransparent() throws {
+        let view = ReactionDropView(reactions: reactions)
+        let bitmap = try render(view, named: "button-collapsed")
+        #expect(bodyAlpha(of: bitmap, cell: 0) > 0.9)
+        for index in 1..<reactions.count {
+            #expect(bodyAlpha(of: bitmap, cell: index) == 0)
+        }
+    }
+
+    @Test func expandedButtonDrawsEveryCell() throws {
+        let view = ReactionDropView(reactions: reactions)
+        let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
+        defer { pasteboard.releaseGlobally() }
+        let drag = DragStub(
+            pasteboard: pasteboard,
+            location: NSPoint(x: ReactionDropView.cellSize * 2.5, y: ReactionDropView.cellSize / 2)
+        )
+        view.expand()
+        _ = view.draggingUpdated(drag)
+        let bitmap = try render(view, named: "button-expanded")
+        for index in reactions.indices {
+            #expect(bodyAlpha(of: bitmap, cell: index) > 0.9)
+        }
+    }
+
+    @Test func historyShowsStoredItems() throws {
+        let temporary = try TemporaryStore()
+        let photo = temporary.directory.appending(path: "photo.png")
+        try imageData(.png).write(to: photo)
+        let application = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+        try temporary.store.save(Capture(content: .file(photo)), reaction: reactions[1], method: .drop, application: application)
+        try temporary.store.save(
+            Capture(content: .link(URL(string: "https://example.com/article")!), title: "An article"),
+            reaction: reactions[3], method: .drop, application: application
+        )
+        try temporary.store.save(Capture(content: .text("A sentence worth keeping.")), reaction: reactions[0], method: .clipboard)
+
+        let history = History(store: temporary.store, reactions: reactions)
+        #expect(history.items.count == 3)
+        #expect(history.items(withReaction: reactions[3].id).map(\.payload) == [.link(URL(string: "https://example.com/article")!)])
+        #expect(history.items(withReaction: reactions[4].id).isEmpty)
+        #expect(history.symbol(of: history.items[0]) == reactions[0].symbol)
+
+        let hosting = NSHostingView(rootView: HistoryView(history: history))
+        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 420)
+        hosting.layoutSubtreeIfNeeded()
+        let bitmap = try render(hosting, named: "history")
+        // The image item is the oldest, so its thumbnail is in the third cell of the first row.
+        let thumbnail = try #require(bitmap.colorAt(x: bitmap.pixelsWide * 5 / 6, y: bitmap.pixelsHigh * 3 / 10))
+        #expect(thumbnail.redComponent > 0.8 && thumbnail.greenComponent < 0.2)
+
+        history.remove(history.items[0])
+        #expect(history.items.count == 2)
+    }
+}
