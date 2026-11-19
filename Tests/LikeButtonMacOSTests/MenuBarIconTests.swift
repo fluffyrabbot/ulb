@@ -10,6 +10,14 @@ import Testing
         #expect(image.accessibilityDescription == "Universal Like Button")
     }
 
+    /// A size in whole points, of even height, sits on whole pixels in a bar of ordinary density.
+    @Test func theImageSitsOnWholePixels() throws {
+        let size = try #require(MenuBarIcon.image()).size
+        #expect(size.width == size.width.rounded() && size.height == size.height.rounded())
+        #expect(Int(size.height).isMultiple(of: 2))
+        #expect(size.height <= NSStatusBar.system.thickness)
+    }
+
     /// An emoji has colours of its own; a flat symbol has one colour at varying opacity.
     @Test func theImageHasNoColourOfItsOwn() throws {
         let image = try #require(MenuBarIcon.image())

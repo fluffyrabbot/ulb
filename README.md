@@ -132,7 +132,10 @@ environment, replaces the default store location,
   a relaunch the same clipboard can be saved once more.
 - **The menu bar item is a system symbol, not an emoji.** It is the outlined thumbs-up
   drawn as a template image, so the system colours and dims it with the rest of the
-  bar. The reactions on the button itself stay emoji.
+  bar. Its line is semibold, because the regular one goes soft on a display of
+  ordinary density, and it is drawn into a flat image first: given the symbol itself
+  with a weight, the bar drew only parts of it. The reactions on the button itself
+  stay emoji.
 - **Browsers:** Chromium browsers first, through native messaging. A browser starts the
   application's own executable as the host; it writes straight to the store, so the
   application need not be running. Safari needs an application extension, a sandbox and
