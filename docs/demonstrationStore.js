@@ -1,0 +1,337 @@
+// The page's own small copy of the application's store: reactions that are folders and
+// items that are files, named by the application's rules. It lives in the page's memory
+// only; nothing is sent anywhere and nothing is kept after the page is closed.
+
+export const MAXIMUM_REACTION_COUNT = 9;
+export const MAXIMUM_REACTION_TITLE_LENGTH = 40;
+export const MAXIMUM_ITEM_TITLE_LENGTH = 80;
+
+/** The system colours a reaction's icon is drawn in, as the application gives them to a browser. */
+export const TINT_COLORS = {
+  red: "#FF3B30",
+  orange: "#FF9500",
+  yellow: "#FFCC00",
+  green: "#34C759",
+  mint: "#00C7BE",
+  teal: "#30B0C7",
+  cyan: "#32ADE6",
+  blue: "#007AFF",
+  indigo: "#5856D6",
+  purple: "#AF52DE",
+  pink: "#FF2D55",
+  brown: "#A2845E",
+  gray: "#8E8E93",
+};
+
+/** The reactions a new store starts with. */
+export const STANDARD_REACTIONS = [
+  { id: "thumbs-up", emoji: "👍", title: "Like", icon: { name: "thumb-up", tint: "blue" } },
+  { id: "heart", emoji: "❤️", title: "Love", icon: { name: "heart", tint: "red" } },
+  { id: "star", emoji: "⭐️", title: "Favorite", icon: { name: "star", tint: "yellow" } },
+  { id: "bookmark", emoji: "🔖", title: "Read Later", icon: { name: "bookmark", tint: "orange" } },
+  { id: "laugh", emoji: "😂", title: "Funny", icon: { name: "mood-happy", tint: "yellow" } },
+];
+
+/** The symbols the page offers for a reaction: an emoji and the icon the application draws for it. */
+export const SYMBOL_CHOICES = [
+  { emoji: "👍", icon: { name: "thumb-up", tint: "blue" } },
+  { emoji: "❤️", icon: { name: "heart", tint: "red" } },
+  { emoji: "⭐️", icon: { name: "star", tint: "yellow" } },
+  { emoji: "🔖", icon: { name: "bookmark", tint: "orange" } },
+  { emoji: "😂", icon: { name: "mood-happy", tint: "yellow" } },
+  { emoji: "🙂", icon: { name: "mood-smile", tint: "yellow" } },
+  { emoji: "🔥", icon: { name: "flame", tint: "orange" } },
+  { emoji: "💡", icon: { name: "bulb", tint: "yellow" } },
+  { emoji: "📌", icon: { name: "pin", tint: "red" } },
+  { emoji: "🎉", icon: { name: "confetti", tint: "pink" } },
+  { emoji: "👀", icon: { name: "eye", tint: "indigo" } },
+  { emoji: "✅", icon: { name: "circle-check", tint: "green" } },
+  { emoji: "🎵", icon: { name: "music", tint: "purple" } },
+  { emoji: "🚀", icon: { name: "rocket", tint: "indigo" } },
+  { emoji: "📚", icon: { name: "books", tint: "brown" } },
+  { emoji: "✈️", icon: { name: "plane", tint: "cyan" } },
+  { emoji: "📷", icon: { name: "camera", tint: "gray" } },
+  { emoji: "🍕", icon: { name: "pizza", tint: "orange" } },
+];
+
+/** The kinds the history lists items under, in its order, with its names for them. */
+export const KINDS = [
+  { id: "images", title: "Images", icon: "photo" },
+  { id: "videos", title: "Videos", icon: "movie" },
+  { id: "links", title: "Links", icon: "link" },
+  { id: "text", title: "Text", icon: "file-text" },
+  { id: "files", title: "Other Files", icon: "file" },
+];
+
+/** The name of a reaction's folder: its emoji, a space and its title. */
+export function folderName(reaction) {
+  return reaction.emoji ? `${reaction.emoji} ${reaction.title}` : reaction.title;
+}
+
+/** The start of an item's file name: the minute it was saved, in local time. */
+export function datePrefix(date) {
+  const two = (number) => String(number).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ` +
+    `${two(date.getHours())}.${two(date.getMinutes())}`
+  );
+}
+
+/**
+ * A string made fit to be part of a file name: no path separators, colons or control
+ * characters, single spaces, no leading dot, and at most the longest title a name carries.
+ */
+export function fileNameSafe(string) {
+  let result = "";
+  let lastWasSpace = true;
+  for (const character of string) {
+    if (character === "/" || character === ":") {
+      result += "-";
+      lastWasSpace = false;
+    } else if (/[\s\p{Cc}]/u.test(character)) {
+      if (!lastWasSpace) result += " ";
+      lastWasSpace = true;
+    } else {
+      result += character;
+      lastWasSpace = false;
+    }
+  }
+  result = result.replace(/^\.+/, "");
+  return [...result].slice(0, MAXIMUM_ITEM_TITLE_LENGTH).join("").trim();
+}
+
+function withoutExtension(name) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+function extensionOf(name) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+function webAddress(text) {
+  try {
+    const address = new URL(text.trim());
+    return address.protocol === "http:" || address.protocol === "https:" ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a capture is saved as.
+ *
+ * A capture is `{ kind, title?, fileName?, address?, text?, source? }`, where `kind` is
+ * one of the history's kinds. The title is what the capture is called, or failing that
+ * what it is.
+ */
+export function titleOf(capture) {
+  const address = capture.address ? webAddress(capture.address) : null;
+  const candidates = {
+    images: [capture.title, capture.fileName && withoutExtension(capture.fileName)],
+    videos: [capture.title, capture.fileName && withoutExtension(capture.fileName)],
+    files: [capture.title, capture.fileName && withoutExtension(capture.fileName)],
+    links: [capture.title, address?.hostname, address?.pathname.split("/").filter(Boolean).pop()],
+    text: [capture.text?.split(/\r?\n/).find((line) => line.trim() !== "")],
+  }[capture.kind];
+  const fallback = { images: "Image", videos: "Video", files: "File", links: "Link", text: "Text" }[capture.kind];
+  for (const candidate of candidates) {
+    const safe = candidate ? fileNameSafe(candidate) : "";
+    if (safe !== "") return safe;
+  }
+  return fallback;
+}
+
+/** The extension of the file a capture is saved as: a link is a `.webloc`, text a `.txt`. */
+export function extensionFor(capture) {
+  if (capture.kind === "links") return "webloc";
+  if (capture.kind === "text") return "txt";
+  return capture.fileName ? extensionOf(capture.fileName) : "";
+}
+
+/** The first of `stem`, `stem 2`, `stem 3`… that no file in `names` has, with its extension. */
+export function freeName(names, stem, extension) {
+  const suffix = extension ? `.${extension}` : "";
+  const taken = new Set(names.map((name) => name.toLowerCase()));
+  let candidate = `${stem}${suffix}`;
+  for (let number = 2; taken.has(candidate.toLowerCase()); number += 1) candidate = `${stem} ${number}${suffix}`;
+  return candidate;
+}
+
+/**
+ * The capture a drop from outside the page stands for, or null when it carries nothing
+ * that can be saved. A file comes first, then a web address, then text, as in the
+ * application.
+ *
+ * `transfer` is `{ files: [{ name, type }], addresses: string, text: string }`.
+ */
+export function captureFromTransfer(transfer) {
+  const file = transfer.files?.[0];
+  if (file) {
+    const type = file.type ?? "";
+    const kind = type.startsWith("image/") ? "images" : type.startsWith("video/") ? "videos" : "files";
+    return { kind, fileName: file.name, source: "Your Mac" };
+  }
+  const listed = (transfer.addresses ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "" && !line.startsWith("#"));
+  const address = webAddress(listed ?? "") ?? webAddress(transfer.text ?? "");
+  if (address) return { kind: "links", address: address.href, source: address.hostname };
+  const text = (transfer.text ?? "").trim();
+  if (text !== "") return { kind: "text", text };
+  return null;
+}
+
+/**
+ * What is wrong with giving a reaction this title among `reactions`, in the
+ * application's words, or null. The reaction `excluding` names is the one being
+ * renamed, so its own title is no duplicate.
+ */
+export function reactionProblem(title, reactions, excluding = null) {
+  const trimmed = title.trim();
+  if (trimmed === "") return "A reaction needs a name.";
+  if ([...trimmed].length > MAXIMUM_REACTION_TITLE_LENGTH) return `Use at most ${MAXIMUM_REACTION_TITLE_LENGTH} characters.`;
+  if (trimmed.startsWith(".") || trimmed.includes("/") || trimmed.includes(":")) {
+    return "A name cannot start with a dot or contain / or :.";
+  }
+  const duplicate = reactions.find(
+    (reaction) => reaction.id !== excluding && reaction.title.toLowerCase() === trimmed.toLowerCase(),
+  );
+  if (duplicate) return `${duplicate.title} is already a reaction. Try another name.`;
+  return null;
+}
+
+/** Reactions, the items filed under them, and whoever wants to hear of a change. */
+export class DemonstrationStore {
+  constructor() {
+    this.reactions = STANDARD_REACTIONS.map((reaction) => ({ ...reaction, icon: { ...reaction.icon } }));
+    /** Every item, newest first. */
+    this.items = [];
+    /** How reactions are drawn: "emoji" or "icons". */
+    this.symbolStyle = "emoji";
+    this.listeners = new Set();
+    this.nextNumber = 1;
+  }
+
+  /** Calls `listener` after every change; returns a function that stops it. */
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  announce(change) {
+    for (const listener of this.listeners) listener(change);
+  }
+
+  reaction(identifier) {
+    return this.reactions.find((reaction) => reaction.id === identifier) ?? null;
+  }
+
+  itemsOf(identifier) {
+    return this.items.filter((item) => item.reactionId === identifier);
+  }
+
+  /**
+   * Files a capture under a reaction and returns the item, or null for a reaction the
+   * store does not have. The file gets the first free name in the reaction's folder.
+   */
+  save(identifier, capture, date = new Date()) {
+    if (!this.reaction(identifier)) return null;
+    const names = this.itemsOf(identifier).map((item) => item.fileName);
+    const stem = `${datePrefix(date)} ${titleOf(capture)}`;
+    const item = {
+      id: `item-${this.nextNumber++}`,
+      reactionId: identifier,
+      kind: capture.kind,
+      title: titleOf(capture),
+      fileName: freeName(names, stem, extensionFor(capture)),
+      date,
+      address: capture.address ?? null,
+      text: capture.text ?? null,
+      source: capture.source ?? null,
+      picture: capture.picture ?? null,
+    };
+    this.items.unshift(item);
+    this.announce({ saved: item });
+    return item;
+  }
+
+  /** Removes an item, as Move to Trash does. */
+  remove(itemIdentifier) {
+    const before = this.items.length;
+    this.items = this.items.filter((item) => item.id !== itemIdentifier);
+    if (this.items.length !== before) this.announce({});
+  }
+
+  setSymbolStyle(style) {
+    if (style !== "emoji" && style !== "icons") return;
+    this.symbolStyle = style;
+    this.announce({});
+  }
+
+  /** Adds a reaction with a title no other has, last; null when the button is full. */
+  addReaction() {
+    if (this.reactions.length >= MAXIMUM_REACTION_COUNT) return null;
+    const titles = new Set(this.reactions.map((reaction) => reaction.title.toLowerCase()));
+    let title = "New Reaction";
+    for (let number = 2; titles.has(title.toLowerCase()); number += 1) title = `New Reaction ${number}`;
+    const tints = Object.keys(TINT_COLORS);
+    const reaction = {
+      id: `reaction-${this.nextNumber++}`,
+      emoji: "🙂",
+      title,
+      icon: { name: "mood-smile", tint: tints[this.reactions.length % tints.length] },
+    };
+    this.reactions.push(reaction);
+    this.announce({});
+    return reaction;
+  }
+
+  /** Renames a reaction, and so its folder; returns the problem instead when there is one. */
+  renameReaction(identifier, title) {
+    const reaction = this.reaction(identifier);
+    if (!reaction) return null;
+    const problem = reactionProblem(title, this.reactions, identifier);
+    if (problem) return problem;
+    reaction.title = title.trim();
+    this.announce({});
+    return null;
+  }
+
+  /** Gives a reaction one of the symbols the page offers. */
+  setSymbol(identifier, choice) {
+    const reaction = this.reaction(identifier);
+    if (!reaction) return;
+    reaction.emoji = choice.emoji;
+    reaction.icon = { ...choice.icon };
+    this.announce({});
+  }
+
+  /** Removes a reaction and the items under it, as its folder goes to the Trash. The last one stays. */
+  removeReaction(identifier) {
+    if (this.reactions.length <= 1 || !this.reaction(identifier)) return;
+    this.reactions = this.reactions.filter((reaction) => reaction.id !== identifier);
+    this.items = this.items.filter((item) => item.reactionId !== identifier);
+    this.announce({});
+  }
+
+  /**
+   * The items the history shows: those of one reaction or one kind, or all for
+   * `{ reactionId: null, kind: null }`, that hold every word of `text` in their
+   * name, title, source, address or text.
+   */
+  itemsMatching({ reactionId = null, kind = null, text = "" } = {}) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    return this.items.filter((item) => {
+      if (reactionId && item.reactionId !== reactionId) return false;
+      if (kind && item.kind !== kind) return false;
+      const searched = [item.fileName, item.title, item.source, item.address, item.text]
+        .filter(Boolean)
+        .join("\n")
+        .toLowerCase();
+      return words.every((word) => searched.includes(word));
+    });
+  }
+}

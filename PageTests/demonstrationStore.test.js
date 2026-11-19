@@ -1,0 +1,157 @@
+// The page's copy of the store: names, classification and reactions follow the
+// application's rules.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  DemonstrationStore,
+  KINDS,
+  MAXIMUM_REACTION_COUNT,
+  STANDARD_REACTIONS,
+  SYMBOL_CHOICES,
+  captureFromTransfer,
+  datePrefix,
+  extensionFor,
+  fileNameSafe,
+  folderName,
+  freeName,
+  reactionProblem,
+  titleOf,
+} from "../docs/demonstrationStore.js";
+
+const afternoon = new Date(2026, 10, 19, 14, 2, 30);
+
+test("a folder is named by its reaction's emoji and title", () => {
+  assert.equal(folderName(STANDARD_REACTIONS[1]), "❤️ Love");
+  assert.equal(folderName({ emoji: null, title: "Plain" }), "Plain");
+});
+
+test("a file name starts with the minute it was saved, in local time", () => {
+  assert.equal(datePrefix(afternoon), "2026-11-19 14.02");
+  assert.equal(datePrefix(new Date(2027, 0, 5, 9, 7)), "2027-01-05 09.07");
+});
+
+test("a title is made fit for a file name", () => {
+  assert.equal(fileNameSafe("  NASA on X: \"Launch\" / live  "), "NASA on X- \"Launch\" - live");
+  assert.equal(fileNameSafe("...hidden"), "hidden");
+  assert.equal(fileNameSafe("one\n\ttwo   three"), "one two three");
+  assert.equal([...fileNameSafe("x".repeat(200))].length, 80);
+});
+
+test("a capture is titled by what it is called, or failing that what it is", () => {
+  assert.equal(titleOf({ kind: "images", title: "Lighthouse at dusk", fileName: "lighthouse.svg" }), "Lighthouse at dusk");
+  assert.equal(titleOf({ kind: "images", fileName: "IMG_0042.jpeg" }), "IMG_0042");
+  assert.equal(titleOf({ kind: "images" }), "Image");
+  assert.equal(titleOf({ kind: "links", address: "https://tabler.io/icons" }), "tabler.io");
+  assert.equal(titleOf({ kind: "links", title: "Tabler Icons", address: "https://tabler.io/icons" }), "Tabler Icons");
+  assert.equal(titleOf({ kind: "text", text: "\nFirst line.\nSecond line." }), "First line.");
+  assert.equal(titleOf({ kind: "text", text: "   " }), "Text");
+  assert.equal(titleOf({ kind: "files", fileName: "Packing list.pdf" }), "Packing list");
+});
+
+test("a link is a .webloc, text a .txt, and a file keeps its extension", () => {
+  assert.equal(extensionFor({ kind: "links", address: "https://example.com" }), "webloc");
+  assert.equal(extensionFor({ kind: "text", text: "words" }), "txt");
+  assert.equal(extensionFor({ kind: "images", fileName: "Photo.JPEG" }), "jpeg");
+  assert.equal(extensionFor({ kind: "files", fileName: "Makefile" }), "");
+});
+
+test("a save takes the first free name and never another file's", () => {
+  assert.equal(freeName([], "a", "txt"), "a.txt");
+  assert.equal(freeName(["a.txt"], "a", "txt"), "a 2.txt");
+  assert.equal(freeName(["a.txt", "A 2.TXT"], "a", "txt"), "a 3.txt");
+  assert.equal(freeName(["a"], "a", ""), "a 2");
+
+  const store = new DemonstrationStore();
+  const capture = { kind: "text", text: "Twice." };
+  const first = store.save("heart", capture, afternoon);
+  const second = store.save("heart", capture, afternoon);
+  const elsewhere = store.save("star", capture, afternoon);
+  assert.equal(first.fileName, "2026-11-19 14.02 Twice..txt");
+  assert.equal(second.fileName, "2026-11-19 14.02 Twice. 2.txt");
+  assert.equal(elsewhere.fileName, "2026-11-19 14.02 Twice..txt");
+  assert.deepEqual(store.items.map((item) => item.id), [elsewhere.id, second.id, first.id], "the newest item is first");
+  assert.equal(store.save("no-such-reaction", capture, afternoon), null);
+});
+
+test("a drop from outside is a file, then a web address, then text", () => {
+  assert.deepEqual(captureFromTransfer({ files: [{ name: "Holiday.png", type: "image/png" }], text: "ignored" }), {
+    kind: "images",
+    fileName: "Holiday.png",
+    source: "Your Mac",
+  });
+  assert.equal(captureFromTransfer({ files: [{ name: "clip.mp4", type: "video/mp4" }] }).kind, "videos");
+  assert.equal(captureFromTransfer({ files: [{ name: "notes.pdf", type: "application/pdf" }] }).kind, "files");
+  assert.deepEqual(captureFromTransfer({ addresses: "# a comment\r\nhttps://example.com/a\r\n", text: "https://example.com/a" }), {
+    kind: "links",
+    address: "https://example.com/a",
+    source: "example.com",
+  });
+  assert.equal(captureFromTransfer({ text: " https://example.com/b " }).kind, "links");
+  assert.deepEqual(captureFromTransfer({ text: "  Some words.  " }), { kind: "text", text: "Some words." });
+  assert.equal(captureFromTransfer({ addresses: "file:///etc/passwd" }), null, "only web addresses are links");
+  assert.equal(captureFromTransfer({ addresses: "javascript:alert(1)", text: "" }), null);
+  assert.equal(captureFromTransfer({}), null);
+});
+
+test("a reaction's name is refused in the application's words", () => {
+  const reactions = STANDARD_REACTIONS;
+  assert.equal(reactionProblem("  ", reactions), "A reaction needs a name.");
+  assert.equal(reactionProblem("x".repeat(41), reactions), "Use at most 40 characters.");
+  assert.equal(reactionProblem(".hidden", reactions), "A name cannot start with a dot or contain / or :.");
+  assert.equal(reactionProblem("a/b", reactions), "A name cannot start with a dot or contain / or :.");
+  assert.equal(reactionProblem("love", reactions), "Love is already a reaction. Try another name.");
+  assert.equal(reactionProblem("love", reactions, "heart"), null, "a reaction's own name is no duplicate");
+  assert.equal(reactionProblem("Recipes", reactions), null);
+});
+
+test("reactions are added up to nine, renamed, given a symbol and removed", () => {
+  const store = new DemonstrationStore();
+  let announcements = 0;
+  store.subscribe(() => (announcements += 1));
+
+  const added = store.addReaction();
+  assert.equal(added.title, "New Reaction");
+  assert.equal(store.addReaction().title, "New Reaction 2");
+  while (store.reactions.length < MAXIMUM_REACTION_COUNT) store.addReaction();
+  assert.equal(store.addReaction(), null, "the button holds at most nine");
+  assert.equal(store.reactions.length, 9);
+
+  assert.equal(store.renameReaction(added.id, "Funny"), "Funny is already a reaction. Try another name.");
+  assert.equal(store.reaction(added.id).title, "New Reaction", "a refused name changes nothing");
+  assert.equal(store.renameReaction(added.id, " Recipes "), null);
+  assert.equal(folderName(store.reaction(added.id)), "🙂 Recipes");
+
+  store.setSymbol(added.id, SYMBOL_CHOICES.find((choice) => choice.emoji === "🍕"));
+  assert.equal(folderName(store.reaction(added.id)), "🍕 Recipes");
+  assert.equal(store.reaction(added.id).icon.name, "pizza");
+
+  store.save(added.id, { kind: "text", text: "Dough." }, afternoon);
+  store.save("heart", { kind: "text", text: "Kept." }, afternoon);
+  store.removeReaction(added.id);
+  assert.equal(store.reaction(added.id), null);
+  assert.deepEqual(store.items.map((item) => item.title), ["Kept."], "a removed reaction takes its items with it");
+  assert.ok(announcements > 0);
+
+  while (store.reactions.length > 1) store.removeReaction(store.reactions[0].id);
+  store.removeReaction(store.reactions[0].id);
+  assert.equal(store.reactions.length, 1, "the last reaction stays");
+});
+
+test("the history finds items by reaction, by kind and by every word searched", () => {
+  const store = new DemonstrationStore();
+  store.save("heart", { kind: "images", title: "Mountains at dawn", fileName: "mountains.svg", source: "Safari" }, afternoon);
+  store.save("bookmark", { kind: "links", title: "Tabler Icons", address: "https://tabler.io/icons" }, afternoon);
+  store.save("heart", { kind: "text", text: "A sentence worth keeping." }, afternoon);
+  const titles = (query) => store.itemsMatching(query).map((item) => item.title);
+
+  assert.equal(titles().length, 3);
+  assert.deepEqual(titles({ reactionId: "heart" }), ["A sentence worth keeping.", "Mountains at dawn"]);
+  assert.deepEqual(titles({ kind: "links" }), ["Tabler Icons"]);
+  assert.deepEqual(titles({ text: "TABLER io" }), ["Tabler Icons"], "the address is searched, in any case");
+  assert.deepEqual(titles({ text: "sentence mountains" }), [], "every word must be found in one item");
+  assert.deepEqual(titles({ text: "safari" }), ["Mountains at dawn"]);
+  assert.deepEqual(titles({ reactionId: "heart", text: "worth" }), ["A sentence worth keeping."]);
+  assert.deepEqual(KINDS.map((kind) => kind.title), ["Images", "Videos", "Links", "Text", "Other Files"]);
+});
