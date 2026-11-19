@@ -63,6 +63,8 @@ struct HistoryView: View {
                     systemImage: "tray",
                     description: Text("Drag an image, a link, a file or text onto the floating button.")
                 )
+                // Fills the space under the bar; otherwise the whole column centres in the window.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
@@ -74,7 +76,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .frame(minWidth: 520, minHeight: 360)
+        .frame(minWidth: 520, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity, alignment: .top)
     }
 }
 

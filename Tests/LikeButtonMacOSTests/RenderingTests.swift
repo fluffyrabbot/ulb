@@ -53,6 +53,25 @@ import LikeButtonCore
         }
     }
 
+    /// The distance in points from the top of a rendered history to the reaction bar:
+    /// the first row, scanning down the bar's first segment, that differs from the background.
+    private func reactionBarOffset(in bitmap: NSBitmapImageRep, height: CGFloat) throws -> CGFloat {
+        let x = bitmap.pixelsWide * 14 / 100
+        let background = try #require(bitmap.colorAt(x: x, y: 0))
+        let row = (0..<bitmap.pixelsHigh).first { bitmap.colorAt(x: x, y: $0) != background }
+        return CGFloat(try #require(row)) * height / CGFloat(bitmap.pixelsHigh)
+    }
+
+    @Test func reactionBarStaysAtTheTopOfAnEmptyHistory() throws {
+        let temporary = try TemporaryStore()
+        let history = History(store: temporary.store, reactions: reactions)
+        let hosting = NSHostingView(rootView: HistoryView(history: history))
+        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 520)
+        hosting.layoutSubtreeIfNeeded()
+        let bitmap = try render(hosting, named: "history-empty")
+        #expect(try reactionBarOffset(in: bitmap, height: 520) < 20)
+    }
+
     @Test func historyShowsStoredItems() throws {
         let temporary = try TemporaryStore()
         let photo = temporary.directory.appending(path: "photo.png")
