@@ -1,0 +1,391 @@
+// The page in a browser: the reaction button, and the folder listing, history, browser
+// menu and reactions editor that follow it. Each journey runs at 320 pixels and at a
+// desktop width, in Chromium and in WebKit.
+
+import assert from "node:assert/strict";
+import test, { after, before } from "node:test";
+
+import { engines, startServer } from "./support.js";
+
+const widths = [320, 1280];
+const savedName = (title) => new RegExp(`^\\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2} ${title.replaceAll(".", "\\.")}$`);
+
+let server;
+/** The same page with a release that names its addresses. */
+let publishedServer;
+
+before(async () => {
+  server = await startServer();
+  publishedServer = await startServer({
+    "/release.js": `export const release = {
+      version: "1.2.0",
+      minimumSystemVersion: "14.0",
+      diskImageAddress: "https://example.com/Universal-Like-Button.dmg",
+      extensionAddress: "https://example.com/extension",
+      sourceAddress: "https://example.com/source",
+    };`,
+  });
+});
+
+after(async () => {
+  await server?.stop();
+  await publishedServer?.stop();
+});
+
+for (const engine of engines) {
+  const skip = !engine.executablePath && `no ${engine.name} build is installed for Playwright`;
+  let browser;
+
+  before(async () => {
+    if (!skip) browser = await engine.browserType.launch({ executablePath: engine.executablePath });
+  });
+  after(async () => {
+    await browser?.close();
+  });
+
+  /** Opens the page and waits for its script; what the page logs as an error fails the journey. */
+  async function openPage(width, origin = server.origin) {
+    // Reduced motion makes scrolling immediate, so a position read after it is the final one.
+    const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
+    page.problems = [];
+    page.on("pageerror", (error) => page.problems.push(String(error)));
+    page.on("console", (message) => {
+      if (message.type() === "error") page.problems.push(message.text());
+    });
+    await page.goto(origin);
+    await page.waitForSelector("html[data-ready=true]");
+    return page;
+  }
+
+  async function closePage(page) {
+    assert.deepEqual(page.problems, [], "the page reported an error");
+    await page.close();
+  }
+
+  const cell = (page, title) => page.locator("#reaction-button").getByRole("button", { name: title, exact: true });
+  const sample = (page, text) => page.locator(".sample").filter({ hasText: text });
+  const fileNames = (page, folder) =>
+    page.evaluate((folder) => {
+      const names = [];
+      let inside = false;
+      for (const row of document.querySelectorAll("#listing > li")) {
+        if (row.classList.contains("listing-folder")) inside = row.firstElementChild.nextElementSibling.textContent === folder;
+        else if (inside) names.push(row.querySelector(".listing-file-name").textContent);
+      }
+      return names;
+    }, folder);
+
+  async function assertFitsWidth(page, width) {
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(scrollWidth <= width, `content is ${scrollWidth}px wide in a ${width}px window`);
+  }
+
+  /** Presses on a sample, drags it onto a reaction's cell and lets go, as a person would. */
+  async function dragOnto(page, source, reactionTitle) {
+    await source.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const from = await source.boundingBox();
+    const start = { x: from.x + from.width / 2, y: from.y + 24 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 14, start.y + 14, { steps: 4 });
+    const target = cell(page, reactionTitle);
+    await target.waitFor({ state: "visible" });
+    const to = await target.boundingBox();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    // A held drag keeps reporting where it is; the driven mouse reports only when moved.
+    await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height / 2 + 2, { steps: 2 });
+    await page.mouse.up();
+  }
+
+  /** Performs a drag that began outside the page, carrying files and data, onto a target. */
+  function dropFromOutside(page, selector, { files = [], data = {} }) {
+    return page.evaluate(
+      ({ selector, files, data }) => {
+        const transfer = new DataTransfer();
+        for (const file of files) transfer.items.add(new File(["contents"], file.name, { type: file.type }));
+        for (const [type, value] of Object.entries(data)) transfer.setData(type, value);
+        const fire = (target, type) =>
+          target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        fire(document.body, "dragover");
+        const opened = document.getElementById("reaction-button").classList.contains("is-open");
+        const target = document.querySelector(selector);
+        fire(target, "dragover");
+        const refused = fire(target, "drop") === false;
+        return { opened, refused };
+      },
+      { selector, files, data },
+    );
+  }
+
+  for (const width of widths) {
+    const label = `${engine.name}, ${width}px`;
+
+    test(`the page shows its examples and fits the window (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await assertFitsWidth(page, width);
+      assert.equal(await page.locator(".reaction-cell").count(), 5);
+      assert.equal(await page.locator(".reaction-cell:visible").count(), 1, "the button starts as its first reaction alone");
+      assert.equal(await page.locator("#listing-count").textContent(), "3 items");
+      assert.match((await fileNames(page, "❤️ Love"))[0], savedName("Mountains at dawn.svg"));
+      assert.match((await fileNames(page, "🔖 Read Later"))[0], savedName("Tabler Icons.webloc"));
+      assert.match((await fileNames(page, "👍 Like"))[0], savedName("Things to read on the train.txt"));
+      assert.equal(await page.locator(".history-item").count(), 3);
+      for (const picture of await page.locator("img").all()) {
+        assert.ok(await picture.evaluate((image) => image.complete && image.naturalWidth > 0), "a picture did not load");
+      }
+      const box = await page.locator("#reaction-button").boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width, "the button is cut off");
+      await closePage(page);
+    });
+
+    test(`dragging a picture onto a reaction files it under that reaction (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await dragOnto(page, page.locator(".hero .sample"), "Favorite");
+      await page.locator("#notice.is-shown").waitFor();
+      assert.equal(await page.locator("#notice").textContent(), "Saved under ⭐️ Favorite");
+      const names = await fileNames(page, "⭐️ Favorite");
+      assert.equal(names.length, 1);
+      assert.match(names[0], savedName("Lighthouse at dusk.svg"));
+      assert.equal(await page.locator("#listing-count").textContent(), "4 items");
+      assert.equal(await page.locator(".history-item").count(), 4);
+      assert.equal(await page.locator(".history-item").first().locator(".history-item-title").textContent(), "Lighthouse at dusk");
+      assert.equal(await page.locator("#reaction-button.is-open").count(), 0, "the button closes after the drop");
+      await assertFitsWidth(page, width);
+      await closePage(page);
+    });
+
+    test(`each kind of sample is saved as its own kind of file (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await dragOnto(page, sample(page, "A link"), "Read Later");
+      await dragOnto(page, sample(page, "A passage of text"), "Love");
+      await dragOnto(page, sample(page, "A file"), "Funny");
+      const later = await fileNames(page, "🔖 Read Later");
+      assert.ok(later.some((name) => savedName("Like button - Wikipedia.webloc").test(name)), later.join(", "));
+      const love = await fileNames(page, "❤️ Love");
+      assert.ok(love.some((name) => savedName("Our life is frittered away by detail..txt").test(name)), love.join(", "));
+      assert.match((await fileNames(page, "😂 Funny"))[0], savedName("Packing list.pdf"));
+      await closePage(page);
+    });
+
+    test(`selecting a sample and then a reaction saves it without a drag (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      const houseplant = sample(page, "An image");
+      await houseplant.click();
+      assert.equal(await page.locator(".sample.is-chosen").count(), 1);
+      assert.equal(await page.locator(".reaction-cell:visible").count(), 5, "the button opens for the choice");
+      const open = await page.locator("#reaction-button").boundingBox();
+      assert.ok(open.x >= 0 && open.x + open.width <= width, "the open button is cut off");
+      await cell(page, "Love").click();
+      assert.equal(await page.locator(".sample.is-chosen").count(), 0);
+      const love = await fileNames(page, "❤️ Love");
+      assert.ok(love.some((name) => savedName("Houseplant by the window.svg").test(name)), love.join(", "));
+
+      // The same picture again in the same minute takes the next free name.
+      await houseplant.click();
+      await cell(page, "Love").click();
+      const again = await fileNames(page, "❤️ Love");
+      assert.ok(again.some((name) => savedName("Houseplant by the window 2.svg").test(name)), again.join(", "));
+
+      await houseplant.click();
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".sample.is-chosen").count(), 0, "Escape gives the choice up");
+      await closePage(page);
+    });
+
+    test(`the keyboard alone saves a sample (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await sample(page, "A passage of text").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.reaction), "thumbs-up", "focus moves to the button");
+      await page.keyboard.press("Enter");
+      const like = await fileNames(page, "👍 Like");
+      assert.ok(like.some((name) => savedName("Our life is frittered away by detail..txt").test(name)), like.join(", "));
+      assert.ok(await page.evaluate(() => document.activeElement.classList.contains("sample")), "focus returns to the sample");
+      await closePage(page);
+    });
+
+    test(`a drop from outside the page is saved, and refused beside the button (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      const photo = await dropFromOutside(page, '.reaction-cell[data-reaction="heart"]', {
+        files: [{ name: "Holiday: day 1.png", type: "image/png" }],
+      });
+      assert.ok(photo.opened, "the button opens when a drag arrives");
+      const love = await fileNames(page, "❤️ Love");
+      assert.ok(love.some((name) => savedName("Holiday- day 1.png").test(name)), love.join(", "));
+      assert.match(await page.locator(".history-item").first().locator("img").getAttribute("src"), /^blob:/, "a dropped image is shown");
+
+      await dropFromOutside(page, '.reaction-cell[data-reaction="bookmark"]', {
+        data: { "text/uri-list": "https://example.com/article", "text/plain": "https://example.com/article" },
+      });
+      const later = await fileNames(page, "🔖 Read Later");
+      assert.ok(later.some((name) => savedName("example.com.webloc").test(name)), later.join(", "));
+
+      await dropFromOutside(page, '.reaction-cell[data-reaction="laugh"]', { data: { "text/plain": "A line from elsewhere." } });
+      assert.match((await fileNames(page, "😂 Funny"))[0], savedName("A line from elsewhere..txt"));
+
+      const count = await page.locator("#listing-count").textContent();
+      const beside = await dropFromOutside(page, "#try-heading", { files: [{ name: "stray.png", type: "image/png" }] });
+      assert.ok(beside.refused, "a drop beside the button is answered, so the browser does not open the file");
+      assert.equal(await page.locator("#listing-count").textContent(), count);
+
+      await dropFromOutside(page, '.reaction-cell[data-reaction="laugh"]', { data: { "text/plain": "   " } });
+      assert.equal(await page.locator("#notice").textContent(), "That drop carries nothing the button can save");
+      assert.equal(await page.locator("#listing-count").textContent(), count);
+      await closePage(page);
+    });
+
+    test(`a drag that leaves the page closes the button (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await page.evaluate(() => {
+        const transfer = new DataTransfer();
+        transfer.setData("text/plain", "passing by");
+        document.body.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      });
+      assert.equal(await page.locator("#reaction-button.is-open").count(), 1);
+      await page.locator("#reaction-button:not(.is-open)").waitFor({ timeout: 3000 });
+      await closePage(page);
+    });
+
+    test(`a click on a reaction opens the history there, and search narrows it (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await page.locator("#reaction-button").hover();
+      await cell(page, "Love").click();
+      const pressed = page.locator('.history-filter[aria-pressed="true"]');
+      assert.equal(await pressed.locator(".history-filter-title").textContent(), "Love");
+      assert.equal(await page.locator("#history-title").textContent(), "Love");
+      assert.equal(await page.locator("#history-count").textContent(), "1 item");
+      assert.equal(await page.locator(".history-item-title").textContent(), "Mountains at dawn");
+      assert.ok(await page.locator("#history").evaluate((section) => section.getBoundingClientRect().top < innerHeight), "the history is scrolled to");
+
+      await page.locator(".history-filter", { hasText: "Links" }).click();
+      assert.equal(await page.locator(".history-item-title").textContent(), "Tabler Icons");
+      await page.locator(".history-filter", { hasText: "Videos" }).click();
+      assert.match(await page.locator(".history-empty").textContent(), /^Nothing here yet/);
+
+      await page.locator(".history-filter", { hasText: "All Items" }).click();
+      await page.locator("#history-search").fill("train READ");
+      assert.equal(await page.locator("#history-count").textContent(), "1 item");
+      assert.equal(await page.locator(".history-item-title").textContent(), "Things to read on the train");
+      await page.locator("#history-search").fill("zebra");
+      assert.match(await page.locator(".history-empty").textContent(), /^No Results for “zebra”/);
+      await assertFitsWidth(page, width);
+      await closePage(page);
+    });
+
+    test(`Move to Trash takes an item out of the history and its folder (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      await page.getByRole("button", { name: "Move Mountains at dawn to the Trash" }).click();
+      assert.equal(await page.locator(".history-item").count(), 2);
+      assert.deepEqual(await fileNames(page, "❤️ Love"), []);
+      assert.equal(await page.locator("#listing-count").textContent(), "2 items");
+      await closePage(page);
+    });
+
+    test(`a right-click on the browser's picture offers the reactions (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      const picture = page.locator("#browser-picture");
+      await picture.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await picture.click({ button: "right", position: { x: 30, y: 30 } });
+      const menu = page.getByRole("menu", { name: "Save with reaction" });
+      await menu.waitFor();
+      assert.equal(await menu.locator(".is-heading").textContent(), "Save image");
+      assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["👍Like", "❤️Love", "⭐️Favorite", "🔖Read Later", "😂Funny"]);
+      const box = await page.locator("#context-menu").boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width, "the menu is cut off");
+      await assertFitsWidth(page, width);
+
+      await menu.getByRole("menuitem", { name: "Favorite" }).click();
+      assert.equal(await page.locator("#context-menu:visible").count(), 0);
+      assert.match((await fileNames(page, "⭐️ Favorite"))[0], savedName("Sailing at noon.svg"));
+
+      await page.getByRole("button", { name: "Right-click the picture, or show the menu" }).click();
+      await menu.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.reaction), "thumbs-up", "the menu takes the keyboard");
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.reaction), "heart");
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#context-menu:visible").count(), 0);
+      await closePage(page);
+    });
+
+    test(`reactions are renamed, redrawn, added up to nine and removed (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      const name = page.getByRole("textbox", { name: "Name of reaction 1" });
+
+      await name.fill("Keep");
+      assert.equal(await page.locator('.listing-folder[data-folder="thumbs-up"] span').first().textContent(), "👍 Keep");
+      assert.equal(await page.locator(".reaction-cell").first().getAttribute("aria-label"), "Keep");
+      assert.ok(await name.evaluate((field) => field === document.activeElement), "typing keeps its place");
+
+      await name.fill("love");
+      assert.equal(await page.locator(".editor-row").first().locator(".editor-problem").textContent(), "Love is already a reaction. Try another name.");
+      assert.equal(await name.getAttribute("aria-invalid"), "true");
+      await name.blur();
+      assert.equal(await name.inputValue(), "Keep", "a refused name is put back");
+
+      await page.getByRole("button", { name: "Icons", exact: true }).click();
+      assert.equal(await page.locator('.reaction-cell .symbol[data-symbol-style="icons"] svg').count(), 5);
+      assert.equal(await page.locator('.history-item .symbol[data-symbol-style="emoji"]').count(), 0);
+      await page.getByRole("button", { name: "Emoji", exact: true }).click();
+      assert.equal(await page.locator(".reaction-cell .symbol").first().textContent(), "👍");
+
+      await page.getByRole("button", { name: "Symbol of reaction 1" }).click();
+      await page.getByRole("group", { name: "Symbols for reaction 1" }).getByRole("button", { name: "rocket" }).click();
+      assert.equal(await page.locator('.listing-folder[data-folder="thumbs-up"] span').first().textContent(), "🚀 Keep");
+      assert.equal(await page.locator(".editor-choices").count(), 0);
+
+      const add = page.getByRole("button", { name: "Add Reaction" });
+      for (let count = 5; count < 9; count += 1) await add.click();
+      assert.equal(await page.locator(".reaction-cell").count(), 9);
+      assert.equal(await add.isVisible(), false, "a full button offers no tenth reaction");
+      assert.equal(await page.locator("#editor-count").textContent(), "9 of 9. The button holds at most 9 reactions.");
+      assert.equal(await page.getByRole("textbox", { name: "Name of reaction 9" }).inputValue(), "New Reaction 4");
+
+      // Nine reactions still fit the window when the button is open.
+      await sample(page, "A file").click();
+      assert.equal(await page.locator(".reaction-cell:visible").count(), 9);
+      const open = await page.locator("#reaction-button").boundingBox();
+      assert.ok(open.x >= 0 && open.x + open.width <= width, `the button with nine reactions is cut off: ${JSON.stringify(open)}`);
+      await page.keyboard.press("Escape");
+      await assertFitsWidth(page, width);
+
+      await page.getByRole("button", { name: "Remove reaction 2" }).click();
+      assert.equal(await page.locator('.listing-folder[data-folder="heart"]').count(), 0);
+      assert.equal(await page.locator(".reaction-cell").count(), 8);
+      assert.equal(await page.locator("#listing-count").textContent(), "2 items", "a removed reaction takes its items with it");
+      assert.equal(await page.locator("#editor-count").textContent(), "8 of 9");
+      await closePage(page);
+    });
+
+    test(`the downloads say they are not published until they have an address (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      const downloads = page.locator('[data-release-link="diskImageAddress"]');
+      assert.equal(await downloads.count(), 2);
+      for (const download of await downloads.all()) {
+        assert.equal(await download.getAttribute("href"), null);
+        assert.equal(await download.getAttribute("aria-disabled"), "true");
+      }
+      assert.equal(
+        await page.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
+        "Version 0.1.0 needs macOS 14 or later. The signed build is not published yet.",
+      );
+      assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
+      assert.equal(await page.locator('[data-release-link="sourceAddress"]').isVisible(), false);
+      await closePage(page);
+
+      const published = await openPage(width, publishedServer.origin);
+      for (const download of await published.locator('[data-release-link="diskImageAddress"]').all()) {
+        assert.equal(await download.getAttribute("href"), "https://example.com/Universal-Like-Button.dmg");
+        assert.equal(await download.getAttribute("aria-disabled"), null);
+      }
+      assert.equal(
+        await published.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
+        "Version 1.2.0 needs macOS 14 or later. Signed and notarized.",
+      );
+      assert.equal(await published.getByRole("link", { name: "Add to Chrome" }).getAttribute("href"), "https://example.com/extension");
+      assert.equal(await published.getByRole("link", { name: "Source" }).getAttribute("href"), "https://example.com/source");
+      await assertFitsWidth(published, width);
+      await closePage(published);
+    });
+  }
+}

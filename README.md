@@ -125,6 +125,31 @@ copy reloads itself within half a minute of it.
 npm --prefix BrowserExtensionTests run record-extension-version
 ```
 
+The web page in `docs/` is plain files with no build step. Its tests drive it in the
+Chromium and WebKit builds from Playwright's cache, at 320 pixels and at a desktop
+width.
+
+```bash
+npm --prefix PageTests install
+```
+
+```bash
+npm --prefix PageTests test
+```
+
+To look at the page, serve the directory and open `http://127.0.0.1:4173`:
+
+```bash
+python3 -m http.server 4173 --bind 127.0.0.1 --directory docs
+```
+
+After a change to the list of icons in `Scripts/write_page_icons.swift`, write their
+outlines again:
+
+```bash
+swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
+```
+
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
 environment, replaces the default store location, `~/Downloads/ulb`.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
@@ -139,6 +164,8 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
+| `docs` | The web page that presents the application and offers it for download: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
+| `PageTests` | Node and Playwright tests for the page. |
 
 ## Decisions
 
@@ -281,5 +308,23 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   the save. A copy installed from a store or a package never reloads itself: the
   browser updates those. A version raised over files that do not run still needs
   Reload pressed by hand.
+- **The web page is a working copy of the button, not pictures of it.** The page in
+  `docs/` floats the button over itself; whatever is dragged onto it, from the page or
+  from outside, is filed in a folder listing and a history drawn in the page, by the
+  application's own rules for names (`docs/demonstrationStore.js`). It starts with
+  three examples so that it reads without being used. Selecting a sample and then a
+  reaction does the same without a drag, for touch screens and the keyboard. Nothing
+  dropped leaves the page's memory. The rendering tests' pictures are not used: they
+  show made-up content, and the pictures of real use show personal items.
+- **The page is served from `docs/` on the main branch**, which GitHub Pages does
+  without a workflow; it has no build step, loads nothing from another site and sets
+  no cookies. Its icons are outlines taken from the application's copy of the Tabler
+  font by `Scripts/write_page_icons.swift`, about forty of them, so the page does not
+  carry the font.
+- **The page never invents a download.** `docs/release.js` holds the version and the
+  addresses of the disk image, the extension's page in the Chrome Web Store and the
+  source. An address that is null shows its control as unavailable with a sentence
+  saying it is not published; a test holds the version and the minimum macOS to
+  `project.yml`. The page is to be published when a notarized disk image exists.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
   accepted, and no request can name a file on the machine.

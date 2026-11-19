@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Universal Like Button: a like button for everything on your Mac</title>
+  <meta name="description" content="A floating reaction button for macOS. Drag an image, a file, a link or text onto it, drop on a reaction, and it is saved as an ordinary file in a folder named for that reaction.">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="page.css">
+  <script type="module" src="page.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to the content</a>
+
+  <header class="masthead">
+    <a class="masthead-name" href="#main">Universal Like Button</a>
+    <nav class="masthead-links" aria-label="Sections">
+      <a href="#files">Files</a>
+      <a href="#history">History</a>
+      <a href="#browser">Browser</a>
+      <a href="#reactions">Reactions</a>
+      <a href="#install">Download</a>
+    </nav>
+  </header>
+
+  <!-- The page's working copy of the application's button. It comes before the content
+       so that the keyboard reaches it first; page.js fills it with the reactions. -->
+  <div id="reaction-button" class="reaction-button" role="toolbar" aria-label="Reaction button"></div>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-words">
+        <h1 id="hero-heading">A like button for everything on your Mac</h1>
+        <p class="lede">Drag an image, a file, a link or a piece of text onto a small floating button and drop it on a reaction. It is saved as an ordinary file, in a folder named for that reaction.</p>
+        <div class="release-control">
+          <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Download for macOS</a>
+          <p class="release-note" data-release-note="diskImageAddress"></p>
+        </div>
+      </div>
+      <div class="hero-try">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Lighthouse at dusk","fileName":"lighthouse.svg","source":"This page","picture":"samples/lighthouse.svg"}'>
+          <img src="samples/lighthouse.svg" alt="A lighthouse at dusk, drawn in flat colours" width="480" height="320" draggable="false">
+        </div>
+        <p class="hero-hint"><span data-icon="hand-move"></span><span>The button is on this page too. Drag the picture onto it, or select the picture and then a reaction.</span></p>
+      </div>
+    </section>
+
+    <section id="try" aria-labelledby="try-heading">
+      <h2 id="try-heading">Anything can be liked</h2>
+      <p class="section-lede">The button takes whatever a drag carries. Each of these is a different kind; drop them on different reactions.</p>
+      <div class="samples">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Houseplant by the window","fileName":"houseplant.svg","source":"This page","picture":"samples/houseplant.svg"}'>
+          <img src="samples/houseplant.svg" alt="A houseplant in a clay pot by a window" width="480" height="320" draggable="false">
+          <span class="sample-kind">An image</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"links","title":"Like button - Wikipedia","address":"https://en.wikipedia.org/wiki/Like_button","source":"en.wikipedia.org"}'>
+          <span class="sample-link"><span data-icon="link"></span>en.wikipedia.org/wiki/Like_button</span>
+          <span class="sample-kind">A link</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"text","text":"Our life is frittered away by detail.","source":"This page"}'>
+          <span class="sample-quotation">Our life is frittered away by detail.</span>
+          <span class="sample-kind">A passage of text</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"files","fileName":"Packing list.pdf","source":"This page"}'>
+          <span class="sample-file"><span data-icon="file"></span>Packing list.pdf</span>
+          <span class="sample-kind">A file</span>
+        </div>
+      </div>
+      <p class="aside">Something of your own works too: drag a photo from the Finder, a tab's address or a paragraph from another window onto the button. It is kept in this page's memory only and is gone when the page is closed.</p>
+    </section>
+
+    <section id="files" aria-labelledby="files-heading">
+      <div class="section-words">
+        <h2 id="files-heading">Your likes are ordinary files</h2>
+        <p class="section-lede">Everything saved is a file in <code>~/Downloads/ulb</code>, in a folder named for its reaction. There is no database and no account, so nothing is locked in.</p>
+        <ul class="points">
+          <li>Put a file into a reaction's folder in the Finder and it is in the history a moment later.</li>
+          <li>Move a file to another folder to change its reaction. Rename a folder to rename the reaction.</li>
+          <li>Links are <code>.webloc</code> files and text is <code>.txt</code> files. Get Info shows where each one came from.</li>
+        </ul>
+      </div>
+      <div class="window" aria-label="The store's folder as the Finder would list it">
+        <div class="window-bar">
+          <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="window-title"><span data-icon="folder"></span>ulb</span>
+          <span class="window-count" id="listing-count"></span>
+        </div>
+        <ul class="listing" id="listing"></ul>
+      </div>
+    </section>
+
+    <section id="history" aria-labelledby="history-heading">
+      <h2 id="history-heading">A history you can search</h2>
+      <p class="section-lede">Click a reaction on the button to open the history there. It lists every reaction and every kind with its count, and shows items under the day they were saved.</p>
+      <div class="window history" aria-label="The history window">
+        <div class="history-sidebar" id="history-sidebar"></div>
+        <div class="history-main">
+          <div class="history-bar">
+            <p class="history-title"><strong id="history-title">All Items</strong> <span id="history-count"></span></p>
+            <label class="search-field">
+              <span data-icon="search"></span>
+              <span class="visually-hidden">Search the history</span>
+              <input id="history-search" type="search" placeholder="Search" autocomplete="off">
+            </label>
+          </div>
+          <div class="history-items" id="history-items"></div>
+        </div>
+      </div>
+      <ul class="points points-row">
+        <li>Images, videos and documents show Quick Look thumbnails; Space opens Quick Look.</li>
+        <li>Search finds items by their name, title, page, web address or text.</li>
+        <li>Drag an item out of the window to give it to another application.</li>
+      </ul>
+    </section>
+
+    <section id="browser" aria-labelledby="browser-heading">
+      <div class="section-words">
+        <h2 id="browser-heading">In the browser, on a right-click</h2>
+        <p class="section-lede">With the extension, a right-click offers Save with reaction. The menu names what it will save: an image, a video, the selected text, a link or the page.</p>
+        <ul class="points">
+          <li>The browser starts the application itself to do the saving, so the button need not be running.</li>
+          <li>On X, where the browser's menu offers no image or video, a bar of the reactions appears beside the menu. One click saves the image at the size it was posted, or the video as a file.</li>
+          <li>A Chromium browser is needed. It is tested in Chromium; Brave and Microsoft Edge are registered but untested. Safari is not supported yet.</li>
+        </ul>
+      </div>
+      <div class="window browser" id="browser-window" aria-label="A browser window showing a picture">
+        <div class="window-bar">
+          <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="browser-address">example.com/sailing</span>
+        </div>
+        <div class="browser-page">
+          <img id="browser-picture" src="samples/sailboat.svg" alt="A sailing boat at noon, drawn in flat colours" width="480" height="320" draggable="false">
+          <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">Right-click the picture, or show the menu</button>
+          <div class="context-menu" id="context-menu" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="reactions" aria-labelledby="reactions-heading">
+      <div class="section-words">
+        <h2 id="reactions-heading">Reactions of your own</h2>
+        <p class="section-lede">The button holds up to nine reactions. Name them, choose a symbol for each, and show them as emoji or as icons. Every change here reaches the button, the folders and the history above.</p>
+        <ul class="points">
+          <li>In the application a reaction can also carry a picture, any emoji and any of the Tabler icons, and reactions can be dragged into order.</li>
+          <li>The first reaction is where the clipboard shortcut, Control-Option-Command-L, saves.</li>
+        </ul>
+      </div>
+      <div class="editor" id="editor">
+        <div class="editor-style" role="group" aria-label="Show reactions as">
+          <span class="editor-style-label">Show reactions as</span>
+          <button type="button" data-style="emoji" aria-pressed="false">Emoji</button>
+          <button type="button" data-style="icons" aria-pressed="false">Icons</button>
+        </div>
+        <ul class="editor-rows" id="editor-rows"></ul>
+        <div class="editor-foot">
+          <button type="button" class="quiet-action" id="add-reaction"><span data-icon="plus"></span>Add Reaction</button>
+          <span class="editor-count" id="editor-count"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">What it touches</h2>
+      <div class="cards">
+        <article class="card">
+          <h3><span data-icon="cloud-off"></span>No account, no server</h3>
+          <p>The application keeps nothing anywhere but your Downloads folder. It uses the network only to fetch an image or a video you chose to save from a browser.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="lock"></span>No watching the screen</h3>
+          <p>Dragging onto the button needs no privacy permission: no Accessibility and no Screen Recording. On first use macOS asks to let the application use the Downloads folder, where it keeps what you save.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="puzzle"></span>A narrow extension</h3>
+          <p>The extension adds the menu and talks to the application. It has no standing access to sites and no script in any page, with one exception: on X it listens for the right-click and shows the bar.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="trash"></span>Nothing deleted for good</h3>
+          <p>Removing an item or a reaction moves its file or folder to the Trash, so a mistake can be put back. A save never overwrites another file.</p>
+        </article>
+      </div>
+      <p class="aside">This page sets no cookies, loads nothing from other sites and counts no visits.</p>
+    </section>
+
+    <section id="install" aria-labelledby="install-heading">
+      <h2 id="install-heading">Download</h2>
+      <p class="section-lede">The first step alone is a working button. The other two add the browser.</p>
+      <ol class="steps">
+        <li class="step">
+          <h3>Get the application</h3>
+          <p>Open the disk image and drag Universal Like Button into Applications. It runs from the menu bar and puts the button on the screen.</p>
+          <div class="release-control">
+            <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Download for macOS</a>
+            <p class="release-note" data-release-note="diskImageAddress"></p>
+          </div>
+        </li>
+        <li class="step">
+          <h3>Add the extension</h3>
+          <p>For Save with reaction on a right-click, and the bar on X, in a Chromium browser.</p>
+          <div class="release-control">
+            <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>Add to Chrome</a>
+            <p class="release-note" data-release-note="extensionAddress"></p>
+          </div>
+        </li>
+        <li class="step">
+          <h3>Connect the two</h3>
+          <p>In the application's menu bar item, choose Install Browser Integration. The two steps work in either order; choose it again if the application is moved.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Universal Like Button <span data-release-text="version"></span></p>
+    <p>Icons from <a href="https://tabler.io/icons">Tabler</a>, MIT licence. <a data-release-link="sourceAddress" hidden>Source</a></p>
+  </footer>
+
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+</body>
+</html>

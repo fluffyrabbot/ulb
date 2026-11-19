@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2a5c"/>
+      <stop offset="0.55" stop-color="#c8557a"/>
+      <stop offset="1" stop-color="#ffb65c"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff3c4" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#fff3c4" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="320" fill="url(#sky)"/>
+  <circle cx="120" cy="214" r="34" fill="#ffe08a"/>
+  <rect y="214" width="480" height="106" fill="#2a3f6e"/>
+  <rect x="86" y="226" width="68" height="4" rx="2" fill="#ffd27a" opacity="0.7"/>
+  <rect x="98" y="240" width="44" height="4" rx="2" fill="#ffd27a" opacity="0.5"/>
+  <rect x="108" y="254" width="24" height="4" rx="2" fill="#ffd27a" opacity="0.35"/>
+  <polygon points="322,96 480,52 480,132" fill="url(#beam)"/>
+  <path d="M250 320 L270 250 Q300 222 340 226 Q392 214 480 236 L480 320 Z" fill="#1b1f3a"/>
+  <polygon points="304,232 312,108 340,108 348,232" fill="#f6f1e7"/>
+  <polygon points="307.500,178 309.500,148 342.500,148 344.500,178" fill="#d9453d"/>
+  <rect x="306" y="100" width="40" height="8" rx="2" fill="#1b1f3a"/>
+  <rect x="313" y="80" width="26" height="20" fill="#ffe9a3"/>
+  <polygon points="309,80 326,62 343,80" fill="#d9453d"/>
+  <rect x="320" y="204" width="12" height="28" rx="6" fill="#1b1f3a"/>
+  <circle cx="60" cy="48" r="1.500" fill="#fff"/>
+  <circle cx="190" cy="30" r="1.200" fill="#fff"/>
+  <circle cx="246" cy="74" r="1.300" fill="#fff"/>
+  <circle cx="420" cy="26" r="1.500" fill="#fff"/>
+</svg>
