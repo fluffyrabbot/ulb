@@ -129,6 +129,17 @@ final class TemporaryStore {
         #expect(try temporary.store.items().map(\.id) == [newer.id, older.id])
     }
 
+    @Test func itemsCapturedAtTheSameInstantKeepAStableOrder() throws {
+        let temporary = try TemporaryStore()
+        for index in 0..<8 {
+            try temporary.store.save(Capture(content: .text("note \(index)")), reaction: heart, method: .drop, date: date)
+        }
+        let first = try temporary.store.items().map(\.id)
+        #expect(first.count == 8)
+        #expect(first == first.sorted { $0.uuidString > $1.uuidString })
+        #expect(try temporary.store.items().map(\.id) == first)
+    }
+
     @Test func removedItemIsGone() throws {
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(

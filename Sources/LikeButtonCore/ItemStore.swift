@@ -80,7 +80,10 @@ public struct ItemStore: Sendable {
             guard let data = try? Data(contentsOf: directory.appending(path: Self.recordFileName)) else { return nil }
             return try? Self.decoder.decode(Item.self, from: data)
         }
-        return items.sorted { $0.captureDate > $1.captureDate }
+        // Items captured in the same millisecond are ordered by identifier, so the order is stable.
+        return items.sorted { left, right in
+            (left.captureDate, left.id.uuidString) > (right.captureDate, right.id.uuidString)
+        }
     }
 
     /// Deletes an item and its payload file.
