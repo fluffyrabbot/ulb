@@ -53,31 +53,66 @@ import LikeButtonCore
         }
     }
 
-    /// The distance in points from the top of a rendered history to the reaction bar:
-    /// the first row, scanning down the bar's first segment, that differs from the background.
-    private func reactionBarOffset(in bitmap: NSBitmapImageRep, height: CGFloat) throws -> CGFloat {
-        let x = bitmap.pixelsWide * 14 / 100
-        let background = try #require(bitmap.colorAt(x: x, y: 0))
-        let row = (0..<bitmap.pixelsHigh).first { bitmap.colorAt(x: x, y: $0) != background }
-        return CGFloat(try #require(row)) * height / CGFloat(bitmap.pixelsHigh)
+    /// Draws a history in an offscreen window of the given size, once every image and
+    /// file thumbnail it shows has been made, so the drawing does not depend on timing.
+    private func renderHistory(_ history: History, width: CGFloat = 960, height: CGFloat = 520, named name: String) async throws -> NSBitmapImageRep {
+        for item in history.visibleItems {
+            if case .image = item.payload {
+                _ = await history.thumbnails.thumbnail(of: history.store.fileURL(of: item), side: ThumbnailView.side, scale: 2)
+            }
+        }
+        let hosting = NSHostingView(rootView: HistoryView(history: history))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        return try render(hosting, named: name)
     }
 
-    @Test func reactionBarStaysAtTheTopOfAnEmptyHistory() throws {
+    /// How many pixels of a bitmap are the pure red of the test image, counted on a coarse grid.
+    private func redPixelCount(in bitmap: NSBitmapImageRep) -> Int {
+        var count = 0
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                // Quick Look's thumbnail is colour managed, so the red is not exactly pure.
+                if color.redComponent > 0.75 && color.greenComponent < 0.35 && color.blueComponent < 0.35 { count += 1 }
+            }
+        }
+        return count
+    }
+
+    @Test func emptyHistoryRendersItsSidebarAndSaysThereIsNothingYet() async throws {
         let temporary = try TemporaryStore()
         let history = History(store: temporary.store, reactions: reactions)
-        let hosting = NSHostingView(rootView: HistoryView(history: history))
-        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 520)
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try render(hosting, named: "history-empty")
-        #expect(try reactionBarOffset(in: bitmap, height: 520) < 20)
+        #expect(history.visibleDays().isEmpty)
+        #expect(Reaction.standard.allSatisfy { history.count(in: .reaction($0.id)) == 0 })
+        let bitmap = try await renderHistory(history, named: "history-empty")
+        #expect(redPixelCount(in: bitmap) == 0)
     }
 
-    @Test func historyShowsStoredItems() throws {
+    /// The sidebar on its own: inside the split view it is drawn on a translucent
+    /// material, which a drawing without a screen leaves blank.
+    @Test func sidebarListsEveryReactionAndKindWithTheirCounts() async throws {
+        let temporary = try storeWithAnImageAndAText()
+        let history = History(store: temporary.store, reactions: reactions)
+        let hosting = NSHostingView(rootView: HistorySidebar(history: history).frame(width: 220, height: 480))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        _ = try render(hosting, named: "history-sidebar")
+        #expect(history.count(in: .reaction(reactions[1].id)) == 1)
+        #expect(history.count(in: .kind(.images)) == 1)
+    }
+
+    @Test func historyShowsStoredItems() async throws {
         let temporary = try TemporaryStore()
         let photo = temporary.directory.appending(path: "photo.png")
         try imageData(.png).write(to: photo)
         let application = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
-        // Explicit dates fix the order: the image is the oldest item and the text the newest.
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         try temporary.store.save(
             Capture(content: .file(photo)), reaction: reactions[1], method: .drop, application: application, date: start
@@ -93,17 +128,13 @@ import LikeButtonCore
 
         let history = History(store: temporary.store, reactions: reactions)
         #expect(history.items.count == 3)
-        #expect(history.items(withReaction: reactions[3].id).map(\.payload) == [.link(URL(string: "https://example.com/article")!)])
-        #expect(history.items(withReaction: reactions[4].id).isEmpty)
+        #expect(history.items(in: .reaction(reactions[3].id)).map(\.payload) == [.link(URL(string: "https://example.com/article")!)])
+        #expect(history.items(in: .reaction(reactions[4].id)).isEmpty)
         #expect(history.symbol(of: history.items[0]) == reactions[0].symbol)
+        #expect(history.visibleDays().map(\.items.count) == [3])
 
-        let hosting = NSHostingView(rootView: HistoryView(history: history))
-        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 420)
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try render(hosting, named: "history")
-        // The image item is the oldest, so its thumbnail is in the third cell of the first row.
-        let thumbnail = try #require(bitmap.colorAt(x: bitmap.pixelsWide * 5 / 6, y: bitmap.pixelsHigh * 3 / 10))
-        #expect(thumbnail.redComponent > 0.8 && thumbnail.greenComponent < 0.2)
+        let bitmap = try await renderHistory(history, named: "history")
+        #expect(redPixelCount(in: bitmap) > 100, "the image's thumbnail is drawn")
 
         try history.remove(history.items[0])
         #expect(history.items.count == 2)
@@ -123,36 +154,35 @@ import LikeButtonCore
         return temporary
     }
 
-    /// The colour in the middle of the first cell's thumbnail in a rendered 760 by 420 history.
-    private func firstThumbnailColor(of history: History, named name: String) throws -> NSColor {
-        let hosting = NSHostingView(rootView: HistoryView(history: history))
-        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 420)
-        hosting.layoutSubtreeIfNeeded()
-        let bitmap = try render(hosting, named: name)
-        return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 6, y: bitmap.pixelsHigh * 3 / 10))
-    }
-
-    @Test func historyShowsOnlyTheSelectedReaction() throws {
+    @Test func historyShowsOnlyTheChosenSection() async throws {
         let temporary = try storeWithAnImageAndAText()
-        let isRed = { (color: NSColor) in color.redComponent > 0.8 && color.greenComponent < 0.2 }
 
-        // Every item: the newer text is first, so the first cell is not the image.
-        let everything = History(store: temporary.store, reactions: reactions)
-        #expect(everything.visibleItems.count == 2)
-        #expect(!isRed(try firstThumbnailColor(of: everything, named: "history-all")))
-
-        // The image's reaction: the image is the only item, so it is first.
         let images = History(store: temporary.store, reactions: reactions)
-        images.selectedReactionIdentifier = reactions[1].id
+        images.section = .reaction(reactions[1].id)
         #expect(images.visibleItems.count == 1)
         #expect(images.visibleItems.first?.id.hasSuffix(" photo.png") == true)
-        #expect(isRed(try firstThumbnailColor(of: images, named: "history-selected-reaction")))
+        #expect(redPixelCount(in: try await renderHistory(images, named: "history-chosen-reaction")) > 100)
 
-        // A reaction with nothing under it shows no item at all.
+        let text = History(store: temporary.store, reactions: reactions)
+        text.section = .kind(.text)
+        #expect(text.visibleItems.map(\.payload) == [.text("A sentence worth keeping.")])
+        #expect(redPixelCount(in: try await renderHistory(text, named: "history-chosen-kind")) == 0)
+
         let nothing = History(store: temporary.store, reactions: reactions)
-        nothing.selectedReactionIdentifier = reactions[4].id
+        nothing.section = .reaction(reactions[4].id)
         #expect(nothing.visibleItems.isEmpty)
-        #expect(!isRed(try firstThumbnailColor(of: nothing, named: "history-empty-reaction")))
+        #expect(redPixelCount(in: try await renderHistory(nothing, named: "history-empty-reaction")) == 0)
+    }
+
+    @Test func aSearchWithNoMatchShowsNoItemAndANarrowWindowStillDrawsOneColumn() async throws {
+        let temporary = try storeWithAnImageAndAText()
+        let history = History(store: temporary.store, reactions: reactions)
+        history.searchText = "nothing like this"
+        #expect(history.visibleItems.isEmpty)
+        #expect(redPixelCount(in: try await renderHistory(history, named: "history-no-match")) == 0)
+        history.searchText = ""
+        #expect(redPixelCount(in: try await renderHistory(history, width: 620, named: "history-narrow")) > 100)
+        #expect(HistoryContent.columnCount(width: 150) == 1)
     }
 
     @Test func aVideoIsToldFromOtherFilesByItsName() {

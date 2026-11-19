@@ -49,42 +49,51 @@ import LikeButtonCore
         let tall = temporary.directory.appending(path: "tall.png")
         try pngData(width: 90, height: 160).write(to: tall)
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        // Newest first, three to a row at this width: the note is the first cell of the
-        // first row and the tall image the first cell of the second, directly below it.
+        // Newest first, two to a row beside the sidebar at this width: the note is the
+        // first cell of the first row and the tall image the first of the second.
         try temporary.store.save(Capture(content: .file(tall)), reaction: reactions[1], method: .drop, date: start)
-        for (offset, text) in ["a filler", "another filler", "the note above"].enumerated() {
-            try temporary.store.save(
-                Capture(content: .text(text)), reaction: reactions[0], method: .clipboard,
-                date: start.addingTimeInterval(Double(offset + 1) * 60)
-            )
-        }
+        try temporary.store.save(Capture(content: .text("a filler")), reaction: reactions[0], method: .clipboard, date: start.addingTimeInterval(60))
+        // Only the note has a page, so only its menu offers Open Page.
+        try temporary.store.save(
+            Capture(content: .text("the note above"), pageURL: URL(string: "https://example.com/note")),
+            reaction: reactions[0], method: .clipboard, date: start.addingTimeInterval(120)
+        )
         let history = History(store: temporary.store, reactions: reactions)
         #expect(history.items.map(\.payload).first == .text("the note above"))
         let tallImage = try #require(history.items.last)
         #expect(tallImage.payload == .image(fileName: temporary.store.fileURL(of: tallImage).lastPathComponent))
         #expect(tallImage.id.hasSuffix(" tall.png"))
+        _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: tallImage), side: ThumbnailView.side, scale: 2)
 
+        let size = NSSize(width: 760, height: 520)
         let hosting = NSHostingView(rootView: HistoryView(history: history))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 520), styleMask: [.borderless], backing: .buffered, defer: true
-        )
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
+        #expect(history.columnCount == 2)
 
-        // The middle of the first cell's thumbnail: below the reaction bar, in window coordinates.
-        let point = NSPoint(x: 130, y: 520 - 49 - 12 - 8 - 55)
+        // Down the first column of the grid, the first point with a cell's menu is the
+        // top of the first cell; its thumbnail's middle is some 70 points below.
+        let x = try #require(stride(from: 150.0, to: 400, by: 10).first { x in
+            (try? contextMenu(of: hosting, in: window, at: NSPoint(x: x, y: size.height - 200)))?.items.contains { $0.title == "Move to Trash" } == true
+        })
+        let top = try #require(stride(from: size.height - 30, to: 0, by: -4).first { y in
+            (try? contextMenu(of: hosting, in: window, at: NSPoint(x: x, y: y)))?.items.contains { $0.title == "Move to Trash" } == true
+        })
+        let point = NSPoint(x: x, y: top - 70)
         let menu = try contextMenu(of: hosting, in: window, at: point)
-        let delete = try #require(menu.items.firstIndex { $0.title == "Move to Trash" })
-        menu.performActionForItem(at: delete)
+        #expect(menu.items.contains { $0.title == "Open Page" }, "the menu at the note's thumbnail is the note's")
+        let trash = try #require(menu.items.firstIndex { $0.title == "Move to Trash" })
+        menu.performActionForItem(at: trash)
 
         let remaining = try temporary.store.items().map(\.payload)
         #expect(!remaining.contains(.text("the note above")))
         #expect(remaining.contains(tallImage.payload))
+        #expect(remaining.count == 2)
         // In the Trash, from where it can be put back.
         let trashed = try FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false))
         #expect(trashed.count == 1 && trashed[0].hasSuffix(" the note above.txt"))
-        #expect(remaining.count == 3)
     }
 }

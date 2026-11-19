@@ -1,18 +1,70 @@
 import AppKit
 import LikeButtonCore
 import Observation
-import SwiftUI
 import UniformTypeIdentifiers
 
-/// The stored items as the history window shows them.
+/// What an item is, as the history's sidebar sorts items by it.
+enum ItemKind: String, CaseIterable, Hashable, Sendable {
+    case images, videos, links, text, files
+
+    var title: String {
+        switch self {
+        case .images: "Images"
+        case .videos: "Videos"
+        case .links: "Links"
+        case .text: "Text"
+        case .files: "Other Files"
+        }
+    }
+
+    /// The SF Symbol shown beside the kind.
+    var symbolName: String {
+        switch self {
+        case .images: "photo"
+        case .videos: "film"
+        case .links: "link"
+        case .text: "text.alignleft"
+        case .files: "doc"
+        }
+    }
+}
+
+/// A part of the history the sidebar can show: everything, one reaction, or one kind.
+enum HistorySection: Hashable, Sendable {
+    case all
+    case reaction(String)
+    case kind(ItemKind)
+}
+
+/// The visible items captured on one calendar day, under a heading.
+struct HistoryDay: Identifiable, Equatable {
+    /// The start of the day.
+    let start: Date
+    let title: String
+    let items: [Item]
+    var id: Date { start }
+}
+
+/// The stored items as the history window shows them, and what is selected among them.
 @MainActor
 @Observable
 final class History {
     private(set) var items: [Item] = []
-    /// The reaction whose items the window shows, or nil for every item.
-    var selectedReactionIdentifier: String?
+    /// The part of the history the window shows.
+    var section: HistorySection = .all {
+        didSet { if section != oldValue { selection = [] } }
+    }
+    /// Words every shown item must contain, in its name, titles, addresses or text.
+    var searchText = ""
+    /// The identifiers of the selected items.
+    var selection: Set<Item.ID> = []
+    /// The item a Shift-click or Shift-arrow extends the selection from.
+    private(set) var selectionAnchor: Item.ID?
+    /// The item keyboard moves start from: the end of the selection last reached.
+    private var focus: Item.ID?
     let store: ItemStore
     let reactions: [Reaction]
+    let thumbnails = ThumbnailLoader()
 
     init(store: ItemStore, reactions: [Reaction]) {
         self.store = store
@@ -20,26 +72,209 @@ final class History {
         reload()
     }
 
+    /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
         items = (try? store.items()) ?? []
+        let existing = Set(items.map(\.id))
+        selection.formIntersection(existing)
+        if let anchor = selectionAnchor, !existing.contains(anchor) { selectionAnchor = nil }
     }
 
-    /// Moves an item's file to the Trash.
-    func remove(_ item: Item) throws {
-        defer { reload() }
-        try store.remove(item)
+    // MARK: - Sections and search
+
+    func items(in section: HistorySection) -> [Item] {
+        switch section {
+        case .all: items
+        case .reaction(let identifier): items.filter { $0.reactionIdentifier == identifier }
+        case .kind(let kind): items.filter { Self.kind(of: $0) == kind }
+        }
     }
 
-    func items(withReaction identifier: String?) -> [Item] {
-        guard let identifier else { return items }
-        return items.filter { $0.reactionIdentifier == identifier }
+    func count(in section: HistorySection) -> Int { items(in: section).count }
+
+    /// The items the window shows: those of the section that match the search, newest first.
+    var visibleItems: [Item] {
+        let words = searchText.split(whereSeparator: \.isWhitespace)
+        let inSection = items(in: section)
+        guard !words.isEmpty else { return inSection }
+        return inSection.filter { item in
+            let text = searchableText(of: item)
+            return words.allSatisfy { text.localizedStandardContains($0) }
+        }
     }
 
-    /// The items the window shows: those of the selected reaction, or every item.
-    var visibleItems: [Item] { items(withReaction: selectedReactionIdentifier) }
+    /// Everything a search looks through for an item.
+    func searchableText(of item: Item) -> String {
+        var parts = [item.id, item.provenance.title, item.provenance.pageTitle, item.provenance.application?.name]
+        parts += [item.provenance.sourceURL?.absoluteString, item.provenance.pageURL?.absoluteString]
+        switch item.payload {
+        case .link(let url): parts.append(url.absoluteString)
+        case .text(let text): parts.append(text)
+        case .image, .file: break
+        }
+        return parts.compactMap { $0 }.joined(separator: "\n")
+    }
 
-    /// Whether a stored file is a video, judged by its name. A video the application
-    /// fetched is named from its bytes; a dropped file keeps the name it had.
+    /// The visible items grouped by the day they were captured, newest day first.
+    func visibleDays(now: Date = Date(), calendar: Calendar = .current) -> [HistoryDay] {
+        var days: [HistoryDay] = []
+        for item in visibleItems {
+            let start = calendar.startOfDay(for: item.captureDate)
+            if let last = days.last, last.start == start {
+                days[days.count - 1] = HistoryDay(start: start, title: last.title, items: last.items + [item])
+            } else {
+                days.append(HistoryDay(start: start, title: Self.dayTitle(of: start, now: now, calendar: calendar), items: [item]))
+            }
+        }
+        return days
+    }
+
+    /// A day's heading: Today, Yesterday, a weekday within the past week, else the date,
+    /// with the year only when it is not this year.
+    static func dayTitle(of day: Date, now: Date, calendar: Calendar) -> String {
+        let today = calendar.startOfDay(for: now)
+        let daysAgo = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 0
+        var style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
+        style.locale = calendar.locale ?? .current
+        switch daysAgo {
+        case 0: return "Today"
+        case 1: return "Yesterday"
+        case 2..<7: return day.formatted(style.weekday(.wide))
+        default:
+            let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
+            return day.formatted(sameYear ? style.month(.wide).day() : style.month(.wide).day().year())
+        }
+    }
+
+    // MARK: - Selection
+
+    /// The selected items, in the order the window shows them.
+    var selectedItems: [Item] { visibleItems.filter { selection.contains($0.id) } }
+
+    /// Selects an item as a click does: alone; added or removed with Command; or the
+    /// run from the anchor to it with Shift.
+    func select(_ identifier: Item.ID, toggling: Bool = false, extending: Bool = false) {
+        let order = visibleItems.map(\.id)
+        if extending, let anchor = selectionAnchor,
+           let from = order.firstIndex(of: anchor), let to = order.firstIndex(of: identifier) {
+            selection = Set(order[min(from, to)...max(from, to)])
+            focus = identifier
+            return
+        }
+        if toggling {
+            if selection.contains(identifier) { selection.remove(identifier) } else { selection.insert(identifier) }
+        } else {
+            selection = [identifier]
+        }
+        selectionAnchor = identifier
+        focus = identifier
+    }
+
+    func selectAll() {
+        selection = Set(visibleItems.map(\.id))
+    }
+
+    /// Moves the selection by `offset` places in the order shown, as an arrow key does:
+    /// one place for Left and Right, a row for Up and Down, stopping at either end. With
+    /// `extending`, the run from the anchor grows or shrinks instead. Returns the item
+    /// moved to.
+    @discardableResult
+    func moveSelection(by offset: Int, extending: Bool = false) -> Item.ID? {
+        let order = visibleItems.map(\.id)
+        guard !order.isEmpty else { return nil }
+        let current = [focus, selectionAnchor].compactMap { $0 }.first { selection.contains($0) }
+            ?? order.first { selection.contains($0) }
+        let target: Int
+        if let current, let index = order.firstIndex(of: current) {
+            target = min(max(index + offset, 0), order.count - 1)
+        } else {
+            target = offset < 0 ? order.count - 1 : 0
+        }
+        let identifier = order[target]
+        if extending, let anchor = selectionAnchor, let from = order.firstIndex(of: anchor) {
+            selection = Set(order[min(from, target)...max(from, target)])
+        } else {
+            selection = [identifier]
+            selectionAnchor = identifier
+        }
+        focus = identifier
+        return identifier
+    }
+
+    /// How many items the window shows in a row now, which Up and Down move by.
+    var columnCount = 1
+
+    /// Moves the selection a row up (`direction` -1) or down (1) as the window lays the
+    /// items out: rows of `columnCount` under each day's heading. It keeps its column,
+    /// or takes the last item of a shorter row. Returns the item moved to.
+    @discardableResult
+    func moveSelection(vertically direction: Int, extending: Bool = false) -> Item.ID? {
+        let columns = max(columnCount, 1)
+        var rows: [[Item.ID]] = []
+        for day in visibleDays() {
+            let identifiers = day.items.map(\.id)
+            rows += stride(from: 0, to: identifiers.count, by: columns).map { Array(identifiers[$0..<min($0 + columns, identifiers.count)]) }
+        }
+        let current = [focus, selectionAnchor].compactMap { $0 }.first { selection.contains($0) }
+        guard let current,
+              let row = rows.firstIndex(where: { $0.contains(current) }),
+              let column = rows[row].firstIndex(of: current)
+        else { return moveSelection(by: direction, extending: extending) }
+        let targetRow = min(max(row + direction, 0), rows.count - 1)
+        let target = rows[targetRow][min(column, rows[targetRow].count - 1)]
+        let order = visibleItems.map(\.id)
+        guard let from = order.firstIndex(of: current), let to = order.firstIndex(of: target) else { return nil }
+        return moveSelection(by: to - from, extending: extending)
+    }
+
+    // MARK: - Acting on items
+
+    /// The items an action from a cell's menu acts on: the selection when the cell is in
+    /// it, as in the Finder, else the cell's item alone.
+    func targets(of item: Item) -> [Item] {
+        selection.contains(item.id) ? selectedItems : [item]
+    }
+
+    /// What opening an item opens: a link's address, or the item's file.
+    func openableURL(of item: Item) -> URL {
+        if case .link(let url) = item.payload { return url }
+        return store.fileURL(of: item)
+    }
+
+    /// Moves items' files to the Trash, then selects the item shown after the last of
+    /// them, or before the first when none follows.
+    func remove(_ removed: [Item]) throws {
+        let order = visibleItems.map(\.id)
+        let gone = Set(removed.map(\.id))
+        let positions = removed.compactMap { order.firstIndex(of: $0.id) }
+        defer {
+            reload()
+            let remaining = Set(visibleItems.map(\.id))
+            let kept = { (identifier: Item.ID) in !gone.contains(identifier) && remaining.contains(identifier) }
+            if let last = positions.max(), let first = positions.min(),
+               let next = order[(last + 1)...].first(where: kept) ?? order[..<first].last(where: kept) {
+                selection = [next]
+                selectionAnchor = next
+                focus = next
+            }
+        }
+        for item in removed { try store.remove(item) }
+    }
+
+    func remove(_ item: Item) throws { try remove([item]) }
+
+    // MARK: - Describing items
+
+    static func kind(of item: Item) -> ItemKind {
+        switch item.payload {
+        case .image: .images
+        case .file(let fileName): isVideo(fileName: fileName) ? .videos : .files
+        case .link: .links
+        case .text: .text
+        }
+    }
+
+    /// Whether a stored file is a video, judged by its name.
     nonisolated static func isVideo(fileName: String) -> Bool {
         let fileExtension = (fileName as NSString).pathExtension.lowercased()
         guard !fileExtension.isEmpty else { return false }
@@ -49,146 +284,18 @@ final class History {
         return type.conforms(to: .movie) || type.conforms(to: .video)
     }
 
+    /// What an item is called: the title it was saved with, or its file name without
+    /// the date it starts with and without its extension.
+    static func title(of item: Item) -> String {
+        if let title = item.provenance.pageTitle ?? item.provenance.title, !title.isEmpty { return title }
+        var name = ((item.id as NSString).lastPathComponent as NSString).deletingPathExtension
+        if let range = name.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} "#, options: .regularExpression) {
+            name.removeSubrange(range)
+        }
+        return name
+    }
+
     func symbol(of item: Item) -> String {
         reactions.first { $0.id == item.reactionIdentifier }?.symbol ?? "•"
-    }
-}
-
-struct HistoryView: View {
-    // The selection lives in the model, so a click on the button can choose the tab
-    // of a window that is already open.
-    @Bindable var history: History
-
-    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 12)]
-
-    var body: some View {
-        let items = history.visibleItems
-        VStack(spacing: 0) {
-            Picker("Reaction", selection: $history.selectedReactionIdentifier) {
-                Text("All").tag(String?.none)
-                ForEach(history.reactions) { reaction in
-                    Text("\(reaction.symbol) \(reaction.title)").tag(String?.some(reaction.id))
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(12)
-
-            Divider()
-
-            if items.isEmpty {
-                ContentUnavailableView(
-                    "Nothing here yet",
-                    systemImage: "tray",
-                    description: Text("Drag an image, a link, a file or text onto the floating button.")
-                )
-                // Fills the space under the bar; otherwise the whole column centres in the window.
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(items) { item in
-                            ItemCell(item: item, history: history)
-                        }
-                    }
-                    .padding(12)
-                }
-            }
-        }
-        .frame(minWidth: 520, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity, alignment: .top)
-    }
-}
-
-private struct ItemCell: View {
-    let item: Item
-    let history: History
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            content
-                .frame(maxWidth: .infinity, minHeight: 110, maxHeight: 110)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                // Clipping hides what an image scaled to fill draws outside this frame,
-                // but not where it takes clicks: a tall image would answer for the
-                // cell above it. This limits clicks to the frame too.
-                .contentShape(Rectangle())
-            HStack(spacing: 4) {
-                Text(history.symbol(of: item))
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .padding(8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-        .contextMenu {
-            if let url = openableURL {
-                Button("Open") { NSWorkspace.shared.open(url) }
-            }
-            Button("Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([history.store.fileURL(of: item)])
-            }
-            if let source = item.provenance.sourceURL {
-                Button("Open Source Address") { NSWorkspace.shared.open(source) }
-            }
-            if let page = item.provenance.pageURL {
-                Button("Open Page") { NSWorkspace.shared.open(page) }
-            }
-            Divider()
-            Button("Move to Trash", role: .destructive) {
-                do {
-                    try history.remove(item)
-                } catch {
-                    NSAlert(error: error).runModal()
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch item.payload {
-        case .image:
-            if let file = history.store.payloadFileURL(of: item), let image = NSImage(contentsOf: file) {
-                Image(nsImage: image).resizable().scaledToFill()
-            } else {
-                placeholder(systemImage: "photo", text: "Image")
-            }
-        case .file(let fileName):
-            if History.isVideo(fileName: fileName) {
-                // A fetched video is always named "video": the page's title says more.
-                placeholder(systemImage: "film", text: item.provenance.pageTitle ?? item.provenance.title ?? fileName)
-            } else {
-                placeholder(systemImage: "doc", text: fileName)
-            }
-        case .link(let url):
-            placeholder(systemImage: "link", text: item.provenance.title ?? url.absoluteString)
-        case .text(let text):
-            Text(text)
-                .font(.callout)
-                .lineLimit(5)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
-
-    private func placeholder(systemImage: String, text: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: systemImage).font(.title)
-            Text(text).font(.callout).lineLimit(2).multilineTextAlignment(.center)
-        }
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var openableURL: URL? {
-        if case .link(let url) = item.payload { return url }
-        return history.store.payloadFileURL(of: item)
-    }
-
-    private var caption: String {
-        let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
-        let date = item.captureDate.formatted(date: .abbreviated, time: .shortened)
-        return [origin, date].compactMap { $0 }.joined(separator: " · ")
     }
 }

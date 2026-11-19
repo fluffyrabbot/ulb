@@ -1,0 +1,90 @@
+import AppKit
+import LikeButtonCore
+import Quartz
+import SwiftUI
+
+/// The window the history is shown in. It answers Quick Look for the selected items,
+/// and passes the arrow keys pressed in the Quick Look panel back to the history, so
+/// the preview follows the selection as it does in the Finder. Quick Look calls its
+/// data source and delegate on the main thread, which `@preconcurrency` checks at run time.
+final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
+    let history: History
+
+    init(history: History) {
+        self.history = history
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 620),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        title = "History"
+        contentViewController = NSHostingController(rootView: HistoryView(history: history))
+        setContentSize(NSSize(width: 960, height: 620))
+        contentMinSize = NSSize(width: 620, height: 380)
+        isReleasedWhenClosed = false
+        center()
+        setFrameAutosaveName("History")
+    }
+
+    // MARK: - Quick Look
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = self
+        panel.delegate = self
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+        panel.delegate = nil
+    }
+
+    /// The files Quick Look shows: those of the selected items, in the order shown.
+    private var previewFiles: [URL] {
+        history.selectedItems.map { history.store.fileURL(of: $0) }
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        previewFiles.count
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        let files = previewFiles
+        return files.indices.contains(index) ? files[index] as NSURL : nil
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let extending = event.modifierFlags.contains(.shift)
+        switch Int(event.keyCode) {
+        case 123: history.moveSelection(by: -1, extending: extending)
+        case 124: history.moveSelection(by: 1, extending: extending)
+        case 126: history.moveSelection(vertically: -1, extending: extending)
+        case 125: history.moveSelection(vertically: 1, extending: extending)
+        default: return false
+        }
+        panel.reloadData()
+        return true
+    }
+}
+
+/// Opening, closing and refreshing the shared Quick Look panel.
+@MainActor
+enum QuickLook {
+    static func toggle() {
+        guard let panel = QLPreviewPanel.shared() else { return }
+        if panel.isVisible {
+            panel.orderOut(nil)
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// Shows the current selection in the panel, if it is open.
+    static func reloadIfVisible() {
+        guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible else { return }
+        panel.reloadData()
+    }
+}

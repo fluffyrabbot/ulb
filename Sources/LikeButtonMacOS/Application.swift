@@ -245,21 +245,16 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Opens the history at a reaction's tab. The menu's Show History leaves the tab as it was.
+    /// Opens the history at a reaction. The menu's Show History leaves the section as it was.
     private func showHistoryOfReaction(_ reaction: Reaction) {
-        history.selectedReactionIdentifier = reaction.id
+        history.section = .reaction(reaction.id)
         showHistory()
     }
 
     @objc private func showHistory() {
         history.reload()
         if historyWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(history: history)))
-            window.title = "History"
-            window.setContentSize(NSSize(width: 760, height: 520))
-            window.isReleasedWhenClosed = false
-            window.center()
-            historyWindow = window
+            historyWindow = HistoryWindow(history: history)
         }
         NSApplication.shared.activate()
         historyWindow?.makeKeyAndOrderFront(nil)

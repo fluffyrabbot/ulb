@@ -13,6 +13,15 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   Clicking the Button, then Saves the Clipboard, in the menu bar item.
 - Drag the button itself to move it; it starts there the next time. The menu bar item
   opens the history.
+- The history has a sidebar of every reaction and every kind (images, videos, links,
+  text, other files), each with how many items it holds, and lists items under the day
+  they were saved. Images, videos and documents show Quick Look thumbnails. The search
+  field (Command-F) finds items by any of the words in their name, title, page, web
+  addresses or text. Click to select, Command-click to add or remove, Shift-click for
+  a run; the arrow keys move the selection (with Shift, they extend it), Command-A
+  selects everything, Space opens Quick Look, which follows the arrow keys, Return or
+  a double click opens, and Command-Delete moves the selection to the Trash. Drag an
+  item out of the window to give it to another application.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
   reaction: `Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
   is `.txt` files. The folder can be used directly in the Finder, and the history
@@ -113,7 +122,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 | Path | Contents |
 |---|---|
 | `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store and the move from its first format. No AppKit; shared with the future iOS app. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, the store's location and the watcher of its folder, menu bar item and hotkey. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the store's location and the watcher of its folder, menu bar item and hotkey. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
