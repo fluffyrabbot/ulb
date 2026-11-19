@@ -6,7 +6,10 @@ import LikeButtonCore
 /// It never takes focus from the application underneath, joins all Spaces and
 /// stays visible beside full-screen windows.
 final class ReactionPanel: NSPanel {
+    let dropView: ReactionDropView
+
     init(reactions: [Reaction]) {
+        dropView = ReactionDropView(reactions: reactions)
         let size = ReactionDropView.expandedSize(reactionCount: reactions.count)
         super.init(
             contentRect: NSRect(origin: .zero, size: size),
@@ -21,9 +24,9 @@ final class ReactionPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        hasShadow = true
         isReleasedWhenClosed = false
-        contentView = ReactionDropView(reactions: reactions)
+        contentView = dropView
         placeAtDefaultPosition()
     }
 

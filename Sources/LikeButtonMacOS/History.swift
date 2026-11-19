@@ -1,0 +1,155 @@
+import AppKit
+import LikeButtonCore
+import Observation
+import SwiftUI
+
+/// The stored items as the history window shows them.
+@MainActor
+@Observable
+final class History {
+    private(set) var items: [Item] = []
+    let store: ItemStore
+    let reactions: [Reaction]
+
+    init(store: ItemStore, reactions: [Reaction]) {
+        self.store = store
+        self.reactions = reactions
+        reload()
+    }
+
+    func reload() {
+        items = (try? store.items()) ?? []
+    }
+
+    func remove(_ item: Item) {
+        try? store.remove(item)
+        reload()
+    }
+
+    func items(withReaction identifier: String?) -> [Item] {
+        guard let identifier else { return items }
+        return items.filter { $0.reactionIdentifier == identifier }
+    }
+
+    func symbol(of item: Item) -> String {
+        reactions.first { $0.id == item.reactionIdentifier }?.symbol ?? "•"
+    }
+}
+
+struct HistoryView: View {
+    let history: History
+    @State private var reactionIdentifier: String?
+
+    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 12)]
+
+    var body: some View {
+        let items = history.items(withReaction: reactionIdentifier)
+        VStack(spacing: 0) {
+            Picker("Reaction", selection: $reactionIdentifier) {
+                Text("All").tag(String?.none)
+                ForEach(history.reactions) { reaction in
+                    Text("\(reaction.symbol) \(reaction.title)").tag(String?.some(reaction.id))
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(12)
+
+            Divider()
+
+            if items.isEmpty {
+                ContentUnavailableView(
+                    "Nothing here yet",
+                    systemImage: "tray",
+                    description: Text("Drag an image, a link, a file or text onto the floating button.")
+                )
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(items) { item in
+                            ItemCell(item: item, history: history)
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+        }
+        .frame(minWidth: 520, minHeight: 360)
+    }
+}
+
+private struct ItemCell: View {
+    let item: Item
+    let history: History
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            content
+                .frame(maxWidth: .infinity, minHeight: 110, maxHeight: 110)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            HStack(spacing: 4) {
+                Text(history.symbol(of: item))
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .contextMenu {
+            if let url = openableURL {
+                Button("Open") { NSWorkspace.shared.open(url) }
+            }
+            if let file = history.store.payloadFileURL(of: item) {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            }
+            if let source = item.provenance.sourceURL {
+                Button("Open Source Address") { NSWorkspace.shared.open(source) }
+            }
+            Divider()
+            Button("Delete", role: .destructive) { history.remove(item) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch item.payload {
+        case .image:
+            if let file = history.store.payloadFileURL(of: item), let image = NSImage(contentsOf: file) {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                placeholder(systemImage: "photo", text: "Image")
+            }
+        case .file(let fileName):
+            placeholder(systemImage: "doc", text: fileName)
+        case .link(let url):
+            placeholder(systemImage: "link", text: item.provenance.title ?? url.absoluteString)
+        case .text(let text):
+            Text(text)
+                .font(.callout)
+                .lineLimit(5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func placeholder(systemImage: String, text: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: systemImage).font(.title)
+            Text(text).font(.callout).lineLimit(2).multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var openableURL: URL? {
+        if case .link(let url) = item.payload { return url }
+        return history.store.payloadFileURL(of: item)
+    }
+
+    private var caption: String {
+        let origin = item.provenance.sourceURL?.host() ?? item.provenance.application?.name
+        let date = item.captureDate.formatted(date: .abbreviated, time: .shortened)
+        return [origin, date].compactMap { $0 }.joined(separator: " · ")
+    }
+}
