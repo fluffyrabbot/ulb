@@ -48,6 +48,19 @@ import Testing
         #expect(try temporary.store.items().map(\.id) == ["❤️ Love/note.txt"])
     }
 
+    @Test func aStoreFromBeforeEmojiKeepsTheStandardOrderNotTheOrderOfNames() throws {
+        let temporary = try TemporaryStore()
+        let root = temporary.store.rootDirectory
+        try FileManager.default.removeItem(at: root)
+        for name in ["Zebra", "Funny", "Read Later", "Favorite", "Love", "Like"] {
+            try FileManager.default.createDirectory(at: folder(temporary, name), withIntermediateDirectories: true)
+        }
+        // Sorted by name, "❤️ Love" would come before "👍 Like".
+        let reactions = try temporary.store.prepareReactions()
+        #expect(reactions.map(\.id) == Reaction.standard.map(\.id) + ["zebra"])
+        #expect(temporary.store.reactionOrder() == reactions.map(\.id))
+    }
+
     @Test func aFolderMadeInTheFinderIsAReactionWhoseIdentifierSurvivesARename() throws {
         let temporary = try TemporaryStore()
         try FileManager.default.createDirectory(at: folder(temporary, "🎵 Music"), withIntermediateDirectories: false)

@@ -153,9 +153,16 @@ extension ItemStore {
                 try? Self.renameFolder(folder, to: standard.folderName)
             }
         }
-        let reactions = reactions()
+        var reactions = reactions()
         for reaction in reactions where reactionRecord(of: folder(of: reaction))?.id != reaction.id {
             try writeRecord(of: reaction)
+        }
+        // A store from before the order was kept lists the standard reactions in their
+        // usual order, not in the order of their folders' names, then any others.
+        if !FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)) {
+            let standard = Reaction.standard.map(\.id).filter { identifier in reactions.contains { $0.id == identifier } }
+            try writeReactionOrder(standard + reactions.map(\.id).filter { !standard.contains($0) })
+            reactions = self.reactions()
         }
         return reactions
     }
