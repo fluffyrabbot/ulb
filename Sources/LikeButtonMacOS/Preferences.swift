@@ -1,0 +1,38 @@
+import AppKit
+
+/// The person's settings, kept in user defaults.
+struct Preferences {
+    static let clickActionKey = "ClickAction"
+    static let buttonOriginKey = "ButtonOrigin"
+
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Opening the history unless the person chose otherwise: a click that writes to
+    /// the history is too easy to make by accident to be the default.
+    var clickAction: ClickAction {
+        get { defaults.string(forKey: Self.clickActionKey).flatMap(ClickAction.init(rawValue:)) ?? .showHistory }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.clickActionKey) }
+    }
+
+    /// Where the person last left the button, in screen coordinates, or nil when it was
+    /// never moved. Stored as two numbers; anything else reads as nil, never as a point.
+    var buttonOrigin: NSPoint? {
+        get {
+            guard let numbers = defaults.array(forKey: Self.buttonOriginKey) as? [Double],
+                  numbers.count == 2, numbers.allSatisfy(\.isFinite)
+            else { return nil }
+            return NSPoint(x: numbers[0], y: numbers[1])
+        }
+        nonmutating set {
+            guard let newValue else {
+                defaults.removeObject(forKey: Self.buttonOriginKey)
+                return
+            }
+            defaults.set([Double(newValue.x), Double(newValue.y)], forKey: Self.buttonOriginKey)
+        }
+    }
+}
