@@ -14,8 +14,8 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 - Drag the button itself to move it; it starts there the next time. The menu bar item
   opens the history.
 - In a Chromium browser with the extension loaded: right-click and open Save with
-  reaction. A greyed heading names what will be saved (Save image, Save selected text
-  or Save page) and the reactions follow it. On a link, Save link and Save image behind
+  reaction. A greyed heading names what will be saved (Save image, Save video, Save
+  selected text or Save page) and the reactions follow it. On a link, Save link and Save image behind
   link are nested menus at the bottom, each holding the reactions. Or click the toolbar
   button to react to the current page. The extension suggests Option-Shift-L for the
   toolbar button; the browser assigns it only if nothing else holds that shortcut.
@@ -142,6 +142,17 @@ environment, replaces the default store location,
   the search, nothing is stored and the toolbar button says so; the link is never
   stored in the image's place. An image covered by an element that is not a link is
   out of reach: the browser then offers only Save page.
+- **A video is kept as a file when its address serves one.** The application fetches
+  it as it does an image, recognises MPEG-4, QuickTime, WebM and Matroska from the
+  first bytes, and names the stored file itself. A streamed video has a `blob:`
+  address that names nothing outside the browser, so the page it plays on is stored
+  as a link. A video that cannot be fetched is stored as a link to it. In both cases
+  the toolbar button says a link was saved.
+- **A fetch has 20 seconds and a size cap** (50 MB for an image, 250 MB for a video,
+  enforced while downloading). The browser kills the application's process the moment
+  the extension's worker stops, which was observed by stopping a worker under a
+  running request, so a longer fetch could end with nothing stored and nothing said.
+  A fetch that runs out of time stores a link.
 - **The two setup steps work in either order.** While the application is not registered
   the menu says so and the extension looks again every half minute, when its menu item
   is clicked, and when the toolbar popup opens.

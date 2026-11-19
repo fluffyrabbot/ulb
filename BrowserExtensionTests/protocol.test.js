@@ -48,6 +48,7 @@ test("each save menu is shown only for its own context, and names the kind it st
     SAVE_MENUS.map((menu) => [menu.name, menu.kind, menu.context, menu.placement]),
     [
       ["image", "image", "image", "direct"],
+      ["video", "video", "video", "direct"],
       ["text", "text", "selection", "direct"],
       ["page", "page", "page", "direct"],
       ["link", "link", "link", "submenu"],
@@ -60,7 +61,7 @@ test("each save menu is shown only for its own context, and names the kind it st
 test("everything is under one top-level menu, so the browser adds no menu of its own", () => {
   const definitions = menuDefinitions(reactions);
   assert.deepEqual(definitions.filter((definition) => !definition.parentId), [
-    { id: ROOT_MENU_ID, title: "Save with reaction", contexts: ["image", "selection", "page", "link"] },
+    { id: ROOT_MENU_ID, title: "Save with reaction", contexts: ["image", "video", "selection", "page", "link"] },
   ]);
   assert.equal(new Set(definitions.map((definition) => definition.id)).size, definitions.length);
   // The browser needs a parent to exist before its children.
@@ -84,6 +85,7 @@ test("an image's reactions come first under a heading, and a link's menus are ne
   assert.deepEqual(shownAtTopLevel(["image", "link"]), [
     "[Save image]", "👍 Like", "❤️ Love", "Save link", "Save image behind link",
   ]);
+  assert.deepEqual(shownAtTopLevel(["video"]), ["[Save video]", "👍 Like", "❤️ Love"]);
   assert.deepEqual(shownAtTopLevel(["link"]), ["Save link", "Save image behind link"]);
   assert.deepEqual(shownAtTopLevel(["selection"]), ["[Save selected text]", "👍 Like", "❤️ Love"]);
   assert.deepEqual(shownAtTopLevel(["selection", "link"]), [
@@ -110,7 +112,7 @@ test("each reaction item names its save menu, wherever it is placed", () => {
 });
 
 test("the not-connected item appears wherever a save menu would", () => {
-  assert.deepEqual(retryMenuDefinition().contexts, ["image", "selection", "page", "link"]);
+  assert.deepEqual(retryMenuDefinition().contexts, ["image", "video", "selection", "page", "link"]);
   assert.equal(retryMenuDefinition().id, RETRY_MENU_ID);
 });
 
@@ -118,7 +120,7 @@ test("a menu item identifier carries its menu and reaction, and nothing else doe
   assert.deepEqual(menuItemTarget(menuItemId("image", "heart")), { menuName: "image", reactionId: "heart" });
   assert.deepEqual(menuItemTarget(menuItemId("text", "thumbs-up")), { menuName: "text", reactionId: "thumbs-up" });
   assert.deepEqual(menuItemTarget("save:image-behind-link:heart"), { menuName: "image-behind-link", reactionId: "heart" });
-  for (const id of ["save:image", "save:image:", "save:video:heart", "reaction:heart", "heading:image", ROOT_MENU_ID, RETRY_MENU_ID, "", 42, undefined]) {
+  for (const id of ["save:image", "save:image:", "save:audio:heart", "reaction:heart", "heading:image", ROOT_MENU_ID, RETRY_MENU_ID, "", 42, undefined]) {
     assert.equal(menuItemTarget(id), null, String(id));
   }
 });
@@ -140,7 +142,22 @@ test("a click that lacks the content its menu names saves nothing", () => {
   assert.equal(saveRequestFromMenuClick({ pageUrl: tab.url }, tab, target("link")), null);
   const video = { mediaType: "video", srcUrl: "https://cdn.example.com/clip.mp4", pageUrl: tab.url };
   assert.equal(saveRequestFromMenuClick(video, tab, target("image")), null);
-  assert.equal(saveRequestFromMenuClick(everything, tab, { menuName: "video", reactionId: "heart" }), null);
+  assert.equal(saveRequestFromMenuClick(everything, tab, { menuName: "audio", reactionId: "heart" }), null);
+});
+
+test("a video is saved by its address, and only where the browser reports a video", () => {
+  const target = { menuName: "video", reactionId: "laugh" };
+  const click = { mediaType: "video", srcUrl: "https://i.example.com/clip.mp4", pageUrl: tab.url };
+  assert.deepEqual(saveRequestFromMenuClick(click, tab, target), {
+    version: 1, action: "save", reaction: "laugh", kind: "video", url: "https://i.example.com/clip.mp4", ...page,
+  });
+  // A streamed video's address is passed on as it is; the application decides what it can keep.
+  assert.equal(saveRequestFromMenuClick({ ...click, srcUrl: "blob:https://example.com/0a1b" }, tab, target).url, "blob:https://example.com/0a1b");
+  assert.equal(saveRequestFromMenuClick({ ...click, mediaType: "image" }, tab, target), null);
+  assert.equal(saveRequestFromMenuClick({ ...click, mediaType: "audio" }, tab, target), null);
+  assert.equal(saveRequestFromMenuClick({ mediaType: "video", pageUrl: tab.url }, tab, target), null);
+  // The image menu does not take a video either.
+  assert.equal(saveRequestFromMenuClick(click, tab, { menuName: "image", reactionId: "laugh" }), null);
 });
 
 test("the image behind a link is saved as an image, from the address the page search found", () => {
@@ -215,9 +232,11 @@ test("the outcome names what was saved, and says when an image could only be sto
   assert.equal(outcomeTitle({ ok: true, saved: "link" }, "link"), "Link saved");
   assert.equal(outcomeTitle({ ok: true, saved: "image" }, "image-behind-link"), "Image behind link saved");
   assert.equal(outcomeTitle({ ok: true, saved: "text" }, "text"), "Selected text saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "file" }, "video"), "Video saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "link" }, "video"), "Saved as a link: the video itself could not be fetched");
   assert.equal(outcomeTitle({ ok: true, saved: "link" }, "page"), "Page saved");
   for (const menuName of ["image", "image-behind-link"]) {
-    assert.match(outcomeTitle({ ok: true, saved: "link" }, menuName), /Saved as a link/);
+    assert.equal(outcomeTitle({ ok: true, saved: "link" }, menuName), "Saved as a link: the image itself could not be fetched");
   }
   assert.equal(outcomeTitle({ ok: false, error: "The item could not be stored." }, "page"), "The item could not be stored.");
   assert.equal(outcomeTitle({ ok: false }, undefined), "Not saved");

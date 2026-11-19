@@ -17,12 +17,21 @@ export const RETRY_MENU_ID = "retry-connection";
  * browser cannot be told "a link that is not an image", so a link is always nested:
  * were it direct, a linked image would list every reaction twice.
  *
- * `kind` is the kind of content the application is asked to store. `field` is the part
+ * `kind` is the kind of content the application is asked to store, and `storedAs` what
+ * its reply names when it stored that and not a link in its place. `field` is the part
  * of the click the menu needs: the content itself, except for a menu that searches the
- * page, where it is what the search starts from. The order here is the order shown.
+ * page, where it is what the search starts from. `mediaType` is the media the browser
+ * must report under the pointer. The order here is the order shown.
  */
 export const SAVE_MENUS = [
-  { name: "image", kind: "image", context: "image", field: "srcUrl", placement: "direct", title: "Save image", savedTitle: "Image saved" },
+  {
+    name: "image", kind: "image", context: "image", field: "srcUrl", mediaType: "image", storedAs: "image",
+    placement: "direct", title: "Save image", savedTitle: "Image saved",
+  },
+  {
+    name: "video", kind: "video", context: "video", field: "srcUrl", mediaType: "video", storedAs: "file",
+    placement: "direct", title: "Save video", savedTitle: "Video saved",
+  },
   {
     name: "text", kind: "text", context: "selection", field: "selectionText", placement: "direct",
     title: "Save selected text", savedTitle: "Selected text saved",
@@ -30,7 +39,8 @@ export const SAVE_MENUS = [
   { name: "page", kind: "page", context: "page", field: null, placement: "direct", title: "Save page", savedTitle: "Page saved" },
   { name: "link", kind: "link", context: "link", field: "linkUrl", placement: "submenu", title: "Save link", savedTitle: "Link saved" },
   {
-    name: "image-behind-link", kind: "image", context: "link", field: "linkUrl", placement: "submenu", searchesPage: true,
+    name: "image-behind-link", kind: "image", context: "link", field: "linkUrl", storedAs: "image",
+    placement: "submenu", searchesPage: true,
     title: "Save image behind link", savedTitle: "Image behind link saved",
   },
 ];
@@ -146,7 +156,7 @@ export function saveRequestFromMenuClick(info, tab, target, foundAddress = null)
   };
   if (menu.field === null) return request;
   if (!info[menu.field]) return null;
-  if (menu.name === "image" && info.mediaType !== "image") return null;
+  if (menu.mediaType && info.mediaType !== menu.mediaType) return null;
   const content = menu.searchesPage ? foundAddress : info[menu.field];
   if (typeof content !== "string" || !content) return null;
   return menu.kind === "text" ? { ...request, text: content } : { ...request, url: content };
@@ -199,8 +209,8 @@ export function pageNotReadableReply(error) {
 export function outcomeTitle(reply, menuName) {
   if (!reply.ok) return reply.error ?? "Not saved";
   const menu = saveMenu(menuName);
-  if (menu?.kind === "image" && reply.saved !== "image") {
-    return "Saved as a link: the image itself could not be fetched";
+  if (menu?.storedAs && reply.saved !== menu.storedAs) {
+    return `Saved as a link: the ${menu.kind} itself could not be fetched`;
   }
   return menu?.savedTitle ?? "Saved";
 }

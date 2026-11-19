@@ -2,6 +2,7 @@
 // profile, the built application as its native messaging host, and a temporary store.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
@@ -20,6 +21,9 @@ import {
 
 const skip = (!hostIsBuilt && notBuiltReason) || (!chromiumExecutable() && "no Chromium build is installed for Playwright");
 
+/** The start of an MPEG-4 file, which is all the application reads to recognise one. */
+const videoBytes = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.alloc(244, 7)]);
+
 let browser;
 let context;
 let server;
@@ -32,6 +36,9 @@ before(async () => {
   server = await startServer({
     "/page.html": { type: "text/html; charset=utf-8", body: "<title>A test page</title><p>Some text.</p><img src='/cat.png'>" },
     "/cat.png": { type: "image/png", body: pngBytes },
+    "/clip.mp4": { type: "video/mp4", body: videoBytes },
+    // What a site sends when it refuses the file: a page under the video's address.
+    "/refused.mp4": { type: "video/mp4", body: Buffer.from("<!doctype html><title>Sign in</title>") },
   });
   browser = await launchExtension();
   ({ context, worker, storeDirectory, identifier } = browser);
@@ -155,6 +162,59 @@ test("an image item clicked where the page gave only a link stores nothing and s
   } finally {
     await page.close();
   }
+});
+
+/** Clicks a reaction under Save video in a real tab; returns the items stored by it and the toolbar title. */
+async function saveVideo(srcUrl, reactionId) {
+  const page = await context.newPage();
+  try {
+    const pageURL = `${server.origin}/page.html`;
+    await page.goto(pageURL);
+    await page.bringToFront();
+    const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+    const before = await storedItems(storeDirectory);
+    await clickMenu(
+      { menuItemId: `save:video:${reactionId}`, pageUrl: pageURL, mediaType: "video", srcUrl, editable: false },
+      { id: tabId, url: pageURL, title: "A test page" },
+    );
+    const after = await waitForStoredItems(storeDirectory, before.length + 1);
+    await waitFor(
+      async () => (await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), tabId)) === "✓",
+      "the saved mark on the toolbar button",
+    );
+    const title = await worker.evaluate((tabId) => chrome.action.getTitle({ tabId }), tabId);
+    const known = new Set(before.map((item) => item.id));
+    return { items: after.filter((item) => !known.has(item.id)), title, pageURL };
+  } finally {
+    await page.close();
+  }
+}
+
+test("a video is fetched and stored as a file holding the bytes the site sent", { skip }, async () => {
+  const { items, title, pageURL } = await saveVideo(`${server.origin}/clip.mp4`, "laugh");
+  assert.equal(items.length, 1);
+  const [item] = items;
+  assert.deepEqual(item.payload, { file: { fileName: "video.mp4" } });
+  assert.equal(item.reactionIdentifier, "laugh");
+  assert.equal(item.provenance.sourceURL, `${server.origin}/clip.mp4`);
+  assert.equal(item.provenance.pageURL, pageURL);
+  assert.equal(item.provenance.pageTitle, "A test page");
+  const stored = await readFile(path.join(storeDirectory, "items", item.id, "payload", "video.mp4"));
+  assert.ok(stored.equals(videoBytes));
+  assert.equal(title, "Video saved");
+});
+
+test("an address that does not send a video is stored as a link, and the toolbar says so", { skip }, async () => {
+  const { items, title } = await saveVideo(`${server.origin}/refused.mp4`, "star");
+  assert.deepEqual(items.map((item) => item.payload), [{ link: { _0: `${server.origin}/refused.mp4` } }]);
+  assert.equal(title, "Saved as a link: the video itself could not be fetched");
+});
+
+test("a streamed video is stored as the page it plays on", { skip }, async () => {
+  const { items, title, pageURL } = await saveVideo(`blob:${server.origin}/0a1b2c3d`, "heart");
+  assert.deepEqual(items.map((item) => item.payload), [{ link: { _0: pageURL } }]);
+  assert.equal(items[0].provenance.title, "A test page");
+  assert.equal(title, "Saved as a link: the video itself could not be fetched");
 });
 
 test("a page the browser will not let the extension search stores nothing and says so", { skip }, async () => {
