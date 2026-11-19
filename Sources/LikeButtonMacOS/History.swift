@@ -110,6 +110,9 @@ private struct ItemCell: View {
             if let source = item.provenance.sourceURL {
                 Button("Open Source Address") { NSWorkspace.shared.open(source) }
             }
+            if let page = item.provenance.pageURL {
+                Button("Open Page") { NSWorkspace.shared.open(page) }
+            }
             Divider()
             Button("Delete", role: .destructive) { history.remove(item) }
         }
@@ -150,7 +153,7 @@ private struct ItemCell: View {
     }
 
     private var caption: String {
-        let origin = item.provenance.sourceURL?.host() ?? item.provenance.application?.name
+        let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
         let date = item.captureDate.formatted(date: .abbreviated, time: .shortened)
         return [origin, date].compactMap { $0 }.joined(separator: " · ")
     }

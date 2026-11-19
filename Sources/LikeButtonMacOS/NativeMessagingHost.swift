@@ -97,8 +97,36 @@ struct ImageDownloader: Sendable {
 struct NativeMessagingHost: Sendable {
     private static let logger = Logger(subsystem: StoreLocation.directoryName, category: "native-messaging")
 
-    /// Posted to other processes when the host stores an item; the object is the reaction identifier.
+    /// Posted to other processes when the host stores an item.
     static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
+
+    /// What the notification carries: the reaction used and the store written to, so an
+    /// application showing a different store ignores it.
+    struct Announcement: Equatable, Sendable {
+        var reactionIdentifier: String
+        var storePath: String
+
+        var userInfo: [String: String] {
+            ["reaction": reactionIdentifier, "store": storePath]
+        }
+
+        init(reactionIdentifier: String, storePath: String) {
+            self.reactionIdentifier = reactionIdentifier
+            self.storePath = storePath
+        }
+
+        init?(userInfo: [AnyHashable: Any]?) {
+            guard let reaction = userInfo?["reaction"] as? String, let store = userInfo?["store"] as? String else {
+                return nil
+            }
+            self.init(reactionIdentifier: reaction, storePath: store)
+        }
+    }
+
+    /// A store directory in the form announcements compare.
+    static func storePath(of directory: URL) -> String {
+        directory.standardizedFileURL.path(percentEncoded: false)
+    }
 
     let store: ItemStore
     let reactions: [Reaction]
@@ -116,14 +144,19 @@ struct NativeMessagingHost: Sendable {
     /// notification to the running application.
     static func live() -> NativeMessagingHost {
         let browser = NSRunningApplication(processIdentifier: getppid())
+        let storeDirectory = StoreLocation.directory()
+        let storePath = storePath(of: storeDirectory)
         return NativeMessagingHost(
-            store: ItemStore(rootDirectory: StoreLocation.directory()),
+            store: ItemStore(rootDirectory: storeDirectory),
             reactions: Reaction.standard,
             downloader: .live,
             application: browser.map { SourceApplication(identifier: $0.bundleIdentifier, name: $0.localizedName) },
             itemsDidChange: { reaction in
                 DistributedNotificationCenter.default().postNotificationName(
-                    itemsDidChangeNotification, object: reaction.id, userInfo: nil, deliverImmediately: true
+                    itemsDidChangeNotification,
+                    object: nil,
+                    userInfo: Announcement(reactionIdentifier: reaction.id, storePath: storePath).userInfo,
+                    deliverImmediately: true
                 )
             }
         )

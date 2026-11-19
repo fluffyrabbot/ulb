@@ -62,9 +62,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(
             forName: NativeMessagingHost.itemsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] notification in
-            let reactionIdentifier = notification.object as? String
+            guard let announcement = NativeMessagingHost.Announcement(userInfo: notification.userInfo) else { return }
             MainActor.assumeIsolated {
-                self?.itemsDidChangeElsewhere(reactionIdentifier: reactionIdentifier)
+                self?.itemsDidChangeElsewhere(announcement)
             }
         }
 
@@ -81,9 +81,10 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    private func itemsDidChangeElsewhere(reactionIdentifier: String?) {
+    private func itemsDidChangeElsewhere(_ announcement: NativeMessagingHost.Announcement) {
+        guard announcement.storePath == NativeMessagingHost.storePath(of: history.store.rootDirectory) else { return }
         history.reload()
-        if let reaction = reactions.first(where: { $0.id == reactionIdentifier }) {
+        if let reaction = reactions.first(where: { $0.id == announcement.reactionIdentifier }) {
             panel?.dropView.showConfirmation(for: reaction)
         }
     }
@@ -122,6 +123,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         menu.addItem(clipboardItem)
 
         menu.addItem(withTitle: "Show or Hide Button", action: #selector(togglePanel), keyEquivalent: "").target = self
+        menu.addItem(
+            withTitle: "Install Browser Integration…", action: #selector(installBrowserIntegration), keyEquivalent: ""
+        ).target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -136,6 +140,36 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         } else {
             NSSound.beep()
         }
+    }
+
+    /// Registers this executable with the Chromium browsers in use, then says what is left to do.
+    @objc private func installBrowserIntegration() {
+        let alert = NSAlert()
+        do {
+            guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
+            let installation = try BrowserIntegration.install(
+                executablePath: executablePath,
+                applicationSupportDirectory: URL.applicationSupportDirectory
+            )
+            if installation.browserNames.isEmpty {
+                alert.messageText = "No supported browser was found"
+                alert.informativeText = "Google Chrome, Brave, Chromium and Microsoft Edge are supported."
+            } else {
+                alert.messageText = "Registered with \(installation.browserNames.formatted(.list(type: .and)))"
+                alert.informativeText = """
+                    To finish, open the browser's extensions page, turn on Developer mode, choose \
+                    Load unpacked and select the BrowserExtension folder.
+
+                    Choose this command again if the application is moved.
+                    """
+            }
+        } catch {
+            alert.alertStyle = .warning
+            alert.messageText = "Browser integration could not be installed"
+            alert.informativeText = error.localizedDescription
+        }
+        NSApplication.shared.activate()
+        alert.runModal()
     }
 
     @objc private func togglePanel() {

@@ -9,6 +9,25 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 - Click a reaction to save the clipboard under it. Control-Option-Command-L saves the
   clipboard under the first reaction.
 - Drag the button itself to move it. The menu bar item opens the history.
+- In a Chromium browser with the extension loaded: right-click an image, a selection, a
+  link or a page and choose a reaction under Save with reaction, or click the toolbar
+  button (Option-Shift-L) to react to the current page.
+
+## Browser extension
+
+The extension in `BrowserExtension/` works in Google Chrome, Brave, Chromium and
+Microsoft Edge. To connect it:
+
+1. In the application's menu bar item, choose Install Browser Integration. This writes a
+   native messaging host manifest, naming the application's executable, into each
+   browser's support directory. Choose it again if the application is moved.
+2. Open the browser's extensions page, turn on Developer mode, choose Load unpacked and
+   select `BrowserExtension/`.
+
+The extension's identifier is fixed by the public key in `manifest.json`. The private
+half is not in the repository; it is at
+`~/.config/universal-like-button/browser-extension-key.pem` on the machine that created it,
+and is only needed to pack the extension for distribution outside a store.
 
 ## Build, run, test
 
@@ -30,7 +49,19 @@ open "build/Build/Products/Debug/Universal Like Button.app"
 swift test
 ```
 
-`-StoreDirectory <path>` as a launch argument replaces the default store location,
+The extension's tests need the application built first; they drive a Chromium build
+from Playwright's cache with a throwaway profile and a temporary store.
+
+```bash
+npm --prefix BrowserExtensionTests install
+```
+
+```bash
+npm --prefix BrowserExtensionTests test
+```
+
+`-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
+environment, replaces the default store location,
 `~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
 
@@ -41,6 +72,8 @@ swift test
 | `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification and the store. No AppKit; shared with the future iOS app. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, menu bar item and hotkey. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup and the requests it sends. |
+| `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host. |
 
 ## Decisions
 
@@ -56,3 +89,13 @@ swift test
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
+- **Browsers:** Chromium browsers first, through native messaging. A browser starts the
+  application's own executable as the host; it writes straight to the store, so the
+  application need not be running. Safari needs an application extension, a sandbox and
+  a signing team, and is not built yet.
+- **Extension permissions:** `contextMenus`, `nativeMessaging` and `activeTab` only. The
+  extension reads no page until a reaction is chosen and has no access to sites, so the
+  application fetches an image by its address; when that fails, for example for an
+  image behind a sign-in, a link to the image is stored instead.
+- **Requests from the browser are untrusted:** only `http` and `https` addresses are
+  accepted, and no request can name a file on the machine.
