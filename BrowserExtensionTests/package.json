@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "record-extension-version": "node recordExtensionVersion.js"
   },
   "devDependencies": {
     "playwright": "^1.65.1"

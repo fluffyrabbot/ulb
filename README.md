@@ -34,6 +34,13 @@ To connect it:
 2. Open the browser's extensions page, turn on Developer mode, choose Load unpacked and
    select `BrowserExtension/`.
 
+A browser reads an unpacked extension's files only when it loads or reloads it, so the
+copy loaded this way looks at `manifest.json` on disk every half minute and reloads
+itself when the version there is not the one it was loaded with. This has been
+exercised in the Chromium build only. It needs Developer mode left on: with it off, the
+browser disables an unpacked extension that reloads. A copy loaded before this was
+added has no such check and needs Reload pressed once on the extensions page.
+
 The extension's identifier is fixed by the public key in `manifest.json`. The private
 half is not in the repository; it is at
 `~/.config/universal-like-button/browser-extension-key.pem` on the machine that created it,
@@ -70,6 +77,14 @@ npm --prefix BrowserExtensionTests install
 npm --prefix BrowserExtensionTests test
 ```
 
+After a change to anything in `BrowserExtension/`, once it is complete and its tests
+pass, give the files a new version. One test fails until this is done, and the loaded
+copy reloads itself within half a minute of it.
+
+```bash
+npm --prefix BrowserExtensionTests run record-extension-version
+```
+
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
 environment, replaces the default store location,
 `~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
@@ -83,7 +98,7 @@ environment, replaces the default store location,
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, menu bar item and hotkey. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends and the search for the image behind a link. |
-| `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host. |
+| `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 
 ## Decisions
 
@@ -156,5 +171,15 @@ environment, replaces the default store location,
 - **The two setup steps work in either order.** While the application is not registered
   the menu says so and the extension looks again every half minute, when its menu item
   is clicked, and when the toolbar popup opens.
+- **An unpacked copy reloads itself on a new version, not on a changed file.** The
+  files of a working directory pass through states that do not run, and a reload onto
+  one would leave no worker to reload again. The version in `manifest.json` is raised
+  by one command when a change is complete, and
+  `BrowserExtensionTests/extension-version.json` records a digest of the files it was
+  given to, so a test fails when a file changes and the version does not. The reload
+  waits while a save is in flight or the toolbar popup is open, since it would kill
+  the save. A copy installed from a store or a package never reloads itself: the
+  browser updates those. A version raised over files that do not run still needs
+  Reload pressed by hand.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
   accepted, and no request can name a file on the machine.
