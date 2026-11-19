@@ -87,15 +87,18 @@ import LikeButtonCore
         #expect(!CaptureController.prefersPromisedFiles(to: [Capture(content: .file(URL(fileURLWithPath: "/tmp/a.png")))]))
     }
 
-    @Test func storeDirectoryFollowsTheLaunchArgument() throws {
+    @Test func storeDirectoryFollowsTheEnvironmentThenTheLaunchArgument() throws {
         let suiteName = "LikeButtonTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let standard = ApplicationController.storeDirectory(defaults: defaults)
-        #expect(standard.lastPathComponent == ApplicationController.directoryName)
+        let standard = StoreLocation.directory(environment: [:], defaults: defaults)
+        #expect(standard.lastPathComponent == StoreLocation.directoryName)
 
-        defaults.set("/tmp/like-button-store", forKey: ApplicationController.storeDirectoryKey)
-        #expect(ApplicationController.storeDirectory(defaults: defaults).path(percentEncoded: false) == "/tmp/like-button-store/")
+        defaults.set("/tmp/from-argument", forKey: StoreLocation.launchArgumentKey)
+        #expect(StoreLocation.directory(environment: [:], defaults: defaults).path(percentEncoded: false) == "/tmp/from-argument/")
+
+        let environment = [StoreLocation.environmentKey: "/tmp/from-environment"]
+        #expect(StoreLocation.directory(environment: environment, defaults: defaults).path(percentEncoded: false) == "/tmp/from-environment/")
     }
 }

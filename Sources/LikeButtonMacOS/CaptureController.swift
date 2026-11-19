@@ -5,7 +5,7 @@ import os
 /// Saves pasteboard contents to the store under a reaction.
 @MainActor
 final class CaptureController {
-    private static let logger = Logger(subsystem: "io.github.fluffyrabbot.universal-like-button", category: "capture")
+    private static let logger = Logger(subsystem: StoreLocation.directoryName, category: "capture")
 
     let store: ItemStore
     /// Called on the main actor after items are saved.

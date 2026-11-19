@@ -3,9 +3,18 @@ import Carbon.HIToolbox
 import LikeButtonCore
 import SwiftUI
 
-/// Starts the menu bar application and does not return.
+/// Starts the menu bar application, or the native messaging host when a browser
+/// started the executable. Does not return.
 @MainActor
 public func runApplication() -> Never {
+    if NativeMessagingHost.isHostInvocation(arguments: CommandLine.arguments) {
+        // Host mode: no application object, and standard output carries only replies.
+        let host = NativeMessagingHost.live()
+        Task.detached {
+            exit(await host.run(input: .standardInput, output: .standardOutput))
+        }
+        dispatchMain()
+    }
     let application = NSApplication.shared
     let controller = ApplicationController()
     application.delegate = controller
@@ -16,17 +25,6 @@ public func runApplication() -> Never {
 
 @MainActor
 final class ApplicationController: NSObject, NSApplicationDelegate {
-    /// The `-StoreDirectory <path>` launch argument replaces the default store location.
-    static let storeDirectoryKey = "StoreDirectory"
-    static let directoryName = "io.github.fluffyrabbot.universal-like-button"
-
-    static func storeDirectory(defaults: UserDefaults = .standard) -> URL {
-        if let path = defaults.string(forKey: storeDirectoryKey), !path.isEmpty {
-            return URL(fileURLWithPath: path, isDirectory: true)
-        }
-        return URL.applicationSupportDirectory.appending(path: directoryName, directoryHint: .isDirectory)
-    }
-
     private let reactions = Reaction.standard
     private let captureController: CaptureController
     private let history: History
@@ -37,7 +35,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var clipboardHotkey: GlobalHotkey?
 
     override init() {
-        let store = ItemStore(rootDirectory: Self.storeDirectory())
+        let store = ItemStore(rootDirectory: StoreLocation.directory())
         captureController = CaptureController(store: store)
         history = History(store: store, reactions: reactions)
         super.init()
@@ -60,6 +58,16 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         installStatusItem()
         panel.dropView.menu = statusItem?.menu
 
+        // The native messaging host is another process; it announces what it stores.
+        DistributedNotificationCenter.default().addObserver(
+            forName: NativeMessagingHost.itemsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            let reactionIdentifier = notification.object as? String
+            MainActor.assumeIsolated {
+                self?.itemsDidChangeElsewhere(reactionIdentifier: reactionIdentifier)
+            }
+        }
+
         // Control-Option-Command-L saves the clipboard under the first reaction.
         clipboardHotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
             guard let self, let reaction = self.reactions.first else { return }
@@ -72,6 +80,13 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func itemsDidChangeElsewhere(reactionIdentifier: String?) {
+        history.reload()
+        if let reaction = reactions.first(where: { $0.id == reactionIdentifier }) {
+            panel?.dropView.showConfirmation(for: reaction)
+        }
+    }
 
     @discardableResult
     private func saveClipboard(under reaction: Reaction) -> Bool {
