@@ -1,5 +1,6 @@
 // The service worker: builds the context menu and sends each reaction to the application.
-// It may be stopped at any time, so it keeps no state and registers its listeners at top level.
+// It may be stopped at any time, so it keeps nothing that must outlive it and registers
+// its listeners at top level.
 
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
@@ -19,8 +20,17 @@ import {
   saveRequestFromMenuClick,
   sendToHost,
 } from "./protocol.js";
+import {
+  DEVELOPMENT_INSTALL_TYPE,
+  UPDATE_CHECK_ALARM_NAME,
+  UPDATE_CHECK_PERIOD_IN_MINUTES,
+  shouldReload,
+} from "./updateCheck.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
+
+/** The menu clicks this worker has not yet answered: a reload now would lose their saves. */
+let savesInFlight = 0;
 
 function createMenuItem(properties) {
   // The callback reads lastError so a duplicate identifier is not reported as unchecked.
@@ -88,11 +98,49 @@ async function imageBehindClickedLink(info, tab) {
   }
 }
 
+/** Starts the half-minute check for a newer copy on disk, for an unpacked extension only. */
+async function scheduleUpdateCheck() {
+  const self = await api.management.getSelf();
+  if (self.installType !== DEVELOPMENT_INSTALL_TYPE) {
+    await api.alarms.clear(UPDATE_CHECK_ALARM_NAME);
+    return;
+  }
+  if (!(await api.alarms.get(UPDATE_CHECK_ALARM_NAME))) {
+    await api.alarms.create(UPDATE_CHECK_ALARM_NAME, { periodInMinutes: UPDATE_CHECK_PERIOD_IN_MINUTES });
+  }
+}
+
+/** Reloads the extension when the manifest on disk declares another version than the one loaded. */
+async function reloadIfNewerOnDisk() {
+  try {
+    const [self, response, popups] = await Promise.all([
+      api.management.getSelf(),
+      // The loaded manifest is the browser's copy from load time; this reads the file as it is now.
+      fetch(api.runtime.getURL("manifest.json"), { cache: "no-store" }),
+      api.runtime.getContexts({ contextTypes: ["POPUP"] }),
+    ]);
+    const reload = shouldReload({
+      installType: self.installType,
+      loadedVersion: api.runtime.getManifest().version,
+      manifestText: await response.text(),
+      savesInFlight,
+      popupIsOpen: popups.length > 0,
+    });
+    if (reload) api.runtime.reload();
+  } catch (error) {
+    console.warn("The check for a newer copy of the extension failed:", error);
+  }
+}
+
+// An alarm does not survive a reload, so every start of the worker makes sure of it.
+scheduleUpdateCheck().catch((error) => console.warn("The check for a newer copy of the extension was not started:", error));
+
 api.runtime.onInstalled.addListener(rebuildMenus);
 api.runtime.onStartup.addListener(rebuildMenus);
 
 api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RETRY_ALARM_NAME) return rebuildMenus();
+  if (alarm.name === UPDATE_CHECK_ALARM_NAME) return reloadIfNewerOnDisk();
 });
 
 api.runtime.onMessage.addListener((message) => {
@@ -100,13 +148,8 @@ api.runtime.onMessage.addListener((message) => {
   isShowingRetryItem().then((showing) => showing && rebuildMenus());
 });
 
-api.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === RETRY_MENU_ID) {
-    await rebuildMenus();
-    return;
-  }
-  const target = menuItemTarget(info.menuItemId);
-  if (!target) return;
+/** Saves what a reaction's menu item was clicked on, and shows what came of it. */
+async function saveFromMenuClick(info, tab, target) {
   const menu = saveMenu(target.menuName);
   let foundAddress = null;
   if (menu.searchesPage && info[menu.field]) {
@@ -125,4 +168,19 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   const reply = await sendToHost(api, request);
   if (reply.notConnected) await rebuildMenus();
   await showOutcome(reply, menu.name, tab);
+}
+
+api.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === RETRY_MENU_ID) {
+    await rebuildMenus();
+    return;
+  }
+  const target = menuItemTarget(info.menuItemId);
+  if (!target) return;
+  savesInFlight += 1;
+  try {
+    await saveFromMenuClick(info, tab, target);
+  } finally {
+    savesInFlight -= 1;
+  }
 });

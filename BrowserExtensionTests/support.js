@@ -171,15 +171,31 @@ export async function waitFor(probe, description, timeout = 15000) {
 }
 
 /**
+ * Turns on Developer mode in the profile, as it is for anyone who loads an unpacked
+ * extension by hand. Without it the browser disables an unpacked extension that reloads.
+ */
+export async function enableDeveloperMode(context) {
+  const page = await context.newPage();
+  try {
+    await page.goto("chrome://extensions");
+    await page.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  } finally {
+    await page.close();
+  }
+}
+
+/**
  * Starts Chromium with a throwaway profile, the unpacked extension, and a temporary
  * store. The application is registered as the native messaging host unless
  * `registerHost` is false; `register` and `unregister` change that while it runs.
  *
  * A dispatched menu click, unlike a real one, does not let the extension read the tab.
  * `hostPermissions` loads a copy of the extension that may read those sites anyway, so
- * a test can follow a click through the page search.
+ * a test can follow a click through the page search. `copy` loads a copy without
+ * changing it, for a test that edits the extension's files; the directory loaded is
+ * returned as `loadedDirectory`.
  */
-export async function launchExtension({ registerHost = true, hostPermissions = null } = {}) {
+export async function launchExtension({ registerHost = true, hostPermissions = null, copy = false } = {}) {
   const manifest = await readManifest();
   const identifier = extensionIdentifier(manifest.key);
   const profileDirectory = await temporaryDirectory("profile");
@@ -187,10 +203,12 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
   const temporaryDirectories = [profileDirectory, storeDirectory];
 
   let loadedDirectory = extensionDirectory;
-  if (hostPermissions) {
+  if (hostPermissions || copy) {
     loadedDirectory = await temporaryDirectory("extension");
     temporaryDirectories.push(loadedDirectory);
     await cp(extensionDirectory, loadedDirectory, { recursive: true });
+  }
+  if (hostPermissions) {
     await writeFile(
       path.join(loadedDirectory, "manifest.json"),
       JSON.stringify({ ...manifest, host_permissions: hostPermissions }),
@@ -239,5 +257,7 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
       await rm(directory, { recursive: true, force: true });
     }
   };
-  return { context, worker, identifier, profileDirectory, storeDirectory, register, unregister, menuState, close };
+  return {
+    context, worker, identifier, profileDirectory, storeDirectory, loadedDirectory, register, unregister, menuState, close,
+  };
 }
