@@ -109,9 +109,10 @@ environment, replaces the default store location,
 - **The menu names what it saves.** Each kind of content has its own menu, shown only
   where the browser reports that kind, and the chosen menu alone decides what is
   stored; nothing is substituted for it. A page that covers an image with another
-  element gives the browser only the link, and then only the link is offered: finding
-  the image underneath would need access to the page, which the extension does not ask
-  for.
+  element gives the browser only the link, and then only the link is offered. The
+  extension does not look for the image underneath: that would mean reading the page
+  after a reaction is chosen, which needs the `scripting` permission it does not ask
+  for, and the browser reports no pointer position, so the search would be a guess.
 - **The two setup steps work in either order.** While the application is not registered
   the menu says so and the extension looks again every half minute, when its menu item
   is clicked, and when the toolbar popup opens.
