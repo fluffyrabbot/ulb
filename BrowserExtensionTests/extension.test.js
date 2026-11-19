@@ -64,10 +64,10 @@ test("menu clicks on a selection and on an image store both with the page they w
   const pageURL = `${server.origin}/page.html`;
   const tab = { id: 1, url: pageURL, title: "A test page" };
 
-  await clickMenu({ menuItemId: "reaction:star", pageUrl: pageURL, selectionText: "Some text.", editable: false }, tab);
+  await clickMenu({ menuItemId: "save:text:star", pageUrl: pageURL, selectionText: "Some text.", editable: false }, tab);
   await waitForStoredItems(storeDirectory, 1);
   await clickMenu(
-    { menuItemId: "reaction:heart", pageUrl: pageURL, mediaType: "image", srcUrl: `${server.origin}/cat.png`, editable: false },
+    { menuItemId: "save:image:heart", pageUrl: pageURL, mediaType: "image", srcUrl: `${server.origin}/cat.png`, editable: false },
     tab,
   );
   const items = await waitForStoredItems(storeDirectory, 2);
@@ -92,9 +92,52 @@ test("the stored item names the browser that sent it", { skip }, async () => {
   assert.ok(item.provenance.application?.name, `no browser in ${JSON.stringify(item.provenance)}`);
 });
 
-test("the context menu holds one item per reaction and no retry item", { skip }, async () => {
+test("the context menu holds every reaction under each kind of content and no retry item", { skip }, async () => {
   await waitFor(async () => (await browser.menuState()).reactions, "the reaction menu items");
-  assert.deepEqual(await browser.menuState(), { retry: false, reactions: true });
+  assert.deepEqual(await browser.menuState(), { retry: false, reactions: true, any: true });
+});
+
+test("on a linked image, the link item saves the link and the image item saves the image", { skip }, async () => {
+  const pageURL = `${server.origin}/page.html`;
+  const click = {
+    pageUrl: pageURL, mediaType: "image", srcUrl: `${server.origin}/cat.png`,
+    linkUrl: "https://example.com/destination", editable: false,
+  };
+  const before = (await storedItems(storeDirectory)).length;
+
+  await clickMenu({ ...click, menuItemId: "save:link:bookmark" }, { id: 1, url: pageURL, title: "A test page" });
+  await waitForStoredItems(storeDirectory, before + 1);
+  await clickMenu({ ...click, menuItemId: "save:image:bookmark" }, { id: 1, url: pageURL, title: "A test page" });
+  const items = (await waitForStoredItems(storeDirectory, before + 2)).filter((item) => item.reactionIdentifier === "bookmark");
+
+  assert.deepEqual(
+    items.map((item) => Object.keys(item.payload)[0]).sort(),
+    ["image", "link"],
+  );
+  assert.deepEqual(items.find((item) => "link" in item.payload).payload, { link: { _0: "https://example.com/destination" } });
+  assert.equal(items.find((item) => "image" in item.payload).provenance.sourceURL, `${server.origin}/cat.png`);
+});
+
+test("an image item clicked where the page gave only a link stores nothing and says so", { skip }, async () => {
+  const page = await context.newPage();
+  try {
+    await page.goto(`${server.origin}/page.html`);
+    await page.bringToFront();
+    const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+    const before = (await storedItems(storeDirectory)).length;
+    await clickMenu(
+      { menuItemId: "save:image:heart", pageUrl: `${server.origin}/page.html`, linkUrl: "https://example.com/destination", editable: false },
+      { id: tabId },
+    );
+    await waitFor(
+      async () => (await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), tabId)) === "!",
+      "the failure mark on the toolbar button",
+    );
+    assert.match(await worker.evaluate((tabId) => chrome.action.getTitle({ tabId }), tabId), /nothing was saved/);
+    assert.equal((await storedItems(storeDirectory)).length, before);
+  } finally {
+    await page.close();
+  }
 });
 
 test("a save from a real tab marks the toolbar button", { skip }, async () => {
@@ -104,7 +147,7 @@ test("a save from a real tab marks the toolbar button", { skip }, async () => {
     await page.bringToFront();
     const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
     const before = (await storedItems(storeDirectory)).length;
-    await clickMenu({ menuItemId: "reaction:laugh", pageUrl: `${server.origin}/page.html`, editable: false }, { id: tabId });
+    await clickMenu({ menuItemId: "save:page:laugh", pageUrl: `${server.origin}/page.html`, editable: false }, { id: tabId });
     await waitForStoredItems(storeDirectory, before + 1);
     await assert.doesNotReject(async () => {
       for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -120,7 +163,8 @@ test("a save from a real tab marks the toolbar button", { skip }, async () => {
 
 test("a click on an item that is no reaction stores nothing", { skip }, async () => {
   const before = (await storedItems(storeDirectory)).length;
-  await clickMenu({ menuItemId: "save-with-reaction", pageUrl: `${server.origin}/page.html` }, { id: 1 });
+  await clickMenu({ menuItemId: "save:image", pageUrl: `${server.origin}/page.html` }, { id: 1 });
+  await clickMenu({ menuItemId: "reaction:heart", pageUrl: `${server.origin}/page.html` }, { id: 1 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await storedItems(storeDirectory)).length, before);
 });

@@ -9,10 +9,14 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 - Click a reaction to save the clipboard under it. Control-Option-Command-L saves the
   clipboard under the first reaction.
 - Drag the button itself to move it. The menu bar item opens the history.
-- In a Chromium browser with the extension loaded: right-click an image, a selection, a
-  link or a page and choose a reaction under Save with reaction, or click the toolbar
-  button to react to the current page. The extension suggests Option-Shift-L for the
-  toolbar button; the browser assigns it only if nothing else holds that shortcut.
+- In a Chromium browser with the extension loaded: right-click and choose a reaction
+  under the menu that names what will be saved (Save image with reaction, Save link
+  with reaction, Save selected text with reaction, Save page with reaction), or click
+  the toolbar button to react to the current page. The browser offers one menu for each
+  kind of content the page gave it at that spot, so a linked image offers both the
+  image and the link, and when several are offered it groups them under the
+  extension's name. The extension suggests Option-Shift-L for the toolbar button; the
+  browser assigns it only if nothing else holds that shortcut.
 
 ## Browser extension
 
@@ -102,6 +106,12 @@ environment, replaces the default store location,
   extension reads no page until a reaction is chosen and has no access to sites, so the
   application fetches an image by its address; when that fails, for example for an
   image behind a sign-in, a link to the image is stored instead.
+- **The menu names what it saves.** Each kind of content has its own menu, shown only
+  where the browser reports that kind, and the chosen menu alone decides what is
+  stored; nothing is substituted for it. A page that covers an image with another
+  element gives the browser only the link, and then only the link is offered: finding
+  the image underneath would need access to the page, which the extension does not ask
+  for.
 - **The two setup steps work in either order.** While the application is not registered
   the menu says so and the extension looks again every half minute, when its menu item
   is clicked, and when the toolbar popup opens.

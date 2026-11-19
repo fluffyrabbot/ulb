@@ -4,11 +4,16 @@ import test from "node:test";
 import {
   HOST_NAME,
   NOT_CONNECTED_MESSAGE,
+  RETRY_MENU_ID,
+  SAVE_MENUS,
   isWebAddress,
   listReactionsRequest,
+  menuDefinitions,
   menuItemId,
+  menuItemTarget,
   outcomeTitle,
-  reactionIdFromMenuItemId,
+  parentMenuId,
+  retryMenuDefinition,
   saveRequestForPage,
   saveRequestFromMenuClick,
   sendToHost,
@@ -17,52 +22,87 @@ import { readManifest } from "./support.js";
 
 const tab = { id: 7, url: "https://example.com/gallery", title: "Cats" };
 const page = { pageURL: "https://example.com/gallery", pageTitle: "Cats" };
+const reactions = [
+  { id: "thumbs-up", symbol: "👍", title: "Like" },
+  { id: "heart", symbol: "❤️", title: "Love" },
+];
+/** A right-click on an image that is itself a link, with text selected: every kind is on offer. */
+const everything = {
+  mediaType: "image",
+  srcUrl: "https://cdn.example.com/cat.jpg",
+  linkUrl: "https://example.com/big",
+  selectionText: "a sentence",
+  pageUrl: tab.url,
+};
 
 test("host name uses only the characters a native messaging host may have", () => {
   assert.match(HOST_NAME, /^[a-z0-9_]+(\.[a-z0-9_]+)*$/);
 });
 
-test("menu item identifiers carry the reaction and nothing else does", () => {
-  assert.equal(reactionIdFromMenuItemId(menuItemId("heart")), "heart");
-  assert.equal(reactionIdFromMenuItemId("save-with-reaction"), null);
-  assert.equal(reactionIdFromMenuItemId("reaction:"), null);
-  assert.equal(reactionIdFromMenuItemId(42), null);
+test("each kind of content has its own menu, shown only for its own context", () => {
+  assert.deepEqual(
+    SAVE_MENUS.map((menu) => [menu.kind, menu.context]),
+    [["image", "image"], ["link", "link"], ["text", "selection"], ["page", "page"]],
+  );
+  const definitions = menuDefinitions(reactions);
+  const parents = definitions.filter((definition) => !definition.parentId);
+  assert.deepEqual(
+    parents.map((parent) => [parent.id, parent.title, parent.contexts]),
+    [
+      ["save:image", "Save image with reaction", ["image"]],
+      ["save:link", "Save link with reaction", ["link"]],
+      ["save:text", "Save selected text with reaction", ["selection"]],
+      ["save:page", "Save page with reaction", ["page"]],
+    ],
+  );
+  for (const parent of parents) {
+    const children = definitions.filter((definition) => definition.parentId === parent.id);
+    assert.deepEqual(children.map((child) => child.title), ["👍 Like", "❤️ Love"]);
+    // A child is offered exactly where its parent is, and names its parent's kind.
+    for (const child of children) {
+      assert.deepEqual(child.contexts, parent.contexts);
+      assert.equal(parentMenuId(menuItemTarget(child.id).kind), parent.id);
+    }
+    assert.ok(definitions.indexOf(parent) < definitions.indexOf(children[0]), "a parent is created before its children");
+  }
+  assert.equal(new Set(definitions.map((definition) => definition.id)).size, definitions.length);
 });
 
-test("an image click asks for the image", () => {
-  const info = { mediaType: "image", srcUrl: "https://cdn.example.com/cat.jpg", linkUrl: "https://example.com/big", pageUrl: tab.url };
-  assert.deepEqual(saveRequestFromMenuClick(info, tab, "heart"), {
-    version: 1, action: "save", reaction: "heart", kind: "image", url: "https://cdn.example.com/cat.jpg", ...page,
-  });
+test("the not-connected item appears wherever a save menu would", () => {
+  assert.deepEqual(retryMenuDefinition().contexts, ["image", "link", "selection", "page"]);
+  assert.equal(retryMenuDefinition().id, RETRY_MENU_ID);
 });
 
-test("a selection wins over the link it sits in", () => {
-  const info = { selectionText: "a sentence", linkUrl: "https://example.com/other", pageUrl: tab.url };
-  assert.deepEqual(saveRequestFromMenuClick(info, tab, "star"), {
-    version: 1, action: "save", reaction: "star", kind: "text", text: "a sentence", ...page,
-  });
+test("a menu item identifier carries its kind and reaction, and nothing else does", () => {
+  assert.deepEqual(menuItemTarget(menuItemId("image", "heart")), { kind: "image", reactionId: "heart" });
+  assert.deepEqual(menuItemTarget(menuItemId("text", "thumbs-up")), { kind: "text", reactionId: "thumbs-up" });
+  for (const id of ["save:image", "save:image:", "save:video:heart", "reaction:heart", RETRY_MENU_ID, "", 42, undefined]) {
+    assert.equal(menuItemTarget(id), null, String(id));
+  }
 });
 
-test("a link click asks for the link", () => {
-  const info = { linkUrl: "https://example.com/other", pageUrl: tab.url };
-  assert.deepEqual(saveRequestFromMenuClick(info, tab, "bookmark"), {
-    version: 1, action: "save", reaction: "bookmark", kind: "link", url: "https://example.com/other", ...page,
-  });
+test("the clicked menu decides what is saved, whatever else is under the pointer", () => {
+  const request = (kind) => saveRequestFromMenuClick(everything, tab, { kind, reactionId: "heart" });
+  const common = { version: 1, action: "save", reaction: "heart", ...page };
+  assert.deepEqual(request("image"), { ...common, kind: "image", url: "https://cdn.example.com/cat.jpg" });
+  assert.deepEqual(request("link"), { ...common, kind: "link", url: "https://example.com/big" });
+  assert.deepEqual(request("text"), { ...common, kind: "text", text: "a sentence" });
+  assert.deepEqual(request("page"), { ...common, kind: "page" });
 });
 
-test("a click on the page itself asks for the page", () => {
-  assert.deepEqual(saveRequestFromMenuClick({ pageUrl: tab.url }, tab, "thumbs-up"), {
-    version: 1, action: "save", reaction: "thumbs-up", kind: "page", ...page,
-  });
-});
-
-test("a video click is treated as a click on the page", () => {
-  const info = { mediaType: "video", srcUrl: "https://cdn.example.com/clip.mp4", pageUrl: tab.url };
-  assert.equal(saveRequestFromMenuClick(info, tab, "heart").kind, "page");
+test("a click that lacks the content its menu names saves nothing", () => {
+  const target = (kind) => ({ kind, reactionId: "heart" });
+  const linkOnly = { linkUrl: "https://example.com/big", pageUrl: tab.url };
+  assert.equal(saveRequestFromMenuClick(linkOnly, tab, target("image")), null);
+  assert.equal(saveRequestFromMenuClick(linkOnly, tab, target("text")), null);
+  assert.equal(saveRequestFromMenuClick({ pageUrl: tab.url }, tab, target("link")), null);
+  const video = { mediaType: "video", srcUrl: "https://cdn.example.com/clip.mp4", pageUrl: tab.url };
+  assert.equal(saveRequestFromMenuClick(video, tab, target("image")), null);
+  assert.equal(saveRequestFromMenuClick(everything, tab, { kind: "video", reactionId: "heart" }), null);
 });
 
 test("the page address comes from the click when the tab does not give one", () => {
-  const request = saveRequestFromMenuClick({ pageUrl: "https://example.com/framed" }, undefined, "heart");
+  const request = saveRequestFromMenuClick({ pageUrl: "https://example.com/framed" }, undefined, { kind: "page", reactionId: "heart" });
   assert.equal(request.pageURL, "https://example.com/framed");
   assert.equal(request.pageTitle, undefined);
   assert.ok(!("pageTitle" in JSON.parse(JSON.stringify(request))));
@@ -109,10 +149,12 @@ test("the manifest asks for no site access", async () => {
   assert.equal(manifest.content_scripts, undefined);
 });
 
-test("the outcome says when an image could only be stored as a link", () => {
-  assert.equal(outcomeTitle({ ok: true, saved: "image" }, { kind: "image" }), "Saved");
-  assert.equal(outcomeTitle({ ok: true, saved: "link" }, { kind: "link" }), "Saved");
+test("the outcome names what was saved, and says when an image could only be stored as a link", () => {
+  assert.equal(outcomeTitle({ ok: true, saved: "image" }, { kind: "image" }), "Image saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "link" }, { kind: "link" }), "Link saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "text" }, { kind: "text" }), "Selected text saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "link" }, { kind: "page" }), "Page saved");
   assert.match(outcomeTitle({ ok: true, saved: "link" }, { kind: "image" }), /Saved as a link/);
   assert.equal(outcomeTitle({ ok: false, error: "The item could not be stored." }, { kind: "page" }), "The item could not be stored.");
-  assert.equal(outcomeTitle({ ok: false }, { kind: "page" }), "Not saved");
+  assert.equal(outcomeTitle({ ok: false }, null), "Not saved");
 });

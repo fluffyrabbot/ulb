@@ -202,7 +202,9 @@ export async function launchExtension({ registerHost = true } = {}) {
     worker.evaluate(async () => {
       const exists = (id) =>
         new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
-      return { retry: await exists("retry-connection"), reactions: await exists("reaction:heart") };
+      const kinds = ["image", "link", "text", "page"];
+      const present = await Promise.all(kinds.map((kind) => exists(`save:${kind}:heart`)));
+      return { retry: await exists("retry-connection"), reactions: present.every(Boolean), any: present.some(Boolean) };
     });
 
   const close = async () => {

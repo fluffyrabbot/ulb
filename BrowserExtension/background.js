@@ -3,15 +3,15 @@
 
 import {
   CONNECTED_MESSAGE_TYPE,
-  MENU_CONTEXTS,
-  PARENT_MENU_ID,
+  NOTHING_TO_SAVE_REPLY,
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
   listReactionsRequest,
-  menuItemId,
+  menuDefinitions,
+  menuItemTarget,
   outcomeTitle,
-  reactionIdFromMenuItemId,
+  retryMenuDefinition,
   saveRequestFromMenuClick,
   sendToHost,
 } from "./protocol.js";
@@ -35,31 +35,19 @@ async function buildMenus() {
   const reply = await sendToHost(api, listReactionsRequest());
   if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
     console.warn("Universal Like Button is not connected:", reply.detail ?? reply.error);
-    createMenuItem({
-      id: RETRY_MENU_ID,
-      title: "Universal Like Button is not connected. Click to retry.",
-      contexts: MENU_CONTEXTS,
-    });
+    createMenuItem(retryMenuDefinition());
     // The application may be registered after the extension is loaded, so keep looking.
     await api.alarms.create(RETRY_ALARM_NAME, { periodInMinutes: RETRY_PERIOD_IN_MINUTES });
     return;
   }
   await api.alarms.clear(RETRY_ALARM_NAME);
-  createMenuItem({ id: PARENT_MENU_ID, title: "Save with reaction", contexts: MENU_CONTEXTS });
-  for (const reaction of reply.reactions) {
-    createMenuItem({
-      id: menuItemId(reaction.id),
-      parentId: PARENT_MENU_ID,
-      title: `${reaction.symbol} ${reaction.title}`,
-      contexts: MENU_CONTEXTS,
-    });
-  }
+  for (const definition of menuDefinitions(reply.reactions)) createMenuItem(definition);
 }
 
 // Two rebuilds must not interleave, or the menu could end with both kinds of item.
 let rebuilding = Promise.resolve();
 
-/** Replaces the context menu with one item per reaction the application offers. */
+/** Replaces the context menu with a menu per kind of content, each offering the application's reactions. */
 function rebuildMenus() {
   rebuilding = rebuilding.then(buildMenus, buildMenus);
   return rebuilding;
@@ -94,9 +82,13 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
     await rebuildMenus();
     return;
   }
-  const reactionId = reactionIdFromMenuItemId(info.menuItemId);
-  if (!reactionId) return;
-  const request = saveRequestFromMenuClick(info, tab, reactionId);
+  const target = menuItemTarget(info.menuItemId);
+  if (!target) return;
+  const request = saveRequestFromMenuClick(info, tab, target);
+  if (!request) {
+    await showOutcome(NOTHING_TO_SAVE_REPLY, null, tab);
+    return;
+  }
   const reply = await sendToHost(api, request);
   if (reply.notConnected) await rebuildMenus();
   await showOutcome(reply, request, tab);

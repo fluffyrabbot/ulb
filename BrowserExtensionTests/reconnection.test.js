@@ -23,12 +23,12 @@ const retryAlarm = () => browser.worker.evaluate(() => chrome.alarms.get("retry-
 
 async function waitUntilDisconnected() {
   await waitFor(async () => (await browser.menuState()).retry, "the not-connected menu item");
-  assert.deepEqual(await browser.menuState(), { retry: true, reactions: false });
+  assert.deepEqual(await browser.menuState(), { retry: true, reactions: false, any: false });
 }
 
 async function waitUntilConnected() {
   await waitFor(async () => (await browser.menuState()).reactions, "the reaction menu items");
-  assert.deepEqual(await browser.menuState(), { retry: false, reactions: true });
+  assert.deepEqual(await browser.menuState(), { retry: false, reactions: true, any: true });
   assert.equal(await retryAlarm(), undefined, "the retry alarm keeps running after connecting");
 }
 
@@ -81,5 +81,5 @@ test("an unrelated alarm or message leaves the menu alone", { skip }, async () =
     chrome.runtime.onMessage.dispatch({ type: "something-else" }, {}, () => {});
   });
   await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.deepEqual(await browser.menuState(), { retry: true, reactions: false });
+  assert.deepEqual(await browser.menuState(), { retry: true, reactions: false, any: false });
 });
