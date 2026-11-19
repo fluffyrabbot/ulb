@@ -89,6 +89,18 @@ final class TemporaryStore {
         #expect(try Data(contentsOf: copy) == Data("notes".utf8))
     }
 
+    @Test func fileNamedLikeTheRecordIsStoredIntact() throws {
+        let temporary = try TemporaryStore()
+        let file = temporary.directory.appending(path: ItemStore.recordFileName)
+        try Data("{\"mine\": true}".utf8).write(to: file)
+        let saved = try temporary.store.save(Capture(content: .file(file)), reaction: heart, method: .drop, date: date)
+
+        #expect(saved.payload == .file(fileName: ItemStore.recordFileName))
+        #expect(try temporary.store.items() == [saved])
+        let copy = try #require(temporary.store.payloadFileURL(of: saved))
+        #expect(try Data(contentsOf: copy) == Data("{\"mine\": true}".utf8))
+    }
+
     @Test func directoryIsRecordedByReference() throws {
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(

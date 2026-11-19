@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// The history on disk: one directory per item under `items/`, holding `item.json`
-/// and, for image and file payloads, the payload file.
+/// and, for image and file payloads, the payload file under `payload/`.
 ///
 /// An item is assembled under `incoming/` and moved into place in one step, so a
 /// reader never sees a partial item and several processes can add items at once.
@@ -12,6 +12,8 @@ public struct ItemStore: Sendable {
     }
 
     static let recordFileName = "item.json"
+    /// Payload files are kept apart from the record, so a file of any name can be stored.
+    static let payloadDirectoryName = "payload"
 
     public let rootDirectory: URL
 
@@ -90,17 +92,21 @@ public struct ItemStore: Sendable {
     public func payloadFileURL(of item: Item) -> URL? {
         switch item.payload {
         case .image(let fileName), .file(let fileName):
-            directory(of: item.id).appending(path: fileName)
+            directory(of: item.id)
+                .appending(path: Self.payloadDirectoryName, directoryHint: .isDirectory)
+                .appending(path: fileName)
         case .link, .text:
             nil
         }
     }
 
-    private func storePayload(of content: Capture.Content, in directory: URL) throws -> Item.Payload {
+    private func storePayload(of content: Capture.Content, in itemDirectory: URL) throws -> Item.Payload {
+        let directory = itemDirectory.appending(path: Self.payloadDirectoryName, directoryHint: .isDirectory)
         switch content {
         case .image(let data, let typeIdentifier):
             let fileExtension = UTType(typeIdentifier)?.preferredFilenameExtension ?? "image"
             let fileName = "image.\(fileExtension)"
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: directory.appending(path: fileName))
             return .image(fileName: fileName)
 
@@ -111,6 +117,7 @@ public struct ItemStore: Sendable {
             // A directory is recorded by reference; copying a whole tree is not a reaction.
             if isDirectory.boolValue { return .link(url) }
             let fileName = url.lastPathComponent
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: url, to: directory.appending(path: fileName))
             let isImage = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false
             return isImage ? .image(fileName: fileName) : .file(fileName: fileName)
