@@ -27,7 +27,7 @@ import LikeButtonCore
         let temporaryDefaults: TemporaryDefaults
         let pasteboard: NSPasteboard
         let controller: ClickController
-        var historyShownCount = 0
+        var reactionsShownInHistory: [Reaction] = []
         var outcomes: [ClipboardSaveOutcome] = []
 
         @MainActor
@@ -40,7 +40,7 @@ import LikeButtonCore
                 captureController: CaptureController(store: temporaryStore.store),
                 pasteboard: pasteboard
             )
-            controller.showHistory = { [unowned self] in historyShownCount += 1 }
+            controller.showHistory = { [unowned self] reaction in reactionsShownInHistory.append(reaction) }
             controller.showClipboardSaveOutcome = { [unowned self] outcome, _ in outcomes.append(outcome) }
         }
 
@@ -68,12 +68,12 @@ import LikeButtonCore
     @Test func everyClickActionHasItsOwnMenuTitleAndToolTip() {
         #expect(Set(ClickAction.allCases.map(\.menuTitle)).count == ClickAction.allCases.count)
         #expect(Set(ClickAction.allCases.map(\.buttonToolTip)).count == ClickAction.allCases.count)
-        #expect(ClickAction.showHistory.buttonToolTip.contains("history"))
+        #expect(ClickAction.showHistory.buttonToolTip.contains("open its history"))
         #expect(ClickAction.saveClipboard.buttonToolTip.contains("clipboard"))
     }
 
     /// The report this guards against: clicks on the button wrote the clipboard to the history.
-    @Test func byDefaultADoubleClickOpensTheHistoryAndStoresNothing() throws {
+    @Test func byDefaultADoubleClickOpensTheHistoryAtThatReactionAndStoresNothing() throws {
         let fixture = try Fixture()
         let view = ReactionDropView(reactions: reactions)
         view.clickHandler = { fixture.controller.click(on: $0) }
@@ -90,7 +90,7 @@ import LikeButtonCore
             }
         }
 
-        #expect(fixture.historyShownCount == 2)
+        #expect(fixture.reactionsShownInHistory == [reactions[3], reactions[3]])
         #expect(fixture.outcomes.isEmpty)
         #expect(try fixture.temporaryStore.store.items().isEmpty)
     }
@@ -103,7 +103,7 @@ import LikeButtonCore
         fixture.controller.click(on: reactions[3])
 
         #expect(fixture.outcomes == [.saved, .alreadySaved])
-        #expect(fixture.historyShownCount == 0)
+        #expect(fixture.reactionsShownInHistory.isEmpty)
         let items = try fixture.temporaryStore.store.items()
         #expect(items.count == 1)
         #expect(items.first?.payload == .text("a note"))
@@ -117,9 +117,9 @@ import LikeButtonCore
         fixture.controller.preferences.clickAction = .saveClipboard
         fixture.controller.click(on: reactions[0])
         fixture.controller.preferences.clickAction = .showHistory
-        fixture.controller.click(on: reactions[0])
+        fixture.controller.click(on: reactions[2])
 
-        #expect(fixture.historyShownCount == 2)
+        #expect(fixture.reactionsShownInHistory == [reactions[0], reactions[2]])
         #expect(fixture.outcomes == [.saved])
         #expect(try fixture.temporaryStore.store.items().count == 1)
     }

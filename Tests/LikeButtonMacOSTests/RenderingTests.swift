@@ -108,4 +108,49 @@ import LikeButtonCore
         history.remove(history.items[0])
         #expect(history.items.count == 2)
     }
+
+    /// A store holding one red image under the second reaction and one text under the first.
+    private func storeWithAnImageAndAText() throws -> TemporaryStore {
+        let temporary = try TemporaryStore()
+        let photo = temporary.directory.appending(path: "photo.png")
+        try imageData(.png).write(to: photo)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        try temporary.store.save(Capture(content: .file(photo)), reaction: reactions[1], method: .drop, date: start)
+        try temporary.store.save(
+            Capture(content: .text("A sentence worth keeping.")), reaction: reactions[0], method: .clipboard,
+            date: start.addingTimeInterval(60)
+        )
+        return temporary
+    }
+
+    /// The colour in the middle of the first cell's thumbnail in a rendered 760 by 420 history.
+    private func firstThumbnailColor(of history: History, named name: String) throws -> NSColor {
+        let hosting = NSHostingView(rootView: HistoryView(history: history))
+        hosting.frame = NSRect(x: 0, y: 0, width: 760, height: 420)
+        hosting.layoutSubtreeIfNeeded()
+        let bitmap = try render(hosting, named: name)
+        return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 6, y: bitmap.pixelsHigh * 3 / 10))
+    }
+
+    @Test func historyShowsOnlyTheSelectedReaction() throws {
+        let temporary = try storeWithAnImageAndAText()
+        let isRed = { (color: NSColor) in color.redComponent > 0.8 && color.greenComponent < 0.2 }
+
+        // Every item: the newer text is first, so the first cell is not the image.
+        let everything = History(store: temporary.store, reactions: reactions)
+        #expect(everything.visibleItems.count == 2)
+        #expect(!isRed(try firstThumbnailColor(of: everything, named: "history-all")))
+
+        // The image's reaction: the image is the only item, so it is first.
+        let images = History(store: temporary.store, reactions: reactions)
+        images.selectedReactionIdentifier = reactions[1].id
+        #expect(images.visibleItems.map(\.payload) == [.image(fileName: "photo.png")])
+        #expect(isRed(try firstThumbnailColor(of: images, named: "history-selected-reaction")))
+
+        // A reaction with nothing under it shows no item at all.
+        let nothing = History(store: temporary.store, reactions: reactions)
+        nothing.selectedReactionIdentifier = reactions[4].id
+        #expect(nothing.visibleItems.isEmpty)
+        #expect(!isRed(try firstThumbnailColor(of: nothing, named: "history-empty-reaction")))
+    }
 }

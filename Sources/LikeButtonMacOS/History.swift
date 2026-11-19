@@ -8,6 +8,8 @@ import SwiftUI
 @Observable
 final class History {
     private(set) var items: [Item] = []
+    /// The reaction whose items the window shows, or nil for every item.
+    var selectedReactionIdentifier: String?
     let store: ItemStore
     let reactions: [Reaction]
 
@@ -31,21 +33,25 @@ final class History {
         return items.filter { $0.reactionIdentifier == identifier }
     }
 
+    /// The items the window shows: those of the selected reaction, or every item.
+    var visibleItems: [Item] { items(withReaction: selectedReactionIdentifier) }
+
     func symbol(of item: Item) -> String {
         reactions.first { $0.id == item.reactionIdentifier }?.symbol ?? "•"
     }
 }
 
 struct HistoryView: View {
-    let history: History
-    @State private var reactionIdentifier: String?
+    // The selection lives in the model, so a click on the button can choose the tab
+    // of a window that is already open.
+    @Bindable var history: History
 
     private let columns = [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 12)]
 
     var body: some View {
-        let items = history.items(withReaction: reactionIdentifier)
+        let items = history.visibleItems
         VStack(spacing: 0) {
-            Picker("Reaction", selection: $reactionIdentifier) {
+            Picker("Reaction", selection: $history.selectedReactionIdentifier) {
                 Text("All").tag(String?.none)
                 ForEach(history.reactions) { reaction in
                     Text("\(reaction.symbol) \(reaction.title)").tag(String?.some(reaction.id))

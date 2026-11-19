@@ -53,7 +53,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             captureController.save(contentsOf: pasteboard, reaction: reaction, method: .drop, application: application)
             return true
         }
-        clickController.showHistory = { [weak self] in self?.showHistory() }
+        clickController.showHistory = { [weak self] reaction in self?.showHistoryOfReaction(reaction) }
         clickController.showClipboardSaveOutcome = { [weak self] outcome, reaction in
             self?.show(outcome, for: reaction)
         }
@@ -213,6 +213,12 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         } else {
             panel.orderFrontRegardless()
         }
+    }
+
+    /// Opens the history at a reaction's tab. The menu's Show History leaves the tab as it was.
+    private func showHistoryOfReaction(_ reaction: Reaction) {
+        history.selectedReactionIdentifier = reaction.id
+        showHistory()
     }
 
     @objc private func showHistory() {

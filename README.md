@@ -6,7 +6,8 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 ## Use
 
 - Drag content over the button; it expands into one cell per reaction. Drop on a cell.
-- Click the button to open the history. Control-Option-Command-L saves the clipboard
+- Click a reaction on the button to open the history at that reaction; the menu bar
+  item's Show History opens it as it was left. Control-Option-Command-L saves the clipboard
   under the first reaction, and the menu bar item's Save Clipboard As saves it under
   any. To make a click on a reaction save the clipboard under it instead, choose
   Clicking the Button, then Saves the Clipboard, in the menu bar item.

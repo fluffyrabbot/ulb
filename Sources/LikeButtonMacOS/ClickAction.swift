@@ -17,7 +17,7 @@ enum ClickAction: String, CaseIterable {
     /// The button's tool tip while this action is chosen.
     var buttonToolTip: String {
         switch self {
-        case .showHistory: "Drop content on a reaction to save it. Click to open the history."
+        case .showHistory: "Drop content on a reaction to save it. Click a reaction to open its history."
         case .saveClipboard: "Drop content on a reaction to save it. Click a reaction to save the clipboard."
         }
     }
@@ -49,7 +49,8 @@ final class ClickController {
     /// The clipboard a click saves.
     let pasteboard: NSPasteboard
 
-    var showHistory: () -> Void = {}
+    /// Opens the history at the clicked reaction.
+    var showHistory: (Reaction) -> Void = { _ in }
     /// Tells the person what a request to save the clipboard came to.
     var showClipboardSaveOutcome: (ClipboardSaveOutcome, Reaction) -> Void = { _, _ in }
 
@@ -62,7 +63,7 @@ final class ClickController {
     func click(on reaction: Reaction) {
         switch preferences.clickAction {
         case .showHistory:
-            showHistory()
+            showHistory(reaction)
         case .saveClipboard:
             showClipboardSaveOutcome(captureController.saveClipboard(pasteboard, under: reaction), reaction)
         }
