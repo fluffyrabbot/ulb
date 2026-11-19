@@ -114,9 +114,10 @@ environment, replaces the default store location,
 - **The image behind a link is a stated guess.** A page that covers an image with
   another element gives the browser only the link. Save image behind link then
   searches the page for the image. The browser does not say which element was clicked,
-  so every link with the clicked address is considered: a link's images are those
-  inside it, or, when it has none inside, the images its box overlaps; images on screen
-  are preferred, and the largest wins. When no image is found, or the browser refuses
+  so every link with the clicked address is considered: a link's images are the image
+  elements inside it, or failing those the background images inside it, or failing
+  those the images its box overlaps; images on screen are preferred, and the largest
+  wins. When no image is found, or the browser refuses
   the search, nothing is stored and the toolbar button says so; the link is never
   stored in the image's place. An image covered by an element that is not a link is
   out of reach: the browser then offers only Save page.

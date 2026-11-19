@@ -7,9 +7,10 @@
  * is none. The browser does not say which element was clicked, so every link with that
  * address is considered, and one rule picks among their images:
  *
- * 1. A link's images are those inside it (image elements and CSS background images,
- *    its own included). A link with none inside is taken to be laid over its image, and
- *    its images are the image elements its box overlaps.
+ * 1. A link's images are the image elements inside it. A link with none has the CSS
+ *    background images of itself and the elements inside it. A link with none of those
+ *    either is taken to be laid over its image, and has the image elements its box
+ *    overlaps.
  * 2. Images on screen are preferred to images scrolled out of view.
  * 3. The largest wins: by its own area when inside the link, by the overlapped area
  *    otherwise. The first in document order wins a tie.
@@ -57,12 +58,18 @@ export function imageBehindLink(linkAddress) {
     const address = size > 0 ? imageAddress(element) : null;
     if (address) candidates.push({ address, size, onScreen: overlap(box, viewport) > 0 });
   };
-  for (const link of links) {
-    const countBefore = candidates.length;
-    for (const element of [link, ...elementsIn(link)]) {
+  const considerByOwnArea = (elements) => {
+    for (const element of elements) {
       const box = element.getBoundingClientRect();
       consider(element, box.width * box.height, box);
     }
+  };
+  for (const link of links) {
+    const countBefore = candidates.length;
+    const inside = elementsIn(link);
+    considerByOwnArea(inside.filter(isImageElement));
+    if (candidates.length > countBefore) continue;
+    considerByOwnArea([link, ...inside]);
     if (candidates.length > countBefore) continue;
     const linkBox = link.getBoundingClientRect();
     for (const element of everyElement.filter(isImageElement)) {

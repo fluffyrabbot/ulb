@@ -53,6 +53,12 @@ const routes = {
     <a href="/destination" style="display:block;width:300px">
       <div style="height:200px;background-image:url('/photo.png')"></div>
     </a>`),
+  "/background-around-image.html": html(`
+    <a href="/destination" style="display:block;width:300px">
+      <div style="height:200px;background-image:url('/elsewhere.png')">
+        <img src="/photo.png" width="300" height="200">
+      </div>
+    </a>`),
   "/text-link.html": html(`
     <p><a href="/destination">Read more</a></p>
     <img src="/elsewhere.png" width="300" height="200">`),
@@ -108,6 +114,10 @@ test("a link laid over an image finds that image and no other", { skip: skipSear
 
 test("a background image inside the link is found", { skip: skipSearch }, async () => {
   assert.equal(await searchResult("/background.html"), `${server.origin}/photo.png`);
+});
+
+test("an image element is preferred to a background image around it", { skip: skipSearch }, async () => {
+  assert.equal(await searchResult("/background-around-image.html"), `${server.origin}/photo.png`);
 });
 
 test("a link in an open shadow tree is searched", { skip: skipSearch }, async () => {
