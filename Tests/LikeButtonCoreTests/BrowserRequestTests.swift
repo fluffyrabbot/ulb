@@ -87,6 +87,28 @@ import Testing
         ))
     }
 
+    @Test(arguments: [
+        // The page's own origin receives the page address, without fragment or credentials.
+        ("https://example.com/cat.jpg", "https://user:secret@example.com/private/album?token=abc#photo-3",
+         "https://example.com/private/album?token=abc"),
+        // Any other origin receives the origin only.
+        ("https://cdn.example.net/cat.jpg", "https://example.com/private/album?token=abc", "https://example.com/"),
+        ("https://example.com:8443/cat.jpg", "https://example.com/private/album", "https://example.com/"),
+        ("http://127.0.0.1:8080/cat.png", "http://127.0.0.1:9090/page.html", "http://127.0.0.1:9090/"),
+        ("https://cdn.example.net/cat.jpg", "http://example.com/album", "http://example.com/"),
+    ])
+    func referrerFollowsTheBrowsersDefaultPolicy(image: String, page: String, expected: String) {
+        let download = BrowserImageDownload(url: URL(string: image)!, pageURL: URL(string: page)!, pageTitle: nil)
+        #expect(download.referrer == expected)
+    }
+
+    @Test func referrerIsWithheldFromHTTPSToHTTPAndWithoutAPage() {
+        let insecure = URL(string: "http://cdn.example.net/cat.jpg")!
+        let page = URL(string: "https://example.com/private/album")!
+        #expect(BrowserImageDownload(url: insecure, pageURL: page, pageTitle: nil).referrer == nil)
+        #expect(BrowserImageDownload(url: insecure, pageURL: nil, pageTitle: nil).referrer == nil)
+    }
+
     @Test func inlineImageIsDecodedWithoutAnyDownload() throws {
         let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A])
         let plan = try BrowserCapturePlanner.plan(

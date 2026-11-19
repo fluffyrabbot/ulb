@@ -7,6 +7,7 @@ import {
   RETRY_MENU_ID,
   listReactionsRequest,
   menuItemId,
+  outcomeTitle,
   reactionIdFromMenuItemId,
   saveRequestFromMenuClick,
   sendToHost,
@@ -43,11 +44,11 @@ async function rebuildMenus() {
 }
 
 /** Shows the result on the toolbar button for a moment. */
-async function showOutcome(reply, tab) {
+async function showOutcome(reply, request, tab) {
   const tabId = tab?.id;
   await api.action.setBadgeBackgroundColor({ color: reply.ok ? "#1a7f37" : "#b3261e", tabId });
   await api.action.setBadgeText({ text: reply.ok ? "✓" : "!", tabId });
-  await api.action.setTitle({ title: reply.ok ? "Saved" : reply.error ?? "Not saved", tabId });
+  await api.action.setTitle({ title: outcomeTitle(reply, request), tabId });
   setTimeout(() => {
     api.action.setBadgeText({ text: "", tabId });
     api.action.setTitle({ title: "React to this page", tabId });
@@ -64,7 +65,8 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   }
   const reactionId = reactionIdFromMenuItemId(info.menuItemId);
   if (!reactionId) return;
-  const reply = await sendToHost(api, saveRequestFromMenuClick(info, tab, reactionId));
+  const request = saveRequestFromMenuClick(info, tab, reactionId);
+  const reply = await sendToHost(api, request);
   if (reply.notConnected) await rebuildMenus();
-  await showOutcome(reply, tab);
+  await showOutcome(reply, request, tab);
 });

@@ -78,3 +78,12 @@ export async function sendToHost(api, request) {
     return { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE };
   }
 }
+
+/** The toolbar button's title after a save: what happened, in a few words. */
+export function outcomeTitle(reply, request) {
+  if (!reply.ok) return reply.error ?? "Not saved";
+  if (request?.kind === "image" && reply.saved !== "image") {
+    return "Saved as a link: the image itself could not be fetched";
+  }
+  return "Saved";
+}

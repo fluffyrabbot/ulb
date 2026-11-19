@@ -119,6 +119,41 @@ test("menu clicks on a selection and on an image store both with the page they w
   assert.equal(image.provenance.pageURL, pageURL);
 });
 
+test("the stored item names the browser that sent it", { skip }, async () => {
+  const [item] = await waitForStoredItems(storeDirectory, 1);
+  assert.ok(item.provenance.application?.name, `no browser in ${JSON.stringify(item.provenance)}`);
+});
+
+test("the context menu holds one item per reaction and no retry item", { skip }, async () => {
+  const outcome = await worker.evaluate(async () => {
+    const exists = (id) =>
+      new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
+    return { heart: await exists("reaction:heart"), laugh: await exists("reaction:laugh"), retry: await exists("retry-connection") };
+  });
+  assert.deepEqual(outcome, { heart: true, laugh: true, retry: false });
+});
+
+test("a save from a real tab marks the toolbar button", { skip }, async () => {
+  const page = await context.newPage();
+  try {
+    await page.goto(`${server.origin}/page.html`);
+    await page.bringToFront();
+    const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+    const before = (await storedItems(storeDirectory)).length;
+    await clickMenu({ menuItemId: "reaction:laugh", pageUrl: `${server.origin}/page.html`, editable: false }, { id: tabId });
+    await waitForStoredItems(storeDirectory, before + 1);
+    await assert.doesNotReject(async () => {
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if ((await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), tabId)) === "✓") return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("the toolbar button never showed the saved mark");
+    });
+  } finally {
+    await page.close();
+  }
+});
+
 test("a click on an item that is no reaction stores nothing", { skip }, async () => {
   const before = (await storedItems(storeDirectory)).length;
   await clickMenu({ menuItemId: "save-with-reaction", pageUrl: `${server.origin}/page.html` }, { id: 1 });

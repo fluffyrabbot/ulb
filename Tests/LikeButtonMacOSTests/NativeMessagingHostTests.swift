@@ -83,6 +83,21 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         #expect(!NativeMessagingHost.isHostInvocation(arguments: ["chrome-extension://only-the-executable-name"]))
     }
 
+    @Test func browserIsTheOutermostApplicationOnTheParentsPath() {
+        let main = URL(fileURLWithPath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        let helper = URL(fileURLWithPath:
+            "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
+        )
+        let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app")
+        #expect(NativeMessagingHost.applicationBundle(containing: main)?.path(percentEncoded: false) == chrome.path(percentEncoded: false))
+        #expect(NativeMessagingHost.applicationBundle(containing: helper)?.path(percentEncoded: false) == chrome.path(percentEncoded: false))
+        #expect(NativeMessagingHost.applicationBundle(containing: URL(fileURLWithPath: "/usr/bin/python3")) == nil)
+    }
+
+    @Test func downloadEndsBeforeABrowserStopsListening() {
+        #expect(ImageDownloader.totalTimeout < 30)
+    }
+
     @Test func reactionsAreListed() async throws {
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))

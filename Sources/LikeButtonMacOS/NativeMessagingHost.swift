@@ -54,12 +54,19 @@ struct ImageDownloader: Sendable {
     /// does not yield an image of acceptable size.
     var fetch: @Sendable (BrowserImageDownload) async -> (data: Data, typeIdentifier: String)?
 
+    /// The whole fetch must end well inside the half minute a browser keeps an idle
+    /// extension worker alive, or the reply finds nobody listening.
+    static let totalTimeout: TimeInterval = 20
+
     static let live = ImageDownloader { download in
-        var request = URLRequest(url: download.url, timeoutInterval: 20)
-        if let pageURL = download.pageURL {
-            request.setValue(pageURL.absoluteString, forHTTPHeaderField: "Referer")
+        var request = URLRequest(url: download.url)
+        if let referrer = download.referrer {
+            request.setValue(referrer, forHTTPHeaderField: "Referer")
         }
-        let session = URLSession(configuration: .ephemeral)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = totalTimeout
+        let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         // Downloading to a file keeps an oversized response out of memory.
         guard let (file, response) = try? await session.download(for: request) else { return nil }
@@ -143,14 +150,13 @@ struct NativeMessagingHost: Sendable {
     /// The host as a browser runs it: the real store, real downloads, and a
     /// notification to the running application.
     static func live() -> NativeMessagingHost {
-        let browser = NSRunningApplication(processIdentifier: getppid())
         let storeDirectory = StoreLocation.directory()
         let storePath = storePath(of: storeDirectory)
         return NativeMessagingHost(
             store: ItemStore(rootDirectory: storeDirectory),
             reactions: Reaction.standard,
             downloader: .live,
-            application: browser.map { SourceApplication(identifier: $0.bundleIdentifier, name: $0.localizedName) },
+            application: parentApplication(),
             itemsDidChange: { reaction in
                 DistributedNotificationCenter.default().postNotificationName(
                     itemsDidChangeNotification,
@@ -160,6 +166,33 @@ struct NativeMessagingHost: Sendable {
                 )
             }
         )
+    }
+
+    /// The browser that started this process, found from the parent's executable path.
+    static func parentApplication() -> SourceApplication? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(getppid(), &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        let executable = URL(fileURLWithPath: path)
+        guard let bundleURL = applicationBundle(containing: executable), let bundle = Bundle(url: bundleURL) else {
+            return nil
+        }
+        let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+            ?? bundleURL.deletingPathExtension().lastPathComponent
+        return SourceApplication(identifier: bundle.bundleIdentifier, name: name)
+    }
+
+    /// The outermost application bundle on an executable's path. A browser's helper
+    /// processes live in bundles nested inside the browser's own.
+    static func applicationBundle(containing executable: URL) -> URL? {
+        var bundle: URL?
+        var url = executable.standardizedFileURL
+        while url.pathComponents.count > 1 {
+            if url.pathExtension == "app" { bundle = url }
+            url = url.deletingLastPathComponent()
+        }
+        return bundle
     }
 
     /// Answers every message on `input` until it ends. Returns the process exit status.

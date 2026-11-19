@@ -7,6 +7,7 @@ import {
   isWebAddress,
   listReactionsRequest,
   menuItemId,
+  outcomeTitle,
   reactionIdFromMenuItemId,
   saveRequestForPage,
   saveRequestFromMenuClick,
@@ -105,4 +106,12 @@ test("the manifest asks for no site access", async () => {
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "contextMenus", "nativeMessaging"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.content_scripts, undefined);
+});
+
+test("the outcome says when an image could only be stored as a link", () => {
+  assert.equal(outcomeTitle({ ok: true, saved: "image" }, { kind: "image" }), "Saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "link" }, { kind: "link" }), "Saved");
+  assert.match(outcomeTitle({ ok: true, saved: "link" }, { kind: "image" }), /Saved as a link/);
+  assert.equal(outcomeTitle({ ok: false, error: "The item could not be stored." }, { kind: "page" }), "The item could not be stored.");
+  assert.equal(outcomeTitle({ ok: false }, { kind: "page" }), "Not saved");
 });

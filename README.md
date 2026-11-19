@@ -11,12 +11,16 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 - Drag the button itself to move it. The menu bar item opens the history.
 - In a Chromium browser with the extension loaded: right-click an image, a selection, a
   link or a page and choose a reaction under Save with reaction, or click the toolbar
-  button (Option-Shift-L) to react to the current page.
+  button to react to the current page. The extension suggests Option-Shift-L for the
+  toolbar button; the browser assigns it only if nothing else holds that shortcut.
 
 ## Browser extension
 
-The extension in `BrowserExtension/` works in Google Chrome, Brave, Chromium and
-Microsoft Edge. To connect it:
+The extension in `BrowserExtension/` targets Chromium browsers. It is tested in the
+Chromium build Playwright ships; Google Chrome is expected to behave the same. Brave and
+Microsoft Edge are registered by the install command but untested, and Brave's
+directory is taken from its source code, not its documentation. Helium is not covered.
+To connect it:
 
 1. In the application's menu bar item, choose Install Browser Integration. This writes a
    native messaging host manifest, naming the application's executable, into each

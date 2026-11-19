@@ -102,9 +102,39 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
 /// An image the application should fetch, and what to store when it cannot.
 public struct BrowserImageDownload: Sendable, Equatable {
     public let url: URL
-    /// The page the image was on, sent as the referrer so the server answers as it did for the browser.
+    /// The page the image was on.
     public let pageURL: URL?
     public let pageTitle: String?
+
+    /// The referrer to send when fetching the image, so the server answers as it did for
+    /// the browser. It follows a browser's default policy: the whole page address to the
+    /// page's own origin, only the origin to any other, and nothing from https to http.
+    public var referrer: String? {
+        guard let pageURL,
+              let pageScheme = pageURL.scheme?.lowercased(), let pageHost = pageURL.host()?.lowercased(),
+              let imageScheme = url.scheme?.lowercased(), let imageHost = url.host()?.lowercased()
+        else { return nil }
+        if pageScheme == "https" && imageScheme != "https" { return nil }
+
+        var origin = URLComponents()
+        origin.scheme = pageScheme
+        origin.host = pageHost
+        origin.port = pageURL.port
+        origin.path = "/"
+        let isSameOrigin = pageScheme == imageScheme && pageHost == imageHost
+            && Self.effectivePort(of: pageURL) == Self.effectivePort(of: url)
+        guard isSameOrigin, var page = URLComponents(url: pageURL, resolvingAgainstBaseURL: false) else {
+            return origin.string
+        }
+        page.fragment = nil
+        page.user = nil
+        page.password = nil
+        return page.string
+    }
+
+    private static func effectivePort(of url: URL) -> Int? {
+        url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+    }
 
     /// The capture for the fetched bytes.
     public func capture(data: Data, typeIdentifier: String) -> Capture {
