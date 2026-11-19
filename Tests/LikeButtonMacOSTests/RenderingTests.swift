@@ -153,4 +153,13 @@ import LikeButtonCore
         #expect(nothing.visibleItems.isEmpty)
         #expect(!isRed(try firstThumbnailColor(of: nothing, named: "history-empty-reaction")))
     }
+
+    @Test func aVideoIsToldFromOtherFilesByItsName() {
+        for name in ["video.mp4", "video.mov", "video.webm", "video.mkv", "Clip.MP4", "holiday.m4v"] {
+            #expect(History.isVideo(fileName: name), "\(name)")
+        }
+        for name in ["notes.txt", "report.pdf", "photo.png", "song.mp3", "mp4", "video", ""] {
+            #expect(!History.isVideo(fileName: name), "\(name)")
+        }
+    }
 }

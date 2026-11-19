@@ -17,7 +17,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
 
     /// What the person reacted to.
     public enum Kind: String, Codable, Sendable {
-        case image, link, text, page
+        case image, video, link, text, page
     }
 
     public var version: Int
@@ -25,7 +25,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     /// The identifier of the chosen reaction; required for `save`.
     public var reaction: String?
     public var kind: Kind?
-    /// The address of the image or link.
+    /// The address of the image, video or link.
     public var url: String?
     /// The selected text.
     public var text: String?
@@ -58,7 +58,7 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     public var ok: Bool
     /// The reactions to offer, in answer to `list-reactions`.
     public var reactions: [Reaction]?
-    /// What was stored, in answer to `save`: `image`, `link` or `text`.
+    /// What was stored, in answer to `save`: `image`, `file` (a video), `link` or `text`.
     public var saved: String?
     public var error: String?
 
@@ -99,14 +99,27 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     }
 }
 
-/// An image the application should fetch, and what to store when it cannot.
-public struct BrowserImageDownload: Sendable, Equatable {
+/// The kinds of content the application fetches by address.
+public enum BrowserMedia: String, Sendable, Equatable {
+    case image, video
+}
+
+/// An image or video the application should fetch, and what to store when it cannot.
+public struct BrowserMediaDownload: Sendable, Equatable {
+    public let media: BrowserMedia
     public let url: URL
-    /// The page the image was on.
+    /// The page the image or video was on.
     public let pageURL: URL?
     public let pageTitle: String?
 
-    /// The referrer to send when fetching the image, so the server answers as it did for
+    public init(media: BrowserMedia, url: URL, pageURL: URL?, pageTitle: String?) {
+        self.media = media
+        self.url = url
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
+    }
+
+    /// The referrer to send when fetching, so the server answers as it did for
     /// the browser. It follows a browser's default policy: the whole page address to the
     /// page's own origin, only the origin to any other, and nothing from https to http.
     public var referrer: String? {
@@ -136,7 +149,13 @@ public struct BrowserImageDownload: Sendable, Equatable {
         url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
     }
 
-    /// The capture for the fetched bytes.
+    /// The capture for a fetched video. `file` is one the application itself wrote:
+    /// a request never names a file.
+    public func capture(file: URL) -> Capture {
+        Capture(content: .file(file), sourceURL: url, pageURL: pageURL, pageTitle: pageTitle)
+    }
+
+    /// The capture for a fetched image's bytes.
     public func capture(data: Data, typeIdentifier: String) -> Capture {
         Capture(
             content: .image(data, typeIdentifier: typeIdentifier),
@@ -146,7 +165,7 @@ public struct BrowserImageDownload: Sendable, Equatable {
         )
     }
 
-    /// The capture stored when the image cannot be fetched: a link to it.
+    /// The capture stored when the image or video cannot be fetched: a link to it.
     public var fallback: Capture {
         Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle)
     }
@@ -155,7 +174,7 @@ public struct BrowserImageDownload: Sendable, Equatable {
 /// What to do with a `save` request.
 public enum BrowserCapturePlan: Sendable, Equatable {
     case capture(Capture)
-    case download(BrowserImageDownload)
+    case download(BrowserMediaDownload)
 }
 
 /// Validates a `save` request and decides what to store.
@@ -203,7 +222,7 @@ public enum BrowserCapturePlanner {
         case .image:
             guard let string = request.url else { throw BrowserRequestError.missingContent }
             if let url = webAddress(string) {
-                return .download(BrowserImageDownload(url: url, pageURL: pageURL, pageTitle: pageTitle))
+                return .download(BrowserMediaDownload(media: .image, url: url, pageURL: pageURL, pageTitle: pageTitle))
             }
             if let inline = inlineImage(string) {
                 return .capture(
@@ -215,6 +234,16 @@ public enum BrowserCapturePlanner {
                 )
             }
             // An image the application cannot reach, such as a `blob:` address: keep the page instead.
+            guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
+            return .capture(Capture(content: .link(pageURL), title: pageTitle))
+
+        case .video:
+            guard let string = request.url else { throw BrowserRequestError.missingContent }
+            if let url = webAddress(string) {
+                return .download(BrowserMediaDownload(media: .video, url: url, pageURL: pageURL, pageTitle: pageTitle))
+            }
+            // A streamed video has a `blob:` address, which names nothing outside the
+            // browser: keep the page it plays on instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
             return .capture(Capture(content: .link(pageURL), title: pageTitle))
         }

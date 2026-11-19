@@ -2,6 +2,7 @@ import AppKit
 import LikeButtonCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The stored items as the history window shows them.
 @MainActor
@@ -35,6 +36,17 @@ final class History {
 
     /// The items the window shows: those of the selected reaction, or every item.
     var visibleItems: [Item] { items(withReaction: selectedReactionIdentifier) }
+
+    /// Whether a stored file is a video, judged by its name. A video the application
+    /// fetched is named from its bytes; a dropped file keeps the name it had.
+    nonisolated static func isVideo(fileName: String) -> Bool {
+        let fileExtension = (fileName as NSString).pathExtension.lowercased()
+        guard !fileExtension.isEmpty else { return false }
+        // The system knows no type for some containers browsers play, such as Matroska.
+        if ["webm", "mkv"].contains(fileExtension) { return true }
+        guard let type = UTType(filenameExtension: fileExtension) else { return false }
+        return type.conforms(to: .movie) || type.conforms(to: .video)
+    }
 
     func symbol(of item: Item) -> String {
         reactions.first { $0.id == item.reactionIdentifier }?.symbol ?? "•"
@@ -137,7 +149,12 @@ private struct ItemCell: View {
                 placeholder(systemImage: "photo", text: "Image")
             }
         case .file(let fileName):
-            placeholder(systemImage: "doc", text: fileName)
+            if History.isVideo(fileName: fileName) {
+                // A fetched video is always named "video": the page's title says more.
+                placeholder(systemImage: "film", text: item.provenance.pageTitle ?? item.provenance.title ?? fileName)
+            } else {
+                placeholder(systemImage: "doc", text: fileName)
+            }
         case .link(let url):
             placeholder(systemImage: "link", text: item.provenance.title ?? url.absoluteString)
         case .text(let text):

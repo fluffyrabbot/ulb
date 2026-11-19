@@ -46,38 +46,72 @@ enum NativeMessageFraming {
     }
 }
 
-/// Fetches an image the browser extension named by address.
-struct ImageDownloader: Sendable {
-    static let maximumSize = 50 * 1024 * 1024
+/// What a fetch produced.
+enum DownloadedMedia: Sendable, Equatable {
+    case image(Data, typeIdentifier: String)
+    /// A video file alone in a temporary directory, which whoever receives it removes.
+    case video(file: URL)
+}
 
-    /// The image bytes and their uniform type identifier, or `nil` when the address
-    /// does not yield an image of acceptable size.
-    var fetch: @Sendable (BrowserImageDownload) async -> (data: Data, typeIdentifier: String)?
+/// Fetches an image or video the browser extension named by address.
+struct MediaDownloader: Sendable {
+    static let maximumImageSize = 50 * 1024 * 1024
+    static let maximumVideoSize = 250 * 1024 * 1024
+
+    /// The fetched content, or `nil` when the address does not yield an image or video
+    /// of acceptable size in time.
+    var fetch: @Sendable (BrowserMediaDownload) async -> DownloadedMedia?
 
     /// The whole fetch must end well inside the half minute a browser keeps an idle
-    /// extension worker alive, or the reply finds nobody listening.
+    /// extension worker alive. The browser kills this process outright when the worker
+    /// goes, so a fetch still running then would store nothing and say nothing.
     static let totalTimeout: TimeInterval = 20
 
-    static let live = ImageDownloader { download in
+    static func maximumSize(of media: BrowserMedia) -> Int {
+        switch media {
+        case .image: maximumImageSize
+        case .video: maximumVideoSize
+        }
+    }
+
+    static let live = MediaDownloader { download in
         var request = URLRequest(url: download.url)
         if let referrer = download.referrer {
             request.setValue(referrer, forHTTPHeaderField: "Referer")
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = totalTimeout
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        // Downloading to a file keeps an oversized response out of memory.
-        guard let (file, response) = try? await session.download(for: request) else { return nil }
-        defer { try? FileManager.default.removeItem(at: file) }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "LikeButtonDownload-\(UUID().uuidString)", directoryHint: .isDirectory)
+        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else {
+            return nil
+        }
+        var keepsDirectory = false
+        defer { if !keepsDirectory { try? FileManager.default.removeItem(at: directory) } }
+
+        let maximumSize = maximumSize(of: download.media)
+        let file = directory.appending(path: "download")
+        guard let response = await BoundedDownload.run(request, to: file, maximumSize: maximumSize, timeout: totalTimeout),
+              (200..<300).contains(response.statusCode),
               let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0, size <= maximumSize,
-              let data = try? Data(contentsOf: file),
-              let typeIdentifier = imageType(of: data, mimeType: http.mimeType)
+              size > 0, size <= maximumSize
         else { return nil }
-        return (data, typeIdentifier)
+
+        switch download.media {
+        case .image:
+            guard let data = try? Data(contentsOf: file),
+                  let typeIdentifier = imageType(of: data, mimeType: response.mimeType)
+            else { return nil }
+            return .image(data, typeIdentifier: typeIdentifier)
+        case .video:
+            guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+            let start = (try? handle.read(upToCount: 64)) ?? Data()
+            try? handle.close()
+            // The stored name comes from the bytes, never from the address.
+            guard let fileExtension = videoFileExtension(ofFileStartingWith: start) else { return nil }
+            let video = directory.appending(path: "video.\(fileExtension)")
+            guard (try? FileManager.default.moveItem(at: file, to: video)) != nil else { return nil }
+            keepsDirectory = true
+            return .video(file: video)
+        }
     }
 
     /// The image format of the bytes, judged from the bytes themselves. A server's
@@ -93,6 +127,73 @@ struct ImageDownloader: Sendable {
             return UTType.svg.identifier
         }
         return nil
+    }
+
+    /// The file name extension for a video whose file starts with these bytes, or `nil`
+    /// when they are not the start of a video container this application keeps:
+    /// MPEG-4 and QuickTime (a `ftyp` box first), or WebM and Matroska (an EBML header).
+    static func videoFileExtension(ofFileStartingWith start: Data) -> String? {
+        let bytes = [UInt8](start)
+        if bytes.count >= 12, Array(bytes[4..<8]) == Array("ftyp".utf8) {
+            return Array(bytes[8..<12]) == Array("qt  ".utf8) ? "mov" : "mp4"
+        }
+        if bytes.count >= 4, Array(bytes[0..<4]) == [0x1A, 0x45, 0xDF, 0xA3] {
+            return start.range(of: Data("matroska".utf8)) != nil ? "mkv" : "webm"
+        }
+        return nil
+    }
+}
+
+/// Downloads one response body to a file, giving up as soon as it passes a size.
+private final class BoundedDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destination: URL
+    private let maximumSize: Int64
+    // Touched only on the session's serial delegate queue, and before the task starts.
+    private var continuation: CheckedContinuation<HTTPURLResponse?, Never>?
+    private var didStoreFile = false
+
+    private init(destination: URL, maximumSize: Int) {
+        self.destination = destination
+        self.maximumSize = Int64(maximumSize)
+    }
+
+    /// The response once the whole body is in `destination`, or `nil` when the fetch
+    /// failed, ran past `timeout` seconds, or the body is larger than `maximumSize`.
+    static func run(_ request: URLRequest, to destination: URL, maximumSize: Int, timeout: TimeInterval) async -> HTTPURLResponse? {
+        let download = BoundedDownload(destination: destination, maximumSize: maximumSize)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = min(10, timeout)
+        configuration.timeoutIntervalForResource = timeout
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let session = URLSession(configuration: configuration, delegate: download, delegateQueue: queue)
+        defer { session.finishTasksAndInvalidate() }
+        return await withCheckedContinuation { continuation in
+            download.continuation = continuation
+            session.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+    ) {
+        // The declared length ends an oversized fetch at once; the running total ends
+        // one whose server declared none, or lied.
+        if totalBytesWritten > maximumSize || totalBytesExpectedToWrite > maximumSize {
+            downloadTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // The system removes `location` when this returns.
+        didStoreFile = (try? FileManager.default.moveItem(at: location, to: destination)) != nil
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let response = error == nil && didStoreFile ? task.response as? HTTPURLResponse : nil
+        continuation?.resume(returning: response)
+        continuation = nil
     }
 }
 
@@ -137,7 +238,7 @@ struct NativeMessagingHost: Sendable {
 
     let store: ItemStore
     let reactions: [Reaction]
-    let downloader: ImageDownloader
+    let downloader: MediaDownloader
     /// The browser that started the host.
     let application: SourceApplication?
     let itemsDidChange: @Sendable (Reaction) -> Void
@@ -234,13 +335,20 @@ struct NativeMessagingHost: Sendable {
     private func save(_ request: BrowserRequest) async throws -> BrowserReply {
         let reaction = try BrowserCapturePlanner.reaction(for: request, among: reactions)
         let capture: Capture
+        var downloadDirectory: URL?
+        defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }
         switch try BrowserCapturePlanner.plan(for: request) {
         case .capture(let planned):
             capture = planned
         case .download(let download):
-            if let image = await downloader.fetch(download) {
-                capture = download.capture(data: image.data, typeIdentifier: image.typeIdentifier)
-            } else {
+            switch await downloader.fetch(download) {
+            case .image(let data, let typeIdentifier):
+                capture = download.capture(data: data, typeIdentifier: typeIdentifier)
+            case .video(let file):
+                // The store copies the file; the downloader's directory goes when this returns.
+                downloadDirectory = file.deletingLastPathComponent()
+                capture = download.capture(file: file)
+            case nil:
                 capture = download.fallback
             }
         }

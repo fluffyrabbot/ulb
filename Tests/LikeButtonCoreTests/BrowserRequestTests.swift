@@ -78,7 +78,7 @@ import Testing
             for: BrowserRequest(action: .save, kind: .image, url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats")
         )
         let imageURL = URL(string: "https://cdn.example.com/cat.jpg")!
-        let download = BrowserImageDownload(url: imageURL, pageURL: pageURL, pageTitle: "Cats")
+        let download = BrowserMediaDownload(media: .image, url: imageURL, pageURL: pageURL, pageTitle: "Cats")
         #expect(plan == .download(download))
         #expect(download.fallback == Capture(content: .link(imageURL), pageURL: pageURL, pageTitle: "Cats"))
         #expect(download.capture(data: Data([1]), typeIdentifier: "public.jpeg") == Capture(
@@ -98,15 +98,15 @@ import Testing
         ("https://cdn.example.net/cat.jpg", "http://example.com/album", "http://example.com/"),
     ])
     func referrerFollowsTheBrowsersDefaultPolicy(image: String, page: String, expected: String) {
-        let download = BrowserImageDownload(url: URL(string: image)!, pageURL: URL(string: page)!, pageTitle: nil)
+        let download = BrowserMediaDownload(media: .image, url: URL(string: image)!, pageURL: URL(string: page)!, pageTitle: nil)
         #expect(download.referrer == expected)
     }
 
     @Test func referrerIsWithheldFromHTTPSToHTTPAndWithoutAPage() {
         let insecure = URL(string: "http://cdn.example.net/cat.jpg")!
         let page = URL(string: "https://example.com/private/album")!
-        #expect(BrowserImageDownload(url: insecure, pageURL: page, pageTitle: nil).referrer == nil)
-        #expect(BrowserImageDownload(url: insecure, pageURL: nil, pageTitle: nil).referrer == nil)
+        #expect(BrowserMediaDownload(media: .image, url: insecure, pageURL: page, pageTitle: nil).referrer == nil)
+        #expect(BrowserMediaDownload(media: .image, url: insecure, pageURL: nil, pageTitle: nil).referrer == nil)
     }
 
     @Test func inlineImageIsDecodedWithoutAnyDownload() throws {
@@ -168,6 +168,37 @@ import Testing
         }
         #expect(throws: BrowserRequestError.missingKind) {
             try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, pageURL: page))
+        }
+    }
+
+    @Test func aVideoIsFetchedByItsAddressAndKeptAsAFileTheApplicationWrote() throws {
+        let page = "https://example.com/gallery/clip"
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .video, url: "https://i.example.com/clip.mp4", pageURL: page, pageTitle: "A clip")
+        )
+        let videoURL = URL(string: "https://i.example.com/clip.mp4")!
+        let download = BrowserMediaDownload(media: .video, url: videoURL, pageURL: URL(string: page), pageTitle: "A clip")
+        #expect(plan == .download(download))
+        #expect(download.fallback == Capture(content: .link(videoURL), pageURL: URL(string: page), pageTitle: "A clip"))
+        let file = URL(fileURLWithPath: "/tmp/download/video.mp4")
+        #expect(download.capture(file: file) == Capture(
+            content: .file(file), sourceURL: videoURL, pageURL: URL(string: page), pageTitle: "A clip"
+        ))
+        #expect(download.referrer == "https://example.com/")
+    }
+
+    @Test(arguments: ["blob:https://example.com/0a1b", "data:video/mp4;base64,AAAA", "about:blank", "file:///tmp/clip.mp4"])
+    func aVideoTheApplicationCannotReachBecomesItsPage(address: String) throws {
+        let page = "https://example.com/watch"
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .video, url: address, pageURL: page, pageTitle: "A stream")
+        )
+        #expect(plan == .capture(Capture(content: .link(URL(string: page)!), title: "A stream")))
+        #expect(throws: BrowserRequestError.unsupportedAddress) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .video, url: address))
+        }
+        #expect(throws: BrowserRequestError.missingContent) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .video, pageURL: page))
         }
     }
 }

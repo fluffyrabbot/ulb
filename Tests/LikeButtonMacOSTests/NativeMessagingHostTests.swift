@@ -61,12 +61,12 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
     private func host(
         _ temporary: TemporaryStore,
         changes: Recorder<Reaction> = Recorder(),
-        fetch: @escaping @Sendable (BrowserImageDownload) async -> (data: Data, typeIdentifier: String)? = { _ in nil }
+        fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia? = { _ in nil }
     ) -> NativeMessagingHost {
         NativeMessagingHost(
             store: temporary.store,
             reactions: Reaction.standard,
-            downloader: ImageDownloader(fetch: fetch),
+            downloader: MediaDownloader(fetch: fetch),
             application: browser,
             itemsDidChange: { changes.record($0) }
         )
@@ -95,7 +95,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
     }
 
     @Test func downloadEndsBeforeABrowserStopsListening() {
-        #expect(ImageDownloader.totalTimeout < 30)
+        #expect(MediaDownloader.totalTimeout < 30)
     }
 
     @Test func reactionsAreListed() async throws {
@@ -125,11 +125,11 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
 
     @Test func imageIsFetchedAndStoredWithItsAddresses() async throws {
         let temporary = try TemporaryStore()
-        let requested = Recorder<BrowserImageDownload>()
+        let requested = Recorder<BrowserMediaDownload>()
         let bytes = Data([0x89, 0x50, 0x4E, 0x47])
         let reply = await host(temporary, fetch: { download in
             requested.record(download)
-            return (bytes, "public.png")
+            return .image(bytes, typeIdentifier: "public.png")
         }).reply(to: message("""
             {"version":1,"action":"save","reaction":"heart","kind":"image",
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery","pageTitle":"Cats"}
@@ -209,10 +209,106 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
 
     @MainActor
     @Test func imageFormatIsJudgedFromTheBytes() {
-        #expect(ImageDownloader.imageType(of: imageData(.png), mimeType: "text/html") == "public.png")
-        #expect(ImageDownloader.imageType(of: imageData(.jpeg), mimeType: nil) == "public.jpeg")
-        #expect(ImageDownloader.imageType(of: Data("<html>not an image</html>".utf8), mimeType: "image/png") == nil)
-        #expect(ImageDownloader.imageType(of: Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8), mimeType: "image/svg+xml") == "public.svg-image")
-        #expect(ImageDownloader.imageType(of: Data(), mimeType: "image/png") == nil)
+        #expect(MediaDownloader.imageType(of: imageData(.png), mimeType: "text/html") == "public.png")
+        #expect(MediaDownloader.imageType(of: imageData(.jpeg), mimeType: nil) == "public.jpeg")
+        #expect(MediaDownloader.imageType(of: Data("<html>not an image</html>".utf8), mimeType: "image/png") == nil)
+        #expect(MediaDownloader.imageType(of: Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8), mimeType: "image/svg+xml") == "public.svg-image")
+        #expect(MediaDownloader.imageType(of: Data(), mimeType: "image/png") == nil)
+    }
+
+    /// The first bytes of an MPEG-4 file with the given brand, padded as a real one is.
+    private func mpeg4Start(brand: String) -> Data {
+        Data([0x00, 0x00, 0x00, 0x18]) + Data("ftyp\(brand)".utf8) + Data(repeating: 0, count: 52)
+    }
+
+    @Test func videoContainerIsJudgedFromTheBytes() {
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: mpeg4Start(brand: "isom")) == "mp4")
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: mpeg4Start(brand: "mp42")) == "mp4")
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: mpeg4Start(brand: "qt  ")) == "mov")
+        let ebml = Data([0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84])
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: ebml + Data("webm".utf8)) == "webm")
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: ebml + Data("matroska".utf8)) == "mkv")
+        // A page served in place of the video, an image, and too little to tell.
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: Data("<!doctype html><html>".utf8)) == nil)
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0])) == nil)
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: Data([0x00, 0x00, 0x00, 0x18, 0x66, 0x74])) == nil)
+        #expect(MediaDownloader.videoFileExtension(ofFileStartingWith: Data()) == nil)
+    }
+
+    @Test func videoIsFetchedAndStoredAsAFileWithItsAddresses() async throws {
+        let temporary = try TemporaryStore()
+        let requested = Recorder<BrowserMediaDownload>()
+        let bytes = mpeg4Start(brand: "isom")
+        // As the downloader leaves it: a file alone in a directory of its own.
+        let downloadDirectory = temporary.directory.appending(path: "download", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: downloadDirectory, withIntermediateDirectories: true)
+        let downloaded = downloadDirectory.appending(path: "video.mp4")
+        try bytes.write(to: downloaded)
+
+        let changes = Recorder<Reaction>()
+        let reply = await host(temporary, changes: changes, fetch: { download in
+            requested.record(download)
+            return .video(file: downloaded)
+        }).reply(to: message("""
+            {"version":1,"action":"save","reaction":"laugh","kind":"video",
+             "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip","pageTitle":"A clip"}
+            """))
+
+        #expect(reply == BrowserReply(ok: true, saved: "file"))
+        #expect(requested.values == [BrowserMediaDownload(
+            media: .video, url: URL(string: "https://i.example.com/clip.mp4")!,
+            pageURL: URL(string: "https://example.com/gallery/clip"), pageTitle: "A clip"
+        )])
+        let item = try #require(try temporary.store.items().first)
+        #expect(item.payload == .file(fileName: "video.mp4"))
+        #expect(item.reactionIdentifier == "laugh")
+        #expect(item.provenance == Provenance(
+            method: .browserExtension, application: browser,
+            sourceURL: URL(string: "https://i.example.com/clip.mp4"),
+            pageURL: URL(string: "https://example.com/gallery/clip"), pageTitle: "A clip"
+        ))
+        let stored = try #require(temporary.store.payloadFileURL(of: item))
+        #expect(try Data(contentsOf: stored) == bytes)
+        // The store keeps its own copy, and the downloader's directory is gone.
+        #expect(!FileManager.default.fileExists(atPath: downloadDirectory.path(percentEncoded: false)))
+        #expect(changes.values.map(\.id) == ["laugh"])
+    }
+
+    @Test func aVideoThatCannotBeFetchedIsStoredAsALinkToIt() async throws {
+        let temporary = try TemporaryStore()
+        let reply = await host(temporary).reply(to: message("""
+            {"version":1,"action":"save","reaction":"heart","kind":"video",
+             "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip"}
+            """))
+        #expect(reply == BrowserReply(ok: true, saved: "link"))
+        #expect(try temporary.store.items().map(\.payload) == [.link(URL(string: "https://i.example.com/clip.mp4")!)])
+    }
+
+    @Test func aStreamedVideoIsStoredAsThePageItPlaysOn() async throws {
+        let temporary = try TemporaryStore()
+        let requested = Recorder<BrowserMediaDownload>()
+        let reply = await host(temporary, fetch: { download in
+            requested.record(download)
+            return nil
+        }).reply(to: message("""
+            {"version":1,"action":"save","reaction":"heart","kind":"video",
+             "url":"blob:https://video.example.com/0a1b","pageURL":"https://video.example.com/watch","pageTitle":"A stream"}
+            """))
+        #expect(reply == BrowserReply(ok: true, saved: "link"))
+        #expect(requested.values.isEmpty)
+        let item = try #require(try temporary.store.items().first)
+        #expect(item.payload == .link(URL(string: "https://video.example.com/watch")!))
+        #expect(item.provenance.title == "A stream")
+    }
+
+    @Test func aVideoRequestCanNameNoFile() async throws {
+        let temporary = try TemporaryStore()
+        for address in ["file:///etc/passwd", "/etc/passwd", "blob:https://example.com/0a1b"] {
+            let reply = await host(temporary).reply(to: message("""
+                {"version":1,"action":"save","reaction":"heart","kind":"video","url":"\(address)"}
+                """))
+            #expect(reply == .failure(.unsupportedAddress), "\(address)")
+        }
+        #expect(try temporary.store.items().isEmpty)
     }
 }
