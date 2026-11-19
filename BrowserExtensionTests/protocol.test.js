@@ -219,12 +219,13 @@ test("an unusable reply becomes a failure", async () => {
   assert.equal((await sendToHost(api, listReactionsRequest())).ok, false);
 });
 
-test("the manifest asks for no standing site access", async () => {
+test("the manifest asks for no standing site access beyond the exception for X", async () => {
   const manifest = await readManifest();
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting"]);
   assert.equal(manifest.optional_host_permissions, undefined);
-  assert.equal(manifest.host_permissions, undefined);
-  assert.equal(manifest.content_scripts, undefined);
+  // The exception itself is checked in xMedia.test.js.
+  assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
+  assert.deepEqual(manifest.content_scripts.map((script) => script.js), [["mediaBar.js"]]);
 });
 
 test("the outcome names what was saved, and says when an image could only be stored as a link", () => {

@@ -17,9 +17,16 @@ import {
   pageNotReadableReply,
   retryMenuDefinition,
   saveMenu,
+  saveRequestForMedia,
   saveRequestFromMenuClick,
   sendToHost,
 } from "./protocol.js";
+import {
+  MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
+  MEDIA_BAR_SAVE_MESSAGE_TYPE,
+  resolveMediaAddress,
+  syndicationAddress,
+} from "./xMedia.js";
 import {
   DEVELOPMENT_INSTALL_TYPE,
   UPDATE_CHECK_ALARM_NAME,
@@ -169,6 +176,55 @@ async function saveFromMenuClick(info, tab, target) {
   if (reply.notConnected) await rebuildMenus();
   await showOutcome(reply, menu.name, tab);
 }
+
+/** A post's record from X's embedding service, or null when it cannot be read. */
+async function fetchPost(postIdentifier) {
+  try {
+    const response = await fetch(syndicationAddress(postIdentifier), { credentials: "omit", cache: "no-store" });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Saves the image or video a page's reaction bar describes, and answers the bar with
+ * the reply, whether the content itself was stored (`complete`), and what to say.
+ */
+async function saveFromMediaBar(message, tab) {
+  const menuName = message.media?.kind === "video" ? "video" : "image";
+  if (typeof message.reaction !== "string" || !message.reaction) {
+    return { ok: false, error: "No reaction was chosen, so nothing was saved." };
+  }
+  const resolved = await resolveMediaAddress(message.media, fetchPost);
+  if (resolved.failure) {
+    await showOutcome(resolved.failure, menuName, tab);
+    return resolved.failure;
+  }
+  const reply = await sendToHost(api, saveRequestForMedia(tab, message.reaction, message.media.kind, resolved.address));
+  if (reply.notConnected) await rebuildMenus();
+  await showOutcome(reply, menuName, tab);
+  const title = outcomeTitle(reply, menuName);
+  return { ...reply, complete: reply.ok && reply.saved === saveMenu(menuName).storedAs, title };
+}
+
+api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Only this extension's own scripts, running in a tab, send these.
+  if (sender.id !== api.runtime.id || !sender.tab) return;
+  if (message?.type === MEDIA_BAR_REACTIONS_MESSAGE_TYPE) {
+    sendToHost(api, listReactionsRequest()).then(sendResponse);
+    return true;
+  }
+  if (message?.type === MEDIA_BAR_SAVE_MESSAGE_TYPE) {
+    savesInFlight += 1;
+    saveFromMediaBar(message, sender.tab)
+      .then(sendResponse)
+      .finally(() => {
+        savesInFlight -= 1;
+      });
+    return true;
+  }
+});
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === RETRY_MENU_ID) {

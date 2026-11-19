@@ -174,6 +174,19 @@ export function saveRequestForPage(tab, reactionId) {
   };
 }
 
+/** The request for an image or video saved from the reaction bar a page shows. */
+export function saveRequestForMedia(tab, reactionId, kind, address) {
+  return {
+    version: PROTOCOL_VERSION,
+    action: "save",
+    reaction: reactionId,
+    kind,
+    url: address,
+    pageURL: tab?.url,
+    pageTitle: tab?.title,
+  };
+}
+
 /** Sends one request to the application. Never rejects: a failure is a reply with `ok: false`. */
 export async function sendToHost(api, request) {
   try {

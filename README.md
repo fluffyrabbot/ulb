@@ -19,6 +19,15 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   link are nested menus at the bottom, each holding the reactions. Or click the toolbar
   button to react to the current page. The extension suggests Option-Shift-L for the
   toolbar button; the browser assigns it only if nothing else holds that shortcut.
+- On X (x.com, twitter.com), the browser's own menu offers no image or video to save:
+  X covers each image with a link and plays each video from an address only its page
+  can read. A right-click on an image or video there also shows a bar of the reactions
+  just left of the pointer, beside the browser's menu; one click on a reaction saves
+  the image at the size it was posted, or the video as its best MP4 file. The bar
+  neither cancels nor stops the right-click, so X and the browser behave as before.
+  To find a video's file, the extension asks X's embedding service
+  (`cdn.syndication.twimg.com`, what embedded posts are drawn from) for the post; that
+  service is undocumented, and it gives nothing for protected or age-restricted posts.
 
 ## Browser extension
 
@@ -97,7 +106,7 @@ environment, replaces the default store location,
 | `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification and the store. No AppKit; shared with the future iOS app. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, menu bar item and hotkey. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends and the search for the image behind a link. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 
 ## Decisions
@@ -141,11 +150,17 @@ environment, replaces the default store location,
   application need not be running. Safari needs an application extension, a sandbox and
   a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`
-  and `alarms` only. The extension has no standing access to sites and no script in any
-  page. It reads a page once, and only when a reaction is chosen under Save image
-  behind link, which is the moment the browser lets it read that tab. The application
-  fetches an image by its address; when that fails, for example for an image behind a
-  sign-in, a link to the image is stored instead.
+  and `alarms`, plus one exception for X. Elsewhere the extension has no standing access
+  to sites and no script in any page. It reads a page once, and only when a reaction is
+  chosen under Save image behind link, which is the moment the browser lets it read
+  that tab. The application fetches an image by its address; when that fails, for
+  example for an image behind a sign-in, a link to the image is stored instead.
+- **The exception for X.** A bar that opens on a right-click needs a script in the page
+  before the click, so `mediaBar.js` runs on x.com, twitter.com and their `mobile.`
+  hosts, and nowhere else. It only listens for the right-click and adds the bar; it
+  cancels and stops nothing, and a click counts only when the person made it, not the
+  page's own script. The one site the service worker may read is X's embedding service,
+  to find a video's file. Images and videos are saved only from X's two media hosts.
 - **The menu names what it saves.** Each kind of content has its own heading or nested
   menu, shown only where the browser reports that kind, and the chosen item alone
   decides what is stored; nothing is substituted for it.
