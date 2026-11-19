@@ -101,6 +101,9 @@ environment, replaces the default store location,
   processes can add items without sharing a database.
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
+- **A thumbnail takes clicks only inside its frame.** An image scaled to fill is drawn
+  clipped, but without this a tall one also answered right-clicks on the entry above
+  it, so that entry's Open and Delete acted on the tall image.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
 - **A click opens the history unless set otherwise.** A click that silently writes the
   clipboard to the history is too easy to make by accident, so saving by click is a

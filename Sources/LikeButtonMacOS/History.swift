@@ -95,6 +95,10 @@ private struct ItemCell: View {
             content
                 .frame(maxWidth: .infinity, minHeight: 110, maxHeight: 110)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                // Clipping hides what an image scaled to fill draws outside this frame,
+                // but not where it takes clicks: a tall image would answer for the
+                // cell above it. This limits clicks to the frame too.
+                .contentShape(Rectangle())
             HStack(spacing: 4) {
                 Text(history.symbol(of: item))
                 Text(caption)
