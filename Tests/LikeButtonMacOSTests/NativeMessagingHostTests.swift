@@ -139,7 +139,9 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         #expect(requested.values.map(\.url) == [URL(string: "https://cdn.example.com/cat.png")!])
         #expect(requested.values.map(\.pageURL) == [URL(string: "https://example.com/gallery")])
         let item = try #require(try temporary.store.items().first)
-        #expect(item.payload == .image(fileName: "image.png"))
+        // Named by when it was saved and the page it was on.
+        #expect(item.payload == .image(fileName: temporary.store.fileURL(of: item).lastPathComponent))
+        #expect(item.id.hasPrefix("Love/") && item.id.hasSuffix(" Cats.png"))
         #expect(item.provenance.sourceURL == URL(string: "https://cdn.example.com/cat.png"))
         #expect(item.provenance.pageURL == URL(string: "https://example.com/gallery"))
         let file = try #require(temporary.store.payloadFileURL(of: item))
@@ -260,7 +262,9 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
             pageURL: URL(string: "https://example.com/gallery/clip"), pageTitle: "A clip"
         )])
         let item = try #require(try temporary.store.items().first)
-        #expect(item.payload == .file(fileName: "video.mp4"))
+        // Named by the page it played on, not the downloader's file name.
+        #expect(item.payload == .file(fileName: temporary.store.fileURL(of: item).lastPathComponent))
+        #expect(item.id.hasPrefix("Funny/") && item.id.hasSuffix(" A clip.mp4"))
         #expect(item.reactionIdentifier == "laugh")
         #expect(item.provenance == Provenance(
             method: .browserExtension, application: browser,

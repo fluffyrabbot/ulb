@@ -11,7 +11,14 @@ final class TemporaryStore {
         directory = FileManager.default.temporaryDirectory
             .appending(path: "LikeButtonTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        store = ItemStore(rootDirectory: directory.appending(path: "store", directoryHint: .isDirectory))
+        let trash = directory.appending(path: "Trash", directoryHint: .isDirectory)
+        store = ItemStore(
+            rootDirectory: directory.appending(path: "store", directoryHint: .isDirectory),
+            moveToTrash: { file in
+                try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: file, to: trash.appending(path: file.lastPathComponent))
+            }
+        )
     }
 
     deinit {

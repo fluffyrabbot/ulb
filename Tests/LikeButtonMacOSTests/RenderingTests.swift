@@ -105,7 +105,7 @@ import LikeButtonCore
         let thumbnail = try #require(bitmap.colorAt(x: bitmap.pixelsWide * 5 / 6, y: bitmap.pixelsHigh * 3 / 10))
         #expect(thumbnail.redComponent > 0.8 && thumbnail.greenComponent < 0.2)
 
-        history.remove(history.items[0])
+        try history.remove(history.items[0])
         #expect(history.items.count == 2)
     }
 
@@ -144,7 +144,8 @@ import LikeButtonCore
         // The image's reaction: the image is the only item, so it is first.
         let images = History(store: temporary.store, reactions: reactions)
         images.selectedReactionIdentifier = reactions[1].id
-        #expect(images.visibleItems.map(\.payload) == [.image(fileName: "photo.png")])
+        #expect(images.visibleItems.count == 1)
+        #expect(images.visibleItems.first?.id.hasSuffix(" photo.png") == true)
         #expect(isRed(try firstThumbnailColor(of: images, named: "history-selected-reaction")))
 
         // A reaction with nothing under it shows no item at all.

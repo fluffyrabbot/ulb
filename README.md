@@ -13,6 +13,16 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   Clicking the Button, then Saves the Clipboard, in the menu bar item.
 - Drag the button itself to move it; it starts there the next time. The menu bar item
   opens the history.
+- Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
+  reaction: `Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
+  is `.txt` files. The folder can be used directly in the Finder, and the history
+  follows within a moment: put a file into a reaction's folder to save it under that
+  reaction, move it to another reaction's folder to change its reaction, rename it, or
+  move it to the Trash. Move to Trash in the history does the same. The Finder's Get
+  Info shows where a saved item came from under "Where from".
+- On first use, macOS asks to let the application use the Downloads folder. The
+  browser's helper saves under the browser's own access to that folder. While the
+  application is signed ad hoc, macOS asks again after each new build.
 - In a Chromium browser with the extension loaded: right-click and open Save with
   reaction. A greyed heading names what will be saved (Save image, Save video, Save
   selected text or Save page) and the reactions follow it. On a link, Save link and Save image behind
@@ -95,16 +105,15 @@ npm --prefix BrowserExtensionTests run record-extension-version
 ```
 
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
-environment, replaces the default store location,
-`~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
+environment, replaces the default store location, `~/Downloads/ulb`.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification and the store. No AppKit; shared with the future iOS app. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, menu bar item and hotkey. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store and the move from its first format. No AppKit; shared with the future iOS app. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, the store's location and the watcher of its folder, menu bar item and hotkey. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
@@ -117,14 +126,36 @@ environment, replaces the default store location,
 - **Distribution:** direct download, Developer ID signed and notarized, outside the
   Mac App Store sandbox, so the later tier can read other applications' interface
   elements. Builds are signed ad hoc until then.
-- **Store:** one directory per item (`items/<id>/item.json` plus the payload file under `payload/`),
-  assembled under `incoming/` and moved into place in one step. Extensions and other
-  processes can add items without sharing a database.
+- **Store: the folders are the source of truth.** One folder per reaction, named by its
+  title, and one ordinary file per item, named by the minute it was saved and its title.
+  There is no database or index to fall out of step with the folder: the history is
+  read from the folders each time anything under them changes, which a file system
+  event stream reports whoever makes the change. Hidden files, and anything outside
+  the reactions' folders, are not part of the history.
+- **What is not in a file's name is on the file.** How and when an item was captured,
+  and from which application and page, is an extended attribute holding a small
+  versioned JSON record; the addresses are also written to the attribute the Finder
+  shows as "Where from", as browsers do for downloads. A file without the record, such
+  as one put in from the Finder, is still an item: its addresses come from "Where
+  from" if a browser wrote them, and its date from when it was put into its folder.
+- **Saves are atomic and never overwrite.** An item is written under the hidden
+  `.incoming` folder, then moved into its reaction's folder under the first free name
+  (`name`, `name 2`, `name 3`…) by a rename that fails rather than replace a file. The
+  application, the browser's helper and the Finder can all add files at once. A save cut
+  short leaves its staging folder, which the application removes at launch once it is
+  an hour old.
+- **Deleting moves to the Trash.** Nothing in the application removes an item for good,
+  so a mistaken deletion can be put back from the Trash.
+- **The first format is moved in once.** Versions before this kept one directory per
+  item under `~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
+  At launch, when the store is in its default place, each old item is copied into its
+  reaction's folder with its record and only then removed from the old store; an item
+  that cannot be read stays where it was. There is no expiry and no size limit.
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
 - **A thumbnail takes clicks only inside its frame.** An image scaled to fill is drawn
   clipped, but without this a tall one also answered right-clicks on the entry above
-  it, so that entry's Open and Delete acted on the tall image.
+  it, so that entry's Open and Move to Trash acted on the tall image.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
 - **A click opens the history unless set otherwise.** A click that silently writes the
   clipboard to the history is too easy to make by accident, so saving by click is a

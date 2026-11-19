@@ -7,18 +7,39 @@ public enum StoreLocation {
     public static let environmentKey = "LIKE_BUTTON_STORE_DIRECTORY"
     /// The `-StoreDirectory <path>` launch argument, for the application itself.
     public static let launchArgumentKey = "StoreDirectory"
-    public static let directoryName = "io.github.fluffyrabbot.universal-like-button"
+    /// The application's reverse domain name, which also names its log subsystem.
+    public static let reverseDomainName = "io.github.fluffyrabbot.universal-like-button"
+    /// The name of the store's folder in the Downloads folder.
+    public static let defaultDirectoryName = "ulb"
 
+    /// The store's folder: `~/Downloads/ulb`, unless replaced.
     public static func directory(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         defaults: UserDefaults = .standard
     ) -> URL {
+        replacedDirectory(environment: environment, defaults: defaults) ?? defaultDirectory
+    }
+
+    /// The location given in place of the default one, or nil when none is given.
+    public static func replacedDirectory(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        defaults: UserDefaults = .standard
+    ) -> URL? {
         if let path = environment[environmentKey], !path.isEmpty {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
         if let path = defaults.string(forKey: launchArgumentKey), !path.isEmpty {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
-        return URL.applicationSupportDirectory.appending(path: directoryName, directoryHint: .isDirectory)
+        return nil
+    }
+
+    public static var defaultDirectory: URL {
+        URL.downloadsDirectory.appending(path: defaultDirectoryName, directoryHint: .isDirectory)
+    }
+
+    /// Where versions before the store moved to the Downloads folder kept it, in their format.
+    public static var legacyDirectory: URL {
+        URL.applicationSupportDirectory.appending(path: reverseDomainName, directoryHint: .isDirectory)
     }
 }

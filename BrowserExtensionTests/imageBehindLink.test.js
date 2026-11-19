@@ -184,7 +184,7 @@ test("a click on a covered image's link stores the image, not the link", { skip:
     const items = await waitForStoredItems(browser.storeDirectory, before + 1);
     assert.equal(items.length, before + 1);
     const item = items.find((candidate) => candidate.reactionIdentifier === "star");
-    assert.deepEqual(item.payload, { image: { fileName: "image.png" } });
+    assert.match(item.payload.image?.fileName ?? "", /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} .+\.png$/);
     assert.equal(item.provenance.sourceURL, `${server.origin}/photo.png`);
     assert.equal(item.provenance.pageURL, `${server.origin}/covered.html`);
     await waitFor(async () => (await badge(tabId)) === "✓", "the saved mark on the toolbar button");

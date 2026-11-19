@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import LikeButtonCore
+import OSLog
 import SwiftUI
 
 /// Starts the menu bar application, or the native messaging host when a browser
@@ -37,13 +38,38 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var clipboardHotkey: GlobalHotkey?
     private var clickActionItems: [NSMenuItem] = []
 
+    /// Reloads the history whenever anything under the store's folder changes.
+    private var storeWatcher: StoreWatcher?
+
     override init() {
-        let store = ItemStore(rootDirectory: StoreLocation.directory())
+        let store = ItemStore(rootDirectory: StoreLocation.directory(), reactions: reactions)
+        Self.prepare(store)
         captureController = CaptureController(store: store)
         history = History(store: store, reactions: reactions)
         clickController = ClickController(preferences: preferences, captureController: captureController)
         super.init()
         captureController.itemsDidChange = { [history] in history.reload() }
+        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [history] in
+            MainActor.assumeIsolated { history.reload() }
+        }
+    }
+
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
+
+    /// Moves the old store's items in, when the store is in its default place; makes
+    /// every reaction's folder; and clears what interrupted saves left behind.
+    private static func prepare(_ store: ItemStore) {
+        if StoreLocation.replacedDirectory() == nil, LegacyStore.hasItems(at: StoreLocation.legacyDirectory) {
+            let outcome = LegacyStore.migrate(from: StoreLocation.legacyDirectory, into: store)
+            logger.notice("Moved \(outcome.moved) items from the old store; \(outcome.kept) could not be moved.")
+        }
+        do {
+            try store.createReactionFolders()
+        } catch {
+            logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
+        }
+        // A save takes seconds; an hour leaves any save still running alone.
+        store.removeAbandonedStaging(olderThan: 60 * 60)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

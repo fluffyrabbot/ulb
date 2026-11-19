@@ -4,13 +4,17 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { chromium } from "playwright";
 
 import { HOST_NAME, SAVE_MENUS } from "../BrowserExtension/protocol.js";
+
+const execFileAsync = promisify(execFile);
 
 export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtension");
@@ -63,14 +67,63 @@ export function temporaryDirectory(name) {
   return mkdtemp(path.join(os.tmpdir(), `like-button-${name}-`));
 }
 
-/** The item records in a store directory, in no particular order. */
+/** The reactions' folder names, which are their titles, and the identifiers they stand for. */
+const reactionFolders = {
+  Like: "thumbs-up",
+  Love: "heart",
+  Favorite: "star",
+  "Read Later": "bookmark",
+  Funny: "laugh",
+};
+
+const recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record";
+const imageExtensions = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"]);
+
+/** The record the application wrote on a file, or null when it has none. */
+async function recordOf(file) {
+  try {
+    const { stdout } = await execFileAsync("/usr/bin/xattr", ["-p", recordAttributeName, file]);
+    return JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The items in a store directory, in no particular order, in the shape the application
+ * gives them: `id` (the path under the store), `reactionIdentifier`, `payload` as Swift
+ * encodes it, `provenance` and `captureDate` in milliseconds. Each item is one file in
+ * its reaction's folder.
+ */
 export async function storedItems(storeDirectory) {
-  const itemsDirectory = path.join(storeDirectory, "items");
-  if (!existsSync(itemsDirectory)) return [];
   const items = [];
-  for (const entry of await readdir(itemsDirectory)) {
-    const record = path.join(itemsDirectory, entry, "item.json");
-    if (existsSync(record)) items.push(JSON.parse(await readFile(record, "utf8")));
+  for (const [title, reactionIdentifier] of Object.entries(reactionFolders)) {
+    const folder = path.join(storeDirectory, title);
+    if (!existsSync(folder)) continue;
+    for (const name of await readdir(folder)) {
+      if (name.startsWith(".")) continue;
+      const file = path.join(folder, name);
+      const extension = path.extname(name).slice(1).toLowerCase();
+      let payload;
+      if (extension === "webloc") {
+        const address = /<key>URL<\/key>\s*<string>([^<]*)<\/string>/.exec(await readFile(file, "utf8"))?.[1] ?? "";
+        payload = { link: { _0: address.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">") } };
+      } else if (extension === "txt") {
+        payload = { text: { _0: await readFile(file, "utf8") } };
+      } else if (imageExtensions.has(extension)) {
+        payload = { image: { fileName: name } };
+      } else {
+        payload = { file: { fileName: name } };
+      }
+      const record = await recordOf(file);
+      items.push({
+        id: `${title}/${name}`,
+        reactionIdentifier,
+        payload,
+        provenance: record?.provenance ?? {},
+        captureDate: record?.captureDate ?? null,
+      });
+    }
   }
   return items;
 }

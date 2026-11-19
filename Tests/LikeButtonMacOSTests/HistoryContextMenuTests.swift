@@ -60,7 +60,9 @@ import LikeButtonCore
         }
         let history = History(store: temporary.store, reactions: reactions)
         #expect(history.items.map(\.payload).first == .text("the note above"))
-        #expect(history.items.map(\.payload).last == .image(fileName: "tall.png"))
+        let tallImage = try #require(history.items.last)
+        #expect(tallImage.payload == .image(fileName: temporary.store.fileURL(of: tallImage).lastPathComponent))
+        #expect(tallImage.id.hasSuffix(" tall.png"))
 
         let hosting = NSHostingView(rootView: HistoryView(history: history))
         let window = NSWindow(
@@ -74,12 +76,15 @@ import LikeButtonCore
         // The middle of the first cell's thumbnail: below the reaction bar, in window coordinates.
         let point = NSPoint(x: 130, y: 520 - 49 - 12 - 8 - 55)
         let menu = try contextMenu(of: hosting, in: window, at: point)
-        let delete = try #require(menu.items.firstIndex { $0.title == "Delete" })
+        let delete = try #require(menu.items.firstIndex { $0.title == "Move to Trash" })
         menu.performActionForItem(at: delete)
 
         let remaining = try temporary.store.items().map(\.payload)
         #expect(!remaining.contains(.text("the note above")))
-        #expect(remaining.contains(.image(fileName: "tall.png")))
+        #expect(remaining.contains(tallImage.payload))
+        // In the Trash, from where it can be put back.
+        let trashed = try FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false))
+        #expect(trashed.count == 1 && trashed[0].hasSuffix(" the note above.txt"))
         #expect(remaining.count == 3)
     }
 }

@@ -23,7 +23,9 @@ public struct Provenance: Codable, Sendable, Equatable {
         case browserExtension = "browser-extension"
     }
 
-    public var method: Method
+    /// How the item was captured, or nil for a file put into the store by other means,
+    /// such as the Finder.
+    public var method: Method?
     public var application: SourceApplication?
     /// The web address of the content itself, for example of an image.
     public var sourceURL: URL?
@@ -33,7 +35,7 @@ public struct Provenance: Codable, Sendable, Equatable {
     public var pageTitle: String?
 
     public init(
-        method: Method,
+        method: Method?,
         application: SourceApplication? = nil,
         sourceURL: URL? = nil,
         title: String? = nil,
@@ -49,24 +51,28 @@ public struct Provenance: Codable, Sendable, Equatable {
     }
 }
 
-/// One stored entry of the history: captured content, the reaction given to it, and its provenance.
-public struct Item: Codable, Identifiable, Sendable, Equatable {
+/// One entry of the history: a file in a reaction's folder, read as captured content,
+/// with the reaction that folder stands for and the provenance recorded on the file.
+public struct Item: Identifiable, Sendable, Equatable {
     public enum Payload: Codable, Sendable, Equatable {
-        /// An image file stored beside the item record.
+        /// An image file.
         case image(fileName: String)
-        /// Any other file stored beside the item record.
+        /// Any other file, or a folder.
         case file(fileName: String)
+        /// A link, kept as a `.webloc` file.
         case link(URL)
+        /// Text, kept as a `.txt` file.
         case text(String)
     }
 
-    public let id: UUID
+    /// The item's path relative to the store's root: its reaction's folder and its file name.
+    public let id: String
     public var reactionIdentifier: String
     public let payload: Payload
     public let provenance: Provenance
     public let captureDate: Date
 
-    public init(id: UUID, reactionIdentifier: String, payload: Payload, provenance: Provenance, captureDate: Date) {
+    public init(id: String, reactionIdentifier: String, payload: Payload, provenance: Provenance, captureDate: Date) {
         self.id = id
         self.reactionIdentifier = reactionIdentifier
         self.payload = payload

@@ -163,7 +163,8 @@ import LikeButtonCore
 
         #expect(saved.count == 1)
         let item = try #require(try temporary.store.items().first)
-        #expect(item.payload == .image(fileName: "photo.png"))
+        #expect(item.payload == .image(fileName: temporary.store.fileURL(of: item).lastPathComponent))
+        #expect(item.id.hasSuffix(" photo.png"))
         #expect(item.reactionIdentifier == reactions[1].id)
         #expect(item.provenance.method == .drop)
         let copy = try #require(temporary.store.payloadFileURL(of: item))
@@ -187,7 +188,8 @@ import LikeButtonCore
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let standard = StoreLocation.directory(environment: [:], defaults: defaults)
-        #expect(standard.lastPathComponent == StoreLocation.directoryName)
+        #expect(standard == URL.downloadsDirectory.appending(path: "ulb", directoryHint: .isDirectory))
+        #expect(StoreLocation.replacedDirectory(environment: [:], defaults: defaults) == nil)
 
         defaults.set("/tmp/from-argument", forKey: StoreLocation.launchArgumentKey)
         #expect(StoreLocation.directory(environment: [:], defaults: defaults).path(percentEncoded: false) == "/tmp/from-argument/")

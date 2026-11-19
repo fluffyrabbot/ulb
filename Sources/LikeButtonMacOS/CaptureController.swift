@@ -13,7 +13,7 @@ enum ClipboardSaveOutcome: Equatable {
 /// Saves pasteboard contents to the store under a reaction.
 @MainActor
 final class CaptureController {
-    private static let logger = Logger(subsystem: StoreLocation.directoryName, category: "capture")
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "capture")
 
     private struct ClipboardSave: Hashable {
         let pasteboardName: NSPasteboard.Name

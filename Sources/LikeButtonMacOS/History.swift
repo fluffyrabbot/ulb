@@ -24,9 +24,10 @@ final class History {
         items = (try? store.items()) ?? []
     }
 
-    func remove(_ item: Item) {
-        try? store.remove(item)
-        reload()
+    /// Moves an item's file to the Trash.
+    func remove(_ item: Item) throws {
+        defer { reload() }
+        try store.remove(item)
     }
 
     func items(withReaction identifier: String?) -> [Item] {
@@ -126,8 +127,8 @@ private struct ItemCell: View {
             if let url = openableURL {
                 Button("Open") { NSWorkspace.shared.open(url) }
             }
-            if let file = history.store.payloadFileURL(of: item) {
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([history.store.fileURL(of: item)])
             }
             if let source = item.provenance.sourceURL {
                 Button("Open Source Address") { NSWorkspace.shared.open(source) }
@@ -136,7 +137,13 @@ private struct ItemCell: View {
                 Button("Open Page") { NSWorkspace.shared.open(page) }
             }
             Divider()
-            Button("Delete", role: .destructive) { history.remove(item) }
+            Button("Move to Trash", role: .destructive) {
+                do {
+                    try history.remove(item)
+                } catch {
+                    NSAlert(error: error).runModal()
+                }
+            }
         }
     }
 

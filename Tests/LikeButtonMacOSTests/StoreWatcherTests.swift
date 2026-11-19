@@ -1,0 +1,50 @@
+import Foundation
+import Testing
+import LikeButtonCore
+@testable import LikeButtonMacOS
+
+/// The watcher that reloads the history when the store's folder changes from outside.
+@MainActor
+@Suite struct StoreWatcherTests {
+    /// Waits, letting the main queue run, until `condition` holds or the time is up.
+    private func eventually(_ condition: () -> Bool, within seconds: Double = 5) async -> Bool {
+        let deadline = Date(timeIntervalSinceNow: seconds)
+        while !condition() {
+            if Date() > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
+    @Test func aFileAddedInAReactionsFolderByAnotherProcessReachesTheHistory() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.createReactionFolders()
+        let history = History(store: temporary.store, reactions: Reaction.standard)
+        var reports = 0
+        let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) {
+            reports += 1
+            history.reload()
+        })
+        // Another process stands in for the Finder: this one only watches.
+        let copy = Process()
+        copy.executableURL = URL(fileURLWithPath: "/bin/sh")
+        copy.arguments = ["-c", "printf note > \"$0/Love/From the Finder.txt\"", temporary.store.rootDirectory.path(percentEncoded: false)]
+        try copy.run()
+        copy.waitUntilExit()
+
+        #expect(await eventually { history.items.map(\.payload) == [.text("note")] })
+        #expect(reports >= 1)
+        withExtendedLifetime(watcher) {}
+    }
+
+    @Test func aFileDeletedOutsideTheApplicationLeavesTheHistory() async throws {
+        let temporary = try TemporaryStore()
+        let saved = try temporary.store.save(Capture(content: .text("gone soon")), reaction: Reaction.standard[0], method: .drop)
+        let history = History(store: temporary.store, reactions: Reaction.standard)
+        #expect(history.items.count == 1)
+        let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { history.reload() })
+        try FileManager.default.removeItem(at: temporary.store.fileURL(of: saved))
+        #expect(await eventually { history.items.isEmpty })
+        withExtendedLifetime(watcher) {}
+    }
+}

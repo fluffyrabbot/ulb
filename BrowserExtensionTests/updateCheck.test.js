@@ -161,7 +161,8 @@ test("a raised version waits for a save in flight", { skip }, async () => {
   heldResponse.writeHead(200, { "content-type": "image/png" });
   heldResponse.end(pngBytes);
   const items = await waitForStoredItems(browser.storeDirectory, before + 1);
-  assert.deepEqual(items.at(-1).payload, { image: { fileName: "image.png" } });
+  // The item from the held request, named by the page it was saved from.
+  assert.ok(items.some((item) => / A fixture\.png$/.test(item.payload.image?.fileName ?? "")), JSON.stringify(items.map((item) => item.id)));
 });
 
 test("a raised version reloads the extension, which then runs the files on disk", { skip }, async () => {

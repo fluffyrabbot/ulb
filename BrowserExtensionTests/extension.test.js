@@ -95,7 +95,9 @@ test("menu clicks on a selection and on an image store both with the page they w
 
   const image = items.find((item) => "image" in item.payload);
   assert.ok(image, `the image was stored as ${JSON.stringify(items.map((item) => item.payload))}`);
-  assert.deepEqual(image.payload, { image: { fileName: "image.png" } });
+  // Named by the minute it was saved and the page it was on.
+  assert.match(image.payload.image.fileName, /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} A test page\.png$/);
+  assert.equal(image.id, `Love/${image.payload.image.fileName}`);
   assert.equal(image.reactionIdentifier, "heart");
   assert.equal(image.provenance.sourceURL, `${server.origin}/cat.png`);
   assert.equal(image.provenance.pageURL, pageURL);
@@ -201,12 +203,12 @@ test("a video is fetched and stored as a file holding the bytes the site sent", 
   const { items, title, pageURL } = await saveVideo(`${server.origin}/clip.mp4`, "laugh");
   assert.equal(items.length, 1);
   const [item] = items;
-  assert.deepEqual(item.payload, { file: { fileName: "video.mp4" } });
+  assert.match(item.payload.file?.fileName ?? "", /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} A test page\.mp4$/);
   assert.equal(item.reactionIdentifier, "laugh");
   assert.equal(item.provenance.sourceURL, `${server.origin}/clip.mp4`);
   assert.equal(item.provenance.pageURL, pageURL);
   assert.equal(item.provenance.pageTitle, "A test page");
-  const stored = await readFile(path.join(storeDirectory, "items", item.id, "payload", "video.mp4"));
+  const stored = await readFile(path.join(storeDirectory, item.id));
   assert.ok(stored.equals(videoBytes));
   assert.equal(title, "Video saved");
 });

@@ -218,7 +218,7 @@ private final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecke
 /// an argument. In that mode nothing but framed replies may be written to standard
 /// output, and no window server connection is made.
 struct NativeMessagingHost: Sendable {
-    private static let logger = Logger(subsystem: StoreLocation.directoryName, category: "native-messaging")
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "native-messaging")
 
     /// Posted to other processes when the host stores an item.
     static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
