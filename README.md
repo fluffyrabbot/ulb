@@ -98,6 +98,10 @@ environment, replaces the default store location,
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
+- **A clipboard is saved once per reaction.** A second request for the same clipboard
+  contents under the same reaction, such as the second click of a double-click, adds
+  nothing; copying again makes the contents new. The record is kept in memory, so after
+  a relaunch the same clipboard can be saved once more.
 - **Browsers:** Chromium browsers first, through native messaging. A browser starts the
   application's own executable as the host; it writes straight to the store, so the
   application need not be running. Safari needs an application extension, a sandbox and

@@ -2,14 +2,31 @@ import AppKit
 import LikeButtonCore
 import os
 
+/// What a request to save the clipboard came to.
+enum ClipboardSaveOutcome: Equatable {
+    case saved
+    /// These clipboard contents are already stored under the reaction, so nothing was added.
+    case alreadySaved
+    case nothingToSave
+}
+
 /// Saves pasteboard contents to the store under a reaction.
 @MainActor
 final class CaptureController {
     private static let logger = Logger(subsystem: StoreLocation.directoryName, category: "capture")
 
+    private struct ClipboardSave: Hashable {
+        let pasteboardName: NSPasteboard.Name
+        let reactionIdentifier: String
+    }
+
     let store: ItemStore
     /// Called on the main actor after items are saved.
     var itemsDidChange: () -> Void = {}
+
+    /// The change count each pasteboard had when it was last saved under each reaction.
+    /// Kept in memory only: after a relaunch the same clipboard can be saved once more.
+    private var savedChangeCounts: [ClipboardSave: Int] = [:]
 
     init(store: ItemStore) {
         self.store = store
@@ -19,6 +36,29 @@ final class CaptureController {
     func canSave(contentsOf pasteboard: NSPasteboard) -> Bool {
         !PasteboardReader.captures(from: pasteboard).isEmpty
             || !PasteboardReader.filePromiseReceivers(in: pasteboard).isEmpty
+    }
+
+    /// Saves the clipboard under a reaction, at most once for the same contents.
+    ///
+    /// A pasteboard's change count rises whenever its contents are replaced, so an equal
+    /// count means the same contents: a second request, such as the second click of a
+    /// double-click, adds nothing. The same contents can still be saved under another
+    /// reaction, and copying again makes them new.
+    @discardableResult
+    func saveClipboard(_ pasteboard: NSPasteboard, under reaction: Reaction) -> ClipboardSaveOutcome {
+        guard canSave(contentsOf: pasteboard) else { return .nothingToSave }
+        let save = ClipboardSave(pasteboardName: pasteboard.name, reactionIdentifier: reaction.id)
+        let changeCount = pasteboard.changeCount
+        guard savedChangeCounts[save] != changeCount else { return .alreadySaved }
+        savedChangeCounts[save] = changeCount
+        let saving = self.save(contentsOf: pasteboard, reaction: reaction, method: .clipboard, application: nil)
+        Task {
+            // A save that stored nothing is forgotten, so it can be tried again.
+            if await saving.value.isEmpty, savedChangeCounts[save] == changeCount {
+                savedChangeCounts[save] = nil
+            }
+        }
+        return .saved
     }
 
     /// Saves every capturable pasteboard item.

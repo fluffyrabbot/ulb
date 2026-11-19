@@ -28,6 +28,100 @@ import LikeButtonCore
         #expect(changeCount == 1)
     }
 
+    /// Replaces a pasteboard's contents, as copying something new does.
+    private func copy(_ text: String, to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    @Test func theSameClipboardIsSavedOnceUnderAReaction() throws {
+        let temporary = try TemporaryStore()
+        let controller = CaptureController(store: temporary.store)
+        let pasteboard = temporaryPasteboard([(.string, Data("a note".utf8))])
+        defer { pasteboard.releaseGlobally() }
+
+        // The two clicks of a double-click.
+        #expect(controller.saveClipboard(pasteboard, under: reactions[3]) == .saved)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[3]) == .alreadySaved)
+
+        let items = try temporary.store.items()
+        #expect(items.count == 1)
+        #expect(items.first?.provenance.method == .clipboard)
+        #expect(items.first?.reactionIdentifier == reactions[3].id)
+    }
+
+    @Test func aClipboardSavedUnderOneReactionCanBeSavedUnderAnother() throws {
+        let temporary = try TemporaryStore()
+        let controller = CaptureController(store: temporary.store)
+        let pasteboard = temporaryPasteboard([(.string, Data("a note".utf8))])
+        defer { pasteboard.releaseGlobally() }
+
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[1]) == .saved)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .alreadySaved)
+        #expect(try temporary.store.items().map(\.reactionIdentifier).sorted() == [reactions[1].id, reactions[0].id].sorted())
+    }
+
+    @Test func copyingAgainMakesTheClipboardNew() throws {
+        let temporary = try TemporaryStore()
+        let controller = CaptureController(store: temporary.store)
+        let pasteboard = temporaryPasteboard([(.string, Data("first".utf8))])
+        defer { pasteboard.releaseGlobally() }
+
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        copy("second", to: pasteboard)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        // The same text copied again is a new copy, and is saved again.
+        copy("second", to: pasteboard)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        #expect(try temporary.store.items().count == 3)
+    }
+
+    @Test func pasteboardsAreToldApartEvenWithEqualChangeCounts() throws {
+        let temporary = try TemporaryStore()
+        let controller = CaptureController(store: temporary.store)
+        let first = temporaryPasteboard([(.string, Data("first".utf8))])
+        let second = temporaryPasteboard([(.string, Data("second".utf8))])
+        defer {
+            first.releaseGlobally()
+            second.releaseGlobally()
+        }
+        #expect(first.changeCount == second.changeCount)
+
+        #expect(controller.saveClipboard(first, under: reactions[0]) == .saved)
+        #expect(controller.saveClipboard(second, under: reactions[0]) == .saved)
+        #expect(try temporary.store.items().count == 2)
+    }
+
+    @Test func aClipboardWithNothingToSaveIsReportedAndCanBeSavedOnceItHoldsSomething() throws {
+        let temporary = try TemporaryStore()
+        let controller = CaptureController(store: temporary.store)
+        let pasteboard = temporaryPasteboard([(.html, Data("<b>bold</b>".utf8))])
+        defer { pasteboard.releaseGlobally() }
+
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .nothingToSave)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .nothingToSave)
+        #expect(try temporary.store.items().isEmpty)
+        copy("a note", to: pasteboard)
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+    }
+
+    @Test func aSaveThatStoredNothingCanBeTriedAgain() async throws {
+        let temporary = try TemporaryStore()
+        // A file where the store's directory should be makes every save fail.
+        try Data().write(to: temporary.store.rootDirectory)
+        let controller = CaptureController(store: temporary.store)
+        let pasteboard = temporaryPasteboard([(.string, Data("a note".utf8))])
+        defer { pasteboard.releaseGlobally() }
+
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        for _ in 0..<50 { await Task.yield() }
+        try FileManager.default.removeItem(at: temporary.store.rootDirectory)
+
+        #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        #expect(try temporary.store.items().count == 1)
+    }
+
     @Test func unsupportedContentIsNotSaved() async throws {
         let temporary = try TemporaryStore()
         let controller = CaptureController(store: temporary.store)

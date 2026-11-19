@@ -49,8 +49,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             captureController.save(contentsOf: pasteboard, reaction: reaction, method: .drop, application: application)
             return true
         }
-        panel.dropView.clipboardHandler = { [weak self] reaction in
-            self?.saveClipboard(under: reaction) ?? false
+        panel.dropView.clipboardHandler = { [captureController] reaction in
+            captureController.saveClipboard(.general, under: reaction) != .nothingToSave
         }
         panel.orderFrontRegardless()
         self.panel = panel
@@ -71,11 +71,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         // Control-Option-Command-L saves the clipboard under the first reaction.
         clipboardHotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
             guard let self, let reaction = self.reactions.first else { return }
-            if self.saveClipboard(under: reaction) {
-                self.panel?.dropView.showConfirmation(for: reaction)
-            } else {
-                NSSound.beep()
-            }
+            self.saveClipboardAndShowOutcome(under: reaction)
         }
     }
 
@@ -89,12 +85,17 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
     }
 
-    @discardableResult
-    private func saveClipboard(under reaction: Reaction) -> Bool {
-        let pasteboard = NSPasteboard.general
-        guard captureController.canSave(contentsOf: pasteboard) else { return false }
-        captureController.save(contentsOf: pasteboard, reaction: reaction, method: .clipboard, application: nil)
-        return true
+    /// Saves the clipboard under a reaction and marks the reaction on the button, or
+    /// beeps when the clipboard holds nothing to save. Clipboard contents already saved
+    /// under the reaction are marked too: they are in the history, which is what the
+    /// mark says.
+    private func saveClipboardAndShowOutcome(under reaction: Reaction) {
+        switch captureController.saveClipboard(.general, under: reaction) {
+        case .saved, .alreadySaved:
+            panel?.dropView.showConfirmation(for: reaction)
+        case .nothingToSave:
+            NSSound.beep()
+        }
     }
 
     // MARK: Menu
@@ -134,12 +135,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
         guard reactions.indices.contains(sender.tag) else { return }
-        let reaction = reactions[sender.tag]
-        if saveClipboard(under: reaction) {
-            panel?.dropView.showConfirmation(for: reaction)
-        } else {
-            NSSound.beep()
-        }
+        saveClipboardAndShowOutcome(under: reactions[sender.tag])
     }
 
     /// Registers this executable with the Chromium browsers in use, then says what is left to do.
