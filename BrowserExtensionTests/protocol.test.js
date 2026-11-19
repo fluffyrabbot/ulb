@@ -6,7 +6,9 @@ import {
   NOT_CONNECTED_MESSAGE,
   NO_IMAGE_BEHIND_LINK_REPLY,
   RETRY_MENU_ID,
+  ROOT_MENU_ID,
   SAVE_MENUS,
+  headingMenuId,
   isWebAddress,
   listReactionsRequest,
   menuDefinitions,
@@ -43,43 +45,72 @@ test("host name uses only the characters a native messaging host may have", () =
 
 test("each save menu is shown only for its own context, and names the kind it stores", () => {
   assert.deepEqual(
-    SAVE_MENUS.map((menu) => [menu.name, menu.kind, menu.context]),
+    SAVE_MENUS.map((menu) => [menu.name, menu.kind, menu.context, menu.placement]),
     [
-      ["image", "image", "image"],
-      ["link", "link", "link"],
-      ["image-behind-link", "image", "link"],
-      ["text", "text", "selection"],
-      ["page", "page", "page"],
+      ["image", "image", "image", "direct"],
+      ["text", "text", "selection", "direct"],
+      ["page", "page", "page", "direct"],
+      ["link", "link", "link", "submenu"],
+      ["image-behind-link", "image", "link", "submenu"],
     ],
   );
   assert.deepEqual(SAVE_MENUS.filter((menu) => menu.searchesPage).map((menu) => menu.name), ["image-behind-link"]);
+});
+
+test("everything is under one top-level menu, so the browser adds no menu of its own", () => {
   const definitions = menuDefinitions(reactions);
-  const parents = definitions.filter((definition) => !definition.parentId);
-  assert.deepEqual(
-    parents.map((parent) => [parent.id, parent.title, parent.contexts]),
-    [
-      ["save:image", "Save image with reaction", ["image"]],
-      ["save:link", "Save link with reaction", ["link"]],
-      ["save:image-behind-link", "Save image behind link with reaction", ["link"]],
-      ["save:text", "Save selected text with reaction", ["selection"]],
-      ["save:page", "Save page with reaction", ["page"]],
-    ],
-  );
-  for (const parent of parents) {
-    const children = definitions.filter((definition) => definition.parentId === parent.id);
-    assert.deepEqual(children.map((child) => child.title), ["👍 Like", "❤️ Love"]);
-    // A child is offered exactly where its parent is, and names its parent's kind.
-    for (const child of children) {
-      assert.deepEqual(child.contexts, parent.contexts);
-      assert.equal(parentMenuId(menuItemTarget(child.id).menuName), parent.id);
-    }
-    assert.ok(definitions.indexOf(parent) < definitions.indexOf(children[0]), "a parent is created before its children");
-  }
+  assert.deepEqual(definitions.filter((definition) => !definition.parentId), [
+    { id: ROOT_MENU_ID, title: "Save with reaction", contexts: ["image", "selection", "page", "link"] },
+  ]);
   assert.equal(new Set(definitions.map((definition) => definition.id)).size, definitions.length);
+  // The browser needs a parent to exist before its children.
+  for (const [index, definition] of definitions.entries()) {
+    if (!definition.parentId) continue;
+    const parentIndex = definitions.findIndex((candidate) => candidate.id === definition.parentId);
+    assert.ok(parentIndex >= 0 && parentIndex < index, definition.id);
+  }
+});
+
+/** What the top-level menu lists, top to bottom, for a click the browser reports these contexts for. */
+function shownAtTopLevel(contexts) {
+  return menuDefinitions(reactions)
+    .filter((definition) => definition.parentId === ROOT_MENU_ID)
+    .filter((definition) => definition.contexts.some((context) => contexts.includes(context)))
+    .map((definition) => (definition.enabled === false ? `[${definition.title}]` : definition.title));
+}
+
+test("an image's reactions come first under a heading, and a link's menus are nested at the bottom", () => {
+  assert.deepEqual(shownAtTopLevel(["image"]), ["[Save image]", "👍 Like", "❤️ Love"]);
+  assert.deepEqual(shownAtTopLevel(["image", "link"]), [
+    "[Save image]", "👍 Like", "❤️ Love", "Save link", "Save image behind link",
+  ]);
+  assert.deepEqual(shownAtTopLevel(["link"]), ["Save link", "Save image behind link"]);
+  assert.deepEqual(shownAtTopLevel(["selection"]), ["[Save selected text]", "👍 Like", "❤️ Love"]);
+  assert.deepEqual(shownAtTopLevel(["selection", "link"]), [
+    "[Save selected text]", "👍 Like", "❤️ Love", "Save link", "Save image behind link",
+  ]);
+  assert.deepEqual(shownAtTopLevel(["page"]), ["[Save page]", "👍 Like", "❤️ Love"]);
+});
+
+test("each reaction item names its save menu, wherever it is placed", () => {
+  const definitions = menuDefinitions(reactions);
+  for (const menu of SAVE_MENUS) {
+    const items = definitions.filter((definition) => menuItemTarget(definition.id)?.menuName === menu.name);
+    assert.deepEqual(items.map((item) => item.title), ["👍 Like", "❤️ Love"], menu.name);
+    const parentId = menu.placement === "direct" ? ROOT_MENU_ID : parentMenuId(menu.name);
+    for (const item of items) {
+      assert.equal(item.parentId, parentId);
+      assert.deepEqual(item.contexts, [menu.context]);
+    }
+    // A heading is not a reaction, and a nested menu's title is the only place its kind is named.
+    const label = definitions.find((definition) => definition.id === (menu.placement === "direct" ? headingMenuId(menu.name) : parentId));
+    assert.equal(label.title, menu.title);
+    assert.equal(menuItemTarget(label.id), null);
+  }
 });
 
 test("the not-connected item appears wherever a save menu would", () => {
-  assert.deepEqual(retryMenuDefinition().contexts, ["image", "link", "selection", "page"]);
+  assert.deepEqual(retryMenuDefinition().contexts, ["image", "selection", "page", "link"]);
   assert.equal(retryMenuDefinition().id, RETRY_MENU_ID);
 });
 
@@ -87,7 +118,7 @@ test("a menu item identifier carries its menu and reaction, and nothing else doe
   assert.deepEqual(menuItemTarget(menuItemId("image", "heart")), { menuName: "image", reactionId: "heart" });
   assert.deepEqual(menuItemTarget(menuItemId("text", "thumbs-up")), { menuName: "text", reactionId: "thumbs-up" });
   assert.deepEqual(menuItemTarget("save:image-behind-link:heart"), { menuName: "image-behind-link", reactionId: "heart" });
-  for (const id of ["save:image", "save:image:", "save:video:heart", "reaction:heart", RETRY_MENU_ID, "", 42, undefined]) {
+  for (const id of ["save:image", "save:image:", "save:video:heart", "reaction:heart", "heading:image", ROOT_MENU_ID, RETRY_MENU_ID, "", 42, undefined]) {
     assert.equal(menuItemTarget(id), null, String(id));
   }
 });

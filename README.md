@@ -13,15 +13,12 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   Clicking the Button, then Saves the Clipboard, in the menu bar item.
 - Drag the button itself to move it; it starts there the next time. The menu bar item
   opens the history.
-- In a Chromium browser with the extension loaded: right-click and choose a reaction
-  under the menu that names what will be saved (Save image with reaction, Save link
-  with reaction, Save image behind link with reaction, Save selected text with
-  reaction, Save page with reaction), or click the toolbar button to react to the
-  current page. The browser offers one menu for each kind of content the page gave it
-  at that spot, and when several are offered it groups them under the extension's
-  name; every link offers two, the link and the image behind it. The extension
-  suggests Option-Shift-L for the toolbar button; the browser assigns it only if
-  nothing else holds that shortcut.
+- In a Chromium browser with the extension loaded: right-click and open Save with
+  reaction. A greyed heading names what will be saved (Save image, Save selected text
+  or Save page) and the reactions follow it. On a link, Save link and Save image behind
+  link are nested menus at the bottom, each holding the reactions. Or click the toolbar
+  button to react to the current page. The extension suggests Option-Shift-L for the
+  toolbar button; the browser assigns it only if nothing else holds that shortcut.
 
 ## Browser extension
 
@@ -128,9 +125,13 @@ environment, replaces the default store location,
   behind link, which is the moment the browser lets it read that tab. The application
   fetches an image by its address; when that fails, for example for an image behind a
   sign-in, a link to the image is stored instead.
-- **The menu names what it saves.** Each kind of content has its own menu, shown only
-  where the browser reports that kind, and the chosen menu alone decides what is
-  stored; nothing is substituted for it.
+- **The menu names what it saves.** Each kind of content has its own heading or nested
+  menu, shown only where the browser reports that kind, and the chosen item alone
+  decides what is stored; nothing is substituted for it.
+- **One top-level menu.** A browser given several top-level items wraps them in a menu
+  of its own, one level deeper. An image, a selection and a page list their reactions
+  directly. A link is always nested, because a browser cannot be told "a link that is
+  not an image": listed directly, a linked image would show every reaction twice.
 - **The image behind a link is a stated guess.** A page that covers an image with
   another element gives the browser only the link. Save image behind link then
   searches the page for the image. The browser does not say which element was clicked,

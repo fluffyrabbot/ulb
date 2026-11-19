@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
-import { HOST_NAME } from "../BrowserExtension/protocol.js";
+import { HOST_NAME, menuDefinitions } from "../BrowserExtension/protocol.js";
 import {
   chromiumExecutable,
   hostIsBuilt,
@@ -95,6 +95,23 @@ test("the stored item names the browser that sent it", { skip }, async () => {
 test("the context menu holds every reaction under each kind of content and no retry item", { skip }, async () => {
   await waitFor(async () => (await browser.menuState()).reactions, "the reaction menu items");
   assert.deepEqual(await browser.menuState(), { retry: false, reactions: true, any: true });
+});
+
+test("the browser holds every item of the menu, headings and nested menus included", { skip }, async () => {
+  await waitFor(async () => (await browser.menuState()).reactions, "the reaction menu items");
+  const reply = await worker.evaluate(
+    (host) => chrome.runtime.sendNativeMessage(host, { version: 1, action: "list-reactions" }),
+    HOST_NAME,
+  );
+  const expected = menuDefinitions(reply.reactions).map((definition) => definition.id);
+  const missing = await worker.evaluate(async (ids) => {
+    const exists = (id) =>
+      new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
+    const found = await Promise.all(ids.map(exists));
+    return ids.filter((id, index) => !found[index]);
+  }, expected);
+  assert.deepEqual(missing, []);
+  assert.ok(expected.includes("save-with-reaction") && expected.includes("heading:image") && expected.includes("save:link"));
 });
 
 test("on a linked image, the link item saves the link and the image item saves the image", { skip }, async () => {
@@ -190,7 +207,9 @@ test("a save from a real tab marks the toolbar button", { skip }, async () => {
 
 test("a click on an item that is no reaction stores nothing", { skip }, async () => {
   const before = (await storedItems(storeDirectory)).length;
-  await clickMenu({ menuItemId: "save:image", pageUrl: `${server.origin}/page.html` }, { id: 1 });
+  await clickMenu({ menuItemId: "save-with-reaction", pageUrl: `${server.origin}/page.html` }, { id: 1 });
+  await clickMenu({ menuItemId: "save:link", pageUrl: `${server.origin}/page.html` }, { id: 1 });
+  await clickMenu({ menuItemId: "heading:image", pageUrl: `${server.origin}/page.html` }, { id: 1 });
   await clickMenu({ menuItemId: "reaction:heart", pageUrl: `${server.origin}/page.html` }, { id: 1 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await storedItems(storeDirectory)).length, before);

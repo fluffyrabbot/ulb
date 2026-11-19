@@ -8,25 +8,35 @@ export const PROTOCOL_VERSION = 1;
 export const RETRY_MENU_ID = "retry-connection";
 
 /**
- * The menus a right-click offers. Each is shown only where the browser reports its
- * context under the pointer, and its title says what will be saved. `kind` is the kind
- * of content the application is asked to store. `field` is the part of the click the
- * menu needs: the content itself, except for a menu that searches the page, where it
- * is what the search starts from.
+ * What a right-click can save. Everything sits under one top-level menu, because a
+ * browser that is given several top-level items wraps them in a menu of its own.
+ *
+ * Each save menu is shown only where the browser reports its context under the pointer.
+ * A `direct` one puts a heading naming what is saved, then one item per reaction,
+ * straight into the top-level menu; a `submenu` one is a nested menu after those. A
+ * browser cannot be told "a link that is not an image", so a link is always nested:
+ * were it direct, a linked image would list every reaction twice.
+ *
+ * `kind` is the kind of content the application is asked to store. `field` is the part
+ * of the click the menu needs: the content itself, except for a menu that searches the
+ * page, where it is what the search starts from. The order here is the order shown.
  */
 export const SAVE_MENUS = [
-  { name: "image", kind: "image", context: "image", field: "srcUrl", title: "Save image with reaction", savedTitle: "Image saved" },
-  { name: "link", kind: "link", context: "link", field: "linkUrl", title: "Save link with reaction", savedTitle: "Link saved" },
+  { name: "image", kind: "image", context: "image", field: "srcUrl", placement: "direct", title: "Save image", savedTitle: "Image saved" },
   {
-    name: "image-behind-link", kind: "image", context: "link", field: "linkUrl", searchesPage: true,
-    title: "Save image behind link with reaction", savedTitle: "Image behind link saved",
+    name: "text", kind: "text", context: "selection", field: "selectionText", placement: "direct",
+    title: "Save selected text", savedTitle: "Selected text saved",
   },
+  { name: "page", kind: "page", context: "page", field: null, placement: "direct", title: "Save page", savedTitle: "Page saved" },
+  { name: "link", kind: "link", context: "link", field: "linkUrl", placement: "submenu", title: "Save link", savedTitle: "Link saved" },
   {
-    name: "text", kind: "text", context: "selection", field: "selectionText",
-    title: "Save selected text with reaction", savedTitle: "Selected text saved",
+    name: "image-behind-link", kind: "image", context: "link", field: "linkUrl", placement: "submenu", searchesPage: true,
+    title: "Save image behind link", savedTitle: "Image behind link saved",
   },
-  { name: "page", kind: "page", context: "page", field: null, title: "Save page with reaction", savedTitle: "Page saved" },
 ];
+
+export const ROOT_MENU_ID = "save-with-reaction";
+export const ROOT_MENU_TITLE = "Save with reaction";
 
 /** The save menu with the given name, or undefined. */
 export function saveMenu(name) {
@@ -43,8 +53,19 @@ const SAVE_MENU_PREFIX = "save";
 export const NOT_CONNECTED_MESSAGE =
   "The Universal Like Button application is not connected. Open it and choose Install Browser Integration.";
 
+/** The identifier of a nested save menu. */
 export function parentMenuId(menuName) {
   return `${SAVE_MENU_PREFIX}:${menuName}`;
+}
+
+/** The identifier of the heading over a direct save menu's reactions. */
+export function headingMenuId(menuName) {
+  return `heading:${menuName}`;
+}
+
+/** The contexts in which any save menu is shown. */
+export function saveMenuContexts() {
+  return [...new Set(SAVE_MENUS.map((menu) => menu.context))];
 }
 
 export function menuItemId(menuName, reactionId) {
@@ -62,18 +83,31 @@ export function menuItemTarget(id) {
 
 /**
  * Every context menu item to create for the given reactions, parents before their
- * children: one parent per save menu, each holding one item per reaction.
+ * children and in the order shown: the top-level menu, then each save menu's heading
+ * or nested menu followed by one item per reaction.
  */
 export function menuDefinitions(reactions) {
-  return SAVE_MENUS.flatMap((menu) => [
-    { id: parentMenuId(menu.name), title: menu.title, contexts: [menu.context] },
-    ...reactions.map((reaction) => ({
+  const reactionItems = (menu, parentId) =>
+    reactions.map((reaction) => ({
       id: menuItemId(menu.name, reaction.id),
-      parentId: parentMenuId(menu.name),
+      parentId,
       title: `${reaction.symbol} ${reaction.title}`,
       contexts: [menu.context],
-    })),
-  ]);
+    }));
+  return [
+    { id: ROOT_MENU_ID, title: ROOT_MENU_TITLE, contexts: saveMenuContexts() },
+    ...SAVE_MENUS.flatMap((menu) =>
+      menu.placement === "direct"
+        ? [
+            { id: headingMenuId(menu.name), parentId: ROOT_MENU_ID, title: menu.title, enabled: false, contexts: [menu.context] },
+            ...reactionItems(menu, ROOT_MENU_ID),
+          ]
+        : [
+            { id: parentMenuId(menu.name), parentId: ROOT_MENU_ID, title: menu.title, contexts: [menu.context] },
+            ...reactionItems(menu, parentMenuId(menu.name)),
+          ],
+    ),
+  ];
 }
 
 /** The single item shown, wherever any save menu would be, while the application is not connected. */
@@ -81,7 +115,7 @@ export function retryMenuDefinition() {
   return {
     id: RETRY_MENU_ID,
     title: "Universal Like Button is not connected. Click to retry.",
-    contexts: [...new Set(SAVE_MENUS.map((menu) => menu.context))],
+    contexts: saveMenuContexts(),
   };
 }
 
