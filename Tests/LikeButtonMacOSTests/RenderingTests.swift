@@ -58,12 +58,19 @@ import LikeButtonCore
         let photo = temporary.directory.appending(path: "photo.png")
         try imageData(.png).write(to: photo)
         let application = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
-        try temporary.store.save(Capture(content: .file(photo)), reaction: reactions[1], method: .drop, application: application)
+        // Explicit dates fix the order: the image is the oldest item and the text the newest.
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        try temporary.store.save(
+            Capture(content: .file(photo)), reaction: reactions[1], method: .drop, application: application, date: start
+        )
         try temporary.store.save(
             Capture(content: .link(URL(string: "https://example.com/article")!), title: "An article"),
-            reaction: reactions[3], method: .drop, application: application
+            reaction: reactions[3], method: .drop, application: application, date: start.addingTimeInterval(60)
         )
-        try temporary.store.save(Capture(content: .text("A sentence worth keeping.")), reaction: reactions[0], method: .clipboard)
+        try temporary.store.save(
+            Capture(content: .text("A sentence worth keeping.")), reaction: reactions[0], method: .clipboard,
+            date: start.addingTimeInterval(120)
+        )
 
         let history = History(store: temporary.store, reactions: reactions)
         #expect(history.items.count == 3)
