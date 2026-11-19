@@ -97,9 +97,13 @@ environment, replaces the default store location,
   application's own executable as the host; it writes straight to the store, so the
   application need not be running. Safari needs an application extension, a sandbox and
   a signing team, and is not built yet.
-- **Extension permissions:** `contextMenus`, `nativeMessaging` and `activeTab` only. The
+- **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab` and `alarms`
+  only. The
   extension reads no page until a reaction is chosen and has no access to sites, so the
   application fetches an image by its address; when that fails, for example for an
   image behind a sign-in, a link to the image is stored instead.
+- **The two setup steps work in either order.** While the application is not registered
+  the menu says so and the extension looks again every half minute, when its menu item
+  is clicked, and when the toolbar popup opens.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
   accepted, and no request can name a file on the machine.

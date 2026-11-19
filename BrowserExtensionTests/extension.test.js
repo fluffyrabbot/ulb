@@ -2,76 +2,44 @@
 // profile, the built application as its native messaging host, and a temporary store.
 
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
-import { chromium } from "playwright";
 
 import { HOST_NAME } from "../BrowserExtension/protocol.js";
 import {
   chromiumExecutable,
-  extensionDirectory,
-  extensionIdentifier,
-  hostExecutable,
   hostIsBuilt,
+  launchExtension,
   notBuiltReason,
   pngBytes,
-  readManifest,
   startServer,
   storedItems,
-  temporaryDirectory,
+  waitFor,
   waitForStoredItems,
 } from "./support.js";
 
-const executablePath = chromiumExecutable();
-const skip = (!hostIsBuilt && notBuiltReason) || (!executablePath && "no Chromium build is installed for Playwright");
+const skip = (!hostIsBuilt && notBuiltReason) || (!chromiumExecutable() && "no Chromium build is installed for Playwright");
 
+let browser;
 let context;
 let server;
 let worker;
-let profileDirectory;
 let storeDirectory;
 let identifier;
 
 before(async () => {
   if (skip) return;
-  identifier = extensionIdentifier((await readManifest()).key);
-  profileDirectory = await temporaryDirectory("profile");
-  storeDirectory = await temporaryDirectory("store");
   server = await startServer({
     "/page.html": { type: "text/html; charset=utf-8", body: "<title>A test page</title><p>Some text.</p><img src='/cat.png'>" },
     "/cat.png": { type: "image/png", body: pngBytes },
   });
-
-  // A Chromium started with its own profile directory looks for hosts inside it.
-  const hostsDirectory = path.join(profileDirectory, "NativeMessagingHosts");
-  await mkdir(hostsDirectory, { recursive: true });
-  await writeFile(
-    path.join(hostsDirectory, `${HOST_NAME}.json`),
-    JSON.stringify({
-      name: HOST_NAME,
-      description: "Universal Like Button",
-      path: hostExecutable,
-      type: "stdio",
-      allowed_origins: [`chrome-extension://${identifier}/`],
-    }),
-  );
-
-  context = await chromium.launchPersistentContext(profileDirectory, {
-    executablePath,
-    headless: true,
-    args: [`--disable-extensions-except=${extensionDirectory}`, `--load-extension=${extensionDirectory}`],
-    env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory },
-  });
-  worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
+  browser = await launchExtension();
+  ({ context, worker, storeDirectory, identifier } = browser);
 });
 
 after(async () => {
-  await context?.close();
+  await browser?.close();
   await server?.stop();
-  for (const directory of [profileDirectory, storeDirectory]) {
-    if (directory) await rm(directory, { recursive: true, force: true });
-  }
 });
 
 /** Delivers a context menu click to the extension's own listener. */
@@ -125,12 +93,8 @@ test("the stored item names the browser that sent it", { skip }, async () => {
 });
 
 test("the context menu holds one item per reaction and no retry item", { skip }, async () => {
-  const outcome = await worker.evaluate(async () => {
-    const exists = (id) =>
-      new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
-    return { heart: await exists("reaction:heart"), laugh: await exists("reaction:laugh"), retry: await exists("retry-connection") };
-  });
-  assert.deepEqual(outcome, { heart: true, laugh: true, retry: false });
+  await waitFor(async () => (await browser.menuState()).reactions, "the reaction menu items");
+  assert.deepEqual(await browser.menuState(), { retry: false, reactions: true });
 });
 
 test("a save from a real tab marks the toolbar button", { skip }, async () => {

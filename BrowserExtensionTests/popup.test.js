@@ -38,9 +38,11 @@ async function openPopup(width, { tab, hostMissing = false, saveReply = { ok: tr
   await page.addInitScript(
     ({ reactions, tab, hostMissing, saveReply }) => {
       window.sentRequests = [];
+      window.workerMessages = [];
       window.chrome = {
         tabs: { query: async () => [tab] },
         runtime: {
+          sendMessage: async (message) => void window.workerMessages.push(message),
           sendNativeMessage: async (host, request) => {
             window.sentRequests.push({ host, request });
             if (hostMissing) throw new Error("Specified native messaging host not found.");
@@ -90,6 +92,8 @@ for (const width of widths) {
         version: 1, action: "save", reaction: "heart", kind: "page",
         pageURL: "https://example.com/article", pageTitle: "An article",
       });
+      // Reaching the application tells the worker, so a stale "not connected" menu is rebuilt.
+      assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "application-connected" }]);
     } finally {
       await page.close();
     }
@@ -99,7 +103,9 @@ for (const width of widths) {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, hostMissing: true });
     try {
       await page.getByRole("status").filter({ hasText: "Install Browser Integration" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Specified native messaging host not found." }).waitFor();
       assert.equal(await page.getByRole("button").count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.workerMessages), []);
       await assertFitsWidth(page, width);
     } finally {
       await page.close();

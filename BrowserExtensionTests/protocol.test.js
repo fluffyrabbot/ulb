@@ -93,6 +93,7 @@ test("a missing application becomes a not-connected reply instead of an exceptio
   const api = { runtime: { sendNativeMessage: async () => { throw new Error("Specified native messaging host not found."); } } };
   assert.deepEqual(await sendToHost(api, listReactionsRequest()), {
     ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE,
+    detail: "Specified native messaging host not found.",
   });
 });
 
@@ -103,7 +104,7 @@ test("an unusable reply becomes a failure", async () => {
 
 test("the manifest asks for no site access", async () => {
   const manifest = await readManifest();
-  assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "contextMenus", "nativeMessaging"]);
+  assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.content_scripts, undefined);
 });

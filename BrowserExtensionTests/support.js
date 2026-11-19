@@ -3,12 +3,14 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+
+import { HOST_NAME } from "../BrowserExtension/protocol.js";
 
 export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtension");
@@ -145,4 +147,69 @@ export function chromiumExecutable() {
     if (existsSync(candidate)) return candidate;
   }
   return null;
+}
+
+/** Calls `probe` until it returns a truthy value, which is returned. */
+export async function waitFor(probe, description, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await probe();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${description}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/**
+ * Starts Chromium with a throwaway profile, the unpacked extension, and a temporary
+ * store. The application is registered as the native messaging host unless
+ * `registerHost` is false; `register` and `unregister` change that while it runs.
+ */
+export async function launchExtension({ registerHost = true } = {}) {
+  const identifier = extensionIdentifier((await readManifest()).key);
+  const profileDirectory = await temporaryDirectory("profile");
+  const storeDirectory = await temporaryDirectory("store");
+
+  // A Chromium started with its own profile directory looks for hosts inside it.
+  const hostsDirectory = path.join(profileDirectory, "NativeMessagingHosts");
+  const hostManifest = path.join(hostsDirectory, `${HOST_NAME}.json`);
+  const register = async () => {
+    await mkdir(hostsDirectory, { recursive: true });
+    await writeFile(
+      hostManifest,
+      JSON.stringify({
+        name: HOST_NAME,
+        description: "Universal Like Button",
+        path: hostExecutable,
+        type: "stdio",
+        allowed_origins: [`chrome-extension://${identifier}/`],
+      }),
+    );
+  };
+  const unregister = () => rm(hostManifest, { force: true });
+  if (registerHost) await register();
+
+  const context = await chromium.launchPersistentContext(profileDirectory, {
+    executablePath: chromiumExecutable(),
+    headless: true,
+    args: [`--disable-extensions-except=${extensionDirectory}`, `--load-extension=${extensionDirectory}`],
+    env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory },
+  });
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
+
+  /** Which kind of item the context menu holds now. */
+  const menuState = () =>
+    worker.evaluate(async () => {
+      const exists = (id) =>
+        new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
+      return { retry: await exists("retry-connection"), reactions: await exists("reaction:heart") };
+    });
+
+  const close = async () => {
+    await context.close();
+    for (const directory of [profileDirectory, storeDirectory]) {
+      await rm(directory, { recursive: true, force: true });
+    }
+  };
+  return { context, worker, identifier, profileDirectory, storeDirectory, register, unregister, menuState, close };
 }

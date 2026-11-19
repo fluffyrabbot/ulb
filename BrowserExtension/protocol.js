@@ -8,6 +8,11 @@ export const PROTOCOL_VERSION = 1;
 export const PARENT_MENU_ID = "save-with-reaction";
 export const RETRY_MENU_ID = "retry-connection";
 export const MENU_CONTEXTS = ["page", "image", "link", "selection"];
+/** The alarm that looks for the application again while it is not connected. */
+export const RETRY_ALARM_NAME = "retry-connection";
+export const RETRY_PERIOD_IN_MINUTES = 0.5;
+/** The message the popup sends the service worker when it has reached the application. */
+export const CONNECTED_MESSAGE_TYPE = "application-connected";
 
 const REACTION_MENU_PREFIX = "reaction:";
 
@@ -74,8 +79,9 @@ export async function sendToHost(api, request) {
     const reply = await api.runtime.sendNativeMessage(HOST_NAME, request);
     if (reply && typeof reply.ok === "boolean") return reply;
     return { ok: false, error: "The application sent no usable reply." };
-  } catch {
-    return { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE };
+  } catch (error) {
+    // `detail` is the browser's own wording, which tells a missing host from a refused one.
+    return { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE, detail: String(error?.message ?? error) };
   }
 }
 
