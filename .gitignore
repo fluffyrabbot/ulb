@@ -5,3 +5,4 @@ DerivedData/
 Application/Info.plist
 .swiftpm/
 .DS_Store
+node_modules/

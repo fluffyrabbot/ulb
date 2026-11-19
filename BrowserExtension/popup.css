@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-width: 240px;
+  max-width: 320px;
+}
+
+main {
+  padding: 12px;
+}
+
+h1 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#reactions button {
+  flex: 1 1 40px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 20px;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#reactions button:hover:not(:disabled),
+#reactions button:focus-visible {
+  background: color-mix(in srgb, Highlight 30%, transparent);
+  outline: none;
+}
+
+#reactions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#reactions button[data-saved] {
+  background: color-mix(in srgb, #1a7f37 45%, transparent);
+  opacity: 1;
+}
+
+#status {
+  margin: 10px 0 0;
+  min-height: 1.4em;
+  overflow-wrap: anywhere;
+}
+
+#status:empty {
+  display: none;
+}
+
+#status[data-kind="error"] {
+  color: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  #status[data-kind="error"] {
+    color: #f2b8b5;
+  }
+}
