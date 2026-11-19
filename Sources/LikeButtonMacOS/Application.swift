@@ -26,7 +26,7 @@ public func runApplication() -> Never {
 
 @MainActor
 final class ApplicationController: NSObject, NSApplicationDelegate {
-    private let reactions = Reaction.standard
+    private let catalog: ReactionCatalog
     private let captureController: CaptureController
     private let history: History
     private let preferences = Preferences()
@@ -35,6 +35,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
     private var historyWindow: NSWindow?
+    private var reactionsWindow: NSWindow?
+    private let clipboardMenu = NSMenu()
+    private var symbolStyleItems: [NSMenuItem] = []
     private var clipboardHotkey: GlobalHotkey?
     private var clickActionItems: [NSMenuItem] = []
 
@@ -42,38 +45,43 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var storeWatcher: StoreWatcher?
 
     override init() {
-        let store = ItemStore(rootDirectory: StoreLocation.directory(), reactions: reactions)
+        let store = ItemStore(rootDirectory: StoreLocation.directory())
         Self.prepare(store)
+        catalog = ReactionCatalog(store: store, preferences: preferences)
         captureController = CaptureController(store: store)
-        history = History(store: store, reactions: reactions)
+        history = History(store: store, catalog: catalog)
         clickController = ClickController(preferences: preferences, captureController: captureController)
         super.init()
         captureController.itemsDidChange = { [history] in history.reload() }
-        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [history] in
-            MainActor.assumeIsolated { history.reload() }
+        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [catalog, history] in
+            MainActor.assumeIsolated {
+                catalog.reload()
+                history.reload()
+            }
         }
     }
 
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
 
-    /// Moves the old store's items in, when the store is in its default place; makes
-    /// every reaction's folder; and clears what interrupted saves left behind.
+    /// Makes the reactions' folders ready; moves the old store's items in, when the
+    /// store is in its default place; and clears what interrupted saves left behind.
     private static func prepare(_ store: ItemStore) {
+        do {
+            try store.prepareReactions()
+        } catch {
+            logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
+        }
         if StoreLocation.replacedDirectory() == nil, LegacyStore.hasItems(at: StoreLocation.legacyDirectory) {
             let outcome = LegacyStore.migrate(from: StoreLocation.legacyDirectory, into: store)
             logger.notice("Moved \(outcome.moved) items from the old store; \(outcome.kept) could not be moved.")
-        }
-        do {
-            try store.createReactionFolders()
-        } catch {
-            logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
         }
         // A save takes seconds; an hour leaves any save still running alone.
         store.removeAbandonedStaging(olderThan: 60 * 60)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let panel = ReactionPanel(reactions: reactions, preferences: preferences)
+        let panel = ReactionPanel(reactions: catalog.buttonReactions, preferences: preferences)
+        panel.dropView.face = { [catalog] reaction in catalog.face(of: reaction) }
         panel.dropView.dropHandler = { [captureController] pasteboard, reaction, application in
             guard captureController.canSave(contentsOf: pasteboard) else { return false }
             captureController.save(contentsOf: pasteboard, reaction: reaction, method: .drop, application: application)
@@ -90,6 +98,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         installStatusItem()
         panel.dropView.menu = statusItem?.menu
         clickActionDidChange()
+        catalog.observe { [weak self] in self?.reactionsDidChange() }
 
         // The native messaging host is another process; it announces what it stores.
         DistributedNotificationCenter.default().addObserver(
@@ -103,7 +112,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
 
         // Control-Option-Command-L saves the clipboard under the first reaction.
         clipboardHotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
-            guard let self, let reaction = self.reactions.first else { return }
+            guard let self, let reaction = self.catalog.reactions.first else { return }
             self.saveClipboardAndShowOutcome(under: reaction)
         }
     }
@@ -113,7 +122,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private func itemsDidChangeElsewhere(_ announcement: NativeMessagingHost.Announcement) {
         guard announcement.storePath == NativeMessagingHost.storePath(of: history.store.rootDirectory) else { return }
         history.reload()
-        if let reaction = reactions.first(where: { $0.id == announcement.reactionIdentifier }) {
+        if let reaction = catalog.reaction(announcement.reactionIdentifier) {
             panel?.dropView.showConfirmation(for: reaction)
         }
     }
@@ -142,7 +151,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         if let image = MenuBarIcon.image() {
             item.button?.image = image
         } else {
-            item.button?.title = reactions.first?.symbol ?? "👍"
+            item.button?.title = "👍"
         }
         item.button?.toolTip = "Universal Like Button"
 
@@ -150,19 +159,22 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Show History", action: #selector(showHistory), keyEquivalent: "").target = self
 
         let clipboardItem = NSMenuItem(title: "Save Clipboard As", action: nil, keyEquivalent: "")
-        let clipboardMenu = NSMenu()
-        for (index, reaction) in reactions.enumerated() {
-            let reactionItem = NSMenuItem(
-                title: "\(reaction.symbol) \(reaction.title)",
-                action: #selector(saveClipboardFromMenu(_:)),
-                keyEquivalent: ""
-            )
-            reactionItem.target = self
-            reactionItem.tag = index
-            clipboardMenu.addItem(reactionItem)
-        }
         clipboardItem.submenu = clipboardMenu
         menu.addItem(clipboardItem)
+        menu.addItem(withTitle: "Edit Reactions…", action: #selector(showReactions), keyEquivalent: "").target = self
+
+        let styleItem = NSMenuItem(title: "Show Reactions As", action: nil, keyEquivalent: "")
+        let styleMenu = NSMenu()
+        symbolStyleItems = SymbolStyle.allCases.enumerated().map { index, style in
+            let item = NSMenuItem(title: style.title, action: #selector(chooseSymbolStyle(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            styleMenu.addItem(item)
+            return item
+        }
+        styleItem.submenu = styleMenu
+        menu.addItem(styleItem)
+        fillClipboardMenu()
 
         let clickItem = NSMenuItem(title: "Clicking the Button", action: nil, keyEquivalent: "")
         let clickMenu = NSMenu()
@@ -202,8 +214,45 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
-        guard reactions.indices.contains(sender.tag) else { return }
-        saveClipboardAndShowOutcome(under: reactions[sender.tag])
+        guard let identifier = sender.representedObject as? String, let reaction = catalog.reaction(identifier) else { return }
+        saveClipboardAndShowOutcome(under: reaction)
+    }
+
+    /// Lists every reaction in the Save Clipboard As menu, drawn as the button draws it,
+    /// and checks the style reactions are drawn in.
+    private func fillClipboardMenu() {
+        clipboardMenu.removeAllItems()
+        for reaction in catalog.reactions {
+            let item = NSMenuItem(title: reaction.title, action: #selector(saveClipboardFromMenu(_:)), keyEquivalent: "")
+            item.image = catalog.image(of: reaction, side: 16)
+            item.target = self
+            item.representedObject = reaction.id
+            clipboardMenu.addItem(item)
+        }
+        for (item, style) in zip(symbolStyleItems, SymbolStyle.allCases) {
+            item.state = style == catalog.symbolStyle ? .on : .off
+        }
+    }
+
+    @objc private func chooseSymbolStyle(_ sender: NSMenuItem) {
+        guard SymbolStyle.allCases.indices.contains(sender.tag) else { return }
+        catalog.symbolStyle = SymbolStyle.allCases[sender.tag]
+    }
+
+    /// Shows the reactions as they now are on the button and in the menu.
+    private func reactionsDidChange() {
+        panel?.show(catalog.buttonReactions)
+        panel?.dropView.face = { [catalog] reaction in catalog.face(of: reaction) }
+        fillClipboardMenu()
+    }
+
+    @objc func showReactions() {
+        catalog.reload()
+        if reactionsWindow == nil {
+            reactionsWindow = ReactionsWindow(catalog: catalog)
+        }
+        NSApplication.shared.activate()
+        reactionsWindow?.makeKeyAndOrderFront(nil)
     }
 
     /// Registers this executable with the Chromium browsers in use, then says what is left to do.

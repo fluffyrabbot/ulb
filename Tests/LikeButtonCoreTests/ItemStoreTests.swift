@@ -22,6 +22,7 @@ final class TemporaryStore {
                 try FileManager.default.moveItem(at: file, to: trash.appending(path: file.lastPathComponent))
             }
         )
+        try store.prepareReactions()
     }
 
     /// The names in a directory, sorted; none for a directory that does not exist.
@@ -47,8 +48,7 @@ final class TemporaryStore {
 
     @Test func everyReactionHasAFolderNamedByItsTitle() throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
-        #expect(temporary.names(in: temporary.store.rootDirectory) == Reaction.standard.map(\.title).sorted())
+        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order"] + Reaction.standard.map(\.folderName).sorted())
     }
 
     @Test func aNewItemIsOneFileInItsReactionsFolderNamedByDateAndTitle() throws {
@@ -58,7 +58,7 @@ final class TemporaryStore {
             reaction: love, method: .browserExtension, date: date
         )
         #expect(prefix.count == "2027-01-15 08.00".count)
-        #expect(saved.id == "Love/\(prefix) NASA on X.png")
+        #expect(saved.id == "❤️ Love/\(prefix) NASA on X.png")
         #expect(saved.payload == .image(fileName: "\(prefix) NASA on X.png"))
         #expect(temporary.names(in: temporary.store.folder(of: love)) == ["\(prefix) NASA on X.png"])
         #expect(try Data(contentsOf: temporary.store.fileURL(of: saved)) == Data([0x89, 0x50]))
@@ -73,7 +73,7 @@ final class TemporaryStore {
             reaction: love, method: .drop, application: application, date: date
         )
         #expect(try temporary.store.items() == [saved])
-        #expect(saved.id == "Love/\(prefix) An article.webloc")
+        #expect(saved.id == "❤️ Love/\(prefix) An article.webloc")
         #expect(saved.payload == .link(address))
         #expect(saved.provenance == Provenance(method: .drop, application: application, title: "An article"))
         #expect(saved.captureDate == date)
@@ -90,7 +90,7 @@ final class TemporaryStore {
         let saved = try temporary.store.save(
             Capture(content: .text("A first line\nand more")), reaction: like, method: .clipboard, date: date
         )
-        #expect(saved.id == "Like/\(prefix) A first line.txt")
+        #expect(saved.id == "👍 Like/\(prefix) A first line.txt")
         #expect(saved.payload == .text("A first line\nand more"))
         #expect(try String(contentsOf: temporary.store.fileURL(of: saved), encoding: .utf8) == "A first line\nand more")
     }
@@ -164,7 +164,7 @@ final class TemporaryStore {
         let second = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
         let third = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
         #expect([first.id, second.id, third.id] == [
-            "Love/\(prefix) same.txt", "Love/\(prefix) same 2.txt", "Love/\(prefix) same 3.txt",
+            "❤️ Love/\(prefix) same.txt", "❤️ Love/\(prefix) same 2.txt", "❤️ Love/\(prefix) same 3.txt",
         ])
         #expect(try temporary.store.items().count == 3)
     }
@@ -207,7 +207,7 @@ final class TemporaryStore {
 
     @Test func aReactionTheStoreDoesNotKnowIsRefused() throws {
         let temporary = try TemporaryStore()
-        let stranger = Reaction(id: "stranger", symbol: "?", title: "Stranger")
+        let stranger = Reaction(id: "stranger", emoji: nil, title: "Stranger", icon: .init(name: "help", tint: .gray))
         #expect(throws: ItemStore.StoreError.unknownReaction("stranger")) {
             try temporary.store.save(Capture(content: .text("x")), reaction: stranger, method: .drop)
         }
@@ -247,7 +247,6 @@ final class TemporaryStore {
 
     @Test func aFileMovedToAnotherReactionsFolderTakesThatReactionAndKeepsItsRecord() throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
         let saved = try temporary.store.save(
             Capture(content: .text("moving"), pageURL: URL(string: "https://example.com")), reaction: love, method: .clipboard, date: date
         )
@@ -257,7 +256,7 @@ final class TemporaryStore {
         )
         let moved = try #require(try temporary.store.items().first)
         #expect(moved.reactionIdentifier == like.id)
-        #expect(moved.id == "Like/\(name)")
+        #expect(moved.id == "👍 Like/\(name)")
         #expect(moved.provenance == saved.provenance)
         #expect(moved.captureDate == saved.captureDate)
     }
@@ -274,7 +273,6 @@ final class TemporaryStore {
 
     @Test func aFilePutIntoAReactionsFolderIsAnItemWithWhatTheBrowserRecordedOnIt() throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
         let file = temporary.store.folder(of: love).appending(path: "downloaded.pdf")
         try Data([1]).write(to: file)
         // What a browser writes on a file it downloads.
@@ -284,7 +282,7 @@ final class TemporaryStore {
         try ItemStore.setAttribute(ItemStore.whereFromAttributeName, to: addresses, on: file)
 
         let item = try #require(try temporary.store.items().first)
-        #expect(item.id == "Love/downloaded.pdf")
+        #expect(item.id == "❤️ Love/downloaded.pdf")
         #expect(item.reactionIdentifier == love.id)
         #expect(item.payload == .file(fileName: "downloaded.pdf"))
         #expect(item.provenance == Provenance(
@@ -295,7 +293,6 @@ final class TemporaryStore {
 
     @Test func aFolderPutIntoAReactionsFolderIsAFileItem() throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
         try FileManager.default.createDirectory(at: temporary.store.folder(of: like).appending(path: "Project"), withIntermediateDirectories: false)
         #expect(try temporary.store.items().map(\.payload) == [.file(fileName: "Project")])
     }
@@ -314,24 +311,26 @@ final class TemporaryStore {
         #expect(items.allSatisfy { $0.provenance.method == nil })
     }
 
-    @Test func hiddenFilesAndAnythingOutsideTheReactionsFoldersAreNotItems() throws {
+    @Test func hiddenFilesFilesInTheRootAndHiddenFoldersAreNotItems() throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
         let root = temporary.store.rootDirectory
         try Data([1]).write(to: temporary.store.folder(of: love).appending(path: ".DS_Store"))
+        try Data([1]).write(to: temporary.store.folder(of: love).appending(path: "Icon\r"))
+        try temporary.store.setImage(Data([1]), of: love.id)
         try Data([1]).write(to: root.appending(path: "loose.png"))
-        try FileManager.default.createDirectory(at: root.appending(path: "Holiday"), withIntermediateDirectories: false)
-        try Data([1]).write(to: root.appending(path: "Holiday/photo.png"))
+        try FileManager.default.createDirectory(at: root.appending(path: ".Hidden"), withIntermediateDirectories: false)
+        try Data([1]).write(to: root.appending(path: ".Hidden/photo.png"))
         #expect(try temporary.store.items().isEmpty)
     }
 
-    @Test func aDeletedReactionFolderMeansNoItemsForItAndIsMadeAgainOnTheNextSave() throws {
+    @Test func aDeletedReactionFolderMeansTheReactionIsGone() throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
         try FileManager.default.removeItem(at: temporary.store.folder(of: love))
         #expect(try temporary.store.items().isEmpty)
-        try temporary.store.save(Capture(content: .text("back")), reaction: love, method: .drop, date: date)
-        #expect(try temporary.store.items().map(\.payload) == [.text("back")])
+        #expect(!temporary.store.reactions().contains { $0.id == love.id })
+        #expect(throws: ItemStore.StoreError.unknownReaction(love.id)) {
+            try temporary.store.save(Capture(content: .text("back")), reaction: love, method: .drop, date: date)
+        }
     }
 
     // MARK: - Removing

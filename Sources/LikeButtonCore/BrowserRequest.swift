@@ -53,20 +53,47 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     }
 }
 
+/// A reaction as a browser shows it.
+public struct BrowserReaction: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    /// The reaction's emoji, or a dot when it has none. Earlier extensions drew this.
+    public var symbol: String
+    /// What a menu that shows text alone says for the reaction: its emoji and title when
+    /// reactions are drawn as emoji, else its title.
+    public var menuTitle: String
+    /// What to draw in place of `symbol`, as a `data:` address: the reaction's icon as
+    /// SVG, or its picture as PNG. Nil when its emoji is what is drawn.
+    public var picture: String?
+
+    public init(id: String, title: String, symbol: String, menuTitle: String, picture: String? = nil) {
+        self.id = id
+        self.title = title
+        self.symbol = symbol
+        self.menuTitle = menuTitle
+        self.picture = picture
+    }
+}
+
 /// The application's answer to a browser request.
 public struct BrowserReply: Codable, Sendable, Equatable {
     public var ok: Bool
     /// The reactions to offer, in answer to `list-reactions`.
-    public var reactions: [Reaction]?
+    public var reactions: [BrowserReaction]?
     /// What was stored, in answer to `save`: `image`, `file` (a video), `link` or `text`.
     public var saved: String?
     public var error: String?
+    /// Names the reactions and how they are drawn as they are now. It differs from an
+    /// earlier reply's when anything about them changed, so the browser knows to read
+    /// them again. Every reply carries it.
+    public var revision: String?
 
-    public init(ok: Bool, reactions: [Reaction]? = nil, saved: String? = nil, error: String? = nil) {
+    public init(ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, error: String? = nil, revision: String? = nil) {
         self.ok = ok
         self.reactions = reactions
         self.saved = saved
         self.error = error
+        self.revision = revision
     }
 
     public static func failure(_ error: BrowserRequestError) -> BrowserReply {

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import ImageIO
 import LikeButtonCore
 import UniformTypeIdentifiers
@@ -252,7 +253,8 @@ struct NativeMessagingHost: Sendable {
     }
 
     let store: ItemStore
-    let reactions: [Reaction]
+    /// Whether reactions are drawn as emoji or icons, read for each request.
+    let symbolStyle: @Sendable () -> SymbolStyle
     let downloader: MediaDownloader
     /// The browser that started the host.
     let application: SourceApplication?
@@ -270,7 +272,7 @@ struct NativeMessagingHost: Sendable {
         let storePath = storePath(of: storeDirectory)
         return NativeMessagingHost(
             store: ItemStore(rootDirectory: storeDirectory),
-            reactions: Reaction.standard,
+            symbolStyle: { Preferences().symbolStyle },
             downloader: .live,
             application: parentApplication(),
             itemsDidChange: { reaction in
@@ -325,7 +327,50 @@ struct NativeMessagingHost: Sendable {
         }
     }
 
+    /// The answer to a message, with the revision of the reactions as they are after it.
     func reply(to message: Data) async -> BrowserReply {
+        // A browser may ask before the application ever ran: the store starts as it would.
+        if store.reactions().isEmpty { _ = try? store.prepareReactions() }
+        var reply = await answer(to: message)
+        let reactions = browserReactions()
+        reply.revision = Self.revision(of: reactions)
+        if reply.reactions != nil { reply.reactions = reactions }
+        return reply
+    }
+
+    /// The store's reactions as the browser draws them.
+    func browserReactions() -> [BrowserReaction] {
+        let style = symbolStyle()
+        return store.reactions().map { reaction in
+            let picture: String?
+            switch ReactionFace.of(reaction, style: style, store: store) {
+            case .picture(let file):
+                picture = ReactionArtwork.pictureData(from: file, side: Self.browserPictureSide)
+                    .map { "data:image/png;base64,\($0.base64EncodedString())" }
+            case .emoji:
+                picture = nil
+            case .icon(let icon):
+                picture = (TablerIcons.svg(named: icon.name, fill: icon.tint.hexadecimal)
+                    ?? TablerIcons.svg(named: "mood-smile", fill: icon.tint.hexadecimal))
+                    .map { "data:image/svg+xml;base64,\(Data($0.utf8).base64EncodedString())" }
+            }
+            let menuTitle = style == .emoji ? reaction.emoji.map { "\($0) \(reaction.title)" } ?? reaction.title : reaction.title
+            return BrowserReaction(id: reaction.id, title: reaction.title, symbol: reaction.emoji ?? "•", menuTitle: menuTitle, picture: picture)
+        }
+    }
+
+    /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
+    static let browserPictureSide = 64
+
+    /// A short digest of the reactions as the browser draws them.
+    static func revision(of reactions: [BrowserReaction]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = (try? encoder.encode(reactions)) ?? Data()
+        return SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func answer(to message: Data) async -> BrowserReply {
         guard let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) else {
             return .failure(.unreadable)
         }
@@ -334,7 +379,8 @@ struct NativeMessagingHost: Sendable {
         }
         switch request.action {
         case .listReactions:
-            return BrowserReply(ok: true, reactions: reactions)
+            // The reactions themselves are filled in by `reply(to:)`.
+            return BrowserReply(ok: true, reactions: [])
         case .save:
             do {
                 return try await save(request)
@@ -348,7 +394,7 @@ struct NativeMessagingHost: Sendable {
     }
 
     private func save(_ request: BrowserRequest) async throws -> BrowserReply {
-        let reaction = try BrowserCapturePlanner.reaction(for: request, among: reactions)
+        let reaction = try BrowserCapturePlanner.reaction(for: request, among: store.reactions())
         let capture: Capture
         var downloadDirectory: URL?
         defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }

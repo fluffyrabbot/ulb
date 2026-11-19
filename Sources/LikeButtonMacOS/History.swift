@@ -63,14 +63,17 @@ final class History {
     /// The item keyboard moves start from: the end of the selection last reached.
     private var focus: Item.ID?
     let store: ItemStore
-    let reactions: [Reaction]
+    /// The reactions the sidebar lists and items are filed under.
+    let catalog: ReactionCatalog
     let thumbnails = ThumbnailLoader()
 
-    init(store: ItemStore, reactions: [Reaction]) {
+    init(store: ItemStore, catalog: ReactionCatalog? = nil) {
         self.store = store
-        self.reactions = reactions
+        self.catalog = catalog ?? ReactionCatalog(store: store)
         reload()
     }
+
+    var reactions: [Reaction] { catalog.reactions }
 
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
@@ -295,7 +298,8 @@ final class History {
         return name
     }
 
-    func symbol(of item: Item) -> String {
-        reactions.first { $0.id == item.reactionIdentifier }?.symbol ?? "•"
+    /// The reaction an item is filed under.
+    func reaction(of item: Item) -> Reaction? {
+        catalog.reaction(item.reactionIdentifier)
     }
 }

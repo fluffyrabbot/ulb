@@ -58,7 +58,7 @@ import LikeButtonCore
             Capture(content: .text("the note above"), pageURL: URL(string: "https://example.com/note")),
             reaction: reactions[0], method: .clipboard, date: start.addingTimeInterval(120)
         )
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         #expect(history.items.map(\.payload).first == .text("the note above"))
         let tallImage = try #require(history.items.last)
         #expect(tallImage.payload == .image(fileName: temporary.store.fileURL(of: tallImage).lastPathComponent))

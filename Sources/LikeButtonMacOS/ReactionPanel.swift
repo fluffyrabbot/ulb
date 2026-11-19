@@ -68,6 +68,16 @@ final class ReactionPanel: NSPanel {
         }
     }
 
+    /// Shows other reactions, keeping the button's left edge where it is.
+    func show(_ reactions: [Reaction]) {
+        dropView.reactions = reactions
+        let size = ReactionDropView.expandedSize(reactionCount: reactions.count)
+        guard size != frame.size else { return }
+        setFrame(NSRect(origin: frame.origin, size: size), display: true)
+        dropView.frame = NSRect(origin: .zero, size: size)
+        dropView.updateTrackingAreas()
+    }
+
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 

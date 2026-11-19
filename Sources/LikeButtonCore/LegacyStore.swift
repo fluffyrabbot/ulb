@@ -47,11 +47,12 @@ public enum LegacyStore {
             at: itemsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
         )) ?? []
         var outcome = Outcome(moved: 0, kept: 0)
+        let reactions = store.reactions()
         for directory in directories {
             do {
                 let data = try Data(contentsOf: directory.appending(path: "item.json"))
                 let record = try JSONDecoder().decode(Record.self, from: data)
-                guard let reaction = store.reactions.first(where: { $0.id == record.reactionIdentifier }) else {
+                guard let reaction = reactions.first(where: { $0.id == record.reactionIdentifier }) else {
                     throw ItemStore.StoreError.unknownReaction(record.reactionIdentifier)
                 }
                 let content: Capture.Content

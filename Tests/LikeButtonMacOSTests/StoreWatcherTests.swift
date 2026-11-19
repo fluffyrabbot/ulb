@@ -18,8 +18,7 @@ import LikeButtonCore
 
     @Test func aFileAddedInAReactionsFolderByAnotherProcessReachesTheHistory() async throws {
         let temporary = try TemporaryStore()
-        try temporary.store.createReactionFolders()
-        let history = History(store: temporary.store, reactions: Reaction.standard)
+        let history = History(store: temporary.store)
         var reports = 0
         let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) {
             reports += 1
@@ -28,7 +27,7 @@ import LikeButtonCore
         // Another process stands in for the Finder: this one only watches.
         let copy = Process()
         copy.executableURL = URL(fileURLWithPath: "/bin/sh")
-        copy.arguments = ["-c", "printf note > \"$0/Love/From the Finder.txt\"", temporary.store.rootDirectory.path(percentEncoded: false)]
+        copy.arguments = ["-c", "printf note > \"$0/❤️ Love/From the Finder.txt\"", temporary.store.rootDirectory.path(percentEncoded: false)]
         try copy.run()
         copy.waitUntilExit()
 
@@ -40,7 +39,7 @@ import LikeButtonCore
     @Test func aFileDeletedOutsideTheApplicationLeavesTheHistory() async throws {
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(Capture(content: .text("gone soon")), reaction: Reaction.standard[0], method: .drop)
-        let history = History(store: temporary.store, reactions: Reaction.standard)
+        let history = History(store: temporary.store)
         #expect(history.items.count == 1)
         let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { history.reload() })
         try FileManager.default.removeItem(at: temporary.store.fileURL(of: saved))

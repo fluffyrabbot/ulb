@@ -1,0 +1,272 @@
+import Darwin
+import Foundation
+
+/// The reactions of a store, which are its folders.
+///
+/// Every folder in the store's root that is not hidden is a reaction. Its name gives the
+/// reaction's emoji and title (see `Reaction.parse(folderName:)`); an extended attribute
+/// on the folder records the reaction's identifier and icon; a hidden `.reaction.png`
+/// in it is the reaction's picture. The hidden `.reaction-order` file in the root lists
+/// identifiers in the order the button shows them; folders it does not list follow, in
+/// the order of their names.
+///
+/// So a folder made in the Finder is a new reaction, and renaming one renames its
+/// reaction. A folder with no record yet is read with an identifier made from its title,
+/// the one `prepareReactions()` then records, so every process reads it the same way.
+/// A folder whose record repeats another's identifier, as a copy made in the Finder
+/// does, is read as having no record.
+extension ItemStore {
+    /// The extended attribute on a reaction's folder holding its identifier and icon.
+    public static let reactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction"
+    static let reactionOrderFileName = ".reaction-order"
+    static let reactionImageFileName = ".reaction.png"
+    static let reactionRecordVersion = 1
+
+    /// What a reaction folder's attribute holds.
+    struct ReactionRecord: Codable, Equatable {
+        var version: Int
+        var id: String
+        var icon: ReactionIcon
+    }
+
+    var reactionOrderFile: URL { rootDirectory.appending(path: Self.reactionOrderFileName) }
+
+    /// The folders of the root that are reactions, in the order of their names.
+    func reactionFolders() -> [URL] {
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: rootDirectory, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles]
+        )) ?? []
+        return entries
+            .filter {
+                let values = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                return values?.isDirectory == true && values?.isPackage != true
+            }
+            .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: [.literal]) == .orderedAscending }
+    }
+
+    func reactionRecord(of folder: URL) -> ReactionRecord? {
+        Self.attribute(Self.reactionAttributeName, of: folder).flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
+    }
+
+    /// The store's reactions as their folders are now, in the button's order.
+    public func reactions() -> [Reaction] {
+        let folders = reactionFolders()
+        var used = Set<String>()
+        // A record counts for the first folder, by name, that carries its identifier.
+        let records: [ReactionRecord?] = folders.map { folder in
+            guard let record = reactionRecord(of: folder), !record.id.isEmpty, !used.contains(record.id) else { return nil }
+            used.insert(record.id)
+            return record
+        }
+        var reactions: [Reaction] = []
+        for (folder, record) in zip(folders, records) {
+            let name = folder.lastPathComponent
+            let (emoji, title) = Reaction.parse(folderName: name)
+            let identifier = record?.id ?? Self.newIdentifier(title: title, used: &used)
+            reactions.append(Reaction(
+                id: identifier,
+                emoji: emoji,
+                title: title,
+                icon: record?.icon ?? ReactionIcon.suggestion(emoji: emoji, title: title),
+                hasImage: FileManager.default.fileExists(atPath: folder.appending(path: Self.reactionImageFileName).path(percentEncoded: false)),
+                folderName: name
+            ))
+        }
+        return Self.ordered(reactions, by: reactionOrder())
+    }
+
+    /// The identifiers the order file lists, in its order.
+    func reactionOrder() -> [String] {
+        guard let text = try? String(contentsOf: reactionOrderFile, encoding: .utf8) else { return [] }
+        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func ordered(_ reactions: [Reaction], by order: [String]) -> [Reaction] {
+        let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return reactions.enumerated().sorted { left, right in
+            let leftPosition = position[left.element.id] ?? Int.max
+            let rightPosition = position[right.element.id] ?? Int.max
+            return leftPosition != rightPosition ? leftPosition < rightPosition : left.offset < right.offset
+        }.map(\.element)
+    }
+
+    /// The identifier a new reaction gets: a standard reaction's own for its title,
+    /// else one made from the title's letters and digits, numbered when taken.
+    static func newIdentifier(title: String, used: inout Set<String>) -> String {
+        if let standard = Reaction.standard.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }),
+           !used.contains(standard.id) {
+            used.insert(standard.id)
+            return standard.id
+        }
+        var slug = ""
+        for character in title.lowercased() {
+            if character.isLetter || character.isNumber {
+                slug.append(character)
+            } else if !slug.isEmpty, slug.last != "-" {
+                slug.append("-")
+            }
+        }
+        while slug.hasSuffix("-") { slug.removeLast() }
+        if slug.isEmpty { slug = "reaction" }
+        var candidate = slug
+        var number = 2
+        while used.contains(candidate) {
+            candidate = "\(slug)-\(number)"
+            number += 1
+        }
+        used.insert(candidate)
+        return candidate
+    }
+
+    func writeRecord(of reaction: Reaction) throws {
+        let record = ReactionRecord(version: Self.reactionRecordVersion, id: reaction.id, icon: reaction.icon)
+        try Self.setAttribute(Self.reactionAttributeName, to: Self.encoder.encode(record), on: folder(of: reaction))
+    }
+
+    func writeReactionOrder(_ identifiers: [String]) throws {
+        try Data(identifiers.map { "\($0)\n" }.joined().utf8).write(to: reactionOrderFile, options: .atomic)
+    }
+
+    // MARK: - Preparing
+
+    /// Makes the store ready to use and returns its reactions. A store with no reaction
+    /// gets the standard ones. A folder named by a standard reaction's title alone, as
+    /// stores before emoji were, is renamed to carry the emoji. Every reaction without a
+    /// record of its own gets one.
+    @discardableResult
+    public func prepareReactions() throws -> [Reaction] {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        let folders = reactionFolders()
+        if folders.isEmpty {
+            for reaction in Reaction.standard {
+                try fileManager.createDirectory(at: folder(of: reaction), withIntermediateDirectories: true)
+                try writeRecord(of: reaction)
+            }
+            try writeReactionOrder(Reaction.standard.map(\.id))
+        } else {
+            for folder in folders where reactionRecord(of: folder) == nil {
+                let (emoji, title) = Reaction.parse(folderName: folder.lastPathComponent)
+                guard emoji == nil,
+                      let standard = Reaction.standard.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame })
+                else { continue }
+                try? Self.renameFolder(folder, to: standard.folderName)
+            }
+        }
+        let reactions = reactions()
+        for reaction in reactions where reactionRecord(of: folder(of: reaction))?.id != reaction.id {
+            try writeRecord(of: reaction)
+        }
+        return reactions
+    }
+
+    /// Renames a folder within its directory, never over another one. A change of case
+    /// alone is a plain rename, since the file system takes both names for one.
+    static func renameFolder(_ folder: URL, to name: String) throws {
+        let destination = folder.deletingLastPathComponent().appending(path: name, directoryHint: .isDirectory)
+        let sameNameIgnoringCase = folder.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
+        let result = folder.withUnsafeFileSystemRepresentation { source in
+            destination.withUnsafeFileSystemRepresentation { target in
+                sameNameIgnoringCase ? rename(source!, target!) : renamex_np(source!, target!, UInt32(RENAME_EXCL))
+            }
+        }
+        if result == 0 { return }
+        if errno == EEXIST { throw StoreError.nameTaken(name) }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    // MARK: - Editing
+
+    func currentReaction(_ identifier: String, among reactions: [Reaction]) throws -> Reaction {
+        guard let reaction = reactions.first(where: { $0.id == identifier }) else { throw StoreError.unknownReaction(identifier) }
+        return reaction
+    }
+
+    /// Makes a reaction, placed last.
+    @discardableResult
+    public func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
+        let current = reactions()
+        if let problem = ReactionProblem.of(emoji: emoji, title: title, among: current) { throw problem }
+        var used = Set(current.map(\.id))
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        let reaction = Reaction(id: Self.newIdentifier(title: trimmed, used: &used), emoji: emoji, title: trimmed, icon: icon)
+        do {
+            try FileManager.default.createDirectory(at: folder(of: reaction), withIntermediateDirectories: false)
+        } catch CocoaError.fileWriteFileExists {
+            throw StoreError.nameTaken(reaction.folderName)
+        }
+        try writeRecord(of: reaction)
+        try writeReactionOrder(current.map(\.id) + [reaction.id])
+        return reaction
+    }
+
+    /// Gives a reaction the emoji, title and icon of `edited`, renaming its folder when
+    /// its name changes. Returns the reaction as it now is.
+    @discardableResult
+    public func updateReaction(_ edited: Reaction) throws -> Reaction {
+        let current = reactions()
+        let existing = try currentReaction(edited.id, among: current)
+        if let problem = ReactionProblem.of(emoji: edited.emoji, title: edited.title, among: current, excluding: edited.id) {
+            throw problem
+        }
+        let title = edited.title.trimmingCharacters(in: .whitespaces)
+        var updated = Reaction(
+            id: existing.id, emoji: edited.emoji, title: title, icon: edited.icon,
+            hasImage: existing.hasImage, folderName: existing.folderName
+        )
+        let name = Reaction.folderName(emoji: edited.emoji, title: title)
+        if name != existing.folderName {
+            try Self.renameFolder(folder(of: existing), to: name)
+            updated.folderName = name
+        }
+        try writeRecord(of: updated)
+        return updated
+    }
+
+    /// The file holding a reaction's picture, whether or not it has one.
+    public func imageFile(of reaction: Reaction) -> URL {
+        folder(of: reaction).appending(path: Self.reactionImageFileName)
+    }
+
+    /// Gives a reaction a picture, as PNG data, or takes its picture away with nil.
+    public func setImage(_ data: Data?, of identifier: String) throws {
+        let reaction = try currentReaction(identifier, among: reactions())
+        let file = imageFile(of: reaction)
+        if let data {
+            try data.write(to: file, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Puts the reactions in the order the identifiers are listed; any left out follow.
+    public func reorderReactions(_ identifiers: [String]) throws {
+        let current = reactions().map(\.id)
+        let listed = identifiers.filter(current.contains)
+        try writeReactionOrder(listed + current.filter { !listed.contains($0) })
+    }
+
+    /// Moves a reaction's folder to the Trash. With `destination`, its items are first
+    /// moved into that reaction's folder, renamed when a name is taken there. The last
+    /// reaction cannot be removed.
+    public func removeReaction(_ identifier: String, movingItemsTo destination: String? = nil) throws {
+        let current = reactions()
+        let reaction = try currentReaction(identifier, among: current)
+        guard current.count > 1 else { throw StoreError.lastReaction }
+        if let destination {
+            guard destination != identifier else { throw StoreError.unknownReaction(destination) }
+            let target = folder(of: try currentReaction(destination, among: current))
+            for file in itemFiles(of: reaction) {
+                let name = file.lastPathComponent as NSString
+                _ = try Self.place(file, in: target, stem: name.deletingPathExtension, fileExtension: name.pathExtension)
+            }
+        }
+        try moveToTrash(folder(of: reaction))
+        try writeReactionOrder(current.map(\.id).filter { $0 != identifier })
+    }
+
+    /// How many items a reaction's folder holds.
+    public func itemCount(of reaction: Reaction) -> Int {
+        itemFiles(of: reaction).count
+    }
+}

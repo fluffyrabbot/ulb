@@ -24,7 +24,20 @@ final class ReactionDropView: NSView {
         return []
     }
 
-    let reactions: [Reaction]
+    /// The reactions, one cell each. Changing them redraws the button; the panel changes its size.
+    var reactions: [Reaction] {
+        didSet {
+            if reactions != oldValue { needsDisplay = true }
+            if let confirmed = confirmedIndex, confirmed >= reactions.count { confirmedIndex = nil }
+            if let highlighted = highlightedIndex, highlighted >= reactions.count { highlightedIndex = nil }
+        }
+    }
+    /// What each reaction's cell shows. Set it again to redraw in another style.
+    var face: (Reaction) -> ReactionFace = { reaction in
+        reaction.emoji.map(ReactionFace.emoji) ?? .icon(reaction.icon)
+    } {
+        didSet { needsDisplay = true }
+    }
 
     /// Saves the dragged pasteboard under a reaction; returns whether anything was accepted.
     var dropHandler: (NSPasteboard, Reaction, SourceApplication?) -> Bool = { _, _, _ in false }
@@ -61,6 +74,7 @@ final class ReactionDropView: NSView {
     /// The index of the visible reaction cell containing a point in view coordinates.
     func reactionIndex(at point: NSPoint) -> Int? {
         guard bounds.contains(point) else { return nil }
+        guard !reactions.isEmpty else { return nil }
         let index = min(Int(point.x / Self.cellSize), reactions.count - 1)
         return isExpanded || index == 0 ? index : nil
     }
@@ -87,7 +101,7 @@ final class ReactionDropView: NSView {
 
     /// Marks a reaction as just used, then collapses.
     func showConfirmation(for reaction: Reaction) {
-        guard let index = reactions.firstIndex(of: reaction) else { return }
+        guard let index = reactions.firstIndex(where: { $0.id == reaction.id }) else { return }
         expand()
         highlightedIndex = nil
         confirmedIndex = index
@@ -126,12 +140,9 @@ final class ReactionDropView: NSView {
                 NSBezierPath(ovalIn: cell.insetBy(dx: 5, dy: 5)).fill()
             }
             let isEmphasized = index == highlightedIndex || index == confirmedIndex
-            let symbol = NSAttributedString(
-                string: reaction.symbol,
-                attributes: [.font: NSFont.systemFont(ofSize: isEmphasized ? 30 : 24)]
-            )
-            let size = symbol.size()
-            symbol.draw(at: NSPoint(x: cell.midX - size.width / 2, y: cell.midY - size.height / 2))
+            let side: CGFloat = isEmphasized ? 34 : 28
+            let image = ReactionArtwork.image(of: face(reaction), side: side)
+            image.draw(in: NSRect(x: cell.midX - side / 2, y: cell.midY - side / 2, width: side, height: side))
         }
     }
 

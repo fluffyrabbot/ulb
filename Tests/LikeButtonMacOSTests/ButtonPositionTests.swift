@@ -9,11 +9,6 @@ import LikeButtonCore
     /// Two screens side by side, the second to the left of the first at negative coordinates.
     private let screenFrames = [NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: -1080, y: -400, width: 1080, height: 1920)]
 
-    private func temporaryPreferences() throws -> (Preferences, () -> Void) {
-        let suiteName = "LikeButtonTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return (Preferences(defaults: defaults), { defaults.removePersistentDomain(forName: suiteName) })
-    }
 
     @Test func theSavedOriginIsReadBackAndAnythingElseIsNoOrigin() throws {
         let (preferences, remove) = try temporaryPreferences()

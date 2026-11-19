@@ -4,6 +4,7 @@ import AppKit
 struct Preferences {
     static let clickActionKey = "ClickAction"
     static let buttonOriginKey = "ButtonOrigin"
+    static let symbolStyleKey = "SymbolStyle"
 
     let defaults: UserDefaults
 
@@ -16,6 +17,13 @@ struct Preferences {
     var clickAction: ClickAction {
         get { defaults.string(forKey: Self.clickActionKey).flatMap(ClickAction.init(rawValue:)) ?? .showHistory }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.clickActionKey) }
+    }
+
+    /// Whether reactions are drawn as their emoji or as their icons. The native
+    /// messaging host, the same executable, reads the same setting.
+    var symbolStyle: SymbolStyle {
+        get { defaults.string(forKey: Self.symbolStyleKey).flatMap(SymbolStyle.init(rawValue:)) ?? .emoji }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.symbolStyleKey) }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was

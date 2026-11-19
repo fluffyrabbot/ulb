@@ -22,6 +22,10 @@ struct HistoryView: View {
 struct HistorySidebar: View {
     @Bindable var history: History
 
+    private func editReactions() {
+        NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
+    }
+
     var body: some View {
         List(selection: Binding<HistorySection?>(
             get: { history.section },
@@ -30,11 +34,26 @@ struct HistorySidebar: View {
             Label("All Items", systemImage: "tray.full")
                 .badge(history.count(in: .all))
                 .tag(HistorySection.all)
-            Section("Reactions") {
+            Section {
                 ForEach(history.reactions) { reaction in
-                    Label { Text(reaction.title) } icon: { Text(reaction.symbol) }
+                    Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
                         .badge(history.count(in: .reaction(reaction.id)))
                         .tag(HistorySection.reaction(reaction.id))
+                        .contextMenu {
+                            Button("Edit Reactions…") { editReactions() }
+                            Button("Show in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([history.store.folder(of: reaction)])
+                            }
+                        }
+                }
+            } header: {
+                HStack {
+                    Text("Reactions")
+                    Spacer()
+                    Button(action: editReactions) { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(.borderless)
+                        .help("Edit Reactions")
+                        .accessibilityLabel("Edit Reactions")
                 }
             }
             Section("Kinds") {
@@ -75,7 +94,7 @@ struct HistoryContent: View {
         switch history.section {
         case .all: "All Items"
         case .reaction(let identifier):
-            history.reactions.first { $0.id == identifier }.map { "\($0.symbol) \($0.title)" } ?? "Reaction"
+            history.reactions.first { $0.id == identifier }.map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
         case .kind(let kind): kind.title
         }
     }
@@ -255,7 +274,9 @@ struct ItemCell: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             HStack(spacing: 4) {
-                Text(history.symbol(of: item))
+                if let reaction = history.reaction(of: item) {
+                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
+                }
                 Text(caption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -413,5 +434,18 @@ struct ThumbnailView: View {
             image = made
             hasNoThumbnail = made == nil
         }
+    }
+}
+
+/// A reaction's face as the catalog draws it now.
+struct ReactionFaceView: View {
+    let catalog: ReactionCatalog
+    let reaction: Reaction
+    let side: CGFloat
+
+    var body: some View {
+        Image(nsImage: catalog.image(of: reaction, side: side))
+            .frame(width: side, height: side)
+            .accessibilityLabel(reaction.title)
     }
 }

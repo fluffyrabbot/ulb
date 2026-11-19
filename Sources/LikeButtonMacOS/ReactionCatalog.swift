@@ -1,0 +1,174 @@
+import AppKit
+import LikeButtonCore
+import Observation
+
+/// The store's reactions as the application shows them, how they are drawn, and the
+/// edits the Reactions window makes to them.
+///
+/// The folders are the source of truth: every edit is made on the store and then read
+/// back, and `reload()` reads whatever the Finder or another process changed.
+@MainActor
+@Observable
+final class ReactionCatalog {
+    let store: ItemStore
+    @ObservationIgnored private let preferences: Preferences
+    private(set) var reactions: [Reaction] = []
+    /// How many items each reaction holds, by identifier.
+    private(set) var itemCounts: [String: Int] = [:]
+    /// What went wrong with the last edit, said for people; nil when it succeeded.
+    var lastProblem: String?
+    var symbolStyle: SymbolStyle {
+        didSet {
+            guard symbolStyle != oldValue else { return }
+            preferences.symbolStyle = symbolStyle
+            notifyObservers()
+        }
+    }
+    /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
+    @ObservationIgnored private var observers: [() -> Void] = []
+
+    init(store: ItemStore, preferences: Preferences = Preferences()) {
+        self.store = store
+        self.preferences = preferences
+        symbolStyle = preferences.symbolStyle
+        reactions = store.reactions()
+        itemCounts = Self.counts(of: reactions, in: store)
+    }
+
+    /// The reactions the button holds.
+    var buttonReactions: [Reaction] { Array(reactions.prefix(Reaction.maximumCount)) }
+
+    func observe(_ observer: @escaping () -> Void) {
+        observers.append(observer)
+    }
+
+    private func notifyObservers() {
+        for observer in observers { observer() }
+    }
+
+    /// Records any reaction made in the Finder, then reads the reactions again.
+    func reload() {
+        let read = (try? store.prepareReactions()) ?? store.reactions()
+        let counts = Self.counts(of: read, in: store)
+        if counts != itemCounts { itemCounts = counts }
+        guard read != reactions else { return }
+        reactions = read
+        notifyObservers()
+    }
+
+    private static func counts(of reactions: [Reaction], in store: ItemStore) -> [String: Int] {
+        Dictionary(reactions.map { ($0.id, store.itemCount(of: $0)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func reaction(_ identifier: String) -> Reaction? {
+        reactions.first { $0.id == identifier }
+    }
+
+    func face(of reaction: Reaction) -> ReactionFace {
+        ReactionFace.of(reaction, style: symbolStyle, store: store)
+    }
+
+    func image(of reaction: Reaction, side: CGFloat) -> NSImage {
+        ReactionArtwork.image(of: face(of: reaction), side: side)
+    }
+
+    /// A reaction's name with its emoji, for menus that show text alone, when
+    /// reactions are drawn as emoji.
+    func menuTitle(of reaction: Reaction) -> String {
+        if symbolStyle == .emoji, let emoji = reaction.emoji { return "\(emoji) \(reaction.title)" }
+        return reaction.title
+    }
+
+    // MARK: - Editing
+
+    /// Runs an edit, records its problem if it fails, and reads the reactions again.
+    @discardableResult
+    private func edit<Result>(_ change: () throws -> Result) -> Result? {
+        defer { reload() }
+        do {
+            let result = try change()
+            lastProblem = nil
+            return result
+        } catch let problem as ReactionProblem {
+            lastProblem = problem.message
+        } catch ItemStore.StoreError.nameTaken(let name) {
+            lastProblem = "A folder named \(name) is already in the store."
+        } catch ItemStore.StoreError.lastReaction {
+            lastProblem = "The button needs at least one reaction."
+        } catch {
+            lastProblem = error.localizedDescription
+        }
+        return nil
+    }
+
+    /// Adds a reaction with a title no other reaction has, and an emoji and icon, last.
+    @discardableResult
+    func addReaction() -> Reaction? {
+        let titles = Set(reactions.map { $0.title.lowercased() })
+        var title = "New Reaction"
+        var number = 2
+        while titles.contains(title.lowercased()) {
+            title = "New Reaction \(number)"
+            number += 1
+        }
+        let tints = ReactionTint.allCases
+        let icon = ReactionIcon(name: "mood-smile", tint: tints[reactions.count % tints.count])
+        return edit { try store.addReaction(emoji: "🙂", title: title, icon: icon) }
+    }
+
+    /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
+    func problem(emoji: String?, title: String, of reaction: Reaction) -> ReactionProblem? {
+        ReactionProblem.of(emoji: emoji, title: title, among: reactions, excluding: reaction.id)
+    }
+
+    func update(_ reaction: Reaction) {
+        edit { try store.updateReaction(reaction) }
+    }
+
+    /// Gives a reaction the picture in an image file, scaled down, and shows it as the
+    /// folder's icon in the Finder.
+    func setPicture(of reaction: Reaction, from file: URL) {
+        edit {
+            guard let data = ReactionArtwork.pictureData(from: file) else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "That file is not an image."])
+            }
+            try setPicture(of: reaction, data: data)
+        }
+    }
+
+    func setPicture(of reaction: Reaction, imageData: Data) {
+        edit {
+            guard let data = ReactionArtwork.pictureData(from: imageData) else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "That is not an image."])
+            }
+            try setPicture(of: reaction, data: data)
+        }
+    }
+
+    private func setPicture(of reaction: Reaction, data: Data) throws {
+        try store.setImage(data, of: reaction.id)
+        NSWorkspace.shared.setIcon(NSImage(data: data), forFile: store.folder(of: reaction).path(percentEncoded: false), options: [])
+    }
+
+    func removePicture(of reaction: Reaction) {
+        edit {
+            try store.setImage(nil, of: reaction.id)
+            NSWorkspace.shared.setIcon(nil, forFile: store.folder(of: reaction).path(percentEncoded: false), options: [])
+        }
+    }
+
+    /// Moves reactions as a list's drag does.
+    func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var order = reactions.map(\.id)
+        let moved = source.sorted().map { order[$0] }
+        let insertion = destination - source.filter { $0 < destination }.count
+        for index in source.sorted(by: >) { order.remove(at: index) }
+        order.insert(contentsOf: moved, at: insertion)
+        edit { try store.reorderReactions(order) }
+    }
+
+    /// Moves a reaction's folder to the Trash, first moving its items to `destination` if given.
+    func remove(_ reaction: Reaction, movingItemsTo destination: Reaction? = nil) {
+        edit { try store.removeReaction(reaction.id, movingItemsTo: destination?.id) }
+    }
+}

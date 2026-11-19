@@ -61,11 +61,12 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
     private func host(
         _ temporary: TemporaryStore,
         changes: Recorder<Reaction> = Recorder(),
+        style: SymbolStyle = .emoji,
         fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia? = { _ in nil }
     ) -> NativeMessagingHost {
         NativeMessagingHost(
             store: temporary.store,
-            reactions: Reaction.standard,
+            symbolStyle: { style },
             downloader: MediaDownloader(fetch: fetch),
             application: browser,
             itemsDidChange: { changes.record($0) }
@@ -101,7 +102,46 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
     @Test func reactionsAreListed() async throws {
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(reply == BrowserReply(ok: true, reactions: Reaction.standard))
+        #expect(reply.ok)
+        #expect(reply.reactions?.map(\.id) == Reaction.standard.map(\.id))
+        #expect(reply.reactions?.map(\.menuTitle) == ["👍 Like", "❤️ Love", "⭐️ Favorite", "🔖 Read Later", "😂 Funny"])
+        // Drawn as emoji, a reaction with an emoji needs no picture.
+        #expect(reply.reactions?.allSatisfy { $0.picture == nil } == true)
+        #expect(reply.revision?.count == 16)
+    }
+
+    @Test func drawnAsIconsEachReactionIsATintedSVGAndMenusShowTitlesAlone() async throws {
+        let temporary = try TemporaryStore()
+        let reply = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let love = try #require(reply.reactions?[1])
+        #expect(love.menuTitle == "Love")
+        #expect(love.symbol == "❤️")
+        let picture = try #require(love.picture)
+        #expect(picture.hasPrefix("data:image/svg+xml;base64,"))
+        let svg = String(decoding: Data(base64Encoded: String(picture.dropFirst("data:image/svg+xml;base64,".count)))!, as: UTF8.self)
+        #expect(svg.hasPrefix("<svg"))
+        #expect(svg.contains(#"fill="\#(ReactionTint.red.hexadecimal)""#))
+        #expect(svg.contains(#" d="M"#))
+    }
+
+    @Test func aPictureIsSentInEitherStyleAndARenameChangesTheRevision() async throws {
+        let temporary = try TemporaryStore()
+        let before = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        try temporary.store.setImage(await imageData(.png), of: "star")
+        var renamed = try #require(temporary.store.reactions().first { $0.id == "heart" })
+        renamed.title = "Adore"
+        try temporary.store.updateReaction(renamed)
+        let after = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(after.revision != before.revision)
+        #expect(after.reactions?[1].title == "Adore")
+        #expect(after.reactions?[2].picture?.hasPrefix("data:image/png;base64,") == true)
+        // A save's reply carries the revision too, so a stale menu learns of the change.
+        let saved = await host(temporary).reply(to: message(
+            #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
+        ))
+        #expect(saved.ok)
+        #expect(saved.reactions == nil)
+        #expect(saved.revision == after.revision)
     }
 
     @Test func selectedTextIsStoredWithBrowserProvenance() async throws {
@@ -112,7 +152,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
              "pageURL":"https://example.com/essay","pageTitle":"An essay"}
             """))
 
-        #expect(reply == BrowserReply(ok: true, saved: "text"))
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "text"))
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .text("A sentence."))
         #expect(item.reactionIdentifier == "star")
@@ -135,13 +175,13 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery","pageTitle":"Cats"}
             """))
 
-        #expect(reply == BrowserReply(ok: true, saved: "image"))
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "image"))
         #expect(requested.values.map(\.url) == [URL(string: "https://cdn.example.com/cat.png")!])
         #expect(requested.values.map(\.pageURL) == [URL(string: "https://example.com/gallery")])
         let item = try #require(try temporary.store.items().first)
         // Named by when it was saved and the page it was on.
         #expect(item.payload == .image(fileName: temporary.store.fileURL(of: item).lastPathComponent))
-        #expect(item.id.hasPrefix("Love/") && item.id.hasSuffix(" Cats.png"))
+        #expect(item.id.hasPrefix("❤️ Love/") && item.id.hasSuffix(" Cats.png"))
         #expect(item.provenance.sourceURL == URL(string: "https://cdn.example.com/cat.png"))
         #expect(item.provenance.pageURL == URL(string: "https://example.com/gallery"))
         let file = try #require(temporary.store.payloadFileURL(of: item))
@@ -154,7 +194,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
             {"version":1,"action":"save","reaction":"heart","kind":"image",
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery"}
             """))
-        #expect(reply == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.payload) == [.link(URL(string: "https://cdn.example.com/cat.png")!)])
     }
 
@@ -171,7 +211,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
         let reply = await host(temporary, changes: changes).reply(to: message(json))
-        #expect(reply == BrowserReply.failure(error))
+        #expect(reply.withoutRevision == BrowserReply.failure(error))
         #expect(try temporary.store.items().isEmpty)
         #expect(changes.values.isEmpty)
     }
@@ -195,8 +235,8 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         let first = try #require(try NativeMessageFraming.readMessage(from: output.fileHandleForReading))
         let second = try #require(try NativeMessageFraming.readMessage(from: output.fileHandleForReading))
         #expect(try NativeMessageFraming.readMessage(from: output.fileHandleForReading) == nil)
-        #expect(try JSONDecoder().decode(BrowserReply.self, from: first).reactions == Reaction.standard)
-        #expect(try JSONDecoder().decode(BrowserReply.self, from: second) == BrowserReply(ok: true, saved: "link"))
+        #expect(try JSONDecoder().decode(BrowserReply.self, from: first).reactions?.map(\.id) == Reaction.standard.map(\.id))
+        #expect(try JSONDecoder().decode(BrowserReply.self, from: second).withoutRevision == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.provenance.title) == ["Example"])
     }
 
@@ -256,7 +296,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
              "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip","pageTitle":"A clip"}
             """))
 
-        #expect(reply == BrowserReply(ok: true, saved: "file"))
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "file"))
         #expect(requested.values == [BrowserMediaDownload(
             media: .video, url: URL(string: "https://i.example.com/clip.mp4")!,
             pageURL: URL(string: "https://example.com/gallery/clip"), pageTitle: "A clip"
@@ -264,7 +304,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         let item = try #require(try temporary.store.items().first)
         // Named by the page it played on, not the downloader's file name.
         #expect(item.payload == .file(fileName: temporary.store.fileURL(of: item).lastPathComponent))
-        #expect(item.id.hasPrefix("Funny/") && item.id.hasSuffix(" A clip.mp4"))
+        #expect(item.id.hasPrefix("😂 Funny/") && item.id.hasSuffix(" A clip.mp4"))
         #expect(item.reactionIdentifier == "laugh")
         #expect(item.provenance == Provenance(
             method: .browserExtension, application: browser,
@@ -284,7 +324,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
             {"version":1,"action":"save","reaction":"heart","kind":"video",
              "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip"}
             """))
-        #expect(reply == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.payload) == [.link(URL(string: "https://i.example.com/clip.mp4")!)])
     }
 
@@ -298,7 +338,7 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
             {"version":1,"action":"save","reaction":"heart","kind":"video",
              "url":"blob:https://video.example.com/0a1b","pageURL":"https://video.example.com/watch","pageTitle":"A stream"}
             """))
-        #expect(reply == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
         #expect(requested.values.isEmpty)
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .link(URL(string: "https://video.example.com/watch")!))
@@ -311,8 +351,17 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
             let reply = await host(temporary).reply(to: message("""
                 {"version":1,"action":"save","reaction":"heart","kind":"video","url":"\(address)"}
                 """))
-            #expect(reply == .failure(.unsupportedAddress), "\(address)")
+            #expect(reply.withoutRevision == .failure(.unsupportedAddress), "\(address)")
         }
         #expect(try temporary.store.items().isEmpty)
+    }
+}
+
+extension BrowserReply {
+    /// The reply without the revision every reply carries, to compare with an expected one.
+    var withoutRevision: BrowserReply {
+        var reply = self
+        reply.revision = nil
+        return reply
     }
 }

@@ -15,7 +15,8 @@ let package = Package(
         .target(name: "LikeButtonCore"),
         .target(
             name: "LikeButtonMacOS",
-            dependencies: ["LikeButtonCore"]
+            dependencies: ["LikeButtonCore"],
+            resources: [.copy("Resources/TablerIcons")]
         ),
         .testTarget(
             name: "LikeButtonCoreTests",

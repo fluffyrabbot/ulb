@@ -13,6 +13,16 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   Clicking the Button, then Saves the Clipboard, in the menu bar item.
 - Drag the button itself to move it; it starts there the next time. The menu bar item
   opens the history.
+- Edit Reactions… in the menu bar item, or the button beside Reactions in the
+  history's sidebar, opens the Reactions window: add up to nine reactions, rename them,
+  drag them into order (the first is where the clipboard shortcut saves), and click a
+  reaction's symbol to choose its emoji, its icon and colour, or a picture (an image
+  can also be dropped on the symbol). Deleting a reaction that holds items offers to
+  move them to another reaction first; either way its folder goes to the Trash.
+- Show Reactions As, in the menu bar item or at the top of the Reactions window,
+  switches every reaction between its emoji and its icon from the Tabler set, on the
+  button, in the menus, in the history and in the browser. A reaction with a picture
+  shows it either way; one without an emoji shows its icon either way.
 - The history has a sidebar of every reaction and every kind (images, videos, links,
   text, other files), each with how many items it holds, and lists items under the day
   they were saved. Images, videos and documents show Quick Look thumbnails. The search
@@ -23,11 +33,13 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   a double click opens, and Command-Delete moves the selection to the Trash. Drag an
   item out of the window to give it to another application.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
-  reaction: `Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
+  reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
   is `.txt` files. The folder can be used directly in the Finder, and the history
   follows within a moment: put a file into a reaction's folder to save it under that
   reaction, move it to another reaction's folder to change its reaction, rename it, or
-  move it to the Trash. Move to Trash in the history does the same. The Finder's Get
+  move it to the Trash. Move to Trash in the history does the same. A new folder is a
+  new reaction, and renaming a folder renames its reaction: a leading emoji and a
+  space make the emoji, and the rest is the name. The Finder's Get
   Info shows where a saved item came from under "Where from".
 - On first use, macOS asks to let the application use the Downloads folder. The
   browser's helper saves under the browser's own access to that folder. While the
@@ -121,8 +133,9 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store and the move from its first format. No AppKit; shared with the future iOS app. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the store's location and the watcher of its folder, menu bar item and hotkey. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its reactions' folders and the move from its first format. No AppKit; shared with the future iOS app. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Reactions window, the Tabler icons and how reactions are drawn, the store's location and the watcher of its folder, menu bar item and hotkey. |
+| `Scripts` | Helper scripts, among them the import of the Tabler icons. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
@@ -136,11 +149,37 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   Mac App Store sandbox, so the later tier can read other applications' interface
   elements. Builds are signed ad hoc until then.
 - **Store: the folders are the source of truth.** One folder per reaction, named by its
-  title, and one ordinary file per item, named by the minute it was saved and its title.
+  emoji and title, and one ordinary file per item, named by the minute it was saved and its title.
   There is no database or index to fall out of step with the folder: the history is
   read from the folders each time anything under them changes, which a file system
   event stream reports whoever makes the change. Hidden files, and anything outside
   the reactions' folders, are not part of the history.
+- **Reactions are folders too.** Every folder of the store that is not hidden is a
+  reaction, so the Finder can make, rename and remove them. An extended attribute on
+  the folder records its identifier and Tabler icon; the identifier survives renaming,
+  so the browser's menus and items still name the same reaction. A folder with no
+  record is read with an identifier made from its name, the same in every process, and
+  the application then records it; a copy that repeats another folder's identifier is
+  given its own. The order is the hidden `.reaction-order` file, one identifier per
+  line; folders it does not list follow by name. A picture is the hidden
+  `.reaction.png` in the folder, 128 pixels square, and is also set as the folder's
+  icon in the Finder. A new store starts with Like, Love, Favorite, Read Later and
+  Funny, and folders named by those titles alone, as before emoji, are renamed to carry
+  their emoji. The button holds at most nine.
+- **Icons come from Tabler** (tabler.io, MIT licence, notice in
+  `Sources/LikeButtonMacOS/Resources/TablerIcons/LICENSE`): its outline font, drawn
+  with Core Text in the application and turned into SVG paths for the browser, so one
+  1.9 MB file serves both. `python3 -I Scripts/import-tabler-icons.py` replaces it, and
+  the catalog of names and tags, from the unpacked npm packages. Icons are tinted with
+  the system's named colours, which follow dark mode; the browser gets their
+  light-appearance values. Emoji or icons is a user default, `SymbolStyle`, which the
+  browser's helper reads too.
+- **The browser learns of changed reactions from a revision.** Every reply from the
+  application carries a digest of the reactions as the browser draws them. The
+  extension keeps the one its menu was built from for the browser session, rebuilds the
+  menu whenever a reply names another, and asks once a minute; the bar on X shows its
+  page's copy at once and redraws if the reply differs. Pictures and icons reach the
+  browser as `data:` images, which X's pages allow.
 - **What is not in a file's name is on the file.** How and when an item was captured,
   and from which application and page, is an extended attribute holding a small
   versioned JSON record; the addresses are also written to the attribute the Finder
@@ -184,7 +223,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   bar. Its line is semibold, because the regular one goes soft on a display of
   ordinary density, and it is drawn into a flat image first: given the symbol itself
   with a weight, the bar drew only parts of it. The reactions on the button itself
-  stay emoji.
+  are drawn in the style chosen for them.
 - **Browsers:** Chromium browsers first, through native messaging. A browser starts the
   application's own executable as the host; it writes straight to the store, so the
   application need not be running. Safari needs an application extension, a sandbox and

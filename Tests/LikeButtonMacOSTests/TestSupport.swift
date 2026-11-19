@@ -1,4 +1,5 @@
 import AppKit
+import Testing
 import LikeButtonCore
 @testable import LikeButtonMacOS
 
@@ -19,6 +20,7 @@ final class TemporaryStore {
                 try FileManager.default.moveItem(at: file, to: trash.appending(path: file.lastPathComponent))
             }
         )
+        try store.prepareReactions()
     }
 
     deinit {
@@ -88,4 +90,11 @@ final class DragStub: NSObject, NSDraggingInfo {
         searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
         using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
     ) {}
+}
+
+/// Preferences in a user defaults domain of their own, and what removes that domain.
+func temporaryPreferences() throws -> (Preferences, () -> Void) {
+    let suiteName = "LikeButtonTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    return (Preferences(defaults: defaults), { defaults.removePersistentDomain(forName: suiteName) })
 }

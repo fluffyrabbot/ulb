@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// The history on disk, laid out for people as much as for this application.
 ///
-/// The root holds one folder per reaction, named by the reaction's title, and each item
+/// The root holds one folder per reaction, named by the reaction's emoji and title, and each item
 /// is one ordinary file in its reaction's folder: an image, a video or any other file as
 /// it was captured, a link as a `.webloc` file and text as a `.txt` file. The folders are
 /// the source of truth. A file put into a reaction's folder by any means is an item under
@@ -26,6 +26,10 @@ public struct ItemStore: Sendable {
         case unknownReaction(String)
         /// Every name tried for a new item was taken.
         case noFreeName(String)
+        /// A reaction's folder would take the name of a folder already there.
+        case nameTaken(String)
+        /// The store's only reaction cannot be removed.
+        case lastReaction
     }
 
     /// The extended attribute holding an item's record: how and when it was captured.
@@ -42,31 +46,21 @@ public struct ItemStore: Sendable {
     static let maximumTitleLength = 80
 
     public let rootDirectory: URL
-    public let reactions: [Reaction]
     /// Moves a file to the Trash. Tests give one that keeps their files out of the person's Trash.
     let moveToTrash: @Sendable (URL) throws -> Void
 
     public init(
         rootDirectory: URL,
-        reactions: [Reaction] = Reaction.standard,
         moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     ) {
         self.rootDirectory = rootDirectory
-        self.reactions = reactions
         self.moveToTrash = moveToTrash
     }
 
     var incomingDirectory: URL { rootDirectory.appending(path: Self.incomingDirectoryName, directoryHint: .isDirectory) }
 
     public func folder(of reaction: Reaction) -> URL {
-        rootDirectory.appending(path: reaction.title, directoryHint: .isDirectory)
-    }
-
-    /// Creates the folder of every reaction, so each can be filled from the Finder.
-    public func createReactionFolders() throws {
-        for reaction in reactions {
-            try FileManager.default.createDirectory(at: folder(of: reaction), withIntermediateDirectories: true)
-        }
+        rootDirectory.appending(path: reaction.folderName, directoryHint: .isDirectory)
     }
 
     // MARK: - Saving
@@ -80,7 +74,8 @@ public struct ItemStore: Sendable {
         application: SourceApplication? = nil,
         date: Date = Date()
     ) throws -> Item {
-        guard let reaction = reactions.first(where: { $0.id == reaction.id }) else {
+        // The reaction as its folder is now: it may have been renamed since it was read.
+        guard let reaction = reactions().first(where: { $0.id == reaction.id }) else {
             throw StoreError.unknownReaction(reaction.id)
         }
         let fileManager = FileManager.default
@@ -110,7 +105,6 @@ public struct ItemStore: Sendable {
         }
 
         let folder = folder(of: reaction)
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
         let placed = try Self.place(file, in: folder, stem: stem, fileExtension: fileExtension)
         return try item(at: placed, reaction: reaction)
@@ -226,17 +220,22 @@ public struct ItemStore: Sendable {
     /// Every item in the reactions' folders, newest first. A file that cannot be read is skipped.
     public func items() throws -> [Item] {
         var items: [Item] = []
-        for reaction in reactions {
-            let folder = folder(of: reaction)
-            guard let files = try? FileManager.default.contentsOfDirectory(
-                at: folder,
-                includingPropertiesForKeys: [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
-            items += files.compactMap { try? item(at: $0, reaction: reaction) }
+        for reaction in reactions() {
+            items += itemFiles(of: reaction).compactMap { try? item(at: $0, reaction: reaction) }
         }
         // Items captured in the same millisecond are ordered by path, so the order is stable.
         return items.sorted { left, right in (left.captureDate, left.id) > (right.captureDate, right.id) }
+    }
+
+    /// The files in a reaction's folder that are items: not hidden, and not the file
+    /// holding the folder's custom Finder icon.
+    func itemFiles(of reaction: Reaction) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: folder(of: reaction),
+            includingPropertiesForKeys: [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return files.filter { $0.lastPathComponent != "Icon\r" }
     }
 
     /// The item a file in a reaction's folder is.
@@ -248,7 +247,7 @@ public struct ItemStore: Sendable {
         let captureDate = record.map { Self.date(milliseconds: $0.captureDate) }
             ?? values.addedToDirectoryDate ?? values.creationDate ?? Date(timeIntervalSince1970: 0)
         return Item(
-            id: "\(reaction.title)/\(name)",
+            id: "\(reaction.folderName)/\(name)",
             reactionIdentifier: reaction.id,
             payload: Self.payload(of: file, isDirectory: values.isDirectory ?? false),
             provenance: provenance,

@@ -18,7 +18,7 @@ import LikeButtonCore
                 date: start.addingTimeInterval(Double(index) * 60)
             )
         }
-        return (temporary, History(store: temporary.store, reactions: reactions))
+        return (temporary, History(store: temporary.store))
     }
 
     private func texts(_ items: [Item]) -> [String] {
@@ -37,7 +37,7 @@ import LikeButtonCore
         try temporary.store.save(Capture(content: .link(URL(string: "https://example.com")!)), reaction: reactions[3], method: .drop, date: start)
         try temporary.store.save(Capture(content: .text("words")), reaction: reactions[0], method: .drop, date: start)
 
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         #expect(history.count(in: .all) == 5)
         #expect(history.count(in: .reaction(reactions[1].id)) == 2)
         #expect(history.count(in: .reaction(reactions[4].id)) == 0)
@@ -57,7 +57,7 @@ import LikeButtonCore
         )
         try temporary.store.save(Capture(content: .text("Andromeda is merging")), reaction: reactions[0], method: .clipboard, date: start)
         try temporary.store.save(Capture(content: .link(URL(string: "https://imgur.com/gallery/x")!)), reaction: reactions[3], method: .drop, date: start)
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
 
         history.searchText = "nasa"
         #expect(history.visibleItems.count == 1)
@@ -94,7 +94,7 @@ import LikeButtonCore
         for (offset, text) in [(0.0, "first day"), (60, "first day later"), (86_400 * 3, "another day")] {
             try temporary.store.save(Capture(content: .text(text)), reaction: reactions[0], method: .drop, date: start.addingTimeInterval(offset))
         }
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         let days = history.visibleDays(now: start.addingTimeInterval(86_400 * 3))
         #expect(days.map(\.title) == ["Today", days[1].title])
         #expect(days.map { texts($0.items) } == [["another day"], ["first day later", "first day"]])
@@ -151,7 +151,7 @@ import LikeButtonCore
         for (offset, text) in [(0.0, "old a"), (60, "old b"), (120, "old c"), (86_400 * 2, "new a"), (86_400 * 2 + 60, "new b")] {
             try temporary.store.save(Capture(content: .text(text)), reaction: reactions[0], method: .drop, date: start.addingTimeInterval(offset))
         }
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         history.columnCount = 3
         let order = history.visibleItems.map(\.id)
         #expect(texts(history.visibleItems) == ["new b", "new a", "old c", "old b", "old a"])

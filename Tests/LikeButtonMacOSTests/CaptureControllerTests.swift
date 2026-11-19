@@ -109,6 +109,8 @@ import LikeButtonCore
     @Test func aSaveThatStoredNothingCanBeTriedAgain() async throws {
         let temporary = try TemporaryStore()
         // A file where the store's directory should be makes every save fail.
+        let aside = temporary.directory.appending(path: "aside", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: temporary.store.rootDirectory, to: aside)
         try Data().write(to: temporary.store.rootDirectory)
         let controller = CaptureController(store: temporary.store)
         let pasteboard = temporaryPasteboard([(.string, Data("a note".utf8))])
@@ -117,6 +119,7 @@ import LikeButtonCore
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
         for _ in 0..<50 { await Task.yield() }
         try FileManager.default.removeItem(at: temporary.store.rootDirectory)
+        try FileManager.default.moveItem(at: aside, to: temporary.store.rootDirectory)
 
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
         #expect(try temporary.store.items().count == 1)

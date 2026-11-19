@@ -83,9 +83,57 @@ import LikeButtonCore
         return count
     }
 
+    /// How many pixels of a bitmap are the system red the heart icon is tinted with.
+    private func tintRedPixelCount(in bitmap: NSBitmapImageRep) -> Int {
+        var count = 0
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.alphaComponent > 0.9 else { continue }
+                if color.redComponent > 0.8 && color.greenComponent < 0.4 && color.blueComponent < 0.4 { count += 1 }
+            }
+        }
+        return count
+    }
+
+    @Test func drawnAsIconsTheButtonShowsEachTintedIcon() throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let view = ReactionDropView(reactions: catalog.buttonReactions)
+        view.expand()
+        view.face = { catalog.face(of: $0) }
+        let emoji = try render(view, named: "button-emoji")
+        catalog.symbolStyle = .icons
+        view.face = { catalog.face(of: $0) }
+        let icons = try render(view, named: "button-icons")
+        // The red heart icon is drawn in the second cell, and nowhere as emoji would be.
+        #expect(tintRedPixelCount(in: icons) > 20)
+        #expect(emoji.pixelsWide == icons.pixelsWide)
+    }
+
+    @Test func theReactionsWindowRendersInEitherStyleAtItsNarrowestWidth() async throws {
+        let temporary = try storeWithAnImageAndAText()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        for style in SymbolStyle.allCases {
+            catalog.symbolStyle = style
+            let hosting = NSHostingView(rootView: ReactionsView(catalog: catalog).frame(width: 440, height: 520))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            let bitmap = try render(hosting, named: "reactions-\(style.rawValue)")
+            #expect(hosting.fittingSize.width <= 440)
+            if style == .icons { #expect(tintRedPixelCount(in: bitmap) > 20) }
+        }
+    }
+
     @Test func emptyHistoryRendersItsSidebarAndSaysThereIsNothingYet() async throws {
         let temporary = try TemporaryStore()
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         #expect(history.visibleDays().isEmpty)
         #expect(Reaction.standard.allSatisfy { history.count(in: .reaction($0.id)) == 0 })
         let bitmap = try await renderHistory(history, named: "history-empty")
@@ -96,7 +144,7 @@ import LikeButtonCore
     /// material, which a drawing without a screen leaves blank.
     @Test func sidebarListsEveryReactionAndKindWithTheirCounts() async throws {
         let temporary = try storeWithAnImageAndAText()
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         let hosting = NSHostingView(rootView: HistorySidebar(history: history).frame(width: 220, height: 480))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -126,11 +174,11 @@ import LikeButtonCore
             date: start.addingTimeInterval(120)
         )
 
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         #expect(history.items.count == 3)
         #expect(history.items(in: .reaction(reactions[3].id)).map(\.payload) == [.link(URL(string: "https://example.com/article")!)])
         #expect(history.items(in: .reaction(reactions[4].id)).isEmpty)
-        #expect(history.symbol(of: history.items[0]) == reactions[0].symbol)
+        #expect(history.reaction(of: history.items[0])?.id == reactions[0].id)
         #expect(history.visibleDays().map(\.items.count) == [3])
 
         let bitmap = try await renderHistory(history, named: "history")
@@ -157,18 +205,18 @@ import LikeButtonCore
     @Test func historyShowsOnlyTheChosenSection() async throws {
         let temporary = try storeWithAnImageAndAText()
 
-        let images = History(store: temporary.store, reactions: reactions)
+        let images = History(store: temporary.store)
         images.section = .reaction(reactions[1].id)
         #expect(images.visibleItems.count == 1)
         #expect(images.visibleItems.first?.id.hasSuffix(" photo.png") == true)
         #expect(redPixelCount(in: try await renderHistory(images, named: "history-chosen-reaction")) > 100)
 
-        let text = History(store: temporary.store, reactions: reactions)
+        let text = History(store: temporary.store)
         text.section = .kind(.text)
         #expect(text.visibleItems.map(\.payload) == [.text("A sentence worth keeping.")])
         #expect(redPixelCount(in: try await renderHistory(text, named: "history-chosen-kind")) == 0)
 
-        let nothing = History(store: temporary.store, reactions: reactions)
+        let nothing = History(store: temporary.store)
         nothing.section = .reaction(reactions[4].id)
         #expect(nothing.visibleItems.isEmpty)
         #expect(redPixelCount(in: try await renderHistory(nothing, named: "history-empty-reaction")) == 0)
@@ -176,7 +224,7 @@ import LikeButtonCore
 
     @Test func aSearchWithNoMatchShowsNoItemAndANarrowWindowStillDrawsOneColumn() async throws {
         let temporary = try storeWithAnImageAndAText()
-        let history = History(store: temporary.store, reactions: reactions)
+        let history = History(store: temporary.store)
         history.searchText = "nothing like this"
         #expect(history.visibleItems.isEmpty)
         #expect(redPixelCount(in: try await renderHistory(history, named: "history-no-match")) == 0)
