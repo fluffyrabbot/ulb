@@ -36,6 +36,69 @@ import LikeButtonCore
         #expect(view.reactionIndex(at: NSPoint(x: -1, y: 10)) == nil)
     }
 
+    private func mouseEvent(_ type: NSEvent.EventType, at location: NSPoint) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with: type, location: location, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+    }
+
+    private func click(_ view: ReactionDropView, at location: NSPoint) throws {
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: location))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: location))
+    }
+
+    @Test func aClickReportsTheReactionUnderItOnceAndDoesNothingElse() throws {
+        let view = ReactionDropView(reactions: reactions)
+        var clicked: [Reaction] = []
+        view.clickHandler = { clicked.append($0) }
+        view.expand()
+
+        try click(view, at: center(ofCell: 3))
+        #expect(clicked == [reactions[3]])
+        // The view itself marks nothing: what a click does is the handler's choice.
+        #expect(view.confirmedIndex == nil)
+    }
+
+    @Test func aClickWhileCollapsedReachesOnlyTheFirstCell() throws {
+        let view = ReactionDropView(reactions: reactions)
+        var clicked: [Reaction] = []
+        view.clickHandler = { clicked.append($0) }
+
+        try click(view, at: center(ofCell: 3))
+        #expect(clicked.isEmpty)
+        try click(view, at: center(ofCell: 0))
+        #expect(clicked == [reactions[0]])
+    }
+
+    @Test func aDragOfMoreThanThreePointsIsNotAClick() throws {
+        let view = ReactionDropView(reactions: reactions)
+        var clicked: [Reaction] = []
+        view.clickHandler = { clicked.append($0) }
+        view.expand()
+        let start = center(ofCell: 1)
+
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: start))
+        view.mouseDragged(with: try mouseEvent(.leftMouseDragged, at: NSPoint(x: start.x + 4, y: start.y)))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: NSPoint(x: start.x + 4, y: start.y)))
+        #expect(clicked.isEmpty)
+
+        // A pointer that wanders less than that still clicks.
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: start))
+        view.mouseDragged(with: try mouseEvent(.leftMouseDragged, at: NSPoint(x: start.x + 2, y: start.y)))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: NSPoint(x: start.x + 2, y: start.y)))
+        #expect(clicked == [reactions[1]])
+    }
+
+    @Test func aMouseUpWithoutAMouseDownIsNotAClick() throws {
+        let view = ReactionDropView(reactions: reactions)
+        var clicked: [Reaction] = []
+        view.clickHandler = { clicked.append($0) }
+        view.expand()
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: center(ofCell: 1)))
+        #expect(clicked.isEmpty)
+    }
+
     @Test func enteringDragExpandsAndHighlightsTheCellUnderIt() {
         let view = ReactionDropView(reactions: reactions)
         let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])

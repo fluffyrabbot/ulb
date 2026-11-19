@@ -6,8 +6,10 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 ## Use
 
 - Drag content over the button; it expands into one cell per reaction. Drop on a cell.
-- Click a reaction to save the clipboard under it. Control-Option-Command-L saves the
-  clipboard under the first reaction.
+- Click the button to open the history. Control-Option-Command-L saves the clipboard
+  under the first reaction, and the menu bar item's Save Clipboard As saves it under
+  any. To make a click on a reaction save the clipboard under it instead, choose
+  Clicking the Button, then Saves the Clipboard, in the menu bar item.
 - Drag the button itself to move it. The menu bar item opens the history.
 - In a Chromium browser with the extension loaded: right-click and choose a reaction
   under the menu that names what will be saved (Save image with reaction, Save link
@@ -98,6 +100,9 @@ environment, replaces the default store location,
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
+- **A click opens the history unless set otherwise.** A click that silently writes the
+  clipboard to the history is too easy to make by accident, so saving by click is a
+  setting, kept in user defaults under `ClickAction`.
 - **A clipboard is saved once per reaction.** A second request for the same clipboard
   contents under the same reaction, such as the second click of a double-click, adds
   nothing; copying again makes the contents new. The record is kept in memory, so after

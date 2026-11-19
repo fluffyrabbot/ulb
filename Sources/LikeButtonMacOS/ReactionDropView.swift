@@ -4,8 +4,9 @@ import LikeButtonCore
 /// Draws the reaction button and, while expanded, one cell per reaction.
 ///
 /// Collapsed, only the first reaction is drawn. Content dragged over the button
-/// expands it; dropping on a cell saves the content under that reaction. Clicking
-/// a cell saves the clipboard under that reaction. Dragging the button moves it.
+/// expands it; dropping on a cell saves the content under that reaction. A click on
+/// a cell is reported to the click handler, which decides what it does. Dragging the
+/// button moves it.
 final class ReactionDropView: NSView {
     static let cellSize: CGFloat = 52
 
@@ -27,8 +28,8 @@ final class ReactionDropView: NSView {
 
     /// Saves the dragged pasteboard under a reaction; returns whether anything was accepted.
     var dropHandler: (NSPasteboard, Reaction, SourceApplication?) -> Bool = { _, _, _ in false }
-    /// Saves the clipboard under a reaction; returns whether anything was accepted.
-    var clipboardHandler: (Reaction) -> Bool = { _ in false }
+    /// Called with the reaction whose cell was clicked.
+    var clickHandler: (Reaction) -> Void = { _ in }
 
     private(set) var isExpanded = false { didSet { stateDidChange(from: oldValue) } }
     private(set) var highlightedIndex: Int? { didSet { if highlightedIndex != oldValue { needsDisplay = true } } }
@@ -43,7 +44,7 @@ final class ReactionDropView: NSView {
         self.reactions = reactions
         super.init(frame: NSRect(origin: .zero, size: Self.expandedSize(reactionCount: reactions.count)))
         registerForDraggedTypes(PasteboardReader.acceptedTypes)
-        toolTip = "Drop content on a reaction to save it. Click a reaction to save the clipboard."
+        toolTip = "Drop content on a reaction to save it."
     }
 
     @available(*, unavailable)
@@ -215,11 +216,6 @@ final class ReactionDropView: NSView {
         guard !isMovingWindow, mouseDownLocation != nil,
               let index = reactionIndex(at: convert(event.locationInWindow, from: nil))
         else { return }
-        let reaction = reactions[index]
-        if clipboardHandler(reaction) {
-            showConfirmation(for: reaction)
-        } else {
-            NSSound.beep()
-        }
+        clickHandler(reactions[index])
     }
 }

@@ -28,16 +28,20 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private let reactions = Reaction.standard
     private let captureController: CaptureController
     private let history: History
+    private let preferences = Preferences()
+    private let clickController: ClickController
 
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
     private var historyWindow: NSWindow?
     private var clipboardHotkey: GlobalHotkey?
+    private var clickActionItems: [NSMenuItem] = []
 
     override init() {
         let store = ItemStore(rootDirectory: StoreLocation.directory())
         captureController = CaptureController(store: store)
         history = History(store: store, reactions: reactions)
+        clickController = ClickController(preferences: preferences, captureController: captureController)
         super.init()
         captureController.itemsDidChange = { [history] in history.reload() }
     }
@@ -49,14 +53,17 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             captureController.save(contentsOf: pasteboard, reaction: reaction, method: .drop, application: application)
             return true
         }
-        panel.dropView.clipboardHandler = { [captureController] reaction in
-            captureController.saveClipboard(.general, under: reaction) != .nothingToSave
+        clickController.showHistory = { [weak self] in self?.showHistory() }
+        clickController.showClipboardSaveOutcome = { [weak self] outcome, reaction in
+            self?.show(outcome, for: reaction)
         }
+        panel.dropView.clickHandler = { [clickController] reaction in clickController.click(on: reaction) }
         panel.orderFrontRegardless()
         self.panel = panel
 
         installStatusItem()
         panel.dropView.menu = statusItem?.menu
+        clickActionDidChange()
 
         // The native messaging host is another process; it announces what it stores.
         DistributedNotificationCenter.default().addObserver(
@@ -90,7 +97,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     /// under the reaction are marked too: they are in the history, which is what the
     /// mark says.
     private func saveClipboardAndShowOutcome(under reaction: Reaction) {
-        switch captureController.saveClipboard(.general, under: reaction) {
+        show(captureController.saveClipboard(.general, under: reaction), for: reaction)
+    }
+
+    private func show(_ outcome: ClipboardSaveOutcome, for reaction: Reaction) {
+        switch outcome {
         case .saved, .alreadySaved:
             panel?.dropView.showConfirmation(for: reaction)
         case .nothingToSave:
@@ -123,6 +134,18 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         clipboardItem.submenu = clipboardMenu
         menu.addItem(clipboardItem)
 
+        let clickItem = NSMenuItem(title: "Clicking the Button", action: nil, keyEquivalent: "")
+        let clickMenu = NSMenu()
+        clickActionItems = ClickAction.allCases.enumerated().map { index, action in
+            let actionItem = NSMenuItem(title: action.menuTitle, action: #selector(chooseClickAction(_:)), keyEquivalent: "")
+            actionItem.target = self
+            actionItem.tag = index
+            clickMenu.addItem(actionItem)
+            return actionItem
+        }
+        clickItem.submenu = clickMenu
+        menu.addItem(clickItem)
+
         menu.addItem(withTitle: "Show or Hide Button", action: #selector(togglePanel), keyEquivalent: "").target = self
         menu.addItem(
             withTitle: "Install Browser Integration…", action: #selector(installBrowserIntegration), keyEquivalent: ""
@@ -131,6 +154,21 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
+    }
+
+    @objc private func chooseClickAction(_ sender: NSMenuItem) {
+        guard ClickAction.allCases.indices.contains(sender.tag) else { return }
+        preferences.clickAction = ClickAction.allCases[sender.tag]
+        clickActionDidChange()
+    }
+
+    /// Makes the menu's check mark and the button's tool tip say what a click does now.
+    private func clickActionDidChange() {
+        let chosen = preferences.clickAction
+        for (item, action) in zip(clickActionItems, ClickAction.allCases) {
+            item.state = action == chosen ? .on : .off
+        }
+        panel?.dropView.toolTip = chosen.buttonToolTip
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
