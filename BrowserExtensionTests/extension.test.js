@@ -140,6 +140,33 @@ test("an image item clicked where the page gave only a link stores nothing and s
   }
 });
 
+test("a page the browser will not let the extension search stores nothing and says so", { skip }, async () => {
+  // Only a real menu click lets the extension read a tab. This dispatched click does
+  // not, which is the position the extension is in on a page it may never read.
+  const page = await context.newPage();
+  try {
+    await page.goto(`${server.origin}/page.html`);
+    await page.bringToFront();
+    const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+    const before = (await storedItems(storeDirectory)).length;
+    await clickMenu(
+      {
+        menuItemId: "save:image-behind-link:heart", pageUrl: `${server.origin}/page.html`,
+        linkUrl: "https://example.com/destination", frameId: 0, editable: false,
+      },
+      { id: tabId },
+    );
+    await waitFor(
+      async () => (await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), tabId)) === "!",
+      "the failure mark on the toolbar button",
+    );
+    assert.match(await worker.evaluate((tabId) => chrome.action.getTitle({ tabId }), tabId), /did not allow this page to be searched/);
+    assert.equal((await storedItems(storeDirectory)).length, before);
+  } finally {
+    await page.close();
+  }
+});
+
 test("a save from a real tab marks the toolbar button", { skip }, async () => {
   const page = await context.newPage();
   try {

@@ -3,14 +3,14 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-import { HOST_NAME } from "../BrowserExtension/protocol.js";
+import { HOST_NAME, SAVE_MENUS } from "../BrowserExtension/protocol.js";
 
 export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtension");
@@ -164,11 +164,28 @@ export async function waitFor(probe, description, timeout = 15000) {
  * Starts Chromium with a throwaway profile, the unpacked extension, and a temporary
  * store. The application is registered as the native messaging host unless
  * `registerHost` is false; `register` and `unregister` change that while it runs.
+ *
+ * A dispatched menu click, unlike a real one, does not let the extension read the tab.
+ * `hostPermissions` loads a copy of the extension that may read those sites anyway, so
+ * a test can follow a click through the page search.
  */
-export async function launchExtension({ registerHost = true } = {}) {
-  const identifier = extensionIdentifier((await readManifest()).key);
+export async function launchExtension({ registerHost = true, hostPermissions = null } = {}) {
+  const manifest = await readManifest();
+  const identifier = extensionIdentifier(manifest.key);
   const profileDirectory = await temporaryDirectory("profile");
   const storeDirectory = await temporaryDirectory("store");
+  const temporaryDirectories = [profileDirectory, storeDirectory];
+
+  let loadedDirectory = extensionDirectory;
+  if (hostPermissions) {
+    loadedDirectory = await temporaryDirectory("extension");
+    temporaryDirectories.push(loadedDirectory);
+    await cp(extensionDirectory, loadedDirectory, { recursive: true });
+    await writeFile(
+      path.join(loadedDirectory, "manifest.json"),
+      JSON.stringify({ ...manifest, host_permissions: hostPermissions }),
+    );
+  }
 
   // A Chromium started with its own profile directory looks for hosts inside it.
   const hostsDirectory = path.join(profileDirectory, "NativeMessagingHosts");
@@ -192,24 +209,23 @@ export async function launchExtension({ registerHost = true } = {}) {
   const context = await chromium.launchPersistentContext(profileDirectory, {
     executablePath: chromiumExecutable(),
     headless: true,
-    args: [`--disable-extensions-except=${extensionDirectory}`, `--load-extension=${extensionDirectory}`],
+    args: [`--disable-extensions-except=${loadedDirectory}`, `--load-extension=${loadedDirectory}`],
     env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory },
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
 
   /** Which kind of item the context menu holds now. */
   const menuState = () =>
-    worker.evaluate(async () => {
+    worker.evaluate(async (menuNames) => {
       const exists = (id) =>
         new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
-      const kinds = ["image", "link", "text", "page"];
-      const present = await Promise.all(kinds.map((kind) => exists(`save:${kind}:heart`)));
+      const present = await Promise.all(menuNames.map((menuName) => exists(`save:${menuName}:heart`)));
       return { retry: await exists("retry-connection"), reactions: present.every(Boolean), any: present.some(Boolean) };
-    });
+    }, SAVE_MENUS.map((menu) => menu.name));
 
   const close = async () => {
     await context.close();
-    for (const directory of [profileDirectory, storeDirectory]) {
+    for (const directory of temporaryDirectories) {
       await rm(directory, { recursive: true, force: true });
     }
   };

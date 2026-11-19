@@ -8,16 +8,30 @@ export const PROTOCOL_VERSION = 1;
 export const RETRY_MENU_ID = "retry-connection";
 
 /**
- * The kinds of content a right-click can save. Each has its own menu, shown only
- * where the browser reports that kind under the pointer, so the menu itself says
- * what will be saved. `field` is the part of the click that carries the content.
+ * The menus a right-click offers. Each is shown only where the browser reports its
+ * context under the pointer, and its title says what will be saved. `kind` is the kind
+ * of content the application is asked to store. `field` is the part of the click the
+ * menu needs: the content itself, except for a menu that searches the page, where it
+ * is what the search starts from.
  */
 export const SAVE_MENUS = [
-  { kind: "image", context: "image", title: "Save image with reaction", field: "srcUrl" },
-  { kind: "link", context: "link", title: "Save link with reaction", field: "linkUrl" },
-  { kind: "text", context: "selection", title: "Save selected text with reaction", field: "selectionText" },
-  { kind: "page", context: "page", title: "Save page with reaction", field: null },
+  { name: "image", kind: "image", context: "image", field: "srcUrl", title: "Save image with reaction", savedTitle: "Image saved" },
+  { name: "link", kind: "link", context: "link", field: "linkUrl", title: "Save link with reaction", savedTitle: "Link saved" },
+  {
+    name: "image-behind-link", kind: "image", context: "link", field: "linkUrl", searchesPage: true,
+    title: "Save image behind link with reaction", savedTitle: "Image behind link saved",
+  },
+  {
+    name: "text", kind: "text", context: "selection", field: "selectionText",
+    title: "Save selected text with reaction", savedTitle: "Selected text saved",
+  },
+  { name: "page", kind: "page", context: "page", field: null, title: "Save page with reaction", savedTitle: "Page saved" },
 ];
+
+/** The save menu with the given name, or undefined. */
+export function saveMenu(name) {
+  return SAVE_MENUS.find((menu) => menu.name === name);
+}
 /** The alarm that looks for the application again while it is not connected. */
 export const RETRY_ALARM_NAME = "retry-connection";
 export const RETRY_PERIOD_IN_MINUTES = 0.5;
@@ -29,34 +43,33 @@ const SAVE_MENU_PREFIX = "save";
 export const NOT_CONNECTED_MESSAGE =
   "The Universal Like Button application is not connected. Open it and choose Install Browser Integration.";
 
-export function parentMenuId(kind) {
-  return `${SAVE_MENU_PREFIX}:${kind}`;
+export function parentMenuId(menuName) {
+  return `${SAVE_MENU_PREFIX}:${menuName}`;
 }
 
-export function menuItemId(kind, reactionId) {
-  return `${SAVE_MENU_PREFIX}:${kind}:${reactionId}`;
+export function menuItemId(menuName, reactionId) {
+  return `${SAVE_MENU_PREFIX}:${menuName}:${reactionId}`;
 }
 
-/** The kind and reaction a context menu item stands for, or null for any other item. */
+/** The save menu and reaction a context menu item stands for, or null for any other item. */
 export function menuItemTarget(id) {
   if (typeof id !== "string") return null;
-  const [prefix, kind, ...rest] = id.split(":");
+  const [prefix, menuName, ...rest] = id.split(":");
   const reactionId = rest.join(":");
-  if (prefix !== SAVE_MENU_PREFIX || !reactionId) return null;
-  if (!SAVE_MENUS.some((menu) => menu.kind === kind)) return null;
-  return { kind, reactionId };
+  if (prefix !== SAVE_MENU_PREFIX || !reactionId || !saveMenu(menuName)) return null;
+  return { menuName, reactionId };
 }
 
 /**
  * Every context menu item to create for the given reactions, parents before their
- * children: one parent per kind of content, each holding one item per reaction.
+ * children: one parent per save menu, each holding one item per reaction.
  */
 export function menuDefinitions(reactions) {
   return SAVE_MENUS.flatMap((menu) => [
-    { id: parentMenuId(menu.kind), title: menu.title, contexts: [menu.context] },
+    { id: parentMenuId(menu.name), title: menu.title, contexts: [menu.context] },
     ...reactions.map((reaction) => ({
-      id: menuItemId(menu.kind, reaction.id),
-      parentId: parentMenuId(menu.kind),
+      id: menuItemId(menu.name, reaction.id),
+      parentId: parentMenuId(menu.name),
       title: `${reaction.symbol} ${reaction.title}`,
       contexts: [menu.context],
     })),
@@ -68,7 +81,7 @@ export function retryMenuDefinition() {
   return {
     id: RETRY_MENU_ID,
     title: "Universal Like Button is not connected. Click to retry.",
-    contexts: SAVE_MENUS.map((menu) => menu.context),
+    contexts: [...new Set(SAVE_MENUS.map((menu) => menu.context))],
   };
 }
 
@@ -82,11 +95,12 @@ export function listReactionsRequest() {
 
 /**
  * The request for a click on a save menu item. The item decides what is saved: a click
- * on "Save link" over a linked image saves the link, never the image. Returns null when
- * the click does not carry the content its menu names.
+ * on "Save link" over a linked image saves the link, never the image. For a menu that
+ * searches the page, `foundAddress` is what the search found. Returns null when there
+ * is no content of the kind the menu names.
  */
-export function saveRequestFromMenuClick(info, tab, target) {
-  const menu = SAVE_MENUS.find((candidate) => candidate.kind === target.kind);
+export function saveRequestFromMenuClick(info, tab, target, foundAddress = null) {
+  const menu = saveMenu(target.menuName);
   if (!menu) return null;
   const request = {
     version: PROTOCOL_VERSION,
@@ -97,9 +111,10 @@ export function saveRequestFromMenuClick(info, tab, target) {
     pageTitle: tab?.title,
   };
   if (menu.field === null) return request;
-  const content = info[menu.field];
-  if (!content) return null;
-  if (menu.kind === "image" && info.mediaType !== "image") return null;
+  if (!info[menu.field]) return null;
+  if (menu.name === "image" && info.mediaType !== "image") return null;
+  const content = menu.searchesPage ? foundAddress : info[menu.field];
+  if (typeof content !== "string" || !content) return null;
   return menu.kind === "text" ? { ...request, text: content } : { ...request, url: content };
 }
 
@@ -132,12 +147,26 @@ export const NOTHING_TO_SAVE_REPLY = {
   error: "The page did not give the browser that content, so nothing was saved.",
 };
 
-/** The toolbar button's title after a save: what was saved, in a few words. */
-export function outcomeTitle(reply, request) {
+export const NO_IMAGE_BEHIND_LINK_REPLY = {
+  ok: false,
+  error: "No image was found behind that link, so nothing was saved.",
+};
+
+/** The reply for a page the browser would not let the extension search. */
+export function pageNotReadableReply(error) {
+  return {
+    ok: false,
+    error: "The browser did not allow this page to be searched, so nothing was saved.",
+    detail: String(error?.message ?? error),
+  };
+}
+
+/** The toolbar button's title after a save from the menu with the given name: what was saved, in a few words. */
+export function outcomeTitle(reply, menuName) {
   if (!reply.ok) return reply.error ?? "Not saved";
-  if (request?.kind === "image" && reply.saved !== "image") {
+  const menu = saveMenu(menuName);
+  if (menu?.kind === "image" && reply.saved !== "image") {
     return "Saved as a link: the image itself could not be fetched";
   }
-  const names = { image: "Image saved", link: "Link saved", text: "Selected text saved", page: "Page saved" };
-  return names[request?.kind] ?? "Saved";
+  return menu?.savedTitle ?? "Saved";
 }

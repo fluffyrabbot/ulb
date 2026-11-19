@@ -11,12 +11,13 @@ drop on a reaction, and the content is saved to a personal history filed by reac
 - Drag the button itself to move it. The menu bar item opens the history.
 - In a Chromium browser with the extension loaded: right-click and choose a reaction
   under the menu that names what will be saved (Save image with reaction, Save link
-  with reaction, Save selected text with reaction, Save page with reaction), or click
-  the toolbar button to react to the current page. The browser offers one menu for each
-  kind of content the page gave it at that spot, so a linked image offers both the
-  image and the link, and when several are offered it groups them under the
-  extension's name. The extension suggests Option-Shift-L for the toolbar button; the
-  browser assigns it only if nothing else holds that shortcut.
+  with reaction, Save image behind link with reaction, Save selected text with
+  reaction, Save page with reaction), or click the toolbar button to react to the
+  current page. The browser offers one menu for each kind of content the page gave it
+  at that spot, and when several are offered it groups them under the extension's
+  name; every link offers two, the link and the image behind it. The extension
+  suggests Option-Shift-L for the toolbar button; the browser assigns it only if
+  nothing else holds that shortcut.
 
 ## Browser extension
 
@@ -80,7 +81,7 @@ environment, replaces the default store location,
 | `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification and the store. No AppKit; shared with the future iOS app. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, history, menu bar item and hotkey. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup and the requests it sends. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends and the search for the image behind a link. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host. |
 
 ## Decisions
@@ -101,18 +102,24 @@ environment, replaces the default store location,
   application's own executable as the host; it writes straight to the store, so the
   application need not be running. Safari needs an application extension, a sandbox and
   a signing team, and is not built yet.
-- **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab` and `alarms`
-  only. The
-  extension reads no page until a reaction is chosen and has no access to sites, so the
-  application fetches an image by its address; when that fails, for example for an
-  image behind a sign-in, a link to the image is stored instead.
+- **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`
+  and `alarms` only. The extension has no standing access to sites and no script in any
+  page. It reads a page once, and only when a reaction is chosen under Save image
+  behind link, which is the moment the browser lets it read that tab. The application
+  fetches an image by its address; when that fails, for example for an image behind a
+  sign-in, a link to the image is stored instead.
 - **The menu names what it saves.** Each kind of content has its own menu, shown only
   where the browser reports that kind, and the chosen menu alone decides what is
-  stored; nothing is substituted for it. A page that covers an image with another
-  element gives the browser only the link, and then only the link is offered. The
-  extension does not look for the image underneath: that would mean reading the page
-  after a reaction is chosen, which needs the `scripting` permission it does not ask
-  for, and the browser reports no pointer position, so the search would be a guess.
+  stored; nothing is substituted for it.
+- **The image behind a link is a stated guess.** A page that covers an image with
+  another element gives the browser only the link. Save image behind link then
+  searches the page for the image. The browser does not say which element was clicked,
+  so every link with the clicked address is considered: a link's images are those
+  inside it, or, when it has none inside, the images its box overlaps; images on screen
+  are preferred, and the largest wins. When no image is found, or the browser refuses
+  the search, nothing is stored and the toolbar button says so; the link is never
+  stored in the image's place. An image covered by an element that is not a link is
+  out of reach: the browser then offers only Save page.
 - **The two setup steps work in either order.** While the application is not registered
   the menu says so and the extension looks again every half minute, when its menu item
   is clicked, and when the toolbar popup opens.
