@@ -1,0 +1,151 @@
+import Foundation
+import Testing
+@testable import LikeButtonCore
+
+@Suite struct BrowserRequestTests {
+    private let page = "https://example.com/gallery"
+    private let pageURL = URL(string: "https://example.com/gallery")!
+
+    private func decode(_ json: String) throws -> BrowserRequest {
+        try JSONDecoder().decode(BrowserRequest.self, from: Data(json.utf8))
+    }
+
+    @Test func requestIsDecodedFromTheExtensionsJSON() throws {
+        let request = try decode("""
+            {"version": 1, "action": "save", "reaction": "heart", "kind": "image",
+             "url": "https://cdn.example.com/cat.jpg", "pageURL": "https://example.com/gallery", "pageTitle": "Cats"}
+            """)
+        #expect(request == BrowserRequest(
+            action: .save, reaction: "heart", kind: .image,
+            url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats"
+        ))
+        #expect(try decode(#"{"version": 1, "action": "list-reactions"}"#).action == .listReactions)
+        #expect(throws: (any Error).self) { try decode(#"{"version": 1, "action": "delete-everything"}"#) }
+    }
+
+    @Test func replyOmitsAbsentFields() throws {
+        let data = try JSONEncoder().encode(BrowserReply(ok: true, saved: "image"))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["ok", "saved"])
+    }
+
+    @Test func reactionMustBeOneOfTheOffered() throws {
+        let reactions = Reaction.standard
+        let request = BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page)
+        #expect(try BrowserCapturePlanner.reaction(for: request, among: reactions).id == "heart")
+        #expect(throws: BrowserRequestError.missingReaction) {
+            try BrowserCapturePlanner.reaction(for: BrowserRequest(action: .save), among: reactions)
+        }
+        #expect(throws: BrowserRequestError.unknownReaction("applause")) {
+            try BrowserCapturePlanner.reaction(for: BrowserRequest(action: .save, reaction: "applause"), among: reactions)
+        }
+    }
+
+    @Test func pageBecomesTitledLink() throws {
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page, pageTitle: "  Cats ")
+        )
+        #expect(plan == .capture(Capture(content: .link(pageURL), title: "Cats")))
+    }
+
+    @Test func linkKeepsThePageItWasOn() throws {
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .link, url: "https://other.example/a", pageURL: page, pageTitle: "Cats")
+        )
+        #expect(plan == .capture(
+            Capture(content: .link(URL(string: "https://other.example/a")!), pageURL: pageURL, pageTitle: "Cats")
+        ))
+    }
+
+    @Test func selectedTextIsTrimmedAndCapped() throws {
+        let long = String(repeating: "a", count: BrowserCapturePlanner.maximumTextLength + 50)
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .text, text: "  \(long)\n", pageURL: page)
+        )
+        guard case .capture(let capture) = plan, case .text(let text) = capture.content else {
+            Issue.record("expected text, got \(plan)")
+            return
+        }
+        #expect(text.count == BrowserCapturePlanner.maximumTextLength)
+        #expect(capture.pageURL == pageURL)
+        #expect(throws: BrowserRequestError.missingContent) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .text, text: " \n"))
+        }
+    }
+
+    @Test func webImageIsDownloadedWithALinkAsFallback() throws {
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .image, url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats")
+        )
+        let imageURL = URL(string: "https://cdn.example.com/cat.jpg")!
+        let download = BrowserImageDownload(url: imageURL, pageURL: pageURL, pageTitle: "Cats")
+        #expect(plan == .download(download))
+        #expect(download.fallback == Capture(content: .link(imageURL), pageURL: pageURL, pageTitle: "Cats"))
+        #expect(download.capture(data: Data([1]), typeIdentifier: "public.jpeg") == Capture(
+            content: .image(Data([1]), typeIdentifier: "public.jpeg"),
+            sourceURL: imageURL, pageURL: pageURL, pageTitle: "Cats"
+        ))
+    }
+
+    @Test func inlineImageIsDecodedWithoutAnyDownload() throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A])
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .image, url: "data:image/png;base64,\(bytes.base64EncodedString())", pageURL: page)
+        )
+        #expect(plan == .capture(Capture(content: .image(bytes, typeIdentifier: "public.png"), pageURL: pageURL)))
+    }
+
+    @Test(arguments: ["blob:https://example.com/0a1b", "data:text/html;base64,PGI+", "data:image/png,notbase64", "about:blank"])
+    func unreachableImageFallsBackToThePage(address: String) throws {
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .image, url: address, pageURL: page, pageTitle: "Cats")
+        )
+        #expect(plan == .capture(Capture(content: .link(pageURL), title: "Cats")))
+        #expect(throws: BrowserRequestError.unsupportedAddress) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .image, url: address))
+        }
+    }
+
+    /// No request may reach a file on this machine or use a scheme other than http and https.
+    @Test(arguments: [
+        "file:///etc/passwd", "/etc/passwd", "javascript:alert(1)", "ftp://example.com/a",
+        "chrome://settings", "https://", "",
+    ])
+    func addressesOtherThanWebAddressesAreRefused(address: String) throws {
+        #expect(throws: BrowserRequestError.unsupportedAddress) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .link, url: address, pageURL: address))
+        }
+        #expect(throws: BrowserRequestError.unsupportedAddress) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .page, pageURL: address))
+        }
+        #expect(throws: BrowserRequestError.unsupportedAddress) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .image, url: address, pageURL: address))
+        }
+        // A page address that is not a web address is dropped, not stored.
+        let plan = try BrowserCapturePlanner.plan(
+            for: BrowserRequest(action: .save, kind: .text, text: "note", pageURL: address)
+        )
+        #expect(plan == .capture(Capture(content: .text("note"))))
+    }
+
+    @Test func noPlanEverNamesAFile() throws {
+        let requests = [
+            BrowserRequest(action: .save, kind: .image, url: "file:///tmp/a.png", pageURL: page),
+            BrowserRequest(action: .save, kind: .link, url: "https://example.com/a.png", pageURL: "file:///tmp/"),
+            BrowserRequest(action: .save, kind: .text, text: "file:///tmp/a.png"),
+        ]
+        for request in requests {
+            guard case .capture(let capture) = try BrowserCapturePlanner.plan(for: request) else { continue }
+            if case .file = capture.content { Issue.record("a request produced a file capture") }
+        }
+    }
+
+    @Test func otherVersionsAndMissingKindsAreRefused() {
+        #expect(throws: BrowserRequestError.unsupportedVersion(2)) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(version: 2, action: .save, kind: .page, pageURL: page))
+        }
+        #expect(throws: BrowserRequestError.missingKind) {
+            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, pageURL: page))
+        }
+    }
+}

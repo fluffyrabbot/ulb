@@ -19,18 +19,33 @@ public struct Provenance: Codable, Sendable, Equatable {
         case drop
         /// Content was read from the clipboard.
         case clipboard
+        /// Content was sent by the browser extension.
+        case browserExtension = "browser-extension"
     }
 
     public var method: Method
     public var application: SourceApplication?
+    /// The web address of the content itself, for example of an image.
     public var sourceURL: URL?
     public var title: String?
+    /// The web address of the page the content was on, when it differs from the content.
+    public var pageURL: URL?
+    public var pageTitle: String?
 
-    public init(method: Method, application: SourceApplication? = nil, sourceURL: URL? = nil, title: String? = nil) {
+    public init(
+        method: Method,
+        application: SourceApplication? = nil,
+        sourceURL: URL? = nil,
+        title: String? = nil,
+        pageURL: URL? = nil,
+        pageTitle: String? = nil
+    ) {
         self.method = method
         self.application = application
         self.sourceURL = sourceURL
         self.title = title
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
     }
 }
 

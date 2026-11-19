@@ -30,10 +30,21 @@ public struct Capture: Sendable, Equatable {
     public var sourceURL: URL?
     /// The title the source application supplied for the content or its address.
     public var title: String?
+    /// The web address of the page the content was on, when it differs from the content.
+    public var pageURL: URL?
+    public var pageTitle: String?
 
-    public init(content: Content, sourceURL: URL? = nil, title: String? = nil) {
+    public init(
+        content: Content,
+        sourceURL: URL? = nil,
+        title: String? = nil,
+        pageURL: URL? = nil,
+        pageTitle: String? = nil
+    ) {
         self.content = content
         self.sourceURL = sourceURL
         self.title = title
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
     }
 }

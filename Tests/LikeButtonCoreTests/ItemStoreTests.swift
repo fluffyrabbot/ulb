@@ -140,6 +140,56 @@ final class TemporaryStore {
         #expect(try temporary.store.items().map(\.id) == first)
     }
 
+    /// Records written before page addresses existed must still be read.
+    @Test func recordsInTheFirstFormatAreStillRead() throws {
+        let temporary = try TemporaryStore()
+        let records = [
+            "6F9619FF-8B86-D011-B42D-00C04FC964FF": """
+                {"captureDate": 1800000000250, "id": "6F9619FF-8B86-D011-B42D-00C04FC964FF",
+                 "payload": {"image": {"fileName": "cat.jpg"}},
+                 "provenance": {"application": {"identifier": "com.apple.Safari", "name": "Safari"},
+                                "method": "drop", "sourceURL": "https://example.com/cat.jpg", "title": "A cat"},
+                 "reactionIdentifier": "heart"}
+                """,
+            "7F9619FF-8B86-D011-B42D-00C04FC964FF": """
+                {"captureDate": 1800000000000, "id": "7F9619FF-8B86-D011-B42D-00C04FC964FF",
+                 "payload": {"text": {"_0": "a note"}},
+                 "provenance": {"method": "clipboard"},
+                 "reactionIdentifier": "thumbs-up"}
+                """,
+        ]
+        for (identifier, record) in records {
+            let directory = temporary.store.itemsDirectory.appending(path: identifier, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(record.utf8).write(to: directory.appending(path: ItemStore.recordFileName))
+        }
+
+        let items = try temporary.store.items()
+        #expect(items.map(\.payload) == [.image(fileName: "cat.jpg"), .text("a note")])
+        #expect(items[0].provenance == Provenance(
+            method: .drop,
+            application: SourceApplication(identifier: "com.apple.Safari", name: "Safari"),
+            sourceURL: URL(string: "https://example.com/cat.jpg"),
+            title: "A cat"
+        ))
+        #expect(items[0].captureDate == Date(timeIntervalSince1970: 1_800_000_000.25))
+        #expect(items[1].provenance == Provenance(method: .clipboard))
+    }
+
+    @Test func pageAddressAndTitleAreStoredWithTheItem() throws {
+        let temporary = try TemporaryStore()
+        let page = URL(string: "https://example.com/gallery")!
+        let saved = try temporary.store.save(
+            Capture(content: .text("note"), pageURL: page, pageTitle: "Cats"),
+            reaction: heart, method: .browserExtension, date: date
+        )
+        let read = try #require(try temporary.store.items().first)
+        #expect(read == saved)
+        #expect(read.provenance.method == .browserExtension)
+        #expect(read.provenance.pageURL == page)
+        #expect(read.provenance.pageTitle == "Cats")
+    }
+
     @Test func removedItemIsGone() throws {
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(

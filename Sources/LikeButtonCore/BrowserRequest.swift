@@ -1,0 +1,224 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// A request the browser extension sends to the application, one JSON object per message.
+///
+/// A request is untrusted input: it names content by web address or carries text, and
+/// can never name a file on this machine.
+public struct BrowserRequest: Codable, Sendable, Equatable {
+    public static let currentVersion = 1
+
+    public enum Action: String, Codable, Sendable {
+        /// Asks for the reactions to offer.
+        case listReactions = "list-reactions"
+        /// Asks to store content under a reaction.
+        case save
+    }
+
+    /// What the person reacted to.
+    public enum Kind: String, Codable, Sendable {
+        case image, link, text, page
+    }
+
+    public var version: Int
+    public var action: Action
+    /// The identifier of the chosen reaction; required for `save`.
+    public var reaction: String?
+    public var kind: Kind?
+    /// The address of the image or link.
+    public var url: String?
+    /// The selected text.
+    public var text: String?
+    public var pageURL: String?
+    public var pageTitle: String?
+
+    public init(
+        version: Int = BrowserRequest.currentVersion,
+        action: Action,
+        reaction: String? = nil,
+        kind: Kind? = nil,
+        url: String? = nil,
+        text: String? = nil,
+        pageURL: String? = nil,
+        pageTitle: String? = nil
+    ) {
+        self.version = version
+        self.action = action
+        self.reaction = reaction
+        self.kind = kind
+        self.url = url
+        self.text = text
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
+    }
+}
+
+/// The application's answer to a browser request.
+public struct BrowserReply: Codable, Sendable, Equatable {
+    public var ok: Bool
+    /// The reactions to offer, in answer to `list-reactions`.
+    public var reactions: [Reaction]?
+    /// What was stored, in answer to `save`: `image`, `link` or `text`.
+    public var saved: String?
+    public var error: String?
+
+    public init(ok: Bool, reactions: [Reaction]? = nil, saved: String? = nil, error: String? = nil) {
+        self.ok = ok
+        self.reactions = reactions
+        self.saved = saved
+        self.error = error
+    }
+
+    public static func failure(_ error: BrowserRequestError) -> BrowserReply {
+        BrowserReply(ok: false, error: error.message)
+    }
+}
+
+public enum BrowserRequestError: Error, Equatable, Sendable {
+    case unreadable
+    case unsupportedVersion(Int)
+    case missingReaction
+    case unknownReaction(String)
+    case missingKind
+    case missingContent
+    case unsupportedAddress
+    case storeFailed
+
+    /// The text shown to the person in the browser.
+    public var message: String {
+        switch self {
+        case .unreadable: "The request could not be read."
+        case .unsupportedVersion(let version): "Request version \(version) is not supported. Update the application."
+        case .missingReaction: "The request names no reaction."
+        case .unknownReaction(let identifier): "The reaction \"\(identifier)\" does not exist."
+        case .missingKind: "The request does not say what to save."
+        case .missingContent: "There is nothing to save."
+        case .unsupportedAddress: "Only http and https addresses can be saved."
+        case .storeFailed: "The item could not be stored."
+        }
+    }
+}
+
+/// An image the application should fetch, and what to store when it cannot.
+public struct BrowserImageDownload: Sendable, Equatable {
+    public let url: URL
+    /// The page the image was on, sent as the referrer so the server answers as it did for the browser.
+    public let pageURL: URL?
+    public let pageTitle: String?
+
+    /// The capture for the fetched bytes.
+    public func capture(data: Data, typeIdentifier: String) -> Capture {
+        Capture(
+            content: .image(data, typeIdentifier: typeIdentifier),
+            sourceURL: url,
+            pageURL: pageURL,
+            pageTitle: pageTitle
+        )
+    }
+
+    /// The capture stored when the image cannot be fetched: a link to it.
+    public var fallback: Capture {
+        Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle)
+    }
+}
+
+/// What to do with a `save` request.
+public enum BrowserCapturePlan: Sendable, Equatable {
+    case capture(Capture)
+    case download(BrowserImageDownload)
+}
+
+/// Validates a `save` request and decides what to store.
+public enum BrowserCapturePlanner {
+    public static let maximumTextLength = 100_000
+    public static let maximumTitleLength = 1_000
+    public static let maximumAddressLength = 8_192
+    public static let maximumInlineImageSize = 20 * 1024 * 1024
+
+    public static func reaction(for request: BrowserRequest, among reactions: [Reaction]) throws -> Reaction {
+        guard let identifier = request.reaction, !identifier.isEmpty else {
+            throw BrowserRequestError.missingReaction
+        }
+        guard let reaction = reactions.first(where: { $0.id == identifier }) else {
+            throw BrowserRequestError.unknownReaction(String(identifier.prefix(64)))
+        }
+        return reaction
+    }
+
+    public static func plan(for request: BrowserRequest) throws -> BrowserCapturePlan {
+        guard request.version == BrowserRequest.currentVersion else {
+            throw BrowserRequestError.unsupportedVersion(request.version)
+        }
+        guard let kind = request.kind else { throw BrowserRequestError.missingKind }
+        let pageURL = request.pageURL.flatMap(webAddress)
+        let pageTitle = request.pageTitle.flatMap(title)
+
+        switch kind {
+        case .page:
+            guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
+            return .capture(Capture(content: .link(pageURL), title: pageTitle))
+
+        case .link:
+            guard let string = request.url else { throw BrowserRequestError.missingContent }
+            guard let url = webAddress(string) else { throw BrowserRequestError.unsupportedAddress }
+            return .capture(Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle))
+
+        case .text:
+            let text = (request.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw BrowserRequestError.missingContent }
+            return .capture(
+                Capture(content: .text(String(text.prefix(maximumTextLength))), pageURL: pageURL, pageTitle: pageTitle)
+            )
+
+        case .image:
+            guard let string = request.url else { throw BrowserRequestError.missingContent }
+            if let url = webAddress(string) {
+                return .download(BrowserImageDownload(url: url, pageURL: pageURL, pageTitle: pageTitle))
+            }
+            if let inline = inlineImage(string) {
+                return .capture(
+                    Capture(
+                        content: .image(inline.data, typeIdentifier: inline.typeIdentifier),
+                        pageURL: pageURL,
+                        pageTitle: pageTitle
+                    )
+                )
+            }
+            // An image the application cannot reach, such as a `blob:` address: keep the page instead.
+            guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
+            return .capture(Capture(content: .link(pageURL), title: pageTitle))
+        }
+    }
+
+    /// The string as an `http` or `https` address with a host, or `nil`.
+    static func webAddress(_ string: String) -> URL? {
+        guard string.utf8.count <= maximumAddressLength,
+              let url = URL(string: string),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host(), !host.isEmpty
+        else { return nil }
+        return url
+    }
+
+    static func title(_ string: String) -> String? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(maximumTitleLength))
+    }
+
+    /// The image carried inside a `data:image/…;base64,…` address.
+    static func inlineImage(_ string: String) -> (data: Data, typeIdentifier: String)? {
+        let prefix = "data:"
+        guard string.utf8.count <= maximumInlineImageSize * 4 / 3 + 256,
+              string.lowercased().hasPrefix(prefix),
+              let comma = string.firstIndex(of: ",")
+        else { return nil }
+        let header = string[string.index(string.startIndex, offsetBy: prefix.count)..<comma].lowercased()
+        let parts = header.split(separator: ";").map(String.init)
+        guard let mimeType = parts.first, mimeType.hasPrefix("image/"), parts.contains("base64"),
+              let type = UTType(mimeType: mimeType), type.conforms(to: .image),
+              let data = Data(base64Encoded: String(string[string.index(after: comma)...])),
+              !data.isEmpty, data.count <= maximumInlineImageSize
+        else { return nil }
+        return (data, type.identifier)
+    }
+}

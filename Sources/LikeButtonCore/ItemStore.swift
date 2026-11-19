@@ -53,7 +53,9 @@ public struct ItemStore: Sendable {
                 method: method,
                 application: application,
                 sourceURL: capture.sourceURL,
-                title: capture.title
+                title: capture.title,
+                pageURL: capture.pageURL,
+                pageTitle: capture.pageTitle
             ),
             // The date is reduced to the precision the record keeps, so the returned
             // item equals the one read back later.
