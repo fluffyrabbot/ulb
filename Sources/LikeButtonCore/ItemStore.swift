@@ -1,21 +1,20 @@
-import Darwin
 import Foundation
-import UniformTypeIdentifiers
 
 /// The history on disk, laid out for people as much as for this application.
 ///
 /// The root holds one folder per reaction, named by the reaction's emoji and title, and each item
 /// is one ordinary file in its reaction's folder: an image, a video or any other file as
-/// it was captured, a link as a `.webloc` file and text as a `.txt` file. The folders are
+/// it was captured, a link as a link file (see `LinkFile`) and text as a `.txt` file. The folders are
 /// the source of truth. A file put into a reaction's folder by any means is an item under
 /// that reaction; moving it to another reaction's folder changes its reaction; renaming
 /// or deleting it in the Finder renames or deletes the item. Anything else in the root,
 /// and anything hidden, is not part of the history.
 ///
 /// How an item was captured is recorded on its file in an extended attribute, and its
-/// web addresses also in the attribute the Finder shows as "Where from". Losing either
-/// loses only that record: the file is still read as an item, dated by when it was put
-/// into its folder.
+/// web addresses also where the platform keeps them (see `WhereFrom`), which on a Mac
+/// is what the Finder shows as "Where from". Losing either loses only that record: the
+/// file is still read as an item, dated by when it was put into its folder. So an item
+/// is stored even on a file system that cannot hold its record.
 ///
 /// An item is assembled under the hidden `.incoming` folder and moved into place in one
 /// step that never replaces an existing file, so a reader never sees a partial item and
@@ -34,8 +33,6 @@ public struct ItemStore: Sendable {
 
     /// The extended attribute holding an item's record: how and when it was captured.
     public static let recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record"
-    /// The extended attribute the Finder shows as "Where from".
-    public static let whereFromAttributeName = "com.apple.metadata:kMDItemWhereFroms"
     /// The version of the record this application writes. A reader accepts any version
     /// whose fields it can decode, since later versions only add fields.
     public static let recordVersion = 1
@@ -51,7 +48,7 @@ public struct ItemStore: Sendable {
 
     public init(
         rootDirectory: URL,
-        moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        moveToTrash: @escaping @Sendable (URL) throws -> Void = { try Trash.move($0) }
     ) {
         self.rootDirectory = rootDirectory
         self.moveToTrash = moveToTrash
@@ -97,12 +94,14 @@ public struct ItemStore: Sendable {
                 pageTitle: capture.pageTitle
             )
         )
-        try Self.setAttribute(Self.recordAttributeName, to: Self.encoder.encode(record), on: file)
-        let whereFrom = [record.provenance.sourceURL, record.provenance.pageURL].compactMap { $0?.absoluteString }
-        if !whereFrom.isEmpty {
-            let list = try PropertyListSerialization.data(fromPropertyList: whereFrom, format: .binary, options: 0)
-            try Self.setAttribute(Self.whereFromAttributeName, to: list, on: file)
+        // The record first: it is the one the history reads, and room may be short.
+        do {
+            try ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: file)
+        } catch let error as POSIXError where ExtendedAttribute.isLackOfRoom(error) {
+            // The content is kept without its record, as a file put in by other means is.
         }
+        let whereFrom = [record.provenance.sourceURL, record.provenance.pageURL].compactMap { $0?.absoluteString }
+        if !whereFrom.isEmpty { try? WhereFrom.write(whereFrom, on: file) }
 
         let folder = folder(of: reaction)
         let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
@@ -115,7 +114,7 @@ public struct ItemStore: Sendable {
     private func stage(_ content: Capture.Content, in staging: URL) throws -> (URL, String) {
         switch content {
         case .image(let data, let typeIdentifier):
-            let fileExtension = UTType(typeIdentifier)?.preferredFilenameExtension ?? "image"
+            let fileExtension = ImageFormat.filenameExtension(ofTypeIdentifier: typeIdentifier) ?? "image"
             let file = staging.appending(path: "item.\(fileExtension)")
             try data.write(to: file)
             return (file, fileExtension)
@@ -131,10 +130,9 @@ public struct ItemStore: Sendable {
             return (file, url.pathExtension)
 
         case .link(let url):
-            let file = staging.appending(path: "item.webloc")
-            let list = try PropertyListSerialization.data(fromPropertyList: ["URL": url.absoluteString], format: .xml, options: 0)
-            try list.write(to: file)
-            return (file, "webloc")
+            let file = staging.appending(path: "item.\(LinkFile.filenameExtension)")
+            try LinkFile.contents(linkingTo: url).write(to: file)
+            return (file, LinkFile.filenameExtension)
 
         case .text(let text):
             let file = staging.appending(path: "item.txt")
@@ -150,13 +148,12 @@ public struct ItemStore: Sendable {
         for number in 1...1000 {
             let name = number == 1 ? stem : "\(stem) \(number)"
             let destination = folder.appending(path: fileExtension.isEmpty ? name : "\(name).\(fileExtension)")
-            let result = file.withUnsafeFileSystemRepresentation { source in
-                destination.withUnsafeFileSystemRepresentation { target in
-                    renamex_np(source!, target!, UInt32(RENAME_EXCL))
-                }
+            do {
+                try FileManager.default.renameWithoutReplacing(file, to: destination)
+                return destination
+            } catch let error as POSIXError where error.code == .EEXIST {
+                continue
             }
-            if result == 0 { return destination }
-            guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         }
         throw StoreError.noFreeName(stem)
     }
@@ -227,12 +224,22 @@ public struct ItemStore: Sendable {
         return items.sorted { left, right in (left.captureDate, left.id) > (right.captureDate, right.id) }
     }
 
+    /// The properties of a file that say whether it is a folder and when it came to be
+    /// where it is. Only Apple's file systems record when a file was put into its folder.
+    static var itemResourceKeys: Set<URLResourceKey> {
+        #if canImport(Darwin)
+        [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
+        #else
+        [.isDirectoryKey, .creationDateKey, .contentModificationDateKey]
+        #endif
+    }
+
     /// The files in a reaction's folder that are items: not hidden, and not the file
     /// holding the folder's custom Finder icon.
     func itemFiles(of reaction: Reaction) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: folder(of: reaction),
-            includingPropertiesForKeys: [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey],
+            includingPropertiesForKeys: Array(Self.itemResourceKeys),
             options: [.skipsHiddenFiles]
         )) ?? []
         return files.filter { $0.lastPathComponent != "Icon\r" }
@@ -241,11 +248,11 @@ public struct ItemStore: Sendable {
     /// The item a file in a reaction's folder is.
     func item(at file: URL, reaction: Reaction) throws -> Item {
         let name = file.lastPathComponent
-        let values = try file.resourceValues(forKeys: [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey])
-        let record = Self.attribute(Self.recordAttributeName, of: file).flatMap { try? Self.decoder.decode(Record.self, from: $0) }
+        let values = try file.resourceValues(forKeys: Self.itemResourceKeys)
+        let record = ExtendedAttribute.value(Self.recordAttributeName, of: file)
+            .flatMap { try? Self.decoder.decode(Record.self, from: $0) }
         let provenance = record?.provenance ?? Self.provenanceFromWhereFrom(of: file)
-        let captureDate = record.map { Self.date(milliseconds: $0.captureDate) }
-            ?? values.addedToDirectoryDate ?? values.creationDate ?? Date(timeIntervalSince1970: 0)
+        let captureDate = record.map { Self.date(milliseconds: $0.captureDate) } ?? Self.dateWithoutRecord(values)
         return Item(
             id: "\(reaction.folderName)/\(name)",
             reactionIdentifier: reaction.id,
@@ -255,20 +262,24 @@ public struct ItemStore: Sendable {
         )
     }
 
-    /// What a file holds: a link for a `.webloc` file, text for a `.txt` file, and
+    /// The date of a file with no record: when it was put into its folder, where the
+    /// file system records that, else when it was made, else when it last changed.
+    static func dateWithoutRecord(_ values: URLResourceValues) -> Date {
+        #if canImport(Darwin)
+        if let added = values.addedToDirectoryDate { return added }
+        #endif
+        return values.creationDate ?? values.contentModificationDate ?? Date(timeIntervalSince1970: 0)
+    }
+
+    /// What a file holds: a link for a link file, text for a `.txt` file, and
     /// otherwise an image or a file by its extension. A link or text file that cannot be
     /// read as one is a file.
     static func payload(of file: URL, isDirectory: Bool) -> Item.Payload {
         let name = file.lastPathComponent
         if isDirectory { return .file(fileName: name) }
         switch file.pathExtension.lowercased() {
-        case "webloc":
-            if let data = try? Data(contentsOf: file),
-               let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-               let address = list["URL"] as? String,
-               let url = URL(string: address) {
-                return .link(url)
-            }
+        case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension:
+            if let url = LinkFile.url(in: file) { return .link(url) }
         case "txt":
             if let handle = try? FileHandle(forReadingFrom: file) {
                 defer { try? handle.close() }
@@ -279,19 +290,17 @@ public struct ItemStore: Sendable {
                 return .text("")
             }
         default:
-            if UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) ?? false {
+            if ImageFormat.isImage(filenameExtension: file.pathExtension) {
                 return .image(fileName: name)
             }
         }
         return .file(fileName: name)
     }
 
-    /// The provenance of a file with no record: the addresses the Finder shows as
-    /// "Where from", which browsers write on what they download.
+    /// The provenance of a file with no record: the addresses the platform keeps on it
+    /// (see `WhereFrom`), which browsers write on what they download.
     static func provenanceFromWhereFrom(of file: URL) -> Provenance {
-        let addresses = attribute(whereFromAttributeName, of: file)
-            .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String] } ?? []
-        let urls = addresses.compactMap { URL(string: $0) }
+        let urls = WhereFrom.addresses(of: file).compactMap { URL(string: $0) }
         return Provenance(method: nil, sourceURL: urls.first, pageURL: urls.dropFirst().first)
     }
 
@@ -359,25 +368,4 @@ public struct ItemStore: Sendable {
     }
 
     static var decoder: JSONDecoder { JSONDecoder() }
-
-    static func setAttribute(_ name: String, to data: Data, on file: URL) throws {
-        let result = data.withUnsafeBytes { bytes in
-            file.withUnsafeFileSystemRepresentation { path in
-                setxattr(path!, name, bytes.baseAddress, bytes.count, 0, XATTR_NOFOLLOW)
-            }
-        }
-        if result != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-    }
-
-    /// The value of an extended attribute, or nil when the file has none of that name.
-    public static func attribute(_ name: String, of file: URL) -> Data? {
-        file.withUnsafeFileSystemRepresentation { path -> Data? in
-            guard let path else { return nil }
-            let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
-            guard size >= 0 else { return nil }
-            var data = Data(count: size)
-            let read = data.withUnsafeMutableBytes { getxattr(path, name, $0.baseAddress, size, 0, XATTR_NOFOLLOW) }
-            return read == size ? data : nil
-        }
-    }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import UniformTypeIdentifiers
 
 /// A request the browser extension sends to the application, one JSON object per message.
 ///
@@ -301,10 +300,10 @@ public enum BrowserCapturePlanner {
         let header = string[string.index(string.startIndex, offsetBy: prefix.count)..<comma].lowercased()
         let parts = header.split(separator: ";").map(String.init)
         guard let mimeType = parts.first, mimeType.hasPrefix("image/"), parts.contains("base64"),
-              let type = UTType(mimeType: mimeType), type.conforms(to: .image),
+              let typeIdentifier = ImageFormat.typeIdentifier(ofMediaType: mimeType),
               let data = Data(base64Encoded: String(string[string.index(after: comma)...])),
               !data.isEmpty, data.count <= maximumInlineImageSize
         else { return nil }
-        return (data, type.identifier)
+        return (data, typeIdentifier)
     }
 }

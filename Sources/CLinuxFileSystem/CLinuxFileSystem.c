@@ -1,0 +1,21 @@
+#if defined(__linux__)
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include "CLinuxFileSystem.h"
+
+// The flag of the `renameat2` system call that makes it fail rather than replace.
+#ifndef RENAME_NOREPLACE
+#define RENAME_NOREPLACE (1 << 0)
+#endif
+
+int linux_rename_without_replacing(const char *source, const char *destination) {
+    // The system call itself: not every C library has a function for it.
+    return (int)syscall(SYS_renameat2, AT_FDCWD, source, AT_FDCWD, destination, RENAME_NOREPLACE);
+}
+#else
+// Nothing on other platforms; the declaration keeps the file from being empty.
+typedef int c_linux_file_system_is_empty_here;
+#endif

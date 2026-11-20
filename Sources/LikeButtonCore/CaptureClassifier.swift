@@ -1,5 +1,4 @@
 import Foundation
-import UniformTypeIdentifiers
 
 /// Chooses the most faithful capture from the representations of one dragged or copied item.
 ///
@@ -49,7 +48,7 @@ public enum CaptureClassifier {
     static func bestImage(in representations: [Representation]) -> Representation? {
         let images = representations.filter { representation in
             !representation.data.isEmpty
-                && (UTType(representation.typeIdentifier)?.conforms(to: .image) ?? false)
+                && ImageFormat.isImage(typeIdentifier: representation.typeIdentifier)
         }
         func rank(_ representation: Representation) -> Int {
             if let index = preferredImageTypes.firstIndex(of: representation.typeIdentifier) {
@@ -87,8 +86,13 @@ public enum CaptureClassifier {
         return URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Resolves a file reference address (`file:///.file/id=…`) to a path address.
+    /// The address of a file as a path. Apple platforms also name a file by reference
+    /// (`file:///.file/id=…`), which is resolved to its path.
     private static func filePathURL(_ url: URL) -> URL {
+        #if canImport(Darwin)
         ((url as NSURL).filePathURL ?? url).standardizedFileURL
+        #else
+        url.standardizedFileURL
+        #endif
     }
 }

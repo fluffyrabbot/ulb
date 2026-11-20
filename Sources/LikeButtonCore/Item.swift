@@ -59,7 +59,7 @@ public struct Item: Identifiable, Sendable, Equatable {
         case image(fileName: String)
         /// Any other file, or a folder.
         case file(fileName: String)
-        /// A link, kept as a `.webloc` file.
+        /// A link, kept as a link file: `.webloc` or `.url`.
         case link(URL)
         /// Text, kept as a `.txt` file.
         case text(String)

@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// The reactions of a store, which are its folders.
@@ -34,18 +33,34 @@ extension ItemStore {
     /// The folders of the root that are reactions, in the order of their names.
     func reactionFolders() -> [URL] {
         let entries = (try? FileManager.default.contentsOfDirectory(
-            at: rootDirectory, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles]
+            at: rootDirectory, includingPropertiesForKeys: Array(Self.folderResourceKeys), options: [.skipsHiddenFiles]
         )) ?? []
         return entries
-            .filter {
-                let values = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-                return values?.isDirectory == true && values?.isPackage != true
-            }
+            .filter { Self.isReactionFolder((try? $0.resourceValues(forKeys: Self.folderResourceKeys)) ?? URLResourceValues()) }
             .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: [.literal]) == .orderedAscending }
     }
 
+    /// The properties that say whether an entry of the root is a reaction's folder.
+    /// Only Apple platforms have packages: folders their file manager shows as files.
+    static var folderResourceKeys: Set<URLResourceKey> {
+        #if canImport(Darwin)
+        [.isDirectoryKey, .isPackageKey]
+        #else
+        [.isDirectoryKey]
+        #endif
+    }
+
+    static func isReactionFolder(_ values: URLResourceValues) -> Bool {
+        #if canImport(Darwin)
+        values.isDirectory == true && values.isPackage != true
+        #else
+        values.isDirectory == true
+        #endif
+    }
+
     func reactionRecord(of folder: URL) -> ReactionRecord? {
-        Self.attribute(Self.reactionAttributeName, of: folder).flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
+        ExtendedAttribute.value(Self.reactionAttributeName, of: folder)
+            .flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
     }
 
     /// The store's reactions as their folders are now, in the button's order.
@@ -120,7 +135,7 @@ extension ItemStore {
 
     func writeRecord(of reaction: Reaction) throws {
         let record = ReactionRecord(version: Self.reactionRecordVersion, id: reaction.id, icon: reaction.icon)
-        try Self.setAttribute(Self.reactionAttributeName, to: Self.encoder.encode(record), on: folder(of: reaction))
+        try ExtendedAttribute.set(Self.reactionAttributeName, to: Self.encoder.encode(record), on: folder(of: reaction))
     }
 
     func writeReactionOrder(_ identifiers: [String]) throws {
@@ -167,19 +182,18 @@ extension ItemStore {
         return reactions
     }
 
-    /// Renames a folder within its directory, never over another one. A change of case
-    /// alone is a plain rename, since the file system takes both names for one.
+    /// Renames a folder within its directory, never over another one. Where the file
+    /// system takes upper and lower case for the same, a change of case alone finds the
+    /// new name taken by the folder itself, and is then a plain rename.
     static func renameFolder(_ folder: URL, to name: String) throws {
+        let fileManager = FileManager.default
         let destination = folder.deletingLastPathComponent().appending(path: name, directoryHint: .isDirectory)
-        let sameNameIgnoringCase = folder.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame
-        let result = folder.withUnsafeFileSystemRepresentation { source in
-            destination.withUnsafeFileSystemRepresentation { target in
-                sameNameIgnoringCase ? rename(source!, target!) : renamex_np(source!, target!, UInt32(RENAME_EXCL))
-            }
+        do {
+            try fileManager.renameWithoutReplacing(folder, to: destination)
+        } catch let error as POSIXError where error.code == .EEXIST {
+            guard fileManager.isSameFile(folder, destination) else { throw StoreError.nameTaken(name) }
+            try fileManager.moveItem(at: folder, to: destination)
         }
-        if result == 0 { return }
-        if errno == EEXIST { throw StoreError.nameTaken(name) }
-        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 
     // MARK: - Editing

@@ -64,7 +64,7 @@ final class TemporaryStore {
         #expect(try Data(contentsOf: temporary.store.fileURL(of: saved)) == Data([0x89, 0x50]))
     }
 
-    @Test func savedLinkIsAWeblocFileReadBackWithItsProvenance() throws {
+    @Test func savedLinkIsALinkFileReadBackWithItsProvenance() throws {
         let temporary = try TemporaryStore()
         let address = URL(string: "https://example.com/article?a=1&b=2")!
         let application = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
@@ -73,16 +73,42 @@ final class TemporaryStore {
             reaction: love, method: .drop, application: application, date: date
         )
         #expect(try temporary.store.items() == [saved])
-        #expect(saved.id == "❤️ Love/\(prefix) An article.webloc")
+        #expect(saved.id == "❤️ Love/\(prefix) An article.\(LinkFile.filenameExtension)")
         #expect(saved.payload == .link(address))
         #expect(saved.provenance == Provenance(method: .drop, application: application, title: "An article"))
         #expect(saved.captureDate == date)
         #expect(temporary.store.payloadFileURL(of: saved) == nil)
+        let contents = try Data(contentsOf: temporary.store.fileURL(of: saved))
+        #if canImport(Darwin)
         // The Finder opens a .webloc file at the address its URL key holds.
-        let list = try PropertyListSerialization.propertyList(
-            from: Data(contentsOf: temporary.store.fileURL(of: saved)), format: nil
-        ) as? [String: String]
+        #expect(LinkFile.filenameExtension == "webloc")
+        let list = try PropertyListSerialization.propertyList(from: contents, format: nil) as? [String: String]
         #expect(list == ["URL": address.absoluteString])
+        #else
+        // A file manager opens a .url file at the address its URL key holds.
+        #expect(LinkFile.filenameExtension == "url")
+        #expect(String(decoding: contents, as: UTF8.self) == "[InternetShortcut]\r\nURL=https://example.com/article?a=1&b=2\r\n")
+        #endif
+    }
+
+    @Test func aLinkFileOfEitherFormIsALinkOnEveryPlatform() throws {
+        let temporary = try TemporaryStore()
+        let folder = temporary.store.folder(of: love)
+        try PropertyListSerialization.data(fromPropertyList: ["URL": "https://example.com/mac"], format: .xml, options: 0)
+            .write(to: folder.appending(path: "From a Mac.webloc"))
+        try LinkFile.internetShortcut(linkingTo: URL(string: "https://example.com/elsewhere?a=1&b=2")!)
+            .write(to: folder.appending(path: "From elsewhere.url"))
+        // As Windows writes one: other sections and keys, and the key in another case.
+        try Data("[{000214A0-0000-0000-C000-000000000046}]\r\nProp3=19,2\r\n[InternetShortcut]\r\nIDList=\r\nurl=https://example.com/windows\r\n".utf8)
+            .write(to: folder.appending(path: "From Windows.URL"))
+        // A URL key outside the shortcut's section is not the link.
+        try Data("[Other]\r\nURL=https://example.com/not-this\r\n".utf8).write(to: folder.appending(path: "No shortcut.url"))
+
+        let payloads = Dictionary(uniqueKeysWithValues: try temporary.store.items().map { ($0.id, $0.payload) })
+        #expect(payloads["❤️ Love/From a Mac.webloc"] == .link(URL(string: "https://example.com/mac")!))
+        #expect(payloads["❤️ Love/From elsewhere.url"] == .link(URL(string: "https://example.com/elsewhere?a=1&b=2")!))
+        #expect(payloads["❤️ Love/From Windows.URL"] == .link(URL(string: "https://example.com/windows")!))
+        #expect(payloads["❤️ Love/No shortcut.url"] == .file(fileName: "No shortcut.url"))
     }
 
     @Test func savedTextIsATextFileNamedByItsFirstLine() throws {
@@ -116,10 +142,42 @@ final class TemporaryStore {
             ),
             reaction: love, method: .browserExtension, date: date
         )
-        let data = try #require(ItemStore.attribute(ItemStore.whereFromAttributeName, of: temporary.store.fileURL(of: saved)))
+        let file = temporary.store.fileURL(of: saved)
+        #if canImport(Darwin)
+        let data = try #require(ExtendedAttribute.value("com.apple.metadata:kMDItemWhereFroms", of: file))
         let addresses = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String]
         #expect(addresses == ["https://pbs.twimg.com/media/A?name=orig", "https://x.com/NASA/status/1"])
+        #else
+        // The attributes freedesktop.org names, which Linux browsers write on downloads.
+        let origin = try #require(ExtendedAttribute.value("xdg.origin.url", of: file))
+        let referrer = try #require(ExtendedAttribute.value("xdg.referrer.url", of: file))
+        #expect(String(decoding: origin, as: UTF8.self) == "https://pbs.twimg.com/media/A?name=orig")
+        #expect(String(decoding: referrer, as: UTF8.self) == "https://x.com/NASA/status/1")
+        #endif
     }
+
+    #if os(Linux)
+    @Test func attributesAreKeptInTheNamespaceLinuxGivesAPersonsPrograms() throws {
+        #expect(ExtendedAttribute.platformName("xdg.origin.url") == "user.xdg.origin.url")
+        #expect(ExtendedAttribute.platformName(ItemStore.recordAttributeName) == "user.io.github.fluffyrabbot.universal-like-button.record")
+    }
+
+    @Test func anItemWhoseRecordTheFileSystemCannotHoldIsStoredWithoutIt() throws {
+        let temporary = try TemporaryStore()
+        // Linux holds no attribute value over 64 KB, on any file system.
+        let title = String(repeating: "long ", count: 20_000)
+        let saved = try temporary.store.save(
+            Capture(content: .text("kept"), title: title, pageURL: URL(string: "https://example.com/page")),
+            reaction: love, method: .clipboard, date: date
+        )
+        #expect(saved.payload == .text("kept"))
+        #expect(saved.provenance.method == nil)
+        #expect(ExtendedAttribute.value(ItemStore.recordAttributeName, of: temporary.store.fileURL(of: saved)) == nil)
+        // The page's address is short enough to keep where the platform keeps it.
+        #expect(saved.provenance.sourceURL == URL(string: "https://example.com/page"))
+        #expect(try temporary.store.items() == [saved])
+    }
+    #endif
 
     @Test func savedFileIsCopiedUnderItsOwnNameAndClassifiedByItsExtension() throws {
         let temporary = try TemporaryStore()
@@ -192,7 +250,7 @@ final class TemporaryStore {
             Capture(content: .file(temporary.directory)), reaction: love, method: .drop, date: date
         )
         #expect(saved.payload == .link(temporary.directory))
-        #expect(saved.id.hasSuffix(".webloc"))
+        #expect(saved.id.hasSuffix(".\(LinkFile.filenameExtension)"))
     }
 
     @Test func missingFileFailsAndLeavesNothingBehind() throws {
@@ -276,10 +334,15 @@ final class TemporaryStore {
         let file = temporary.store.folder(of: love).appending(path: "downloaded.pdf")
         try Data([1]).write(to: file)
         // What a browser writes on a file it downloads.
+        #if canImport(Darwin)
         let addresses = try PropertyListSerialization.data(
             fromPropertyList: ["https://example.com/a.pdf", "https://example.com/page"], format: .binary, options: 0
         )
-        try ItemStore.setAttribute(ItemStore.whereFromAttributeName, to: addresses, on: file)
+        try ExtendedAttribute.set("com.apple.metadata:kMDItemWhereFroms", to: addresses, on: file)
+        #else
+        try ExtendedAttribute.set("xdg.origin.url", to: Data("https://example.com/a.pdf".utf8), on: file)
+        try ExtendedAttribute.set("xdg.referrer.url", to: Data("https://example.com/page".utf8), on: file)
+        #endif
 
         let item = try #require(try temporary.store.items().first)
         #expect(item.id == "❤️ Love/downloaded.pdf")
@@ -300,14 +363,15 @@ final class TemporaryStore {
     @Test func aDamagedRecordOrUnreadableLinkStillLeavesTheFileAnItem() throws {
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(Capture(content: .text("kept")), reaction: love, method: .drop, date: date)
-        try ItemStore.setAttribute(ItemStore.recordAttributeName, to: Data("not json".utf8), on: temporary.store.fileURL(of: saved))
-        let broken = temporary.store.folder(of: love).appending(path: "broken.webloc")
-        try Data("not a property list".utf8).write(to: broken)
+        try ExtendedAttribute.set(ItemStore.recordAttributeName, to: Data("not json".utf8), on: temporary.store.fileURL(of: saved))
+        try Data("not a property list".utf8).write(to: temporary.store.folder(of: love).appending(path: "broken.webloc"))
+        try Data("not a shortcut".utf8).write(to: temporary.store.folder(of: love).appending(path: "broken.url"))
 
         let items = try temporary.store.items()
-        #expect(items.count == 2)
+        #expect(items.count == 3)
         #expect(items.contains { $0.payload == .text("kept") })
         #expect(items.contains { $0.payload == .file(fileName: "broken.webloc") })
+        #expect(items.contains { $0.payload == .file(fileName: "broken.url") })
         #expect(items.allSatisfy { $0.provenance.method == nil })
     }
 
