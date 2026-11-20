@@ -68,13 +68,12 @@ export function temporaryDirectory(name) {
 }
 
 const recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record";
-const reactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction";
+const reactionRecordFileName = ".reaction.json";
 
-/** The identifier recorded on a reaction's folder, or null when it has none. */
+/** The identifier recorded in a reaction's folder, or null when it has none. */
 async function reactionIdentifierOf(folder) {
   try {
-    const { stdout } = await execFileAsync("/usr/bin/xattr", ["-p", reactionAttributeName, folder]);
-    return JSON.parse(stdout).id ?? null;
+    return JSON.parse(await readFile(path.join(folder, reactionRecordFileName), "utf8")).id ?? null;
   } catch {
     return null;
   }

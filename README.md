@@ -229,12 +229,18 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   event stream reports whoever makes the change. Hidden files, and anything outside
   the reactions' folders, are not part of the history.
 - **Reactions are folders too.** Every folder of the store that is not hidden is a
-  reaction, so the Finder can make, rename and remove them. An extended attribute on
-  the folder records its identifier and Tabler icon; the identifier survives renaming,
-  so the browser's menus and items still name the same reaction. A folder with no
-  record is read with an identifier made from its name, the same in every process, and
-  the application then records it; a copy that repeats another folder's identifier is
-  given its own. The order is the hidden `.reaction-order` file, one identifier per
+  reaction, so the Finder can make, rename and remove them. The hidden
+  `.reaction.json` in the folder records its identifier and Tabler icon; the
+  identifier survives renaming, so the browser's menus and items still name the same
+  reaction. The record is a file, not an attribute on the folder, because a file goes
+  wherever the folder does: through an archive, a synchronised folder, or a disk in a
+  format with no attributes, to any platform. Versions before this kept it as an
+  extended attribute on the folder; that is read where a folder has no file, the file
+  is then written from it, and the attribute is left in place for such a version still
+  running. A folder with no record is read with an identifier made from its name, the
+  same in every process, and the application then records it; a copy that repeats
+  another folder's identifier is given its own. The order is the hidden
+  `.reaction-order` file, one identifier per
   line; folders it does not list follow by name. A picture is the hidden
   `.reaction.png` in the folder, 128 pixels square, and is also set as the folder's
   icon in the Finder. A new store starts with Like, Love, Favorite, Read Later and

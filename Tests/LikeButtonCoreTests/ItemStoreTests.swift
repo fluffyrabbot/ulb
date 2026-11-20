@@ -60,7 +60,7 @@ final class TemporaryStore {
         #expect(prefix.count == "2027-01-15 08.00".count)
         #expect(saved.id == "❤️ Love/\(prefix) NASA on X.png")
         #expect(saved.payload == .image(fileName: "\(prefix) NASA on X.png"))
-        #expect(temporary.names(in: temporary.store.folder(of: love)) == ["\(prefix) NASA on X.png"])
+        #expect(temporary.names(in: temporary.store.folder(of: love)) == [".reaction.json", "\(prefix) NASA on X.png"])
         #expect(try Data(contentsOf: temporary.store.fileURL(of: saved)) == Data([0x89, 0x50]))
     }
 

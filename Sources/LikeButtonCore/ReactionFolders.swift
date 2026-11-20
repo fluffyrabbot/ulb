@@ -3,11 +3,12 @@ import Foundation
 /// The reactions of a store, which are its folders.
 ///
 /// Every folder in the store's root that is not hidden is a reaction. Its name gives the
-/// reaction's emoji and title (see `Reaction.parse(folderName:)`); an extended attribute
-/// on the folder records the reaction's identifier and icon; a hidden `.reaction.png`
-/// in it is the reaction's picture. The hidden `.reaction-order` file in the root lists
-/// identifiers in the order the button shows them; folders it does not list follow, in
-/// the order of their names.
+/// reaction's emoji and title (see `Reaction.parse(folderName:)`); a hidden
+/// `.reaction.json` in it records the reaction's identifier and icon; a hidden
+/// `.reaction.png` in it is the reaction's picture. Both are ordinary files, so they
+/// go wherever the folder is copied or synchronised, to any platform. The hidden
+/// `.reaction-order` file in the root lists identifiers in the order the button shows
+/// them; folders it does not list follow, in the order of their names.
 ///
 /// So a folder made in the Finder is a new reaction, and renaming one renames its
 /// reaction. A folder with no record yet is read with an identifier made from its title,
@@ -15,13 +16,18 @@ import Foundation
 /// A folder whose record repeats another's identifier, as a copy made in the Finder
 /// does, is read as having no record.
 extension ItemStore {
-    /// The extended attribute on a reaction's folder holding its identifier and icon.
-    public static let reactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction"
+    /// The hidden file in a reaction's folder holding its identifier and icon.
+    static let reactionRecordFileName = ".reaction.json"
+    /// The extended attribute on a reaction's folder where versions before the file kept
+    /// the record. It is read only where there is no file, which `prepareReactions()`
+    /// then writes from it. It is left on the folder, so such a version still running
+    /// reads the reactions it knew.
+    static let earlierReactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction"
     static let reactionOrderFileName = ".reaction-order"
     static let reactionImageFileName = ".reaction.png"
     static let reactionRecordVersion = 1
 
-    /// What a reaction folder's attribute holds.
+    /// What a reaction's record file holds.
     struct ReactionRecord: Codable, Equatable {
         var version: Int
         var id: String
@@ -58,9 +64,22 @@ extension ItemStore {
         #endif
     }
 
-    func reactionRecord(of folder: URL) -> ReactionRecord? {
-        ExtendedAttribute.value(Self.reactionAttributeName, of: folder)
+    func reactionRecordFile(in folder: URL) -> URL {
+        folder.appending(path: Self.reactionRecordFileName)
+    }
+
+    /// The record in a folder's file; nil when there is no file or it cannot be read as one.
+    func reactionRecordInFile(of folder: URL) -> ReactionRecord? {
+        (try? Data(contentsOf: reactionRecordFile(in: folder)))
             .flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
+    }
+
+    /// A folder's record: the one in its file, else the one an earlier version kept on
+    /// the folder itself.
+    func reactionRecord(of folder: URL) -> ReactionRecord? {
+        reactionRecordInFile(of: folder)
+            ?? ExtendedAttribute.value(Self.earlierReactionAttributeName, of: folder)
+                .flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
     }
 
     /// The store's reactions as their folders are now, in the button's order.
@@ -135,7 +154,7 @@ extension ItemStore {
 
     func writeRecord(of reaction: Reaction) throws {
         let record = ReactionRecord(version: Self.reactionRecordVersion, id: reaction.id, icon: reaction.icon)
-        try ExtendedAttribute.set(Self.reactionAttributeName, to: Self.encoder.encode(record), on: folder(of: reaction))
+        try Self.encoder.encode(record).write(to: reactionRecordFile(in: folder(of: reaction)), options: .atomic)
     }
 
     func writeReactionOrder(_ identifiers: [String]) throws {
@@ -147,7 +166,8 @@ extension ItemStore {
     /// Makes the store ready to use and returns its reactions. A store with no reaction
     /// gets the standard ones. A folder named by a standard reaction's title alone, as
     /// stores before emoji were, is renamed to carry the emoji. Every reaction without a
-    /// record of its own gets one.
+    /// record file of its own gets one, which also moves a record an earlier version
+    /// kept on the folder into the file.
     @discardableResult
     public func prepareReactions() throws -> [Reaction] {
         let fileManager = FileManager.default
@@ -169,7 +189,7 @@ extension ItemStore {
             }
         }
         var reactions = reactions()
-        for reaction in reactions where reactionRecord(of: folder(of: reaction))?.id != reaction.id {
+        for reaction in reactions where reactionRecordInFile(of: folder(of: reaction))?.id != reaction.id {
             try writeRecord(of: reaction)
         }
         // A store from before the order was kept lists the standard reactions in their

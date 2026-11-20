@@ -141,6 +141,78 @@ import Testing
         #expect(temporary.names(in: temporary.store.rootDirectory).contains("😍 adore"))
     }
 
+    @Test func aReactionsRecordIsAHiddenFileOfItsFolder() throws {
+        let temporary = try TemporaryStore()
+        let star = try #require(temporary.store.reactions().first { $0.id == "star" })
+        let folder = temporary.store.folder(of: star)
+        #expect(temporary.names(in: folder) == [".reaction.json"])
+        let text = try String(contentsOf: temporary.store.reactionRecordFile(in: folder), encoding: .utf8)
+        let record = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        #expect(record["id"] as? String == "star")
+        #expect(record["version"] as? Int == ItemStore.reactionRecordVersion)
+        // The record is no item, and nothing is kept on the folder itself.
+        #expect(try temporary.store.items().isEmpty)
+        #expect(ExtendedAttribute.value(ItemStore.earlierReactionAttributeName, of: folder) == nil)
+    }
+
+    @Test func aFolderCopiedWithItsRecordIsStillThatReaction() throws {
+        // The record travels with the folder through anything that copies files, which
+        // an attribute on the folder did not.
+        let temporary = try TemporaryStore()
+        var love = try #require(temporary.store.reactions().first { $0.id == "heart" })
+        love.icon = icon
+        try temporary.store.updateReaction(love)
+        let elsewhere = try TemporaryStore()
+        try FileManager.default.removeItem(at: elsewhere.store.rootDirectory)
+        try FileManager.default.createDirectory(at: elsewhere.store.rootDirectory, withIntermediateDirectories: true)
+        let copy = elsewhere.store.rootDirectory.appending(path: "Anything at all", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: false)
+        try Data(contentsOf: temporary.store.reactionRecordFile(in: temporary.store.folder(of: love)))
+            .write(to: elsewhere.store.reactionRecordFile(in: copy))
+        let reactions = try elsewhere.store.prepareReactions()
+        #expect(reactions.map(\.id) == ["heart"])
+        #expect(reactions.first?.icon == icon)
+        #expect(reactions.first?.title == "Anything at all")
+    }
+
+    @Test func aRecordKeptOnTheFolderByAnEarlierVersionIsWrittenToTheFile() throws {
+        let temporary = try TemporaryStore()
+        let root = temporary.store.rootDirectory
+        try FileManager.default.removeItem(at: root)
+        let music = folder(temporary, "🎵 Tunes")
+        try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
+        let earlier = Data(#"{"version":1,"id":"music","icon":{"name":"music","tint":"purple"}}"#.utf8)
+        do {
+            try ExtendedAttribute.set(ItemStore.earlierReactionAttributeName, to: earlier, on: music)
+        } catch {
+            // A file system that keeps no attributes never held such a record.
+            return
+        }
+        let reactions = try temporary.store.prepareReactions()
+        #expect(reactions.map(\.id) == ["music"])
+        #expect(reactions.first?.icon == icon)
+        #expect(temporary.store.reactionRecordInFile(of: music)?.id == "music")
+        #expect(temporary.store.reactionRecordInFile(of: music)?.icon == icon)
+        // The earlier record stays where it was, for an earlier version still running,
+        // and is read no more: the file is the record.
+        #expect(ExtendedAttribute.value(ItemStore.earlierReactionAttributeName, of: music) == earlier)
+        var edited = try #require(reactions.first)
+        edited.icon = ReactionIcon(name: "heart", tint: .red)
+        try temporary.store.updateReaction(edited)
+        #expect(temporary.store.reactions().first?.icon == ReactionIcon(name: "heart", tint: .red))
+    }
+
+    @Test func aDamagedRecordFileIsWrittenAnew() throws {
+        let temporary = try TemporaryStore()
+        let star = try #require(temporary.store.reactions().first { $0.id == "star" })
+        let file = temporary.store.reactionRecordFile(in: temporary.store.folder(of: star))
+        try Data("not a record".utf8).write(to: file)
+        // The folder is still the standard reaction its name stands for.
+        let reactions = try temporary.store.prepareReactions()
+        #expect(reactions.contains { $0.id == "star" && $0.icon == star.icon })
+        #expect(temporary.store.reactionRecordInFile(of: temporary.store.folder(of: star))?.id == "star")
+    }
+
     @Test func aRenameNeverReplacesAnotherFolder() throws {
         let temporary = try TemporaryStore()
         try FileManager.default.createDirectory(at: folder(temporary, ".taken"), withIntermediateDirectories: false)
@@ -193,7 +265,7 @@ import Testing
         try temporary.store.setImage(Data([0x89, 0x50]), of: "star")
         let star = try #require(temporary.store.reactions().first { $0.id == "star" })
         #expect(star.hasImage)
-        #expect(temporary.names(in: temporary.store.folder(of: star)) == [".reaction.png"])
+        #expect(temporary.names(in: temporary.store.folder(of: star)) == [".reaction.json", ".reaction.png"])
         try temporary.store.setImage(nil, of: "star")
         #expect(temporary.store.reactions().first { $0.id == "star" }?.hasImage == false)
     }
