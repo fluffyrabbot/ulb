@@ -4,9 +4,9 @@ A floating reaction button for macOS. Drag an image, a file, a link or text onto
 drop on a reaction, and the content is saved to a personal history filed by reaction.
 
 The button and the history window are for the Mac. The history itself, and the
-program a browser saves through, also build and run on Linux, where the browser
-extension saves into the same folders and the file manager is the history; see
-[On Linux](#on-linux).
+program a browser saves through, also build and run on Linux and Windows, where the
+browser extension saves into the same folders and the file manager is the history; see
+[On Linux and Windows](#on-linux-and-windows).
 
 ## Use
 
@@ -92,35 +92,50 @@ half is not in the repository; it is at
 `~/.config/universal-like-button/browser-extension-key.pem` on the machine that created it,
 and is only needed to pack the extension for distribution outside a store.
 
-### On Linux
+### On Linux and Windows
 
-There is no application on Linux yet, so a program of its own, `like-button-host`, is
-what the browser starts. It needs a Swift toolchain to build and, built this way,
-Swift's runtime libraries to run. The build puts
-`UniversalLikeButton_LikeButtonCore.bundle`, which holds the icons, beside the program,
-and it must stay beside it.
+There is no application on Linux or Windows yet, so a program of its own,
+`like-button-host`, is what the browser starts. It needs a Swift toolchain to build.
+On Linux, built this way, with Swift's runtime linked in, it needs none to run. On
+Windows leave `--static-swift-stdlib` out: the toolchain there has no static form of
+what its networking library depends on, so the program needs the Swift runtime the
+toolchain installs. The build puts the core's resources, which hold the icons, beside
+the program, and they must stay beside it.
 
 ```bash
-swift build -c release --product like-button-host
+swift build -c release --product like-button-host --static-swift-stdlib
 ```
 
 ```bash
-.build/release/like-button-host install
+swift build -c release --show-bin-path
 ```
 
-The second command registers the program with the Chromium browsers in use, as the
-menu command does on a Mac; then load the extension as above. Items go to `ulb` in the
-Downloads folder the desktop names, links as `.url` files, and deleting in the file
-manager is the way to remove one. Reactions are drawn as emoji, and as icons where a
-reaction has none: nothing on Linux keeps the Show Reactions As setting yet. A
-reaction's picture is sent as it is stored, not scaled. A browser installed as a
-Flatpak or Snap package is not covered: it keeps its files elsewhere and may start no
-program outside its package.
+The second command prints where the program was put, which differs by platform; the
+commands below are run there.
 
-This has been run in a container on 64-bit ARM Linux: the test suites, and the program
-itself, registered, sent the extension's messages by a script, and fetching from a web
-server on the same machine. It has not been run under a browser on a Linux desktop,
-and Windows is not built yet.
+```bash
+./like-button-host install
+```
+
+That command registers the program with the Chromium browsers in use, as the
+menu command does on a Mac; then load the extension as above. On Linux a browser reads
+a file in its own configuration directory; on Windows it reads a key in the registry
+of the person signed in, which names one file kept in the account's local application
+data. Items go to `ulb` in the Downloads folder the desktop names, links as `.url`
+files, and deleting in the file manager is the way to remove one. Reactions are drawn
+as emoji, and as icons where a reaction has none: nothing on these platforms keeps the
+Show Reactions As setting yet. A reaction's picture is sent as it is stored, not
+scaled. A browser installed as a Flatpak or Snap package is not covered: it keeps its
+files elsewhere and may start no program outside its package.
+
+On Windows the store's own files (`.reaction.json`, `.reaction-order`, `.reaction.png`,
+`.incoming`) are hidden from the history by their leading dot, as everywhere, but
+Explorer shows them: it hides by an attribute, which the program does not set.
+
+Both are verified on real machines, not only in a container: on CachyOS (x86-64,
+Btrfs) and on Windows 11 (x86-64, NTFS), the Swift suites pass, and the extension's
+tests pass with a real Chromium starting the program as built for release. Neither has
+been used by hand in a desktop session yet.
 
 ## Build, run, test
 
@@ -142,16 +157,37 @@ open "build/Build/Products/Debug/Universal Like Button.app"
 swift test
 ```
 
-On Linux, or in a container from a Mac, the same command builds and tests everything
-but the macOS application: the core, the browser's host and the host program. The
-second form keeps the container's build apart from the Mac's.
+On Linux and Windows, or in a container from a Mac, the same command builds and tests
+everything but the macOS application: the core, the browser's host and the host
+program. The second form keeps the container's build apart from the Mac's.
 
 ```bash
 docker run --rm -v "$PWD":/source -w /source -v ulb-linux-build:/build swift:6.4 swift test --scratch-path /build
 ```
 
-The extension's tests need the application built first; they drive a Chromium build
-from Playwright's cache with a throwaway profile and a temporary store.
+One script per platform runs every suite that runs there: the Swift suites, the
+host's release build, and the extension's tests against that build. The Linux one
+needs only a container tool and Node, since Swift runs in the official image; the
+Windows one needs the Swift toolchain and Node. Each leaves the checkout as it found
+it.
+
+```bash
+sh Scripts/verify-linux.sh
+```
+
+```bash
+powershell -ExecutionPolicy Bypass -File Scripts\verify-windows.ps1
+```
+
+`.local-ci.json` gives the same two commands to the fleet's Linux and Windows
+machines, which check out a pushed commit and run them.
+
+The extension's tests need the application built first, or on Linux and Windows the
+host program; they drive a Chromium build from Playwright's cache with a throwaway
+profile and a temporary store. `LIKE_BUTTON_HOST_EXECUTABLE` names a host built
+elsewhere. On Windows the host is registered under a registry key of the person signed
+in, so the test files run one at a time there (`node --test --test-concurrency=1`), and
+the key is put back as it was.
 
 ```bash
 npm --prefix BrowserExtensionTests install
@@ -202,12 +238,14 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms and Linux. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
+| `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Reactions window, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
-| `Scripts` | Helper scripts, among them the import of the Tabler icons. |
+| `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
+| `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
@@ -227,7 +265,8 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   There is no database or index to fall out of step with the folder: the history is
   read from the folders each time anything under them changes, which a file system
   event stream reports whoever makes the change. Hidden files, and anything outside
-  the reactions' folders, are not part of the history.
+  the reactions' folders, are not part of the history. Hidden means a name that starts
+  with a dot, on every platform, so a store reads the same wherever it is carried.
 - **Reactions are folders too.** Every folder of the store that is not hidden is a
   reaction, so the Finder can make, rename and remove them. The hidden
   `.reaction.json` in the folder records its identifier and Tabler icon; the
@@ -246,6 +285,12 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   icon in the Finder. A new store starts with Like, Love, Favorite, Read Later and
   Funny, and folders named by those titles alone, as before emoji, are renamed to carry
   their emoji. The button holds at most nine.
+- **One process at a time makes a store ready.** A browser starts a host for each
+  request, so two can meet on a new store; the second once read it half-made and
+  answered with three of five reactions. Making ready is now done under a lock, the
+  hidden `.preparing` folder, since making a folder is atomic everywhere. A store
+  already ready is read without it. A lock left by a process that died is removed
+  after ten seconds, and a process that waits five goes on without it.
 - **Icons come from Tabler** (tabler.io, MIT licence, notice in
   `Sources/LikeButtonCore/Resources/TablerIcons/LICENSE`): its outline font, drawn
   with Core Text in the application and turned into SVG paths for the browser, so one
@@ -275,11 +320,15 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   two attributes freedesktop.org names (`xdg.origin.url`, `xdg.referrer.url`), and a
   file without a record is dated by when it was made. An item is stored even when the
   file system cannot hold its record, since the content matters more than the record:
-  Linux file systems keep as little as 4 KB on a file.
+  Linux file systems keep as little as 4 KB on a file. On Windows the record is a
+  named stream of the file on NTFS, and the addresses are the `Zone.Identifier` stream
+  browsers write on a download, so Windows treats a fetched file as it does one of
+  theirs.
 - **Each platform's own way is behind one name in the core.** Where platforms differ,
   the core has one type with an answer per platform, and nothing else names a
   platform's interface: `ImageFormat`, `ExtendedAttribute`, `WhereFrom`, `LinkFile`,
-  `Trash`, `XDGDirectories` and the rename that never replaces. An image's format is
+  `Trash`, `XDGDirectories`, a path in the platform's own form and the rename that
+  never replaces. An image's format is
   judged from the bytes it starts with, the same way everywhere. A new link is written
   as the file its own platform opens, `.webloc` on Apple platforms and `.url`
   elsewhere, and both are read everywhere, so a store carried between platforms keeps
@@ -305,7 +354,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 - **Deleting moves to the Trash.** Nothing in the application removes an item for good,
   so a mistaken deletion can be put back from the Trash. On Linux the Trash is the
   home trash of the freedesktop.org specification, which file managers show and put
-  back from.
+  back from, and on Windows it is the Recycle Bin.
 - **The first format is moved in once.** Versions before this kept one directory per
   item under `~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
   At launch, when the store is in its default place, each old item is copied into its
@@ -341,7 +390,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   application need not be running. The host is a target of its own, with what it
   cannot do alike everywhere given to it: the setting for how reactions are drawn, the
   scaling of a picture, and word to a running application. So the Mac's executable and
-  `like-button-host` on Linux answer the extension from the same code. Safari needs an
+  `like-button-host` on Linux and Windows answer the extension from the same code. Safari needs an
   application extension, a sandbox and a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`
   and `alarms`, plus one exception for X. Elsewhere the extension has no standing access
@@ -414,5 +463,10 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   source. An address that is null shows its control as unavailable with a sentence
   saying it is not published; a test holds the version and the minimum macOS to
   `project.yml`. The page is to be published when a notarized disk image exists.
+- **Linux and Windows are verified on the fleet's machines, from a pushed commit.** The
+  Mac cannot run either, and a container shares its kernel and file system with
+  neither a Linux desktop nor Windows. Each machine checks out the commit and runs its
+  script; the first run on real Linux found the half-made store above, which the
+  container never had. There is no hosted workflow.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
   accepted, and no request can name a file on the machine.
