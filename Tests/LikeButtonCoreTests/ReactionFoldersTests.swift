@@ -22,6 +22,8 @@ import Testing
         #expect(Reaction.parse(folderName: "❤️Love") == (nil, "❤️Love"))
         #expect(Reaction.folderName(emoji: "❤️", title: "Love") == "❤️ Love")
         #expect(Reaction.folderName(emoji: nil, title: "Love") == "Love")
+        // A name is written in the composed Unicode form, whichever form the title came in.
+        #expect(Array(Reaction.folderName(emoji: "☕️", title: "Cafe\u{301}").unicodeScalars) == Array("☕️ Caf\u{E9}".unicodeScalars))
     }
 
     @Test func aNewStoreHasTheStandardReactionsRecordedAndInOrder() throws {
@@ -108,6 +110,19 @@ import Testing
         #expect(ReactionProblem.of(emoji: "🎵", title: "love", among: reactions) == .duplicateTitle("Love"))
         #expect(ReactionProblem.of(emoji: "🎵", title: "a/b", among: reactions) == .forbiddenCharacter)
         #expect(ReactionProblem.of(emoji: "🎵", title: ".hidden", among: reactions) == .forbiddenCharacter)
+        // What some platform's file systems refuse in a name is refused on all of them.
+        for title in [#"a\b"#, "a:b", "a*b", "why?", #"so "called""#, "a<b", "a>b", "a|b", "a/\u{301}b", "bell\u{7}", "etc."] {
+            #expect(ReactionProblem.of(emoji: "🎵", title: title, among: reactions) == .forbiddenCharacter, "\(title)")
+        }
+        #expect(ReactionProblem.forbiddenCharacter.message == #"A name cannot start or end with a dot, or contain / \ : * ? " < > |."#)
+        // A folder named for a Windows device is refused; with an emoji before it, it is another name.
+        #expect(ReactionProblem.of(emoji: nil, title: "nul", among: reactions) == .deviceName("nul"))
+        #expect(ReactionProblem.of(emoji: nil, title: "COM1", among: reactions) == .deviceName("COM1"))
+        #expect(ReactionProblem.of(emoji: "🎵", title: "nul", among: reactions) == nil)
+        #expect(ReactionProblem.of(emoji: nil, title: "Console", among: reactions) == nil)
+        // A title is the same one in either Unicode form.
+        let cafe = reactions + [Reaction(id: "cafe", emoji: nil, title: "Caf\u{E9}", icon: icon)]
+        #expect(ReactionProblem.of(emoji: nil, title: "CAFE\u{301}", among: cafe) == .duplicateTitle("Caf\u{E9}"))
         #expect(ReactionProblem.of(emoji: "ab", title: "Music", among: reactions) == .notOneEmoji)
         #expect(ReactionProblem.of(emoji: "🎵", title: String(repeating: "x", count: 41), among: reactions) == .titleTooLong)
         // Renaming a reaction to its own title, in other case, is no duplicate.
@@ -139,6 +154,51 @@ import Testing
         lower.title = "adore"
         #expect(try temporary.store.updateReaction(lower).folderName == "😍 adore")
         #expect(temporary.names(in: temporary.store.rootDirectory).contains("😍 adore"))
+    }
+
+    @Test func aFolderNamedByHandKeepsItsNameWhileOnlyItsFaceIsEdited() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.removeReaction("bookmark")
+        // Names the application would not write, given in the Finder.
+        for name in ["Q: what next", "AUX"] {
+            try FileManager.default.createDirectory(at: folder(temporary, name), withIntermediateDirectories: false)
+        }
+        var question = try #require(try temporary.store.prepareReactions().first { $0.title == "Q: what next" })
+        question.icon = icon
+        #expect(try temporary.store.updateReaction(question).folderName == "Q: what next")
+        question.emoji = "❓"
+        #expect(try temporary.store.updateReaction(question).folderName == "❓ Q: what next")
+        // A new title follows the rules.
+        question.title = "Q: what now"
+        #expect(throws: ReactionProblem.forbiddenCharacter) { try temporary.store.updateReaction(question) }
+
+        var device = try #require(temporary.store.reactions().first { $0.title == "AUX" })
+        device.icon = icon
+        #expect(try temporary.store.updateReaction(device).folderName == "AUX")
+        device.emoji = "🎧"
+        #expect(try temporary.store.updateReaction(device).folderName == "🎧 AUX")
+        // Without its emoji the folder would be the device's name again.
+        device.emoji = nil
+        #expect(throws: ReactionProblem.deviceName("AUX")) { try temporary.store.updateReaction(device) }
+    }
+
+    @Test func foldersAreListedByTheComposedFormOfTheirNames() throws {
+        // "é" as one character sorts after "f"; as "e" and an accent, before it.
+        let names = ["Caf\u{E9}", "Cafe\u{301} au lait", "Caff"]
+        let sorted = names.sorted(by: ItemStore.isOrderedBefore)
+        #expect(sorted.map { Array($0.unicodeScalars) } == ["Caff", "Caf\u{E9}", "Cafe\u{301} au lait"].map { Array($0.unicodeScalars) })
+        // Two names that differ only in form have an order all the same.
+        #expect(ItemStore.isOrderedBefore("Cafe\u{301}", "Caf\u{E9}"))
+        #expect(!ItemStore.isOrderedBefore("Caf\u{E9}", "Cafe\u{301}"))
+        #expect(!ItemStore.isOrderedBefore("Love", "Love"))
+    }
+
+    @Test func aNewReactionsIdentifierIsInTheComposedForm() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.removeReaction("bookmark")
+        let added = try temporary.store.addReaction(emoji: nil, title: "Cafe\u{301}", icon: icon)
+        #expect(Array(added.id.unicodeScalars) == Array("caf\u{E9}".unicodeScalars))
+        #expect(Array(added.folderName.unicodeScalars) == Array("Caf\u{E9}".unicodeScalars))
     }
 
     @Test func aReactionsRecordIsAHiddenFileOfItsFolder() throws {

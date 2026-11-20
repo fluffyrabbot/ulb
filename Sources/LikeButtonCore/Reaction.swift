@@ -141,9 +141,16 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
         self.folderName = folderName ?? Self.folderName(emoji: emoji, title: title)
     }
 
-    /// The folder name a reaction with this emoji and title is given.
+    /// The folder name a reaction with this emoji and title is given, in the Unicode
+    /// form names are written in.
     public static func folderName(emoji: String?, title: String) -> String {
-        emoji.map { "\($0) \(title)" } ?? title
+        PortableFileName.composed(emoji.map { "\($0) \(title)" } ?? title)
+    }
+
+    /// Whether two titles are one: the same letters, whatever their case and whichever
+    /// Unicode form an accented letter is in.
+    public static func isSameTitle(_ one: String, _ other: String) -> Bool {
+        PortableFileName.composed(one).caseInsensitiveCompare(PortableFileName.composed(other)) == .orderedSame
     }
 
     /// The emoji and title a folder's name stands for: a leading emoji followed by
@@ -188,8 +195,11 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
 public enum ReactionProblem: Error, Equatable, Sendable {
     case emptyTitle
     case titleTooLong
-    /// The title starts with a dot or holds a slash or colon, which a folder name cannot.
+    /// The title starts or ends with a dot, or holds a character a folder name cannot
+    /// on some platform (see `PortableFileName`).
     case forbiddenCharacter
+    /// The reaction's folder would have a name Windows keeps for a device.
+    case deviceName(String)
     case duplicateTitle(String)
     case notOneEmoji
     case tooMany
@@ -198,7 +208,8 @@ public enum ReactionProblem: Error, Equatable, Sendable {
         switch self {
         case .emptyTitle: "A reaction needs a name."
         case .titleTooLong: "Use at most \(Reaction.maximumTitleLength) characters."
-        case .forbiddenCharacter: "A name cannot start with a dot or contain / or :."
+        case .forbiddenCharacter: #"A name cannot start or end with a dot, or contain / \ : * ? " < > |."#
+        case .deviceName(let name): "A folder cannot be named \(name) on Windows. Try another name."
         case .duplicateTitle(let title): "\(title) is already a reaction. Try another name."
         case .notOneEmoji: "Choose exactly one emoji."
         case .tooMany: "The button holds at most \(Reaction.maximumCount) reactions."
@@ -207,18 +218,26 @@ public enum ReactionProblem: Error, Equatable, Sendable {
 
     /// The first problem with giving a reaction this emoji and title among `reactions`,
     /// or nil when there is none. The reaction `excluding` names is the one being
-    /// edited, so its own title is no duplicate.
+    /// edited, so its own title is no duplicate. The title it already has is taken as
+    /// it is: a folder named by hand may hold what the application would not write,
+    /// and its reaction can still be given another emoji or icon.
     public static func of(emoji: String?, title: String, among reactions: [Reaction], excluding identifier: String? = nil) -> ReactionProblem? {
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return .emptyTitle }
-        if trimmed.count > Reaction.maximumTitleLength { return .titleTooLong }
-        if trimmed.hasPrefix(".") || trimmed.contains("/") || trimmed.contains(":")
-            || trimmed.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
-            return .forbiddenCharacter
+        let edited = reactions.first { $0.id == identifier }
+        if edited?.title != trimmed {
+            if trimmed.count > Reaction.maximumTitleLength { return .titleTooLong }
+            if trimmed.hasPrefix(".") || trimmed.hasSuffix(".") || trimmed.contains(where: PortableFileName.isForbidden) {
+                return .forbiddenCharacter
+            }
         }
         if let emoji, !Reaction.isSingleEmoji(emoji) { return .notOneEmoji }
+        if edited?.title != trimmed || edited?.emoji != emoji {
+            let folderName = Reaction.folderName(emoji: emoji, title: trimmed)
+            if PortableFileName.isDeviceName(folderName) { return .deviceName(folderName) }
+        }
         let others = reactions.filter { $0.id != identifier }
-        if let existing = others.first(where: { $0.title.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+        if let existing = others.first(where: { Reaction.isSameTitle($0.title, trimmed) }) {
             return .duplicateTitle(existing.title)
         }
         if identifier == nil, reactions.count >= Reaction.maximumCount { return .tooMany }

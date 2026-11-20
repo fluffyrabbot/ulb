@@ -202,7 +202,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms and Linux. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms and Linux. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
@@ -284,6 +284,18 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   as the file its own platform opens, `.webloc` on Apple platforms and `.url`
   elsewhere, and both are read everywhere, so a store carried between platforms keeps
   its links. The macOS targets are declared only when the package is built on a Mac.
+- **A name is one every platform takes.** Windows is the strictest about names: it
+  refuses `/ \ : * ? " < > |` and control characters, drops a dot or space a name ends
+  with, and keeps `CON`, `NUL`, `COM1` and their like for devices. The names the
+  application makes follow that everywhere, so a store carried to another platform
+  arrives whole: in an item's name a separator becomes a hyphen, a double quotation
+  mark a single one, and the rest are left out; a reaction's title holding any of them
+  is refused, as is one whose folder would be named for a device. Names are written
+  in the composed Unicode form (NFC), and titles are compared and folders ordered in
+  it, since Linux and Windows take the two forms of an accented letter for two names
+  where a Mac takes them for one. The rules are defined once, in `PortableFileName`.
+  A folder named by hand keeps its name, whatever it holds, while only its emoji,
+  icon or picture is edited.
 - **Saves are atomic and never overwrite.** An item is written under the hidden
   `.incoming` folder, then moved into its reaction's folder under the first free name
   (`name`, `name 2`, `name 3`…) by a rename that fails rather than replace a file. The

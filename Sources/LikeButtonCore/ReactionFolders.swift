@@ -43,7 +43,16 @@ extension ItemStore {
         )) ?? []
         return entries
             .filter { Self.isReactionFolder((try? $0.resourceValues(forKeys: Self.folderResourceKeys)) ?? URLResourceValues()) }
-            .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: [.literal]) == .orderedAscending }
+            .sorted { Self.isOrderedBefore($0.lastPathComponent, $1.lastPathComponent) }
+    }
+
+    /// The order of two folder names: by their characters in the composed Unicode form,
+    /// so a store lists alike on a file system that keeps names in another form; two
+    /// names that differ only in form are ordered by what they hold.
+    static func isOrderedBefore(_ one: String, _ other: String) -> Bool {
+        let byForm = PortableFileName.composed(one).compare(PortableFileName.composed(other), options: [.literal])
+        if byForm != .orderedSame { return byForm == .orderedAscending }
+        return Array(one.unicodeScalars).lexicographicallyPrecedes(Array(other.unicodeScalars)) { $0.value < $1.value }
     }
 
     /// The properties that say whether an entry of the root is a reaction's folder.
@@ -125,15 +134,16 @@ extension ItemStore {
     }
 
     /// The identifier a new reaction gets: a standard reaction's own for its title,
-    /// else one made from the title's letters and digits, numbered when taken.
+    /// else one made from the title's letters and digits, numbered when taken. It is
+    /// in the composed Unicode form, so it is the same text on every platform.
     static func newIdentifier(title: String, used: inout Set<String>) -> String {
-        if let standard = Reaction.standard.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }),
+        if let standard = Reaction.standard.first(where: { Reaction.isSameTitle($0.title, title) }),
            !used.contains(standard.id) {
             used.insert(standard.id)
             return standard.id
         }
         var slug = ""
-        for character in title.lowercased() {
+        for character in PortableFileName.composed(title).lowercased() {
             if character.isLetter || character.isNumber {
                 slug.append(character)
             } else if !slug.isEmpty, slug.last != "-" {
@@ -182,8 +192,7 @@ extension ItemStore {
         } else {
             for folder in folders where reactionRecord(of: folder) == nil {
                 let (emoji, title) = Reaction.parse(folderName: folder.lastPathComponent)
-                guard emoji == nil,
-                      let standard = Reaction.standard.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame })
+                guard emoji == nil, let standard = Reaction.standard.first(where: { Reaction.isSameTitle($0.title, title) })
                 else { continue }
                 try? Self.renameFolder(folder, to: standard.folderName)
             }

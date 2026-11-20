@@ -33,7 +33,12 @@ test("a file name starts with the minute it was saved, in local time", () => {
 });
 
 test("a title is made fit for a file name", () => {
-  assert.equal(fileNameSafe("  NASA on X: \"Launch\" / live  "), "NASA on X- \"Launch\" - live");
+  assert.equal(fileNameSafe("  NASA on X: \"Launch\" / live  "), "NASA on X- 'Launch' - live");
+  assert.equal(fileNameSafe("a\\b|c"), "a-b-c");
+  assert.equal(fileNameSafe("Why? <b>Because</b> *"), "Why bBecause-b");
+  assert.equal(fileNameSafe("To be continued..."), "To be continued...", "a title may end with a dot");
+  assert.equal(fileNameSafe("x".repeat(79) + "  more"), "x".repeat(79), "but never with a space");
+  assert.equal(fileNameSafe("Cafe\u0301"), "Caf\u00e9", "a name is in the composed Unicode form");
   assert.equal(fileNameSafe("...hidden"), "hidden");
   assert.equal(fileNameSafe("one\n\ttwo   three"), "one two three");
   assert.equal([...fileNameSafe("x".repeat(200))].length, 80);
@@ -62,6 +67,8 @@ test("a save takes the first free name and never another file's", () => {
   assert.equal(freeName(["a.txt"], "a", "txt"), "a 2.txt");
   assert.equal(freeName(["a.txt", "A 2.TXT"], "a", "txt"), "a 3.txt");
   assert.equal(freeName(["a"], "a", ""), "a 2");
+  assert.equal(freeName([], "To be continued. . ", ""), "To be continued", "a whole name ends with no dot or space");
+  assert.equal(freeName([], "To be continued...", "txt"), "To be continued....txt");
 
   const store = new DemonstrationStore();
   const capture = { kind: "text", text: "Twice." };
@@ -99,8 +106,12 @@ test("a reaction's name is refused in the application's words", () => {
   const reactions = STANDARD_REACTIONS;
   assert.equal(reactionProblem("  ", reactions), "A reaction needs a name.");
   assert.equal(reactionProblem("x".repeat(41), reactions), "Use at most 40 characters.");
-  assert.equal(reactionProblem(".hidden", reactions), "A name cannot start with a dot or contain / or :.");
-  assert.equal(reactionProblem("a/b", reactions), "A name cannot start with a dot or contain / or :.");
+  const forbidden = 'A name cannot start or end with a dot, or contain / \\ : * ? " < > |.';
+  for (const title of [".hidden", "etc.", "a/b", "a\\b", "a:b", "a*b", "why?", 'so "called"', "a<b", "a>b", "a|b", "bell\u0007"]) {
+    assert.equal(reactionProblem(title, reactions), forbidden, title);
+  }
+  const cafe = [...reactions, { id: "cafe", title: "Caf\u00e9" }];
+  assert.equal(reactionProblem("CAFE\u0301", cafe), "Caf\u00e9 is already a reaction. Try another name.");
   assert.equal(reactionProblem("love", reactions), "Love is already a reaction. Try another name.");
   assert.equal(reactionProblem("love", reactions, "heart"), null, "a reaction's own name is no duplicate");
   assert.equal(reactionProblem("Recipes", reactions), null);

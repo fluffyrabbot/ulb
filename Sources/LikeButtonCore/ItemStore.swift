@@ -127,7 +127,8 @@ public struct ItemStore: Sendable {
             if isDirectory.boolValue { return try stage(.link(url), in: staging) }
             let file = staging.appending(path: url.lastPathComponent)
             try FileManager.default.copyItem(at: url, to: file)
-            return (file, url.pathExtension)
+            // The extension is the file's own, less anything another platform would refuse.
+            return (file, Self.fileNameSafe(url.pathExtension))
 
         case .link(let url):
             let file = staging.appending(path: "item.\(LinkFile.filenameExtension)")
@@ -146,8 +147,8 @@ public struct ItemStore: Sendable {
     /// never replaces a file, even one another process places at the same moment.
     static func place(_ file: URL, in folder: URL, stem: String, fileExtension: String) throws -> URL {
         for number in 1...1000 {
-            let name = number == 1 ? stem : "\(stem) \(number)"
-            let destination = folder.appending(path: fileExtension.isEmpty ? name : "\(name).\(fileExtension)")
+            let name = PortableFileName.name(stem: number == 1 ? stem : "\(stem) \(number)", fileExtension: fileExtension)
+            let destination = folder.appending(path: name)
             do {
                 try FileManager.default.renameWithoutReplacing(file, to: destination)
                 return destination
@@ -189,27 +190,10 @@ public struct ItemStore: Sendable {
         return candidates.lazy.compactMap { $0.map(Self.fileNameSafe) }.first { !$0.isEmpty } ?? fallback
     }
 
-    /// A string made fit to be part of a file name: no path separators, colons or
-    /// control characters, single spaces, no leading dot, and at most the longest
-    /// title a name carries.
+    /// A string made fit to be part of a file name on every platform (see
+    /// `PortableFileName.safe`), and at most the longest title a name carries.
     static func fileNameSafe(_ string: String) -> String {
-        var result = ""
-        var lastWasSpace = true
-        for character in string {
-            if character == "/" || character == ":" {
-                result.append("-")
-                lastWasSpace = false
-            } else if character.isWhitespace || character.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
-                if !lastWasSpace { result.append(" ") }
-                lastWasSpace = true
-            } else {
-                result.append(character)
-                lastWasSpace = false
-            }
-        }
-        while result.hasPrefix(".") { result.removeFirst() }
-        result = String(result.prefix(maximumTitleLength))
-        return result.trimmingCharacters(in: .whitespaces)
+        PortableFileName.safe(string, maximumLength: maximumTitleLength)
     }
 
     // MARK: - Reading

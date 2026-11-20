@@ -77,17 +77,31 @@ export function datePrefix(date) {
   );
 }
 
+/** The characters that separate the parts of a path or of a name on some platform. */
+const SEPARATORS = new Set(["/", "\\", ":", "|"]);
+/** The other characters Windows refuses in a name. */
+const OTHER_FORBIDDEN_CHARACTERS = new Set(["*", "?", '"', "<", ">"]);
+
 /**
- * A string made fit to be part of a file name: no path separators, colons or control
- * characters, single spaces, no leading dot, and at most the longest title a name carries.
+ * A string made fit to be part of a file name on every platform: in the composed
+ * Unicode form; a separator becomes a hyphen, a double quotation mark a single one, and
+ * the other characters Windows refuses are left out; runs of spaces and control
+ * characters become one space, with none at either end; no dot at the start; and at
+ * most the longest title a name carries. A dot may end it, as a sentence's does: what
+ * ends a whole name is seen to where the name is made (see `freeName`).
  */
 export function fileNameSafe(string) {
   let result = "";
   let lastWasSpace = true;
-  for (const character of string) {
-    if (character === "/" || character === ":") {
+  for (const character of string.normalize("NFC")) {
+    if (SEPARATORS.has(character)) {
       result += "-";
       lastWasSpace = false;
+    } else if (character === '"') {
+      result += "'";
+      lastWasSpace = false;
+    } else if (OTHER_FORBIDDEN_CHARACTERS.has(character)) {
+      continue;
     } else if (/[\s\p{Cc}]/u.test(character)) {
       if (!lastWasSpace) result += " ";
       lastWasSpace = true;
@@ -152,10 +166,12 @@ export function extensionFor(capture) {
 
 /** The first of `stem`, `stem 2`, `stem 3`… that no file in `names` has, with its extension. */
 export function freeName(names, stem, extension) {
-  const suffix = extension ? `.${extension}` : "";
+  // With no extension the stem is the whole name, and ends with no dot or space, which
+  // Windows would drop.
+  const named = (stem) => (extension ? `${stem}.${extension}` : stem.replace(/[. ]+$/, ""));
   const taken = new Set(names.map((name) => name.toLowerCase()));
-  let candidate = `${stem}${suffix}`;
-  for (let number = 2; taken.has(candidate.toLowerCase()); number += 1) candidate = `${stem} ${number}${suffix}`;
+  let candidate = named(stem);
+  for (let number = 2; taken.has(candidate.toLowerCase()); number += 1) candidate = named(`${stem} ${number}`);
   return candidate;
 }
 
@@ -184,21 +200,28 @@ export function captureFromTransfer(transfer) {
   return null;
 }
 
+/** Whether two titles are one: the same letters, whatever their case and Unicode form. */
+function isSameTitle(one, other) {
+  return one.normalize("NFC").toLowerCase() === other.normalize("NFC").toLowerCase();
+}
+
 /**
  * What is wrong with giving a reaction this title among `reactions`, in the
  * application's words, or null. The reaction `excluding` names is the one being
  * renamed, so its own title is no duplicate.
+ *
+ * A title may hold nothing some platform's file systems refuse in a folder's name.
+ * Every reaction here has an emoji before its title, so no folder's name is one
+ * Windows keeps for a device, which the application also refuses.
  */
 export function reactionProblem(title, reactions, excluding = null) {
   const trimmed = title.trim();
   if (trimmed === "") return "A reaction needs a name.";
   if ([...trimmed].length > MAXIMUM_REACTION_TITLE_LENGTH) return `Use at most ${MAXIMUM_REACTION_TITLE_LENGTH} characters.`;
-  if (trimmed.startsWith(".") || trimmed.includes("/") || trimmed.includes(":")) {
-    return "A name cannot start with a dot or contain / or :.";
+  if (trimmed.startsWith(".") || trimmed.endsWith(".") || /[/\\:*?"<>|\p{Cc}]/u.test(trimmed)) {
+    return 'A name cannot start or end with a dot, or contain / \\ : * ? " < > |.';
   }
-  const duplicate = reactions.find(
-    (reaction) => reaction.id !== excluding && reaction.title.toLowerCase() === trimmed.toLowerCase(),
-  );
+  const duplicate = reactions.find((reaction) => reaction.id !== excluding && isSameTitle(reaction.title, trimmed));
   if (duplicate) return `${duplicate.title} is already a reaction. Try another name.`;
   return null;
 }

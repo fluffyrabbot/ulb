@@ -203,7 +203,7 @@ final class TemporaryStore {
         let saved = try temporary.store.save(
             Capture(content: .file(video), pageTitle: "someone on X: \"a clip\""), reaction: love, method: .browserExtension, date: date
         )
-        #expect(saved.payload == .file(fileName: "\(prefix) someone on X- \"a clip\".mp4"))
+        #expect(saved.payload == .file(fileName: "\(prefix) someone on X- 'a clip'.mp4"))
     }
 
     @Test func titlesAreMadeSafeForFileNames() {
@@ -211,6 +211,22 @@ final class TemporaryStore {
         #expect(ItemStore.fileNameSafe("  spaced \n\t out  ") == "spaced out")
         #expect(ItemStore.fileNameSafe("...hidden") == "hidden")
         #expect(ItemStore.fileNameSafe("bell\u{7}ring") == "bell ring")
+        // What Windows refuses in a name: a separator becomes a hyphen, a double
+        // quotation mark a single one, and the rest are left out.
+        #expect(ItemStore.fileNameSafe(#"a\b|c"#) == "a-b-c")
+        #expect(ItemStore.fileNameSafe(#"NASA on X: "Launch" / live"#) == "NASA on X- 'Launch' - live")
+        #expect(ItemStore.fileNameSafe("Why? <b>Because</b> *") == "Why bBecause-b")
+        // A title may end with a dot, as a sentence does, but never with a space.
+        #expect(ItemStore.fileNameSafe("To be continued...") == "To be continued...")
+        #expect(ItemStore.fileNameSafe(String(repeating: "x", count: 79) + "  more") == String(repeating: "x", count: 79))
+        // A whole name ends with neither, which Windows would drop; before an extension a dot stays.
+        #expect(PortableFileName.name(stem: "To be continued...", fileExtension: "txt") == "To be continued....txt")
+        #expect(PortableFileName.name(stem: "To be continued. . ", fileExtension: "") == "To be continued")
+        #expect(PortableFileName.name(stem: "Makefile", fileExtension: "") == "Makefile")
+        // A character is judged by all it is made of: a slash with an accent on it is a slash.
+        #expect(!ItemStore.fileNameSafe("a/\u{301}b").unicodeScalars.contains("/"))
+        // A name is written in the composed Unicode form, whichever form it came in.
+        #expect(Array(ItemStore.fileNameSafe("Cafe\u{301}").unicodeScalars) == Array("Caf\u{E9}".unicodeScalars))
         #expect(ItemStore.fileNameSafe(String(repeating: "é", count: 200)).count == ItemStore.maximumTitleLength)
         #expect(ItemStore.title(of: Capture(content: .text("   "))) == "Text")
         #expect(ItemStore.title(of: Capture(content: .link(URL(string: "https://example.com/x")!))) == "example.com")
