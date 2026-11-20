@@ -273,6 +273,48 @@ import Testing
         #expect(temporary.store.reactionRecordInFile(of: temporary.store.folder(of: star))?.id == "star")
     }
 
+    @Test func processesThatMeetOnANewStoreAllReadItWhole() async throws {
+        // A browser starts a host for each request, and the first few may all find no
+        // store. Each must read the five standard reactions in their order, never a
+        // store another is still making.
+        for _ in 1...20 {
+            let temporary = try TemporaryStore()
+            try FileManager.default.removeItem(at: temporary.store.rootDirectory)
+            try FileManager.default.createDirectory(at: temporary.store.rootDirectory, withIntermediateDirectories: true)
+            let root = temporary.store.rootDirectory
+            let read = await withTaskGroup(of: [String].self) { group in
+                for _ in 1...8 {
+                    group.addTask {
+                        let store = ItemStore(rootDirectory: root)
+                        return ((try? store.prepareReactions()) ?? store.reactions()).map(\.id)
+                    }
+                }
+                var all: [[String]] = []
+                for await identifiers in group { all.append(identifiers) }
+                return all
+            }
+            #expect(read.allSatisfy { $0 == Reaction.standard.map(\.id) }, "\(read)")
+            #expect(temporary.store.reactionOrder() == Reaction.standard.map(\.id))
+            #expect(!temporary.names(in: root).contains(ItemStore.preparationLockName))
+        }
+    }
+
+    @Test func aPreparationLockLeftByAProcessThatDiedIsRemoved() throws {
+        let temporary = try TemporaryStore()
+        let root = temporary.store.rootDirectory
+        try FileManager.default.removeItem(at: root)
+        let lock = root.appending(path: ItemStore.preparationLockName, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-2 * ItemStore.stalePreparationLockAge)],
+            ofItemAtPath: lock.path(percentEncoded: false)
+        )
+        let started = Date()
+        #expect(try temporary.store.prepareReactions() == Reaction.standard)
+        #expect(Date().timeIntervalSince(started) < ItemStore.preparationLockWait / 2)
+        #expect(!temporary.names(in: root).contains(ItemStore.preparationLockName))
+    }
+
     @Test func aRenameNeverReplacesAnotherFolder() throws {
         let temporary = try TemporaryStore()
         try FileManager.default.createDirectory(at: folder(temporary, ".taken"), withIntermediateDirectories: false)

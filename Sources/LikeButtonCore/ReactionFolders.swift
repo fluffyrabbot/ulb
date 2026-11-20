@@ -24,6 +24,12 @@ extension ItemStore {
     /// reads the reactions it knew.
     static let earlierReactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction"
     static let reactionOrderFileName = ".reaction-order"
+    /// The hidden folder in the root that is there while one process makes the store ready.
+    static let preparationLockName = ".preparing"
+    /// How long a process waits for another to finish making the store ready.
+    static let preparationLockWait: TimeInterval = 5
+    /// The age at which a preparation lock is taken to be left by a process that died.
+    static let stalePreparationLockAge: TimeInterval = 10
     static let reactionImageFileName = ".reaction.png"
     static let reactionRecordVersion = 1
 
@@ -178,10 +184,65 @@ extension ItemStore {
     /// stores before emoji were, is renamed to carry the emoji. Every reaction without a
     /// record file of its own gets one, which also moves a record an earlier version
     /// kept on the folder into the file.
+    ///
+    /// Several processes may do this at once: a browser starts a host for each of its
+    /// requests, and the first two may both find no store. So a store is made ready by
+    /// one process at a time, and the others wait and then read what it made; none
+    /// reads a store half made. A store that needs nothing is only read.
     @discardableResult
     public func prepareReactions() throws -> [Reaction] {
+        if let reactions = reactionsIfPrepared() { return reactions }
+        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        return try withPreparationLock {
+            // Another process may have made the store ready while this one waited.
+            try reactionsIfPrepared() ?? makeReactionsReady()
+        }
+    }
+
+    /// The reactions of a store that needs nothing done to it, else nil: its order is
+    /// written, which is the last step of making a store ready, it has a reaction, and
+    /// every reaction's folder holds its own record.
+    func reactionsIfPrepared() -> [Reaction]? {
+        guard FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)) else { return nil }
+        let reactions = reactions()
+        guard !reactions.isEmpty,
+              reactions.allSatisfy({ reactionRecordInFile(of: folder(of: $0))?.id == $0.id })
+        else { return nil }
+        return reactions
+    }
+
+    /// Runs `body` while this process alone makes the store ready. The lock is a hidden
+    /// folder in the root, which every file system makes in one step that fails when
+    /// it is there. One left by a process that died is removed once it is old; a
+    /// process that has waited long enough goes on without the lock, since a store
+    /// made ready twice is better than a program that never starts.
+    func withPreparationLock<Result>(_ body: () throws -> Result) throws -> Result {
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        let lock = rootDirectory.appending(path: Self.preparationLockName, directoryHint: .isDirectory)
+        let deadline = Date().addingTimeInterval(Self.preparationLockWait)
+        var isHeld = false
+        while !isHeld {
+            do {
+                try fileManager.createDirectory(at: lock, withIntermediateDirectories: false)
+                isHeld = true
+            } catch CocoaError.fileWriteFileExists {
+                let made = (try? fileManager.attributesOfItem(atPath: lock.path(percentEncoded: false)))?[.modificationDate] as? Date
+                if let made, Date().timeIntervalSince(made) > Self.stalePreparationLockAge {
+                    try? fileManager.removeItem(at: lock)
+                } else if Date() >= deadline {
+                    break
+                } else {
+                    Thread.sleep(forTimeInterval: 0.005)
+                }
+            }
+        }
+        defer { if isHeld { try? fileManager.removeItem(at: lock) } }
+        return try body()
+    }
+
+    /// Makes the store ready, as the one process doing so (see `prepareReactions()`).
+    func makeReactionsReady() throws -> [Reaction] {
+        let fileManager = FileManager.default
         let folders = reactionFolders()
         if folders.isEmpty {
             for reaction in Reaction.standard {
