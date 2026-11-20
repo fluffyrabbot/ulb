@@ -367,10 +367,9 @@ extension ItemStore {
         guard current.count > 1 else { throw StoreError.lastReaction }
         if let destination {
             guard destination != identifier else { throw StoreError.unknownReaction(destination) }
-            let target = folder(of: try currentReaction(destination, among: current))
+            let target = try currentReaction(destination, among: current)
             for file in itemFiles(of: reaction) {
-                let name = file.lastPathComponent as NSString
-                _ = try Self.place(file, in: target, stem: name.deletingPathExtension, fileExtension: name.pathExtension)
+                _ = try move(file, of: try item(at: file, reaction: reaction), into: target)
             }
         }
         try moveToTrash(folder(of: reaction))

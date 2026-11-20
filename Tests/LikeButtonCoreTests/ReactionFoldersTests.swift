@@ -346,13 +346,21 @@ import Testing
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         try temporary.store.save(Capture(content: .text("same")), reaction: like, method: .drop, date: date)
         try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
+        try Data([1]).write(to: temporary.store.folder(of: love).appending(path: "put in by hand.pdf"))
+        let byHand = try #require(try temporary.store.items().first { $0.provenance.method == nil })
 
         try temporary.store.removeReaction(love.id, movingItemsTo: like.id)
         #expect(!temporary.store.reactions().contains { $0.id == love.id })
         let prefix = ItemStore.datePrefix(of: date)
-        #expect(try temporary.store.items().map(\.id).sorted() == ["👍 Like/\(prefix) same 2.txt", "👍 Like/\(prefix) same.txt"])
+        let items = try temporary.store.items()
+        #expect(items.map(\.id).sorted() == ["👍 Like/\(prefix) same 2.txt", "👍 Like/\(prefix) same.txt", "👍 Like/put in by hand.pdf"])
         // Moved items keep their record.
-        #expect(try temporary.store.items().allSatisfy { $0.provenance.method == .drop })
+        #expect(items.filter { $0.payload == .text("same") }.allSatisfy { $0.provenance.method == .drop })
+        // One that had none is given the date it was read with, where a move would make it today's.
+        let moved = try #require(items.first { $0.id == "👍 Like/put in by hand.pdf" })
+        #expect(ExtendedAttribute.value(ItemStore.recordAttributeName, of: temporary.store.fileURL(of: moved)) != nil)
+        #expect(abs(moved.captureDate.timeIntervalSince(byHand.captureDate)) < 0.001)
+        #expect(moved.provenance == byHand.provenance)
         #expect(temporary.names(in: temporary.trash) == ["❤️ Love"])
         #expect(!temporary.store.reactionOrder().contains(love.id))
 
