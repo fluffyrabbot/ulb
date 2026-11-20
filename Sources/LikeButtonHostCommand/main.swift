@@ -23,13 +23,14 @@ switch arguments.dropFirst().first {
 case "install":
     do {
         guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
-        let installation = try BrowserIntegration.install(executablePath: executablePath)
+        let installation = try BrowserIntegration.install(executablePath: URL(fileURLWithPath: executablePath).nativePath)
         if installation.browserNames.isEmpty {
             writeError("No supported browser was found. Google Chrome, Brave, Chromium and Microsoft Edge are supported.")
             exit(1)
         }
         print("Registered with \(installation.browserNames.joined(separator: ", ")):")
-        for file in installation.files { print("  \(file.path(percentEncoded: false))") }
+        for file in installation.files { print("  \(file.nativePath)") }
+        for key in installation.registryKeys { print("  \(key) in the registry") }
         print("To finish, open the browser's extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
         print("Run this command again if this program is moved.")
         exit(0)

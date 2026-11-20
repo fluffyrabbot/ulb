@@ -38,10 +38,14 @@ public enum StoreLocation {
         downloadsDirectory.appending(path: defaultDirectoryName, directoryHint: .isDirectory)
     }
 
-    /// The person's Downloads folder; on Linux, the one their desktop names (see `XDGDirectories`).
+    /// The person's Downloads folder; on Linux, the one their desktop names (see
+    /// `XDGDirectories`); on Windows, the one the account names, wherever it was moved.
     static var downloadsDirectory: URL {
         #if canImport(Darwin)
         URL.downloadsDirectory
+        #elseif os(Windows)
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads", directoryHint: .isDirectory)
         #else
         XDGDirectories.downloads()
         #endif

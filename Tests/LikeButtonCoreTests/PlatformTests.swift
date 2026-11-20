@@ -104,9 +104,38 @@ final class TemporaryDirectory {
         // A folder holds attributes as a file does, and an empty value is a value.
         try ExtendedAttribute.set("io.example.empty", to: Data(), on: temporary.url)
         #expect(ExtendedAttribute.value("io.example.empty", of: temporary.url) == Data())
-        #expect(throws: POSIXError.self) {
-            try ExtendedAttribute.set("io.example.note", to: Data([1]), on: temporary.url.appending(path: "missing"))
+        // A file that is not there gets no attribute, and is not made by the asking.
+        let missing = temporary.url.appending(path: "missing")
+        #expect(throws: ExtendedAttribute.Failure.self) {
+            try ExtendedAttribute.set("io.example.note", to: Data([1]), on: missing)
         }
+        #expect(!FileManager.default.fileExists(atPath: missing.path(percentEncoded: false)))
+    }
+
+    @Test func whatWindowsKeepsOnAFileFromTheInternetHoldsItsAddresses() {
+        // The form is Windows' own, and is the same text on every platform.
+        let both = WhereFrom.zoneIdentifier(["https://example.com/a.png", "https://example.com/page"])
+        #expect(both == "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.com/page\r\nHostUrl=https://example.com/a.png\r\n")
+        #expect(WhereFrom.addresses(inZoneIdentifier: both) == ["https://example.com/a.png", "https://example.com/page"])
+        let one = WhereFrom.zoneIdentifier(["https://example.com/only"])
+        #expect(one == "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/only\r\n")
+        #expect(WhereFrom.addresses(inZoneIdentifier: one) == ["https://example.com/only"])
+        // As a browser writes it: other keys, keys in another case, and no addresses at all.
+        let browser = "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.com/page\r\nHostUrl=https://example.com/a.pdf\r\nLastWriterPackageFamilyName=x\r\n"
+        #expect(WhereFrom.addresses(inZoneIdentifier: browser) == ["https://example.com/a.pdf", "https://example.com/page"])
+        #expect(WhereFrom.addresses(inZoneIdentifier: "[ZoneTransfer]\nzoneid=3\nhosturl=https://example.com/x\n") == ["https://example.com/x"])
+        #expect(WhereFrom.addresses(inZoneIdentifier: "[ZoneTransfer]\r\nZoneId=3\r\n").isEmpty)
+    }
+
+    @Test func aPathIsWrittenAsThePlatformsOwnProgramsWriteIt() throws {
+        let temporary = try TemporaryDirectory()
+        let file = temporary.url.appending(path: "a folder/a file.txt")
+        #if os(Windows)
+        // From its drive, with backslashes, and no slash before the drive.
+        #expect(file.nativePath.wholeMatch(of: /[A-Za-z]:\\.*\\a folder\\a file\.txt/) != nil)
+        #else
+        #expect(file.nativePath == file.path(percentEncoded: false))
+        #endif
     }
 
     @Test func whereAFileCameFromIsReadBackInOrder() throws {
@@ -163,6 +192,8 @@ final class TemporaryDirectory {
     }
 }
 
+// Windows has its own Recycle Bin and its own folders, and writes a path another way.
+#if !os(Windows)
 @Suite struct FreedesktopTrashTests {
     @Test func aTrashedFileIsKeptWithARecordOfWhereItWasAndWhen() throws {
         let temporary = try TemporaryDirectory()
@@ -261,3 +292,4 @@ final class TemporaryDirectory {
         #expect(path(XDGDirectories.downloads(environment: environment)) == path(temporary.url) + "Descargas/")
     }
 }
+#endif

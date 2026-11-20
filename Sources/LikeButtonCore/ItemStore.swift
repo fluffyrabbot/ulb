@@ -97,7 +97,7 @@ public struct ItemStore: Sendable {
         // The record first: it is the one the history reads, and room may be short.
         do {
             try ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: file)
-        } catch let error as POSIXError where ExtendedAttribute.isLackOfRoom(error) {
+        } catch ExtendedAttribute.Failure.lackOfRoom {
             // The content is kept without its record, as a file put in by other means is.
         }
         let whereFrom = [record.provenance.sourceURL, record.provenance.pageURL].compactMap { $0?.absoluteString }
@@ -226,7 +226,14 @@ public struct ItemStore: Sendable {
             includingPropertiesForKeys: Array(Self.itemResourceKeys),
             options: [.skipsHiddenFiles]
         )) ?? []
-        return files.filter { $0.lastPathComponent != "Icon\r" }
+        return files.filter { !Self.isHidden($0) && $0.lastPathComponent != "Icon\r" }
+    }
+
+    /// Whether a file is hidden in the store: its name starts with a dot. That is how
+    /// Apple platforms and Linux hide a file, and it goes wherever the file does;
+    /// Windows hides by a mark on the file instead, and what it hides is left out too.
+    static func isHidden(_ file: URL) -> Bool {
+        file.lastPathComponent.hasPrefix(".")
     }
 
     /// The item a file in a reaction's folder is.

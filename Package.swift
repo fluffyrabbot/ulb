@@ -12,13 +12,26 @@ var products: [Product] = [
 var targets: [Target] = [
     .target(name: "CLinuxFileSystem"),
     .target(
+        name: "CWindowsSystem",
+        linkerSettings: [
+            .linkedLibrary("advapi32", .when(platforms: [.windows])),
+            .linkedLibrary("shell32", .when(platforms: [.windows])),
+        ]
+    ),
+    .target(
         name: "LikeButtonCore",
-        dependencies: [.target(name: "CLinuxFileSystem", condition: .when(platforms: [.linux, .android]))],
+        dependencies: [
+            .target(name: "CLinuxFileSystem", condition: .when(platforms: [.linux, .android])),
+            .target(name: "CWindowsSystem", condition: .when(platforms: [.windows])),
+        ],
         resources: [.copy("Resources/TablerIcons")]
     ),
     .target(
         name: "LikeButtonHost",
-        dependencies: ["LikeButtonCore"]
+        dependencies: [
+            "LikeButtonCore",
+            .target(name: "CWindowsSystem", condition: .when(platforms: [.windows])),
+        ]
     ),
     .executableTarget(
         name: "LikeButtonHostCommand",

@@ -15,6 +15,20 @@
       "verify": [
         "sh Scripts/verify-linux.sh"
       ]
+    },
+    "win32": {
+      "environment": {
+        "LIKE_BUTTON_BUILD_DIRECTORY": "${FLEET_CACHE_ROOT}\\ulb\\windows"
+      },
+      "writableDirectories": [
+        "${FLEET_CACHE_ROOT}\\ulb"
+      ],
+      "fingerprint": [
+        "node --version"
+      ],
+      "verify": [
+        "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File Scripts\\verify-windows.ps1"
+      ]
     }
   }
 }

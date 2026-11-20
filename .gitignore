@@ -7,3 +7,4 @@ Application/Info.plist
 .DS_Store
 node_modules/
 .build-linux/
+.build-windows/
