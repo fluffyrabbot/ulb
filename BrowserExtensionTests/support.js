@@ -19,16 +19,24 @@ const execFileAsync = promisify(execFile);
 export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtension");
 
-/** The application's executable, which is also the native messaging host. */
+/**
+ * The native messaging host: on a Mac the application's own executable, elsewhere the
+ * `like-button-host` program. `LIKE_BUTTON_HOST_EXECUTABLE` names another build.
+ */
 export const hostExecutable =
   process.env.LIKE_BUTTON_HOST_EXECUTABLE ??
   path.join(
     repositoryDirectory,
-    "build/Build/Products/Debug/Universal Like Button.app/Contents/MacOS/Universal Like Button",
+    process.platform === "darwin"
+      ? "build/Build/Products/Debug/Universal Like Button.app/Contents/MacOS/Universal Like Button"
+      : ".build/debug/like-button-host",
   );
 
 export const hostIsBuilt = existsSync(hostExecutable);
-export const notBuiltReason = "the application is not built; run xcodebuild first";
+export const notBuiltReason =
+  process.platform === "darwin"
+    ? "the application is not built; run xcodebuild first"
+    : "the host is not built; run swift build --product like-button-host first";
 
 export async function readManifest() {
   return JSON.parse(await readFile(path.join(extensionDirectory, "manifest.json"), "utf8"));
@@ -87,14 +95,28 @@ async function reactionFolders(storeDirectory) {
 }
 const imageExtensions = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"]);
 
-/** The record the application wrote on a file, or null when it has none. */
+/**
+ * The record the application wrote on a file, or null when it has none. It is read
+ * with the platform's own tool, not the application: on Linux the attribute is in the
+ * `user` namespace.
+ */
 async function recordOf(file) {
   try {
-    const { stdout } = await execFileAsync("/usr/bin/xattr", ["-p", recordAttributeName, file]);
+    const { stdout } =
+      process.platform === "darwin"
+        ? await execFileAsync("/usr/bin/xattr", ["-p", recordAttributeName, file])
+        : await execFileAsync("getfattr", ["--only-values", "--name", `user.${recordAttributeName}`, file]);
     return JSON.parse(stdout);
   } catch {
     return null;
   }
+}
+
+/** The address a link file holds: a `.webloc` as Apple platforms write it, or a `.url` as the others do. */
+function addressInLinkFile(extension, content) {
+  if (extension === "url") return /^URL=(.*)$/m.exec(content)?.[1].trim() ?? "";
+  const address = /<key>URL<\/key>\s*<string>([^<]*)<\/string>/.exec(content)?.[1] ?? "";
+  return address.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">");
 }
 
 /**
@@ -113,9 +135,8 @@ export async function storedItems(storeDirectory) {
       const file = path.join(folder, name);
       const extension = path.extname(name).slice(1).toLowerCase();
       let payload;
-      if (extension === "webloc") {
-        const address = /<key>URL<\/key>\s*<string>([^<]*)<\/string>/.exec(await readFile(file, "utf8"))?.[1] ?? "";
-        payload = { link: { _0: address.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">") } };
+      if (extension === "webloc" || extension === "url") {
+        payload = { link: { _0: addressInLinkFile(extension, await readFile(file, "utf8")) } };
       } else if (extension === "txt") {
         payload = { text: { _0: await readFile(file, "utf8") } };
       } else if (imageExtensions.has(extension)) {
