@@ -12,9 +12,6 @@
         "node --version",
         "podman --version"
       ],
-      "setup": [
-        "npm --prefix BrowserExtensionTests ci --no-audit --no-fund"
-      ],
       "verify": [
         "sh Scripts/verify-linux.sh"
       ]
