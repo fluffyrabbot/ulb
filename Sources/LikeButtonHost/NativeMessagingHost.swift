@@ -411,8 +411,9 @@ package struct NativeMessagingHost: Sendable {
 
     /// The answer to a message, with the revision of the reactions as they are after it.
     func reply(to message: Data) async -> BrowserReply {
-        // A browser may ask before the application ever ran: the store starts as it would.
-        if store.reactions().isEmpty { _ = try? store.prepareReactions() }
+        // A browser may ask before the application ever ran, and of several hosts at
+        // once: the store is made ready as the application would, by one of them.
+        _ = try? store.prepareReactions()
         var reply = await answer(to: message)
         let reactions = browserReactions()
         reply.revision = Self.revision(of: reactions)
