@@ -2,7 +2,9 @@
 # tests, then the browser extension's tests with a real Chromium talking to the host.
 # The machine needs the Swift toolchain installed for the person signed in, and Node.
 #
-# The host is built with the Swift runtime linked in, as it is given to people.
+# The host is built for release against the Swift runtime's libraries, which the
+# toolchain installs: the Windows toolchain has no static form of the networking
+# library's own dependencies, so the runtime cannot be linked in as it is on Linux.
 #
 # LIKE_BUTTON_BUILD_DIRECTORY   where builds are kept between runs; .build-windows here by default
 $ErrorActionPreference = 'Stop'
@@ -37,7 +39,7 @@ try {
         swift test --scratch-path $scratch
         $status = $LASTEXITCODE
         if ($status -ne 0) { break }
-        swift build --configuration release --product like-button-host --static-swift-stdlib --scratch-path $scratch
+        swift build --configuration release --product like-button-host --scratch-path $scratch
         $status = $LASTEXITCODE
         if ($status -ne 0) { break }
         $products = swift build --configuration release --scratch-path $scratch --show-bin-path
