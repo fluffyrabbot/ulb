@@ -21,9 +21,26 @@ struct HistoryView: View {
 
 struct HistorySidebar: View {
     @Bindable var history: History
+    /// The reaction a drag of the history's items is over.
+    @State private var dropTarget: String?
 
     private func editReactions() {
         NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
+    }
+
+    /// What marks the reaction a drag is over, as the Finder marks a folder.
+    private static var dropHighlight: some View {
+        RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 2).padding(.horizontal, 10)
+    }
+
+    /// Whether a drag is over a reaction's row, as a drop destination reports it.
+    private func isDropTarget(_ reaction: Reaction) -> Binding<Bool> {
+        Binding(
+            get: { dropTarget == reaction.id },
+            set: { isOver in
+                if isOver { dropTarget = reaction.id } else if dropTarget == reaction.id { dropTarget = nil }
+            }
+        )
     }
 
     var body: some View {
@@ -38,6 +55,13 @@ struct HistorySidebar: View {
                 ForEach(history.reactions) { reaction in
                     Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
                         .badge(history.count(in: .reaction(reaction.id)))
+                        // The whole row takes the drop, not only its words.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onDrop(of: [History.draggedItemsType], isTargeted: isDropTarget(reaction)) { providers in
+                            HistoryActions.move(itemsDraggedIn: providers, to: reaction, in: history)
+                        }
+                        .listRowBackground(dropTarget == reaction.id ? Self.dropHighlight : nil)
                         .tag(HistorySection.reaction(reaction.id))
                         .contextMenu {
                             Button("Edit Reactions…") { editReactions() }
@@ -219,8 +243,18 @@ struct HistoryContent: View {
             HistoryActions.moveToTrash(history.selectedItems, in: history)
             return .handled
         default:
-            if press.modifiers.contains(.command), press.characters == "a" {
-                history.selectAll()
+            if press.modifiers.contains(.command) {
+                switch press.characters.lowercased() {
+                case "a": history.selectAll()
+                case "z" where extending: HistoryActions.redoMove(in: history)
+                case "z": HistoryActions.undoMove(in: history)
+                default: return .ignored
+                }
+                return .handled
+            }
+            // A number moves the selection to the reaction in that place on the button.
+            if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.reactions) {
+                HistoryActions.move(history.selectedItems, to: reaction, in: history)
                 return .handled
             }
             return .ignored
@@ -228,6 +262,12 @@ struct HistoryContent: View {
         if let moved { proxy.scrollTo(moved) }
         QuickLook.reloadIfVisible()
         return .handled
+    }
+
+    /// The reaction a typed digit names: 1 the first, up to 9; none for anything else.
+    static func reaction(numbered characters: String, among reactions: [Reaction]) -> Reaction? {
+        guard characters.count == 1, let number = Int(characters), reactions.indices.contains(number - 1) else { return nil }
+        return reactions[number - 1]
     }
 }
 
@@ -244,8 +284,39 @@ enum HistoryActions {
 
     static func moveToTrash(_ items: [Item], in history: History) {
         guard !items.isEmpty else { return }
+        perform { try history.remove(items) }
+    }
+
+    static func move(_ items: [Item], to reaction: Reaction, in history: History) {
+        guard !items.isEmpty else { return }
+        perform { try history.move(items, to: reaction.id) }
+    }
+
+    static func undoMove(in history: History) {
+        perform { try history.undoMove() }
+    }
+
+    static func redoMove(in history: History) {
+        perform { try history.redoMove() }
+    }
+
+    /// Moves the items a drag within the history carries to a reaction. Returns whether
+    /// the drag carries any, which is known before they are read.
+    static func move(itemsDraggedIn providers: [NSItemProvider], to reaction: Reaction, in history: History) -> Bool {
+        let type = History.draggedItemsType.identifier
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else { return false }
+        _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+            guard let data else { return }
+            Task { @MainActor in move(history.items(inDraggedItemsData: data), to: reaction, in: history) }
+        }
+        return true
+    }
+
+    /// Makes a change to the history, shows why when it fails, and has Quick Look
+    /// follow the selection the change leaves.
+    private static func perform(_ change: () throws -> Void) {
         do {
-            try history.remove(items)
+            try change()
         } catch {
             NSAlert(error: error).runModal()
         }
@@ -326,19 +397,40 @@ struct ItemCell: View {
             }
         }
         Divider()
+        Menu("Move To") {
+            ForEach(history.reactions) { reaction in
+                Button {
+                    HistoryActions.move(targets, to: reaction, in: history)
+                } label: {
+                    Label { Text(reaction.title) } icon: { Image(nsImage: history.catalog.image(of: reaction, side: 16)) }
+                }
+                // The reaction every one of them is under already.
+                .disabled(targets.allSatisfy { $0.reactionIdentifier == reaction.id })
+            }
+        }
         Button("Move to Trash", role: .destructive) { HistoryActions.moveToTrash(targets, in: history) }
     }
 
-    /// What dragging the cell to another application carries: the file, the address, or the text.
-    private var dragProvider: NSItemProvider {
+    /// What dragging the cell carries: for another application the file, the address
+    /// or the text, and for the history which of its items they are.
+    var dragProvider: NSItemProvider {
+        let provider: NSItemProvider
         switch item.payload {
         case .link(let url):
-            return NSItemProvider(object: url as NSURL)
+            provider = NSItemProvider(object: url as NSURL)
         case .text(let text):
-            return NSItemProvider(object: text as NSString)
+            provider = NSItemProvider(object: text as NSString)
         case .image, .file:
-            return NSItemProvider(contentsOf: history.store.fileURL(of: item)) ?? NSItemProvider()
+            provider = NSItemProvider(contentsOf: history.store.fileURL(of: item)) ?? NSItemProvider()
         }
+        // For the history's own sidebar: which items are dragged, the whole selection
+        // when the cell is in it.
+        let dragged = history.draggedItemsData(startingAt: item)
+        provider.registerDataRepresentation(forTypeIdentifier: History.draggedItemsType.identifier, visibility: .all) { completion in
+            completion(dragged, nil)
+            return nil
+        }
+        return provider
     }
 
     @ViewBuilder private var preview: some View {
