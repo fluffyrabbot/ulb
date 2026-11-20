@@ -33,7 +33,7 @@ enum TablerIcons {
         var number: UInt32 { if case .number(let number) = self { number } else { 0 } }
     }
 
-    private static let directory = Bundle.module.url(forResource: "TablerIcons", withExtension: nil)!
+    private static let directory = TablerIconSet.directory
 
     /// Every icon, in the order of their names.
     static let catalog: [TablerIcon] = {

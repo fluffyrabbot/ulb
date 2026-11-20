@@ -14,7 +14,7 @@ let names = [
     "keyboard", "layout-grid", "brand-github", "brand-chrome", "plug-connected",
 ]
 
-let resources = URL(fileURLWithPath: "Sources/LikeButtonMacOS/Resources/TablerIcons", isDirectory: true)
+let resources = URL(fileURLWithPath: "Sources/LikeButtonCore/Resources/TablerIcons", isDirectory: true)
 let destination = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "docs/tablerIconPaths.js")
 let side: CGFloat = 24
 

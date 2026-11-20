@@ -3,6 +3,11 @@
 A floating reaction button for macOS. Drag an image, a file, a link or text onto it,
 drop on a reaction, and the content is saved to a personal history filed by reaction.
 
+The button and the history window are for the Mac. The history itself, and the
+program a browser saves through, also build and run on Linux, where the browser
+extension saves into the same folders and the file manager is the history; see
+[On Linux](#on-linux).
+
 ## Use
 
 - Drag content over the button; it expands into one cell per reaction. Drop on a cell.
@@ -34,7 +39,8 @@ drop on a reaction, and the content is saved to a personal history filed by reac
   item out of the window to give it to another application.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
   reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
-  is `.txt` files. The folder can be used directly in the Finder, and the history
+  is `.txt` files; a `.url` file, as Windows and Linux keep a link, is read as a link
+  too. The folder can be used directly in the Finder, and the history
   follows within a moment: put a file into a reaction's folder to save it under that
   reaction, move it to another reaction's folder to change its reaction, rename it, or
   move it to the Trash. Move to Trash in the history does the same. A new folder is a
@@ -86,6 +92,36 @@ half is not in the repository; it is at
 `~/.config/universal-like-button/browser-extension-key.pem` on the machine that created it,
 and is only needed to pack the extension for distribution outside a store.
 
+### On Linux
+
+There is no application on Linux yet, so a program of its own, `like-button-host`, is
+what the browser starts. It needs a Swift toolchain to build and, built this way,
+Swift's runtime libraries to run. The build puts
+`UniversalLikeButton_LikeButtonCore.bundle`, which holds the icons, beside the program,
+and it must stay beside it.
+
+```bash
+swift build -c release --product like-button-host
+```
+
+```bash
+.build/release/like-button-host install
+```
+
+The second command registers the program with the Chromium browsers in use, as the
+menu command does on a Mac; then load the extension as above. Items go to `ulb` in the
+Downloads folder the desktop names, links as `.url` files, and deleting in the file
+manager is the way to remove one. Reactions are drawn as emoji, and as icons where a
+reaction has none: nothing on Linux keeps the Show Reactions As setting yet. A
+reaction's picture is sent as it is stored, not scaled. A browser installed as a
+Flatpak or Snap package is not covered: it keeps its files elsewhere and may start no
+program outside its package.
+
+This has been run in a container on 64-bit ARM Linux: the test suites, and the program
+itself, registered, sent the extension's messages by a script, and fetching from a web
+server on the same machine. It has not been run under a browser on a Linux desktop,
+and Windows is not built yet.
+
 ## Build, run, test
 
 The Xcode project is generated from `project.yml` and is not committed.
@@ -104,6 +140,14 @@ open "build/Build/Products/Debug/Universal Like Button.app"
 
 ```bash
 swift test
+```
+
+On Linux, or in a container from a Mac, the same command builds and tests everything
+but the macOS application: the core, the browser's host and the host program. The
+second form keeps the container's build apart from the Mac's.
+
+```bash
+docker run --rm -v "$PWD":/source -w /source -v ulb-linux-build:/build swift:6.4 swift test --scratch-path /build
 ```
 
 The extension's tests need the application built first; they drive a Chromium build
@@ -158,8 +202,11 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its reactions' folders and the move from its first format. No AppKit; shared with the future iOS app. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Reactions window, the Tabler icons and how reactions are drawn, the store's location and the watcher of its folder, menu bar item and hotkey. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms and Linux. |
+| `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
+| `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
+| `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Reactions window, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
 | `Scripts` | Helper scripts, among them the import of the Tabler icons. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
@@ -194,15 +241,20 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   Funny, and folders named by those titles alone, as before emoji, are renamed to carry
   their emoji. The button holds at most nine.
 - **Icons come from Tabler** (tabler.io, MIT licence, notice in
-  `Sources/LikeButtonMacOS/Resources/TablerIcons/LICENSE`): its outline font, drawn
+  `Sources/LikeButtonCore/Resources/TablerIcons/LICENSE`): its outline font, drawn
   with Core Text in the application and turned into SVG paths for the browser, so one
-  1.9 MB file serves both. `python3 -I Scripts/import-tabler-icons.py` replaces it, and
+  1.9 MB file serves both. The paths for the browser are read from the font's own
+  tables by the core, with nothing of the platform, so every platform sends the same
+  picture; a test holds each of the set's outlines to what Core Text draws.
+  `python3 -I Scripts/import-tabler-icons.py` replaces the font, and
   the catalog of names and tags, from the unpacked npm packages. Icons are tinted with
   the system's named colours, which follow dark mode; the browser gets their
   light-appearance values. Emoji or icons is a user default, `SymbolStyle`, which the
   browser's helper reads too.
 - **The browser learns of changed reactions from a revision.** Every reply from the
-  application carries a digest of the reactions as the browser draws them. The
+  application carries a digest of the reactions as the browser draws them: a 64-bit
+  FNV-1a hash, which tells one state from another and needs no library on any
+  platform. The
   extension keeps the one its menu was built from for the browser session, rebuilds the
   menu whenever a reply names another, and asks once a minute; the bar on X shows its
   page's copy at once and redraws if the reply differs. Pictures and icons reach the
@@ -213,6 +265,19 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   shows as "Where from", as browsers do for downloads. A file without the record, such
   as one put in from the Finder, is still an item: its addresses come from "Where
   from" if a browser wrote them, and its date from when it was put into its folder.
+  On Linux the record is an attribute in the `user` namespace, the addresses are the
+  two attributes freedesktop.org names (`xdg.origin.url`, `xdg.referrer.url`), and a
+  file without a record is dated by when it was made. An item is stored even when the
+  file system cannot hold its record, since the content matters more than the record:
+  Linux file systems keep as little as 4 KB on a file.
+- **Each platform's own way is behind one name in the core.** Where platforms differ,
+  the core has one type with an answer per platform, and nothing else names a
+  platform's interface: `ImageFormat`, `ExtendedAttribute`, `WhereFrom`, `LinkFile`,
+  `Trash`, `XDGDirectories` and the rename that never replaces. An image's format is
+  judged from the bytes it starts with, the same way everywhere. A new link is written
+  as the file its own platform opens, `.webloc` on Apple platforms and `.url`
+  elsewhere, and both are read everywhere, so a store carried between platforms keeps
+  its links. The macOS targets are declared only when the package is built on a Mac.
 - **Saves are atomic and never overwrite.** An item is written under the hidden
   `.incoming` folder, then moved into its reaction's folder under the first free name
   (`name`, `name 2`, `name 3`…) by a rename that fails rather than replace a file. The
@@ -220,7 +285,9 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   short leaves its staging folder, which the application removes at launch once it is
   an hour old.
 - **Deleting moves to the Trash.** Nothing in the application removes an item for good,
-  so a mistaken deletion can be put back from the Trash.
+  so a mistaken deletion can be put back from the Trash. On Linux the Trash is the
+  home trash of the freedesktop.org specification, which file managers show and put
+  back from.
 - **The first format is moved in once.** Versions before this kept one directory per
   item under `~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
   At launch, when the store is in its default place, each old item is copied into its
@@ -253,8 +320,11 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   are drawn in the style chosen for them.
 - **Browsers:** Chromium browsers first, through native messaging. A browser starts the
   application's own executable as the host; it writes straight to the store, so the
-  application need not be running. Safari needs an application extension, a sandbox and
-  a signing team, and is not built yet.
+  application need not be running. The host is a target of its own, with what it
+  cannot do alike everywhere given to it: the setting for how reactions are drawn, the
+  scaling of a picture, and word to a running application. So the Mac's executable and
+  `like-button-host` on Linux answer the extension from the same code. Safari needs an
+  application extension, a sandbox and a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`
   and `alarms`, plus one exception for X. Elsewhere the extension has no standing access
   to sites and no script in any page. It reads a page once, and only when a reaction is

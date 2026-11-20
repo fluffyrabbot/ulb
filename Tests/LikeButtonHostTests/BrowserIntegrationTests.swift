@@ -1,7 +1,9 @@
-import CryptoKit
 import Foundation
 import Testing
-@testable import LikeButtonMacOS
+@testable import LikeButtonHost
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 @Suite struct BrowserIntegrationTests {
     /// `BrowserExtension/` at the root of the repository.
@@ -18,8 +20,10 @@ import Testing
         return directory
     }
 
-    /// The Swift constants must name the extension and host the extension's own files define.
-    @Test func constantsMatchTheExtensionsFiles() throws {
+    #if canImport(CryptoKit)
+    /// The identifier is the same constant on every platform, so it is enough to derive
+    /// it where the system has the hash it is made with.
+    @Test func theExtensionIdentifierIsTheOneItsKeyGives() throws {
         let manifestData = try Data(contentsOf: extensionDirectory.appending(path: "manifest.json"))
         let manifest = try #require(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
         let encodedKey = try #require(manifest["key"] as? String)
@@ -29,7 +33,11 @@ import Testing
             .map { String(UnicodeScalar(UInt8(ascii: "a") + $0)) }
             .joined()
         #expect(identifier == BrowserIntegration.extensionIdentifier)
+    }
+    #endif
 
+    /// The Swift constants must name the host the extension's own files define.
+    @Test func constantsMatchTheExtensionsFiles() throws {
         let protocolSource = try String(contentsOf: extensionDirectory.appending(path: "protocol.js"), encoding: .utf8)
         #expect(protocolSource.contains(#"export const HOST_NAME = "\#(BrowserIntegration.hostName)";"#))
         #expect(BrowserIntegration.hostName.wholeMatch(of: /[a-z0-9_]+(\.[a-z0-9_]+)*/) != nil)
@@ -54,7 +62,9 @@ import Testing
             )
         }
 
-        let installation = try BrowserIntegration.install(executablePath: "/tmp/host", applicationSupportDirectory: support)
+        let installation = try BrowserIntegration.install(
+            executablePath: "/tmp/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
 
         #expect(installation.browserNames == ["Google Chrome", "Brave"])
         let fileName = "\(BrowserIntegration.hostName).json"
@@ -80,16 +90,54 @@ import Testing
             at: support.appending(path: "BraveSoftware/Brave-Browser", directoryHint: .isDirectory),
             withIntermediateDirectories: true
         )
-        let installation = try BrowserIntegration.install(executablePath: "/tmp/host", applicationSupportDirectory: support)
+        let installation = try BrowserIntegration.install(
+            executablePath: "/tmp/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
         #expect(installation.browserNames == ["Brave"])
         #expect(installation.files.count == 2)
         #expect(installation.files.allSatisfy { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) })
     }
 
+    @Test func onLinuxEachBrowserInUseIsRegisteredInItsOwnDirectory() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        for profile in ["google-chrome", "chromium", "BraveSoftware/Brave-Browser"] {
+            try FileManager.default.createDirectory(
+                at: support.appending(path: profile, directoryHint: .isDirectory), withIntermediateDirectories: true
+            )
+        }
+        let installation = try BrowserIntegration.install(
+            executablePath: "/usr/local/bin/like-button-host", supportDirectory: support, browsers: BrowserIntegration.linuxBrowsers
+        )
+        #expect(installation.browserNames == ["Google Chrome", "Brave", "Chromium"])
+        let fileName = "\(BrowserIntegration.hostName).json"
+        let expected = [
+            "google-chrome/NativeMessagingHosts/\(fileName)",
+            "BraveSoftware/Brave-Browser/NativeMessagingHosts/\(fileName)",
+            "chromium/NativeMessagingHosts/\(fileName)",
+        ]
+        #expect(installation.files.map { $0.path(percentEncoded: false) } == expected.map {
+            support.appending(path: $0).path(percentEncoded: false)
+        })
+        #expect(!FileManager.default.fileExists(atPath: support.appending(path: "microsoft-edge").path(percentEncoded: false)))
+    }
+
+    @Test func thePlatformsOwnBrowsersAndSupportDirectoryAreTheDefault() {
+        #if canImport(Darwin)
+        #expect(BrowserIntegration.browsers == BrowserIntegration.macOSBrowsers)
+        #expect(BrowserIntegration.supportDirectory() == URL.applicationSupportDirectory)
+        #else
+        #expect(BrowserIntegration.browsers == BrowserIntegration.linuxBrowsers)
+        #expect(BrowserIntegration.supportDirectory(environment: ["XDG_CONFIG_HOME": "/configuration"]).path(percentEncoded: false) == "/configuration/")
+        // A browser looks under the home folder the environment names, so the host is registered there.
+        #expect(BrowserIntegration.supportDirectory(environment: ["HOME": "/home/ada"]).path(percentEncoded: false) == "/home/ada/.config/")
+        #endif
+    }
+
     @Test func nothingIsWrittenWhenNoBrowserIsInUse() throws {
         let support = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: support) }
-        let installation = try BrowserIntegration.install(executablePath: "/tmp/host", applicationSupportDirectory: support)
+        let installation = try BrowserIntegration.install(executablePath: "/tmp/host", supportDirectory: support)
         #expect(installation == BrowserIntegration.Installation())
         #expect(try FileManager.default.contentsOfDirectory(atPath: support.path(percentEncoded: false)).isEmpty)
     }
@@ -100,8 +148,10 @@ import Testing
         try FileManager.default.createDirectory(
             at: support.appending(path: "Chromium", directoryHint: .isDirectory), withIntermediateDirectories: true
         )
-        _ = try BrowserIntegration.install(executablePath: "/old/host", applicationSupportDirectory: support)
-        let installation = try BrowserIntegration.install(executablePath: "/new/host", applicationSupportDirectory: support)
+        _ = try BrowserIntegration.install(executablePath: "/old/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers)
+        let installation = try BrowserIntegration.install(
+            executablePath: "/new/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
         let file = try #require(installation.files.first)
         let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         #expect(manifest["path"] as? String == "/new/host")

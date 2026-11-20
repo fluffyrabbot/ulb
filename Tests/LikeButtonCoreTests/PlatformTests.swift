@@ -212,9 +212,52 @@ final class TemporaryDirectory {
 
     @Test func theHomeTrashIsInTheDataDirectoryTheEnvironmentNames() {
         #expect(FreedesktopTrash.home(environment: ["XDG_DATA_HOME": "/data"]).directory.path(percentEncoded: false) == "/data/Trash/")
-        let home = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/share/Trash", directoryHint: .isDirectory)
+        #expect(FreedesktopTrash.home(environment: ["HOME": "/home/ada"]).directory.path(percentEncoded: false) == "/home/ada/.local/share/Trash/")
+    }
+}
+
+@Suite struct XDGDirectoriesTests {
+    private func path(_ url: URL) -> String { url.path(percentEncoded: false) }
+
+    @Test func theEnvironmentNamesTheFoldersAndTheHomeFolderHoldsTheRest() {
+        let environment = ["HOME": "/home/ada"]
+        #expect(path(XDGDirectories.home(environment: environment)) == "/home/ada/")
+        #expect(path(XDGDirectories.configuration(environment: environment)) == "/home/ada/.config/")
+        #expect(path(XDGDirectories.data(environment: environment)) == "/home/ada/.local/share/")
+        let named = ["HOME": "/home/ada", "XDG_CONFIG_HOME": "/settings", "XDG_DATA_HOME": "/data"]
+        #expect(path(XDGDirectories.configuration(environment: named)) == "/settings/")
+        #expect(path(XDGDirectories.data(environment: named)) == "/data/")
         // A relative path is not a location, so it is ignored, as the specification says.
-        #expect(FreedesktopTrash.home(environment: ["XDG_DATA_HOME": "relative"]).directory == home)
-        #expect(FreedesktopTrash.home(environment: [:]).directory == home)
+        let relative = ["HOME": "/home/ada", "XDG_CONFIG_HOME": "settings", "XDG_DATA_HOME": "data"]
+        #expect(path(XDGDirectories.configuration(environment: relative)) == "/home/ada/.config/")
+        #expect(path(XDGDirectories.data(environment: relative)) == "/home/ada/.local/share/")
+        // With no home folder named, it is the account's own.
+        #expect(XDGDirectories.home(environment: [:]) == FileManager.default.homeDirectoryForCurrentUser)
+        #expect(XDGDirectories.home(environment: ["HOME": "relative"]) == FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    @Test func theDownloadsFolderIsTheOneTheDesktopNames() throws {
+        let home = URL(fileURLWithPath: "/home/ada", isDirectory: true)
+        func downloads(_ text: String) -> String? {
+            XDGDirectories.userDirectory("XDG_DOWNLOAD_DIR", in: text, home: home).map(path)
+        }
+        #expect(downloads("# comment\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n") == "/home/ada/Téléchargements/")
+        #expect(downloads("XDG_DOWNLOAD_DIR=\"/mnt/big disk/Downloads\"") == "/mnt/big disk/Downloads/")
+        #expect(downloads("  XDG_DOWNLOAD_DIR=\"$HOME/a \\\"quoted\\\" name\"  ") == "/home/ada/a \"quoted\" name/")
+        // No line for it, the home folder itself, a relative path, and a value not in quotes.
+        #expect(downloads("XDG_MUSIC_DIR=\"$HOME/Music\"") == nil)
+        #expect(downloads("XDG_DOWNLOAD_DIR=\"$HOME/\"") == nil)
+        #expect(downloads("XDG_DOWNLOAD_DIR=\"$HOME\"") == nil)
+        #expect(downloads("XDG_DOWNLOAD_DIR=\"relative\"") == nil)
+        #expect(downloads("XDG_DOWNLOAD_DIR=$HOME/Downloads") == nil)
+
+        // Read from the file under the configuration folder; without one, `Downloads` at home.
+        let temporary = try TemporaryDirectory()
+        let environment = ["HOME": path(temporary.url)]
+        #expect(path(XDGDirectories.downloads(environment: environment)) == path(temporary.url) + "Downloads/")
+        let configuration = temporary.url.appending(path: ".config", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: configuration, withIntermediateDirectories: true)
+        try Data("XDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\n".utf8).write(to: configuration.appending(path: "user-dirs.dirs"))
+        #expect(path(XDGDirectories.downloads(environment: environment)) == path(temporary.url) + "Descargas/")
     }
 }

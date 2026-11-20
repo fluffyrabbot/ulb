@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import LikeButtonCore
+import LikeButtonHost
 import OSLog
 import SwiftUI
 
@@ -260,10 +261,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         do {
             guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
-            let installation = try BrowserIntegration.install(
-                executablePath: executablePath,
-                applicationSupportDirectory: URL.applicationSupportDirectory
-            )
+            let installation = try BrowserIntegration.install(executablePath: executablePath)
             if installation.browserNames.isEmpty {
                 alert.messageText = "No supported browser was found"
                 alert.informativeText = "Google Chrome, Brave, Chromium and Microsoft Edge are supported."

@@ -5,17 +5,32 @@ import PackageDescription
 // where AppKit is, so it is declared only when the package is built on a Mac.
 var products: [Product] = [
     .library(name: "LikeButtonCore", targets: ["LikeButtonCore"]),
+    .library(name: "LikeButtonHost", targets: ["LikeButtonHost"]),
+    .executable(name: "like-button-host", targets: ["LikeButtonHostCommand"]),
 ]
 
 var targets: [Target] = [
     .target(name: "CLinuxFileSystem"),
     .target(
         name: "LikeButtonCore",
-        dependencies: [.target(name: "CLinuxFileSystem", condition: .when(platforms: [.linux, .android]))]
+        dependencies: [.target(name: "CLinuxFileSystem", condition: .when(platforms: [.linux, .android]))],
+        resources: [.copy("Resources/TablerIcons")]
+    ),
+    .target(
+        name: "LikeButtonHost",
+        dependencies: ["LikeButtonCore"]
+    ),
+    .executableTarget(
+        name: "LikeButtonHostCommand",
+        dependencies: ["LikeButtonCore", "LikeButtonHost"]
     ),
     .testTarget(
         name: "LikeButtonCoreTests",
         dependencies: ["LikeButtonCore"]
+    ),
+    .testTarget(
+        name: "LikeButtonHostTests",
+        dependencies: ["LikeButtonCore", "LikeButtonHost"]
     ),
 ]
 
@@ -26,12 +41,11 @@ products += [
 targets += [
     .target(
         name: "LikeButtonMacOS",
-        dependencies: ["LikeButtonCore"],
-        resources: [.copy("Resources/TablerIcons")]
+        dependencies: ["LikeButtonCore", "LikeButtonHost"]
     ),
     .testTarget(
         name: "LikeButtonMacOSTests",
-        dependencies: ["LikeButtonMacOS"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonMacOS"]
     ),
 ]
 #endif

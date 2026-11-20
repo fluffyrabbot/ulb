@@ -1,4 +1,5 @@
 import AppKit
+import LikeButtonCore
 
 /// The person's settings, kept in user defaults.
 struct Preferences {

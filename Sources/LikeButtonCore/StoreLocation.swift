@@ -35,11 +35,23 @@ public enum StoreLocation {
     }
 
     public static var defaultDirectory: URL {
-        URL.downloadsDirectory.appending(path: defaultDirectoryName, directoryHint: .isDirectory)
+        downloadsDirectory.appending(path: defaultDirectoryName, directoryHint: .isDirectory)
     }
 
-    /// Where versions before the store moved to the Downloads folder kept it, in their format.
+    /// The person's Downloads folder; on Linux, the one their desktop names (see `XDGDirectories`).
+    static var downloadsDirectory: URL {
+        #if canImport(Darwin)
+        URL.downloadsDirectory
+        #else
+        XDGDirectories.downloads()
+        #endif
+    }
+
+    #if canImport(Darwin)
+    /// Where versions before the store moved to the Downloads folder kept it, in their
+    /// format. Those versions ran only on a Mac.
     public static var legacyDirectory: URL {
         URL.applicationSupportDirectory.appending(path: reverseDomainName, directoryHint: .isDirectory)
     }
+    #endif
 }

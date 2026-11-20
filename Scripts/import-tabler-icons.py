@@ -13,7 +13,7 @@ import sys
 
 icons_package = pathlib.Path(sys.argv[1])
 webfont_package = pathlib.Path(sys.argv[2])
-destination = pathlib.Path(__file__).resolve().parent.parent / "Sources/LikeButtonMacOS/Resources/TablerIcons"
+destination = pathlib.Path(__file__).resolve().parent.parent / "Sources/LikeButtonCore/Resources/TablerIcons"
 destination.mkdir(parents=True, exist_ok=True)
 
 icons = json.loads((icons_package / "icons.json").read_text())

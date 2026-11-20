@@ -1,21 +1,7 @@
-import AppKit
+import Foundation
 import Testing
 import LikeButtonCore
-@testable import LikeButtonMacOS
-
-/// Collects values from `@Sendable` closures.
-final class Recorder<Value: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: [Value] = []
-
-    func record(_ value: Value) {
-        lock.withLock { storage.append(value) }
-    }
-
-    var values: [Value] {
-        lock.withLock { storage }
-    }
-}
+@testable import LikeButtonHost
 
 @Suite struct NativeMessageFramingTests {
     private func pipe(holding data: Data) throws -> FileHandle {
@@ -89,10 +75,19 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         let helper = URL(fileURLWithPath:
             "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
         )
-        let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app")
-        #expect(NativeMessagingHost.applicationBundle(containing: main)?.path(percentEncoded: false) == chrome.path(percentEncoded: false))
-        #expect(NativeMessagingHost.applicationBundle(containing: helper)?.path(percentEncoded: false) == chrome.path(percentEncoded: false))
+        // Compared by components: whether a path ends in a slash depends on whether the
+        // browser is installed on the machine running the test.
+        let chrome = ["/", "Applications", "Google Chrome.app"]
+        #expect(NativeMessagingHost.applicationBundle(containing: main)?.pathComponents == chrome)
+        #expect(NativeMessagingHost.applicationBundle(containing: helper)?.pathComponents == chrome)
         #expect(NativeMessagingHost.applicationBundle(containing: URL(fileURLWithPath: "/usr/bin/python3")) == nil)
+    }
+
+    @Test func onLinuxTheBrowserIsNamedByItsExecutable() {
+        #expect(NativeMessagingHost.application(ofExecutableAt: "/opt/google/chrome/chrome") == SourceApplication(identifier: nil, name: "chrome"))
+        // As Linux names the executable of a browser that was updated while running.
+        #expect(NativeMessagingHost.application(ofExecutableAt: "/usr/lib/chromium/chromium (deleted)")?.name == "chromium")
+        #expect(NativeMessagingHost.application(ofExecutableAt: "/") == nil)
     }
 
     @Test func downloadEndsBeforeABrowserStopsListening() {
@@ -107,7 +102,16 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         #expect(reply.reactions?.map(\.menuTitle) == ["👍 Like", "❤️ Love", "⭐️ Favorite", "🔖 Read Later", "😂 Funny"])
         // Drawn as emoji, a reaction with an emoji needs no picture.
         #expect(reply.reactions?.allSatisfy { $0.picture == nil } == true)
-        #expect(reply.revision?.count == 16)
+        #expect(reply.revision?.wholeMatch(of: /[0-9a-f]{16}/) != nil)
+    }
+
+    @Test func theRevisionIsTheSameForTheSameReactionsAndPaddedToSixteenDigits() {
+        let reactions = [BrowserReaction(id: "heart", title: "Love", symbol: "❤️", menuTitle: "❤️ Love")]
+        #expect(NativeMessagingHost.revision(of: reactions) == NativeMessagingHost.revision(of: reactions))
+        #expect(NativeMessagingHost.revision(of: reactions) != NativeMessagingHost.revision(of: []))
+        // The FNV-1a hash of the two bytes of an empty list, worked out apart from this
+        // code, which every platform must agree on.
+        #expect(NativeMessagingHost.revision(of: []) == "09612b07b5ecb5a5")
     }
 
     @Test func drawnAsIconsEachReactionIsATintedSVGAndMenusShowTitlesAlone() async throws {
@@ -122,19 +126,27 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         #expect(svg.hasPrefix("<svg"))
         #expect(svg.contains(#"fill="\#(ReactionTint.red.hexadecimal)""#))
         #expect(svg.contains(#" d="M"#))
+        // A reaction whose icon the set does not have is drawn as the smiling face.
+        var odd = try #require(temporary.store.reactions().first { $0.id == "star" })
+        odd.icon = ReactionIcon(name: "no-such-icon", tint: .green)
+        try temporary.store.updateReaction(odd)
+        let again = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let smile = "data:image/svg+xml;base64," + Data(try #require(TablerIconSet.svg(named: "mood-smile", fill: ReactionTint.green.hexadecimal)).utf8).base64EncodedString()
+        #expect(again.reactions?[2].picture == smile)
     }
 
     @Test func aPictureIsSentInEitherStyleAndARenameChangesTheRevision() async throws {
         let temporary = try TemporaryStore()
         let before = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        try temporary.store.setImage(await imageData(.png), of: "star")
+        try temporary.store.setImage(smallestPNG, of: "star")
         var renamed = try #require(temporary.store.reactions().first { $0.id == "heart" })
         renamed.title = "Adore"
         try temporary.store.updateReaction(renamed)
         let after = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
         #expect(after.revision != before.revision)
         #expect(after.reactions?[1].title == "Adore")
-        #expect(after.reactions?[2].picture?.hasPrefix("data:image/png;base64,") == true)
+        // With nothing given to scale it, the picture is sent as it is stored.
+        #expect(after.reactions?[2].picture == "data:image/png;base64,\(smallestPNG.base64EncodedString())")
         // A save's reply carries the revision too, so a stale menu learns of the change.
         let saved = await host(temporary).reply(to: message(
             #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
@@ -249,10 +261,23 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
         #expect(await host(temporary).run(input: input.fileHandleForReading, output: output.fileHandleForWriting) == 1)
     }
 
-    @MainActor
+    @Test func aStoredPictureIsSentOnlyWhenItIsAPNGSmallEnoughForAReply() throws {
+        let temporary = try TemporaryStore()
+        let file = temporary.directory.appending(path: "picture")
+        try smallestPNG.write(to: file)
+        #expect(NativeMessagingHost.storedPicture(file) == smallestPNG)
+        try Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 16]).write(to: file)
+        #expect(NativeMessagingHost.storedPicture(file) == nil)
+        try (smallestPNG + Data(count: NativeMessagingHost.maximumStoredPictureSize)).write(to: file)
+        #expect(NativeMessagingHost.storedPicture(file) == nil)
+        #expect(NativeMessagingHost.storedPicture(temporary.directory.appending(path: "missing")) == nil)
+        // Nine pictures of the largest size, as text, fit in one reply.
+        #expect(Reaction.maximumCount * (NativeMessagingHost.maximumStoredPictureSize * 4 / 3 + 512) < NativeMessageFraming.maximumReplySize)
+    }
+
     @Test func imageFormatIsJudgedFromTheBytes() {
-        #expect(MediaDownloader.imageType(of: imageData(.png), mimeType: "text/html") == "public.png")
-        #expect(MediaDownloader.imageType(of: imageData(.jpeg), mimeType: nil) == "public.jpeg")
+        #expect(MediaDownloader.imageType(of: smallestPNG, mimeType: "text/html") == "public.png")
+        #expect(MediaDownloader.imageType(of: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]), mimeType: nil) == "public.jpeg")
         #expect(MediaDownloader.imageType(of: Data("<html>not an image</html>".utf8), mimeType: "image/png") == nil)
         #expect(MediaDownloader.imageType(of: Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8), mimeType: "image/svg+xml") == "public.svg-image")
         #expect(MediaDownloader.imageType(of: Data(), mimeType: "image/png") == nil)

@@ -22,17 +22,11 @@ public enum Trash {
 struct FreedesktopTrash {
     let directory: URL
 
-    /// The person's home trash: `Trash` in `XDG_DATA_HOME`, which is `~/.local/share`
-    /// unless the environment names another.
+    /// The person's home trash: `Trash` where programs keep their data (see `XDGDirectories`).
     static func home(environment: [String: String] = ProcessInfo.processInfo.environment) -> FreedesktopTrash {
-        let dataHome: URL
-        if let path = environment["XDG_DATA_HOME"], path.hasPrefix("/") {
-            dataHome = URL(fileURLWithPath: path, isDirectory: true)
-        } else {
-            dataHome = FileManager.default.homeDirectoryForCurrentUser
-                .appending(path: ".local/share", directoryHint: .isDirectory)
-        }
-        return FreedesktopTrash(directory: dataHome.appending(path: "Trash", directoryHint: .isDirectory))
+        FreedesktopTrash(
+            directory: XDGDirectories.data(environment: environment).appending(path: "Trash", directoryHint: .isDirectory)
+        )
     }
 
     var filesDirectory: URL { directory.appending(path: "files", directoryHint: .isDirectory) }

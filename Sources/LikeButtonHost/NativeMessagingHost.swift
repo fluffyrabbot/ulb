@@ -1,9 +1,28 @@
-import AppKit
-import CryptoKit
-import ImageIO
+import Foundation
 import LikeButtonCore
-import UniformTypeIdentifiers
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(os)
 import os
+#endif
+
+/// Where the host reports what went wrong. Standard output carries only replies, so
+/// nothing is ever written there: the system log on Apple platforms, and standard
+/// error elsewhere, which a browser passes on to its own.
+enum HostLog {
+    #if canImport(os)
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "native-messaging")
+    #endif
+
+    static func error(_ message: String) {
+        #if canImport(os)
+        logger.error("\(message, privacy: .public)")
+        #else
+        FileHandle.standardError.write(Data("\(message)\n".utf8))
+        #endif
+    }
+}
 
 /// The framing of native messaging: each message is UTF-8 JSON preceded by its
 /// length as a 32-bit unsigned integer in native byte order.
@@ -115,17 +134,12 @@ struct MediaDownloader: Sendable {
         }
     }
 
-    /// The image format of the bytes, judged from the bytes themselves. A server's
-    /// declared type is trusted only for SVG, which has no signature to check.
+    /// The image format of the bytes, judged from the signature they start with. A
+    /// server's declared type is trusted only for SVG, which has no signature to check.
     static func imageType(of data: Data, mimeType: String?) -> String? {
-        if let source = CGImageSourceCreateWithData(data as CFData, nil),
-           CGImageSourceGetCount(source) > 0,
-           let identifier = CGImageSourceGetType(source) as String?,
-           UTType(identifier)?.conforms(to: .image) == true {
-            return identifier
-        }
+        if let identifier = ImageFormat.typeIdentifier(ofFileStartingWith: data) { return identifier }
         if mimeType?.lowercased() == "image/svg+xml", data.prefix(1024).contains(UInt8(ascii: "<")) {
-            return UTType.svg.identifier
+            return "public.svg-image"
         }
         return nil
     }
@@ -215,31 +229,30 @@ private final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecke
 
 /// Answers the browser extension's requests over standard input and output.
 ///
-/// The browser starts the application's executable with the extension's origin as
-/// an argument. In that mode nothing but framed replies may be written to standard
-/// output, and no window server connection is made.
-struct NativeMessagingHost: Sendable {
-    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "native-messaging")
-
+/// The browser starts an executable with the extension's origin as an argument: the
+/// application's own on a Mac, the host command elsewhere. In that mode nothing but
+/// framed replies may be written to standard output, and no window server connection
+/// is made.
+package struct NativeMessagingHost: Sendable {
     /// Posted to other processes when the host stores an item.
-    static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
+    package static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
 
     /// What the notification carries: the reaction used and the store written to, so an
     /// application showing a different store ignores it.
-    struct Announcement: Equatable, Sendable {
-        var reactionIdentifier: String
-        var storePath: String
+    package struct Announcement: Equatable, Sendable {
+        package var reactionIdentifier: String
+        package var storePath: String
 
-        var userInfo: [String: String] {
+        package var userInfo: [String: String] {
             ["reaction": reactionIdentifier, "store": storePath]
         }
 
-        init(reactionIdentifier: String, storePath: String) {
+        package init(reactionIdentifier: String, storePath: String) {
             self.reactionIdentifier = reactionIdentifier
             self.storePath = storePath
         }
 
-        init?(userInfo: [AnyHashable: Any]?) {
+        package init?(userInfo: [AnyHashable: Any]?) {
             guard let reaction = userInfo?["reaction"] as? String, let store = userInfo?["store"] as? String else {
                 return nil
             }
@@ -248,7 +261,7 @@ struct NativeMessagingHost: Sendable {
     }
 
     /// A store directory in the form announcements compare.
-    static func storePath(of directory: URL) -> String {
+    package static func storePath(of directory: URL) -> String {
         directory.standardizedFileURL.path(percentEncoded: false)
     }
 
@@ -259,35 +272,89 @@ struct NativeMessagingHost: Sendable {
     /// The browser that started the host.
     let application: SourceApplication?
     let itemsDidChange: @Sendable (Reaction) -> Void
+    /// A reaction's picture, from its file, as PNG data to send to the browser; nil
+    /// when there is none to send.
+    let picture: @Sendable (URL) -> Data?
+
+    init(
+        store: ItemStore,
+        symbolStyle: @escaping @Sendable () -> SymbolStyle,
+        downloader: MediaDownloader,
+        application: SourceApplication?,
+        itemsDidChange: @escaping @Sendable (Reaction) -> Void,
+        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
+    ) {
+        self.store = store
+        self.symbolStyle = symbolStyle
+        self.downloader = downloader
+        self.application = application
+        self.itemsDidChange = itemsDidChange
+        self.picture = picture
+    }
 
     /// Whether the process was started by a browser as a native messaging host.
-    static func isHostInvocation(arguments: [String]) -> Bool {
+    package static func isHostInvocation(arguments: [String]) -> Bool {
         arguments.dropFirst().contains { $0.hasPrefix("chrome-extension://") }
     }
 
-    /// The host as a browser runs it: the real store, real downloads, and a
-    /// notification to the running application.
-    static func live() -> NativeMessagingHost {
+    /// The host as a browser runs it: the real store, real downloads, and word of
+    /// what it stores to the running application.
+    ///
+    /// How reactions are drawn is the caller's to say, since the setting is kept by
+    /// whatever application the platform has. So is the scaling of a picture, which
+    /// needs the platform's image decoder; without one a picture is sent as stored.
+    package static func live(
+        symbolStyle: @escaping @Sendable () -> SymbolStyle,
+        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
+    ) -> NativeMessagingHost {
         let storeDirectory = StoreLocation.directory()
-        let storePath = storePath(of: storeDirectory)
         return NativeMessagingHost(
             store: ItemStore(rootDirectory: storeDirectory),
-            symbolStyle: { Preferences().symbolStyle },
+            symbolStyle: symbolStyle,
             downloader: .live,
             application: parentApplication(),
-            itemsDidChange: { reaction in
-                DistributedNotificationCenter.default().postNotificationName(
-                    itemsDidChangeNotification,
-                    object: nil,
-                    userInfo: Announcement(reactionIdentifier: reaction.id, storePath: storePath).userInfo,
-                    deliverImmediately: true
-                )
-            }
+            itemsDidChange: announcement(of: storeDirectory),
+            picture: picture
         )
+    }
+
+    /// What tells a running application that the host stored an item. Only the Mac has
+    /// an application to tell; elsewhere the store's folder is all there is to watch.
+    static func announcement(of storeDirectory: URL) -> @Sendable (Reaction) -> Void {
+        #if os(macOS)
+        let storePath = storePath(of: storeDirectory)
+        return { reaction in
+            DistributedNotificationCenter.default().postNotificationName(
+                itemsDidChangeNotification,
+                object: nil,
+                userInfo: Announcement(reactionIdentifier: reaction.id, storePath: storePath).userInfo,
+                deliverImmediately: true
+            )
+        }
+        #else
+        return { _ in }
+        #endif
+    }
+
+    /// The largest picture sent as it is stored. A browser accepts no reply over a
+    /// megabyte, and a reply may carry a picture for each of nine reactions.
+    static let maximumStoredPictureSize = 64 * 1024
+
+    /// A reaction's picture as it is stored, which the application writes as a PNG file
+    /// 128 pixels square; nil for a file that is not PNG or is too large to send.
+    package static func storedPicture(_ file: URL) -> Data? {
+        // Asked of the file itself each time: an address keeps the sizes it has been told.
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+        guard let size = (attributes?[.size] as? NSNumber)?.intValue, size <= maximumStoredPictureSize,
+              let data = try? Data(contentsOf: file),
+              ImageFormat.typeIdentifier(ofFileStartingWith: data) == "public.png"
+        else { return nil }
+        return data
     }
 
     /// The browser that started this process, found from the parent's executable path.
     static func parentApplication() -> SourceApplication? {
+        #if canImport(Darwin)
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         guard proc_pidpath(getppid(), &buffer, UInt32(buffer.count)) > 0 else { return nil }
         let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
@@ -299,6 +366,21 @@ struct NativeMessagingHost: Sendable {
             ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
             ?? bundleURL.deletingPathExtension().lastPathComponent
         return SourceApplication(identifier: bundle.bundleIdentifier, name: name)
+        #elseif os(Linux)
+        // Linux names a process's executable by a link; an application there has no
+        // identifier, so the executable's name is all that is recorded.
+        guard let path = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(getppid())/exe") else { return nil }
+        return application(ofExecutableAt: path)
+        #else
+        return nil
+        #endif
+    }
+
+    /// The application an executable on Linux belongs to, named by the executable.
+    static func application(ofExecutableAt path: String) -> SourceApplication? {
+        // The link of a browser replaced while it runs ends with a note that it was deleted.
+        let name = URL(fileURLWithPath: path.replacingOccurrences(of: " (deleted)", with: "")).lastPathComponent
+        return name.isEmpty || name == "/" ? nil : SourceApplication(identifier: nil, name: name)
     }
 
     /// The outermost application bundle on an executable's path. A browser's helper
@@ -314,7 +396,7 @@ struct NativeMessagingHost: Sendable {
     }
 
     /// Answers every message on `input` until it ends. Returns the process exit status.
-    func run(input: FileHandle, output: FileHandle) async -> Int32 {
+    package func run(input: FileHandle, output: FileHandle) async -> Int32 {
         do {
             while let message = try NativeMessageFraming.readMessage(from: input) {
                 let reply = await reply(to: message)
@@ -322,7 +404,7 @@ struct NativeMessagingHost: Sendable {
             }
             return 0
         } catch {
-            Self.logger.error("Native messaging failed: \(String(describing: error), privacy: .public)")
+            HostLog.error("Native messaging failed: \(String(describing: error))")
             return 1
         }
     }
@@ -345,13 +427,12 @@ struct NativeMessagingHost: Sendable {
             let picture: String?
             switch ReactionFace.of(reaction, style: style, store: store) {
             case .picture(let file):
-                picture = ReactionArtwork.pictureData(from: file, side: Self.browserPictureSide)
-                    .map { "data:image/png;base64,\($0.base64EncodedString())" }
+                picture = self.picture(file).map { "data:image/png;base64,\($0.base64EncodedString())" }
             case .emoji:
                 picture = nil
             case .icon(let icon):
-                picture = (TablerIcons.svg(named: icon.name, fill: icon.tint.hexadecimal)
-                    ?? TablerIcons.svg(named: "mood-smile", fill: icon.tint.hexadecimal))
+                picture = (TablerIconSet.svg(named: icon.name, fill: icon.tint.hexadecimal)
+                    ?? TablerIconSet.svg(named: "mood-smile", fill: icon.tint.hexadecimal))
                     .map { "data:image/svg+xml;base64,\(Data($0.utf8).base64EncodedString())" }
             }
             let menuTitle = style == .emoji ? reaction.emoji.map { "\($0) \(reaction.title)" } ?? reaction.title : reaction.title
@@ -360,14 +441,21 @@ struct NativeMessagingHost: Sendable {
     }
 
     /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
-    static let browserPictureSide = 64
+    package static let browserPictureSide = 64
 
-    /// A short digest of the reactions as the browser draws them.
+    /// A short digest of the reactions as the browser draws them: sixteen hexadecimal
+    /// digits. It only tells one state of the reactions from another, so it is the
+    /// 64-bit FNV-1a hash, which every platform computes alike with no library.
     static func revision(of reactions: [BrowserReaction]) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = (try? encoder.encode(reactions)) ?? Data()
-        return SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in data {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        let digits = String(hash, radix: 16)
+        return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
     private func answer(to message: Data) async -> BrowserReply {
@@ -387,7 +475,7 @@ struct NativeMessagingHost: Sendable {
             } catch let error as BrowserRequestError {
                 return .failure(error)
             } catch {
-                Self.logger.error("Storing a browser capture failed: \(String(describing: error), privacy: .public)")
+                HostLog.error("Storing a browser capture failed: \(String(describing: error))")
                 return .failure(.storeFailed)
             }
         }
