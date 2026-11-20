@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import LikeButtonCore
 @testable import LikeButtonMacOS
 
@@ -173,6 +174,117 @@ import LikeButtonCore
         try history.remove(history.selectedItems)
         #expect(history.selection == [order[0]])
         #expect(try FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false)).count == 3)
+    }
+
+    @Test func itemsMovedToAnotherReactionStaySelectedWhereTheyAreStillShown() throws {
+        let (temporary, history) = try storeOfNotes(4)
+        let before = history.visibleItems
+        history.select(before[1].id)
+        history.select(before[2].id, extending: true)
+        try history.move(history.selectedItems, to: reactions[1].id)
+
+        // The same items in the same places, on the days they were saved.
+        #expect(texts(history.visibleItems) == texts(before))
+        #expect(history.visibleItems.map(\.captureDate) == before.map(\.captureDate))
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[0].id, reactions[1].id, reactions[1].id, reactions[0].id])
+        #expect(texts(history.selectedItems) == ["note 2", "note 1"])
+        #expect(history.count(in: .reaction(reactions[0].id)) == 2)
+        #expect(history.count(in: .reaction(reactions[1].id)) == 2)
+        #expect(try temporary.store.items() == history.items)
+        // The arrow keys go on from the moved items.
+        #expect(history.moveSelection(by: 1) == history.visibleItems[2].id)
+        // An item already under the reaction is left alone, and nothing is recorded for Undo.
+        let recorded = history.undoableMoves.count
+        try history.move([history.visibleItems[1]], to: reactions[1].id)
+        #expect(history.undoableMoves.count == recorded)
+    }
+
+    @Test func itemsMovedOutOfTheShownReactionLeaveTheItemThatFollowedSelected() throws {
+        let (temporary, history) = try storeOfNotes(4)
+        history.section = .reaction(reactions[0].id)
+        let order = history.visibleItems.map(\.id)
+        history.select(order[1])
+        try history.move(history.selectedItems, to: reactions[2].id)
+        #expect(history.visibleItems.map(\.id) == [order[0], order[2], order[3]])
+        #expect(history.selection == [order[2]])
+        // With nothing after, the item before is selected.
+        history.select(order[3])
+        try history.move(history.selectedItems, to: reactions[2].id)
+        #expect(history.selection == [order[2]])
+        history.section = .reaction(reactions[2].id)
+        #expect(texts(history.visibleItems) == ["note 2", "note 0"])
+        #expect(try temporary.store.items().count == 4)
+    }
+
+    @Test func undoTakesBackTheLatestMoveAndRedoMakesItAgain() throws {
+        let (temporary, history) = try storeOfNotes(3)
+        let before = history.visibleItems
+        try history.move([before[0], before[1]], to: reactions[1].id)
+        try history.move([history.visibleItems[0]], to: reactions[2].id)
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[2].id, reactions[1].id, reactions[0].id])
+
+        try history.undoMove()
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[1].id, reactions[0].id])
+        #expect(texts(history.selectedItems) == ["note 2"])
+        try history.undoMove()
+        #expect(history.visibleItems == before)
+        #expect(texts(history.selectedItems) == ["note 2", "note 1"])
+        // Nothing is left to take back.
+        try history.undoMove()
+        #expect(history.visibleItems == before)
+
+        try history.redoMove()
+        try history.redoMove()
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[2].id, reactions[1].id, reactions[0].id])
+        // A new move leaves nothing to make again.
+        try history.undoMove()
+        try history.move([history.visibleItems[2]], to: reactions[3].id)
+        #expect(history.redoableMoves.isEmpty)
+        #expect(try temporary.store.items() == history.items)
+    }
+
+    @Test func undoSkipsAnItemChangedInTheFinderAndNothingIsUndoneAfterARemoval() throws {
+        let (temporary, history) = try storeOfNotes(3)
+        try history.move(Array(history.visibleItems.prefix(2)), to: reactions[1].id)
+        // Renamed in the Finder since: it is no longer where the move put it.
+        let renamed = temporary.store.fileURL(of: history.visibleItems[0])
+        try FileManager.default.moveItem(at: renamed, to: renamed.deletingLastPathComponent().appending(path: "renamed.txt"))
+        history.reload()
+        try history.undoMove()
+        #expect(texts(history.items(in: .reaction(reactions[1].id))) == ["note 2"])
+        #expect(texts(history.items(in: .reaction(reactions[0].id))) == ["note 1", "note 0"])
+
+        try history.move([history.visibleItems[2]], to: reactions[2].id)
+        try history.remove([history.visibleItems[1]])
+        #expect(history.undoableMoves.isEmpty && history.redoableMoves.isEmpty)
+        try history.undoMove()
+        #expect(texts(history.items(in: .reaction(reactions[2].id))) == ["note 0"])
+    }
+
+    @Test func aDragCarriesTheSelectionWhenItStartsInItElseTheOneItem() throws {
+        let (temporary, history) = try storeOfNotes(3)
+        let items = history.visibleItems
+        history.select(items[0].id)
+        history.select(items[1].id, toggling: true)
+        #expect(history.items(inDraggedItemsData: history.draggedItemsData(startingAt: items[1])) == [items[0], items[1]])
+        #expect(history.items(inDraggedItemsData: history.draggedItemsData(startingAt: items[2])) == [items[2]])
+        // An item gone since the drag began is not among them, and other data holds none.
+        let dragged = history.draggedItemsData(startingAt: items[1])
+        try history.remove([items[0]])
+        #expect(history.items(inDraggedItemsData: dragged) == [items[1]])
+        #expect(history.items(inDraggedItemsData: Data("not a list".utf8)).isEmpty)
+        // The type is one the system knows in any process, and no file's own.
+        #expect(UTType(History.draggedItemsType.identifier) == History.draggedItemsType)
+        #expect(History.draggedItemsType.isDynamic && History.draggedItemsType.conforms(to: .data))
+        #expect(try temporary.store.items() == [items[1], items[2]])
+    }
+
+    @Test func aDigitNamesTheReactionInThatPlaceOnTheButton() {
+        #expect(HistoryContent.reaction(numbered: "1", among: reactions) == reactions[0])
+        #expect(HistoryContent.reaction(numbered: "5", among: reactions) == reactions[4])
+        for other in ["0", "6", "12", "a", "", "!"] {
+            #expect(HistoryContent.reaction(numbered: other, among: reactions) == nil, "\(other)")
+        }
     }
 
     @Test func aMenuActsOnTheSelectionWhenItsCellIsInItElseOnItsCellAlone() throws {

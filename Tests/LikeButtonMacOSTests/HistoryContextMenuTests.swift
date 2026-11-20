@@ -96,4 +96,39 @@ import LikeButtonCore
         let trashed = try FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false))
         #expect(trashed.count == 1 && trashed[0].hasSuffix(" the note above.txt"))
     }
+
+    /// A window of the history as the tests draw it: laid out, never shown.
+    private func window(of history: History, size: NSSize) async throws -> (NSWindow, NSView) {
+        let hosting = NSHostingView(rootView: HistoryView(history: history))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        return (window, hosting)
+    }
+
+    @Test func moveToListsEveryReactionAndMovesTheCellsItem() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .clipboard)
+        let history = History(store: temporary.store)
+        let size = NSSize(width: 760, height: 520)
+        let (window, hosting) = try await window(of: history, size: size)
+
+        let point = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
+            (try? self.contextMenu(of: hosting, in: window, at: point))?.items.contains { $0.title == "Move To" } == true
+        })
+        let menu = try contextMenu(of: hosting, in: window, at: point)
+        let moveTo = try #require(menu.items.first { $0.title == "Move To" }?.submenu)
+        moveTo.delegate?.menuNeedsUpdate?(moveTo)
+        moveTo.update()
+        #expect(moveTo.items.map(\.title) == reactions.map(\.title))
+        // The reaction the item is under already cannot be chosen.
+        #expect(moveTo.items.map(\.isEnabled) == [false, true, true, true, true])
+        moveTo.performActionForItem(at: 2)
+
+        #expect(try temporary.store.items().map(\.reactionIdentifier) == [reactions[2].id])
+        #expect(history.items.map(\.reactionIdentifier) == [reactions[2].id])
+        #expect(history.selection == [history.items[0].id])
+    }
 }

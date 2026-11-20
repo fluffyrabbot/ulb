@@ -37,6 +37,10 @@ browser extension saves into the same folders and the file manager is the histor
   selects everything, Space opens Quick Look, which follows the arrow keys, Return or
   a double click opens, and Command-Delete moves the selection to the Trash. Drag an
   item out of the window to give it to another application.
+- To move items to another reaction from the history, drag them onto the reaction in
+  the sidebar, choose it under Move To in their menu, or press the number of its place
+  on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.
+  Command-Z takes the latest move back and Shift-Command-Z makes it again.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
   reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
   is `.txt` files; a `.url` file, as Windows and Linux keep a link, is read as a link
@@ -238,7 +242,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
@@ -351,6 +355,26 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   application, the browser's helper and the Finder can all add files at once. A save cut
   short leaves its staging folder, which the application removes at launch once it is
   an hour old.
+- **A move in the history is the file's move.** Moving an item to another reaction
+  moves its file into that reaction's folder, under its own name or the first free one
+  after it, by the rename that never replaces; it is what a move in the Finder does.
+  One thing differs. A file with no record is dated by when it was put into its
+  folder, so a move would bring it to today; the history first writes it a record of
+  the date and addresses it was read with, and the item stays on its day. The items of
+  a deleted reaction are moved the same way.
+- **A number key moves, so a move can be taken back.** A digit pressed by accident
+  changes an item's reaction with little to show for it, so the history keeps the
+  moves it made and Command-Z reverses the latest. It covers moves only: a removal is
+  put back from the Trash, and it empties the list, since Undo would otherwise pass
+  over the removal and reverse something older. An item renamed or moved in the Finder
+  since is skipped, and the list is not kept when the application quits.
+- **A drag within the history names its items in a type made from a tag.** The sidebar
+  must know which items are dragged, and a drop is handed only data whose type the
+  system knows. A type the application declared would be known only where its bundle
+  is registered; JSON would collide with a dragged JSON file's own contents. So the
+  type is the one the system derives from a file extension no file has, the same in
+  every process with no declaration. Other applications ignore it and get the file,
+  address or text as before.
 - **Deleting moves to the Trash.** Nothing in the application removes an item for good,
   so a mistaken deletion can be put back from the Trash. On Linux the Trash is the
   home trash of the freedesktop.org specification, which file managers show and put

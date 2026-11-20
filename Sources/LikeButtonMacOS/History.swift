@@ -245,26 +245,131 @@ final class History {
     }
 
     /// Moves items' files to the Trash, then selects the item shown after the last of
-    /// them, or before the first when none follows.
+    /// them, or before the first when none follows. A move made before this can no
+    /// longer be undone: Undo would then skip the removal and take back something older.
     func remove(_ removed: [Item]) throws {
         let order = visibleItems.map(\.id)
-        let gone = Set(removed.map(\.id))
-        let positions = removed.compactMap { order.firstIndex(of: $0.id) }
         defer {
+            undoableMoves = []
+            redoableMoves = []
             reload()
-            let remaining = Set(visibleItems.map(\.id))
-            let kept = { (identifier: Item.ID) in !gone.contains(identifier) && remaining.contains(identifier) }
-            if let last = positions.max(), let first = positions.min(),
-               let next = order[(last + 1)...].first(where: kept) ?? order[..<first].last(where: kept) {
-                selection = [next]
-                selectionAnchor = next
-                focus = next
-            }
+            selectNeighbour(of: removed.map(\.id), in: order)
         }
         for item in removed { try store.remove(item) }
     }
 
     func remove(_ item: Item) throws { try remove([item]) }
+
+    // MARK: - Moving between reactions
+
+    /// One item's move to another reaction, as taking it back needs it.
+    struct Move: Equatable {
+        /// The item where it is now.
+        let item: Item
+        let previousReactionIdentifier: String
+    }
+
+    /// What Undo takes back, the latest last: the moves each command made.
+    private(set) var undoableMoves: [[Move]] = []
+    /// What Redo makes again, the latest last.
+    private(set) var redoableMoves: [[Move]] = []
+
+    /// Moves items to another reaction: their files into its folder. The moved items
+    /// stay selected where the window still shows them; where it does not, as under
+    /// the reaction they left, the item that followed them is selected, as after a
+    /// removal. Items already under the reaction are left alone.
+    func move(_ moved: [Item], to reactionIdentifier: String) throws {
+        let made = try make(moved.map { (item: $0, reactionIdentifier: reactionIdentifier) })
+        if !made.isEmpty {
+            undoableMoves.append(made)
+            redoableMoves = []
+        }
+    }
+
+    /// Takes back the latest move: its items go back under the reactions they left.
+    func undoMove() throws {
+        guard let latest = undoableMoves.popLast() else { return }
+        let made = try make(reversing: latest)
+        if !made.isEmpty { redoableMoves.append(made) }
+    }
+
+    /// Makes again the move Undo last took back.
+    func redoMove() throws {
+        guard let latest = redoableMoves.popLast() else { return }
+        let made = try make(reversing: latest)
+        if !made.isEmpty { undoableMoves.append(made) }
+    }
+
+    /// Moves each item back under the reaction it left. An item whose file is no
+    /// longer where the move put it, as after a change made in the Finder, is skipped.
+    private func make(reversing moves: [Move]) throws -> [Move] {
+        let present = moves.filter { FileManager.default.fileExists(atPath: store.fileURL(of: $0.item).path(percentEncoded: false)) }
+        return try make(present.map { (item: $0.item, reactionIdentifier: $0.previousReactionIdentifier) })
+    }
+
+    /// Makes the moves, reads the store again and sets the selection. Returns the moves
+    /// made; when one fails, those before it stay made and the error is thrown.
+    private func make(_ moves: [(item: Item, reactionIdentifier: String)]) throws -> [Move] {
+        let leaving = moves.filter { $0.item.reactionIdentifier != $0.reactionIdentifier }
+        guard !leaving.isEmpty else { return [] }
+        let order = visibleItems.map(\.id)
+        var made: [Move] = []
+        var left: [Item.ID] = []
+        defer {
+            reload()
+            let arrived = Set(made.map(\.item.id))
+            let shown = visibleItems.map(\.id).filter(arrived.contains)
+            if let first = shown.first {
+                selection = Set(shown)
+                selectionAnchor = first
+                focus = first
+            } else {
+                selectNeighbour(of: left, in: order)
+            }
+        }
+        for move in leaving {
+            let item = try store.move(move.item, to: move.reactionIdentifier)
+            made.append(Move(item: item, previousReactionIdentifier: move.item.reactionIdentifier))
+            left.append(move.item.id)
+        }
+        return made
+    }
+
+    /// Selects the item that was shown after the last of the given ones in `order`, or
+    /// before the first when none follows, among the items still shown.
+    private func selectNeighbour(of gone: [Item.ID], in order: [Item.ID]) {
+        let positions = gone.compactMap { order.firstIndex(of: $0) }
+        let remaining = Set(visibleItems.map(\.id))
+        let kept = { (identifier: Item.ID) in !gone.contains(identifier) && remaining.contains(identifier) }
+        if let last = positions.max(), let first = positions.min(),
+           let next = order[(last + 1)...].first(where: kept) ?? order[..<first].last(where: kept) {
+            selection = [next]
+            selectionAnchor = next
+            focus = next
+        }
+    }
+
+    // MARK: - Dragging within the history
+
+    /// The type of what a drag of the history's items carries for the history itself:
+    /// the identifiers of the dragged items, as JSON. It is a type the system makes
+    /// from a tag, the same in every process, and so needs no declaration: a drop is
+    /// handed only data of a type the system knows, and a type the application
+    /// declared would be known only where its bundle is registered, which a build run
+    /// from its build folder, or a test, may not be. No other application reads it.
+    static let draggedItemsType = UTType(tag: "universal-like-button-history-items", tagClass: .filenameExtension, conformingTo: .data)!
+
+    /// What a drag that starts on an item carries for the history: the identifiers of
+    /// the selection when the item is in it, as in the Finder, else the item's alone.
+    func draggedItemsData(startingAt item: Item) -> Data {
+        (try? JSONEncoder().encode(targets(of: item).map(\.id))) ?? Data()
+    }
+
+    /// The items a drag of the history's items carries, of those still in the history.
+    func items(inDraggedItemsData data: Data) -> [Item] {
+        let identifiers = Set((try? JSONDecoder().decode([Item.ID].self, from: data)) ?? [])
+        return items.filter { identifiers.contains($0.id) }
+    }
 
     // MARK: - Describing items
 
