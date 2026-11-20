@@ -185,6 +185,8 @@ final class History {
     func moveSelection(by offset: Int, extending: Bool = false) -> Item.ID? {
         let order = visibleItems.map(\.id)
         guard !order.isEmpty else { return nil }
+        // A review shows one item, so nothing is added to the selection during one.
+        let extending = extending && !isReviewing
         let current = [focus, selectionAnchor].compactMap { $0 }.first { selection.contains($0) }
             ?? order.first { selection.contains($0) }
         let target: Int
@@ -212,6 +214,8 @@ final class History {
     /// or takes the last item of a shorter row. Returns the item moved to.
     @discardableResult
     func moveSelection(vertically direction: Int, extending: Bool = false) -> Item.ID? {
+        // A review has no rows: up and down are the item before and the item after.
+        if isReviewing { return moveSelection(by: direction) }
         let columns = max(columnCount, 1)
         var rows: [[Item.ID]] = []
         for day in visibleDays() {
@@ -347,6 +351,70 @@ final class History {
             selectionAnchor = next
             focus = next
         }
+    }
+
+    // MARK: - Review
+
+    /// Whether the window shows the items one at a time, large, to be gone through:
+    /// kept, moved to another reaction or removed, each with one key.
+    private(set) var isReviewing = false
+
+    /// The item a review shows: the first selected of those shown, else the first shown.
+    var reviewedItem: Item? {
+        let shown = visibleItems
+        return shown.first { selection.contains($0.id) } ?? shown.first
+    }
+
+    /// The reviewed item's place among the items shown, counted from 1, and how many
+    /// are shown.
+    var reviewPosition: (place: Int, count: Int)? {
+        let shown = visibleItems
+        guard let item = reviewedItem, let index = shown.firstIndex(of: item) else { return nil }
+        return (index + 1, shown.count)
+    }
+
+    /// Starts a review at the first selected item, or at the first item shown.
+    func beginReview() {
+        isReviewing = true
+        selectReviewedItem()
+    }
+
+    /// Ends the review; the item it showed stays selected.
+    func endReview() {
+        selectReviewedItem()
+        isReviewing = false
+    }
+
+    /// Makes the reviewed item the one selected item, which Quick Look and the keys go by.
+    private func selectReviewedItem() {
+        if let item = reviewedItem, selection != [item.id] { select(item.id) }
+    }
+
+    /// Shows the item after the reviewed one (`offset` 1) or before it (-1), stopping
+    /// at either end. The reviewed item is kept as it is.
+    func review(by offset: Int) {
+        selectReviewedItem()
+        moveSelection(by: offset)
+    }
+
+    /// Moves the reviewed item to a reaction and shows the item that followed it. The
+    /// reaction it is under already keeps it there and goes on the same way, so each
+    /// item is answered with one key.
+    func moveReviewedItem(to reactionIdentifier: String) throws {
+        guard let item = reviewedItem else { return }
+        selectReviewedItem()
+        let count = visibleItems.count
+        try move([item], to: reactionIdentifier)
+        // An item still shown is still selected, so the review steps past it. One that
+        // has left the items shown, as under the reaction it left, has already given
+        // the selection to the item that followed.
+        if visibleItems.count == count { moveSelection(by: 1) }
+    }
+
+    /// Moves the reviewed item to the Trash and shows the item that followed it.
+    func removeReviewedItem() throws {
+        guard let item = reviewedItem else { return }
+        try remove([item])
     }
 
     // MARK: - Dragging within the history

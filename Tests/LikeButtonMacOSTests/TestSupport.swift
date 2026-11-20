@@ -98,3 +98,48 @@ func temporaryPreferences() throws -> (Preferences, () -> Void) {
     let defaults = try #require(UserDefaults(suiteName: suiteName))
     return (Preferences(defaults: defaults), { defaults.removePersistentDomain(forName: suiteName) })
 }
+
+/// Presses a key in a window, as the keyboard does: the event goes to whatever in the
+/// window has the keyboard.
+@MainActor
+func pressKey(_ characters: String, modifiers: NSEvent.ModifierFlags = [], keyCode: UInt16 = 0, in window: NSWindow) throws {
+    window.sendEvent(try #require(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, characters: characters,
+        charactersIgnoringModifiers: characters.lowercased(), isARepeat: false, keyCode: keyCode
+    )))
+}
+
+/// The keys that are not letters or digits, as the keyboard sends them.
+enum SpecialKey {
+    case leftArrow, rightArrow, upArrow, downArrow, delete, escape
+
+    var characters: String {
+        switch self {
+        case .leftArrow: String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        case .rightArrow: String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        case .upArrow: String(UnicodeScalar(NSUpArrowFunctionKey)!)
+        case .downArrow: String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        case .delete: "\u{7F}"
+        case .escape: "\u{1B}"
+        }
+    }
+
+    var keyCode: UInt16 {
+        switch self {
+        case .leftArrow: 123
+        case .rightArrow: 124
+        case .downArrow: 125
+        case .upArrow: 126
+        case .delete: 51
+        case .escape: 53
+        }
+    }
+}
+
+@MainActor
+func pressKey(_ key: SpecialKey, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) throws {
+    let arrows: [SpecialKey] = [.leftArrow, .rightArrow, .upArrow, .downArrow]
+    let flags = arrows.contains(key) ? modifiers.union([.numericPad, .function]) : modifiers
+    try pressKey(key.characters, modifiers: flags, keyCode: key.keyCode, in: window)
+}
