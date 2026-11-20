@@ -156,6 +156,8 @@ import Testing
         #expect(temporary.names(in: temporary.store.rootDirectory).contains("😍 adore"))
     }
 
+    #if !os(Windows)
+    /// Windows makes no folder by these names, so there the case does not arise.
     @Test func aFolderNamedByHandKeepsItsNameWhileOnlyItsFaceIsEdited() throws {
         let temporary = try TemporaryStore()
         try temporary.store.removeReaction("bookmark")
@@ -181,6 +183,7 @@ import Testing
         device.emoji = nil
         #expect(throws: ReactionProblem.deviceName("AUX")) { try temporary.store.updateReaction(device) }
     }
+    #endif
 
     @Test func foldersAreListedByTheComposedFormOfTheirNames() throws {
         // "é" as one character sorts after "f"; as "e" and an accent, before it.

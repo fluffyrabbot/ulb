@@ -403,7 +403,10 @@ final class TemporaryStore {
         let temporary = try TemporaryStore()
         let root = temporary.store.rootDirectory
         try Data([1]).write(to: temporary.store.folder(of: love).appending(path: ".DS_Store"))
+        #if !os(Windows)
+        // The file the Finder keeps a folder's icon in, whose name Windows refuses.
         try Data([1]).write(to: temporary.store.folder(of: love).appending(path: "Icon\r"))
+        #endif
         try temporary.store.setImage(Data([1]), of: love.id)
         try Data([1]).write(to: root.appending(path: "loose.png"))
         try FileManager.default.createDirectory(at: root.appending(path: ".Hidden"), withIntermediateDirectories: false)

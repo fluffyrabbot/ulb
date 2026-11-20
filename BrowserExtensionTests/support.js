@@ -29,7 +29,7 @@ export const hostExecutable =
     repositoryDirectory,
     process.platform === "darwin"
       ? "build/Build/Products/Debug/Universal Like Button.app/Contents/MacOS/Universal Like Button"
-      : ".build/debug/like-button-host",
+      : `.build/debug/like-button-host${process.platform === "win32" ? ".exe" : ""}`,
   );
 
 export const hostIsBuilt = existsSync(hostExecutable);
@@ -97,11 +97,12 @@ const imageExtensions = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "t
 
 /**
  * The record the application wrote on a file, or null when it has none. It is read
- * with the platform's own tool, not the application: on Linux the attribute is in the
- * `user` namespace.
+ * by the platform's own means, not the application's: on Linux the attribute is in the
+ * `user` namespace, and on Windows it is a stream of the file, read as `file:name`.
  */
 async function recordOf(file) {
   try {
+    if (process.platform === "win32") return JSON.parse(await readFile(`${file}:${recordAttributeName}`, "utf8"));
     const { stdout } =
       process.platform === "darwin"
         ? await execFileAsync("/usr/bin/xattr", ["-p", recordAttributeName, file])
@@ -241,6 +242,22 @@ export function chromiumExecutable() {
   return null;
 }
 
+/** The unnamed value of a registry key on Windows, or null when there is no such key. */
+async function registryValue(key) {
+  try {
+    const { stdout } = await execFileAsync("reg.exe", ["query", key, "/ve"]);
+    return /REG_SZ\s+(.*\S)/.exec(stdout)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Gives a registry key on Windows its unnamed value, or removes the key for null. */
+async function setRegistryValue(key, value) {
+  if (value === null) await execFileAsync("reg.exe", ["delete", key, "/f"]).catch(() => {});
+  else await execFileAsync("reg.exe", ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"]);
+}
+
 /** Calls `probe` until it returns a truthy value, which is returned. */
 export async function waitFor(probe, description, timeout = 15000) {
   const deadline = Date.now() + timeout;
@@ -297,9 +314,14 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
     );
   }
 
-  // A Chromium started with its own profile directory looks for hosts inside it.
+  // A Chromium started with its own profile directory looks for hosts inside it. On
+  // Windows it looks in the registry instead, for a key whose value says where the
+  // manifest is. That key is the signed-in person's, not the profile's, so the tests
+  // run one file at a time there, and the key is as it was once the browser is closed.
   const hostsDirectory = path.join(profileDirectory, "NativeMessagingHosts");
   const hostManifest = path.join(hostsDirectory, `${HOST_NAME}.json`);
+  const registryKey = `HKCU\\Software\\Chromium\\NativeMessagingHosts\\${HOST_NAME}`;
+  const earlierRegistryValue = process.platform === "win32" ? await registryValue(registryKey) : null;
   const register = async () => {
     await mkdir(hostsDirectory, { recursive: true });
     await writeFile(
@@ -312,9 +334,14 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
         allowed_origins: [`chrome-extension://${identifier}/`],
       }),
     );
+    if (process.platform === "win32") await setRegistryValue(registryKey, hostManifest);
   };
-  const unregister = () => rm(hostManifest, { force: true });
+  const unregister = async () => {
+    await rm(hostManifest, { force: true });
+    if (process.platform === "win32") await setRegistryValue(registryKey, null);
+  };
   if (registerHost) await register();
+  else if (process.platform === "win32") await setRegistryValue(registryKey, null);
 
   const context = await chromium.launchPersistentContext(profileDirectory, {
     executablePath: chromiumExecutable(),
@@ -335,6 +362,7 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
 
   const close = async () => {
     await context.close();
+    if (process.platform === "win32") await setRegistryValue(registryKey, earlierRegistryValue);
     for (const directory of temporaryDirectories) {
       await rm(directory, { recursive: true, force: true });
     }
