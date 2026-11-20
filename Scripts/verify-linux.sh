@@ -25,6 +25,12 @@ mkdir -p "$build/swift" "$build/temporary"
 '
 
 # The extension's tests keep their stores and browser profiles beside the build, on
-# the file system a store is really kept on, not in a memory file system.
+# the file system a store is really kept on, not in a memory file system. The checkout
+# is left as it was found: the packages the tests need are removed again unless they
+# were already there.
 cd "$repository/BrowserExtensionTests"
+if [ ! -d node_modules ]; then
+    trap 'rm -rf "$repository/BrowserExtensionTests/node_modules"' EXIT
+    npm ci --no-audit --no-fund
+fi
 TMPDIR="$build/temporary" LIKE_BUTTON_HOST_EXECUTABLE="$build/swift/release/like-button-host" node --test
