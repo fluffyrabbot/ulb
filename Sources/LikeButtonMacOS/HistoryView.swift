@@ -96,6 +96,8 @@ struct HistoryContent: View {
     @Bindable var history: History
     private enum Field: Hashable { case grid, search }
     @FocusState private var focus: Field?
+    /// The item the grid is to scroll to, which a key moved the selection to.
+    @State private var revealedItem: Item.ID?
 
     /// The narrowest a cell is drawn, and the space between cells.
     static let cellMinimumWidth: CGFloat = 180
@@ -110,8 +112,43 @@ struct HistoryContent: View {
         VStack(spacing: 0) {
             header
             Divider()
-            content
+            // The grid and the review take the keyboard as one view: were each to take
+            // it for itself, it would be left behind with the one that goes away.
+            ZStack {
+                if history.isReviewing { HistoryReview(history: history) } else { content }
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focus, equals: .grid)
+            .onKeyPress(phases: .down) { press in history.isReviewing ? respondInReview(to: press) : respond(to: press) }
+            .onAppear { if focus == nil { focus = .grid } }
         }
+    }
+
+    private func respondInReview(to press: KeyPress) -> KeyPress.Result {
+        switch press.key {
+        case .leftArrow, .upArrow: history.review(by: -1)
+        case .rightArrow, .downArrow: history.review(by: 1)
+        case .space: QuickLook.toggle()
+        case .return: HistoryActions.open(history.reviewedItem.map { [$0] } ?? [], in: history)
+        case .escape: toggleReview()
+        default:
+            if Self.isDelete(press.key) {
+                HistoryActions.removeReviewedItem(in: history)
+            } else if press.modifiers.contains(.command) {
+                switch press.characters.lowercased() {
+                case "z" where press.modifiers.contains(.shift): HistoryActions.redoMove(in: history)
+                case "z": HistoryActions.undoMove(in: history)
+                default: return .ignored
+                }
+            } else if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.reactions) {
+                HistoryActions.moveReviewedItem(to: reaction, in: history)
+            } else {
+                return .ignored
+            }
+        }
+        QuickLook.reloadIfVisible()
+        return .handled
     }
 
     private var sectionTitle: String {
@@ -123,12 +160,27 @@ struct HistoryContent: View {
         }
     }
 
+    /// How many items are shown, or in a review which of them this is.
+    private var countTitle: String {
+        if history.isReviewing, let position = history.reviewPosition { return "\(position.place) of \(position.count)" }
+        return history.visibleItems.count == 1 ? "1 item" : "\(history.visibleItems.count) items"
+    }
+
+    private func toggleReview() {
+        if history.isReviewing { history.endReview() } else { history.beginReview() }
+        focus = .grid
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
             Text(sectionTitle).font(.headline)
-            Text(history.visibleItems.count == 1 ? "1 item" : "\(history.visibleItems.count) items")
+            Text(countTitle)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
+            Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
+                .keyboardShortcut("r")
+                .disabled(!history.isReviewing && history.visibleItems.isEmpty)
+                .help(history.isReviewing ? "Go back to all the items" : "Go through the items one at a time")
             HStack(spacing: 4) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search", text: $history.searchText)
@@ -211,22 +263,35 @@ struct HistoryContent: View {
                             focus = .grid
                         }
                     }
-                    .focusable()
-                    .focusEffectDisabled()
-                    .focused($focus, equals: .grid)
-                    .onKeyPress(phases: .down) { press in respond(to: press, proxy: proxy) }
                     .onAppear {
                         history.columnCount = columnCount
-                        if focus == nil { focus = .grid }
+                        // Back from a review, the grid shows the item the review ended on.
+                        if let selected = history.selectedItems.first { proxy.scrollTo(selected.id) }
                     }
                     .onChange(of: columnCount) { history.columnCount = columnCount }
+                    .onChange(of: revealedItem) {
+                        if let revealedItem { proxy.scrollTo(revealedItem) }
+                        revealedItem = nil
+                    }
                 }
             }
         }
     }
 
-    private func respond(to press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+    /// Whether a key press is of the Delete key or of Forward Delete. The keyboard
+    /// sends Delete as U+007F, which is not the character SwiftUI names `delete`
+    /// (U+0008), so a press compared with that name alone is never Delete.
+    static func isDelete(_ key: KeyEquivalent) -> Bool {
+        key == .delete || key == .deleteForward || key.character == "\u{7F}"
+    }
+
+    private func respond(to press: KeyPress) -> KeyPress.Result {
         let extending = press.modifiers.contains(.shift)
+        if Self.isDelete(press.key) {
+            guard press.modifiers.contains(.command) else { return .ignored }
+            HistoryActions.moveToTrash(history.selectedItems, in: history)
+            return .handled
+        }
         let moved: Item.ID?
         switch press.key {
         case .leftArrow: moved = history.moveSelection(by: -1, extending: extending)
@@ -238,9 +303,6 @@ struct HistoryContent: View {
             return .handled
         case .return:
             HistoryActions.open(history.selectedItems, in: history)
-            return .handled
-        case .delete where press.modifiers.contains(.command):
-            HistoryActions.moveToTrash(history.selectedItems, in: history)
             return .handled
         default:
             if press.modifiers.contains(.command) {
@@ -259,7 +321,7 @@ struct HistoryContent: View {
             }
             return .ignored
         }
-        if let moved { proxy.scrollTo(moved) }
+        revealedItem = moved
         QuickLook.reloadIfVisible()
         return .handled
     }
@@ -290,6 +352,14 @@ enum HistoryActions {
     static func move(_ items: [Item], to reaction: Reaction, in history: History) {
         guard !items.isEmpty else { return }
         perform { try history.move(items, to: reaction.id) }
+    }
+
+    static func moveReviewedItem(to reaction: Reaction, in history: History) {
+        perform { try history.moveReviewedItem(to: reaction.id) }
+    }
+
+    static func removeReviewedItem(in history: History) {
+        perform { try history.removeReviewedItem() }
     }
 
     static func undoMove(in history: History) {
@@ -481,24 +551,29 @@ struct ThumbnailView: View {
     let loader: ThumbnailLoader
     /// Whether the thumbnail fills the frame, cropped, as photos and videos do; else it fits.
     let fills: Bool
+    /// The side of the square the thumbnail is made to fit, in points.
+    let side: CGFloat
+    /// The side a cell's thumbnail is made at, and the side a review's is.
     static let side: CGFloat = 240
+    static let reviewSide: CGFloat = 1024
 
     @State private var image: NSImage?
     @State private var hasNoThumbnail = false
     @Environment(\.displayScale) private var displayScale
 
-    init(file: URL, loader: ThumbnailLoader, fills: Bool) {
+    init(file: URL, loader: ThumbnailLoader, fills: Bool, side: CGFloat = ThumbnailView.side) {
         self.file = file
         self.loader = loader
         self.fills = fills
+        self.side = side
         // A thumbnail already made is shown at once, without a frame of placeholder.
-        _image = State(initialValue: loader.cachedThumbnail(of: file, side: Self.side))
+        _image = State(initialValue: loader.cachedThumbnail(of: file, side: side))
     }
 
     /// Changes when the file does, so an edited file gets a new thumbnail.
     private var version: String {
         let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        return "\(file.path(percentEncoded: false))|\(modified?.timeIntervalSince1970 ?? 0)"
+        return "\(file.path(percentEncoded: false))|\(modified?.timeIntervalSince1970 ?? 0)|\(side)"
     }
 
     var body: some View {
@@ -522,7 +597,7 @@ struct ThumbnailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.secondary.opacity(fills ? 0 : 0.08))
         .task(id: version) {
-            let made = await loader.thumbnail(of: file, side: Self.side, scale: displayScale)
+            let made = await loader.thumbnail(of: file, side: side, scale: displayScale)
             image = made
             hasNoThumbnail = made == nil
         }

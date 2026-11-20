@@ -61,14 +61,6 @@ import LikeButtonCore
         return taken
     }
 
-    private func press(_ characters: String, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) throws {
-        window.sendEvent(try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: characters,
-            charactersIgnoringModifiers: characters.lowercased(), isARepeat: false, keyCode: 0
-        )))
-    }
-
     private func reactionIdentifiers(of history: History) -> [String] {
         history.visibleItems.map(\.reactionIdentifier)
     }
@@ -136,18 +128,29 @@ import LikeButtonCore
         let (temporary, history, window) = try await historyInAWindow()
         history.select(history.visibleItems[1].id)
 
-        try press("3", in: window)
+        try pressKey("3", in: window)
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[2].id, reactions[0].id])
         #expect(history.selectedItems.map(\.payload) == [.text("note 1")])
         // A number with no reaction in that place, and one typed with Control, do nothing.
-        try press("9", in: window)
-        try press("2", modifiers: .control, in: window)
+        try pressKey("9", in: window)
+        try pressKey("2", modifiers: .control, in: window)
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[2].id, reactions[0].id])
 
-        try press("z", modifiers: .command, in: window)
+        try pressKey("z", modifiers: .command, in: window)
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[0].id, reactions[0].id])
-        try press("Z", modifiers: [.command, .shift], in: window)
+        try pressKey("Z", modifiers: [.command, .shift], in: window)
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[2].id, reactions[0].id])
+        #expect(try temporary.store.items() == history.items)
+    }
+
+    @Test func commandDeleteMovesTheSelectionToTheTrashAndDeleteAloneDoesNot() async throws {
+        let (temporary, history, window) = try await historyInAWindow()
+        history.select(history.visibleItems[1].id)
+        try pressKey(.delete, in: window)
+        #expect(history.visibleItems.count == 3)
+        try pressKey(.delete, modifiers: .command, in: window)
+        #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 0")])
+        #expect(history.selectedItems.map(\.payload) == [.text("note 0")])
         #expect(try temporary.store.items() == history.items)
     }
 

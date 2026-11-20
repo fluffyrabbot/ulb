@@ -261,6 +261,71 @@ import LikeButtonCore
         #expect(texts(history.items(in: .reaction(reactions[2].id))) == ["note 0"])
     }
 
+    @Test func aReviewStartsAtTheSelectedItemElseTheFirstAndStopsAtEitherEnd() throws {
+        let (temporary, history) = try storeOfNotes(4)
+        let order = history.visibleItems.map(\.id)
+        #expect(!history.isReviewing)
+        history.beginReview()
+        #expect(history.isReviewing)
+        #expect(history.reviewedItem?.id == order[0])
+        #expect(history.selection == [order[0]])
+        #expect(history.reviewPosition.map { [$0.place, $0.count] } == [1, 4])
+        history.review(by: -1)
+        #expect(history.reviewedItem?.id == order[0])
+        for _ in 0..<5 { history.review(by: 1) }
+        #expect(history.reviewPosition.map { [$0.place, $0.count] } == [4, 4])
+        // The item a review ends on stays selected, and the next review starts there.
+        history.review(by: -1)
+        history.endReview()
+        #expect(!history.isReviewing && history.selection == [order[2]])
+        history.select(order[1])
+        history.select(order[2], extending: true)
+        history.beginReview()
+        #expect(history.selection == [order[1]])
+        // Up and down, and Shift, as Quick Look passes them on: one item, never a run.
+        #expect(history.moveSelection(vertically: 1, extending: true) == order[2])
+        #expect(history.selection == [order[2]])
+        #expect(history.moveSelection(by: -1, extending: true) == order[1])
+        #expect(history.selection == [order[1]])
+        #expect(try temporary.store.items().count == 4)
+    }
+
+    @Test func inAReviewAMoveOrARemovalShowsTheItemThatFollowed() throws {
+        let (temporary, history) = try storeOfNotes(5)
+        history.beginReview()
+        // Among all items the moved item is still shown, and the review steps past it.
+        try history.moveReviewedItem(to: reactions[1].id)
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 3"])
+        #expect(history.visibleItems.map(\.reactionIdentifier).prefix(2) == [reactions[1].id, reactions[0].id])
+        // The reaction it is under already keeps it there and goes on.
+        try history.moveReviewedItem(to: reactions[0].id)
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 2"])
+        #expect(history.undoableMoves.count == 1)
+        try history.removeReviewedItem()
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 1"])
+        #expect(texts(history.visibleItems) == ["note 4", "note 3", "note 1", "note 0"])
+        // Undo shows the item it put back.
+        try history.moveReviewedItem(to: reactions[2].id)
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 0"])
+        try history.undoMove()
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 1"])
+
+        // Under one reaction a moved item leaves, and the one that followed is shown;
+        // after the last, the one before; and then there is nothing left.
+        history.section = .reaction(reactions[0].id)
+        #expect(texts(history.visibleItems) == ["note 3", "note 1", "note 0"])
+        history.review(by: 1)
+        try history.moveReviewedItem(to: reactions[3].id)
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 0"])
+        try history.moveReviewedItem(to: reactions[3].id)
+        #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 3"])
+        try history.moveReviewedItem(to: reactions[3].id)
+        #expect(history.reviewedItem == nil && history.reviewPosition == nil)
+        try history.moveReviewedItem(to: reactions[3].id)
+        try history.removeReviewedItem()
+        #expect(try temporary.store.items().count == 4)
+    }
+
     @Test func aDragCarriesTheSelectionWhenItStartsInItElseTheOneItem() throws {
         let (temporary, history) = try storeOfNotes(3)
         let items = history.visibleItems

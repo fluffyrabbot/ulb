@@ -41,6 +41,13 @@ browser extension saves into the same folders and the file manager is the histor
   the sidebar, choose it under Move To in their menu, or press the number of its place
   on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.
   Command-Z takes the latest move back and Shift-Command-Z makes it again.
+- Review, in the history's header or Command-R, goes through the items shown one at a
+  time, each drawn as large as the window allows, starting at the selected item. A
+  number moves the item to the reaction in that place and goes on to the next; the
+  number of the reaction it is under keeps it there and goes on. Right Arrow keeps it
+  and goes on, Left Arrow goes back, Delete moves it to the Trash, Return opens it,
+  Space opens Quick Look, and Command-Z takes back the latest move. Escape or Done
+  ends the review with its item selected. The buttons under the item do the same.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
   reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
   is `.txt` files; a `.url` file, as Windows and Linux keep a link, is read as a link
@@ -368,6 +375,24 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   put back from the Trash, and it empties the list, since Undo would otherwise pass
   over the removal and reverse something older. An item renamed or moved in the Finder
   since is skipped, and the list is not kept when the application quits.
+- **A review is the history with one item selected, drawn another way.** It keeps no
+  list or place of its own: its item is the first selected item of those shown, so the
+  sidebar, the search, Quick Look, moves and Undo act in a review as they do in the
+  grid, and ending one leaves the grid at the same item. An item moved where it is
+  still shown, as among all items, is stepped past; one that leaves the items shown,
+  as under the reaction it left, gives its place to the next. Delete alone removes in
+  a review, where removing is one of the three answers to every item; in the grid it
+  stays Command-Delete. The picture is a Quick Look thumbnail made at 1024 points, a
+  still frame for a video, so nothing in it takes the keyboard from the review; Quick
+  Look plays the video. The thumbnail cache is held to 512 MB as well as to 500
+  pictures, since one of these is some twenty times a cell's.
+- **The grid and the review take the keyboard as one view.** When each took it for
+  itself, the keyboard stayed with the grid as the review replaced it, and no key
+  reached the review.
+- **Delete is matched by its character.** The keyboard sends the Delete key as U+007F;
+  SwiftUI's name for it, `delete`, is U+0008. A key press compared with the name alone
+  is never Delete, and by a test that presses the key in the history's window,
+  Command-Delete in the grid did nothing until both were accepted.
 - **A drag within the history names its items in a type made from a tag.** The sidebar
   must know which items are dragged, and a drop is handed only data whose type the
   system knows. A type the application declared would be known only where its bundle

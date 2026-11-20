@@ -14,6 +14,15 @@ final class ThumbnailLoader {
 
     init() {
         cache.countLimit = 500
+        // A review's thumbnails are some twenty times a cell's, so the cache is also
+        // held to the memory its pictures take.
+        cache.totalCostLimit = 512 * 1024 * 1024
+    }
+
+    /// The memory a thumbnail takes, in bytes: four for each of its pixels.
+    private static func cost(of image: NSImage) -> Int {
+        let pixels = image.representations.map { $0.pixelsWide * $0.pixelsHigh }.max() ?? 0
+        return pixels * 4
     }
 
     /// The cache key: the file, when it last changed, and the size asked for. A file
@@ -44,7 +53,7 @@ final class ThumbnailLoader {
         } else {
             return nil
         }
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key, cost: Self.cost(of: image))
         return image
     }
 
