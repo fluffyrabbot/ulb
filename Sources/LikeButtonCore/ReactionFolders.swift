@@ -48,6 +48,7 @@ extension ItemStore {
             at: rootDirectory, includingPropertiesForKeys: Array(Self.folderResourceKeys), options: [.skipsHiddenFiles]
         )) ?? []
         return entries
+            .filter { !Self.isHidden($0) }
             .filter { Self.isReactionFolder((try? $0.resourceValues(forKeys: Self.folderResourceKeys)) ?? URLResourceValues()) }
             .sorted { Self.isOrderedBefore($0.lastPathComponent, $1.lastPathComponent) }
     }

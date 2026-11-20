@@ -1,11 +1,18 @@
 import Foundation
+#if os(Windows)
+import CWindowsSystem
+#endif
 
-/// The place the platform keeps what a person deleted, from where it can be put back.
+/// The place the platform keeps what a person deleted, from where it can be put back:
+/// the Trash, which Windows calls the Recycle Bin.
 public enum Trash {
     /// Moves a file or folder to the Trash.
     public static func move(_ file: URL) throws {
         #if canImport(Darwin)
         try FileManager.default.trashItem(at: file, resultingItemURL: nil)
+        #elseif os(Windows)
+        let status = file.standardizedFileURL.withWindowsPath { windows_move_to_recycle_bin($0) }
+        if status != 0 { throw CocoaError(.fileWriteUnknown) }
         #else
         try FreedesktopTrash.home().move(file)
         #endif

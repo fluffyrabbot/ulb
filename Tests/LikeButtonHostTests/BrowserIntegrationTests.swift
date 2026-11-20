@@ -1,4 +1,5 @@
 import Foundation
+import LikeButtonCore
 import Testing
 @testable import LikeButtonHost
 #if canImport(CryptoKit)
@@ -126,12 +127,50 @@ import CryptoKit
         #if canImport(Darwin)
         #expect(BrowserIntegration.browsers == BrowserIntegration.macOSBrowsers)
         #expect(BrowserIntegration.supportDirectory() == URL.applicationSupportDirectory)
+        #elseif os(Windows)
+        #expect(BrowserIntegration.browsers == BrowserIntegration.windowsBrowsers)
+        // The account's local application data, which the environment names.
+        let named = BrowserIntegration.supportDirectory(environment: ["LOCALAPPDATA": #"C:\Users\ada\AppData\Local"#])
+        #expect(named.nativePath.hasPrefix(#"C:\Users\ada\AppData\Local"#))
         #else
         #expect(BrowserIntegration.browsers == BrowserIntegration.linuxBrowsers)
         #expect(BrowserIntegration.supportDirectory(environment: ["XDG_CONFIG_HOME": "/configuration"]).path(percentEncoded: false) == "/configuration/")
         // A browser looks under the home folder the environment names, so the host is registered there.
         #expect(BrowserIntegration.supportDirectory(environment: ["HOME": "/home/ada"]).path(percentEncoded: false) == "/home/ada/.config/")
         #endif
+    }
+
+    @Test func aBrowserThatLooksInTheRegistryIsGivenOneManifestAndAKeyThatSaysWhereItIs() throws {
+        // Windows' browsers, registered with a registry that only takes notes, so the
+        // test runs on every platform and writes to no real one.
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        for profile in ["Google/Chrome/User Data", "BraveSoftware/Brave-Browser/User Data", "Microsoft/Edge/User Data"] {
+            try FileManager.default.createDirectory(
+                at: support.appending(path: profile, directoryHint: .isDirectory), withIntermediateDirectories: true
+            )
+        }
+        var registry: [String: String] = [:]
+        let installation = try BrowserIntegration.install(
+            executablePath: #"C:\Programs\like-button-host.exe"#, supportDirectory: support,
+            browsers: BrowserIntegration.windowsBrowsers, setRegistryValue: { value, key in registry[key] = value }
+        )
+
+        #expect(installation.browserNames == ["Google Chrome", "Brave", "Microsoft Edge"])
+        // One manifest, in the application's own directory, whichever browsers read it.
+        let file = support.appending(path: "\(StoreLocation.reverseDomainName)/\(BrowserIntegration.hostName).json")
+        #expect(installation.files == [file])
+        let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(manifest["path"] as? String == #"C:\Programs\like-button-host.exe"#)
+        // Each browser's key, once, with the manifest's path as its value; Chromium is not in use.
+        let host = BrowserIntegration.hostName
+        #expect(installation.registryKeys == [
+            #"Software\Google\Chrome\NativeMessagingHosts\"# + host,
+            #"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\"# + host,
+            #"Software\Microsoft\Edge\NativeMessagingHosts\"# + host,
+        ])
+        #expect(Set(registry.keys) == Set(installation.registryKeys))
+        #expect(registry.values.allSatisfy { $0 == file.nativePath })
     }
 
     @Test func nothingIsWrittenWhenNoBrowserIsInUse() throws {

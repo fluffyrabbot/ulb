@@ -147,6 +147,11 @@ final class TemporaryStore {
         let data = try #require(ExtendedAttribute.value("com.apple.metadata:kMDItemWhereFroms", of: file))
         let addresses = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String]
         #expect(addresses == ["https://pbs.twimg.com/media/A?name=orig", "https://x.com/NASA/status/1"])
+        #elseif os(Windows)
+        // The stream Windows browsers write on downloads, which marks the file as from the internet.
+        let stream = try #require(ExtendedAttribute.value("Zone.Identifier", of: file))
+        #expect(String(decoding: stream, as: UTF8.self) ==
+            "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://x.com/NASA/status/1\r\nHostUrl=https://pbs.twimg.com/media/A?name=orig\r\n")
         #else
         // The attributes freedesktop.org names, which Linux browsers write on downloads.
         let origin = try #require(ExtendedAttribute.value("xdg.origin.url", of: file))
@@ -355,6 +360,9 @@ final class TemporaryStore {
             fromPropertyList: ["https://example.com/a.pdf", "https://example.com/page"], format: .binary, options: 0
         )
         try ExtendedAttribute.set("com.apple.metadata:kMDItemWhereFroms", to: addresses, on: file)
+        #elseif os(Windows)
+        let stream = "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.com/page\r\nHostUrl=https://example.com/a.pdf\r\n"
+        try ExtendedAttribute.set("Zone.Identifier", to: Data(stream.utf8), on: file)
         #else
         try ExtendedAttribute.set("xdg.origin.url", to: Data("https://example.com/a.pdf".utf8), on: file)
         try ExtendedAttribute.set("xdg.referrer.url", to: Data("https://example.com/page".utf8), on: file)

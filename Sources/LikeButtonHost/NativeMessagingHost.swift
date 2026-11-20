@@ -6,6 +6,9 @@ import FoundationNetworking
 #if canImport(os)
 import os
 #endif
+#if os(Windows)
+import CWindowsSystem
+#endif
 
 /// Where the host reports what went wrong. Standard output carries only replies, so
 /// nothing is ever written there: the system log on Apple platforms, and standard
@@ -371,12 +374,18 @@ package struct NativeMessagingHost: Sendable {
         // identifier, so the executable's name is all that is recorded.
         guard let path = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(getppid())/exe") else { return nil }
         return application(ofExecutableAt: path)
+        #elseif os(Windows)
+        // As on Linux, the executable's name is all there is to record.
+        var path = [UInt16](repeating: 0, count: 1024)
+        let length = Int(windows_parent_executable(&path, UInt32(path.count)))
+        guard length > 0, length < path.count else { return nil }
+        return application(ofExecutableAt: String(decoding: path[..<length], as: UTF16.self))
         #else
         return nil
         #endif
     }
 
-    /// The application an executable on Linux belongs to, named by the executable.
+    /// The application an executable on Linux or Windows belongs to, named by the executable.
     static func application(ofExecutableAt path: String) -> SourceApplication? {
         // The link of a browser replaced while it runs ends with a note that it was deleted.
         let name = URL(fileURLWithPath: path.replacingOccurrences(of: " (deleted)", with: "")).lastPathComponent
