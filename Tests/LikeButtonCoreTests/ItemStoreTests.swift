@@ -340,6 +340,62 @@ final class TemporaryStore {
         #expect(moved.captureDate == saved.captureDate)
     }
 
+    @Test func anItemMovedToAnotherReactionKeepsItsNameRecordAndDate() throws {
+        let temporary = try TemporaryStore()
+        let saved = try temporary.store.save(
+            Capture(content: .text("moving"), pageURL: URL(string: "https://example.com")), reaction: love, method: .clipboard, date: date
+        )
+        let moved = try temporary.store.move(saved, to: like.id)
+        #expect(moved.id == "👍 Like/\(prefix) moving.txt")
+        #expect(moved.reactionIdentifier == like.id)
+        #expect(moved.payload == saved.payload)
+        #expect(moved.provenance == saved.provenance)
+        #expect(moved.captureDate == saved.captureDate)
+        #expect(try temporary.store.items() == [moved])
+        #expect(temporary.names(in: temporary.store.folder(of: love)).filter { !$0.hasPrefix(".") }.isEmpty)
+    }
+
+    @Test func anItemMovedOntoATakenNameGetsTheNextNumberAndNothingIsReplaced() throws {
+        let temporary = try TemporaryStore()
+        let kept = try temporary.store.save(Capture(content: .text("same")), reaction: like, method: .drop, date: date)
+        let other = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .clipboard, date: date)
+        let moved = try temporary.store.move(other, to: like.id)
+        #expect(moved.id == "👍 Like/\(prefix) same 2.txt")
+        #expect(moved.provenance.method == .clipboard)
+        #expect(try temporary.store.items().first { $0.id == kept.id }?.provenance.method == .drop)
+        // Moved back, it keeps the name it was given: the number is part of its name now.
+        #expect(try temporary.store.move(moved, to: love.id).id == "❤️ Love/\(prefix) same 2.txt")
+    }
+
+    /// A file with no record is dated by when it came into its folder, which a move
+    /// would make today; the move records the date the item was read with instead.
+    @Test func anItemWithNoRecordIsMovedWithTheDateItWasReadWith() throws {
+        let temporary = try TemporaryStore()
+        try Data([1]).write(to: temporary.store.folder(of: love).appending(path: "put in by hand.pdf"))
+        let read = try #require(try temporary.store.items().first)
+        #expect(read.provenance.method == nil)
+        // As the history read it some days ago.
+        let earlier = Item(
+            id: read.id, reactionIdentifier: read.reactionIdentifier, payload: read.payload, provenance: read.provenance, captureDate: date
+        )
+        let moved = try temporary.store.move(earlier, to: like.id)
+        #expect(moved.id == "👍 Like/put in by hand.pdf")
+        #expect(moved.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
+        #expect(moved.provenance == read.provenance)
+        #expect(try temporary.store.items() == [moved])
+    }
+
+    @Test func aMoveToTheSameReactionAnUnknownOneOrOfAMissingFileChangesNothing() throws {
+        let temporary = try TemporaryStore()
+        let saved = try temporary.store.save(Capture(content: .text("staying")), reaction: love, method: .drop, date: date)
+        #expect(try temporary.store.move(saved, to: love.id) == saved)
+        #expect(throws: ItemStore.StoreError.unknownReaction("nonexistent")) { try temporary.store.move(saved, to: "nonexistent") }
+        #expect(try temporary.store.items() == [saved])
+        try FileManager.default.removeItem(at: temporary.store.fileURL(of: saved))
+        #expect(throws: ItemStore.StoreError.fileNotFound(temporary.store.fileURL(of: saved))) { try temporary.store.move(saved, to: like.id) }
+        #expect(try temporary.store.items().isEmpty)
+    }
+
     @Test func aFileRenamedInTheFinderIsTheSameItemUnderItsNewName() throws {
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(Capture(content: .image(Data([1]), typeIdentifier: "public.png")), reaction: love, method: .drop, date: date)

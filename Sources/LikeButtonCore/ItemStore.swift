@@ -309,6 +309,39 @@ public struct ItemStore: Sendable {
         }
     }
 
+    // MARK: - Moving
+
+    /// Moves an item's file into another reaction's folder, under its own name or the
+    /// first free one after it, never replacing a file. Returns the item as it is read
+    /// from its new place; an item already under that reaction is returned as it is.
+    @discardableResult
+    public func move(_ item: Item, to reactionIdentifier: String) throws -> Item {
+        let destination = try currentReaction(reactionIdentifier, among: reactions())
+        guard item.reactionIdentifier != destination.id else { return item }
+        let file = fileURL(of: item)
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+            throw StoreError.fileNotFound(file)
+        }
+        return try self.item(at: try move(file, of: item, into: destination), reaction: destination)
+    }
+
+    /// Moves an item's file into a reaction's folder and returns where it was put.
+    ///
+    /// A file with no record is dated by when it was put into its folder, which this
+    /// move would make now. So such a file is first given a record of the date and
+    /// provenance it was read with, and the item stays on the day it was saved.
+    func move(_ file: URL, of item: Item, into destination: Reaction) throws -> URL {
+        if ExtendedAttribute.value(Self.recordAttributeName, of: file) == nil {
+            let record = Record(
+                version: Self.recordVersion, captureDate: Self.milliseconds(of: item.captureDate), provenance: item.provenance
+            )
+            // Without room for the record the file moves all the same, and takes today's date.
+            try? ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: file)
+        }
+        let name = file.lastPathComponent as NSString
+        return try Self.place(file, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
+    }
+
     // MARK: - Removing
 
     /// Moves an item's file to the Trash, from where it can be put back.
