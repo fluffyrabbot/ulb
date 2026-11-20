@@ -32,6 +32,14 @@ import LikeButtonCore
         #expect(box.maxY > 20 && box.maxY < 24)
     }
 
+    @Test func theSuggestedIconsLeadWithTheCurrentOneAndAreEachListedOnce() {
+        let suggested = TablerIcons.suggested(first: "rocket").map(\.name)
+        #expect(suggested.first == "rocket")
+        #expect(suggested.dropFirst().prefix(5) == ["thumb-up", "heart", "star", "bookmark", "mood-happy"])
+        #expect(Set(suggested).count == suggested.count)
+        #expect(suggested.count > 40)
+    }
+
     @Test func aSearchNeedsEveryWordInTheNameOrTags() {
         let hearts = TablerIcons.search("heart")
         #expect(hearts.contains { $0.name == "heart" })

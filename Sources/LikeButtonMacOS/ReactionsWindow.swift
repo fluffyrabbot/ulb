@@ -185,6 +185,9 @@ struct ReactionRow: View {
             }
         }
         .padding(.vertical, 4)
+        // The separator spans the row; by default it starts under the row's first text,
+        // which the name field and the count make different in every row.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .onChange(of: reaction.title) { _, newTitle in if !isEditingTitle { title = newTitle } }
     }
 
@@ -251,10 +254,10 @@ struct SymbolPicker: View {
                     }
                 Button("Character Viewer") { NSApplication.shared.orderFrontCharacterPalette(nil) }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 4), count: 10), spacing: 4) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 28), spacing: 2), count: 10), spacing: 4) {
                 ForEach(Self.suggestedEmoji, id: \.self) { emoji in
                     Button { setEmoji(emoji, of: reaction) } label: {
-                        Text(emoji).font(.system(size: 20)).frame(width: 30, height: 30)
+                        Text(emoji).font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 30)
                             .background(reaction.emoji == emoji ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
@@ -301,24 +304,20 @@ struct SymbolPicker: View {
                 .textFieldStyle(.roundedBorder)
             let icons = TablerIcons.search(search)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 8), spacing: 4) {
-                    ForEach(icons) { icon in
-                        Button {
-                            var edited = reaction
-                            edited.icon.name = icon.name
-                            catalog.update(edited)
-                        } label: {
-                            Group {
-                                if let image = TablerIcons.image(named: icon.name, color: reaction.icon.tint.color, side: 22) {
-                                    Image(nsImage: image)
-                                }
-                            }
-                            .frame(width: 34, height: 34)
-                            .background(reaction.icon.name == icon.name ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 8), spacing: 4, pinnedViews: [.sectionHeaders]) {
+                    if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Section {
+                            ForEach(TablerIcons.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
+                        } header: {
+                            gridHeading("Suggested")
                         }
-                        .buttonStyle(.plain)
-                        .help(icon.name)
-                        .accessibilityLabel(icon.name)
+                        Section {
+                            ForEach(icons) { iconButton($0, of: reaction) }
+                        } header: {
+                            gridHeading("All Icons")
+                        }
+                    } else {
+                        ForEach(icons) { iconButton($0, of: reaction) }
                     }
                 }
             }
@@ -327,6 +326,34 @@ struct SymbolPicker: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func gridHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 2)
+            .background(.background)
+    }
+
+    private func iconButton(_ icon: TablerIcon, of reaction: Reaction) -> some View {
+        Button {
+            var edited = reaction
+            edited.icon.name = icon.name
+            catalog.update(edited)
+        } label: {
+            Group {
+                if let image = TablerIcons.image(named: icon.name, color: reaction.icon.tint.color, side: 22) {
+                    Image(nsImage: image)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(reaction.icon.name == icon.name ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(icon.name)
+        .accessibilityLabel(icon.name)
     }
 
     private func picturePage(_ reaction: Reaction) -> some View {

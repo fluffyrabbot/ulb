@@ -131,6 +131,28 @@ import LikeButtonCore
         }
     }
 
+    @Test func theSymbolPickerFitsItsPopoverOnEveryPage() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        // The picker opens on the emoji page when reactions are drawn as emoji, else on icons.
+        for style in SymbolStyle.allCases {
+            catalog.symbolStyle = style
+            let picker = SymbolPicker(catalog: catalog, reactionIdentifier: "heart")
+            let hosting = NSHostingView(rootView: picker)
+            let size = hosting.fittingSize
+            #expect(size.width <= 360, "\(style)")
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            let bitmap = try render(hosting, named: "symbol-picker-\(style.rawValue)")
+            if style == .icons { #expect(tintRedPixelCount(in: bitmap) > 20) }
+        }
+    }
+
     @Test func emptyHistoryRendersItsSidebarAndSaysThereIsNothingYet() async throws {
         let temporary = try TemporaryStore()
         let history = History(store: temporary.store)
@@ -219,7 +241,8 @@ import LikeButtonCore
         let nothing = History(store: temporary.store)
         nothing.section = .reaction(reactions[4].id)
         #expect(nothing.visibleItems.isEmpty)
-        #expect(redPixelCount(in: try await renderHistory(nothing, named: "history-empty-reaction")) == 0)
+        // The heading's emoji may show a few red pixels; a thumbnail shows over a hundred.
+        #expect(redPixelCount(in: try await renderHistory(nothing, named: "history-empty-reaction")) < 10)
     }
 
     @Test func aSearchWithNoMatchShowsNoItemAndANarrowWindowStillDrawsOneColumn() async throws {

@@ -59,6 +59,21 @@ enum TablerIcons {
         graphicsFont.map { CTFontCreateWithGraphicsFont($0, size, nil, nil) }
     }
 
+    /// Icons offered before any search: `first`, then those the application suggests for
+    /// emoji and titles, then a few more for common reactions, each once.
+    static func suggested(first: String? = nil) -> [TablerIcon] {
+        let names = [first].compactMap { $0 }
+            + Reaction.standard.map(\.icon.name)
+            + ReactionIcon.byEmoji.values.map(\.name).sorted()
+            + ReactionIcon.byWord.values.map(\.name).sorted()
+            + ["mood-smile", "mood-heart", "mood-crazy-happy", "mood-sick", "trophy", "gift", "flag", "check", "x", "question-mark", "alert-triangle", "clock", "calendar", "map-pin", "home", "user", "users", "message", "mail", "link", "photo", "file-text", "archive", "trash", "tag", "sparkles", "diamond", "crown", "sun", "moon", "cloud", "leaf", "paw", "coffee", "beer", "plant", "bolt", "target"]
+        var seen = Set<String>()
+        return names.compactMap { name in
+            guard seen.insert(name).inserted else { return nil }
+            return byName[name]
+        }
+    }
+
     /// The icons whose name or tags contain every word of `text`; all of them for no words.
     static func search(_ text: String) -> [TablerIcon] {
         let words = text.lowercased().split(whereSeparator: \.isWhitespace)
