@@ -144,21 +144,22 @@ import LikeButtonCore
         _ = try await render(history, size: wide, named: "review-nothing-left")
     }
 
-    /// The pull-down buttons in a window, which a menu in the header is.
+    /// The pull-down buttons in a window and its toolbar, which the menu of layouts is.
     private func popUpButtons(in window: NSWindow) throws -> [NSPopUpButton] {
         var buttons: [NSPopUpButton] = []
         func collect(_ view: NSView) {
             if let button = view as? NSPopUpButton { buttons.append(button) }
             view.subviews.forEach(collect)
         }
-        collect(try #require(window.contentView))
+        // The frame around the content holds the title bar, and so the toolbar.
+        collect(try #require(window.contentView?.superview))
         return buttons
     }
 
     /// The menu's items are made only when a person opens it, so a test cannot choose
-    /// one; what it can hold the header to is that the menu is there, in the grid and
+    /// one; what it can hold the toolbar to is that the menu is there, in the grid and
     /// in a review, and that the grid follows the grouping.
-    @Test func theHeaderHasOneMenuAndTheGridFollowsTheGrouping() async throws {
+    @Test func theToolbarHasOneMenuAndTheGridFollowsTheGrouping() async throws {
         let (temporary, history, window) = try await historyInAWindow()
         #expect(try popUpButtons(in: window).count == 1)
         history.grouping = .application
@@ -169,7 +170,7 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 4)
     }
 
-    @Test func groupedBySiteTheGridHeadsEachSiteAndTheHeaderFitsItsNarrowestWidth() async throws {
+    @Test func groupedBySiteTheGridHeadsEachSiteAndIsDrawnAtItsNarrowestWidth() async throws {
         let temporary = try TemporaryStore()
         let pages = ["https://x.com/NASA/status/1", "https://x.com/ESA/status/2", "https://example.com/article", nil]
         for (index, page) in pages.enumerated() {
