@@ -61,7 +61,7 @@ export const CONNECTED_MESSAGE_TYPE = "application-connected";
 const SAVE_MENU_PREFIX = "save";
 
 export const NOT_CONNECTED_MESSAGE =
-  "The Universal Like Button application is not connected. Open it and choose Install Browser Integration.";
+  "The Universal Like Button application is not connected. Open its settings and click Register in the Browser pane.";
 
 /** The identifier of a nested save menu. */
 export function parentMenuId(menuName) {
