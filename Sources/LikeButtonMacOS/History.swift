@@ -426,6 +426,24 @@ final class History {
     /// What Redo makes again, the latest last.
     private(set) var redoableChanges: [Change] = []
 
+    /// What Undo would take back, as a menu would name the command: the latest move
+    /// or removal, with the reaction moved to and, of more than one item, how many.
+    /// Nil when there is nothing to take back.
+    var undoTitle: String? {
+        guard let latest = undoableChanges.last else { return nil }
+        func counted(_ count: Int) -> String { count == 1 ? "" : " of \(count) Items" }
+        switch latest {
+        case .moves(let moves):
+            let destinations = Set(moves.map(\.item.reactionIdentifier))
+            let reaction = destinations.count == 1 ? destinations.first.flatMap(catalog.reaction) : nil
+            return "Undo Move\(counted(moves.count))" + (reaction.map { " to \($0.title)" } ?? "")
+        case .removals(let removals):
+            return "Undo Move\(counted(removals.count)) to Trash"
+        case .restorations(let items):
+            return "Undo Put Back\(counted(items.count))"
+        }
+    }
+
     /// Keeps a change a command made for Undo. A new change leaves nothing to make again.
     private func record(_ change: Change?) {
         guard let change else { return }
@@ -574,6 +592,19 @@ final class History {
     func beginReview() {
         isReviewing = true
         selectReviewedItem()
+    }
+
+    /// Starts a review at an item shown.
+    func beginReview(at item: Item) {
+        select(item.id)
+        beginReview()
+    }
+
+    /// Shows a section and starts a review at its first item.
+    func beginReview(of section: HistorySection) {
+        self.section = section
+        selection = []
+        beginReview()
     }
 
     /// Ends the review; the item it showed stays selected.

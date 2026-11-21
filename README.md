@@ -77,12 +77,16 @@ browser extension saves into the same folders and the file manager is the histor
   Shift-Command-Z makes it again. A removed item comes back from the Trash to where it
   was, selected.
 - Review, in the history's toolbar or Command-R, goes through the items shown one at a
-  time, each drawn as large as the window allows, starting at the selected item. A
-  number moves the item to the reaction in that place and goes on to the next; the
+  time, each drawn as large as the window allows, starting at the selected item.
+  Review from Here in an item's menu starts at that item, and Review in the menu of a
+  reaction, a kind or a source in the sidebar goes through that section from its first
+  item. A number moves the item to the reaction in that place and goes on to the next; the
   number of the reaction it is under keeps it there and goes on. Right Arrow keeps it
   and goes on, Left Arrow goes back, Delete moves it to the Trash, Return opens it,
-  Space opens Quick Look, and Command-Z takes back the latest move or removal. Escape or Done
-  ends the review with its item selected. The buttons under the item do the same.
+  Space opens Quick Look, and Command-Z takes back the latest move or removal. Escape
+  or Done ends the review with its item selected. The buttons under the item do the
+  same, and a line under them names each key, with what Command-Z would take back
+  while there is something to. When nothing is left, Done and Undo are offered there.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
   reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
   is `.txt` files; a `.url` file, as Windows and Linux keep a link, is read as a link
@@ -499,6 +503,14 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   still frame for a video, so nothing in it takes the keyboard from the review; Quick
   Look plays the video. The thumbnail cache is held to 512 MB as well as to 500
   pictures, since one of these is some twenty times a cell's.
+- **A review says its keys.** It is answered from the keyboard, and nothing but tool
+  tips said so: the numbers were on the reactions' buttons and every other key was to
+  be guessed. A line of key caps under the buttons names them; where the window is too
+  narrow it leaves out the two that only look at the item, and then goes. Undo is
+  named by what it would take back, there and on its button, since a wrong number
+  moves an item out of sight and the review goes on without a word. A review begun
+  from a menu of the sidebar's takes the keyboard from the sidebar, or no number would
+  answer an item.
 - **The grid and the review take the keyboard as one view.** When each took it for
   itself, the keyboard stayed with the grid as the review replaced it, and no key
   reached the review.
