@@ -44,6 +44,13 @@ struct EmptySectionNotice: Equatable {
                     folderReaction: reaction
                 )
             }
+        case .group:
+            self.init(
+                title: "Nothing in this group yet",
+                symbolName: "square.stack",
+                description: "What its reactions record is listed here, as each is given on its site.",
+                folderReaction: nil
+            )
         case .kind(let kind):
             self.init(
                 title: "No \(kind.title.lowercased()) yet",

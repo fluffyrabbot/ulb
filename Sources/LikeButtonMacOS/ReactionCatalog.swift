@@ -17,6 +17,8 @@ final class ReactionCatalog {
     /// The reactions that hold the record of an external reaction, such as a like given
     /// on X. They are not on the button or in a menu, and nothing is moved into them.
     private(set) var externalReactions: [Reaction] = []
+    /// The groups of those reactions that the history shows as one each.
+    private(set) var groups: [ReactionGroup] = []
     /// How many items each reaction holds, by identifier.
     private(set) var itemCounts: [String: Int] = [:]
     /// What went wrong with the last edit, said for people; nil when it succeeded.
@@ -38,6 +40,7 @@ final class ReactionCatalog {
         let read = store.reactions()
         reactions = read.filter { !$0.isExternal }
         externalReactions = read.filter(\.isExternal)
+        groups = store.reactionGroups()
         itemCounts = Self.counts(of: read, in: store)
     }
 
@@ -57,6 +60,8 @@ final class ReactionCatalog {
         let read = (try? store.prepareReactions()) ?? store.reactions()
         let counts = Self.counts(of: read, in: store)
         if counts != itemCounts { itemCounts = counts }
+        let grouped = store.reactionGroups()
+        if grouped != groups { groups = grouped }
         guard read != reactions + externalReactions else { return }
         reactions = read.filter { !$0.isExternal }
         externalReactions = read.filter(\.isExternal)

@@ -40,12 +40,15 @@ enum ItemKind: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// A part of the history the sidebar can show: everything in it, one reaction, one
-/// kind, or what came from one site. What an external reaction's record holds is in
-/// the history as what was saved is, and under that reaction besides.
+/// A part of the history the sidebar can show: everything in it, one reaction, a group
+/// of reactions shown together, one kind, or what came from one site. What an external
+/// reaction's record holds is in the history as what was saved is, and under that
+/// reaction besides.
 enum HistorySection: Hashable, Sendable {
     case all
     case reaction(String)
+    /// The reactions of a group, by the group's identifier (see `ReactionGroup`).
+    case group(String)
     case kind(ItemKind)
     case site(String)
 }
@@ -120,6 +123,8 @@ final class History {
         let existing = Set(items.map(\.id))
         selection.formIntersection(existing)
         if let anchor = selectionAnchor, !existing.contains(anchor) { selectionAnchor = nil }
+        // A group parted elsewhere, as by another copy of the application, is no section.
+        if case .group(let identifier) = section, !catalog.groups.contains(where: { $0.id == identifier }) { section = .all }
     }
 
     // MARK: - Sections and search
@@ -128,6 +133,9 @@ final class History {
         switch section {
         case .all: items
         case .reaction(let identifier): items.filter { $0.reactionIdentifier == identifier }
+        case .group(let identifier): items.filter { item in
+            catalog.groups.first { $0.id == identifier }?.members.contains(item.reactionIdentifier) == true
+        }
         case .kind(let kind): items.filter { Self.kind(of: $0) == kind }
         case .site(let site): items.filter { HistoryGrouping.site(of: $0) == site }
         }
