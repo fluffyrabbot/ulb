@@ -29,6 +29,11 @@ public struct Provenance: Codable, Sendable, Equatable {
     /// How the item was captured, or nil for a file put into the store by other means,
     /// such as the Finder.
     public var method: Method?
+    /// The external reaction the item is the record of, by its identifier (see
+    /// `ExternalReaction`), or nil for anything else. It stays with the item wherever
+    /// the item is moved, so a like moved to a reaction of the button is still known
+    /// for one. Kept as it was read: one a later version recorded is not lost.
+    public var externalReaction: String?
     public var application: SourceApplication?
     /// The web address of the content itself, for example of an image.
     public var sourceURL: URL?
@@ -39,6 +44,7 @@ public struct Provenance: Codable, Sendable, Equatable {
 
     public init(
         method: Method?,
+        externalReaction: String? = nil,
         application: SourceApplication? = nil,
         sourceURL: URL? = nil,
         title: String? = nil,
@@ -46,6 +52,7 @@ public struct Provenance: Codable, Sendable, Equatable {
         pageTitle: String? = nil
     ) {
         self.method = method
+        self.externalReaction = externalReaction
         self.application = application
         self.sourceURL = sourceURL
         self.title = title

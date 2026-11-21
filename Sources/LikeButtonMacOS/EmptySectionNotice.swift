@@ -33,7 +33,7 @@ struct EmptySectionNotice: Equatable {
                 self.init(
                     title: "Nothing under \(reaction.title) yet",
                     symbolName: "tray",
-                    description: "\(external.recordTitle) are recorded here from a browser with the extension, when their record is turned on in the Browser pane of Settings.",
+                    description: "\(external.recordTitle) are recorded here from a browser with the extension, unless their record is turned off in the Browser pane of Settings.",
                     folderReaction: nil
                 )
             } else {

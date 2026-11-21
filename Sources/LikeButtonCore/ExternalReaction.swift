@@ -1,41 +1,97 @@
 import Foundation
 
 /// A reaction a person gives outside this application, with a site's own control: a
-/// like on X. Where the person has turned its record on in the application, the
-/// browser extension reports each one, and it is recorded as a link to what was
-/// reacted to, with when it was given and on which page.
+/// like on X, a bookmark on X. Unless the person has turned its record off in the
+/// application, the browser extension reports each one, and it is recorded as a link
+/// to what was reacted to, with when it was given and on which page.
 ///
-/// Each is filed under a reaction of its own (see `Reaction.externalIdentifier`), which
-/// the button does not hold and nothing is saved under by hand. Taking the reaction
-/// back on the site withdraws the record.
+/// Each is one gesture on one site, and is recorded apart from every other: a like is
+/// not a bookmark, and neither is the same thing on another site. Each is filed under
+/// a reaction of its own (see `Reaction.externalIdentifier`), which the button does
+/// not hold and nothing is saved under by hand. Taking the reaction back on the site
+/// withdraws the record.
 public enum ExternalReaction: String, CaseIterable, Sendable {
     /// A like given to a post on X.
     case likeOnX = "x-like"
+    /// A bookmark put on a post on X.
+    case bookmarkOnX = "x-bookmark"
+
+    /// A site reactions are given on.
+    public enum Site: String, CaseIterable, Sendable {
+        case x
+
+        /// What the site is called.
+        public var name: String {
+            switch self {
+            case .x: "X"
+            }
+        }
+    }
+
+    /// What a person does on a site to react: its control's own word for it.
+    public enum Gesture: String, CaseIterable, Sendable {
+        case like, bookmark
+
+        /// What a site's reactions of this kind are called together, where their record
+        /// is turned on or off under the site's name.
+        public var recordTitle: String {
+            switch self {
+            case .like: "Likes"
+            case .bookmark: "Bookmarks"
+            }
+        }
+
+        /// What has been done to a thing reacted to this way.
+        var givenTitle: String {
+            switch self {
+            case .like: "Liked"
+            case .bookmark: "Bookmarked"
+            }
+        }
+    }
+
+    /// The site the reaction is given on. With the gesture it names the reaction, and
+    /// the identifier is the two joined: `x-like`.
+    public var site: Site {
+        switch self {
+        case .likeOnX, .bookmarkOnX: .x
+        }
+    }
+
+    public var gesture: Gesture {
+        switch self {
+        case .likeOnX: .like
+        case .bookmarkOnX: .bookmark
+        }
+    }
+
+    /// The external reactions given on a site, in the order their switches are in.
+    public static func reactions(on site: Site) -> [ExternalReaction] {
+        allCases.filter { $0.site == site }
+    }
 
     /// The emoji of the reaction a store first files this under.
     public var emoji: String {
         switch self {
         case .likeOnX: "🤍"
+        case .bookmarkOnX: "📑"
         }
     }
 
     /// The title of the reaction a store first files this under. A person may rename it.
     public var title: String {
-        switch self {
-        case .likeOnX: "Liked on X"
-        }
+        "\(gesture.givenTitle) on \(site.name)"
     }
 
     /// What the record of this is called where a person turns it on or off.
     public var recordTitle: String {
-        switch self {
-        case .likeOnX: "Likes on X"
-        }
+        "\(gesture.recordTitle) on \(site.name)"
     }
 
     public var icon: ReactionIcon {
         switch self {
         case .likeOnX: ReactionIcon(name: "brand-x", tint: .gray)
+        case .bookmarkOnX: ReactionIcon(name: "bookmarks", tint: .gray)
         }
     }
 
@@ -55,8 +111,8 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
     /// What an address names, when that is something this reaction is given to; nil for
     /// any other address.
     public func subject(at address: URL) -> Subject? {
-        switch self {
-        case .likeOnX: Self.postOnX(at: address)
+        switch site {
+        case .x: Self.postOnX(at: address)
         }
     }
 
@@ -157,7 +213,9 @@ extension ItemStore {
         let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
         guard files(under: reaction, linkingTo: subject, of: external).isEmpty else { return nil }
         let capture = Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)
-        return try save(capture, reaction: reaction, method: .externalReaction, application: application, date: date)
+        return try save(
+            capture, reaction: reaction, method: .externalReaction, externalReaction: external, application: application, date: date
+        )
     }
 
     /// Withdraws the record of an external reaction that was taken back: moves every

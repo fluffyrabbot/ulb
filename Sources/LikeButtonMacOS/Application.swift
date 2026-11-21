@@ -40,6 +40,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private var settingsWindow: SettingsWindow?
     private let clipboardMenu = NSMenu()
     private var buttonVisibilityItem: NSMenuItem?
+    private var recordingItem: RecordingMenuItem?
     private var clipboardHotkey: GlobalHotkey?
     private var shortcutMonitor: Any?
 
@@ -211,6 +212,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         menu.addItem(visibilityItem)
         buttonVisibilityItem = visibilityItem
         menu.addItem(.separator())
+        let recordingItem = RecordingMenuItem(recording: recordingController)
+        menu.addItem(recordingItem)
+        self.recordingItem = recordingItem
         menu.addItem(withTitle: "Settings…", action: #selector(showSettingsFromMenu), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -218,9 +222,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         statusItem = item
     }
 
-    /// The menu says what its command would do to the button now.
+    /// The menu says what its command would do to the button now, and whether
+    /// reactions given on sites are recorded now.
     func menuNeedsUpdate(_ menu: NSMenu) {
         buttonVisibilityItem?.title = panel?.isVisible == true ? "Hide Button" : "Show Button"
+        recordingItem?.showSetting()
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {

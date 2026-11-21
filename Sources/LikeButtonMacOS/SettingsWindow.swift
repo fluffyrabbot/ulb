@@ -214,14 +214,25 @@ enum BrowserRegistrationOutcome: Equatable {
 }
 
 /// The Browser pane: registering the application with the browsers, what is left to
-/// do in the browser itself, and which reactions given on sites are recorded.
+/// do in the browser itself, and what is recorded of the reactions given on sites.
 struct BrowserSettingsView: View {
-    let recording: RecordingController
+    @Bindable var recording: RecordingController
     let register: () throws -> BrowserIntegration.Installation
     @State private var outcome: BrowserRegistrationOutcome?
 
     /// What the pane says of the records it has switches for.
-    static let recordNote = "Each one you give in a browser with the extension is filed as a link in the history, with the time and the page you gave it on. Taking one back moves its link to the Trash. Nothing is recorded in a private window. The extension's toolbar button has the same switch."
+    static let recordNote = "Each one you give in a browser with the extension is filed as a link in the history, with the time and the page you gave it on. Taking one back moves its link to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
+
+    /// What the switch over every record is called, here and in the menu.
+    static let recordingTitle = "Record Reactions Given on Sites"
+
+    /// The notice a person answers once: everything is recorded unless they say not,
+    /// so they are told, where the browser is connected, and given the way out.
+    static let noticeTitle = "Reactions you give on sites are recorded"
+    static var noticeText: String {
+        let records = ExternalReaction.allCases.map(\.recordTitle).formatted(.list(type: .and))
+        return "\(records) are filed in the history as you give them. Turn that off here or in the menu bar at any time."
+    }
 
     /// - Parameter outcome: what the pane says a registration came to before any is
     ///   made here; nil, as in the application, to say nothing.
@@ -235,9 +246,27 @@ struct BrowserSettingsView: View {
         _outcome = State(initialValue: outcome)
     }
 
-    /// Whether an external reaction is recorded, as a switch reads and sets it.
-    private func isRecorded(_ external: ExternalReaction) -> Binding<Bool> {
-        Binding { recording.isRecorded(external) } set: { recording.setRecorded(external, $0) }
+    /// An external reaction's own switch, as a toggle reads and sets it.
+    private func includes(_ external: ExternalReaction) -> Binding<Bool> {
+        Binding { recording.includes(external) } set: { recording.setIncluded(external, $0) }
+    }
+
+    private var notice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(Self.noticeTitle).fontWeight(.semibold)
+            } icon: {
+                Image(systemName: "info.circle.fill").foregroundStyle(Color.accentColor)
+            }
+            Text(Self.noticeText)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Don’t Record") { recording.isRecording = false }
+                Button("Keep Recording") { recording.keepRecording() }
+            }
+        }
     }
 
     var body: some View {
@@ -264,14 +293,27 @@ struct BrowserSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section {
-                ForEach(ExternalReaction.allCases, id: \.self) { external in
-                    Toggle(external.recordTitle, isOn: isRecorded(external))
+                if recording.showsNotice { notice }
+                Toggle(isOn: $recording.isRecording) {
+                    Text(Self.recordingTitle)
+                    Text("What you give with a site’s own control. Off, nothing is recorded, and each switch below stays as it is.")
                 }
-            } header: {
-                Text("Keep a record of")
-            } footer: {
-                Text(Self.recordNote)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // A switch for each gesture, under the site it is given on.
+            ForEach(ExternalReaction.Site.allCases, id: \.self) { site in
+                Section {
+                    ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
+                        Toggle(external.gesture.recordTitle, isOn: includes(external))
+                    }
+                    .disabled(!recording.isRecording)
+                } header: {
+                    Text("On \(site.name)")
+                } footer: {
+                    if site == ExternalReaction.Site.allCases.last {
+                        Text(Self.recordNote)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
         .formStyle(.grouped)

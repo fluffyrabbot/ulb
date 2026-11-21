@@ -436,7 +436,10 @@ package struct NativeMessagingHost: Sendable {
         var reply = await answer(to: message)
         let reactions = browserReactions()
         reply.revision = Self.revision(of: reactions)
-        reply.recordedExternalReactions = recording.recorded().map(\.rawValue).sorted()
+        let choice = recording.choice()
+        reply.recordedExternalReactions = choice.recorded.map(\.rawValue).sorted()
+        reply.recordsExternalReactions = choice.isRecording
+        reply.includedExternalReactions = choice.included.map(\.rawValue).sorted()
         if reply.reactions != nil { reply.reactions = reactions }
         return reply
     }
@@ -505,7 +508,7 @@ package struct NativeMessagingHost: Sendable {
                 let event = try BrowserCapturePlanner.externalReactionEvent(in: request)
                 // The browser reports only what it last heard is recorded; the setting
                 // may have been turned off since, and it is the application's to say.
-                guard recording.recorded().contains(event.externalReaction) else { return .failure(.notRecorded) }
+                guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
                 return try request.action == .recordExternalReaction ? record(event) : withdraw(event)
             } catch let error as BrowserRequestError {
                 return .failure(error)
@@ -517,13 +520,22 @@ package struct NativeMessagingHost: Sendable {
             do {
                 let external = try BrowserCapturePlanner.externalReaction(in: request)
                 guard let recorded = request.recorded else { return .failure(.missingRecorded) }
-                try recording.setRecorded(external, recorded)
+                try recording.setIncluded(external, recorded)
                 // How the setting now stands is filled in by `reply(to:)`.
                 return BrowserReply(ok: true)
             } catch let error as BrowserRequestError {
                 return .failure(error)
             } catch {
                 HostLog.error("Keeping the setting of a record failed: \(String(describing: error))")
+                return .failure(.settingNotKept)
+            }
+        case .setRecording:
+            do {
+                guard let recorded = request.recorded else { return .failure(.missingRecorded) }
+                try recording.setRecording(recorded)
+                return BrowserReply(ok: true)
+            } catch {
+                HostLog.error("Keeping the setting of the record failed: \(String(describing: error))")
                 return .failure(.settingNotKept)
             }
         }
