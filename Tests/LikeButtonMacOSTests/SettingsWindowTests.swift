@@ -29,7 +29,10 @@ import LikeButtonHost
                 preferences: preferences, captureController: CaptureController(store: temporaryStore.store)
             )
             recordingController = RecordingController(preferences: preferences)
-            window = SettingsWindow(catalog: catalog, clickController: clickController, recordingController: recordingController) {
+            let rates = ReactionRateModel(file: ReactionRateFile(url: temporaryStore.directory.appending(path: "reaction-rates.json")))
+            window = SettingsWindow(
+                catalog: catalog, clickController: clickController, recordingController: recordingController, rates: rates
+            ) {
                 BrowserIntegration.Installation(browserNames: ["Google Chrome"])
             }
         }
@@ -50,7 +53,7 @@ import LikeButtonHost
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
         let fixture = try Fixture()
         let window = fixture.window
-        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser"])
+        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser", "Rates"])
         #expect(window.pane == .general)
         #expect(window.title == "General")
         let general = window.frame
@@ -66,6 +69,11 @@ import LikeButtonHost
         window.pane = .browser
         #expect(window.title == "Browser")
         #expect(window.frame.maxY == general.maxY)
+
+        window.pane = .rates
+        #expect(window.title == "Rates")
+        #expect(window.frame.maxY == general.maxY)
+        #expect(window.frame.width == general.width)
 
         window.pane = .general
         #expect(window.frame == general)
