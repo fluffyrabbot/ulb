@@ -42,6 +42,42 @@
     return (text ?? "").replace(/\s+/g, " ").trim();
   }
 
+  /** The most pictures and videos one record keeps, as protocol.js names it. */
+  const MAXIMUM_COPY_COUNT = 4;
+
+  /** Elements that begin a line of their own, and those after which a paragraph ends. */
+  const LINE = new Set(["div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "tr"]);
+  const PARAGRAPH = new Set(["p"]);
+
+  /**
+   * The words an element shows, as its text and line breaks say them, with an emoji a
+   * page draws as a picture given as the character it stands for. A run of blank lines
+   * is one, and there is no blank space at the ends.
+   */
+  function wordsOf(element) {
+    if (!element) return "";
+    let words = "";
+    const walk = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) words += child.data;
+        else if (child instanceof HTMLBRElement) words += "\n";
+        else if (child instanceof HTMLImageElement) words += child.alt ?? "";
+        else if (child instanceof Element) {
+          const name = child.localName;
+          if (LINE.has(name) && words && !words.endsWith("\n")) words += "\n";
+          walk(child);
+          if (PARAGRAPH.has(name)) words += "\n\n";
+          else if (LINE.has(name) && !words.endsWith("\n")) words += "\n";
+        }
+      }
+    };
+    walk(element);
+    return words
+      .replace(/[ \t\u00a0]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
   /** Text cut to a length, with a mark that more followed. */
   function shortened(text, length) {
     return text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
@@ -59,8 +95,11 @@
    *   gives the gesture, if it gives one.
    * - `subjectOf(control)`: what the control's reaction is given to, as `address`, its
    *   own address in full; `title`, what it is called; `scope`, the element it was read
-   *   from, if any; and `imageAddress`, the address of its picture, where the record
-   *   holds one. Null when the control is of nothing with an address.
+   *   from, if any; `media`, the pictures and videos it shows, each with its `kind`
+   *   (`image` or `video`) and how the service worker finds its file (an image's
+   *   `address`; on X, a video's `source`, `poster` and `post`); and `words`, the words
+   *   of a post. The record keeps copies of these. Null when the control is of nothing
+   *   with an address.
    * - `keyScope()`: the thing the keyboard is on, for a site with keys.
    * - `settleDelay`: how long the site takes to change a control over, if longer than most.
    */
@@ -143,7 +182,8 @@
         address: subject.address,
         title: subject.title,
       };
-      if (subject.imageAddress) message.imageAddress = subject.imageAddress;
+      if (Array.isArray(subject.media) && subject.media.length > 0) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
+      if (subject.words) message.words = subject.words;
       setTimeout(() => {
         if (!isRecorded(gesture)) return;
         // A site may put another element in the control's place when it changes over.
@@ -197,5 +237,5 @@
   }
 
   globalThis.watchExternalReactions = watchExternalReactions;
-  globalThis.externalReactionText = { collapsed, shortened };
+  globalThis.externalReactionText = { collapsed, shortened, wordsOf };
 })();

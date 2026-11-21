@@ -325,36 +325,50 @@ test("an external reaction is one gesture on one site, and the extension knows t
   assert.equal(externalReaction("x-bookmark").given, "Bookmark on X recorded");
   assert.equal(externalReaction("reddit-upvote").withdrawn, "Upvote on Reddit withdrawn from the record");
   assert.equal(externalReaction("github-star").present, "Star on GitHub already on record");
-  assert.deepEqual(EXTERNAL_REACTIONS.filter((reaction) => reaction.picture).map((reaction) => reaction.identifier), ["pinterest-save"]);
   assert.equal(externalReaction("applause"), undefined);
 });
 
-test("a pin's picture goes with the report that it was saved, and with no other", () => {
-  const tab = { url: "https://www.pinterest.com/", title: "Pinterest" };
+test("the copies of what a reaction was given to go with the report that it was given, and with no other", () => {
+  const tab = { url: "https://x.com/home", title: "Home / X" };
   const message = {
-    externalReaction: "pinterest-save",
+    externalReaction: "x-like",
     given: true,
-    address: "https://www.pinterest.com/pin/99360735500167749/",
-    title: "A pin",
-    imageAddress: "https://i.pinimg.com/originals/aa/bb/one.jpg",
+    address: "https://x.com/NASA/status/1858000000000000000",
+    title: "NASA on X: \"Liftoff\"",
+    words: "Liftoff\n\nfrom the pad",
   };
-  assert.deepEqual(externalReactionRequest(tab, message), {
+  const picture = { kind: "image", url: "https://pbs.twimg.com/media/a?format=jpg&name=orig" };
+  const video = { kind: "video", url: "https://video.twimg.com/ext_tw_video/1/pu/vid/a.mp4" };
+  assert.deepEqual(externalReactionRequest(tab, message, [video, picture]), {
     version: 1,
     action: "record-external-reaction",
-    externalReaction: "pinterest-save",
-    url: "https://www.pinterest.com/pin/99360735500167749/",
-    pageURL: "https://www.pinterest.com/",
-    pageTitle: "Pinterest",
-    title: "A pin",
-    imageURL: "https://i.pinimg.com/originals/aa/bb/one.jpg",
+    externalReaction: "x-like",
+    url: "https://x.com/NASA/status/1858000000000000000",
+    pageURL: "https://x.com/home",
+    pageTitle: "Home / X",
+    title: "NASA on X: \"Liftoff\"",
+    media: [video, picture],
+    // What an application from before the media reads, for a pin.
+    imageURL: picture.url,
+    text: "Liftoff\n\nfrom the pad",
   });
-  // Taken back, there is nothing to fetch; and an address that is none is left out.
-  assert.equal("imageURL" in externalReactionRequest(tab, { ...message, given: false }), false);
-  assert.equal("imageURL" in externalReactionRequest(tab, { ...message, imageAddress: "data:image/png;base64,AAAA" }), false);
-  assert.equal("imageURL" in externalReactionRequest(tab, { ...message, imageAddress: undefined }), false);
-  // A reaction whose record is a link sends no picture, whatever its page's script says.
-  const star = { ...message, externalReaction: "github-star", address: "https://github.com/swiftlang/swift" };
-  assert.equal("imageURL" in externalReactionRequest(tab, star), false);
+  // Taken back, there is nothing to keep.
+  const withdrawn = externalReactionRequest(tab, { ...message, given: false }, [picture]);
+  assert.deepEqual(["media", "imageURL", "text"].filter((key) => key in withdrawn), []);
+  // An address that is none, a kind that is no picture or video, and any past the fourth are left out.
+  const many = [
+    { kind: "image", url: "data:image/png;base64,AAAA" },
+    { kind: "link", url: "https://pbs.twimg.com/media/b" },
+    ...["c", "d", "e", "f", "g"].map((name) => ({ kind: "image", url: `https://pbs.twimg.com/media/${name}`, extra: true })),
+  ];
+  assert.deepEqual(externalReactionRequest(tab, message, many).media.map((each) => each.url.split("/").at(-1)), ["c", "d", "e", "f"]);
+  assert.equal("extra" in externalReactionRequest(tab, message, many).media[0], false);
+  // A video alone sends no picture for an earlier application; blank words are none.
+  assert.equal("imageURL" in externalReactionRequest(tab, message, [video]), false);
+  assert.equal("text" in externalReactionRequest(tab, { ...message, words: "  \n " }), false);
+  assert.equal("media" in externalReactionRequest(tab, message), false);
+  // Words past the longest the application keeps are cut there.
+  assert.equal(externalReactionRequest(tab, { ...message, words: "a".repeat(100_005) }).text.length, 100_000);
 });
 
 test("what a reply says is recorded is read for each reaction the extension knows", () => {

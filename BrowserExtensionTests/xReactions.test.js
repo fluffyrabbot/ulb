@@ -23,6 +23,7 @@ import {
   hostIsBuilt,
   launchExtension,
   notBuiltReason,
+  pngBytes,
   storedItems,
   waitFor,
   waitForStoredItems,
@@ -150,12 +151,62 @@ ${STYLE}
 </article>
 ${SCRIPT}`;
 
-/** Answers the browser for x.com with the pages above. */
+const PICTURES_ADDRESS = "https://x.com/pictures";
+const PICTURES_POST = "https://x.com/someone/status/1585341984679469057";
+const STILL = "https://pbs.twimg.com/media/still?format=webp&name=medium";
+
+/**
+ * A post with pictures and a video, laid out the earlier way. Its text has an emoji
+ * drawn as a picture and a line break. Among its pictures are the video's still image,
+ * drawn as X draws one, as a picture of its own; a link's card; and the picture of a
+ * post it quotes, drawn inside it as an element that acts as a link.
+ */
+const PICTURES_PAGE = `<!doctype html>
+<title>Home / X</title>
+${STYLE}
+<article id="pictures">
+  <div data-testid="User-Name"><a href="/someone">Some One</a> <a href="/someone">@someone</a></div>
+  <a href="/someone/status/1585341984679469057"><time>1h</time></a>
+  <div data-testid="tweetText" lang="en"><span>Two pictures </span><img alt="🚀" width="16" height="16"><span> and a video
+On two lines</span></div>
+  <a href="/someone/status/1585341984679469057/photo/1"><img alt="Image" width="40" height="40" src="https://pbs.twimg.com/media/first?format=webp&name=small"></a>
+  <div data-testid="videoPlayer"><img alt="" width="40" height="40" src="${STILL}"><video poster="${STILL}" src="blob:https://x.com/0002"></video></div>
+  <a href="https://example.com/article"><img alt="" width="40" height="40" src="https://pbs.twimg.com/card_img/1/a?format=webp&name=medium"></a>
+  <a href="/someone/status/1585341984679469057/photo/2"><img alt="Image" width="40" height="40" src="https://pbs.twimg.com/media/second?format=webp&name=small"></a>
+  <div role="link" tabindex="0">
+    <div data-testid="User-Name"><a href="/quoted">Quoted</a></div>
+    <img alt="Image" width="40" height="40" src="https://pbs.twimg.com/media/quoted?format=webp&name=small">
+  </div>
+  <button data-testid="like" type="button">like</button>
+</article>
+${SCRIPT}`;
+
+/** What X's embedding service says of the post with pictures: its video, whose still image is the one above. */
+const PICTURES_RECORD = {
+  mediaDetails: [
+    {
+      type: "video",
+      media_url_https: "https://pbs.twimg.com/media/still",
+      video_info: {
+        variants: [
+          { content_type: "video/mp4", bitrate: 832000, url: "https://video.twimg.com/ext_tw_video/2/pu/vid/640x360/low.mp4" },
+          { content_type: "video/mp4", bitrate: 2176000, url: "https://video.twimg.com/ext_tw_video/2/pu/vid/1280x720/high.mp4" },
+        ],
+      },
+    },
+  ],
+};
+
+/** Answers the browser for x.com with the pages above, and for X's hosts of pictures with a picture. */
 async function serveX(context) {
   await context.route(/^https:\/\/x\.com\//, (route) => {
-    const isPost = new URL(route.request().url()).pathname.includes("/status/");
-    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: isPost ? POST_PAGE : TIMELINE_PAGE });
+    const { pathname } = new URL(route.request().url());
+    const body = pathname === "/pictures" ? PICTURES_PAGE : pathname.includes("/status/") ? POST_PAGE : TIMELINE_PAGE;
+    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
   });
+  await context.route(/^https:\/\/(pbs|video)\.twimg\.com\//, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
+  );
 }
 
 let browser;
@@ -232,6 +283,8 @@ test("a like is reported with the post's own address, what it is called and the 
         pageURL: TIMELINE_ADDRESS,
         pageTitle: "Home / X",
         title: 'NASA on X: "Watch the launch, as in x.com/someone/status/5 before it."',
+        // The post has no picture, so its words are what the record keeps.
+        text: "Watch   the launch, as in x.com/someone/status/5 before it.",
       },
     ]);
     // The toolbar button says what came of it.
@@ -247,6 +300,49 @@ test("a like is reported with the post's own address, what it is called and the 
     await settle();
     assert.equal((await requests()).length, 1);
   } finally {
+    await page.close();
+  }
+});
+
+test("a like of a post sends its pictures and video to be kept, and not its video's still image, a card's or a quoted post's", { skip }, async () => {
+  await standIn();
+  await worker.evaluate((record) => {
+    globalThis.service = [];
+    globalThis.fetchBeforeTest ??= globalThis.fetch;
+    globalThis.fetch = async (address) => {
+      globalThis.service.push(String(address));
+      return new Response(JSON.stringify(record), { headers: { "content-type": "application/json" } });
+    };
+  }, PICTURES_RECORD);
+  const page = await open(PICTURES_ADDRESS);
+  try {
+    await page.locator("#pictures [data-testid='like']").click();
+    await waitFor(async () => (await requests()).length === 1, "the like to be reported");
+    const [given] = await requests();
+    assert.equal(given.url, PICTURES_POST);
+    // Each picture at the size it was posted, and the video's best file, in the order the post shows them.
+    assert.deepEqual(given.media, [
+      { kind: "image", url: "https://pbs.twimg.com/media/first?format=jpg&name=orig" },
+      { kind: "video", url: "https://video.twimg.com/ext_tw_video/2/pu/vid/1280x720/high.mp4" },
+      { kind: "image", url: "https://pbs.twimg.com/media/second?format=jpg&name=orig" },
+    ]);
+    assert.equal(given.imageURL, "https://pbs.twimg.com/media/first?format=jpg&name=orig");
+    assert.equal(given.text, "Two pictures 🚀 and a video\nOn two lines");
+    // The embedding service was asked once, for this post.
+    const service = await worker.evaluate(() => globalThis.service);
+    assert.equal(service.length, 1);
+    assert.equal(new URL(service[0]).searchParams.get("id"), "1585341984679469057");
+
+    // Taken back, nothing is sent to be kept.
+    await page.locator("#pictures [data-testid='unlike']").click();
+    await waitFor(async () => (await requests()).length === 2, "the like taken back to be reported");
+    const withdrawn = (await requests())[1];
+    assert.equal(withdrawn.action, "withdraw-external-reaction");
+    assert.deepEqual(["media", "imageURL", "text"].filter((key) => key in withdrawn), []);
+  } finally {
+    await worker.evaluate(() => {
+      globalThis.fetch = globalThis.fetchBeforeTest;
+    });
     await page.close();
   }
 });
@@ -269,6 +365,7 @@ test("a bookmark is reported apart from a like of the same post, and taken back 
       pageURL: TIMELINE_ADDRESS,
       pageTitle: "Home / X",
       title: 'NASA on X: "Watch the launch, as in x.com/someone/status/5 before it."',
+      text: "Watch   the launch, as in x.com/someone/status/5 before it.",
     });
     assert.deepEqual({ ...made[0], externalReaction: "x-bookmark" }, made[1]);
     const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
@@ -531,12 +628,12 @@ test("the built application records a like and a bookmark from the start, until 
     await page.locator("#current button.like").click();
     const [item] = await waitForStoredItems(real.storeDirectory, 1);
     assert.equal(item.reactionIdentifier, "x-like");
-    assert.match(item.id, /^🤍 Liked on X\/\d{4}-\d{2}-\d{2} \d{2}\.\d{2} NASA on X/);
-    assert.deepEqual(item.payload, { link: { _0: POST_ADDRESS } });
+    assert.match(item.id, /^🤍 Liked on X\/\d{4}-\d{2}-\d{2} \d{2}\.\d{2} NASA on X.*\.txt$/);
+    // A post of words alone is kept as its words, and leads back to the post.
+    assert.deepEqual(item.payload, { text: { _0: "Watch   the launch, as in x.com/someone/status/5 before it." } });
     assert.equal(item.provenance.method, "external-reaction");
     assert.equal(item.provenance.externalReaction, "x-like");
-    assert.equal(item.provenance.pageURL, TIMELINE_ADDRESS);
-    assert.equal(item.provenance.pageTitle, "Home / X");
+    assert.equal(item.provenance.pageURL, POST_ADDRESS);
     assert.match(item.provenance.title, /^NASA on X: "Watch the launch/);
     assert.ok(item.captureDate >= before && item.captureDate <= Date.now(), "the item is dated when the like was given");
 
@@ -545,7 +642,7 @@ test("the built application records a like and a bookmark from the start, until 
     const both = await waitForStoredItems(real.storeDirectory, 2);
     const bookmark = both.find((each) => each.reactionIdentifier === "x-bookmark");
     assert.match(bookmark.id, /^📑 Bookmarked on X\/\d{4}-\d{2}-\d{2} \d{2}\.\d{2} NASA on X/);
-    assert.deepEqual(bookmark.payload, { link: { _0: POST_ADDRESS } });
+    assert.equal(bookmark.provenance.pageURL, POST_ADDRESS);
     assert.equal(bookmark.provenance.externalReaction, "x-bookmark");
 
     // The same like, given again after the page forgot it, is already on record.

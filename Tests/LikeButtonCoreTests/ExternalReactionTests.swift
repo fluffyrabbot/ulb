@@ -48,7 +48,7 @@ import Testing
         let temporary = try TemporaryStore()
         #expect(temporary.store.reaction(holding: .likeOnX) == nil)
 
-        let item = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", pageURL: timeline, pageTitle: "Home / X", date: date))
+        let item = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", pageURL: timeline, pageTitle: "Home / X", date: date).first)
 
         let reaction = try #require(temporary.store.reaction(holding: .likeOnX))
         #expect(reaction.id == "x-like")
@@ -108,9 +108,9 @@ import Testing
     /// same post as of any, and taking one back leaves the other.
     @Test func aBookmarkAndALikeOfOnePostAreRecordedApartAndEachItemSaysWhichItIs() throws {
         let temporary = try TemporaryStore()
-        let liked = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date))
-        let bookmarked = try #require(try temporary.store.record(.bookmarkOnX, givenTo: post, title: "NASA on X", date: date))
-        #expect(try temporary.store.record(.bookmarkOnX, givenTo: post, title: "NASA on X", date: date) == nil)
+        let liked = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date).first)
+        let bookmarked = try #require(try temporary.store.record(.bookmarkOnX, givenTo: post, title: "NASA on X", date: date).first)
+        #expect(try temporary.store.record(.bookmarkOnX, givenTo: post, title: "NASA on X", date: date).isEmpty)
 
         let reaction = try #require(temporary.store.reaction(holding: .bookmarkOnX))
         #expect(reaction.id == "x-bookmark")
@@ -133,7 +133,7 @@ import Testing
     /// button is the person's own save, and is still known for a like.
     @Test func anItemMovedToAnotherReactionStillSaysWhatItIsTheRecordOf() throws {
         let temporary = try TemporaryStore()
-        let liked = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date))
+        let liked = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date).first)
         let moved = try temporary.store.move(liked, to: Reaction.standard[1].id)
         #expect(moved.reactionIdentifier == Reaction.standard[1].id)
         #expect(moved.provenance.externalReaction == "x-like")
@@ -146,11 +146,11 @@ import Testing
         let temporary = try TemporaryStore()
         try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date)
         let again = try #require(ExternalReaction.likeOnX.subject(at: URL(string: "https://twitter.com/nasa/status/2123520987698270687/photo/1")!))
-        #expect(try temporary.store.record(.likeOnX, givenTo: again, title: "NASA on X", date: date.addingTimeInterval(60)) == nil)
+        #expect(try temporary.store.record(.likeOnX, givenTo: again, title: "NASA on X", date: date.addingTimeInterval(60)).isEmpty)
         #expect(try temporary.store.items().count == 1)
 
         let other = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/7")!, key: "7")
-        #expect(try temporary.store.record(.likeOnX, givenTo: other, date: date) != nil)
+        #expect(try temporary.store.record(.likeOnX, givenTo: other, date: date).isEmpty == false)
         #expect(try temporary.store.items().count == 2)
     }
 
@@ -159,8 +159,8 @@ import Testing
         #expect(try temporary.store.withdraw(.likeOnX, from: post) == 0)
 
         let other = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/7")!, key: "7")
-        let kept = try #require(try temporary.store.record(.likeOnX, givenTo: other, title: "Kept", date: date))
-        let recorded = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "Withdrawn", date: date))
+        let kept = try #require(try temporary.store.record(.likeOnX, givenTo: other, title: "Kept", date: date).first)
+        let recorded = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "Withdrawn", date: date).first)
         #expect(try temporary.store.withdraw(.likeOnX, from: post) == 1)
         #expect(try temporary.store.items() == [kept])
         #expect(temporary.names(in: temporary.trash) == [(recorded.id as NSString).lastPathComponent])
@@ -171,7 +171,7 @@ import Testing
         #expect(try temporary.store.withdraw(.likeOnX, from: other) == 0)
         #expect(try temporary.store.items() == [moved])
         // And the reaction given again is recorded again.
-        #expect(try temporary.store.record(.likeOnX, givenTo: other, date: date) != nil)
+        #expect(try temporary.store.record(.likeOnX, givenTo: other, date: date).isEmpty == false)
     }
 
     @Test func aRenamedFolderStillHoldsTheRecordAndATitleTakenIsLeftToItsFolder() throws {
@@ -186,7 +186,7 @@ import Testing
         let renamed = try temporary.store.updateReaction(reaction)
         #expect(renamed.externalIdentifier == "x-like")
         #expect(temporary.store.reaction(holding: .likeOnX)?.folderName == "🐦 Posts I liked")
-        #expect(try temporary.store.record(.likeOnX, givenTo: post, date: date) == nil)
+        #expect(try temporary.store.record(.likeOnX, givenTo: post, date: date).isEmpty)
         #expect(try temporary.store.items().map(\.reactionIdentifier) == ["x-like"])
     }
 

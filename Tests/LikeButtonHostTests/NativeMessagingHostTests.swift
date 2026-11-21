@@ -303,8 +303,9 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 2)
     }
 
-    /// No other reaction's record holds a picture, whatever a request sends with it.
-    @Test func aPictureSentWithAnyOtherReactionIsNotFetched() async throws {
+    /// A repository has no picture to keep, and a picture from another site's host is
+    /// not fetched, whatever a request sends with it.
+    @Test func aPictureSentWithAReactionWhoseRecordKeepsNoneIsNotFetched() async throws {
         let temporary = try TemporaryStore()
         let fetched = Recorder<BrowserMediaDownload>()
         let host = host(temporary) { download in
@@ -319,6 +320,72 @@ import LikeButtonCore
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .link(URL(string: "https://github.com/swiftlang/swift")!))
         #expect(item.id.hasPrefix("🌟 Starred on GitHub/"))
+    }
+
+    /// A like of a post with pictures and a video keeps a copy of each, fetched together
+    /// from X's own hosts as if from the post's page, and the post is then on record.
+    /// Only the first four are fetched, each once; one from another host is left out.
+    @Test func aPostIsRecordedAsCopiesOfItsPicturesAndVideoFetchedTogether() async throws {
+        let temporary = try TemporaryStore()
+        let fetched = Recorder<BrowserMediaDownload>()
+        let movie = temporary.directory.appending(path: "download/video.mp4")
+        try FileManager.default.createDirectory(at: movie.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([0, 0, 0, 0x18]).write(to: movie)
+        let host = host(temporary) { download in
+            fetched.record(download)
+            if download.media == .video { return .video(file: movie) }
+            return .image(Data([0x89, 0x50, 0x4E, 0x47]), typeIdentifier: "public.png")
+        }
+        let media = [
+            #"{"kind":"image","url":"https://pbs.twimg.com/media/a?format=jpg&name=orig"}"#,
+            #"{"kind":"image","url":"https://example.com/elsewhere.jpg"}"#,
+            #"{"kind":"image","url":"https://pbs.twimg.com/media/a?format=jpg&name=orig"}"#,
+            #"{"kind":"video","url":"https://video.twimg.com/ext_tw_video/1/pu/vid/a.mp4"}"#,
+            #"{"kind":"image","url":"https://pbs.twimg.com/media/b?format=jpg&name=orig"}"#,
+            #"{"kind":"image","url":"https://pbs.twimg.com/media/c?format=jpg&name=orig"}"#,
+            #"{"kind":"image","url":"https://pbs.twimg.com/media/d?format=jpg&name=orig"}"#,
+        ].joined(separator: ",")
+        let report = #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1858000000000000000","title":"NASA on X: \"Liftoff\"","pageURL":"https://x.com/home","pageTitle":"Home / X","text":"Liftoff","media":[\#(media)]}"#
+        let reply = await host.reply(to: message(report))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "image"))
+        let post = "https://x.com/NASA/status/1858000000000000000"
+        #expect(Set(fetched.values.map(\.url.lastPathComponent)) == ["a", "a.mp4", "b", "c"])
+        #expect(fetched.values.allSatisfy { $0.pageURL?.absoluteString == post && $0.referrer == "https://x.com/" })
+        let items = try temporary.store.items()
+        #expect(items.count == 4)
+        #expect(items.allSatisfy { $0.reactionIdentifier == "x-like" && $0.provenance.pageURL?.absoluteString == post })
+        #expect(items.filter { if case .file = $0.payload { true } else { false } }.count == 1)
+        // The downloaded video was copied into the store, and its directory is gone.
+        #expect(!FileManager.default.fileExists(atPath: movie.deletingLastPathComponent().path(percentEncoded: false)))
+
+        let again = await host.reply(to: message(report))
+        #expect(again.outcome == BrowserReply(ok: true))
+        #expect(fetched.values.count == 4)
+        let withdrawn = await host.reply(to: message(report.replacingOccurrences(of: "record-external-reaction", with: "withdraw-external-reaction")))
+        #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 4))
+    }
+
+    /// Where no picture or video can be had, a post is kept as its words; a reaction to
+    /// what is no post keeps no words, and is a link.
+    @Test func aPostWithoutPicturesIsRecordedAsItsWordsAndAnythingElseAsALink() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        let unfetched = await host.reply(to: message(
+            #"{"version":1,"action":"record-external-reaction","externalReaction":"bluesky-like","url":"https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l","title":"Bluesky on Bluesky: \"Hello\"","text":"  Hello\n\nfrom the open social web ","media":[{"kind":"image","url":"https://cdn.bsky.app/img/feed_fullsize/plain/did/cid"}]}"#
+        ))
+        #expect(unfetched.outcome == BrowserReply(ok: true, saved: "text"))
+        let words = try #require(try temporary.store.items().first)
+        #expect(words.payload == .text("Hello\n\nfrom the open social web"))
+        #expect(words.provenance.title == "Bluesky on Bluesky: \"Hello\"")
+
+        let video = await host.reply(to: message(
+            #"{"version":1,"action":"record-external-reaction","externalReaction":"youtube-like","url":"https://www.youtube.com/watch?v=jNQXAC9IVRw","title":"Me at the zoo","text":"Words a page sent"}"#
+        ))
+        #expect(video.outcome == BrowserReply(ok: true, saved: "link"))
+        let blank = await host.reply(to: message(
+            #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1","text":"   "}"#
+        ))
+        #expect(blank.outcome == BrowserReply(ok: true, saved: "link"))
     }
 
     /// Each site's reaction is recorded from that site's addresses and no other's.

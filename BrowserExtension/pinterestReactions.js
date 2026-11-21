@@ -15,8 +15,8 @@
 // named `closeup-body`, which is itself an item of the grid the pins under it are in
 // and holds no link to itself; its picture is the image in `closeup-image-main`, and
 // its title, when it has one, is in `pinTitle`. Pictures are served from i.pinimg.com.
-// The picture's address is sent with the report, and the application fetches it;
-// without one, the record is a link.
+// The picture's address is sent with the report as its one picture, and the
+// application fetches it; without one, the record is a link.
 
 (() => {
   const { collapsed, shortened } = globalThis.externalReactionText;
@@ -107,7 +107,7 @@
         address: `https://www.pinterest.com/pin/${number}/`,
         title: title ? shortened(title, MAXIMUM_TITLE_LENGTH) : "Pin on Pinterest",
         scope,
-        imageAddress: pictureAddress(image),
+        media: [pictureAddress(image)].filter(Boolean).map((address) => ({ kind: "image", address })),
       };
     },
   });

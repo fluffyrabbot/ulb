@@ -221,7 +221,7 @@ struct BrowserSettingsView: View {
     @State private var outcome: BrowserRegistrationOutcome?
 
     /// What the pane says of the records it has switches for.
-    static let recordNote = "Each one is filed in the history as a link, or a pin as its picture, with the time and the page you gave it on. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
+    static let recordNote = "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
 
     /// What stands over the sites, each with the gestures recorded on it.
     static let sitesTitle = "On Each Site"

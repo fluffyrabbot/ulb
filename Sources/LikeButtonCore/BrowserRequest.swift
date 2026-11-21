@@ -48,9 +48,24 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     public var recorded: Bool?
     /// What an external reaction was given to is called, as its page names it.
     public var title: String?
-    /// The address of the picture of what an external reaction was given to, for a
-    /// reaction whose record holds the picture (see `ExternalReaction.recordsImage`).
+    /// The address of a picture of what an external reaction was given to. Extensions
+    /// before `media` sent a pin's picture here alone.
     public var imageURL: String?
+    /// The pictures and videos of what an external reaction was given to, which its
+    /// record keeps copies of (see `ExternalReaction.copy(of:at:)`). With these, `text`
+    /// is the words of the post the reaction was given to.
+    public var media: [Media]?
+
+    /// A picture or video named by its address.
+    public struct Media: Codable, Sendable, Equatable {
+        public var kind: Kind
+        public var url: String
+
+        public init(kind: Kind, url: String) {
+            self.kind = kind
+            self.url = url
+        }
+    }
 
     public init(
         version: Int = BrowserRequest.currentVersion,
@@ -64,8 +79,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         externalReaction: String? = nil,
         title: String? = nil,
         imageURL: String? = nil,
+        media: [Media]? = nil,
         recorded: Bool? = nil
     ) {
+        self.media = media
         self.version = version
         self.action = action
         self.reaction = reaction
@@ -109,8 +126,8 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// The reactions to offer, in answer to `list-reactions`.
     public var reactions: [BrowserReaction]?
     /// What was stored, in answer to `save`: `image`, `file` (a video), `link` or `text`.
-    /// In answer to `record-external-reaction` it is `link`, or absent when the record
-    /// already held one.
+    /// In answer to `record-external-reaction` it is what the record kept, in the same
+    /// words, or absent when the record already held what the reaction was given to.
     public var saved: String?
     /// How many items were moved to the Trash, in answer to `withdraw-external-reaction`.
     public var removed: Int?
@@ -275,20 +292,23 @@ public struct ExternalReactionEvent: Sendable, Equatable {
     /// The page the reaction was given on, when that is not the subject's own page.
     public let pageURL: URL?
     public let pageTitle: String?
-    /// The address of the subject's picture, for a reaction whose record holds it and
-    /// when the address is on the host the site serves its pictures from.
-    public let imageURL: URL?
+    /// The pictures and videos of the subject to keep copies of, each on the host the
+    /// site serves it from, to be fetched as if from the subject's own page.
+    public let media: [BrowserMediaDownload]
+    /// The words of the subject, kept where no picture or video of it could be had.
+    public let words: String?
 
     public init(
         externalReaction: ExternalReaction, subject: ExternalReaction.Subject, title: String? = nil,
-        pageURL: URL? = nil, pageTitle: String? = nil, imageURL: URL? = nil
+        pageURL: URL? = nil, pageTitle: String? = nil, media: [BrowserMediaDownload] = [], words: String? = nil
     ) {
         self.externalReaction = externalReaction
         self.subject = subject
         self.title = title
         self.pageURL = pageURL
         self.pageTitle = pageTitle
-        self.imageURL = imageURL
+        self.media = media
+        self.words = words
     }
 }
 
@@ -387,6 +407,10 @@ public enum BrowserCapturePlanner {
     /// Validates a request that reports an external reaction. The address must name
     /// something that reaction is given to, on the site's own hosts; the page is left
     /// out when it is the subject's own, since it then says nothing more.
+    ///
+    /// Of the pictures and videos sent with it, those the site serves from its own hosts
+    /// for them are kept, the first few and each once; one from anywhere else is left
+    /// out. The words are kept only for a reaction whose record keeps a post's words.
     public static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
         let external = try externalReaction(in: request)
         guard let string = request.url else { throw BrowserRequestError.missingContent }
@@ -395,14 +419,32 @@ public enum BrowserCapturePlanner {
         let pageURL = request.pageURL.flatMap(webAddress).flatMap { page in
             external.subject(at: page)?.key == subject.key ? nil : page
         }
+        // An extension from before `media` sent a pin's picture alone.
+        let sent = request.media ?? request.imageURL.map { [BrowserRequest.Media(kind: .image, url: $0)] } ?? []
+        var media: [BrowserMediaDownload] = []
+        for each in sent where media.count < ExternalReaction.maximumCopyCount {
+            let kind: BrowserMedia
+            switch each.kind {
+            case .image: kind = .image
+            case .video: kind = .video
+            case .link, .text, .page: continue
+            }
+            guard let url = webAddress(each.url).flatMap({ external.copy(of: kind, at: $0) }),
+                  !media.contains(where: { $0.url == url })
+            else { continue }
+            media.append(BrowserMediaDownload(media: kind, url: url, pageURL: subject.address, pageTitle: nil))
+        }
+        let words = external.keepsWords
+            ? request.text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : String($0.prefix(maximumTextLength)) }
+            : nil
         return ExternalReactionEvent(
             externalReaction: external,
             subject: subject,
             title: request.title.flatMap(title),
             pageURL: pageURL,
             pageTitle: pageURL == nil ? nil : request.pageTitle.flatMap(title),
-            // A picture from anywhere else is left out, and the record is a link.
-            imageURL: request.imageURL.flatMap(webAddress).flatMap(external.image(at:))
+            media: media,
+            words: words
         )
     }
 

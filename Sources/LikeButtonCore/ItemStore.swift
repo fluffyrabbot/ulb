@@ -187,7 +187,8 @@ public struct ItemStore: Sendable {
             candidates = [capture.title, capture.pageTitle, url.host(), url.lastPathComponent]
             fallback = "Link"
         case .text(let text):
-            candidates = [text.split(whereSeparator: \.isNewline).first.map(String.init), capture.pageTitle]
+            // Only the words of a post are titled: they are named for the post, as its link was.
+            candidates = [capture.title, text.split(whereSeparator: \.isNewline).first.map(String.init), capture.pageTitle]
             fallback = "Text"
         }
         return candidates.lazy.compactMap { $0.map(Self.fileNameSafe) }.first { !$0.isEmpty } ?? fallback

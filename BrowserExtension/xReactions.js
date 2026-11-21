@@ -7,9 +7,18 @@
 // `aria-pressed` gives its state and whose icon is named, `icon-heart` for a like and
 // `icon-bookmark` for a bookmark. Both are recognised. A like and a bookmark given to
 // a post of Anthropic's and taken back, that day, were each recorded and withdrawn.
+//
+// The record keeps copies of the post: its pictures, served from pbs.twimg.com under
+// `/media/`, and its videos, which play from `blob:` addresses, so the service worker
+// asks X's embedding service for their files as the reaction bar does. Seen without a
+// sign-in on 21 November 2026, a video's still image is itself a `/media/` picture, so a
+// picture that is a video's still image is the video and is not kept apart; an emoji in
+// a post's text is a picture whose `alt` is the emoji. A link's card (`/card_img/`) and
+// an author's picture are not the post's. A post quoted in another is drawn inside it
+// as an element that acts as a link, and its pictures are left to it.
 
 (() => {
-  const { collapsed, shortened } = globalThis.externalReactionText;
+  const { collapsed, shortened, wordsOf } = globalThis.externalReactionText;
 
   /** The longest text of a post carried in the title of its record, in characters. */
   const MAXIMUM_TEXT_LENGTH = 200;
@@ -98,8 +107,52 @@
       }
     }
     author ||= `@${handle}`;
-    const text = collapsed((post.querySelector("[data-testid='tweetText']") ?? post.querySelector("[lang]"))?.textContent);
+    const text = collapsed(textOf(post)?.textContent);
     return text ? `${author} on X: "${shortened(text, MAXIMUM_TEXT_LENGTH)}"` : `${author} on X`;
+  }
+
+  /** The element a post's text is in. */
+  function textOf(post) {
+    return post.querySelector("[data-testid='tweetText']") ?? post.querySelector("[lang]");
+  }
+
+  /** An address without its query, for telling whether two name the same file. */
+  function withoutQuery(address) {
+    try {
+      const url = new URL(address);
+      return url.origin + url.pathname;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The pictures and videos a post shows, in the order it shows them, described as the
+   * reaction bar describes them for the service worker. Those of a post quoted in it,
+   * or of another post laid out inside it, are left out.
+   */
+  function mediaOfPost(post, number) {
+    const own = (element) => element.closest("article") === post && !element.parentElement?.closest("div[role='link']");
+    const elements = [...post.querySelectorAll("video, img")].filter(own);
+    const stills = new Set(
+      elements.filter((element) => element instanceof HTMLVideoElement && element.poster).map((video) => withoutQuery(video.poster)),
+    );
+    const media = [];
+    for (const element of elements) {
+      if (element instanceof HTMLVideoElement) {
+        media.push({
+          kind: "video",
+          source: element.currentSrc || element.src || element.querySelector("source")?.src || "",
+          poster: element.poster || "",
+          post: number,
+        });
+        continue;
+      }
+      const address = element.currentSrc || element.src;
+      if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(address) || stills.has(withoutQuery(address))) continue;
+      if (!media.some((each) => each.address === address)) media.push({ kind: "image", address });
+    }
+    return media;
   }
 
   globalThis.watchExternalReactions({
@@ -123,6 +176,8 @@
         // A post shown alone, outside any list, is the one the page is titled for.
         title: post ? titleOfPost(post, path) : collapsed(document.title.replace(/ \/ X$/, "")),
         scope: post,
+        media: post ? mediaOfPost(post, path.split("/")[3]) : [],
+        words: post ? wordsOf(textOf(post)) : "",
       };
     },
     // X's keys act on the post that has the keyboard's attention: L likes it, B bookmarks it.

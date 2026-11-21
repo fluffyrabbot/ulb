@@ -3,7 +3,8 @@ import Foundation
 /// A reaction a person gives outside this application, with a site's own control: a
 /// like on X, an upvote on Reddit, a star on GitHub. Unless the person has turned its
 /// record off in the application, the browser extension reports each one, and it is
-/// recorded as a link to what was reacted to, with when it was given and on which page.
+/// recorded as copies of what was reacted to, when copies can be had (see
+/// `ExternalReaction.Copy`), or as a link to it, with when it was given.
 ///
 /// Each is one gesture on one site, and is recorded apart from every other: a like is
 /// not a bookmark, and neither is the same thing on another site. Each is filed under
@@ -150,10 +151,18 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether the record of this holds the picture reacted to, and not a link alone.
-    /// A pin is its picture; a post or a repository is found again by its address.
-    public var recordsImage: Bool {
-        self == .saveOnPinterest
+    /// The most pictures and videos one record keeps of what it was given to: as many as
+    /// X and Bluesky let one post show.
+    public static let maximumCopyCount = 4
+
+    /// Whether the record of this keeps the words of what it was given to, where it keeps
+    /// no picture or video of it: a post is its words. A video on YouTube, a repository
+    /// and a pin are not.
+    public var keepsWords: Bool {
+        switch site {
+        case .x, .reddit, .bluesky: true
+        case .youTube, .gitHub, .pinterest: false
+        }
     }
 
     /// What a reaction was given to, as an address names it.
@@ -186,15 +195,24 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         }
     }
 
-    /// The address of the picture of what this was given to, when the address is on the
-    /// host the site serves its pictures from; nil for any other, and for a reaction
-    /// whose record holds no picture.
-    public func image(at address: URL) -> URL? {
-        guard recordsImage, address.scheme?.lowercased() == "https", let host = address.host()?.lowercased() else { return nil }
-        switch site {
-        case .pinterest: return host == "i.pinimg.com" ? address : nil
-        case .x, .youTube, .reddit, .gitHub, .bluesky: return nil
+    /// The address of a picture or video of what this was given to, when the address is
+    /// on the host the site serves that from; nil for any other. The record keeps a copy
+    /// fetched from there and from nowhere else.
+    ///
+    /// A video on YouTube or Bluesky, and one on Reddit, is streamed in pieces, and is
+    /// no file to fetch; a repository on GitHub has no picture to keep.
+    public func copy(of media: BrowserMedia, at address: URL) -> URL? {
+        guard address.scheme?.lowercased() == "https", let host = address.host()?.lowercased() else { return nil }
+        let path = address.path()
+        let isKept = switch (site, media) {
+        case (.x, .image): host == "pbs.twimg.com" && path.hasPrefix("/media/")
+        case (.x, .video): host == "video.twimg.com"
+        case (.bluesky, .image): host == "cdn.bsky.app" && path.hasPrefix("/img/")
+        case (.reddit, .image): host == "i.redd.it"
+        case (.pinterest, .image): host == "i.pinimg.com"
+        case (.youTube, _), (.gitHub, _), (.bluesky, .video), (.reddit, .video), (.pinterest, .video): false
         }
+        return isKept ? address : nil
     }
 
     /// A host without one of the prefixes some of a site's addresses lead with.
@@ -409,12 +427,12 @@ extension ItemStore {
         }
     }
 
-    /// Records that an external reaction was given: files a link to its subject, titled
-    /// as given, with the page it was given on. Returns the new item, or nil when the
-    /// record already holds that subject, which is left as it is.
+    /// Records that an external reaction was given, and returns the new items: none when
+    /// the record already holds that subject, which is left as it is.
     ///
-    /// With a picture of the subject, the picture is what is filed, and the page it is
-    /// on is the subject's own, by which the record is found again.
+    /// The record is the copies of the subject that were had, each an item titled as the
+    /// subject is, whose page is the subject's own, by which the record is found again.
+    /// Without a copy it is a link to the subject, with the page it was given on.
     @discardableResult
     public func record(
         _ external: ExternalReaction,
@@ -422,23 +440,20 @@ extension ItemStore {
         title: String? = nil,
         pageURL: URL? = nil,
         pageTitle: String? = nil,
-        picture: ExternalReaction.Picture? = nil,
+        copies: [ExternalReaction.Copy] = [],
         application: SourceApplication? = nil,
         date: Date = Date()
-    ) throws -> Item? {
+    ) throws -> [Item] {
         let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
-        guard files(under: reaction, recording: subject, of: external).isEmpty else { return nil }
-        let capture = if let picture {
-            Capture(
-                content: .image(picture.data, typeIdentifier: picture.typeIdentifier),
-                sourceURL: picture.address, title: title, pageURL: subject.address
+        guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
+        let captures = copies.isEmpty
+            ? [Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)]
+            : copies.map { $0.capture(of: subject, titled: title) }
+        return try captures.map { capture in
+            try save(
+                capture, reaction: reaction, method: .externalReaction, externalReaction: external, application: application, date: date
             )
-        } else {
-            Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)
         }
-        return try save(
-            capture, reaction: reaction, method: .externalReaction, externalReaction: external, application: application, date: date
-        )
     }
 
     /// Whether the record of an external reaction already holds a subject.
@@ -462,13 +477,12 @@ extension ItemStore {
     }
 
     /// The files in a reaction's folder that are the record of a subject: the link files
-    /// that link to it, in whatever form each writes its address, and the pictures this
-    /// external reaction recorded from its page.
+    /// that link to it, in whatever form each writes its address, and the copies this
+    /// external reaction recorded of it, whose page is the subject's.
     func files(under reaction: Reaction, recording subject: ExternalReaction.Subject, of external: ExternalReaction) -> [URL] {
         itemFiles(of: reaction).filter { file in
             if let link = LinkFile.url(in: file) { return external.subject(at: link)?.key == subject.key }
-            guard external.recordsImage,
-                  let record = ExtendedAttribute.value(Self.recordAttributeName, of: file)
+            guard let record = ExtendedAttribute.value(Self.recordAttributeName, of: file)
                       .flatMap({ try? Self.decoder.decode(Record.self, from: $0) }),
                   record.provenance.externalReaction == external.rawValue,
                   let page = record.provenance.pageURL
@@ -479,17 +493,26 @@ extension ItemStore {
 }
 
 extension ExternalReaction {
-    /// The picture of what a reaction was given to, fetched from the site.
-    public struct Picture: Sendable, Equatable {
-        public let data: Data
-        public let typeIdentifier: String
-        /// The address it was fetched from.
-        public let address: URL
+    /// A copy of what a reaction was given to, which its record keeps so that it outlasts
+    /// the site's page: a picture or a video fetched from the site, or the words of a post.
+    public enum Copy: Sendable, Equatable {
+        /// A picture's bytes, and the address they were fetched from.
+        case image(Data, typeIdentifier: String, address: URL)
+        /// A video file the application itself wrote, and the address it was fetched from.
+        case video(file: URL, address: URL)
+        /// The words of a post, as its page shows them.
+        case words(String)
 
-        public init(data: Data, typeIdentifier: String, address: URL) {
-            self.data = data
-            self.typeIdentifier = typeIdentifier
-            self.address = address
+        /// The capture that files this: titled as the subject is, on the subject's own page.
+        func capture(of subject: Subject, titled title: String?) -> Capture {
+            switch self {
+            case .image(let data, let typeIdentifier, let address):
+                Capture(content: .image(data, typeIdentifier: typeIdentifier), sourceURL: address, title: title, pageURL: subject.address)
+            case .video(let file, let address):
+                Capture(content: .file(file), sourceURL: address, title: title, pageURL: subject.address)
+            case .words(let words):
+                Capture(content: .text(words), title: title, pageURL: subject.address)
+            }
         }
     }
 }
