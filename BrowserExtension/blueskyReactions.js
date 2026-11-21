@@ -100,6 +100,14 @@
   }
 
   globalThis.watchExternalReactions({
+    identifier: "bluesky",
+    posts: {
+      selector: POST,
+      addressOf(post) {
+        const path = pathOfPost(post);
+        return path ? `https://bsky.app${path}` : null;
+      },
+    },
     gestures: [
       gesture("bluesky-like", "likeBtn", /^Like\b/, /^Unlike\b/),
       gesture("bluesky-save", "postBookmarkBtn", /^Add to saved\b/, /^Remove from saved\b/),

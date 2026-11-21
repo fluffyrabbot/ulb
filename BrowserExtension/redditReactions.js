@@ -61,6 +61,15 @@
   }
 
   globalThis.watchExternalReactions({
+    identifier: "reddit",
+    // A post is counted where it is listed, in either layout, by the address its reactions are given to.
+    posts: {
+      selector: "shreddit-post, .thing.link",
+      addressOf(post) {
+        const path = post.localName === "shreddit-post" ? post.getAttribute("permalink") : post.dataset.permalink;
+        return subject(path, "", "", post, [], "")?.address ?? null;
+      },
+    },
     gestures: [
       {
         externalReaction: "reddit-upvote",

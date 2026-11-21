@@ -20,7 +20,7 @@
 
 (() => {
   const { collapsed, shortened, wordsOf } = globalThis.externalReactionText;
-  const { withoutQuery, isXMediaImage, pathOfPost, videoDescriptor } = globalThis.xDom;
+  const { withoutQuery, isXMediaImage, pathOfPost, pagePostPath, videoDescriptor } = globalThis.xDom;
 
   /** The longest text of a post carried in the title of its record, in characters. */
   const MAXIMUM_TEXT_LENGTH = 200;
@@ -105,6 +105,15 @@
   }
 
   globalThis.watchExternalReactions({
+    identifier: "x",
+    // Each post in a list, and the one a post's page is of, is an `article`.
+    posts: {
+      selector: "article",
+      addressOf(post) {
+        const path = pathOfPost(post);
+        return path ? `https://x.com${path}` : null;
+      },
+    },
     gestures: [
       gesture({ externalReaction: "x-like", notGiven: "like", given: "unlike", icon: "#icon-heart", label: /\bLiked?$/, key: "l" }),
       gesture({

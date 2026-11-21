@@ -26,7 +26,12 @@ const settingsFile = (storeDirectory) => path.join(storeDirectory, "..", `${path
 async function runHost(storeDirectory, input) {
   const origin = `chrome-extension://${extensionIdentifier((await readManifest()).key)}/`;
   const child = spawn(hostExecutable, [origin], {
-    env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory, LIKE_BUTTON_SETTINGS_FILE: settingsFile(storeDirectory) },
+    env: {
+      ...process.env,
+      LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
+      LIKE_BUTTON_SETTINGS_FILE: settingsFile(storeDirectory),
+      LIKE_BUTTON_REACTION_RATES_FILE: path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`),
+    },
   });
   const output = [];
   const errors = [];
@@ -73,7 +78,8 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.deepEqual(rest, []);
     // Every reply names the revision of the reactions, so a stale menu learns of changes.
     assert.match(reply.revision, /^[0-9a-f]{16}$/);
-    // And what the application records, which is everything until a switch says not.
+    // And what the application records, which is everything until a switch says not,
+    // and whether it counts posts seen, which it does not until a switch says so.
     assert.deepEqual(
       { ...reply, revision: undefined },
       {
@@ -83,6 +89,7 @@ test("a save request puts one item in the store named by the environment", { ski
         recordedExternalReactions: EVERY_EXTERNAL_REACTION,
         recordsExternalReactions: true,
         includedExternalReactions: EVERY_EXTERNAL_REACTION,
+        countsPostsSeen: false,
       },
     );
     const items = await storedItems(storeDirectory);
