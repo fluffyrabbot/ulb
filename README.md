@@ -16,8 +16,9 @@ browser extension saves into the same folders and the file manager is the histor
   under the first reaction, and the menu bar item's Save Clipboard As saves it under
   any. To make a click on a reaction save the clipboard under it instead, choose
   Clicking the Button, then Saves the Clipboard, in the menu bar item.
-- Drag the button itself to move it; it starts there the next time. The menu bar item
-  opens the history.
+- Drag the button itself to move it; it starts there the next time. Where a screen has
+  no room to the right of it, the button opens to the left instead, with its first
+  reaction still where the button is. The menu bar item opens the history.
 - Edit Reactions… in the menu bar item, or the button beside Reactions in the
   history's sidebar, opens the Reactions window: add up to nine reactions, rename them,
   drag them into order (the first is where the clipboard shortcut saves), and click a
@@ -503,7 +504,11 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 - **The button's position is kept in user defaults** under `ButtonOrigin`, not in the
   window system's own frame record, so it can be judged before use: a position where
   less than half of the first cell is on a connected screen is ignored and the button
-  starts at its default position.
+  starts at its default position. The position is that of the first cell, the one
+  drawn while the button is collapsed, and not of the window, which lies to the side
+  the button opens to: to the left where the other cells would not fit on the screen
+  to the right. The button is turned only while collapsed, never under the pointer
+  that drags it.
 - **A clipboard is saved once per reaction.** A second request for the same clipboard
   contents under the same reaction, such as the second click of a double-click, adds
   nothing; copying again makes the contents new. The record is kept in memory, so after

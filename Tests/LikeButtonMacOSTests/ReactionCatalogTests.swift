@@ -148,19 +148,36 @@ import LikeButtonCore
         #expect(changes == 1)
     }
 
-    @Test func theButtonFollowsTheReactionsAndKeepsItsLeftEdge() throws {
+    @Test func theButtonFollowsTheReactionsAndKeepsItsFirstCellInPlace() throws {
         let temporary = try TemporaryStore()
         let catalog = ReactionCatalog(store: temporary.store)
-        let panel = ReactionPanel(reactions: catalog.buttonReactions, screenFrames: [NSRect(x: 0, y: 0, width: 1512, height: 982)])
-        panel.setFrameOrigin(NSPoint(x: 200, y: 300))
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let side = ReactionDropView.cellSize
+        let panel = ReactionPanel(reactions: catalog.buttonReactions, screenFrames: [screen], mainVisibleFrame: screen)
+        panel.move(buttonTo: NSPoint(x: 200, y: 300))
         catalog.addReaction()
         panel.show(catalog.buttonReactions)
-        #expect(panel.frame == NSRect(x: 200, y: 300, width: ReactionDropView.cellSize * 6, height: ReactionDropView.cellSize))
+        #expect(panel.frame == NSRect(x: 200, y: 300, width: side * 6, height: side))
         #expect(panel.dropView.reactions.map(\.id) == catalog.reactions.map(\.id))
         catalog.remove(catalog.reactions[0])
         catalog.remove(catalog.reactions[0])
         panel.show(catalog.buttonReactions)
-        #expect(panel.frame.width == ReactionDropView.cellSize * 4)
-        #expect(panel.dropView.reactionIndex(at: NSPoint(x: ReactionDropView.cellSize * 0.5, y: 10)) == 0)
+        #expect(panel.frame.width == side * 4)
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: side * 0.5, y: 10)) == 0)
+
+        // Opening leftward, the window grows and shrinks on the left of the first cell.
+        panel.move(buttonTo: NSPoint(x: 1512 - side, y: 300))
+        #expect(panel.frame == NSRect(x: 1512 - side * 4, y: 300, width: side * 4, height: side))
+        catalog.addReaction()
+        panel.show(catalog.buttonReactions)
+        #expect(panel.frame == NSRect(x: 1512 - side * 5, y: 300, width: side * 5, height: side))
+        #expect(panel.buttonOrigin == NSPoint(x: 1512 - side, y: 300))
+        // One reaction more and a button that fitted on the right no longer does.
+        panel.move(buttonTo: NSPoint(x: 1512 - side * 5, y: 300))
+        #expect(!panel.dropView.opensLeftward)
+        catalog.addReaction()
+        panel.show(catalog.buttonReactions)
+        #expect(panel.dropView.opensLeftward)
+        #expect(panel.buttonOrigin == NSPoint(x: 1512 - side * 5, y: 300))
     }
 }
