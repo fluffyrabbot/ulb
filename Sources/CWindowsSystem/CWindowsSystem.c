@@ -87,6 +87,13 @@ int32_t windows_rename_without_replacing(const uint16_t *source, const uint16_t 
     return MoveFileExW((const wchar_t *)source, (const wchar_t *)destination, 0) ? 0 : status_of(GetLastError());
 }
 
+int32_t windows_entry_kind(const uint16_t *path) {
+    DWORD attributes = GetFileAttributesW((const wchar_t *)path);
+    if (attributes == INVALID_FILE_ATTRIBUTES) return WINDOWS_SYSTEM_ENTRY_ABSENT;
+    if (attributes & FILE_ATTRIBUTE_HIDDEN) return WINDOWS_SYSTEM_ENTRY_HIDDEN;
+    return attributes & FILE_ATTRIBUTE_DIRECTORY ? WINDOWS_SYSTEM_ENTRY_FOLDER : WINDOWS_SYSTEM_ENTRY_FILE;
+}
+
 int32_t windows_move_to_recycle_bin(const uint16_t *path) {
     // The shell takes a list of paths, each ending with a zero, and the list with another.
     size_t length = wcslen((const wchar_t *)path);

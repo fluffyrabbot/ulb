@@ -318,6 +318,66 @@ import Testing
         #expect(!temporary.names(in: root).contains(ItemStore.preparationLockName))
     }
 
+    @Test func aStoreIsReadWholeWhileAnotherProcessTakesAndLeavesItsLock() async throws {
+        // Outside Apple's platforms a directory listed with its properties was given up
+        // whole when an entry went while it was read, so a store read at the moment
+        // another process removed its lock looked empty, and a save into it failed.
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let expected = try store.prepareReactions().map(\.id)
+        let read = await withTaskGroup(of: Set<[String]>.self) { group in
+            group.addTask {
+                for _ in 1...300 { try? store.withPreparationLock {} }
+                return []
+            }
+            for _ in 1...4 {
+                group.addTask {
+                    var read = Set<[String]>()
+                    for _ in 1...150 { read.insert(store.reactions().map(\.id)) }
+                    return read
+                }
+            }
+            var all = Set<[String]>()
+            for await some in group { all.formUnion(some) }
+            return all
+        }
+        #expect(read == [expected], "\(read)")
+    }
+
+    @Test func aFolderOfItemsIsReadWholeWhileAnItemLeavesIt() async throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let reaction = try #require(try store.prepareReactions().first)
+        for number in 1...3 {
+            try store.save(
+                Capture(content: .link(URL(string: "https://example.com/\(number)")!), title: "Kept \(number)"),
+                reaction: reaction, method: nil
+            )
+        }
+        let kept = Set(store.itemFiles(of: reaction).map(\.lastPathComponent))
+        #expect(kept.count == 3)
+        let folder = store.folder(of: reaction)
+        let read = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for number in 1...300 {
+                    let passing = folder.appending(path: "Passing \(number).txt")
+                    try? Data([1]).write(to: passing)
+                    try? FileManager.default.removeItem(at: passing)
+                }
+                return true
+            }
+            for _ in 1...4 {
+                group.addTask {
+                    (1...150).allSatisfy { _ in kept.isSubset(of: store.itemFiles(of: reaction).map(\.lastPathComponent)) }
+                }
+            }
+            var isWhole = true
+            for await some in group { isWhole = isWhole && some }
+            return isWhole
+        }
+        #expect(read)
+    }
+
     @Test func aRenameNeverReplacesAnotherFolder() throws {
         let temporary = try TemporaryStore()
         try FileManager.default.createDirectory(at: folder(temporary, ".taken"), withIntermediateDirectories: false)

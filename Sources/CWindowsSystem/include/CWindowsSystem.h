@@ -34,6 +34,14 @@ int64_t windows_read_stream(const uint16_t *path, const uint16_t *name, void *bu
 /// `destination`: then nothing moves and the status is `WINDOWS_SYSTEM_EXISTS`.
 int32_t windows_rename_without_replacing(const uint16_t *source, const uint16_t *destination);
 
+/// What is at `path`: one of the kinds below. Something Windows hides is hidden,
+/// whether a file or a folder, and something that cannot be looked at is absent.
+#define WINDOWS_SYSTEM_ENTRY_ABSENT 0
+#define WINDOWS_SYSTEM_ENTRY_FILE 1
+#define WINDOWS_SYSTEM_ENTRY_FOLDER 2
+#define WINDOWS_SYSTEM_ENTRY_HIDDEN 3
+int32_t windows_entry_kind(const uint16_t *path);
+
 /// Moves the file or folder at `path` to the Recycle Bin, asking and showing nothing.
 int32_t windows_move_to_recycle_bin(const uint16_t *path);
 

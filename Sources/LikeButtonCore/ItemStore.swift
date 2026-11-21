@@ -224,11 +224,7 @@ public struct ItemStore: Sendable {
     /// The files in a reaction's folder that are items: not hidden, and not the file
     /// holding the folder's custom Finder icon.
     func itemFiles(of reaction: Reaction) -> [URL] {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: folder(of: reaction),
-            includingPropertiesForKeys: Array(Self.itemResourceKeys),
-            options: [.skipsHiddenFiles]
-        )) ?? []
+        let files = FileManager.default.visibleEntries(of: folder(of: reaction), properties: Self.itemResourceKeys)
         return files.filter { !Self.isHidden($0) && $0.lastPathComponent != "Icon\r" }
     }
 

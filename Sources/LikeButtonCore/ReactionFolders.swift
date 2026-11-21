@@ -48,10 +48,7 @@ extension ItemStore {
 
     /// The folders of the root that are reactions, in the order of their names.
     func reactionFolders() -> [URL] {
-        let entries = (try? FileManager.default.contentsOfDirectory(
-            at: rootDirectory, includingPropertiesForKeys: Array(Self.folderResourceKeys), options: [.skipsHiddenFiles]
-        )) ?? []
-        return entries
+        FileManager.default.visibleEntries(of: rootDirectory, properties: Self.folderResourceKeys)
             .filter { !Self.isHidden($0) }
             .filter { Self.isReactionFolder((try? $0.resourceValues(forKeys: Self.folderResourceKeys)) ?? URLResourceValues()) }
             .sorted { Self.isOrderedBefore($0.lastPathComponent, $1.lastPathComponent) }
