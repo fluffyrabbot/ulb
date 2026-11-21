@@ -95,6 +95,167 @@ import LikeButtonHost
         #expect(window.frame == before)
     }
 
+    /// Every view of a kind in a view, itself included.
+    private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
+        ((view as? Kind).map { [$0] } ?? []) + view.subviews.flatMap { views(kind, in: $0) }
+    }
+
+    /// The window showing its reactions, laid out, and the pane's content.
+    private func reactionsPane(of fixture: Fixture) async throws -> NSView {
+        fixture.window.pane = .reactions
+        try await settle(fixture.window) { false }
+        return try #require(fixture.window.contentView)
+    }
+
+    /// The report this guards against: a click in a reaction's name took half a second
+    /// to be answered. The names were in a list, which is a table, and a table holds a
+    /// click in a text field back for as long as a double click may take.
+    @Test func aClickInAReactionsNameGoesStraightToTheName() async throws {
+        let fixture = try Fixture()
+        let content = try await reactionsPane(of: fixture)
+        #expect(views(NSTableView.self, in: content).isEmpty)
+
+        let names = views(NSTextField.self, in: content).filter(\.isEditable)
+        #expect(names.map(\.stringValue) == fixture.catalog.reactions.map(\.title))
+        for name in names {
+            let middle = name.convert(NSPoint(x: name.bounds.midX, y: name.bounds.midY), to: nil)
+            let clicked = try #require(content.hitTest(middle))
+            #expect(clicked === name || clicked.isDescendant(of: name), "\(name.stringValue): \(type(of: clicked))")
+        }
+    }
+
+    /// The handles rows are dragged by, from the top row down.
+    private func handles(in content: NSView) -> [RowDragArea.TrackingView] {
+        views(RowDragArea.TrackingView.self, in: content).sorted {
+            $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY
+        }
+    }
+
+    /// Drags a handle as the mouse does: down on it, along, and up.
+    private func drag(_ handle: RowDragArea.TrackingView, down distance: CGFloat) throws {
+        let start = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType, _ travelled: CGFloat) throws -> NSEvent {
+            // The window's coordinates rise upward.
+            try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: start.x, y: start.y - travelled), modifierFlags: [], timestamp: 0,
+                windowNumber: handle.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        handle.mouseDown(with: try mouse(.leftMouseDown, 0))
+        for step in 1...4 { handle.mouseDragged(with: try mouse(.leftMouseDragged, distance * CGFloat(step) / 4)) }
+        handle.mouseUp(with: try mouse(.leftMouseUp, distance))
+    }
+
+    @Test func draggingARowByItsHandleMovesItsReaction() async throws {
+        let fixture = try Fixture()
+        let catalog = fixture.catalog
+        var content = try await reactionsPane(of: fixture)
+        #expect(handles(in: content).count == catalog.reactions.count)
+        let titles = catalog.reactions.map(\.title)
+        #expect(titles == ["Like", "Love", "Favorite", "Read Later", "Funny"])
+
+        // Not far enough for its lower edge to pass the middle of the next row: it stays.
+        try drag(handles(in: content)[1], down: 15)
+        #expect(catalog.reactions.map(\.title) == titles)
+
+        // Past the middle of the next row and short of that of the one after.
+        try drag(handles(in: content)[1], down: 55)
+        #expect(catalog.reactions.map(\.title) == ["Like", "Favorite", "Love", "Read Later", "Funny"])
+
+        // Up beyond the top of the column: it is the first, and no further.
+        content = try await reactionsPane(of: fixture)
+        try drag(handles(in: content)[4], down: -1000)
+        #expect(catalog.reactions.map(\.title) == ["Funny", "Like", "Favorite", "Love", "Read Later"])
+
+        // Down beyond the bottom of the column: it is the last.
+        content = try await reactionsPane(of: fixture)
+        try drag(handles(in: content)[0], down: 1000)
+        #expect(catalog.reactions.map(\.title) == ["Like", "Favorite", "Love", "Read Later", "Funny"])
+        try drag(try #require(handles(in: try await reactionsPane(of: fixture)).last), down: -1000)
+        #expect(catalog.reactions.map(\.title) == ["Funny", "Like", "Favorite", "Love", "Read Later"])
+        #expect(fixture.temporaryStore.store.reactions().map(\.title) == catalog.reactions.map(\.title))
+
+        // A mouse let go with no drag begun does nothing.
+        content = try await reactionsPane(of: fixture)
+        let handle = handles(in: content)[0]
+        handle.mouseUp(with: try #require(NSEvent.mouseEvent(
+            with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0
+        )))
+        #expect(catalog.reactions.map(\.title) == ["Funny", "Like", "Favorite", "Love", "Read Later"])
+    }
+
+    @Test func aRowTakesAnothersPlaceOnceItsEdgeHasPassedThatRowsMiddle() {
+        var move = RowMove(source: 1, rowHeights: [50, 50, 50, 50])
+        #expect(move.destination == 1)
+        #expect((0..<4).map(move.offset(ofRowAt:)) == [0, 0, 0, 0])
+
+        move.translation = 24
+        #expect(move.destination == 1)
+        move.translation = 26
+        #expect(move.destination == 2)
+        #expect(move.insertionOffset == 3)
+        // The row passed makes room where the dragged row was.
+        #expect((0..<4).map(move.offset(ofRowAt:)) == [0, 26, -50, 0])
+
+        move.translation = -24
+        #expect(move.destination == 1)
+        move.translation = -26
+        #expect(move.destination == 0)
+        #expect(move.insertionOffset == 0)
+        #expect((0..<4).map(move.offset(ofRowAt:)) == [50, -26, 0, 0])
+
+        // The row does not leave the column, however far the pointer goes, and at
+        // either end of it is the last or the first.
+        move.translation = 1000
+        #expect(move.sourceOffset == 100)
+        #expect(move.destination == 3)
+        #expect(move.insertionOffset == 4)
+        #expect((0..<4).map(move.offset(ofRowAt:)) == [0, 100, -50, -50])
+        move.translation = -1000
+        #expect(move.sourceOffset == -50)
+        #expect(move.destination == 0)
+    }
+
+    @Test func rowsOfDifferentHeightsMakeRoomByTheHeightOfTheRowDragged() {
+        // A tall first row, as the one that says where the clipboard shortcut saves.
+        var move = RowMove(source: 0, rowHeights: [60, 40, 40])
+        // The next row's middle is 20 below this row's lower edge.
+        move.translation = 19
+        #expect(move.destination == 0)
+        move.translation = 21
+        #expect(move.destination == 1)
+        #expect((0..<3).map(move.offset(ofRowAt:)) == [21, -60, 0])
+        move.translation = 59
+        #expect(move.destination == 1)
+        move.translation = 61
+        #expect(move.destination == 2)
+        #expect((0..<3).map(move.offset(ofRowAt:)) == [61, -60, -60])
+
+        // A short last row dragged to the top passes both.
+        move = RowMove(source: 2, rowHeights: [60, 40, 40])
+        move.translation = -1000
+        #expect(move.sourceOffset == -100)
+        #expect(move.destination == 0)
+        #expect((0..<3).map(move.offset(ofRowAt:)) == [40, 40, -100])
+    }
+
+    /// A name selected unasked would be replaced by whatever was typed next.
+    @Test func choosingAPaneGivesTheKeyboardToNoField() async throws {
+        let fixture = try Fixture()
+        let window = fixture.window
+        let content = try await reactionsPane(of: fixture)
+        let name = try #require(views(NSTextField.self, in: content).first { $0.isEditable })
+        #expect(window.makeFirstResponder(name))
+        #expect(name.currentEditor() != nil)
+
+        window.pane = .general
+        #expect(window.firstResponder === window)
+        window.pane = .reactions
+        try await settle(window) { false }
+        #expect(window.firstResponder === window)
+    }
+
     @Test func whatAClickDoesIsChosenInTheSettingsKeptAndToldToTheButton() throws {
         let fixture = try Fixture()
         let controller = fixture.clickController

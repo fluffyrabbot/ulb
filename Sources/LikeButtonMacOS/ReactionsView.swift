@@ -8,31 +8,23 @@ import UniformTypeIdentifiers
 struct ReactionsView: View {
     let catalog: ReactionCatalog
 
-    /// The height the list allows each reaction. The list is as tall as its reactions,
-    /// and the pane with it; a row made taller, as by a problem with its name, makes
-    /// the list scroll for as long as it is.
-    private static let rowHeight: CGFloat = 50
-    /// The height the list has beyond its rows.
-    private static let listMargin: CGFloat = 14
+    /// The height each row is drawn at, by its reaction.
+    @State private var rowHeights: [Reaction.ID: CGFloat] = [:]
+    /// The row being dragged to another place, while it is.
+    @State private var move: RowMove?
+
     private static let listCornerRadius: CGFloat = 8
+    /// The height a row is taken to have until it has been measured.
+    private static let estimatedRowHeight: CGFloat = 50
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ButtonPreview(catalog: catalog)
-            Text("Drag to reorder. The first is where the clipboard shortcut saves.")
+            Text("Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            List {
-                ForEach(catalog.reactions) { reaction in
-                    ReactionRow(catalog: catalog, reaction: reaction, isFirst: reaction.id == catalog.reactions.first?.id)
-                }
-                .onMove { catalog.move(fromOffsets: $0, toOffset: $1) }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .frame(height: CGFloat(catalog.reactions.count) * Self.rowHeight + Self.listMargin)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Self.listCornerRadius))
-            .clipShape(RoundedRectangle(cornerRadius: Self.listCornerRadius))
+                .fixedSize(horizontal: false, vertical: true)
+            rows
             if let problem = catalog.lastProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
@@ -57,6 +49,170 @@ struct ReactionsView: View {
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
     }
+
+    /// The reactions, one to a row. The rows are not a list's: a list is a table, and a
+    /// table holds a click in a text field back for as long as a double click may
+    /// take, to see whether it is one, so a name would take half a second to answer.
+    private var rows: some View {
+        let reactions = catalog.reactions
+        return VStack(spacing: 0) {
+            ForEach(Array(reactions.enumerated()), id: \.element.id) { index, reaction in
+                ReactionRow(catalog: catalog, reaction: reaction, isFirst: index == 0) {
+                    handle(of: reaction, at: index, among: reactions)
+                }
+                .padding(.horizontal, 10)
+                .background {
+                    // The row dragged covers those it passes over.
+                    if move?.source == index {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color(nsColor: .windowBackgroundColor))
+                            .shadow(color: .black.opacity(0.2), radius: 4, y: 1)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if index < reactions.count - 1, move?.source != index { Divider().padding(.horizontal, 10) }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[reaction.id] = $0 }
+                .offset(y: move?.offset(ofRowAt: index) ?? 0)
+                .zIndex(move?.source == index ? 1 : 0)
+                .animation(move?.source == index ? nil : .snappy(duration: 0.18), value: move?.destination)
+            }
+        }
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Self.listCornerRadius))
+    }
+
+    /// The handle a row is dragged by, which also moves it a place at a time for
+    /// those who do not drag.
+    private func handle(of reaction: Reaction, at index: Int, among reactions: [Reaction]) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .foregroundStyle(.tertiary)
+            .frame(width: 20, height: 34)
+            .overlay {
+                RowDragArea { translation in
+                    if move == nil {
+                        let heights = reactions.map { rowHeights[$0.id] ?? Self.estimatedRowHeight }
+                        move = RowMove(source: index, rowHeights: heights)
+                    }
+                    move?.translation = translation
+                } onEnded: {
+                    if let move, move.destination != move.source {
+                        catalog.move(fromOffsets: [move.source], toOffset: move.insertionOffset)
+                    }
+                    move = nil
+                }
+            }
+            .help("Drag to reorder")
+            .accessibilityLabel("Place of \(reaction.title)")
+            .accessibilityValue("\(index + 1) of \(reactions.count)")
+            .accessibilityAction(named: "Move Up") {
+                if index > 0 { catalog.move(fromOffsets: [index], toOffset: index - 1) }
+            }
+            .accessibilityAction(named: "Move Down") {
+                if index < reactions.count - 1 { catalog.move(fromOffsets: [index], toOffset: index + 2) }
+            }
+    }
+}
+
+/// The part of a row it is dragged by. It follows the mouse itself, in the window's
+/// coordinates: the row moves under the pointer while it is dragged, and a table, which
+/// would do this for a list, is what the rows cannot be.
+struct RowDragArea: NSViewRepresentable {
+    /// Told how far down the pointer has gone since the drag began; negative, up.
+    let onChanged: (CGFloat) -> Void
+    let onEnded: () -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        TrackingView()
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onChanged = onChanged
+        view.onEnded = onEnded
+    }
+
+    final class TrackingView: NSView {
+        var onChanged: (CGFloat) -> Void = { _ in }
+        var onEnded: () -> Void = {}
+        /// Where the mouse went down, in the window's coordinates; nil while it is up.
+        private var start: NSPoint?
+
+        // The settings need not be in front for a row to be dragged.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: start == nil ? .openHand : .closedHand)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            start = event.locationInWindow
+            window?.invalidateCursorRects(for: self)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start else { return }
+            // The window's coordinates rise upward; a row's place is counted downward.
+            onChanged(start.y - event.locationInWindow.y)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard start != nil else { return }
+            start = nil
+            window?.invalidateCursorRects(for: self)
+            onEnded()
+        }
+    }
+}
+
+/// A row of a column being dragged to another place in it.
+struct RowMove: Equatable {
+    /// The place of the row dragged, before the drag.
+    let source: Int
+    /// The heights of the column's rows, in order.
+    let rowHeights: [CGFloat]
+    /// How far the pointer has gone down since the drag began; negative, up.
+    var translation: CGFloat = 0
+
+    /// How far the row is drawn from its place: as far as the pointer has gone, but
+    /// not out of the column.
+    var sourceOffset: CGFloat {
+        let above = rowHeights[..<source].reduce(0, +)
+        let below = rowHeights[(source + 1)...].reduce(0, +)
+        return min(max(translation, -above), below)
+    }
+
+    /// The place the row would have were it let go now. It takes another row's place
+    /// once its edge on that side has passed that row's middle, so a row held at the
+    /// end of the column is the last.
+    var destination: Int {
+        var top: CGFloat = 0
+        var middles: [CGFloat] = []
+        for height in rowHeights {
+            middles.append(top + height / 2)
+            top += height
+        }
+        let upperEdge = middles[source] - rowHeights[source] / 2 + sourceOffset
+        let lowerEdge = upperEdge + rowHeights[source]
+        let passedBelow = middles.indices.filter { $0 > source && middles[$0] < lowerEdge }.count
+        let passedAbove = middles.indices.filter { $0 < source && middles[$0] > upperEdge }.count
+        return source + passedBelow - passedAbove
+    }
+
+    /// The destination as the offset a list's move is given, which counts the places
+    /// before the row is taken out.
+    var insertionOffset: Int {
+        destination > source ? destination + 1 : destination
+    }
+
+    /// How far a row is drawn from its place while the drag lasts: the row dragged
+    /// follows the pointer, and those between its place and its destination make room.
+    func offset(ofRowAt index: Int) -> CGFloat {
+        let destination = destination
+        if index == source { return sourceOffset }
+        if source < index, index <= destination { return -rowHeights[source] }
+        if destination <= index, index < source { return rowHeights[source] }
+        return 0
+    }
 }
 
 /// The button as it looks with the reactions as they are now.
@@ -80,19 +236,22 @@ struct ButtonPreview: View {
     }
 }
 
-struct ReactionRow: View {
+struct ReactionRow<Handle: View>: View {
     let catalog: ReactionCatalog
     let reaction: Reaction
     let isFirst: Bool
+    /// What the row is dragged by, drawn at its leading end.
+    let handle: Handle
     @State private var title: String
     @State private var isPickingSymbol = false
     @State private var isConfirmingRemoval = false
     @FocusState private var isEditingTitle: Bool
 
-    init(catalog: ReactionCatalog, reaction: Reaction, isFirst: Bool) {
+    init(catalog: ReactionCatalog, reaction: Reaction, isFirst: Bool, @ViewBuilder handle: () -> Handle) {
         self.catalog = catalog
         self.reaction = reaction
         self.isFirst = isFirst
+        self.handle = handle()
         _title = State(initialValue: reaction.title)
     }
 
@@ -104,9 +263,7 @@ struct ReactionRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            handle
             Button {
                 isPickingSymbol = true
             } label: {
@@ -169,10 +326,7 @@ struct ReactionRow: View {
                     : "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.")
             }
         }
-        .padding(.vertical, 4)
-        // The separator spans the row; by default it starts under the row's first text,
-        // which the name field and the count make different in every row.
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .padding(.vertical, 8)
         .onChange(of: reaction.title) { _, newTitle in if !isEditingTitle { title = newTitle } }
     }
 

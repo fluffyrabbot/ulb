@@ -92,6 +92,19 @@ final class SettingsWindow: NSWindow {
         override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
             super.tabView(tabView, didSelect: tabViewItem)
             fitWindowToSelectedPane(animating: view.window?.isVisible == true)
+            releaseKeyboard()
+        }
+
+        override func viewDidAppear() {
+            super.viewDidAppear()
+            releaseKeyboard()
+        }
+
+        /// Takes the keyboard from whatever the window gave it to on its own. A pane
+        /// shown is not a field chosen: a reaction's name selected unasked would be
+        /// replaced by whatever was typed next.
+        private func releaseKeyboard() {
+            view.window?.makeFirstResponder(nil)
         }
 
         /// Makes the window as tall as a pane has come to be, if it is the pane shown.

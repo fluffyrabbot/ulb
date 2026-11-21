@@ -29,10 +29,11 @@ browser extension saves into the same folders and the file manager is the histor
   History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a window.
 - The Reactions pane, which the button beside Reactions in the history's sidebar
   opens too, is where reactions are made: add up to nine reactions, rename them,
-  drag them into order (the first is where the clipboard shortcut saves), and click a
-  reaction's symbol to choose its emoji, its icon and colour, or a picture (an image
-  can also be dropped on the symbol). Deleting a reaction that holds items offers to
-  move them to another reaction first; either way its folder goes to the Trash.
+  drag them by their handles into order (the first is where the clipboard shortcut
+  saves), and click a reaction's symbol to choose its emoji, its icon and colour, or a
+  picture (an image can also be dropped on the symbol). Deleting a reaction that holds
+  items offers to move them to another reaction first; either way its folder goes to
+  the Trash.
 - Show Reactions As, in the General pane, switches every reaction between its emoji
   and its icon from the Tabler set, on the button, in the menus, in the history and in
   the browser. A reaction with a picture shows it either way; one without an emoji
@@ -547,7 +548,13 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   the system's own applications. Each setting is in one place: how reactions are drawn
   was in the menu and in the Reactions window both. The window is as wide for every
   pane and as tall as the pane shown, growing at the bottom, and the Reactions pane is
-  as tall as its reactions. Registering with the browsers says what came of it in its
+  as tall as its reactions. The reactions' rows are not a list's: a list is a table,
+  and a table holds a click in a text field back for as long as a double click may
+  take, so a click in a name took half a second to be answered. A row is dragged by
+  its handle instead, and takes another's place once its edge has passed that row's
+  middle. No field takes the keyboard merely because its pane is shown, or the first
+  name would be selected and replaced by whatever was typed next. Registering with
+  the browsers says what came of it in its
   pane, not in an alert. The application lives in the menu bar and has no main menu,
   so Command-Comma and Command-W, which a main menu would carry, are answered by the
   application itself in whichever of its windows has the keyboard.
