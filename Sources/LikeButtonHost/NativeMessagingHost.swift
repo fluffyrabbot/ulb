@@ -322,7 +322,7 @@ package struct NativeMessagingHost: Sendable {
         return NativeMessagingHost(
             store: ItemStore(rootDirectory: storeDirectory),
             symbolStyle: symbolStyle,
-            recording: recording,
+            recording: RecordingSetting.replaced() ?? recording,
             downloader: .live,
             application: parentApplication(),
             itemsDidChange: announcement(of: storeDirectory),

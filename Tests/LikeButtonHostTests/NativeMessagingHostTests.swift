@@ -337,6 +337,16 @@ import LikeButtonCore
         #expect(setting.recorded() == [.likeOnX])
     }
 
+    @Test func theEnvironmentNamesAnotherFileToKeepTheSettingIn() throws {
+        let temporary = try TemporaryStore()
+        #expect(RecordingSetting.replaced(environment: [:]) == nil)
+        #expect(RecordingSetting.replaced(environment: [RecordingSetting.environmentKey: ""]) == nil)
+        let file = settingsFile(temporary)
+        let replaced = try #require(RecordingSetting.replaced(environment: [RecordingSetting.environmentKey: file.path(percentEncoded: false)]))
+        try replaced.setRecorded(.likeOnX, true)
+        #expect(RecordingSetting.file(file).recorded() == [.likeOnX])
+    }
+
     @Test func theHostCommandKeepsItsSettingWhereProgramsKeepSettings() {
         let file = RecordingSetting.hostCommandFile(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"])
         #expect(Array(file.pathComponents.suffix(2)) == ["io.github.fluffyrabbot.universal-like-button", "settings.json"])
