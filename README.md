@@ -42,6 +42,10 @@ browser extension saves into the same folders and the file manager is the histor
   and applications are in the order of their newest item, each with how many items it
   holds, and the arrow keys and a review follow the order shown. The choice is kept
   for the next launch.
+- Under Sources the sidebar lists the sites items were saved from, each with how many,
+  the site with the most first. A click on one shows what came from it, to search,
+  group, sort or review as any other part of the history. Eight are listed until Show
+  All is clicked.
 - The same menu shows the history as a list instead of a grid: one item to a line,
   with its name, reaction, kind, site, application, the date it was saved and its
   size. A click on a column's heading sorts the list by it, and a second click sorts
@@ -425,6 +429,17 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   read from the file when a row first shows it and kept until the folder is read
   again. The choices are the user defaults `HistoryLayout`, `HistorySortColumn` and
   `HistorySortAscending`.
+- **A source is a site, named as the grouping by site names it.** One definition
+  (`HistoryGrouping.site(of:)`) says which site an item is of, so the sidebar, the
+  grouping and the list's column cannot disagree: the page's host before that of the
+  item's own address, without `www.`. Applications are not listed as sources: there
+  are few of them and the grouping already gathers by them. An item with no web
+  address is of no site and has no row. The sidebar lists the eight sites with the
+  most items, since a long history has hundreds, and Show All lists the rest. The
+  site being shown is listed whatever its place and stays listed when its last item
+  is removed, so the section a person is looking at does not vanish under them and
+  Undo brings the item back into view. Nothing is stored: the sites are counted from
+  the items each time the folders are read.
 - **A review is the history with one item selected, drawn another way.** It keeps no
   list or place of its own: its item is the first selected item of those shown, so the
   sidebar, the search, Quick Look, moves and Undo act in a review as they do in the

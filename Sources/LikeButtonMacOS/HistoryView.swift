@@ -3,7 +3,7 @@ import LikeButtonCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The history window: a sidebar of reactions and kinds, and the items of the chosen
+/// The history window: a sidebar of reactions, kinds and sites, and the items of the chosen
 /// one, searched, grouped by day and selectable from the keyboard.
 struct HistoryView: View {
     @Bindable var history: History
@@ -23,6 +23,23 @@ struct HistorySidebar: View {
     @Bindable var history: History
     /// The reaction a drag of the history's items is over.
     @State private var dropTarget: String?
+    /// Whether every site is listed, rather than those with the most items.
+    @State private var showsEverySite = false
+
+    /// How many sites are listed until a person asks for all of them.
+    static let siteLimit = 8
+
+    /// The sites the sidebar lists: all of them when asked for, else those with the
+    /// most items. The site whose items the window shows is listed whatever its
+    /// place, and stays listed when its last item is gone, so the section a person is
+    /// looking at does not leave the sidebar under them.
+    static func sites(shownOf sites: [HistorySite], everySite: Bool, section: HistorySection) -> [HistorySite] {
+        var shown = everySite ? sites : Array(sites.prefix(siteLimit))
+        if case .site(let name) = section, !shown.contains(where: { $0.name == name }) {
+            shown.append(sites.first { $0.name == name } ?? HistorySite(name: name, itemCount: 0))
+        }
+        return shown
+    }
 
     private func editReactions() {
         NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
@@ -85,6 +102,25 @@ struct HistorySidebar: View {
                     Label(kind.title, systemImage: kind.symbolName)
                         .badge(history.count(in: .kind(kind)))
                         .tag(HistorySection.kind(kind))
+                }
+            }
+            let sites = history.sites
+            if !sites.isEmpty {
+                Section("Sources") {
+                    ForEach(Self.sites(shownOf: sites, everySite: showsEverySite, section: history.section)) { site in
+                        Label(site.name, systemImage: "globe")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .badge(site.itemCount)
+                            .tag(HistorySection.site(site.name))
+                            .help(site.name)
+                    }
+                    if sites.count > Self.siteLimit {
+                        Button(showsEverySite ? "Show Fewer" : "Show All \(sites.count)") { showsEverySite.toggle() }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .font(.callout)
+                    }
                 }
             }
         }
@@ -157,6 +193,7 @@ struct HistoryContent: View {
         case .reaction(let identifier):
             history.reactions.first { $0.id == identifier }.map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
         case .kind(let kind): kind.title
+        case .site(let site): site
         }
     }
 
