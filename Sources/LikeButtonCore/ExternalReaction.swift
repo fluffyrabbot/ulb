@@ -124,6 +124,9 @@ extension ItemStore {
                     return reaction
                 } catch let error as POSIXError where error.code == .EEXIST {
                     try? fileManager.removeItem(at: made)
+                    // A process that went on without the lock may have made it meanwhile:
+                    // that folder is the one, and a second would be a reaction of the button.
+                    if let existing = self.reaction(holding: external) { return existing }
                 }
             }
             throw StoreError.nameTaken(external.title)
