@@ -3,7 +3,7 @@ import LikeButtonCore
 import Observation
 
 /// The store's reactions as the application shows them, how they are drawn, and the
-/// edits the Reactions window makes to them.
+/// edits the Reactions pane makes to them.
 ///
 /// The folders are the source of truth: every edit is made on the store and then read
 /// back, and `reload()` reads whatever the Finder or another process changed.

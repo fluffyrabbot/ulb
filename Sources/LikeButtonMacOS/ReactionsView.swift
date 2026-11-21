@@ -3,41 +3,21 @@ import LikeButtonCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The window for making, renaming, reordering and removing reactions, and for choosing
-/// whether they are drawn as emoji or as icons.
-final class ReactionsWindow: NSWindow {
-    init(catalog: ReactionCatalog) {
-        super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        title = "Reactions"
-        contentViewController = NSHostingController(rootView: ReactionsView(catalog: catalog))
-        setContentSize(NSSize(width: 540, height: 600))
-        contentMinSize = NSSize(width: 440, height: 420)
-        isReleasedWhenClosed = false
-        center()
-        setFrameAutosaveName("Reactions")
-    }
-}
-
+/// The Reactions pane of the settings: making, renaming, reordering and removing
+/// reactions, with the button as they leave it.
 struct ReactionsView: View {
-    @Bindable var catalog: ReactionCatalog
+    let catalog: ReactionCatalog
+
+    /// The height the list allows each reaction. The list is as tall as its reactions,
+    /// and the pane with it; a row made taller, as by a problem with its name, makes
+    /// the list scroll for as long as it is.
+    private static let rowHeight: CGFloat = 50
+    /// The height the list has beyond its rows.
+    private static let listMargin: CGFloat = 14
+    private static let listCornerRadius: CGFloat = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("Show reactions as")
-                Picker("Show reactions as", selection: $catalog.symbolStyle) {
-                    ForEach(SymbolStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                Spacer()
-            }
             ButtonPreview(catalog: catalog)
             Text("Drag to reorder. The first is where the clipboard shortcut saves.")
                 .font(.callout)
@@ -48,7 +28,11 @@ struct ReactionsView: View {
                 }
                 .onMove { catalog.move(fromOffsets: $0, toOffset: $1) }
             }
-            .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .frame(height: CGFloat(catalog.reactions.count) * Self.rowHeight + Self.listMargin)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Self.listCornerRadius))
+            .clipShape(RoundedRectangle(cornerRadius: Self.listCornerRadius))
             if let problem = catalog.lastProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
@@ -69,8 +53,9 @@ struct ReactionsView: View {
                 }
             }
         }
-        .padding(16)
-        .frame(minWidth: 440, minHeight: 420)
+        .padding(20)
+        .frame(width: SettingsPane.width)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -153,7 +138,7 @@ struct ReactionRow: View {
                 } else if isFirst {
                     Label("Clipboard shortcut saves here", systemImage: "keyboard")
                         .font(.caption)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(.secondary)
                 }
             }
             Text(itemCount == 1 ? "1 item" : "\(itemCount) items")

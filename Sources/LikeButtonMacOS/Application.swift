@@ -26,7 +26,7 @@ public func runApplication() -> Never {
 }
 
 @MainActor
-final class ApplicationController: NSObject, NSApplicationDelegate {
+final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let catalog: ReactionCatalog
     private let captureController: CaptureController
     private let history: History
@@ -36,11 +36,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
     private var historyWindow: NSWindow?
-    private var reactionsWindow: NSWindow?
+    private var settingsWindow: SettingsWindow?
     private let clipboardMenu = NSMenu()
-    private var symbolStyleItems: [NSMenuItem] = []
+    private var buttonVisibilityItem: NSMenuItem?
     private var clipboardHotkey: GlobalHotkey?
-    private var clickActionItems: [NSMenuItem] = []
+    private var shortcutMonitor: Any?
 
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
@@ -98,7 +98,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
 
         installStatusItem()
         panel.dropView.menu = statusItem?.menu
-        clickActionDidChange()
+        // The button's tool tip says what a click on it does.
+        panel.dropView.toolTip = clickController.clickAction.buttonToolTip
+        clickController.clickActionDidChange = { [weak panel] action in panel?.dropView.toolTip = action.buttonToolTip }
         catalog.observe { [weak self] in self?.reactionsDidChange() }
 
         // The native messaging host is another process; it announces what it stores.
@@ -115,6 +117,28 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         clipboardHotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
             guard let self, let reaction = self.catalog.reactions.first else { return }
             self.saveClipboardAndShowOutcome(under: reaction)
+        }
+
+        // The application has no main menu to carry these keys to its windows.
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let shortcut = ApplicationShortcut(event) else { return event }
+            // Events are handed out on the main thread.
+            let isPerformed = MainActor.assumeIsolated { self?.perform(shortcut) ?? false }
+            return isPerformed ? nil : event
+        }
+    }
+
+    /// Carries out a shortcut; false when there is nothing for it to act on, which
+    /// leaves the key to whatever else answers it.
+    private func perform(_ shortcut: ApplicationShortcut) -> Bool {
+        switch shortcut {
+        case .showSettings:
+            showSettings(at: nil)
+            return true
+        case .closeWindow:
+            guard let window = NSApplication.shared.keyWindow, window.styleMask.contains(.closable) else { return false }
+            window.performClose(nil)
+            return true
         }
     }
 
@@ -159,62 +183,31 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
         item.button?.toolTip = "Universal Like Button"
 
+        // What is done often is in the menu; what is set once is in the settings.
         let menu = NSMenu()
+        menu.delegate = self
         menu.addItem(withTitle: "Show History", action: #selector(showHistory), keyEquivalent: "").target = self
 
         let clipboardItem = NSMenuItem(title: "Save Clipboard As", action: nil, keyEquivalent: "")
         clipboardItem.submenu = clipboardMenu
         menu.addItem(clipboardItem)
-        menu.addItem(withTitle: "Edit Reactions…", action: #selector(showReactions), keyEquivalent: "").target = self
-
-        let styleItem = NSMenuItem(title: "Show Reactions As", action: nil, keyEquivalent: "")
-        let styleMenu = NSMenu()
-        symbolStyleItems = SymbolStyle.allCases.enumerated().map { index, style in
-            let item = NSMenuItem(title: style.title, action: #selector(chooseSymbolStyle(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = index
-            styleMenu.addItem(item)
-            return item
-        }
-        styleItem.submenu = styleMenu
-        menu.addItem(styleItem)
         fillClipboardMenu()
 
-        let clickItem = NSMenuItem(title: "Clicking the Button", action: nil, keyEquivalent: "")
-        let clickMenu = NSMenu()
-        clickActionItems = ClickAction.allCases.enumerated().map { index, action in
-            let actionItem = NSMenuItem(title: action.menuTitle, action: #selector(chooseClickAction(_:)), keyEquivalent: "")
-            actionItem.target = self
-            actionItem.tag = index
-            clickMenu.addItem(actionItem)
-            return actionItem
-        }
-        clickItem.submenu = clickMenu
-        menu.addItem(clickItem)
-
-        menu.addItem(withTitle: "Show or Hide Button", action: #selector(togglePanel), keyEquivalent: "").target = self
-        menu.addItem(
-            withTitle: "Install Browser Integration…", action: #selector(installBrowserIntegration), keyEquivalent: ""
-        ).target = self
+        let visibilityItem = NSMenuItem(title: "Hide Button", action: #selector(togglePanel), keyEquivalent: "")
+        visibilityItem.target = self
+        menu.addItem(visibilityItem)
+        buttonVisibilityItem = visibilityItem
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettingsFromMenu), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
     }
 
-    @objc private func chooseClickAction(_ sender: NSMenuItem) {
-        guard ClickAction.allCases.indices.contains(sender.tag) else { return }
-        preferences.clickAction = ClickAction.allCases[sender.tag]
-        clickActionDidChange()
-    }
-
-    /// Makes the menu's check mark and the button's tool tip say what a click does now.
-    private func clickActionDidChange() {
-        let chosen = preferences.clickAction
-        for (item, action) in zip(clickActionItems, ClickAction.allCases) {
-            item.state = action == chosen ? .on : .off
-        }
-        panel?.dropView.toolTip = chosen.buttonToolTip
+    /// The menu says what its command would do to the button now.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        buttonVisibilityItem?.title = panel?.isVisible == true ? "Hide Button" : "Show Button"
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
@@ -222,8 +215,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         saveClipboardAndShowOutcome(under: reaction)
     }
 
-    /// Lists every reaction in the Save Clipboard As menu, drawn as the button draws it,
-    /// and checks the style reactions are drawn in.
+    /// Lists every reaction in the Save Clipboard As menu, drawn as the button draws it.
     private func fillClipboardMenu() {
         clipboardMenu.removeAllItems()
         for reaction in catalog.reactions {
@@ -233,14 +225,6 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             item.representedObject = reaction.id
             clipboardMenu.addItem(item)
         }
-        for (item, style) in zip(symbolStyleItems, SymbolStyle.allCases) {
-            item.state = style == catalog.symbolStyle ? .on : .off
-        }
-    }
-
-    @objc private func chooseSymbolStyle(_ sender: NSMenuItem) {
-        guard SymbolStyle.allCases.indices.contains(sender.tag) else { return }
-        catalog.symbolStyle = SymbolStyle.allCases[sender.tag]
     }
 
     /// Shows the reactions as they now are on the button and in the menu.
@@ -250,40 +234,27 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         fillClipboardMenu()
     }
 
+    /// Opens the settings at the reactions, as the history's sidebar asks.
     @objc func showReactions() {
-        catalog.reload()
-        if reactionsWindow == nil {
-            reactionsWindow = ReactionsWindow(catalog: catalog)
-        }
-        NSApplication.shared.activate()
-        reactionsWindow?.makeKeyAndOrderFront(nil)
+        showSettings(at: .reactions)
     }
 
-    /// Registers this executable with the Chromium browsers in use, then says what is left to do.
-    @objc private func installBrowserIntegration() {
-        let alert = NSAlert()
-        do {
-            guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
-            let installation = try BrowserIntegration.install(executablePath: executablePath)
-            if installation.browserNames.isEmpty {
-                alert.messageText = "No supported browser was found"
-                alert.informativeText = "Google Chrome, Brave, Chromium and Microsoft Edge are supported."
-            } else {
-                alert.messageText = "Registered with \(installation.browserNames.formatted(.list(type: .and)))"
-                alert.informativeText = """
-                    To finish, open the browser's extensions page, turn on Developer mode, choose \
-                    Load unpacked and select the BrowserExtension folder.
+    @objc private func showSettingsFromMenu() {
+        showSettings(at: nil)
+    }
 
-                    Choose this command again if the application is moved.
-                    """
+    /// Opens the settings at a pane, or as they were left.
+    private func showSettings(at pane: SettingsPane?) {
+        catalog.reload()
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindow(catalog: catalog, clickController: clickController) {
+                guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
+                return try BrowserIntegration.install(executablePath: executablePath)
             }
-        } catch {
-            alert.alertStyle = .warning
-            alert.messageText = "Browser integration could not be installed"
-            alert.informativeText = error.localizedDescription
         }
+        if let pane { settingsWindow?.pane = pane }
         NSApplication.shared.activate()
-        alert.runModal()
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func togglePanel() {

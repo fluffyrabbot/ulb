@@ -65,8 +65,8 @@ import LikeButtonCore
         #expect(Preferences(defaults: temporary.defaults).clickAction == .showHistory)
     }
 
-    @Test func everyClickActionHasItsOwnMenuTitleAndToolTip() {
-        #expect(Set(ClickAction.allCases.map(\.menuTitle)).count == ClickAction.allCases.count)
+    @Test func everyClickActionHasItsOwnTitleAndToolTip() {
+        #expect(Set(ClickAction.allCases.map(\.title)).count == ClickAction.allCases.count)
         #expect(Set(ClickAction.allCases.map(\.buttonToolTip)).count == ClickAction.allCases.count)
         #expect(ClickAction.showHistory.buttonToolTip.contains("open its history"))
         #expect(ClickAction.saveClipboard.buttonToolTip.contains("clipboard"))
