@@ -59,6 +59,10 @@ final class ReactionDropView: NSView {
     /// open the other way without anything being seen to move.
     var didCollapse: () -> Void = {}
 
+    /// Called when a drag comes over another cell or leaves the cells, for the panel
+    /// to name the reaction it is over.
+    var highlightDidChange: () -> Void = {}
+
     /// Saves the dragged pasteboard under a reaction; returns whether anything was accepted.
     var dropHandler: (NSPasteboard, Reaction, SourceApplication?) -> Bool = { _, _, _ in false }
     /// Called with the reaction whose cell was clicked.
@@ -67,7 +71,13 @@ final class ReactionDropView: NSView {
     private(set) var isExpanded = false { didSet { stateDidChange(from: oldValue) } }
     /// Whether the button is collapsed, with nothing of the other cells drawn.
     var isCollapsed: Bool { !isExpanded }
-    private(set) var highlightedIndex: Int? { didSet { if highlightedIndex != oldValue { needsDisplay = true } } }
+    private(set) var highlightedIndex: Int? {
+        didSet {
+            guard highlightedIndex != oldValue else { return }
+            needsDisplay = true
+            highlightDidChange()
+        }
+    }
     private(set) var confirmedIndex: Int? { didSet { needsDisplay = true } }
 
     private var dragSourceApplication: SourceApplication?

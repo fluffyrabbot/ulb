@@ -129,6 +129,61 @@ import LikeButtonCore
         #expect(preferences.buttonOrigin == NSPoint(x: 400 + side * 4, y: 300))
     }
 
+    @Test func aDragOverACellShowsItsReactionsNameAboveItAndLeavingShowsNone() {
+        let side = ReactionDropView.cellSize
+        let panel = panel()
+        panel.move(buttonTo: NSPoint(x: 700, y: 400))
+        #expect(panel.shownName == nil)
+        let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
+        defer { pasteboard.releaseGlobally() }
+        let drag = DragStub(pasteboard: pasteboard, location: NSPoint(x: side * 0.5, y: side / 2))
+
+        _ = panel.dropView.draggingEntered(drag)
+        #expect(panel.shownName == "Like")
+        drag.draggingLocation.x = side * 3.5
+        _ = panel.dropView.draggingUpdated(drag)
+        #expect(panel.shownName == "Read Later")
+        // Centred over the fourth cell, a gap above the button.
+        let label = panel.nameLabelFrame
+        #expect(abs(label.midX - (700 + side * 3.5)) <= 0.5, "to the nearest whole point")
+        #expect(label.minY == 400 + side + ReactionNameLabel.gap)
+        #expect(label.size == ReactionNameLabel.size(of: "Read Later"))
+
+        panel.dropView.draggingExited(drag)
+        #expect(panel.shownName == nil)
+
+        // Opening leftward, the fourth reaction is the second cell from the left.
+        panel.move(buttonTo: NSPoint(x: 1512 - side, y: 400))
+        _ = panel.dropView.draggingEntered(drag)
+        drag.draggingLocation.x = side * 1.5
+        _ = panel.dropView.draggingUpdated(drag)
+        #expect(panel.shownName == "Read Later")
+        #expect(abs(panel.nameLabelFrame.midX - (panel.frame.minX + side * 1.5)) <= 0.5)
+        // A drop names nothing more: the cell is marked instead.
+        panel.dropView.dropHandler = { _, _, _ in true }
+        #expect(panel.dropView.performDragOperation(drag))
+        #expect(panel.shownName == nil)
+    }
+
+    @Test func aNameGoesBelowACellAtTheTopOfItsScreenAndStaysOnTheScreenSideways() {
+        let screen = screenFrames[0]
+        let side = ReactionDropView.cellSize
+        let size = ReactionNameLabel.size(of: "Read Later")
+        #expect(size.height == ReactionNameLabel.height)
+        #expect(size.width > 60 && size.width < 120)
+        #expect(ReactionNameLabel.size(of: String(repeating: "long ", count: 40)).width == ReactionNameLabel.maximumWidth)
+        #expect(ReactionNameLabel.size(of: "").width == ReactionNameLabel.height, "never narrower than it is tall")
+
+        let cell = { (x: CGFloat, y: CGFloat) in NSRect(x: x, y: y, width: side, height: side) }
+        let origin = { (cell: NSRect) in ReactionNameLabel.origin(ofLabelSized: size, naming: cell, on: screen) }
+        #expect(origin(cell(700, 400)) == NSPoint(x: (700 + side / 2 - size.width / 2).rounded(), y: 400 + side + ReactionNameLabel.gap))
+        // No room above: below.
+        #expect(origin(cell(700, screen.maxY - side)).y == screen.maxY - side - ReactionNameLabel.gap - size.height)
+        // By either side of the screen it is moved in.
+        #expect(origin(cell(0, 400)).x == ReactionNameLabel.screenMargin)
+        #expect(origin(cell(screen.maxX - side, 400)).x == screen.maxX - ReactionNameLabel.screenMargin - size.width)
+    }
+
     @Test func aCollapsedButtonTurnsWhereItIsPutAndKeepsItsFirstCellInPlace() async throws {
         let side = ReactionDropView.cellSize
         let panel = panel()
