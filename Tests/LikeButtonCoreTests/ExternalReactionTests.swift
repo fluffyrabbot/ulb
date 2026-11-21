@@ -65,8 +65,67 @@ import Testing
         #expect(item.reactionIdentifier == "x-like")
         #expect(item.payload == .link(post.address))
         #expect(item.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
-        #expect(item.provenance == Provenance(method: .externalReaction, title: "NASA on X", pageURL: timeline, pageTitle: "Home / X"))
+        #expect(item.provenance == Provenance(
+            method: .externalReaction, externalReaction: "x-like", title: "NASA on X", pageURL: timeline, pageTitle: "Home / X"
+        ))
         #expect(try temporary.store.items() == [item])
+    }
+
+    /// Each external reaction is one gesture on one site, named by the two.
+    @Test func anExternalReactionIsAGestureOnASiteAndIsNamedByBoth() {
+        #expect(ExternalReaction.allCases.map(\.rawValue) == ["x-like", "x-bookmark"])
+        for external in ExternalReaction.allCases {
+            #expect(external.rawValue == "\(external.site.rawValue)-\(external.gesture.rawValue)")
+        }
+        #expect(ExternalReaction.reactions(on: .x) == [.likeOnX, .bookmarkOnX])
+        #expect(ExternalReaction.allCases.map(\.title) == ["Liked on X", "Bookmarked on X"])
+        #expect(ExternalReaction.allCases.map(\.recordTitle) == ["Likes on X", "Bookmarks on X"])
+        // No two are drawn alike, and none as a reaction of the button is.
+        #expect(Set(ExternalReaction.allCases.map(\.emoji)).count == ExternalReaction.allCases.count)
+        #expect(Set(ExternalReaction.allCases.map(\.icon)).count == ExternalReaction.allCases.count)
+        #expect(Set(ExternalReaction.allCases.map(\.emoji)).isDisjoint(with: Reaction.standard.compactMap(\.emoji)))
+        // Both gestures on X are given to a post.
+        let address = URL(string: "https://twitter.com/NASA/status/2123520987698270687/photo/1")!
+        #expect(ExternalReaction.bookmarkOnX.subject(at: address) == post)
+        #expect(ExternalReaction.likeOnX.subject(at: address) == post)
+    }
+
+    /// A like is not a bookmark: each has a reaction and a record of its own, of the
+    /// same post as of any, and taking one back leaves the other.
+    @Test func aBookmarkAndALikeOfOnePostAreRecordedApartAndEachItemSaysWhichItIs() throws {
+        let temporary = try TemporaryStore()
+        let liked = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date))
+        let bookmarked = try #require(try temporary.store.record(.bookmarkOnX, givenTo: post, title: "NASA on X", date: date))
+        #expect(try temporary.store.record(.bookmarkOnX, givenTo: post, title: "NASA on X", date: date) == nil)
+
+        let reaction = try #require(temporary.store.reaction(holding: .bookmarkOnX))
+        #expect(reaction.id == "x-bookmark")
+        #expect(reaction.folderName == "📑 Bookmarked on X")
+        #expect(reaction.icon == ReactionIcon(name: "bookmarks", tint: .gray))
+        #expect(reaction.isExternal)
+        #expect(liked.reactionIdentifier == "x-like")
+        #expect(bookmarked.reactionIdentifier == "x-bookmark")
+        #expect(liked.provenance.externalReaction == "x-like")
+        #expect(bookmarked.provenance.externalReaction == "x-bookmark")
+        #expect(temporary.store.reactions().filter { !$0.isExternal } == Reaction.standard)
+
+        #expect(try temporary.store.withdraw(.likeOnX, from: post) == 1)
+        #expect(try temporary.store.items() == [bookmarked])
+        #expect(try temporary.store.withdraw(.bookmarkOnX, from: post) == 1)
+        #expect(try temporary.store.items().isEmpty)
+    }
+
+    /// What an item is the record of stays with it: a like moved to a reaction of the
+    /// button is the person's own save, and is still known for a like.
+    @Test func anItemMovedToAnotherReactionStillSaysWhatItIsTheRecordOf() throws {
+        let temporary = try TemporaryStore()
+        let liked = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date))
+        let moved = try temporary.store.move(liked, to: Reaction.standard[1].id)
+        #expect(moved.reactionIdentifier == Reaction.standard[1].id)
+        #expect(moved.provenance.externalReaction == "x-like")
+        #expect(moved.provenance.method == .externalReaction)
+        #expect(try temporary.store.withdraw(.likeOnX, from: post) == 0)
+        #expect(try temporary.store.items().count == 1)
     }
 
     @Test func aSubjectAlreadyOnRecordIsNotRecordedAgainWhateverFormItsAddressTakes() throws {

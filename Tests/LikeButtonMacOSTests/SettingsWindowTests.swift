@@ -293,6 +293,48 @@ import LikeButtonHost
         #expect(!failed.isRegistered)
     }
 
+    /// The notice that everything is recorded stands at the head of the switches
+    /// until it is answered; the window is as tall as the pane with it and without.
+    @Test func theBrowserPaneShowsTheNoticeUntilItIsAnsweredAndTheWindowFitsEither() async throws {
+        let fixture = try Fixture()
+        let window = fixture.window
+        window.pane = .browser
+        try await settle(window)
+        #expect(fixture.recordingController.showsNotice)
+        let withNotice = window.frame
+        _ = try render(window, named: "settings-browser-notice")
+
+        fixture.recordingController.keepRecording()
+        try await settle(window) { window.frame.height < withNotice.height }
+        let answered = window.frame
+        // The notice's title, its text and its two buttons are gone, and nothing else.
+        #expect(withNotice.height - answered.height > 60)
+        #expect(withNotice.height - answered.height < 160)
+        #expect(answered.maxY == withNotice.maxY)
+        #expect(answered.width == withNotice.width)
+        #expect(fixture.recordingController.isRecording)
+
+        // Turning everything off hides no switch: each one's own stays, dimmed.
+        fixture.recordingController.isRecording = false
+        try await settle(window) { window.frame.height != answered.height }
+        #expect(window.frame == answered)
+        _ = try render(window, named: "settings-browser-paused")
+    }
+
+    /// Declining from the notice is the one switch turned off.
+    @Test func decliningFromTheNoticeTurnsEveryRecordOffAndAnswersIt() async throws {
+        let fixture = try Fixture()
+        fixture.window.pane = .browser
+        try await settle(fixture.window)
+        let withNotice = fixture.window.frame
+        fixture.recordingController.isRecording = false
+        try await settle(fixture.window) { fixture.window.frame.height < withNotice.height }
+        #expect(fixture.window.frame.height < withNotice.height)
+        #expect(!fixture.recordingController.showsNotice)
+        #expect(fixture.preferences.recordingChoice.recorded == [])
+        #expect(fixture.preferences.recordingChoice.included == ExternalReaction.allCases)
+    }
+
     @Test func everyPaneIsDrawnInTheWindow() async throws {
         let fixture = try Fixture()
         for pane in SettingsPane.allCases {

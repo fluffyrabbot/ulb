@@ -16,9 +16,12 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         case recordExternalReaction = "record-external-reaction"
         /// Reports that the person took an external reaction back, so its record is withdrawn.
         case withdrawExternalReaction = "withdraw-external-reaction"
-        /// Asks to turn the record of an external reaction on or off, as the switch in
+        /// Asks to turn an external reaction's own switch on or off, as the switch in
         /// the browser does. The setting is the application's; the reply says how it stands.
         case setExternalReactionRecorded = "set-external-reaction-recorded"
+        /// Asks to turn the record of every external reaction on or off at once: the
+        /// one switch over all the others, which leaves each reaction's own as it was.
+        case setRecording = "set-recording"
     }
 
     /// What the person reacted to.
@@ -40,7 +43,8 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     /// The identifier of the external reaction given or taken back, or whose record is
     /// turned on or off (see `ExternalReaction`).
     public var externalReaction: String?
-    /// Whether the external reaction is to be recorded; required for `set-external-reaction-recorded`.
+    /// Whether the external reaction, or with `set-recording` any at all, is to be
+    /// recorded; required for `set-external-reaction-recorded` and `set-recording`.
     public var recorded: Bool?
     /// What an external reaction was given to is called, as its page names it.
     public var title: String?
@@ -110,15 +114,23 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// earlier reply's when anything about them changed, so the browser knows to read
     /// them again. Every reply carries it.
     public var revision: String?
-    /// The identifiers of the external reactions the application has the record of
-    /// turned on, in order. Every reply carries it, so the browser, which keeps no
-    /// setting of its own, knows what to report; an application from before the
-    /// setting was its own sends none.
+    /// The identifiers of the external reactions the application records, in order:
+    /// those whose own switch is on, while the one over all is. Every reply carries
+    /// it, so the browser, which keeps no setting of its own, knows what to report; an
+    /// application from before the setting was its own sends none.
     public var recordedExternalReactions: [String]?
+    /// Whether the application records external reactions at all: the one switch over
+    /// all the others. Every reply carries it; an application from before there was
+    /// such a switch sends none.
+    public var recordsExternalReactions: Bool?
+    /// The identifiers of the external reactions whose own switch is on, in order,
+    /// whatever the one over all says. Every reply carries it, with that switch.
+    public var includedExternalReactions: [String]?
 
     public init(
         ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, removed: Int? = nil, error: String? = nil,
-        revision: String? = nil, recordedExternalReactions: [String]? = nil
+        revision: String? = nil, recordedExternalReactions: [String]? = nil, recordsExternalReactions: Bool? = nil,
+        includedExternalReactions: [String]? = nil
     ) {
         self.ok = ok
         self.reactions = reactions
@@ -127,6 +139,8 @@ public struct BrowserReply: Codable, Sendable, Equatable {
         self.error = error
         self.revision = revision
         self.recordedExternalReactions = recordedExternalReactions
+        self.recordsExternalReactions = recordsExternalReactions
+        self.includedExternalReactions = includedExternalReactions
     }
 
     public static func failure(_ error: BrowserRequestError) -> BrowserReply {

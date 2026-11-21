@@ -28,10 +28,10 @@ extension RecordingSetting {
         }
     ) -> RecordingSetting {
         RecordingSetting(
-            recorded: { Preferences(defaults: defaults()).recordedExternalReactions },
-            setRecorded: { external, recorded in
+            choice: { Preferences(defaults: defaults()).recordingChoice },
+            setChoice: { choice in
                 let preferences = Preferences(defaults: defaults())
-                preferences.setRecorded(external, recorded)
+                preferences.recordingChoice = choice
                 preferences.defaults.synchronize()
                 settingsDidChange()
             }

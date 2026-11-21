@@ -11,7 +11,9 @@ struct Preferences {
     static let historyLayoutKey = "HistoryLayout"
     static let historySortColumnKey = "HistorySortColumn"
     static let historySortAscendingKey = "HistorySortAscending"
-    static let recordedExternalReactionsKey = "RecordedExternalReactions"
+    static let recordsExternalReactionsKey = "RecordsExternalReactions"
+    static let excludedExternalReactionsKey = "ExcludedExternalReactions"
+    static let hasAnsweredRecordingNoticeKey = "HasAnsweredRecordingNotice"
 
     let defaults: UserDefaults
 
@@ -60,17 +62,28 @@ struct Preferences {
         }
     }
 
-    /// The external reactions the person has the record of turned on: none, until one
-    /// is turned on. The native messaging host, the same executable, reads the same
-    /// setting, and sets it when the switch in the browser asks.
-    var recordedExternalReactions: Set<ExternalReaction> {
-        Set((defaults.stringArray(forKey: Self.recordedExternalReactionsKey) ?? []).compactMap(ExternalReaction.init(rawValue:)))
+    /// What the person has chosen of the record of external reactions: everything is
+    /// recorded until they choose otherwise. The native messaging host, the same
+    /// executable, reads the same setting, and sets it when a switch in the browser asks.
+    var recordingChoice: RecordingChoice {
+        get {
+            RecordingChoice(
+                isRecording: defaults.object(forKey: Self.recordsExternalReactionsKey) as? Bool ?? true,
+                excludedIdentifiers: defaults.stringArray(forKey: Self.excludedExternalReactionsKey) ?? []
+            )
+        }
+        nonmutating set {
+            defaults.set(newValue.isRecording, forKey: Self.recordsExternalReactionsKey)
+            defaults.set(newValue.excludedIdentifiers, forKey: Self.excludedExternalReactionsKey)
+        }
     }
 
-    /// Turns the record of an external reaction on or off.
-    func setRecorded(_ external: ExternalReaction, _ recorded: Bool) {
-        let kept = defaults.stringArray(forKey: Self.recordedExternalReactionsKey) ?? []
-        defaults.set(RecordingSetting.identifiers(kept, setting: external, recorded: recorded), forKey: Self.recordedExternalReactionsKey)
+    /// Whether the person has answered the notice that says reactions given on sites
+    /// are recorded, or has used the switch it speaks of. Until then the Browser pane
+    /// shows the notice.
+    var hasAnsweredRecordingNotice: Bool {
+        get { defaults.bool(forKey: Self.hasAnsweredRecordingNoticeKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.hasAnsweredRecordingNoticeKey) }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was

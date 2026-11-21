@@ -69,6 +69,7 @@ public struct ItemStore: Sendable {
         _ capture: Capture,
         reaction: Reaction,
         method: Provenance.Method?,
+        externalReaction: ExternalReaction? = nil,
         application: SourceApplication? = nil,
         date: Date = Date()
     ) throws -> Item {
@@ -88,6 +89,7 @@ public struct ItemStore: Sendable {
             captureDate: Self.milliseconds(of: date),
             provenance: Provenance(
                 method: method,
+                externalReaction: externalReaction?.rawValue,
                 application: application,
                 sourceURL: capture.sourceURL,
                 title: capture.title,

@@ -1,50 +1,50 @@
 import Foundation
 import LikeButtonCore
 
-/// Which external reactions the person has the record of turned on.
+/// What the person has chosen of the record of external reactions, where it is kept.
 ///
 /// The setting is the application's: it is kept wherever the platform's application
 /// keeps its settings, and the browser extension keeps none of its own. The host
 /// reads it for each request, refuses to record what is turned off, says how it stands
-/// in every reply, and sets it when the switch in the browser asks.
+/// in every reply, and sets it when a switch in the browser asks.
 package struct RecordingSetting: Sendable {
-    /// The external reactions that are recorded. None until the person turns one on.
-    package var recorded: @Sendable () -> Set<ExternalReaction>
-    /// Turns the record of an external reaction on or off, and keeps that.
-    package var setRecorded: @Sendable (ExternalReaction, Bool) throws -> Void
+    /// The choice as it stands: everything recorded, until the person chooses otherwise.
+    package var choice: @Sendable () -> RecordingChoice
+    /// Keeps a choice in place of the one that stood.
+    package var setChoice: @Sendable (RecordingChoice) throws -> Void
 
     package init(
-        recorded: @escaping @Sendable () -> Set<ExternalReaction>,
-        setRecorded: @escaping @Sendable (ExternalReaction, Bool) throws -> Void
+        choice: @escaping @Sendable () -> RecordingChoice,
+        setChoice: @escaping @Sendable (RecordingChoice) throws -> Void
     ) {
-        self.recorded = recorded
-        self.setRecorded = setRecorded
+        self.choice = choice
+        self.setChoice = setChoice
     }
 
-    /// The identifiers of what is recorded with one turned on or off, in order. An
-    /// identifier this version does not know is one a later version kept, and stays.
-    package static func identifiers(_ kept: [String], setting external: ExternalReaction, recorded: Bool) -> [String] {
-        var identifiers = Set(kept)
-        if recorded {
-            identifiers.insert(external.rawValue)
-        } else {
-            identifiers.remove(external.rawValue)
-        }
-        return identifiers.sorted()
+    /// Turns an external reaction's own switch on or off, and keeps that.
+    package func setIncluded(_ external: ExternalReaction, _ isIncluded: Bool) throws {
+        var changed = choice()
+        changed.setIncluded(external, isIncluded)
+        try setChoice(changed)
+    }
+
+    /// Turns the record of every external reaction on or off at once, and keeps that.
+    package func setRecording(_ isRecording: Bool) throws {
+        var changed = choice()
+        changed.isRecording = isRecording
+        try setChoice(changed)
     }
 
     /// The setting kept in a file, for a platform whose host is a program of its own
     /// with no application beside it. The file is JSON, written whole each time.
     package static func file(_ file: URL) -> RecordingSetting {
         RecordingSetting(
-            recorded: { Set(SettingsFile.read(file).recordedExternalReactions.compactMap(ExternalReaction.init(rawValue:))) },
-            setRecorded: { external, recorded in
-                var settings = SettingsFile.read(file)
-                settings.recordedExternalReactions = identifiers(settings.recordedExternalReactions, setting: external, recorded: recorded)
+            choice: { SettingsFile.read(file).choice },
+            setChoice: { choice in
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                try encoder.encode(settings).write(to: file, options: .atomic)
+                try encoder.encode(SettingsFile(choice)).write(to: file, options: .atomic)
             }
         )
     }
@@ -70,11 +70,28 @@ package struct RecordingSetting: Sendable {
             .appending(path: "settings.json")
     }
 
-    /// What the file holds. A file that is missing or cannot be read holds nothing,
-    /// which is everything turned off.
+    /// What the file holds. A file that is missing or cannot be read holds no choice,
+    /// which is everything recorded, and so does what a file leaves out: one from
+    /// before everything was recorded unless turned off says nothing this reads.
     private struct SettingsFile: Codable {
-        var version = 1
-        var recordedExternalReactions: [String] = []
+        var version = 2
+        var recordsExternalReactions = true
+        var excludedExternalReactions: [String] = []
+
+        init(_ choice: RecordingChoice = .everything) {
+            recordsExternalReactions = choice.isRecording
+            excludedExternalReactions = choice.excludedIdentifiers
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            recordsExternalReactions = try container.decodeIfPresent(Bool.self, forKey: .recordsExternalReactions) ?? true
+            excludedExternalReactions = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
+        }
+
+        var choice: RecordingChoice {
+            RecordingChoice(isRecording: recordsExternalReactions, excludedIdentifiers: excludedExternalReactions)
+        }
 
         static func read(_ file: URL) -> SettingsFile {
             guard let data = try? Data(contentsOf: file), let settings = try? JSONDecoder().decode(SettingsFile.self, from: data) else {
