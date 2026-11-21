@@ -63,6 +63,39 @@ export const KINDS = [
   { id: "files", title: "Other Files", icon: "file" },
 ];
 
+/**
+ * The kinds the history's sidebar lists: those there is an item of. The kind whose
+ * items the history shows stays listed when its last item is gone, so the part a
+ * person is looking at does not leave the sidebar under them.
+ */
+export function kindsShown(items, chosenKind = null) {
+  return KINDS.filter((kind) => kind.id === chosenKind || items.some((item) => item.kind === kind.id));
+}
+
+/**
+ * What the history says in place of the items of a part that has none, in the
+ * application's words: the reaction or the kind by its name, else the whole history.
+ */
+export function emptyNotice({ reaction = null, kind = null } = {}) {
+  if (reaction) {
+    return {
+      title: `Nothing under ${reaction.title} yet`,
+      description: `Drag an image, a link, a file or text onto ${reaction.title} on the floating button, or put a file into its folder.`,
+    };
+  }
+  const named = KINDS.find((candidate) => candidate.id === kind);
+  if (named) {
+    return {
+      title: `No ${named.title.toLowerCase()} yet`,
+      description: "Whatever is saved of this kind is listed here, under any reaction.",
+    };
+  }
+  return {
+    title: "Nothing here yet",
+    description: "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.",
+  };
+}
+
 /** The name of a reaction's folder: its emoji, a space and its title. */
 export function folderName(reaction) {
   return reaction.emoji ? `${reaction.emoji} ${reaction.title}` : reaction.title;

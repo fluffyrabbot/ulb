@@ -8,7 +8,9 @@ import {
   SYMBOL_CHOICES,
   TINT_COLORS,
   captureFromTransfer,
+  emptyNotice,
   folderName,
+  kindsShown,
   originShownUnder,
   titleShownUnder,
 } from "./demonstrationStore.js";
@@ -341,16 +343,22 @@ function renderHistory() {
     ...store.reactions.map((reaction) =>
       filterButton({ reactionId: reaction.id, kind: null }, reaction.title, store.itemsOf(reaction.id).length, symbolElement(reaction)),
     ),
-    h("h3", {}, "Kinds"),
-    ...KINDS.map((kind) =>
-      filterButton(
-        { reactionId: null, kind: kind.id },
-        kind.title,
-        store.items.filter((item) => item.kind === kind.id).length,
-        iconElement(kind.icon),
-      ),
-    ),
   );
+  // No heading over no kinds: with nothing saved there is none to list.
+  const kinds = kindsShown(store.items, historyFilter.kind);
+  if (kinds.length > 0) {
+    historySidebarElement.append(
+      h("h3", {}, "Kinds"),
+      ...kinds.map((kind) =>
+        filterButton(
+          { reactionId: null, kind: kind.id },
+          kind.title,
+          store.items.filter((item) => item.kind === kind.id).length,
+          iconElement(kind.icon),
+        ),
+      ),
+    );
+  }
 
   const searchText = historySearchElement.value.trim();
   const items = store.itemsMatching({ ...historyFilter, text: searchText });
@@ -359,15 +367,11 @@ function renderHistory() {
   historyCountElement.textContent = countText(items.length);
 
   if (items.length === 0) {
+    const notice = emptyNotice({ reaction: store.reaction(historyFilter.reactionId), kind: historyFilter.kind });
     historyItemsElement.replaceChildren(
       searchText
         ? h("div", { class: "history-empty" }, h("strong", {}, `No Results for “${searchText}”`), "Check the spelling or try a new search.")
-        : h(
-            "div",
-            { class: "history-empty" },
-            h("strong", {}, "Nothing here yet"),
-            "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.",
-          ),
+        : h("div", { class: "history-empty" }, h("strong", {}, notice.title), notice.description),
     );
     return;
   }

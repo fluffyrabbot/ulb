@@ -12,10 +12,12 @@ import {
   SYMBOL_CHOICES,
   captureFromTransfer,
   datePrefix,
+  emptyNotice,
   extensionFor,
   fileNameSafe,
   folderName,
   freeName,
+  kindsShown,
   originShownUnder,
   reactionProblem,
   siteOf,
@@ -188,4 +190,44 @@ test("the history finds items by reaction, by kind and by every word searched", 
   assert.deepEqual(titles({ text: "safari" }), ["Mountains at dawn"]);
   assert.deepEqual(titles({ reactionId: "heart", text: "worth" }), ["A sentence worth keeping."]);
   assert.deepEqual(KINDS.map((kind) => kind.title), ["Images", "Videos", "Links", "Text", "Other Files"]);
+});
+
+test("the sidebar lists the kinds there is an item of, and the one being looked at", () => {
+  const store = new DemonstrationStore();
+  const ids = (chosenKind) => kindsShown(store.items, chosenKind).map((kind) => kind.id);
+  assert.deepEqual(ids(), [], "with nothing saved there is no kind to list");
+  assert.deepEqual(ids("videos"), ["videos"]);
+
+  store.save("heart", { kind: "text", text: "A sentence worth keeping." }, afternoon);
+  const picture = store.save("heart", { kind: "images", title: "Mountains at dawn", fileName: "mountains.svg" }, afternoon);
+  assert.deepEqual(ids(), ["images", "text"], "in the history's order, not the order saved in");
+  assert.deepEqual(ids("links"), ["images", "links", "text"]);
+
+  // The kind looked at stays when its last item is gone; any other leaves.
+  store.remove(picture.id);
+  assert.deepEqual(ids("images"), ["images", "text"]);
+  assert.deepEqual(ids(), ["text"]);
+});
+
+test("an empty part of the history is named in the application's words", () => {
+  const store = new DemonstrationStore();
+  assert.deepEqual(emptyNotice(), {
+    title: "Nothing here yet",
+    description: "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.",
+  });
+  assert.deepEqual(emptyNotice({ reaction: store.reaction("laugh") }), {
+    title: "Nothing under Funny yet",
+    description: "Drag an image, a link, a file or text onto Funny on the floating button, or put a file into its folder.",
+  });
+  // By the name it has now, not the one it began with.
+  store.renameReaction("laugh", "Comedy");
+  assert.equal(emptyNotice({ reaction: store.reaction("laugh") }).title, "Nothing under Comedy yet");
+
+  assert.deepEqual(
+    KINDS.map((kind) => emptyNotice({ kind: kind.id }).title),
+    ["No images yet", "No videos yet", "No links yet", "No text yet", "No other files yet"],
+  );
+  assert.equal(emptyNotice({ kind: "videos" }).description, "Whatever is saved of this kind is listed here, under any reaction.");
+  // A reaction that is gone, or a kind there never was, has nothing to be named by.
+  assert.equal(emptyNotice({ reaction: store.reaction("applause") ?? null, kind: "sounds" }).title, "Nothing here yet");
 });
