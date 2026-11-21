@@ -9,9 +9,17 @@
 // "Remove from saved posts". In another language nothing is reported. A post saved and
 // unsaved that day was recorded and withdrawn; no like was given, and "Unlike" was read
 // on posts already liked.
+//
+// The record keeps copies of the post. Seen without a sign-in on 21 November 2026, a
+// post's pictures are images from cdn.bsky.app under `/img/feed_thumbnail/`, which the
+// same address under `/img/feed_fullsize/` gives at the size posted; a post it quotes is
+// drawn inside it in an element named "Post by" its author, in English, and a link's
+// card is a link to another site, and neither's pictures are the post's. A video plays
+// from a `blob:` address and is streamed in pieces, so it is not kept. A post's text is
+// in `postText`, with its line breaks as they were written.
 
 (() => {
-  const { collapsed, shortened } = globalThis.externalReactionText;
+  const { collapsed, shortened, wordsOf } = globalThis.externalReactionText;
 
   /** The longest text of a post carried in the title of its record, in characters. */
   const MAXIMUM_TEXT_LENGTH = 200;
@@ -75,6 +83,22 @@
     return text ? `${author} on Bluesky: "${shortened(text, MAXIMUM_TEXT_LENGTH)}"` : `${author} on Bluesky`;
   }
 
+  const THUMBNAIL = "https://cdn.bsky.app/img/feed_thumbnail/";
+  const FULL_SIZE = "https://cdn.bsky.app/img/feed_fullsize/";
+
+  /** The post's own pictures, at the size they were posted, in the order it shows them. */
+  function mediaOfPost(post) {
+    const media = [];
+    for (const image of post.querySelectorAll(`img[src^='${THUMBNAIL}']`)) {
+      if (image.closest("[aria-label^='Post by ']")?.contains(post) === false) continue;
+      const link = image.closest("a[href]");
+      if (link && new URL(link.href, location.href).origin !== location.origin) continue;
+      const address = FULL_SIZE + image.src.slice(THUMBNAIL.length);
+      if (!media.some((each) => each.address === address)) media.push({ kind: "image", address });
+    }
+    return media;
+  }
+
   globalThis.watchExternalReactions({
     gestures: [
       gesture("bluesky-like", "likeBtn", /^Like\b/, /^Unlike\b/),
@@ -84,7 +108,13 @@
       const post = control.closest(POST);
       const path = post ? pathOfPost(post) : null;
       if (!path) return null;
-      return { address: `https://bsky.app${path}`, title: titleOfPost(post, path.split("/")[2]), scope: post };
+      return {
+        address: `https://bsky.app${path}`,
+        title: titleOfPost(post, path.split("/")[2]),
+        scope: post,
+        media: mediaOfPost(post),
+        words: wordsOf(post.querySelector("[data-testid='postText']")),
+      };
     },
   });
 })();

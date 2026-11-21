@@ -139,10 +139,13 @@ browser extension saves into the same folders and the file manager is the histor
   | Bluesky | a like of a post, a post added to saved posts | `🩵 Liked on Bluesky`, `🦋 Saved on Bluesky` |
   | Pinterest | a pin saved with the Save control | `📍 Saved on Pinterest` |
 
-  Each is filed as a link to what was reacted to, named for it and dated to the
-  moment, with the page it was given on; a pin is filed as its picture, with a link
-  when the picture cannot be fetched. Taking a reaction back moves its record to the
-  Trash. The history shows each among All Items, and each record alone under Given
+  Each is filed as a copy of what was reacted to, named for it and dated to the
+  moment, so that it outlasts the site's page: a post on X, Reddit or Bluesky as each
+  of its pictures and videos (up to four), or, where it has none that can be fetched,
+  as its words in a text file; a pin as its picture. A video on YouTube and a
+  repository on GitHub are filed as links, as is anything whose copy cannot be had,
+  with the page the reaction was given on. Taking a reaction back moves its record,
+  every copy of it, to the Trash. The history shows each among All Items, and each record alone under Given
   Elsewhere in its sidebar; these reactions are not on the button or in a menu. To
   file one of their items under a reaction of the button, drag it onto that reaction,
   or move it with a number in a review. To show several of these records as one, drag
@@ -688,13 +691,15 @@ the browser tests use both, and leave a person's store and settings alone.
   its own: a like and a bookmark of one post are two items in two folders, and an item
   says which it is the record of (`externalReaction` in its record) wherever it is
   moved. Nothing is folded together in the store; what a person wants seen together
-  is for the history to show together. What is kept of it is a link
-  to the post, not the post's pictures: a like is no request for a copy, and the bar
-  is there for that. The time is the item's date. The place is two addresses the
-  record already had names for: the link is the post's own address in one form
-  (`https://x.com/author/status/number`), and the page is where the like was given, a
-  list or a search, left out when it is the post's own page. The title is what X
-  titles the post's page with: the author's name and the post's text.
+  is for the history to show together. What is kept of it is a copy of what was
+  reacted to where one can be had (see below), and otherwise a link. The time is the
+  item's date. The title is what X titles the post's page with: the author's name and
+  the post's text. The place is two addresses the record already had names for. A
+  link is the post's own address in one form (`https://x.com/author/status/number`),
+  and its page is where the like was given, a list or a search, left out when it is
+  the post's own page. A copy's page is the post's own address, by which its record
+  is found again, and its source is the address its file was fetched from; where the
+  like was given is not kept of a copy.
 - **An external reaction has a folder of its own, which is not on the button.** It is
   a reaction's folder like any other, so the Finder shows it, it can be renamed, and
   items move out of it as files do. Its `.reaction.json` names the external reaction
@@ -768,13 +773,43 @@ the browser tests use both, and leave a person's store and settings alone.
     from a list and recorded as its picture; a save beside the pin a page is of was
     read and not made. A pin saved by choosing a board from the list beside the
     control, and a pin taken off a board, which is done in a dialog, are not noticed.
-- **A pin is recorded as its picture.** A post or a repository is found again by its
-  address; a pin is its picture, and Pinterest's pages come and go. The page's script
-  sends the address of the picture at the largest size the page offers, the
-  application fetches it, only from Pinterest's own host for pictures, and files it
-  with the pin's page as the page it is on, by which the record is found again when
-  the pin is saved twice or taken back. Where the picture cannot be had, the record
-  is a link, as for any other site.
+- **A record keeps a copy of what was reacted to.** A person who records everything
+  they react to means to keep it, and a link keeps nothing once a post is deleted, an
+  account is suspended or a pin's page goes. So the record is the thing itself where
+  it can be had: first the post's pictures and videos, each an item, up to four (as
+  many as X and Bluesky let one post show); where none can be fetched, a post's words,
+  in a `.txt` file named for the post; and only where neither can be had, a link. A
+  pin is its picture. A video on YouTube, on Bluesky or on Reddit is streamed in
+  pieces and is no file to fetch, and a repository on GitHub has no picture to keep,
+  so those are links. The copies follow the record's own switches; there is none of
+  their own. Each site's script describes what the post shows, as the page draws it
+  when the reaction is given:
+  - **X**: pictures from `pbs.twimg.com` under `/media/`, asked for at the size they
+    were posted, as the bar asks; a video plays from a `blob:` address, so its best
+    MP4 file is found from X's embedding service, as the bar finds it. Seen without a
+    sign-in on 21 November 2026, a video's still image is itself a `/media/` picture,
+    so it is taken for the video and not kept apart; a link's card (`/card_img/`) and
+    an author's picture are not the post's, nor is a post it quotes, drawn inside it as
+    an element that acts as a link. An emoji in the text is a picture whose `alt` is
+    the emoji, and the words keep it.
+  - **Bluesky**: pictures from `cdn.bsky.app` under `/img/feed_thumbnail/`, fetched
+    from the same address under `/img/feed_fullsize/`, which is the size posted. Seen
+    without a sign-in on 21 November 2026, a post it quotes is drawn in an element
+    named "Post by" its author, in English, and a link's card is a link to another
+    site; neither's pictures are the post's.
+  - **Reddit**, unseen as the rest of its script is: a post of one picture says so
+    (`post-type="image"`) and gives the picture on `i.redd.it` (`content-href`, or
+    `data-url` on old.reddit.com); a post's words are the `text-body` slot, or on
+    old.reddit.com the text shown under the post. A gallery is kept as its words or a
+    link.
+
+  The application fetches every copy, together, in the 20 seconds a fetch has, and
+  only from the host the site serves that kind of thing from (`ExternalReaction.copy`);
+  an address from anywhere else is left out. A copy's page is the post's own address,
+  by which the record is found again when the reaction is given twice or taken back.
+  The words are the post's as its page shows them, line breaks and all. An extension
+  from before this sent a pin's picture alone, as `imageURL`, which is still read, and
+  the extension still sends the first picture there for an application from before.
 - **A reaction taken back withdraws its record.** The record goes to the Trash, from
   where it can be put back, so a folder says what is liked on X, or starred on
   GitHub, as far as this browser saw. A thing is matched by what names it whatever
@@ -907,4 +942,6 @@ the browser tests use both, and leave a person's store and settings alone.
   script; the first run on real Linux found the half-made store above, which the
   container never had. There is no hosted workflow.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
-  accepted, and no request can name a file on the machine.
+  accepted, and no request can name a file on the machine. The copy a record keeps is
+  fetched by https only, and only from the host its site serves pictures or videos
+  from, so a page's script cannot have the application fetch anything else.

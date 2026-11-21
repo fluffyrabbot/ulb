@@ -181,7 +181,7 @@ import Testing
         }
     }
 
-    // MARK: The picture of a pin
+    // MARK: Copies
 
     private let pin = ExternalReaction.Subject(address: URL(string: "https://www.pinterest.com/pin/99360735500167749/")!, key: "99360735500167749")
     private let pictureAddress = URL(string: "https://i.pinimg.com/originals/a7/66/56/a76656e966b1958f568d63c3f1c05aec.jpg")!
@@ -189,22 +189,50 @@ import Testing
     /// The store keeps a picture's bytes as given, so any will do.
     private let pictureData = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
 
-    @Test func onlyAPinsRecordHoldsAPictureAndOnlyFromTheSitesOwnHostForPictures() throws {
-        #expect(ExternalReaction.allCases.filter(\.recordsImage) == [.saveOnPinterest])
-        #expect(ExternalReaction.saveOnPinterest.image(at: pictureAddress) == pictureAddress)
-        for other in ["http://i.pinimg.com/originals/a.jpg", "https://example.com/a.jpg", "https://i.pinimg.com.example.com/a.jpg", "https://pinimg.com/a.jpg"] {
-            #expect(ExternalReaction.saveOnPinterest.image(at: try #require(URL(string: other))) == nil)
+    /// A copy is fetched from the host a site serves that kind of thing from, by https,
+    /// and from nowhere else: not from another site's host, nor from a host that only
+    /// begins with the right name.
+    @Test func aCopyIsKeptOnlyFromTheHostTheSiteServesItFrom() throws {
+        let kept: [(ExternalReaction, BrowserMedia, String)] = [
+            (.likeOnX, .image, "https://pbs.twimg.com/media/HXlVce1X0AARumK?format=jpg&name=orig"),
+            (.bookmarkOnX, .video, "https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/1280x720/a.mp4"),
+            (.likeOnBluesky, .image, "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu"),
+            (.upvoteOnReddit, .image, "https://i.redd.it/abcdef123.jpeg"),
+            (.saveOnPinterest, .image, pictureAddress.absoluteString),
+        ]
+        for (external, media, address) in kept {
+            let url = try #require(URL(string: address))
+            #expect(external.copy(of: media, at: url) == url, "\(external.rawValue) keeps \(address)")
         }
-        #expect(ExternalReaction.likeOnX.image(at: pictureAddress) == nil)
+        let refused: [(ExternalReaction, BrowserMedia, String)] = [
+            // A profile's picture and a link's card are not the post's.
+            (.likeOnX, .image, "https://pbs.twimg.com/profile_images/1/a.jpg"),
+            (.likeOnX, .image, "https://pbs.twimg.com/card_img/2120989428113956864/0aB_1tfE?format=jpg"),
+            (.likeOnX, .video, "https://pbs.twimg.com/media/a.jpg"),
+            (.likeOnX, .image, "http://pbs.twimg.com/media/a.jpg"),
+            (.likeOnBluesky, .video, "https://video.bsky.app/watch/did/cid/playlist.m3u8"),
+            (.likeOnBluesky, .image, "https://cdn.bsky.app.example.com/img/a.jpg"),
+            (.upvoteOnReddit, .video, "https://v.redd.it/abc/DASH_720.mp4"),
+            (.likeOnYouTube, .image, "https://i.ytimg.com/vi/jNQXAC9IVRw/maxresdefault.jpg"),
+            (.starOnGitHub, .image, "https://opengraph.githubassets.com/1/swiftlang/swift"),
+            (.saveOnPinterest, .image, "https://example.com/a.jpg"),
+            (.saveOnPinterest, .image, "https://i.pinimg.com.example.com/a.jpg"),
+            (.saveOnPinterest, .image, "https://pinimg.com/a.jpg"),
+            (.saveOnPinterest, .image, "https://pbs.twimg.com/media/a.jpg"),
+        ]
+        for (external, media, address) in refused {
+            #expect(external.copy(of: media, at: try #require(URL(string: address))) == nil, "\(external.rawValue) refuses \(address)")
+        }
+        #expect(ExternalReaction.allCases.filter(\.keepsWords) == [.likeOnX, .bookmarkOnX, .upvoteOnReddit, .saveOnReddit, .likeOnBluesky, .saveOnBluesky])
     }
 
     @Test func aPinIsRecordedAsItsPictureWithThePinsOwnPageAndIsFoundAgainByIt() throws {
         let temporary = try TemporaryStore()
-        let picture = ExternalReaction.Picture(data: pictureData, typeIdentifier: "public.png", address: pictureAddress)
+        let picture = ExternalReaction.Copy.image(pictureData, typeIdentifier: "public.png", address: pictureAddress)
         let item = try #require(try temporary.store.record(
             .saveOnPinterest, givenTo: pin, title: "A cute animal", pageURL: URL(string: "https://www.pinterest.com/")!,
-            picture: picture, date: date
-        ))
+            copies: [picture], date: date
+        ).first)
         #expect(item.id.hasPrefix("📍 Saved on Pinterest/"))
         guard case .image = item.payload else {
             Issue.record("The record of a pin with its picture is not an image: \(item.payload)")
@@ -219,19 +247,56 @@ import Testing
 
         // Saved again, in whatever form its address takes, it is on record already.
         let again = try #require(try subject(.saveOnPinterest, "https://uk.pinterest.com/pin/words--99360735500167749/"))
-        #expect(try temporary.store.record(.saveOnPinterest, givenTo: again, picture: picture, date: date) == nil)
-        #expect(try temporary.store.record(.saveOnPinterest, givenTo: again, date: date) == nil)
+        #expect(try temporary.store.record(.saveOnPinterest, givenTo: again, copies: [picture], date: date).isEmpty)
+        #expect(try temporary.store.record(.saveOnPinterest, givenTo: again, date: date).isEmpty)
         #expect(try temporary.store.items().count == 1)
 
         // Another pin, whose picture could not be had, is a link; each is withdrawn by its own pin.
         let other = ExternalReaction.Subject(address: URL(string: "https://www.pinterest.com/pin/7/")!, key: "7")
-        let link = try #require(try temporary.store.record(.saveOnPinterest, givenTo: other, title: "Another", date: date))
+        let link = try #require(try temporary.store.record(.saveOnPinterest, givenTo: other, title: "Another", date: date).first)
         #expect(link.payload == .link(other.address))
         #expect(try temporary.store.withdraw(.saveOnPinterest, from: pin) == 1)
         #expect(try temporary.store.items() == [link])
         #expect(!temporary.store.isOnRecord(pin, of: .saveOnPinterest))
         #expect(try temporary.store.withdraw(.saveOnPinterest, from: other) == 1)
         #expect(try temporary.store.items().isEmpty)
+    }
+
+    /// A post with pictures is recorded as each of them, named for the post and leading
+    /// back to it, and is on record by any of them; taken back, every one is withdrawn.
+    @Test func aPostIsRecordedAsEachOfItsPicturesAndWithdrawnWhole() throws {
+        let temporary = try TemporaryStore()
+        let post = try #require(try subject(.likeOnX, "https://x.com/NASA/status/1858000000000000000"))
+        let addresses = ["a", "b"].map { URL(string: "https://pbs.twimg.com/media/\($0)?format=jpg&name=orig")! }
+        let items = try temporary.store.record(
+            .likeOnX, givenTo: post, title: "NASA on X: \"Two pictures\"",
+            pageURL: URL(string: "https://x.com/home")!, pageTitle: "Home / X",
+            copies: addresses.map { .image(pictureData, typeIdentifier: "public.png", address: $0) }, date: date
+        )
+        #expect(items.count == 2)
+        #expect(items.map(\.provenance.sourceURL) == addresses)
+        #expect(items.allSatisfy { $0.provenance.pageURL == post.address && $0.provenance.title == "NASA on X: \"Two pictures\"" })
+        let stem = "\(ItemStore.datePrefix(of: date)) NASA on X- 'Two pictures'"
+        #expect(items.map { ($0.id as NSString).lastPathComponent } == ["\(stem).png", "\(stem) 2.png"])
+        #expect(temporary.store.isOnRecord(post, of: .likeOnX))
+        #expect(try temporary.store.record(.likeOnX, givenTo: post, date: date).isEmpty)
+        #expect(try temporary.store.withdraw(.likeOnX, from: post) == 2)
+        #expect(try temporary.store.items().isEmpty)
+    }
+
+    /// A post of words alone is recorded as its words, in a text file named for the post.
+    @Test func aPostOfWordsAloneIsRecordedAsItsWords() throws {
+        let temporary = try TemporaryStore()
+        let post = try #require(try subject(.likeOnBluesky, "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"))
+        let item = try #require(try temporary.store.record(
+            .likeOnBluesky, givenTo: post, title: "Bluesky on Bluesky: \"Hello\"",
+            copies: [.words("Hello\n\nfrom the open social web")], date: date
+        ).first)
+        #expect(item.payload == .text("Hello\n\nfrom the open social web"))
+        #expect((item.id as NSString).lastPathComponent == "\(ItemStore.datePrefix(of: date)) Bluesky on Bluesky- 'Hello'.txt")
+        #expect(item.provenance.pageURL == post.address)
+        #expect(temporary.store.isOnRecord(post, of: .likeOnBluesky))
+        #expect(try temporary.store.withdraw(.likeOnBluesky, from: post) == 1)
     }
 
     /// A picture a person put in the folder themselves, or one saved from the same page

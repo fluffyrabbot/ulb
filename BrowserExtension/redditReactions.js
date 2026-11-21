@@ -12,9 +12,26 @@
 // saved, and its vote in the class of its `.midcol`.
 //
 // A vote on a comment is not a vote on the post, and is left alone.
+//
+// The record keeps copies of the post, read as others' code reads them and also
+// unseen: a post of one picture says so as `post-type="image"` and gives the picture's
+// address, on i.redd.it, as `content-href`; on old.reddit.com the same address is the
+// thing's `data-url`. A post's text is the element in the slot `text-body`, or on
+// old.reddit.com the `.usertext-body` shown under the post, where the page shows it.
+// A gallery, and a video, which is streamed in pieces, are kept as their words or a link.
 
 (() => {
-  const { collapsed } = globalThis.externalReactionText;
+  const { collapsed, wordsOf } = globalThis.externalReactionText;
+
+  /** The picture at an address on i.redd.it, as the record keeps it; else none. */
+  function pictureAt(address) {
+    try {
+      const url = new URL(address ?? "", location.href);
+      return url.protocol === "https:" && url.hostname === "i.redd.it" ? [{ kind: "image", address: url.href }] : [];
+    } catch {
+      return [];
+    }
+  }
 
   /** The post element of the current layout a control is in the own tree of, or null. */
   function currentPostOf(control) {
@@ -28,7 +45,7 @@
     return thing?.matches(".link") ? thing : null;
   }
 
-  function subject(path, title, community, scope) {
+  function subject(path, title, community, scope, media, words) {
     if (!path) return null;
     const address = new URL(path, "https://www.reddit.com");
     if (address.origin !== "https://www.reddit.com" || !/\/comments\/[A-Za-z0-9]+/.test(address.pathname)) return null;
@@ -38,6 +55,8 @@
       address: address.origin + address.pathname,
       title: called && community ? `${called} : ${collapsed(community)}` : called,
       scope,
+      media,
+      words,
     };
   }
 
@@ -75,6 +94,8 @@
           current.getAttribute("post-title"),
           current.getAttribute("subreddit-prefixed-name"),
           current,
+          current.getAttribute("post-type") === "image" ? pictureAt(current.getAttribute("content-href")) : [],
+          wordsOf(current.querySelector("[slot='text-body']")),
         );
       }
       const earlier = earlierPostOf(control);
@@ -84,6 +105,8 @@
         earlier.querySelector("a.title")?.textContent,
         earlier.dataset.subredditPrefixed,
         earlier,
+        pictureAt(earlier.dataset.url),
+        wordsOf(earlier.querySelector(".expando .usertext-body")),
       );
     },
   });

@@ -15,9 +15,12 @@ import {
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
+  MAXIMUM_COPY_COUNT,
+  externalReaction,
   externalReactionOutcomeTitle,
   externalReactionRequest,
   isRecorded,
+  isWebAddress,
   listReactionsRequest,
   menuDefinitions,
   menuItemTarget,
@@ -256,6 +259,33 @@ async function saveFromMediaBar(message, tab) {
 }
 
 /**
+ * The pictures and videos a page's script described of what a reaction was given to,
+ * as addresses the application can fetch, `{ kind, url }`. On X each is found as the
+ * reaction bar finds it: a picture at the size it was posted, and a video's file from
+ * X's embedding service, asked once for each post; one that cannot be found is left
+ * out. Elsewhere a picture is named by its address, and the application judges it.
+ */
+async function copiesDescribed(message) {
+  if (!message.given || !Array.isArray(message.media)) return [];
+  const onX = externalReaction(message.externalReaction)?.site === "X";
+  const posts = new Map();
+  const fetchPostOnce = (identifier) => {
+    if (!posts.has(identifier)) posts.set(identifier, fetchPost(identifier));
+    return posts.get(identifier);
+  };
+  const copies = [];
+  for (const media of message.media.slice(0, MAXIMUM_COPY_COUNT)) {
+    if (onX) {
+      const resolved = await resolveMediaAddress(media, fetchPostOnce);
+      if (resolved.address) copies.push({ kind: media.kind, url: resolved.address });
+    } else if (media?.kind === "image" && isWebAddress(media.address)) {
+      copies.push({ kind: "image", url: media.address });
+    }
+  }
+  return copies;
+}
+
+/**
  * Reports an external reaction a page's script noticed to the application, and shows
  * what came of it on the toolbar button. The page's script reports only while the
  * application was last heard to record the reaction; this looks again, since a page
@@ -269,7 +299,7 @@ async function reportExternalReaction(message, tab) {
   if (!isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], message.externalReaction)) {
     return { ok: false, error: "The record of that reaction is turned off in the application, so nothing was recorded." };
   }
-  const request = externalReactionRequest(tab, message);
+  const request = externalReactionRequest(tab, message, await copiesDescribed(message));
   if (!request) return { ok: false, error: "The page named nothing to record." };
   const reply = await sendToHost(api, request);
   if (reply.notConnected) await rebuildMenus();

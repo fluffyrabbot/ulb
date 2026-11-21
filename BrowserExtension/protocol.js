@@ -222,8 +222,7 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
  * site's own control, each one gesture on one site. `identifier` is the application's
  * name for one, the site and the gesture joined; `site` is what the site is called and
  * `label` what the gesture's switch says under it in the toolbar popup; `given`,
- * `present` and `withdrawn` are what the toolbar button says of each outcome; and
- * `picture` marks one whose record holds the picture of what was reacted to.
+ * `present` and `withdrawn` are what the toolbar button says of each outcome.
  */
 export const EXTERNAL_REACTIONS = [
   ["x-like", "X", "Likes", "Like"],
@@ -234,15 +233,14 @@ export const EXTERNAL_REACTIONS = [
   ["github-star", "GitHub", "Stars", "Star"],
   ["bluesky-like", "Bluesky", "Likes", "Like"],
   ["bluesky-save", "Bluesky", "Saves", "Save"],
-  ["pinterest-save", "Pinterest", "Saves", "Save", { picture: true }],
-].map(([identifier, site, label, one, more = {}]) => ({
+  ["pinterest-save", "Pinterest", "Saves", "Save"],
+].map(([identifier, site, label, one]) => ({
   identifier,
   site,
   label,
   given: `${one} on ${site} recorded`,
   present: `${one} on ${site} already on record`,
   withdrawn: `${one} on ${site} withdrawn from the record`,
-  picture: more.picture === true,
 }));
 
 /** The external reaction with the given identifier, or undefined. */
@@ -331,12 +329,25 @@ async function keepRecordedSetting(api, reply) {
 /** The longest title sent for what an external reaction was given to, in characters. */
 export const MAXIMUM_EXTERNAL_TITLE_LENGTH = 300;
 
+/** The most pictures and videos one record keeps copies of, as the application keeps them. */
+export const MAXIMUM_COPY_COUNT = 4;
+
+/** The longest words of a post sent to be kept, in characters, as the application keeps them. */
+export const MAXIMUM_WORDS_LENGTH = 100_000;
+
 /**
  * The request for an external reaction a page's script reports: to record it when it
  * was given, to withdraw its record when it was taken back. Returns null for a message
  * that names no known reaction or no web address.
+ *
+ * With a reaction given go the copies its record is to keep: `media`, the pictures and
+ * videos of what it was given to as addresses the application can fetch, each
+ * `{ kind, url }`, which the service worker found from what the page's script
+ * described; and the words of a post. The application fetches only from the site's own
+ * hosts, and keeps words only of a post. The first picture also goes as `imageURL`,
+ * which is all an application from before `media` reads, for a pin.
  */
-export function externalReactionRequest(tab, message) {
+export function externalReactionRequest(tab, message, media = []) {
   if (!externalReaction(message?.externalReaction) || !isWebAddress(message.address)) return null;
   const request = {
     version: PROTOCOL_VERSION,
@@ -349,9 +360,18 @@ export function externalReactionRequest(tab, message) {
   if (typeof message.title === "string" && message.title) {
     request.title = message.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
   }
-  // The picture goes only with a reaction whose record holds one, and only when given.
-  if (message.given && externalReaction(message.externalReaction).picture && isWebAddress(message.imageAddress)) {
-    request.imageURL = message.imageAddress;
+  if (!message.given) return request;
+  const copies = (Array.isArray(media) ? media : [])
+    .filter((each) => (each?.kind === "image" || each?.kind === "video") && isWebAddress(each.url))
+    .slice(0, MAXIMUM_COPY_COUNT)
+    .map(({ kind, url }) => ({ kind, url }));
+  if (copies.length > 0) {
+    request.media = copies;
+    const picture = copies.find((each) => each.kind === "image");
+    if (picture) request.imageURL = picture.url;
+  }
+  if (typeof message.words === "string" && message.words.trim()) {
+    request.text = message.words.slice(0, MAXIMUM_WORDS_LENGTH);
   }
   return request;
 }

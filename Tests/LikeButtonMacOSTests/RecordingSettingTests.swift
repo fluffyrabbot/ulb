@@ -215,7 +215,7 @@ import LikeButtonCore
         #expect(ExternalReaction.Site.allCases.flatMap(ExternalReaction.reactions(on:)) == ExternalReaction.allCases)
         #expect(ExternalReaction.Site.allCases.allSatisfy { !ExternalReaction.reactions(on: $0).isEmpty })
         #expect(BrowserSettingsView.recordNote.contains("Nothing is recorded in a private window."))
-        #expect(BrowserSettingsView.recordNote.contains("or a pin as its picture"))
+        #expect(BrowserSettingsView.recordNote.contains("a copy of what you reacted to"))
         #expect(BrowserSettingsView.sitesTitle == "On Each Site")
         #expect(BrowserSettingsView.noticeText == "The likes, bookmarks, upvotes, saves, and stars you give on X, YouTube, Reddit, GitHub, Bluesky, and Pinterest are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
     }

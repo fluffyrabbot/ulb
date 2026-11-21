@@ -544,23 +544,54 @@ package struct NativeMessagingHost: Sendable {
     /// Records an external reaction that was given. One already on record is left as it
     /// is, and the reply then names nothing stored.
     ///
-    /// Where the record holds the subject's picture, the picture is fetched first, from
-    /// the site's own host for pictures; when it cannot be had, a link is recorded.
+    /// The record keeps copies of what the reaction was given to: the pictures and videos
+    /// the page showed of it, fetched together from the site's own hosts for them; where
+    /// none can be had, the words of a post; and where there are none, a link.
     private func record(_ event: ExternalReactionEvent) async throws -> BrowserReply {
-        var picture: ExternalReaction.Picture?
-        if let address = event.imageURL, !store.isOnRecord(event.subject, of: event.externalReaction) {
-            let download = BrowserMediaDownload(media: .image, url: address, pageURL: event.subject.address, pageTitle: nil)
-            if case .image(let data, let typeIdentifier) = await downloader.fetch(download) {
-                picture = ExternalReaction.Picture(data: data, typeIdentifier: typeIdentifier, address: address)
+        var copies: [ExternalReaction.Copy] = []
+        var downloadDirectories: [URL] = []
+        defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
+        if !event.media.isEmpty, !store.isOnRecord(event.subject, of: event.externalReaction) {
+            let downloader = downloader
+            let fetched = await withTaskGroup(of: (Int, DownloadedMedia?).self) { group in
+                for (index, download) in event.media.enumerated() {
+                    group.addTask { (index, await downloader.fetch(download)) }
+                }
+                var results = [DownloadedMedia?](repeating: nil, count: event.media.count)
+                for await (index, result) in group { results[index] = result }
+                return results
+            }
+            for (download, result) in zip(event.media, fetched) {
+                switch result {
+                case .image(let data, let typeIdentifier):
+                    copies.append(.image(data, typeIdentifier: typeIdentifier, address: download.url))
+                case .video(let file):
+                    // The store copies the file; the downloader's directory goes when this returns.
+                    downloadDirectories.append(file.deletingLastPathComponent())
+                    copies.append(.video(file: file, address: download.url))
+                case nil:
+                    break
+                }
             }
         }
-        let item = try store.record(
+        if copies.isEmpty, let words = event.words { copies = [.words(words)] }
+        let items = try store.record(
             event.externalReaction, givenTo: event.subject, title: event.title,
-            pageURL: event.pageURL, pageTitle: event.pageTitle, picture: picture, application: application
+            pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
         )
-        guard item != nil else { return BrowserReply(ok: true) }
+        guard let first = items.first else { return BrowserReply(ok: true) }
         if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(reaction) }
-        return BrowserReply(ok: true, saved: picture == nil ? "link" : "image")
+        return BrowserReply(ok: true, saved: Self.stored(first.payload))
+    }
+
+    /// What a reply says was stored, of an item's payload.
+    private static func stored(_ payload: Item.Payload) -> String {
+        switch payload {
+        case .image: "image"
+        case .file: "file"
+        case .link: "link"
+        case .text: "text"
+        }
     }
 
     /// Withdraws the record of an external reaction that was taken back.
@@ -593,12 +624,7 @@ package struct NativeMessagingHost: Sendable {
         }
         let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application)
         itemsDidChange(reaction)
-        switch item.payload {
-        case .image: return BrowserReply(ok: true, saved: "image")
-        case .file: return BrowserReply(ok: true, saved: "file")
-        case .link: return BrowserReply(ok: true, saved: "link")
-        case .text: return BrowserReply(ok: true, saved: "text")
-        }
+        return BrowserReply(ok: true, saved: Self.stored(item.payload))
     }
 
     private static func encode(_ reply: BrowserReply) -> Data {

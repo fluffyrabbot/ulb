@@ -95,6 +95,16 @@ ${STYLE}
   </template>
   <a href="/r/swift/comments/1abc2d/a_title_of_words/">A title of words</a>
 </shreddit-post>
+<shreddit-post id="pictured" permalink="/r/swift/comments/2pic/a_picture/" post-title="A picture" subreddit-prefixed-name="r/swift"
+  post-type="image" content-href="https://i.redd.it/current.jpeg">
+  <template shadowrootmode="open"><span><button upvote aria-pressed="false">up</button></span><slot></slot></template>
+  <img alt="" width="40" height="40" src="https://i.redd.it/current.jpeg">
+</shreddit-post>
+<shreddit-post id="worded" permalink="/r/swift/comments/3txt/some_words/" post-title="Some words" subreddit-prefixed-name="r/swift"
+  post-type="text">
+  <template shadowrootmode="open"><span><button upvote aria-pressed="false">up</button></span><slot name="text-body"></slot><slot></slot></template>
+  <div slot="text-body"><p>A first paragraph</p><p>A second, with a line<br>break</p></div>
+</shreddit-post>
 <shreddit-comment id="comment" permalink="/r/swift/comments/1abc2d/comment/k9zzz1/">
   <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
 </shreddit-comment>
@@ -121,6 +131,19 @@ ${STYLE}
   <div class="entry">
     <p class="title"><a class="title" href="/r/swift/comments/9zz/saved_before/">Saved before</a></p>
     <ul class="flat-list buttons"><li class="link-unsave-button save-button"><a href="#">unsave</a></li></ul>
+  </div>
+</div>
+<div id="pictured" class="thing link" data-fullname="t3_2pic" data-permalink="/r/swift/comments/2pic/a_picture/" data-subreddit-prefixed="r/swift"
+  data-url="https://i.redd.it/earlier.png" data-domain="i.redd.it">
+  <div class="midcol unvoted"><div class="arrow up" role="button">▲</div></div>
+  <div class="entry"><p class="title"><a class="title" href="https://i.redd.it/earlier.png">A picture</a></p></div>
+</div>
+<div id="worded" class="thing link" data-fullname="t3_3txt" data-permalink="/r/swift/comments/3txt/some_words/" data-subreddit-prefixed="r/swift"
+  data-url="/r/swift/comments/3txt/some_words/" data-domain="self.swift">
+  <div class="midcol unvoted"><div class="arrow up" role="button">▲</div></div>
+  <div class="entry">
+    <p class="title"><a class="title" href="/r/swift/comments/3txt/some_words/">Some words</a></p>
+    <div class="expando"><form><div class="usertext-body"><div class="md"><p>Words of an earlier post</p></div></div></form></div>
   </div>
 </div>
 <div id="comment" class="thing comment" data-fullname="t1_k9zzz1" data-permalink="/r/swift/comments/1abc2d/a_title_of_words/k9zzz1/">
@@ -226,6 +249,20 @@ ${STYLE}
   <a href="/profile/bsky.app/post/3l6oveex3ii2l" aria-label="October 17, 2024 at 12:06 AM">· Oct 17, 2024</a>
   <div data-testid="postText">Bluesky is an   open social network</div>
   <a href="/profile/bsky.app/post/3quoted"><div data-testid="contentHider-post">Bluesky @bsky.app · Oct 1, 2024 An earlier post of ours, quoted here</div></a>
+  ${blueskyControls()}
+</div>
+<div id="pictured" data-testid="feedItem-by-bsky.app">
+  <a href="/profile/bsky.app/post/3pictured" aria-label="October 19, 2024 at 1:00 AM">· Oct 19, 2024</a>
+  <div data-testid="postText">Two pictures
+in a post</div>
+  <div data-testid="contentHider-post">
+    <img alt="One" width="40" height="40" src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/one@jpeg">
+    <img alt="Two" width="40" height="40" src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/two@jpeg">
+    <a href="https://example.com/article"><img alt="" width="40" height="40" src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/card@jpeg"></a>
+    <div role="link" aria-label="Post by someone.bsky.social">
+      <img alt="Quoted" width="40" height="40" src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:someone/quoted@jpeg">
+    </div>
+  </div>
   ${blueskyControls()}
 </div>
 <div id="refusing" data-testid="feedItem-by-someone.bsky.social">
@@ -345,7 +382,7 @@ async function serveSites(context) {
     return page(BLUESKY_LIST_PAGE)(route);
   });
   await context.route(/^https:\/\/([a-z]+\.)?pinterest\.(com|co\.uk)\//, page(PINTEREST_PAGE));
-  await context.route(/^https:\/\/(i\.pinimg\.com|example\.com)\//, (route) =>
+  await context.route(/^https:\/\/(i\.pinimg\.com|cdn\.bsky\.app|i\.redd\.it|example\.com)\//, (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
   );
 }
@@ -565,6 +602,7 @@ test("a like and a save on Bluesky are read from what each control says, for the
       pageURL: "https://bsky.app/profile/bsky.app",
       pageTitle: "Bluesky (@bsky.app) — Bluesky",
       title: 'Bluesky on Bluesky: "Bluesky is an open social network"',
+      text: "Bluesky is an   open social network",
     });
     await page.locator("#listed [data-testid='postBookmarkBtn']").click();
     await reported(2);
@@ -612,6 +650,52 @@ test("on the page of one Bluesky post, that post is known by the lists about it 
   }
 });
 
+test("a like on Bluesky sends the post's own pictures at full size, and its words, and not a card's or a quoted post's", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://bsky.app/profile/bsky.app");
+  try {
+    await page.locator("#pictured [data-testid='likeBtn']").click();
+    await reported(1);
+    const [given] = await requests();
+    assert.equal(given.url, "https://bsky.app/profile/bsky.app/post/3pictured");
+    assert.deepEqual(given.media, [
+      { kind: "image", url: "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:z72i7hdynmk6r22z27h6tvur/one@jpeg" },
+      { kind: "image", url: "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:z72i7hdynmk6r22z27h6tvur/two@jpeg" },
+    ]);
+    assert.equal(given.text, "Two pictures\nin a post");
+  } finally {
+    await page.close();
+  }
+});
+
+test("an upvote on Reddit sends a post's one picture to be kept, or the words the page shows of it, in either layout", { skip }, async () => {
+  await standIn(worker);
+  const current = await open("https://www.reddit.com/r/swift/");
+  const earlier = await open("https://old.reddit.com/r/swift/");
+  try {
+    await current.locator("#pictured").getByRole("button", { name: "up" }).click();
+    await reported(1);
+    await current.locator("#worded").getByRole("button", { name: "up" }).click();
+    await reported(2);
+    await earlier.locator("#pictured .arrow.up").click();
+    await reported(3);
+    await earlier.locator("#worded .arrow.up").click();
+    await reported(4);
+    assert.deepEqual(
+      (await requests()).map((request) => [request.url, request.media ?? null, request.text ?? null]),
+      [
+        ["https://www.reddit.com/r/swift/comments/2pic/a_picture/", [{ kind: "image", url: "https://i.redd.it/current.jpeg" }], null],
+        ["https://www.reddit.com/r/swift/comments/3txt/some_words/", null, "A first paragraph\n\nA second, with a line\nbreak"],
+        ["https://www.reddit.com/r/swift/comments/2pic/a_picture/", [{ kind: "image", url: "https://i.redd.it/earlier.png" }], null],
+        ["https://www.reddit.com/r/swift/comments/3txt/some_words/", null, "Words of an earlier post"],
+      ],
+    );
+  } finally {
+    await current.close();
+    await earlier.close();
+  }
+});
+
 test("a pin saved on Pinterest is reported with its picture at the largest size the page offers", { skip }, async () => {
   await standIn(worker);
   const page = await open(`https://www.pinterest.com/pin/${PIN}/`);
@@ -626,6 +710,7 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
       pageURL: `https://www.pinterest.com/pin/${PIN}/`,
       pageTitle: "(12) Goodbye Live Tweeting, Hello Live Pinning | Share button ideas",
       title: "Goodbye Live Tweeting, Hello Live Pinning",
+      media: [{ kind: "image", url: `https://i.pinimg.com/1200x/${PICTURE}` }],
       imageURL: `https://i.pinimg.com/1200x/${PICTURE}`,
     });
 
@@ -640,7 +725,8 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
     // A picture served from elsewhere is not sent, and the record is then a link.
     await page.locator("#elsewhere button").click();
     await reported(3);
-    assert.equal("imageURL" in (await requests())[2], false);
+    const elsewhere = (await requests())[2];
+    assert.deepEqual(["media", "imageURL"].filter((key) => key in elsewhere), []);
 
     // Another control of the pin, a pin that links to no page of its own, and a Save
     // control in a language this cannot read.
