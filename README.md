@@ -1,12 +1,15 @@
 # Universal Like Button
 
-A floating reaction button for macOS. Drag an image, a file, a link or text onto it,
-drop on a reaction, and the content is saved to a personal history filed by reaction.
+A floating reaction button and personal reaction archive for macOS. Drag an image, a
+file, a link or text onto the button and drop on a reaction, or keep reacting as you
+already do on X, Bluesky, Reddit, YouTube, GitHub and Pinterest — everything is saved as
+ordinary files in Finder (`~/Downloads/ulb`), with no account and no lock-in.
 
-The button and the history window are for the Mac. The history itself, and the
-program a browser saves through, also build and run on Linux and Windows, where the
-browser extension saves into the same folders and the file manager is the history; see
-[On Linux and Windows](#on-linux-and-windows).
+The button and the history window are for the Mac. The history itself, and the program a
+browser saves through, also build and run on Linux and Windows, where the browser
+extension saves into the same folders and the file manager is the history; see
+[On Linux and Windows](#on-linux-and-windows). See [RELEASE.md](RELEASE.md) for the
+release packaging, Chrome Web Store submission, monetization and launch plan.
 
 ## Use
 
@@ -23,11 +26,11 @@ browser extension saves into the same folders and the file manager is the histor
   no room to the right of it, the button opens to the left instead, with its first
   reaction still where the button is. The menu bar item opens the history.
 - Settings… in the menu bar item, or Command-Comma in any of the application's
-  windows, opens the settings: a General pane for what a click on the button does and
-  how reactions are drawn, a Reactions pane, and a Browser pane that registers the
+  windows, opens the settings: a General pane for what a click on the button does,
+  how reactions are drawn, and whether Universal Like Button starts at login (`SMAppService`), a Reactions pane, a Browser pane that registers the
   application with the browsers and says what is recorded of what is done in them, and a
   Rates pane for how often you react to what you see. The menu bar item keeps what is done often: Show
-  History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a
+  History, Save Clipboard As, Hide Button or Show Button, Settings…, and About Universal Like Button (which shows the version and Tabler attribution). Command-W closes a
   window, and in a text being edited, such as a reaction's name or the history's
   search, Command-X, C, V, A, Z and Shift-Command-Z cut, copy, paste, select all, take
   back and make again.
@@ -192,7 +195,8 @@ To connect it:
 
 1. In the Browser pane of the application's settings, click Register. This writes a
    native messaging host manifest, naming the application's executable, into each
-   browser's support directory. Register again if the application is moved.
+   browser's support directory. If the application is moved later and the previous binary
+   is gone, it updates existing registrations automatically on launch.
 2. Open the browser's extensions page, turn on Developer mode, choose Load unpacked and
    select `BrowserExtension/`.
 
@@ -365,13 +369,14 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
-| `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
+| `Scripts` | Helper scripts, among them `render_app_icon.swift`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
-| `docs` | The web page that presents the application and offers it for download: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
-| `PageTests` | Node and Playwright tests for the page. |
+| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
+| `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity. |
+| `RELEASE.md` | Release packaging, Chrome Web Store submission, monetization and launch checklist. |
 
 ## Decisions
 
@@ -677,28 +682,32 @@ the browser tests use both, and leave a person's store and settings alone.
   `like-button-host` on Linux and Windows answer the extension from the same code. Safari needs an
   application extension, a sandbox and a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`,
-  `alarms` and `storage`, which keeps the revision the menu was built from and what the
-  application last said it records, plus one exception for X. Elsewhere the extension has no standing access
-  to sites and no script in any page. It reads a page once, and only when a reaction is
-  chosen under Save image behind link, which is the moment the browser lets it read
-  that tab. The application fetches an image by its address; when that fails, for
-  example for an image behind a sign-in, a link to the image is stored instead.
-- **The exception for X.** A bar that opens on a right-click needs a script in the page
-  before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com and their `mobile.`
-  hosts, and nowhere else. It only listens for the right-click and adds the bar; it
-  cancels and stops nothing, and a click counts only when the person made it, not the
-  page's own script. The one site the service worker may read is X's embedding service,
-  to find a video's file. Images and videos are saved only from X's two media hosts.
-  The record of reactions is the other standing access: `reactionWatcher.js` and one
-  script to a site run on X, YouTube, Reddit, GitHub, Bluesky and Pinterest, each on
-  its own site's hosts alone and none of them asking to read any other. That is what
-  recording by default costs: a script cannot be added to a page after the click it
-  is to notice, so each site is named in the manifest, and the browser says so when
-  the extension is installed or a site is added. The scripts look at nothing until
-  the application has said that it records a reaction, nor while its record is
-  turned off. When a page is opened or shown
-  again, it has the service worker ask the application how the setting stands, and
-  says nothing of the page in asking.
+  `alarms` and `storage` (`storage.local` holds the menu revision and what the
+  application last said it records and counts; `storage.session` holds the in-memory daily
+  seen-post deduplication list), plus `host_permissions` for
+  `https://cdn.syndication.twimg.com/*` (for X video lookup). Static `content_scripts`
+  run only on the six named sites below (X/Twitter, YouTube, Reddit, GitHub, Bluesky and
+  Pinterest). Outside those six sites, the extension has no standing access and injects
+  no script: it reads a page once only on click when a reaction is chosen under Save
+  image behind link, which is the moment the browser lets it read that tab. The
+  application fetches an image by its address; when that fails, for example for an image
+  behind a sign-in, a link to the image is stored instead.
+- **Site scripts and X's media bar.** A bar that opens on a right-click needs a script
+  in the page before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com
+  and their `mobile.` hosts, and nowhere else. It only listens for the right-click and
+  adds the bar; it cancels and stops nothing, and a click counts only when the person made
+  it, not the page's own script. The one host the service worker may read via
+  `host_permissions` is X's embedding service, to find a video's file. Images and videos
+  are saved only from X's two media hosts. The record of reactions is the other standing
+  access: `reactionWatcher.js` and one script to a site run on X, YouTube, Reddit,
+  GitHub, Bluesky and Pinterest, each on its own site's hosts alone and none of them
+  asking to read any other. That is what recording by default costs: a script cannot be
+  added to a page after the click it is to notice, so each site is named in the manifest,
+  and the browser says so when the extension is installed or a site is added. The scripts
+  look at nothing until the application has said that it records a reaction, nor while
+  its record is turned off. When a page is opened or shown again, it has the service
+  worker ask the application how the setting stands, and says nothing of the page in
+  asking.
 - **A reaction given on a site is recorded, not saved.** A like on X is an external
   reaction: one a person gives with a site's own control. An external reaction is one
   gesture on one site, named by both (`x-like`, `reddit-upvote`), and each has a record of

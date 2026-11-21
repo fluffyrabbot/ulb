@@ -47,3 +47,44 @@ test("the page loads nothing from another site", async () => {
   for (const address of loaded) assert.ok(!/^(?:[a-z]+:)?\/\//i.test(address), `${address} is loaded from another site`);
   assert.ok(!/url\(|@import/.test(styles), "the styles load a file");
 });
+
+const SITE_FAMILIES = [
+  { name: "X", hosts: new Set(["x.com", "twitter.com", "mobile.x.com", "mobile.twitter.com"]) },
+  { name: "YouTube", hosts: new Set(["www.youtube.com"]) },
+  { name: "Reddit", hosts: new Set(["reddit.com", "*.reddit.com"]) },
+  { name: "GitHub", hosts: new Set(["github.com"]) },
+  { name: "Bluesky", hosts: new Set(["bsky.app"]) },
+  { name: "Pinterest", test: (host) => /^(?:\*\.)?pinterest\.[a-z.]+$/.test(host) },
+];
+
+function siteNameForPattern(pattern) {
+  const host = /^https:\/\/([^/]+)\//.exec(pattern)?.[1];
+  assert.ok(host, `unexpected content_script match pattern: ${pattern}`);
+  const match = SITE_FAMILIES.find((site) => (site.hosts ? site.hosts.has(host) : site.test(host)));
+  assert.ok(match, `unmapped content_script host in manifest.json: ${host} — update docs/index.html and SITE_FAMILIES`);
+  return match.name;
+}
+
+test("the page documents every site in the extension manifest", async () => {
+  const manifest = JSON.parse(await readFile(path.join(repositoryDirectory, "BrowserExtension", "manifest.json"), "utf8"));
+  const markup = await readFile(path.join(pageDirectory, "index.html"), "utf8");
+
+  const manifestSites = new Set();
+  for (const script of manifest.content_scripts ?? []) {
+    for (const pattern of script.matches ?? []) manifestSites.add(siteNameForPattern(pattern));
+  }
+  assert.ok(manifestSites.size >= 6);
+
+  const sitesSection = /<section\b[^>]*id="sites"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0];
+  const privacySection = /<section\b[^>]*id="privacy"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0];
+  assert.ok(sitesSection, "missing #sites section in docs/index.html");
+  assert.ok(privacySection, "missing #privacy section in docs/index.html");
+
+  for (const site of manifestSites) {
+    const word = new RegExp(`\\b${site}\\b`);
+    assert.match(sitesSection, word, `#sites does not name ${site}`);
+    assert.match(privacySection, word, `#privacy does not name ${site}`);
+  }
+  assert.doesNotMatch(privacySection, /with one exception:\s*on X/i);
+  assert.doesNotMatch(privacySection, /no script in any page/i);
+});

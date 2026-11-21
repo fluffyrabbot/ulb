@@ -141,6 +141,119 @@ package enum BrowserIntegration {
         }
     }
 
+    /// How the application currently stands with the Chromium browsers found on this machine.
+    package enum RegistrationStatus: Equatable, Sendable {
+        case noBrowserFound
+        case notRegistered([String])
+        case registered([String])
+        case partiallyRegistered(registered: [String], unregistered: [String])
+        case registeredElsewhere(browsers: [String], paths: [String], allMissingOnDisk: Bool)
+    }
+
+    private static func standardizedPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path(percentEncoded: false)
+    }
+
+    private static func manifestExecutablePath(at file: URL) -> String? {
+        guard let data = try? Data(contentsOf: file),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let path = object["path"] as? String else {
+            return nil
+        }
+        return path
+    }
+
+    /// Inspects existing native-messaging host manifests for every supported browser whose
+    /// profile directory exists under `supportDirectory`.
+    package static func registrationStatus(
+        executablePath: String,
+        supportDirectory: URL = BrowserIntegration.supportDirectory(),
+        browsers: [Browser] = BrowserIntegration.browsers,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> RegistrationStatus {
+        let fileManager = FileManager.default
+        let expectedPath = standardizedPath(executablePath)
+
+        var detectedAny = false
+        var registeredBrowsers: [String] = []
+        var unregisteredBrowsers: [String] = []
+        var elsewhereBrowsers: [String] = []
+        var elsewherePaths: [String] = []
+
+        for browser in browsers {
+            let profile = supportDirectory.appending(path: browser.profileDirectory, directoryHint: .isDirectory)
+            guard fileManager.fileExists(atPath: profile.path(percentEncoded: false)) else { continue }
+            detectedAny = true
+
+            let manifestURLs: [URL]
+            if !browser.hostDirectories.isEmpty {
+                manifestURLs = browser.hostDirectories.map {
+                    supportDirectory.appending(path: $0, directoryHint: .isDirectory).appending(path: "\(hostName).json")
+                }
+            } else if !browser.registryKeys.isEmpty {
+                manifestURLs = [
+                    supportDirectory.appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
+                        .appending(path: "\(hostName).json")
+                ]
+            } else {
+                manifestURLs = []
+            }
+
+            let foundPaths = manifestURLs.compactMap { manifestExecutablePath(at: $0) }
+            let mismatched = foundPaths.filter { standardizedPath($0) != expectedPath }
+
+            if !mismatched.isEmpty {
+                elsewhereBrowsers.append(browser.name)
+                for path in mismatched {
+                    let standardized = standardizedPath(path)
+                    if !elsewherePaths.contains(standardized) {
+                        elsewherePaths.append(standardized)
+                    }
+                }
+            } else if !manifestURLs.isEmpty && foundPaths.count == manifestURLs.count {
+                registeredBrowsers.append(browser.name)
+            } else {
+                unregisteredBrowsers.append(browser.name)
+            }
+        }
+
+        if !detectedAny { return .noBrowserFound }
+        if !elsewhereBrowsers.isEmpty {
+            let allMissingOnDisk = elsewherePaths.allSatisfy { !fileExists($0) }
+            return .registeredElsewhere(browsers: elsewhereBrowsers, paths: elsewherePaths, allMissingOnDisk: allMissingOnDisk)
+        }
+        if unregisteredBrowsers.isEmpty { return .registered(registeredBrowsers) }
+        if registeredBrowsers.isEmpty { return .notRegistered(unregisteredBrowsers) }
+        return .partiallyRegistered(registered: registeredBrowsers, unregistered: unregisteredBrowsers)
+    }
+
+    /// Re-registers the application automatically when existing host manifests still point
+    /// to an earlier location that no longer exists on disk (e.g. moved to /Applications).
+    /// Leaves unregistered installs and multi-copy setups alone.
+    @discardableResult
+    package static func refreshStaleRegistration(
+        executablePath: String,
+        supportDirectory: URL = BrowserIntegration.supportDirectory(),
+        browsers: [Browser] = BrowserIntegration.browsers,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+        setRegistryValue: (_ value: String, _ key: String) throws -> Void = BrowserIntegration.setRegistryValue(_:ofKey:)
+    ) throws -> Installation? {
+        guard case .registeredElsewhere(_, _, allMissingOnDisk: true) = registrationStatus(
+            executablePath: executablePath,
+            supportDirectory: supportDirectory,
+            browsers: browsers,
+            fileExists: fileExists
+        ) else {
+            return nil
+        }
+        return try install(
+            executablePath: executablePath,
+            supportDirectory: supportDirectory,
+            browsers: browsers,
+            setRegistryValue: setRegistryValue
+        )
+    }
+
     static func hostManifest(executablePath: String) throws -> Data {
         let manifest: [String: Any] = [
             "name": hostName,
