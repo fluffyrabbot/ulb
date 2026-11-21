@@ -592,4 +592,49 @@ import LikeButtonCore
         #expect(History.title(of: titled) == "NASA on X")
         #expect(History.title(of: untitled) == "Quarterly report")
     }
+
+    /// An item of the grid with the given name on disk, as the store would read it.
+    private func item(named name: String, _ payload: Item.Payload, _ provenance: Provenance = Provenance(method: .drop)) -> Item {
+        Item(id: "like/2027-01-15 00.00 \(name)", reactionIdentifier: "like", payload: payload, provenance: provenance, captureDate: start)
+    }
+
+    @Test func aCellNamesAnItemOnlyWhereItsPreviewDoesNot() {
+        let sentence = "A sentence worth keeping.\nAnd a second line."
+        // A text's name is its first line, which its preview shows.
+        #expect(ItemCell.title(under: item(named: "A sentence worth keeping..txt", .text(sentence))) == nil)
+        #expect(ItemCell.title(under: item(named: "x.txt", .text(sentence), Provenance(method: .drop, title: "A sentence worth keeping."))) == nil)
+        #expect(ItemCell.title(under: item(named: "x.txt", .text(sentence), Provenance(method: .drop, pageTitle: "NASA on X"))) == "NASA on X")
+
+        // An untitled link's name is its host, which its preview shows.
+        let address = URL(string: "https://Example.com/article")!
+        #expect(ItemCell.title(under: item(named: "example.com.webloc", .link(address))) == nil)
+        #expect(ItemCell.title(under: item(named: "x.webloc", .link(address), Provenance(method: .drop, title: "An article"))) == "An article")
+
+        // A picture's preview says nothing of its name.
+        #expect(ItemCell.title(under: item(named: "photo.png", .image(fileName: "photo.png"))) == "photo")
+        #expect(ItemCell.title(under: item(named: "Quarterly report.pdf", .file(fileName: "Quarterly report.pdf"))) == "Quarterly report")
+    }
+
+    @Test func aCellSaysWhereAnItemCameFromOnlyAsFarAsNothingNearerDoes() {
+        let safari = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+        let post = Provenance(method: .browserExtension, application: safari, pageURL: URL(string: "https://www.X.com/NASA/status/1"))
+        let photo = item(named: "photo.png", .image(fileName: "photo.png"), post)
+        #expect(ItemCell.origin(of: photo, under: .day) == "x.com")
+        #expect(ItemCell.origin(of: photo, under: .site) == "Safari", "the heading names the site")
+        #expect(ItemCell.origin(of: photo, under: .application) == "x.com")
+
+        // A link's preview names the site it leads to.
+        let address = URL(string: "https://www.example.com/article")!
+        let link = item(named: "example.com.webloc", .link(address), Provenance(method: .drop, application: safari))
+        #expect(ItemCell.origin(of: link, under: .day) == "Safari")
+        #expect(ItemCell.origin(of: link, under: .application) == nil)
+        let linkOnAPage = item(
+            named: "example.com.webloc", .link(address),
+            Provenance(method: .browserExtension, application: safari, pageURL: URL(string: "https://news.example/today"))
+        )
+        #expect(ItemCell.origin(of: linkOnAPage, under: .day) == "news.example")
+        #expect(ItemCell.origin(of: linkOnAPage, under: .site) == "Safari")
+
+        #expect(ItemCell.origin(of: item(named: "note.txt", .text("note")), under: .day) == nil)
+    }
 }

@@ -47,7 +47,7 @@ import LikeButtonCore
     @Test func theMenuOfACellActsOnThatCellEvenAboveATallImage() async throws {
         let temporary = try TemporaryStore()
         let tall = temporary.directory.appending(path: "tall.png")
-        try pngData(width: 90, height: 160).write(to: tall)
+        try pngData(width: 90, height: 320).write(to: tall)
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         // Newest first, two to a row beside the sidebar at this width: the note is the
         // first cell of the first row and the tall image the first of the second.
@@ -65,7 +65,8 @@ import LikeButtonCore
         #expect(tallImage.id.hasSuffix(" tall.png"))
         _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: tallImage), side: ThumbnailView.side, scale: 2)
 
-        let size = NSSize(width: 760, height: 520)
+        // The window at its narrowest, where the grid beside the sidebar has two columns.
+        let size = NSSize(width: 620, height: 520)
         let hosting = NSHostingView(rootView: HistoryView(history: history))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false

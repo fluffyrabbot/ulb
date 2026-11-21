@@ -136,7 +136,7 @@ struct HistoryContent: View {
     @State private var revealedItem: Item.ID?
 
     /// The narrowest a cell is drawn, and the space between cells.
-    static let cellMinimumWidth: CGFloat = 180
+    static let cellMinimumWidth: CGFloat = 160
     static let spacing: CGFloat = 12
 
     /// How many cells fit across a grid of the given width.
@@ -570,35 +570,82 @@ struct ItemCell: View {
     /// Called on a click, so the grid takes the keyboard.
     let onClick: () -> Void
 
+    /// The preview's width to its height, the radius of its corners, and how far
+    /// outside it the ring that marks a selected item is drawn.
+    static let previewAspectRatio: CGFloat = 4 / 3
+    static let previewCornerRadius: CGFloat = 8
+    static let selectionRingOutset: CGFloat = 4
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            preview
-                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+        VStack(alignment: .leading, spacing: 6) {
+            // The preview is the cell: nothing is drawn behind it, and a selected item
+            // is marked by a ring around its preview, as a photo is in Photos.
+            Color.clear
+                .aspectRatio(Self.previewAspectRatio, contentMode: .fit)
+                .overlay { preview }
+                .clipShape(RoundedRectangle(cornerRadius: Self.previewCornerRadius))
+                // An edge, so a pale picture does not run into the window behind it.
+                .overlay(RoundedRectangle(cornerRadius: Self.previewCornerRadius).strokeBorder(Color.primary.opacity(0.08)))
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: Self.previewCornerRadius + Self.selectionRingOutset)
+                            .strokeBorder(Color.accentColor, lineWidth: 3)
+                            .padding(-Self.selectionRingOutset)
+                    }
+                }
                 // Clipping hides what an image scaled to fill draws outside this frame,
                 // but not where it takes clicks: a tall image would answer for the
                 // cell above it. This limits clicks to the frame too.
                 .contentShape(Rectangle())
-            Text(History.title(of: item))
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            HStack(spacing: 4) {
-                if let reaction = history.reaction(of: item) {
-                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                if let title = Self.title(under: item) {
+                    Text(title)
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 4) {
+                    if let reaction = history.reaction(of: item) {
+                        ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
+                    }
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
         }
-        .padding(8)
-        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .modifier(interaction)
+    }
+
+    /// The item's name, where its preview does not already give it. A text is named
+    /// by its first line and an untitled link by its host, and the preview shows both;
+    /// either has a line of its own only when the page it came from named it otherwise.
+    static func title(under item: Item) -> String? {
+        let title = History.title(of: item)
+        switch item.payload {
+        case .image, .file:
+            return title
+        case .link(let url):
+            return title.caseInsensitiveCompare(url.host() ?? url.absoluteString) == .orderedSame ? nil : title
+        case .text(let text):
+            guard let named = item.provenance.pageTitle ?? item.provenance.title, !named.isEmpty else { return nil }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(named) ? nil : title
+        }
+    }
+
+    /// Where the item came from, as far as nothing nearer says it: its site, unless the
+    /// heading over it or a link's own preview names that site, else its application,
+    /// unless the heading names that.
+    static func origin(of item: Item, under grouping: HistoryGrouping) -> String? {
+        var siteOfPreview: String?
+        if case .link(let url) = item.payload { siteOfPreview = HistoryGrouping.site(of: url) }
+        if grouping != .site, let site = HistoryGrouping.site(of: item), site != siteOfPreview { return site }
+        if grouping != .application, let name = item.provenance.application?.name, !name.isEmpty { return name }
+        return nil
     }
 
     private var interaction: ItemInteraction {
@@ -633,10 +680,10 @@ struct ItemCell: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.secondary.opacity(0.08))
         case .text(let text):
+            // As many lines as the preview has room for.
             Text(text)
                 .font(.callout)
-                .lineLimit(6)
-                .padding(6)
+                .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color.secondary.opacity(0.08))
         }
@@ -645,7 +692,7 @@ struct ItemCell: View {
     /// Where it came from and when it was saved: the time alone under a day's heading,
     /// which gives the day, and the date with it under any other.
     private var caption: String {
-        let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
+        let origin = Self.origin(of: item, under: history.grouping)
         let saved = item.captureDate.formatted(date: history.grouping.headingStatesDay ? .omitted : .abbreviated, time: .shortened)
         return [origin, saved].compactMap { $0 }.joined(separator: " · ")
     }

@@ -133,8 +133,12 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     static func site(of item: Item) -> String? {
         var link: URL?
         if case .link(let url) = item.payload { link = url }
-        guard let host = [item.provenance.pageURL, item.provenance.sourceURL, link].lazy.compactMap({ $0?.host() }).first(where: { !$0.isEmpty })
-        else { return nil }
+        return [item.provenance.pageURL, item.provenance.sourceURL, link].lazy.compactMap { $0.flatMap(site(of:)) }.first
+    }
+
+    /// The site an address is of: its host in lower case, without a leading `www.`.
+    static func site(of address: URL) -> String? {
+        guard let host = address.host(), !host.isEmpty else { return nil }
         let name = host.lowercased()
         return name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
     }
