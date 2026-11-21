@@ -36,6 +36,19 @@ final class RecordingController {
         }
     }
 
+    /// Whether the posts seen on sites are counted, for the Rates pane: off until the
+    /// person turns it on.
+    var countsPostsSeen: Bool {
+        get { choice.countsPostsSeen }
+        set {
+            withMutation(keyPath: \.choice) {
+                var changed = preferences.recordingChoice
+                changed.countsPostsSeen = newValue
+                preferences.recordingChoice = changed
+            }
+        }
+    }
+
     /// Whether an external reaction's own switch is on, whatever the one over all says.
     func includes(_ external: ExternalReaction) -> Bool {
         choice.includes(external)

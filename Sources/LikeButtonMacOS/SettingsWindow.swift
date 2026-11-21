@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A pane of the Settings window.
 enum SettingsPane: String, CaseIterable {
-    case general, reactions, browser
+    case general, reactions, browser, rates
 
     /// The width of every pane, so the window keeps its width from one to the next.
     static let width: CGFloat = 540
@@ -15,6 +15,7 @@ enum SettingsPane: String, CaseIterable {
         case .general: "General"
         case .reactions: "Reactions"
         case .browser: "Browser"
+        case .rates: "Rates"
         }
     }
 
@@ -23,13 +24,15 @@ enum SettingsPane: String, CaseIterable {
         case .general: "gearshape"
         case .reactions: "face.smiling"
         case .browser: "globe"
+        case .rates: "chart.xyaxis.line"
         }
     }
 }
 
 /// The window the application's settings are in, one pane to each kind: what the
 /// button does and how reactions are drawn, the reactions themselves, and the
-/// connection to the browsers with what is recorded of what is done in them. The panes are chosen in the toolbar, as in the system's
+/// connection to the browsers with what is recorded of what is done in them, and the
+/// rates of reactions given to the posts seen. The panes are chosen in the toolbar, as in the system's
 /// own applications; the window is titled by the pane shown and as tall as it needs.
 final class SettingsWindow: NSWindow {
     private let panes = PaneController()
@@ -37,15 +40,19 @@ final class SettingsWindow: NSWindow {
     /// - Parameters:
     ///   - recordingController: which external reactions are recorded; nil for one
     ///     over the preferences the click controller keeps its setting in.
+    ///   - rates: the counts the Rates pane shows; nil for those in the file the
+    ///     browser's host adds to.
     ///   - registerWithBrowsers: registers the application with the browsers in use
     ///     and says which, as `BrowserIntegration.install` does.
     init(
         catalog: ReactionCatalog,
         clickController: ClickController,
         recordingController: RecordingController? = nil,
+        rates: ReactionRateModel? = nil,
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
+        let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 300),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -64,6 +71,8 @@ final class SettingsWindow: NSWindow {
                 controller = hosting(ReactionsView(catalog: catalog), as: pane)
             case .browser:
                 controller = hosting(BrowserSettingsView(recording: recordingController, register: registerWithBrowsers), as: pane)
+            case .rates:
+                controller = hosting(RatesSettingsView(recording: recordingController, rates: rates), as: pane)
             }
             let item = NSTabViewItem(viewController: controller)
             item.label = pane.title
