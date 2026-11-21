@@ -249,6 +249,111 @@ import LikeButtonCore
         #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id))
     }
 
+    /// A pin is its picture: the application fetches it from the site's own host for
+    /// pictures and files that, with the pin's page; without it, a link to the pin.
+    @Test func aPinSavedOnPinterestIsRecordedAsItsPictureAndAsALinkWhenThatCannotBeHad() async throws {
+        let temporary = try TemporaryStore()
+        let fetched = Recorder<BrowserMediaDownload>()
+        let picture = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+        let host = host(temporary) { download in
+            fetched.record(download)
+            return download.url.lastPathComponent == "missing.jpg" ? nil : .image(picture, typeIdentifier: "public.png")
+        }
+        func report(_ action: String, pin: String, image: String?) -> Data {
+            let imagePart = image.map { #","imageURL":"\#($0)""# } ?? ""
+            return message(
+                #"{"version":1,"action":"\#(action)","externalReaction":"pinterest-save","url":"https://www.pinterest.com/pin/\#(pin)/","title":"A pin","pageURL":"https://www.pinterest.com/","pageTitle":"Pinterest"\#(imagePart)}"#
+            )
+        }
+        let saved = await host.reply(to: report("record-external-reaction", pin: "1", image: "https://i.pinimg.com/originals/aa/bb/one.jpg"))
+        #expect(saved.outcome == BrowserReply(ok: true, saved: "image"))
+        #expect(fetched.values.map(\.url.absoluteString) == ["https://i.pinimg.com/originals/aa/bb/one.jpg"])
+        #expect(fetched.values.first?.media == .image)
+        #expect(fetched.values.first?.pageURL?.absoluteString == "https://www.pinterest.com/pin/1/")
+        let item = try #require(try temporary.store.items().first)
+        #expect(item.reactionIdentifier == "pinterest-save")
+        #expect(item.provenance.sourceURL?.absoluteString == "https://i.pinimg.com/originals/aa/bb/one.jpg")
+        #expect(item.provenance.pageURL?.absoluteString == "https://www.pinterest.com/pin/1/")
+        #expect(item.provenance.title == "A pin")
+        guard case .image = item.payload else {
+            Issue.record("The pin was not recorded as its picture: \(item.payload)")
+            return
+        }
+
+        // Saved again: it is on record, and the picture is not fetched a second time.
+        let again = await host.reply(to: report("record-external-reaction", pin: "1", image: "https://i.pinimg.com/originals/aa/bb/one.jpg"))
+        #expect(again.outcome == BrowserReply(ok: true))
+        #expect(fetched.values.count == 1)
+
+        // A picture that cannot be fetched, one from another host, and none at all: a link.
+        let missing = await host.reply(to: report("record-external-reaction", pin: "2", image: "https://i.pinimg.com/originals/missing.jpg"))
+        #expect(missing.outcome == BrowserReply(ok: true, saved: "link"))
+        let elsewhere = await host.reply(to: report("record-external-reaction", pin: "3", image: "https://example.com/three.jpg"))
+        #expect(elsewhere.outcome == BrowserReply(ok: true, saved: "link"))
+        let none = await host.reply(to: report("record-external-reaction", pin: "4", image: nil))
+        #expect(none.outcome == BrowserReply(ok: true, saved: "link"))
+        #expect(fetched.values.count == 2)
+        #expect(try temporary.store.items().count == 4)
+
+        // Taken off the board, each record goes, the picture as the links do.
+        for pin in ["1", "2"] {
+            let withdrawn = await host.reply(to: report("withdraw-external-reaction", pin: pin, image: nil))
+            #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 1))
+        }
+        #expect(try temporary.store.items().count == 2)
+    }
+
+    /// No other reaction's record holds a picture, whatever a request sends with it.
+    @Test func aPictureSentWithAnyOtherReactionIsNotFetched() async throws {
+        let temporary = try TemporaryStore()
+        let fetched = Recorder<BrowserMediaDownload>()
+        let host = host(temporary) { download in
+            fetched.record(download)
+            return .image(Data([1]), typeIdentifier: "public.png")
+        }
+        let reply = await host.reply(to: message(
+            #"{"version":1,"action":"record-external-reaction","externalReaction":"github-star","url":"https://github.com/swiftlang/swift/issues","title":"swiftlang/swift","imageURL":"https://i.pinimg.com/originals/aa/bb/one.jpg"}"#
+        ))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
+        #expect(fetched.values.isEmpty)
+        let item = try #require(try temporary.store.items().first)
+        #expect(item.payload == .link(URL(string: "https://github.com/swiftlang/swift")!))
+        #expect(item.id.hasPrefix("🌟 Starred on GitHub/"))
+    }
+
+    /// Each site's reaction is recorded from that site's addresses and no other's.
+    @Test func eachSitesReactionIsRecordedUnderItsOwnReactionFromItsOwnAddresses() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        let addresses: [(ExternalReaction, String)] = [
+            (.likeOnYouTube, "https://www.youtube.com/shorts/jNQXAC9IVRw"),
+            (.upvoteOnReddit, "https://old.reddit.com/r/swift/comments/1abc2d/words/"),
+            (.saveOnReddit, "https://www.reddit.com/r/swift/comments/1abc2d/words/"),
+            (.starOnGitHub, "https://github.com/swiftlang/swift"),
+            (.likeOnBluesky, "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"),
+            (.saveOnBluesky, "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"),
+            (.saveOnPinterest, "https://www.pinterest.com/pin/99360735500167749/"),
+        ]
+        for (external, address) in addresses {
+            let reply = await host.reply(to: message(
+                #"{"version":1,"action":"record-external-reaction","externalReaction":"\#(external.rawValue)","url":"\#(address)"}"#
+            ))
+            #expect(reply.outcome == BrowserReply(ok: true, saved: "link"), "\(external.rawValue)")
+            // The same address is no subject of a reaction on another site.
+            let other: ExternalReaction = external.site == .x ? .starOnGitHub : .likeOnX
+            let refused = await host.reply(to: message(
+                #"{"version":1,"action":"record-external-reaction","externalReaction":"\#(other.rawValue)","url":"\#(address)"}"#
+            ))
+            #expect(refused.outcome == .failure(.notSubject), "\(other.rawValue) at \(address)")
+        }
+        let items = try temporary.store.items()
+        #expect(Set(items.map(\.reactionIdentifier)) == Set(addresses.map(\.0.rawValue)))
+        #expect(items.count == addresses.count)
+        // None of them is offered to the browser to save under.
+        let list = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id))
+    }
+
     @Test func aReportForAnAddressThatIsNoPostRecordsNothing() async throws {
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message(
@@ -270,7 +375,7 @@ import LikeButtonCore
         #expect(refused.outcome == .failure(.notRecorded))
         // The browser learns from the same reply that the record is off, and that
         // the record of another gesture on the same site is not.
-        #expect(refused.recordedExternalReactions == ["x-bookmark"])
+        #expect(refused.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(try temporary.store.items().isEmpty)
         #expect(temporary.store.reaction(holding: .likeOnX) == nil)
 
@@ -292,31 +397,31 @@ import LikeButtonCore
         let host = host(temporary)
         let list = message(#"{"version":1,"action":"list-reactions"}"#)
         let first = await host.reply(to: list)
-        #expect(first.recordedExternalReactions == ["x-bookmark", "x-like"])
-        #expect(first.includedExternalReactions == ["x-bookmark", "x-like"])
+        #expect(first.recordedExternalReactions == everyIdentifier())
+        #expect(first.includedExternalReactions == everyIdentifier())
         #expect(first.recordsExternalReactions == true)
 
         let off = await host.reply(to: message(
             #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
         ))
         #expect(off.outcome == BrowserReply(ok: true))
-        #expect(off.recordedExternalReactions == ["x-bookmark"])
-        #expect(off.includedExternalReactions == ["x-bookmark"])
+        #expect(off.recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(off.includedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(off.recordsExternalReactions == true)
         #expect(off.revision == NativeMessagingHost.revision(of: host.browserReactions()))
         // It is kept: a host started for the next request reads it.
-        #expect(await self.host(temporary).reply(to: list).recordedExternalReactions == ["x-bookmark"])
+        #expect(await self.host(temporary).reply(to: list).recordedExternalReactions == everyIdentifier(but: .likeOnX))
         let save = await host.reply(to: message(
             #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
         ))
-        #expect(save.recordedExternalReactions == ["x-bookmark"])
-        #expect(await host.reply(to: message("not JSON")).recordedExternalReactions == ["x-bookmark"])
+        #expect(save.recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(await host.reply(to: message("not JSON")).recordedExternalReactions == everyIdentifier(but: .likeOnX))
 
         let on = await host.reply(to: message(
             #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#
         ))
         #expect(on.outcome == BrowserReply(ok: true))
-        #expect(on.recordedExternalReactions == ["x-bookmark", "x-like"])
+        #expect(on.recordedExternalReactions == everyIdentifier())
         // The setting makes no reaction's folder: that is made at the first like.
         #expect(temporary.store.reaction(holding: .likeOnX) == nil)
     }
@@ -330,7 +435,7 @@ import LikeButtonCore
         #expect(stopped.outcome == BrowserReply(ok: true))
         #expect(stopped.recordsExternalReactions == false)
         #expect(stopped.recordedExternalReactions == [])
-        #expect(stopped.includedExternalReactions == ["x-like"])
+        #expect(stopped.includedExternalReactions == everyIdentifier(but: .bookmarkOnX))
         let refused = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
         #expect(refused.outcome == .failure(.notRecorded))
         #expect(try temporary.store.items().isEmpty)
@@ -339,7 +444,7 @@ import LikeButtonCore
             #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-bookmark","recorded":true}"#
         ))
         #expect(included.recordedExternalReactions == [])
-        #expect(included.includedExternalReactions == ["x-bookmark", "x-like"])
+        #expect(included.includedExternalReactions == everyIdentifier())
         _ = await host.reply(to: message(
             #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-bookmark","recorded":false}"#
         ))
@@ -347,7 +452,7 @@ import LikeButtonCore
         // On again, what was chosen is back: the like recorded, the bookmark not.
         let resumed = await host.reply(to: message(#"{"version":1,"action":"set-recording","recorded":true}"#))
         #expect(resumed.recordsExternalReactions == true)
-        #expect(resumed.recordedExternalReactions == ["x-like"])
+        #expect(resumed.recordedExternalReactions == everyIdentifier(but: .bookmarkOnX))
         #expect(await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#)).saved == "link")
         let bookmark = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(bookmarkReport)}"#))
         #expect(bookmark.outcome == .failure(.notRecorded))
@@ -360,7 +465,7 @@ import LikeButtonCore
             await host.reply(to: message(#"{"version":1,"action":"set-external-reaction-recorded"\#(fields)}"#))
         }
         #expect(await reply(#","recorded":false"#).outcome == .failure(.missingExternalReaction))
-        #expect(await reply(#","externalReaction":"youtube-like","recorded":false"#).outcome == .failure(.unknownExternalReaction("youtube-like")))
+        #expect(await reply(#","externalReaction":"mastodon-favourite","recorded":false"#).outcome == .failure(.unknownExternalReaction("mastodon-favourite")))
         #expect(await reply(#","externalReaction":"x-like""#).outcome == .failure(.missingRecorded))
         // Anything but true or false is no request this version reads.
         #expect(await reply(#","externalReaction":"x-like","recorded":"no""#).outcome == .failure(.unreadable))
@@ -377,7 +482,7 @@ import LikeButtonCore
             #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
         ))
         #expect(reply.outcome == .failure(.settingNotKept))
-        #expect(reply.recordedExternalReactions == ["x-bookmark", "x-like"])
+        #expect(reply.recordedExternalReactions == everyIdentifier())
         let stopped = await host(temporary).reply(to: message(#"{"version":1,"action":"set-recording","recorded":false}"#))
         #expect(stopped.outcome == .failure(.settingNotKept))
         #expect(stopped.recordsExternalReactions == true)
@@ -388,25 +493,25 @@ import LikeButtonCore
         let file = settingsFile(temporary)
         let setting = RecordingSetting.file(file)
         #expect(setting.choice() == .everything)
-        #expect(setting.choice().recorded == [.likeOnX, .bookmarkOnX])
+        #expect(setting.choice().recorded == everyExternalReaction())
 
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // A later version turned off a record this one does not know.
-        try Data(#"{"version":2,"recordsExternalReactions":true,"excludedExternalReactions":["youtube-like"]}"#.utf8).write(to: file)
-        #expect(setting.choice().recorded == [.likeOnX, .bookmarkOnX])
+        try Data(#"{"version":2,"recordsExternalReactions":true,"excludedExternalReactions":["mastodon-favourite"]}"#.utf8).write(to: file)
+        #expect(setting.choice().recorded == everyExternalReaction())
         try setting.setIncluded(.likeOnX, false)
         try setting.setIncluded(.likeOnX, false)
-        #expect(setting.choice().recorded == [.bookmarkOnX])
+        #expect(setting.choice().recorded == everyExternalReaction(but: .likeOnX))
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-        #expect(written?["excludedExternalReactions"] as? [String] == ["x-like", "youtube-like"])
+        #expect(written?["excludedExternalReactions"] as? [String] == ["mastodon-favourite", "x-like"])
         #expect(written?["recordsExternalReactions"] as? Bool == true)
         #expect(written?["version"] as? Int == 2)
         try setting.setIncluded(.likeOnX, true)
-        #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["excludedExternalReactions"] as? [String] == ["youtube-like"])
+        #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["excludedExternalReactions"] as? [String] == ["mastodon-favourite"])
 
         try setting.setRecording(false)
         #expect(setting.choice().recorded == [])
-        #expect(setting.choice().included == [.likeOnX, .bookmarkOnX])
+        #expect(setting.choice().included == everyExternalReaction())
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["recordsExternalReactions"] as? Bool == false)
 
         // A file from before everything was recorded unless turned off says nothing
@@ -416,7 +521,7 @@ import LikeButtonCore
         try Data("not JSON".utf8).write(to: file)
         #expect(setting.choice() == .everything)
         try setting.setIncluded(.bookmarkOnX, false)
-        #expect(setting.choice().recorded == [.likeOnX])
+        #expect(setting.choice().recorded == everyExternalReaction(but: .bookmarkOnX))
     }
 
     @Test func theEnvironmentNamesAnotherFileToKeepTheSettingIn() throws {
@@ -426,7 +531,7 @@ import LikeButtonCore
         let file = settingsFile(temporary)
         let replaced = try #require(RecordingSetting.replaced(environment: [RecordingSetting.environmentKey: file.path(percentEncoded: false)]))
         try replaced.setIncluded(.likeOnX, false)
-        #expect(RecordingSetting.file(file).choice().recorded == [.bookmarkOnX])
+        #expect(RecordingSetting.file(file).choice().recorded == everyExternalReaction(but: .likeOnX))
     }
 
     @Test func theHostCommandKeepsItsSettingWhereProgramsKeepSettings() {
@@ -673,4 +778,14 @@ extension BrowserReply {
         reply.includedExternalReactions = nil
         return reply
     }
+}
+
+/// Every external reaction but those named: what is recorded with their switches off.
+private func everyExternalReaction(but excluded: ExternalReaction...) -> [ExternalReaction] {
+    ExternalReaction.allCases.filter { !excluded.contains($0) }
+}
+
+/// The same by identifier, in the order a reply lists them.
+private func everyIdentifier(but excluded: ExternalReaction...) -> [String] {
+    ExternalReaction.allCases.filter { !excluded.contains($0) }.map(\.rawValue).sorted()
 }

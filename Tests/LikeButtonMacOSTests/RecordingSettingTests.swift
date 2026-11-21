@@ -16,13 +16,13 @@ import LikeButtonCore
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
         #expect(preferences.recordingChoice == .everything)
-        #expect(preferences.recordingChoice.recorded == [.likeOnX, .bookmarkOnX])
+        #expect(preferences.recordingChoice.recorded == everyExternalReaction())
 
         var choice = preferences.recordingChoice
         choice.setIncluded(.likeOnX, false)
         choice.setIncluded(.likeOnX, false)
         preferences.recordingChoice = choice
-        #expect(preferences.recordingChoice.recorded == [.bookmarkOnX])
+        #expect(preferences.recordingChoice.recorded == everyExternalReaction(but: .likeOnX))
         #expect(preferences.defaults.stringArray(forKey: Preferences.excludedExternalReactionsKey) == ["x-like"])
         #expect(Preferences(defaults: preferences.defaults).recordingChoice == choice)
 
@@ -38,25 +38,25 @@ import LikeButtonCore
         #expect(choice.recorded == [])
         #expect(!choice.records(.likeOnX))
         #expect(choice.includes(.likeOnX))
-        #expect(choice.included == [.likeOnX])
+        #expect(choice.included == everyExternalReaction(but: .bookmarkOnX))
 
         choice.isRecording = true
-        #expect(choice.recorded == [.likeOnX])
+        #expect(choice.recorded == everyExternalReaction(but: .bookmarkOnX))
         #expect(!choice.records(.bookmarkOnX))
     }
 
     @Test func whatALaterVersionTurnedOffIsLeftAsItIs() throws {
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        preferences.defaults.set(["youtube-like"], forKey: Preferences.excludedExternalReactionsKey)
-        #expect(preferences.recordingChoice.recorded == [.likeOnX, .bookmarkOnX])
+        preferences.defaults.set(["mastodon-favourite"], forKey: Preferences.excludedExternalReactionsKey)
+        #expect(preferences.recordingChoice.recorded == everyExternalReaction())
         var choice = preferences.recordingChoice
         choice.setIncluded(.likeOnX, false)
         preferences.recordingChoice = choice
-        #expect(preferences.defaults.stringArray(forKey: Preferences.excludedExternalReactionsKey) == ["x-like", "youtube-like"])
+        #expect(preferences.defaults.stringArray(forKey: Preferences.excludedExternalReactionsKey) == ["mastodon-favourite", "x-like"])
         choice.setIncluded(.likeOnX, true)
         preferences.recordingChoice = choice
-        #expect(preferences.defaults.stringArray(forKey: Preferences.excludedExternalReactionsKey) == ["youtube-like"])
+        #expect(preferences.defaults.stringArray(forKey: Preferences.excludedExternalReactionsKey) == ["mastodon-favourite"])
     }
 
     /// What was kept while nothing was recorded until turned on is not read: that
@@ -81,13 +81,13 @@ import LikeButtonCore
         controller.setIncluded(.likeOnX, false)
         #expect(changeCount == 1)
         #expect(!controller.includes(.likeOnX))
-        #expect(preferences.recordingChoice.recorded == [.bookmarkOnX])
+        #expect(preferences.recordingChoice.recorded == everyExternalReaction(but: .likeOnX))
 
         withObservationTracking { _ = controller.isRecording } onChange: { changeCount += 1 }
         controller.isRecording = false
         #expect(changeCount == 2)
         #expect(preferences.recordingChoice.recorded == [])
-        #expect(preferences.recordingChoice.included == [.bookmarkOnX])
+        #expect(preferences.recordingChoice.included == everyExternalReaction(but: .likeOnX))
 
         // The host, another process, turns it on again: the preferences are read again.
         withObservationTracking { _ = controller.isRecording } onChange: { changeCount += 1 }
@@ -142,11 +142,11 @@ import LikeButtonCore
         )
         let list = Data(#"{"version":1,"action":"list-reactions"}"#.utf8)
         let like = Data(#"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1"}"#.utf8)
-        #expect(await host.reply(to: list).recordedExternalReactions == ["x-bookmark", "x-like"])
+        #expect(await host.reply(to: list).recordedExternalReactions == everyIdentifier())
 
         // Turned off in the Settings window: the host started for the next like refuses it.
         RecordingController(preferences: preferences).setIncluded(.likeOnX, false)
-        #expect(await host.reply(to: list).recordedExternalReactions == ["x-bookmark"])
+        #expect(await host.reply(to: list).recordedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(await host.reply(to: like).error == BrowserRequestError.notRecorded.message)
         #expect(announcements.count == 0)
 
@@ -155,7 +155,7 @@ import LikeButtonCore
             #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#.utf8
         ))
         #expect(on.ok)
-        #expect(on.recordedExternalReactions == ["x-bookmark", "x-like"])
+        #expect(on.recordedExternalReactions == everyIdentifier())
         #expect(preferences.recordingChoice == .everything)
         #expect(announcements.count == 1)
         #expect(await host.reply(to: like).saved == "link")
@@ -207,10 +207,26 @@ import LikeButtonCore
     }
 
     @Test func theBrowserPaneHasASwitchForEachGestureUnderItsSiteWithWhatIsKept() {
-        #expect(ExternalReaction.Site.allCases.map(\.name) == ["X"])
+        #expect(ExternalReaction.Site.allCases.map(\.name) == ["X", "YouTube", "Reddit", "GitHub", "Bluesky", "Pinterest"])
         #expect(ExternalReaction.reactions(on: .x).map(\.gesture.recordTitle) == ["Likes", "Bookmarks"])
-        #expect(ExternalReaction.allCases.map(\.recordTitle) == ["Likes on X", "Bookmarks on X"])
+        #expect(ExternalReaction.reactions(on: .reddit).map(\.gesture.recordTitle) == ["Upvotes", "Saves"])
+        #expect(ExternalReaction.reactions(on: .gitHub).map(\.gesture.recordTitle) == ["Stars"])
+        // Every external reaction has a switch under one site, and no site is without one.
+        #expect(ExternalReaction.Site.allCases.flatMap(ExternalReaction.reactions(on:)) == ExternalReaction.allCases)
+        #expect(ExternalReaction.Site.allCases.allSatisfy { !ExternalReaction.reactions(on: $0).isEmpty })
         #expect(BrowserSettingsView.recordNote.contains("Nothing is recorded in a private window."))
-        #expect(BrowserSettingsView.noticeText == "Likes on X and Bookmarks on X are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
+        #expect(BrowserSettingsView.recordNote.contains("or a pin as its picture"))
+        #expect(BrowserSettingsView.sitesTitle == "On Each Site")
+        #expect(BrowserSettingsView.noticeText == "The likes, bookmarks, upvotes, saves, and stars you give on X, YouTube, Reddit, GitHub, Bluesky, and Pinterest are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
     }
+}
+
+/// Every external reaction but those named: what is recorded with their switches off.
+private func everyExternalReaction(but excluded: ExternalReaction...) -> [ExternalReaction] {
+    ExternalReaction.allCases.filter { !excluded.contains($0) }
+}
+
+/// The same by identifier, in the order a reply lists them.
+private func everyIdentifier(but excluded: ExternalReaction...) -> [String] {
+    ExternalReaction.allCases.filter { !excluded.contains($0) }.map(\.rawValue).sorted()
 }
