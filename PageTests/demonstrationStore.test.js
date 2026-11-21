@@ -16,8 +16,11 @@ import {
   fileNameSafe,
   folderName,
   freeName,
+  originShownUnder,
   reactionProblem,
+  siteOf,
   titleOf,
+  titleShownUnder,
 } from "../docs/demonstrationStore.js";
 
 const afternoon = new Date(2026, 10, 19, 14, 2, 30);
@@ -53,6 +56,26 @@ test("a capture is titled by what it is called, or failing that what it is", () 
   assert.equal(titleOf({ kind: "text", text: "\nFirst line.\nSecond line." }), "First line.");
   assert.equal(titleOf({ kind: "text", text: "   " }), "Text");
   assert.equal(titleOf({ kind: "files", fileName: "Packing list.pdf" }), "Packing list");
+});
+
+test("a cell of the history says nothing its preview already does", () => {
+  const store = new DemonstrationStore();
+  const saved = (capture) => store.save("thumbs-up", capture, afternoon);
+  // A text's name is its first line and an untitled link's is its host: the preview shows both.
+  assert.equal(titleShownUnder(saved({ kind: "text", text: "First line.\nSecond line." })), null);
+  assert.equal(titleShownUnder(saved({ kind: "links", address: "https://Tabler.io/icons" })), null);
+  assert.equal(titleShownUnder(saved({ kind: "links", title: "Tabler Icons", address: "https://tabler.io/icons" })), "Tabler Icons");
+  assert.equal(titleShownUnder(saved({ kind: "images", fileName: "IMG_0042.jpeg" })), "IMG_0042");
+  assert.equal(titleShownUnder(saved({ kind: "files", fileName: "Packing list.pdf" })), "Packing list");
+
+  assert.equal(siteOf("https://WWW.Example.com/a"), "example.com");
+  assert.equal(siteOf("not an address"), null);
+  assert.equal(siteOf(null), null);
+  // A link dragged from a page comes from its own site, which its preview names.
+  assert.equal(originShownUnder(saved({ kind: "links", address: "https://www.example.com/a", source: "example.com" })), null);
+  assert.equal(originShownUnder(saved({ kind: "links", address: "https://tabler.io/icons", source: "Safari" })), "Safari");
+  assert.equal(originShownUnder(saved({ kind: "images", fileName: "a.png", source: "example.com" })), "example.com");
+  assert.equal(originShownUnder(saved({ kind: "text", text: "words" })), null);
 });
 
 test("a link is a .webloc, text a .txt, and a file keeps its extension", () => {
