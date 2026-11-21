@@ -7,6 +7,9 @@ struct Preferences {
     static let buttonOriginKey = "ButtonOrigin"
     static let symbolStyleKey = "SymbolStyle"
     static let historyGroupingKey = "HistoryGrouping"
+    static let historyLayoutKey = "HistoryLayout"
+    static let historySortColumnKey = "HistorySortColumn"
+    static let historySortAscendingKey = "HistorySortAscending"
 
     let defaults: UserDefaults
 
@@ -33,6 +36,26 @@ struct Preferences {
     var historyGrouping: HistoryGrouping {
         get { defaults.string(forKey: Self.historyGroupingKey).flatMap(HistoryGrouping.init(rawValue:)) ?? .day }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.historyGroupingKey) }
+    }
+
+    /// How the history lays its items out: as a grid, unless the person chose otherwise.
+    var historyLayout: HistoryLayout {
+        get { defaults.string(forKey: Self.historyLayoutKey).flatMap(HistoryLayout.init(rawValue:)) ?? .grid }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.historyLayoutKey) }
+    }
+
+    /// The order of the history's list: newest first, unless the person chose otherwise.
+    var historySort: HistorySort {
+        get {
+            guard let column = defaults.string(forKey: Self.historySortColumnKey).flatMap(HistoryColumn.init(rawValue:)),
+                  defaults.object(forKey: Self.historySortAscendingKey) is Bool
+            else { return .newestFirst }
+            return HistorySort(column: column, isAscending: defaults.bool(forKey: Self.historySortAscendingKey))
+        }
+        nonmutating set {
+            defaults.set(newValue.column.rawValue, forKey: Self.historySortColumnKey)
+            defaults.set(newValue.isAscending, forKey: Self.historySortAscendingKey)
+        }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was

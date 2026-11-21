@@ -17,6 +17,17 @@ enum ItemKind: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// What one item of the kind is called, as the list's column says it.
+    var singularTitle: String {
+        switch self {
+        case .images: "Image"
+        case .videos: "Video"
+        case .links: "Link"
+        case .text: "Text"
+        case .files: "File"
+        }
+    }
+
     /// The SF Symbol shown beside the kind.
     var symbolName: String {
         switch self {
@@ -47,10 +58,20 @@ final class History {
     }
     /// Words every shown item must contain, in its name, titles, addresses or text.
     var searchText = ""
-    /// What the shown items are gathered by. It is kept for the next launch.
+    /// What the shown items are gathered by, in the grid. It is kept for the next launch.
     var grouping: HistoryGrouping {
         didSet { if grouping != oldValue { preferences?.historyGrouping = grouping } }
     }
+    /// How the shown items are laid out. It is kept for the next launch.
+    var layout: HistoryLayout {
+        didSet { if layout != oldValue { preferences?.historyLayout = layout } }
+    }
+    /// The order of the list. It is kept for the next launch.
+    var sort: HistorySort {
+        didSet { if sort != oldValue { preferences?.historySort = sort } }
+    }
+    /// The sizes of the items' files read so far, which the list shows and sorts by.
+    @ObservationIgnored private var byteCounts: [Item.ID: Int?] = [:]
     /// The identifiers of the selected items.
     var selection: Set<Item.ID> = []
     /// The item a Shift-click or Shift-arrow extends the selection from.
@@ -69,6 +90,8 @@ final class History {
         self.catalog = catalog ?? ReactionCatalog(store: store)
         self.preferences = preferences
         grouping = preferences?.historyGrouping ?? .day
+        layout = preferences?.historyLayout ?? .grid
+        sort = preferences?.historySort ?? .newestFirst
         reload()
     }
 
@@ -77,6 +100,7 @@ final class History {
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
         items = (try? store.items()) ?? []
+        byteCounts = [:]
         let existing = Set(items.map(\.id))
         selection.formIntersection(existing)
         if let anchor = selectionAnchor, !existing.contains(anchor) { selectionAnchor = nil }
@@ -106,11 +130,90 @@ final class History {
     }
 
     /// The items the window shows, in the order it shows them: those of the section
-    /// that match the search, newest first, or gathered by origin when grouped by one.
-    /// The selection, the keys and a review all go by this order.
+    /// that match the search. In the grid they are newest first, or gathered by origin
+    /// when grouped by one; in the list they are in the list's order. The selection,
+    /// the keys and a review all go by this order.
     var visibleItems: [Item] {
         let matching = matchingItems
-        return grouping.isByTime ? matching : grouping.groups(of: matching).flatMap(\.items)
+        switch layout {
+        case .grid: return grouping.isByTime ? matching : grouping.groups(of: matching).flatMap(\.items)
+        case .list: return sorted(matching)
+        }
+    }
+
+    // MARK: - The list's order
+
+    /// The size of an item's file in bytes; nil for a folder, and for a file that
+    /// cannot be read.
+    func byteCount(of item: Item) -> Int? {
+        if let known = byteCounts[item.id] { return known }
+        let values = try? store.fileURL(of: item).resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+        let count = values?.isDirectory == true ? nil : values?.fileSize
+        byteCounts[item.id] = .some(count)
+        return count
+    }
+
+    /// What a column of the list says of an item; nil where it has nothing to say.
+    func text(in column: HistoryColumn, of item: Item) -> String? {
+        switch column {
+        case .title: Self.title(of: item)
+        case .reaction: reaction(of: item)?.title
+        case .kind: Self.kind(of: item).singularTitle
+        case .site: HistoryGrouping.site(of: item)
+        case .application: HistoryGrouping.application(of: item)
+        case .date: item.captureDate.formatted(date: .numeric, time: .shortened)
+        case .size: byteCount(of: item).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+        }
+    }
+
+    /// Sorts the list by a column, as a click on its heading does.
+    func sort(by column: HistoryColumn) {
+        sort = sort.choosing(column)
+    }
+
+    /// Items, given newest first, in the list's order. Items that are equal in the
+    /// column sorted by stay newest first, and those with nothing in it come last
+    /// whichever way the column is sorted.
+    private func sorted(_ items: [Item]) -> [Item] {
+        switch sort.column {
+        case .title: ordered(items, by: Self.compareText) { History.title(of: $0) }
+        case .reaction:
+            // In the order of the button, which is the order the sidebar lists them in.
+            ordered(items, by: Self.compare) { item in reactions.firstIndex { $0.id == item.reactionIdentifier } }
+        case .kind: ordered(items, by: Self.compare) { ItemKind.allCases.firstIndex(of: Self.kind(of: $0)) }
+        case .site: ordered(items, by: Self.compareText) { HistoryGrouping.site(of: $0) }
+        case .application: ordered(items, by: Self.compareText) { HistoryGrouping.application(of: $0) }
+        case .date: sort.isAscending ? items.reversed() : items
+        case .size: ordered(items, by: Self.compare) { byteCount(of: $0) }
+        }
+    }
+
+    private static func compare<Value: Comparable>(_ one: Value, _ other: Value) -> ComparisonResult {
+        one < other ? .orderedAscending : one > other ? .orderedDescending : .orderedSame
+    }
+
+    /// Text as the Finder orders it: without regard to case, and a 2 before a 10.
+    private static func compareText(_ one: String, _ other: String) -> ComparisonResult {
+        one.localizedStandardCompare(other)
+    }
+
+    /// Items in the order of a value each has or lacks, the way the list is sorted.
+    private func ordered<Value>(
+        _ items: [Item], by compare: (Value, Value) -> ComparisonResult, _ value: (Item) -> Value?
+    ) -> [Item] {
+        let ascending: ComparisonResult = sort.isAscending ? .orderedAscending : .orderedDescending
+        return items.enumerated().map { (place: $0.offset, item: $0.element, value: value($0.element)) }
+            .sorted { one, other in
+                switch (one.value, other.value) {
+                case (nil, nil): return one.place < other.place
+                case (nil, _): return false
+                case (_, nil): return true
+                case (let left?, let right?):
+                    let result = compare(left, right)
+                    return result == .orderedSame ? one.place < other.place : result == ascending
+                }
+            }
+            .map(\.item)
     }
 
     /// Everything a search looks through for an item.
@@ -195,8 +298,9 @@ final class History {
     /// or takes the last item of a shorter row. Returns the item moved to.
     @discardableResult
     func moveSelection(vertically direction: Int, extending: Bool = false) -> Item.ID? {
-        // A review has no rows: up and down are the item before and the item after.
-        if isReviewing { return moveSelection(by: direction) }
+        // A review has no rows, and a list one item to a row: up and down are the item
+        // before and the item after.
+        if isReviewing || layout == .list { return moveSelection(by: direction, extending: extending) }
         let columns = max(columnCount, 1)
         var rows: [[Item.ID]] = []
         for group in visibleGroups() {
