@@ -46,38 +46,38 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
 
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
+    private var reloadGeneration = 0
+    private var reloadTask: Task<Void, Never>?
+    private var pendingConfirmationReactionID: String?
 
     override init() {
         let store = ItemStore(rootDirectory: StoreLocation.directory())
         Self.prepare(store)
-        catalog = ReactionCatalog(store: store, preferences: preferences)
+        let snapshot = store.snapshot(preparing: false)
+        catalog = ReactionCatalog(store: store, preferences: preferences, snapshot: snapshot)
         captureController = CaptureController(store: store)
-        history = History(store: store, catalog: catalog, preferences: preferences)
+        history = History(store: store, catalog: catalog, preferences: preferences, snapshot: snapshot)
         clickController = ClickController(preferences: preferences, captureController: captureController)
         recordingController = RecordingController(preferences: preferences)
         super.init()
-        captureController.itemsDidChange = { [history] in history.reload() }
-        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [catalog, history] in
+        captureController.itemsDidChange = { [weak self] in
+            self?.reloadStoreSynchronously()
+        }
+        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] in
             MainActor.assumeIsolated {
-                catalog.reload()
-                history.reload()
+                self?.reloadStoreInBackground()
             }
         }
     }
 
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
 
-    /// Makes the reactions' folders ready; moves the old store's items in, when the
-    /// store is in its default place; and clears what interrupted saves left behind.
+    /// Makes the reactions' folders ready and clears what interrupted saves left behind.
     private static func prepare(_ store: ItemStore) {
         do {
             try store.prepareReactions()
         } catch {
             logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
-        }
-        if StoreLocation.replacedDirectory() == nil, LegacyStore.hasItems(at: StoreLocation.legacyDirectory) {
-            let outcome = LegacyStore.migrate(from: StoreLocation.legacyDirectory, into: store)
-            logger.notice("Moved \(outcome.moved) items from the old store; \(outcome.kept) could not be moved.")
         }
         // A save takes seconds; an hour leaves any save still running alone.
         store.removeAbandonedStaging(olderThan: 60 * 60)
@@ -158,15 +158,39 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    private func reloadStoreSynchronously() {
+        let snapshot = history.store.snapshot(preparing: false)
+        catalog.apply(snapshot)
+        history.apply(snapshot)
+    }
+
+    private func reloadStoreInBackground(confirming reactionIdentifier: String? = nil) {
+        if let reactionIdentifier { pendingConfirmationReactionID = reactionIdentifier }
+        reloadGeneration += 1
+        let generation = reloadGeneration
+        let store = history.store
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in
+            let snapshot = await Task.detached(priority: .userInitiated) {
+                store.snapshot(preparing: true)
+            }.value
+            guard !Task.isCancelled, let self, self.reloadGeneration == generation else { return }
+            self.catalog.apply(snapshot)
+            self.history.apply(snapshot)
+            if let identifier = self.pendingConfirmationReactionID {
+                self.pendingConfirmationReactionID = nil
+                // An external reaction has no place on the button to confirm it at.
+                if let reaction = self.catalog.reactions.first(where: { $0.id == identifier }) {
+                    self.panel?.dropView.showConfirmation(for: reaction)
+                }
+            }
+        }
+    }
+
     private func itemsDidChangeElsewhere(_ announcement: NativeMessagingHost.Announcement) {
         guard announcement.storePath == NativeMessagingHost.storePath(of: history.store.rootDirectory) else { return }
         // The host may have made a reaction for what it stored, as for the first like on record.
-        catalog.reload()
-        history.reload()
-        // An external reaction has no place on the button to confirm it at.
-        if let reaction = catalog.reactions.first(where: { $0.id == announcement.reactionIdentifier }) {
-            panel?.dropView.showConfirmation(for: reaction)
-        }
+        reloadStoreInBackground(confirming: announcement.reactionIdentifier)
     }
 
     /// Saves the clipboard under a reaction and marks the reaction on the button, or
@@ -292,9 +316,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     @objc private func showHistory() {
-        history.reload()
+        reloadStoreSynchronously()
         if historyWindow == nil {
-            historyWindow = HistoryWindow(history: history)
+            historyWindow = HistoryWindow(history: history) { [weak self] in
+                self?.showReactions()
+            }
         }
         NSApplication.shared.activate()
         historyWindow?.makeKeyAndOrderFront(nil)

@@ -343,7 +343,7 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, external reactions and their record, and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, and external reactions and their record; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
@@ -378,10 +378,7 @@ the browser tests use both, and leave a person's store and settings alone.
   identifier survives renaming, so the browser's menus and items still name the same
   reaction. The record is a file, not an attribute on the folder, because a file goes
   wherever the folder does: through an archive, a synchronised folder, or a disk in a
-  format with no attributes, to any platform. Versions before this kept it as an
-  extended attribute on the folder; that is read where a folder has no file, the file
-  is then written from it, and the attribute is left in place for such a version still
-  running. A folder with no record is read with an identifier made from its name, the
+  format with no attributes, to any platform. A folder with no record is read with an identifier made from its name, the
   same in every process, and the application then records it; a copy that repeats
   another folder's identifier is given its own. The order is the hidden
   `.reaction-order` file, one identifier per
@@ -595,11 +592,6 @@ the browser tests use both, and leave a person's store and settings alone.
   so a mistaken deletion can be put back from the Trash. On Linux the Trash is the
   home trash of the freedesktop.org specification, which file managers show and put
   back from, and on Windows it is the Recycle Bin.
-- **The first format is moved in once.** Versions before this kept one directory per
-  item under `~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`.
-  At launch, when the store is in its default place, each old item is copied into its
-  reaction's folder with its record and only then removed from the old store; an item
-  that cannot be read stays where it was. There is no expiry and no size limit.
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
 - **A cell takes clicks only inside its frame.** An image scaled to fill is drawn
@@ -676,7 +668,7 @@ the browser tests use both, and leave a person's store and settings alone.
   that tab. The application fetches an image by its address; when that fails, for
   example for an image behind a sign-in, a link to the image is stored instead.
 - **The exception for X.** A bar that opens on a right-click needs a script in the page
-  before the click, so `mediaBar.js` runs on x.com, twitter.com and their `mobile.`
+  before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com and their `mobile.`
   hosts, and nowhere else. It only listens for the right-click and adds the bar; it
   cancels and stops nothing, and a click counts only when the person made it, not the
   page's own script. The one site the service worker may read is X's embedding service,

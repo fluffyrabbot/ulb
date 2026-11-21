@@ -77,39 +77,52 @@ public struct ItemStore: Sendable {
         guard let reaction = reactions().first(where: { $0.id == reaction.id }) else {
             throw StoreError.unknownReaction(reaction.id)
         }
+        return try withStagingDirectory { staging in
+            let (file, fileExtension) = try stage(capture.content, in: staging)
+            let record = Record(
+                version: Self.recordVersion,
+                captureDate: Self.milliseconds(of: date),
+                provenance: Provenance(
+                    method: method,
+                    externalReaction: externalReaction?.rawValue,
+                    application: application,
+                    sourceURL: capture.sourceURL,
+                    title: capture.title,
+                    pageURL: capture.pageURL,
+                    pageTitle: capture.pageTitle
+                )
+            )
+            try Self.writeMetadata(record: record, on: file, allowOnlyLackOfRoom: true)
+
+            let folder = folder(of: reaction)
+            let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
+            let placed = try Self.place(file, in: folder, stem: stem, fileExtension: fileExtension)
+            return try item(at: placed, reaction: reaction)
+        }
+    }
+
+    /// Creates a temporary staging directory under `.incoming` and removes it once `body` finishes.
+    func withStagingDirectory<T>(_ body: (URL) throws -> T) throws -> T {
         let fileManager = FileManager.default
         let staging = incomingDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
         // Empty once the item has been moved into place; holding what is left otherwise.
         defer { try? fileManager.removeItem(at: staging) }
+        return try body(staging)
+    }
 
-        let (file, fileExtension) = try stage(capture.content, in: staging)
-        let record = Record(
-            version: Self.recordVersion,
-            captureDate: Self.milliseconds(of: date),
-            provenance: Provenance(
-                method: method,
-                externalReaction: externalReaction?.rawValue,
-                application: application,
-                sourceURL: capture.sourceURL,
-                title: capture.title,
-                pageURL: capture.pageURL,
-                pageTitle: capture.pageTitle
-            )
-        )
+    /// Writes the store's record and `WhereFrom` extended attributes onto `file`.
+    static func writeMetadata(record: Record, on file: URL, allowOnlyLackOfRoom: Bool) throws {
         // The record first: it is the one the history reads, and room may be short.
         do {
             try ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: file)
-        } catch ExtendedAttribute.Failure.lackOfRoom {
+        } catch ExtendedAttribute.Failure.lackOfRoom where allowOnlyLackOfRoom {
             // The content is kept without its record, as a file put in by other means is.
+        } catch {
+            if allowOnlyLackOfRoom { throw error }
         }
         let whereFrom = [record.provenance.sourceURL, record.provenance.pageURL].compactMap { $0?.absoluteString }
         if !whereFrom.isEmpty { try? WhereFrom.write(whereFrom, on: file) }
-
-        let folder = folder(of: reaction)
-        let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
-        let placed = try Self.place(file, in: folder, stem: stem, fileExtension: fileExtension)
-        return try item(at: placed, reaction: reaction)
     }
 
     /// Writes the content as one file under the staging directory. Returns the file and
@@ -165,11 +178,19 @@ public struct ItemStore: Sendable {
     /// The start of a new item's file name: the minute it was captured, in local time,
     /// so the Finder lists a folder in the order of capture.
     static func datePrefix(of date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd HH.mm"
-        return formatter.string(from: date)
+        let components = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
+        let year = padded(components.year ?? 0, width: 4)
+        let month = padded(components.month ?? 0, width: 2)
+        let day = padded(components.day ?? 0, width: 2)
+        let hour = padded(components.hour ?? 0, width: 2)
+        let minute = padded(components.minute ?? 0, width: 2)
+        return "\(year)-\(month)-\(day) \(hour).\(minute)"
+    }
+
+    static func padded(_ value: Int, width: Int) -> String {
+        let text = String(max(0, value))
+        if text.count >= width { return text }
+        return String(repeating: "0", count: width - text.count) + text
     }
 
     /// The title a new item's file name carries: what the capture is called, or what it is.
@@ -204,21 +225,25 @@ public struct ItemStore: Sendable {
 
     /// Every item in the reactions' folders, newest first. A file that cannot be read is skipped.
     public func items() throws -> [Item] {
-        var items: [Item] = []
-        for reaction in reactions() {
-            items += itemFiles(of: reaction).compactMap { try? item(at: $0, reaction: reaction) }
-        }
-        // Items captured in the same millisecond are ordered by path, so the order is stable.
-        return items.sorted { left, right in (left.captureDate, left.id) > (right.captureDate, right.id) }
+        readEntries(for: reactions()).map(\.item)
     }
 
-    /// The properties of a file that say whether it is a folder and when it came to be
-    /// where it is. Only Apple's file systems record when a file was put into its folder.
+    func readEntries(for reactions: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?)] {
+        var entries: [(item: Item, fileSize: Int?, modificationDate: Date?)] = []
+        for reaction in reactions {
+            entries += itemFiles(of: reaction).compactMap { try? itemEntry(at: $0, reaction: reaction) }
+        }
+        // Items captured in the same millisecond are ordered by path, so the order is stable.
+        return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
+    }
+
+    /// The properties of a file that say whether it is a folder, its size, and when it
+    /// came to be where it is. Only Apple's file systems record when a file was put into its folder.
     static var itemResourceKeys: Set<URLResourceKey> {
         #if canImport(Darwin)
-        [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
+        [.isDirectoryKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
         #else
-        [.isDirectoryKey, .creationDateKey, .contentModificationDateKey]
+        [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         #endif
     }
 
@@ -238,19 +263,27 @@ public struct ItemStore: Sendable {
 
     /// The item a file in a reaction's folder is.
     func item(at file: URL, reaction: Reaction) throws -> Item {
+        try itemEntry(at: file, reaction: reaction).item
+    }
+
+    /// Reads an item together with the file size and modification date obtained from the
+    /// same resource-values lookup.
+    func itemEntry(at file: URL, reaction: Reaction) throws -> (item: Item, fileSize: Int?, modificationDate: Date?) {
         let name = file.lastPathComponent
         let values = try file.resourceValues(forKeys: Self.itemResourceKeys)
         let record = ExtendedAttribute.value(Self.recordAttributeName, of: file)
             .flatMap { try? Self.decoder.decode(Record.self, from: $0) }
         let provenance = record?.provenance ?? Self.provenanceFromWhereFrom(of: file)
         let captureDate = record.map { Self.date(milliseconds: $0.captureDate) } ?? Self.dateWithoutRecord(values)
-        return Item(
+        let isDirectory = values.isDirectory ?? false
+        let item = Item(
             id: "\(reaction.folderName)/\(name)",
             reactionIdentifier: reaction.id,
-            payload: Self.payload(of: file, isDirectory: values.isDirectory ?? false),
+            payload: Self.payload(of: file, isDirectory: isDirectory),
             provenance: provenance,
             captureDate: captureDate
         )
+        return (item, isDirectory ? nil : values.fileSize, values.contentModificationDate)
     }
 
     /// The date of a file with no record: when it was put into its folder, where the
@@ -356,19 +389,16 @@ public struct ItemStore: Sendable {
         let file = fileURL(of: item)
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { throw StoreError.fileNotFound(file) }
-        let staging = incomingDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
-        defer { try? fileManager.removeItem(at: staging) }
-        let copied = staging.appending(path: file.lastPathComponent)
-        try fileManager.copyItem(at: file, to: copied)
-        // Written whether or not the platform's copy carried the attributes along.
-        let record = Record(version: Self.recordVersion, captureDate: Self.milliseconds(of: item.captureDate), provenance: item.provenance)
-        try? ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: copied)
-        let whereFrom = [item.provenance.sourceURL, item.provenance.pageURL].compactMap { $0?.absoluteString }
-        if !whereFrom.isEmpty { try? WhereFrom.write(whereFrom, on: copied) }
-        let name = file.lastPathComponent as NSString
-        let placed = try Self.place(copied, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
-        return try self.item(at: placed, reaction: destination)
+        return try withStagingDirectory { staging in
+            let copied = staging.appending(path: file.lastPathComponent)
+            try fileManager.copyItem(at: file, to: copied)
+            // Written whether or not the platform's copy carried the attributes along.
+            let record = Record(version: Self.recordVersion, captureDate: Self.milliseconds(of: item.captureDate), provenance: item.provenance)
+            try Self.writeMetadata(record: record, on: copied, allowOnlyLackOfRoom: false)
+            let name = file.lastPathComponent as NSString
+            let placed = try Self.place(copied, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
+            return try self.item(at: placed, reaction: destination)
+        }
     }
 
     // MARK: - Removing
@@ -432,11 +462,11 @@ public struct ItemStore: Sendable {
         Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
 
-    static var encoder: JSONEncoder {
+    static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return encoder
-    }
+    }()
 
-    static var decoder: JSONDecoder { JSONDecoder() }
+    static let decoder = JSONDecoder()
 }

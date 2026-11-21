@@ -101,8 +101,11 @@ struct ReviewPreview: View {
     }
 
     private var thumbnail: some View {
-        ThumbnailView(file: history.store.fileURL(of: item), loader: history.thumbnails, fills: false, side: ThumbnailView.reviewSide)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+        ThumbnailView(
+            file: history.store.fileURL(of: item), loader: history.thumbnails, fills: false,
+            side: ThumbnailView.reviewSide, modified: history.modificationDate(of: item)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -172,11 +175,15 @@ struct ReviewControls: View {
         }
     }
 
-    /// Where the item came from and when it was saved, in full: a review has no day headings.
-    private var caption: String {
-        let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
-        let saved = item.captureDate.formatted(date: .abbreviated, time: .shortened)
+    /// Where the item came from and when it was saved, matching the grid and list rules.
+    static func caption(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let origin = HistoryGrouping.site(of: item) ?? HistoryGrouping.application(of: item)
+        let saved = History.savedText(of: item.captureDate, now: now, calendar: calendar)
         return [origin, saved].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var caption: String {
+        Self.caption(of: item)
     }
 }
 

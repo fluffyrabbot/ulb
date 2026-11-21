@@ -101,10 +101,13 @@ struct FreedesktopTrash {
 
     /// The time of deletion as the specification writes it: local time, to the second.
     static func deletionDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return formatter.string(from: date)
+        let c = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
+        let y = ItemStore.padded(c.year ?? 0, width: 4)
+        let mo = ItemStore.padded(c.month ?? 0, width: 2)
+        let d = ItemStore.padded(c.day ?? 0, width: 2)
+        let h = ItemStore.padded(c.hour ?? 0, width: 2)
+        let mi = ItemStore.padded(c.minute ?? 0, width: 2)
+        let s = ItemStore.padded(c.second ?? 0, width: 2)
+        return "\(y)-\(mo)-\(d)T\(h):\(mi):\(s)"
     }
 }

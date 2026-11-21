@@ -1,234 +1,8 @@
 import Foundation
 import LikeButtonCore
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
-#if canImport(os)
-import os
-#endif
 #if os(Windows)
 import CWindowsSystem
 #endif
-
-/// Where the host reports what went wrong. Standard output carries only replies, so
-/// nothing is ever written there: the system log on Apple platforms, and standard
-/// error elsewhere, which a browser passes on to its own.
-enum HostLog {
-    #if canImport(os)
-    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "native-messaging")
-    #endif
-
-    static func error(_ message: String) {
-        #if canImport(os)
-        logger.error("\(message, privacy: .public)")
-        #else
-        FileHandle.standardError.write(Data("\(message)\n".utf8))
-        #endif
-    }
-}
-
-/// The framing of native messaging: each message is UTF-8 JSON preceded by its
-/// length as a 32-bit unsigned integer in native byte order.
-enum NativeMessageFraming {
-    enum FramingError: Error, Equatable {
-        case truncated
-        case tooLarge(Int)
-    }
-
-    /// The largest message a browser sends to a host.
-    static let maximumMessageSize = 64 * 1024 * 1024
-    /// The largest message a browser accepts from a host.
-    static let maximumReplySize = 1024 * 1024
-
-    static func frame(_ message: Data) -> Data {
-        var length = UInt32(message.count)
-        return Data(bytes: &length, count: MemoryLayout<UInt32>.size) + message
-    }
-
-    /// Reads one message, or returns `nil` when the input has ended.
-    static func readMessage(from handle: FileHandle) throws -> Data? {
-        guard let header = try read(MemoryLayout<UInt32>.size, from: handle) else { return nil }
-        let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-        guard length <= maximumMessageSize else { throw FramingError.tooLarge(length) }
-        guard length > 0 else { return Data() }
-        guard let body = try read(length, from: handle) else { throw FramingError.truncated }
-        return body
-    }
-
-    /// Reads exactly `count` bytes; `nil` if the input ended before the first byte.
-    private static func read(_ count: Int, from handle: FileHandle) throws -> Data? {
-        var data = Data()
-        while data.count < count {
-            guard let chunk = try handle.read(upToCount: count - data.count), !chunk.isEmpty else {
-                if data.isEmpty { return nil }
-                throw FramingError.truncated
-            }
-            data.append(chunk)
-        }
-        return data
-    }
-}
-
-/// What a fetch produced.
-enum DownloadedMedia: Sendable, Equatable {
-    case image(Data, typeIdentifier: String)
-    /// A video file alone in a temporary directory, which whoever receives it removes.
-    case video(file: URL)
-}
-
-/// Fetches an image or video the browser extension named by address.
-struct MediaDownloader: Sendable {
-    static let maximumImageSize = 50 * 1024 * 1024
-    static let maximumVideoSize = 250 * 1024 * 1024
-
-    /// The fetched content, or `nil` when the address does not yield an image or video
-    /// of acceptable size in time.
-    var fetch: @Sendable (BrowserMediaDownload) async -> DownloadedMedia?
-
-    /// The whole fetch must end well inside the half minute a browser keeps an idle
-    /// extension worker alive. The browser kills this process outright when the worker
-    /// goes, so a fetch still running then would store nothing and say nothing.
-    static let totalTimeout: TimeInterval = 20
-
-    static func maximumSize(of media: BrowserMedia) -> Int {
-        switch media {
-        case .image: maximumImageSize
-        case .video: maximumVideoSize
-        }
-    }
-
-    static let live = MediaDownloader { download in
-        var request = URLRequest(url: download.url)
-        if let referrer = download.referrer {
-            request.setValue(referrer, forHTTPHeaderField: "Referer")
-        }
-        let directory = FileManager.default.temporaryDirectory
-            .appending(path: "LikeButtonDownload-\(UUID().uuidString)", directoryHint: .isDirectory)
-        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else {
-            return nil
-        }
-        var keepsDirectory = false
-        defer { if !keepsDirectory { try? FileManager.default.removeItem(at: directory) } }
-
-        let maximumSize = maximumSize(of: download.media)
-        let file = directory.appending(path: "download")
-        guard let response = await BoundedDownload.run(request, to: file, maximumSize: maximumSize, timeout: totalTimeout),
-              (200..<300).contains(response.statusCode),
-              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0, size <= maximumSize
-        else { return nil }
-
-        switch download.media {
-        case .image:
-            guard let data = try? Data(contentsOf: file),
-                  let typeIdentifier = imageType(of: data, mimeType: response.mimeType)
-            else { return nil }
-            return .image(data, typeIdentifier: typeIdentifier)
-        case .video:
-            guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-            let start = (try? handle.read(upToCount: 64)) ?? Data()
-            try? handle.close()
-            // The stored name comes from the bytes, never from the address.
-            guard let fileExtension = videoFileExtension(ofFileStartingWith: start) else { return nil }
-            let video = directory.appending(path: "video.\(fileExtension)")
-            guard (try? FileManager.default.moveItem(at: file, to: video)) != nil else { return nil }
-            keepsDirectory = true
-            return .video(file: video)
-        }
-    }
-
-    /// The image format of the bytes, judged from the signature they start with. A
-    /// server's declared type is trusted only for SVG, which has no signature to check.
-    static func imageType(of data: Data, mimeType: String?) -> String? {
-        if let identifier = ImageFormat.typeIdentifier(ofFileStartingWith: data) { return identifier }
-        if mimeType?.lowercased() == "image/svg+xml", data.prefix(1024).contains(UInt8(ascii: "<")) {
-            return "public.svg-image"
-        }
-        return nil
-    }
-
-    /// The file name extension for a video whose file starts with these bytes, or `nil`
-    /// when they are not the start of a video container this application keeps:
-    /// MPEG-4 and QuickTime (a `ftyp` box first), or WebM and Matroska (an EBML header).
-    static func videoFileExtension(ofFileStartingWith start: Data) -> String? {
-        let bytes = [UInt8](start)
-        if bytes.count >= 12, Array(bytes[4..<8]) == Array("ftyp".utf8) {
-            return Array(bytes[8..<12]) == Array("qt  ".utf8) ? "mov" : "mp4"
-        }
-        if bytes.count >= 4, Array(bytes[0..<4]) == [0x1A, 0x45, 0xDF, 0xA3] {
-            return start.range(of: Data("matroska".utf8)) != nil ? "mkv" : "webm"
-        }
-        return nil
-    }
-}
-
-/// Downloads one response body to a file, giving up as soon as it passes a size.
-private final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let destination: URL
-    private let maximumSize: Int64
-    // Touched only on the session's serial delegate queue, and before the task starts.
-    private var continuation: CheckedContinuation<HTTPURLResponse?, Never>?
-    private var file: FileHandle?
-    private var byteCount: Int64 = 0
-    private var didFail = false
-
-    private init(destination: URL, maximumSize: Int) {
-        self.destination = destination
-        self.maximumSize = Int64(maximumSize)
-    }
-
-    /// The response once the whole body is in `destination`, or `nil` when the fetch
-    /// failed, ran past `timeout` seconds, or the body is larger than `maximumSize`.
-    static func run(_ request: URLRequest, to destination: URL, maximumSize: Int, timeout: TimeInterval) async -> HTTPURLResponse? {
-        let download = BoundedDownload(destination: destination, maximumSize: maximumSize)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = min(10, timeout)
-        configuration.timeoutIntervalForResource = timeout
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        let session = URLSession(configuration: configuration, delegate: download, delegateQueue: queue)
-        defer { session.finishTasksAndInvalidate() }
-        return await withCheckedContinuation { continuation in
-            download.continuation = continuation
-            session.dataTask(with: request).resume()
-        }
-    }
-
-    func urlSession(
-        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
-    ) {
-        // A declared length over the limit ends the fetch before a byte of the body is kept.
-        guard response.expectedContentLength <= maximumSize,
-              FileManager.default.createFile(atPath: destination.path(percentEncoded: false), contents: nil),
-              let file = try? FileHandle(forWritingTo: destination)
-        else {
-            didFail = true
-            completionHandler(.cancel)
-            return
-        }
-        self.file = file
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        // The running total ends a fetch whose server declared no length, or lied.
-        byteCount += Int64(data.count)
-        guard byteCount <= maximumSize, (try? file?.write(contentsOf: data)) != nil else {
-            didFail = true
-            dataTask.cancel()
-            return
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        try? file?.close()
-        file = nil
-        let response = error == nil && !didFail ? task.response as? HTTPURLResponse : nil
-        continuation?.resume(returning: response)
-        continuation = nil
-    }
-}
 
 /// Answers the browser extension's requests over standard input and output.
 ///
@@ -487,51 +261,60 @@ package struct NativeMessagingHost: Sendable {
         guard let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) else {
             return .failure(.unreadable)
         }
-        guard request.version == BrowserRequest.currentVersion else {
-            return .failure(.unsupportedVersion(request.version))
+        let validated: ValidatedBrowserRequest
+        do {
+            validated = try BrowserCapturePlanner.validate(request) { store.reactions() }
+        } catch let error as BrowserRequestError {
+            return .failure(error)
+        } catch {
+            return .failure(.storeFailed)
         }
-        switch request.action {
+
+        switch validated {
         case .listReactions:
             // The reactions themselves are filled in by `reply(to:)`.
             return BrowserReply(ok: true, reactions: [])
-        case .save:
+
+        case .save(let reaction, let plan):
             do {
-                return try await save(request)
-            } catch let error as BrowserRequestError {
-                return .failure(error)
+                return try await save(plan: plan, reaction: reaction)
             } catch {
                 HostLog.error("Storing a browser capture failed: \(String(describing: error))")
                 return .failure(.storeFailed)
             }
-        case .recordExternalReaction, .withdrawExternalReaction:
+
+        case .recordExternalReaction(let event):
+            // The browser reports only what it last heard is recorded; the setting
+            // may have been turned off since, and it is the application's to say.
+            guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
             do {
-                let event = try BrowserCapturePlanner.externalReactionEvent(in: request)
-                // The browser reports only what it last heard is recorded; the setting
-                // may have been turned off since, and it is the application's to say.
-                guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
-                return try request.action == .recordExternalReaction ? await record(event) : withdraw(event)
-            } catch let error as BrowserRequestError {
-                return .failure(error)
+                return try await record(event)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
                 return .failure(.storeFailed)
             }
-        case .setExternalReactionRecorded:
+
+        case .withdrawExternalReaction(let event):
+            guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
             do {
-                let external = try BrowserCapturePlanner.externalReaction(in: request)
-                guard let recorded = request.recorded else { return .failure(.missingRecorded) }
+                return try withdraw(event)
+            } catch {
+                HostLog.error("Recording an external reaction failed: \(String(describing: error))")
+                return .failure(.storeFailed)
+            }
+
+        case .setExternalReactionRecorded(let external, let recorded):
+            do {
                 try recording.setIncluded(external, recorded)
                 // How the setting now stands is filled in by `reply(to:)`.
                 return BrowserReply(ok: true)
-            } catch let error as BrowserRequestError {
-                return .failure(error)
             } catch {
                 HostLog.error("Keeping the setting of a record failed: \(String(describing: error))")
                 return .failure(.settingNotKept)
             }
-        case .setRecording:
+
+        case .setRecording(let recorded):
             do {
-                guard let recorded = request.recorded else { return .failure(.missingRecorded) }
                 try recording.setRecording(recorded)
                 return BrowserReply(ok: true)
             } catch {
@@ -601,13 +384,11 @@ package struct NativeMessagingHost: Sendable {
         return BrowserReply(ok: true, removed: removed)
     }
 
-    private func save(_ request: BrowserRequest) async throws -> BrowserReply {
-        // Nothing is saved by hand under an external reaction: it is no one's to choose.
-        let reaction = try BrowserCapturePlanner.reaction(for: request, among: store.reactions().filter { !$0.isExternal })
+    private func save(plan: BrowserCapturePlan, reaction: Reaction) async throws -> BrowserReply {
         let capture: Capture
         var downloadDirectory: URL?
         defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }
-        switch try BrowserCapturePlanner.plan(for: request) {
+        switch plan {
         case .capture(let planned):
             capture = planned
         case .download(let download):

@@ -445,12 +445,12 @@ struct SymbolPicker: View {
             }
             TextField("Search icons", text: $search)
                 .textFieldStyle(.roundedBorder)
-            let icons = TablerIcons.search(search)
+            let icons = TablerIconSet.search(search)
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 8), spacing: 4, pinnedViews: [.sectionHeaders]) {
                     if search.trimmingCharacters(in: .whitespaces).isEmpty {
                         Section {
-                            ForEach(TablerIcons.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
+                            ForEach(TablerIconSet.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
                         } header: {
                             gridHeading("Suggested")
                         }

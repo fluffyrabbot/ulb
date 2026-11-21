@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What there is to see of a picture that may be partly see-through: how much of it
 /// is drawn at all, and how light what is drawn is.
-struct PictureInk: Equatable {
+struct PictureInk: Equatable, Sendable {
     /// The part of the picture that is drawn, from 0, wholly see-through, to 1, opaque.
     let coverage: Double
     /// How light the drawn part is, from 0, black, to 1, white.
@@ -48,7 +48,7 @@ struct PictureInk: Equatable {
 /// What is drawn behind a picture so that it can be seen. A diagram or a logo is often
 /// lines on nothing, made for the page it was on: black ones vanish in the dark
 /// appearance and white ones in the light.
-enum ThumbnailBacking: Equatable {
+enum ThumbnailBacking: Equatable, Sendable {
     /// Paper, for dark lines in the dark appearance.
     case light
     /// Slate, for light lines in the light appearance.

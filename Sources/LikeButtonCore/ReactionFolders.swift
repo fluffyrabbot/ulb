@@ -19,11 +19,6 @@ import Foundation
 extension ItemStore {
     /// The hidden file in a reaction's folder holding its identifier and icon.
     static let reactionRecordFileName = ".reaction.json"
-    /// The extended attribute on a reaction's folder where versions before the file kept
-    /// the record. It is read only where there is no file, which `prepareReactions()`
-    /// then writes from it. It is left on the folder, so such a version still running
-    /// reads the reactions it knew.
-    static let earlierReactionAttributeName = "io.github.fluffyrabbot.universal-like-button.reaction"
     static let reactionOrderFileName = ".reaction-order"
     /// The hidden folder in the root that is there while one process makes the store ready.
     static let preparationLockName = ".preparing"
@@ -86,17 +81,9 @@ extension ItemStore {
     }
 
     /// The record in a folder's file; nil when there is no file or it cannot be read as one.
-    func reactionRecordInFile(of folder: URL) -> ReactionRecord? {
+    func reactionRecord(of folder: URL) -> ReactionRecord? {
         (try? Data(contentsOf: reactionRecordFile(in: folder)))
             .flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
-    }
-
-    /// A folder's record: the one in its file, else the one an earlier version kept on
-    /// the folder itself.
-    func reactionRecord(of folder: URL) -> ReactionRecord? {
-        reactionRecordInFile(of: folder)
-            ?? ExtendedAttribute.value(Self.earlierReactionAttributeName, of: folder)
-                .flatMap { try? Self.decoder.decode(ReactionRecord.self, from: $0) }
     }
 
     /// The store's reactions as their folders are now, in the button's order.
@@ -192,8 +179,7 @@ extension ItemStore {
     /// Makes the store ready to use and returns its reactions. A store with no reaction
     /// gets the standard ones. A folder named by a standard reaction's title alone, as
     /// stores before emoji were, is renamed to carry the emoji. Every reaction without a
-    /// record file of its own gets one, which also moves a record an earlier version
-    /// kept on the folder into the file.
+    /// record file of its own gets one.
     ///
     /// Several processes may do this at once: a browser starts a host for each of its
     /// requests, and the first two may both find no store. So a store is made ready by
@@ -216,7 +202,7 @@ extension ItemStore {
         guard FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)) else { return nil }
         let reactions = reactions()
         guard !reactions.isEmpty,
-              reactions.allSatisfy({ reactionRecordInFile(of: folder(of: $0))?.id == $0.id })
+              reactions.allSatisfy({ reactionRecord(of: folder(of: $0))?.id == $0.id })
         else { return nil }
         return reactions
     }
@@ -269,7 +255,7 @@ extension ItemStore {
             }
         }
         var reactions = reactions()
-        for reaction in reactions where reactionRecordInFile(of: folder(of: reaction))?.id != reaction.id {
+        for reaction in reactions where reactionRecord(of: folder(of: reaction))?.id != reaction.id {
             try writeRecord(of: reaction)
         }
         // A store from before the order was kept lists the standard reactions in their

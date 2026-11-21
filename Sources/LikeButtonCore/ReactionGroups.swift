@@ -94,7 +94,12 @@ extension ItemStore {
     /// the records of external reactions. A group of fewer than two such is not one; its
     /// reaction is shown by itself, and joins the group again if the others come back.
     public func reactionGroups() -> [ReactionGroup] {
-        let external = Set(reactions().filter(\.isExternal).map(\.id))
+        reactionGroups(among: reactions())
+    }
+
+    /// The groups the history shows among already-read `reactions`.
+    public func reactionGroups(among reactions: [Reaction]) -> [ReactionGroup] {
+        let external = Set(reactions.filter(\.isExternal).map(\.id))
         return recordedReactionGroups().compactMap { group in
             let members = group.members.filter(external.contains)
             return members.count > 1 ? ReactionGroup(id: group.id, members: members) : nil

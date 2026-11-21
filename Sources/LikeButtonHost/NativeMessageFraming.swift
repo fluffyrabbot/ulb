@@ -1,0 +1,64 @@
+import Foundation
+import LikeButtonCore
+#if canImport(os)
+import os
+#endif
+
+/// Where the host reports what went wrong. Standard output carries only replies, so
+/// nothing is ever written there: the system log on Apple platforms, and standard
+/// error elsewhere, which a browser passes on to its own.
+enum HostLog {
+    #if canImport(os)
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "native-messaging")
+    #endif
+
+    static func error(_ message: String) {
+        #if canImport(os)
+        logger.error("\(message, privacy: .public)")
+        #else
+        FileHandle.standardError.write(Data("\(message)\n".utf8))
+        #endif
+    }
+}
+
+/// The framing of native messaging: each message is UTF-8 JSON preceded by its
+/// length as a 32-bit unsigned integer in native byte order.
+enum NativeMessageFraming {
+    enum FramingError: Error, Equatable {
+        case truncated
+        case tooLarge(Int)
+    }
+
+    /// The largest message a browser sends to a host.
+    static let maximumMessageSize = 64 * 1024 * 1024
+    /// The largest message a browser accepts from a host.
+    static let maximumReplySize = 1024 * 1024
+
+    static func frame(_ message: Data) -> Data {
+        var length = UInt32(message.count)
+        return Data(bytes: &length, count: MemoryLayout<UInt32>.size) + message
+    }
+
+    /// Reads one message, or returns `nil` when the input has ended.
+    static func readMessage(from handle: FileHandle) throws -> Data? {
+        guard let header = try read(MemoryLayout<UInt32>.size, from: handle) else { return nil }
+        let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+        guard length <= maximumMessageSize else { throw FramingError.tooLarge(length) }
+        guard length > 0 else { return Data() }
+        guard let body = try read(length, from: handle) else { throw FramingError.truncated }
+        return body
+    }
+
+    /// Reads exactly `count` bytes; `nil` if the input ended before the first byte.
+    private static func read(_ count: Int, from handle: FileHandle) throws -> Data? {
+        var data = Data()
+        while data.count < count {
+            guard let chunk = try handle.read(upToCount: count - data.count), !chunk.isEmpty else {
+                if data.isEmpty { return nil }
+                throw FramingError.truncated
+            }
+            data.append(chunk)
+        }
+        return data
+    }
+}

@@ -282,4 +282,44 @@ import LikeButtonCore
         _ = try await render(history, size: NSSize(width: 430, height: 300), named: "grouping-narrow")
         #expect(history.visibleGroups().map(\.title) == ["No Application Recorded"])
     }
+
+    @Test func captionFollowsOriginAndRelativeDayFormatting() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        let now = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: 2027, month: 1, day: 15, hour: 18, minute: 0).date!
+        let today = now.addingTimeInterval(-3600)
+        let yesterday = now.addingTimeInterval(-86_400)
+        let threeDaysAgo = now.addingTimeInterval(-3 * 86_400)
+        let app = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+
+        let onPage = Item(
+            id: "like/1.png", reactionIdentifier: "like", payload: .image(fileName: "1.png"),
+            provenance: Provenance(method: .browserExtension, application: app, pageURL: URL(string: "https://www.Example.com/post")),
+            captureDate: today
+        )
+        #expect(ReviewControls.caption(of: onPage, now: now, calendar: calendar) == "example.com · \(History.savedText(of: today, now: now, calendar: calendar))")
+        #expect(ReviewControls.caption(of: onPage, now: now, calendar: calendar).hasPrefix("example.com · Today, "))
+
+        let link = Item(
+            id: "like/example.webloc", reactionIdentifier: "like", payload: .link(URL(string: "https://www.example.org/a")!),
+            provenance: Provenance(method: .drop),
+            captureDate: yesterday
+        )
+        #expect(ReviewControls.caption(of: link, now: now, calendar: calendar).hasPrefix("example.org · Yesterday, "))
+
+        let clipboard = Item(
+            id: "like/note.txt", reactionIdentifier: "like", payload: .text("hello"),
+            provenance: Provenance(method: .clipboard),
+            captureDate: threeDaysAgo
+        )
+        #expect(ReviewControls.caption(of: clipboard, now: now, calendar: calendar).hasPrefix("Clipboard · Tuesday, "))
+
+        let fromApp = Item(
+            id: "like/doc.pdf", reactionIdentifier: "like", payload: .file(fileName: "doc.pdf"),
+            provenance: Provenance(method: .drop, application: app),
+            captureDate: threeDaysAgo
+        )
+        #expect(ReviewControls.caption(of: fromApp, now: now, calendar: calendar).hasPrefix("Safari · Tuesday, "))
+    }
 }

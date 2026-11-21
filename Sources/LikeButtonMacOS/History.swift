@@ -65,14 +65,47 @@ struct HistorySite: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class History {
-    private(set) var items: [Item] = []
-    /// The items every section but a record's own shows: all of them but the records of
-    /// reactions given on sites that were filed under a reaction of the button, for
-    /// which the copy filed stands, so that a thing filed is shown once.
-    private(set) var listedItems: [Item] = []
+    typealias Move = HistoryUndoStack.Move
+    typealias Removal = HistoryUndoStack.Removal
+    typealias Change = HistoryUndoStack.Change
+
+    private struct QueryCache {
+        struct Key: Equatable {
+            let generation: Int
+            let section: HistorySection
+            let searchText: String
+            let layout: HistoryLayout
+            let grouping: HistoryGrouping
+            let sort: HistorySort
+            let reactionIDs: [String]
+            let groups: [ReactionGroup]
+        }
+
+        struct GroupsKey: Equatable {
+            let queryKey: Key
+            let dayStart: Date
+            let calendarIdentifier: Calendar.Identifier
+            let timeZoneIdentifier: String
+            let localeIdentifier: String?
+            let firstWeekday: Int
+            let minimumDaysInFirstWeek: Int
+        }
+
+        var key: Key?
+        var matchingItems: [Item] = []
+        var visibleItems: [Item] = []
+        var showsSeveralReactions = false
+        var groupsKey: GroupsKey?
+        var visibleGroups: [HistoryGroup] = []
+    }
+
+    private(set) var index: HistoryIndex = .empty
+    private var snapshotGeneration = 0
+    @ObservationIgnored private var queryCache = QueryCache()
+
     /// The part of the history the window shows.
     var section: HistorySection = .all {
-        didSet { if section != oldValue { selection = [] } }
+        didSet { if section != oldValue { selectionState.clear() } }
     }
     /// Words every shown item must contain, in its name, titles, addresses or text.
     var searchText = ""
@@ -92,14 +125,25 @@ final class History {
     var sort: HistorySort {
         didSet { if sort != oldValue { preferences?.historySort = sort } }
     }
-    /// The sizes of the items' files read so far, which the list shows and sorts by.
-    @ObservationIgnored private var byteCounts: [Item.ID: Int?] = [:]
+    /// The sizes and modification dates of items' files read in the latest store snapshot.
+    @ObservationIgnored private var fileSizes: [Item.ID: Int] = [:]
+    @ObservationIgnored private var modificationDates: [Item.ID: Date] = [:]
+
+    private var selectionState = HistorySelection()
     /// The identifiers of the selected items.
-    var selection: Set<Item.ID> = []
+    var selection: Set<Item.ID> {
+        get { selectionState.selectedIDs }
+        set { selectionState.selectedIDs = newValue }
+    }
     /// The item a Shift-click or Shift-arrow extends the selection from.
-    private(set) var selectionAnchor: Item.ID?
-    /// The item keyboard moves start from: the end of the selection last reached.
-    private var focus: Item.ID?
+    var selectionAnchor: Item.ID? { selectionState.anchor }
+
+    private var undoStack = HistoryUndoStack()
+    /// What Undo takes back, the latest last.
+    var undoableChanges: [Change] { undoStack.undoableChanges }
+    /// What Redo makes again, the latest last.
+    var redoableChanges: [Change] { undoStack.redoableChanges }
+
     let store: ItemStore
     /// The reactions the sidebar lists and items are filed under.
     let catalog: ReactionCatalog
@@ -107,85 +151,119 @@ final class History {
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
 
-    init(store: ItemStore, catalog: ReactionCatalog? = nil, preferences: Preferences? = nil) {
+    init(store: ItemStore, catalog: ReactionCatalog? = nil, preferences: Preferences? = nil, snapshot: StoreSnapshot? = nil) {
+        let initial = snapshot ?? (catalog == nil ? store.snapshot(preparing: false) : nil)
         self.store = store
-        self.catalog = catalog ?? ReactionCatalog(store: store)
+        self.catalog = catalog ?? ReactionCatalog(store: store, snapshot: initial)
         self.preferences = preferences
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
         itemSize = preferences?.historyItemSize ?? .standard
         sort = preferences?.historySort ?? .newestFirst
-        reload()
+        if let initial {
+            apply(initial)
+        } else {
+            reload()
+        }
     }
 
     var reactions: [Reaction] { catalog.reactions }
+    var items: [Item] { index.items }
+    var listedItems: [Item] { index.listedItems }
+    var sites: [HistorySite] { index.sites }
+
+    /// Applies an already-read store snapshot without performing redundant disk I/O.
+    func apply(_ snapshot: StoreSnapshot) {
+        let externalIDs = Set(
+            (snapshot.reactions.filter(\.isExternal) + catalog.externalReactions).map(\.id)
+        )
+        index = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+        snapshotGeneration &+= 1
+        queryCache = QueryCache()
+        fileSizes = snapshot.fileSizes
+        modificationDates = snapshot.modificationDates
+        let existing = Set(snapshot.items.map(\.id))
+        selectionState.intersect(with: existing)
+        // A group parted elsewhere, as by another copy of the application, is no section.
+        if case .group(let identifier) = section, !catalog.groups.contains(where: { $0.id == identifier }) {
+            section = .all
+        }
+    }
 
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
-        items = (try? store.items()) ?? []
-        listedItems = Self.withoutFiledRecords(items, isRecord: isRecord)
-        byteCounts = [:]
-        let existing = Set(items.map(\.id))
-        selection.formIntersection(existing)
-        if let anchor = selectionAnchor, !existing.contains(anchor) { selectionAnchor = nil }
-        // A group parted elsewhere, as by another copy of the application, is no section.
-        if case .group(let identifier) = section, !catalog.groups.contains(where: { $0.id == identifier }) { section = .all }
+        apply(store.snapshot(preparing: false))
     }
 
     // MARK: - Sections and search
 
     func items(in section: HistorySection) -> [Item] {
-        switch section {
-        case .all: listedItems
-        case .reaction(let identifier): items.filter { $0.reactionIdentifier == identifier }
-        case .group(let identifier): items.filter { item in
-            catalog.groups.first { $0.id == identifier }?.members.contains(item.reactionIdentifier) == true
-        }
-        case .kind(let kind): listedItems.filter { Self.kind(of: $0) == kind }
-        case .site(let site): listedItems.filter { HistoryGrouping.site(of: $0) == site }
-        }
+        index.items(in: section, groups: catalog.groups)
     }
 
-    /// The items less the records that were filed under a reaction of the button. A
-    /// copy of a record keeps the record's date and provenance, so the two are known as
-    /// one by the reaction given, the moment and what they are of.
     static func withoutFiledRecords(_ items: [Item], isRecord: (Item) -> Bool) -> [Item] {
-        func identity(of item: Item) -> String? {
-            guard let external = item.provenance.externalReaction else { return nil }
-            let content = switch item.payload {
-            case .link(let url): url.absoluteString
-            case .text(let text): text
-            case .image, .file: item.provenance.sourceURL?.absoluteString ?? ""
+        ExternalReaction.withoutFiledRecords(items, isRecord: isRecord)
+    }
+
+    func count(in section: HistorySection) -> Int {
+        index.count(in: section, groups: catalog.groups)
+    }
+
+    private func currentQueryKey() -> QueryCache.Key {
+        QueryCache.Key(
+            generation: snapshotGeneration,
+            section: section,
+            searchText: searchText,
+            layout: layout,
+            grouping: grouping,
+            sort: sort,
+            reactionIDs: catalog.reactions.map(\.id),
+            groups: catalog.groups
+        )
+    }
+
+    private func ensureQueryCache() -> QueryCache.Key {
+        let key = currentQueryKey()
+        guard queryCache.key != key else { return key }
+
+        let words = key.searchText.split(whereSeparator: \.isWhitespace)
+        let inSection = index.items(in: key.section, groups: key.groups)
+        let matching: [Item]
+        if words.isEmpty {
+            matching = inSection
+        } else {
+            matching = inSection.filter { item in
+                let text = index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)
+                return words.allSatisfy { text.localizedStandardContains($0) }
             }
-            return "\(external)\n\(item.captureDate.timeIntervalSince1970)\n\(content)"
         }
-        let filed = Set(items.filter { !isRecord($0) }.compactMap(identity))
-        guard !filed.isEmpty else { return items }
-        return items.filter { item in !(isRecord(item) && identity(of: item).map(filed.contains) == true) }
-    }
 
-    func count(in section: HistorySection) -> Int { items(in: section).count }
-
-    /// The sites the items were saved from, the one with the most items first and
-    /// those with as many by name. Items with no web address are of no site.
-    var sites: [HistorySite] {
-        var counts: [String: Int] = [:]
-        for item in listedItems {
-            if let site = HistoryGrouping.site(of: item) { counts[site, default: 0] += 1 }
+        let visible: [Item]
+        switch key.layout {
+        case .grid:
+            if key.grouping.isByTime {
+                visible = matching
+            } else {
+                visible = key.grouping.groups(of: matching, sessions: index.sessionsByID).flatMap(\.items)
+            }
+        case .list:
+            visible = sorted(matching)
         }
-        return counts.map { HistorySite(name: $0.key, itemCount: $0.value) }
-            .sorted { $0.itemCount != $1.itemCount ? $0.itemCount > $1.itemCount : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
 
-    /// The items of the section that match the search, newest first.
-    private var matchingItems: [Item] {
-        let words = searchText.split(whereSeparator: \.isWhitespace)
-        let inSection = items(in: section)
-        guard !words.isEmpty else { return inSection }
-        return inSection.filter { item in
-            let text = searchableText(of: item)
-            return words.allSatisfy { text.localizedStandardContains($0) }
+        let several: Bool
+        if let first = visible.first?.reactionIdentifier {
+            several = visible.contains { $0.reactionIdentifier != first }
+        } else {
+            several = false
         }
+
+        queryCache.key = key
+        queryCache.matchingItems = matching
+        queryCache.visibleItems = visible
+        queryCache.showsSeveralReactions = several
+        queryCache.groupsKey = nil
+        queryCache.visibleGroups = []
+        return key
     }
 
     /// The items the window shows, in the order it shows them: those of the section
@@ -193,11 +271,8 @@ final class History {
     /// when grouped by one; in the list they are in the list's order. The selection,
     /// the keys and a review all go by this order.
     var visibleItems: [Item] {
-        let matching = matchingItems
-        switch layout {
-        case .grid: return grouping.isByTime ? matching : grouping.groups(of: matching).flatMap(\.items)
-        case .list: return sorted(matching)
-        }
+        _ = ensureQueryCache()
+        return queryCache.visibleItems
     }
 
     // MARK: - The list's order
@@ -205,11 +280,11 @@ final class History {
     /// The size of an item's file in bytes; nil for a folder, and for a file that
     /// cannot be read.
     func byteCount(of item: Item) -> Int? {
-        if let known = byteCounts[item.id] { return known }
-        let values = try? store.fileURL(of: item).resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        let count = values?.isDirectory == true ? nil : values?.fileSize
-        byteCounts[item.id] = .some(count)
-        return count
+        fileSizes[item.id]
+    }
+
+    func modificationDate(of item: Item) -> Date? {
+        modificationDates[item.id]
     }
 
     /// What a column of the list says of an item; nil where it has nothing to say.
@@ -295,19 +370,30 @@ final class History {
 
     /// Everything a search looks through for an item.
     func searchableText(of item: Item) -> String {
-        var parts = [item.id, item.provenance.title, item.provenance.pageTitle, item.provenance.application?.name]
-        parts += [item.provenance.sourceURL?.absoluteString, item.provenance.pageURL?.absoluteString]
-        switch item.payload {
-        case .link(let url): parts.append(url.absoluteString)
-        case .text(let text): parts.append(text)
-        case .image, .file: break
-        }
-        return parts.compactMap { $0 }.joined(separator: "\n")
+        index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)
     }
 
     /// The visible items under the headings of the grouping, in the order shown.
     func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
-        grouping.groups(of: matchingItems, among: items, now: now, calendar: calendar)
+        let key = ensureQueryCache()
+        let groupsKey = QueryCache.GroupsKey(
+            queryKey: key,
+            dayStart: calendar.startOfDay(for: now),
+            calendarIdentifier: calendar.identifier,
+            timeZoneIdentifier: calendar.timeZone.identifier,
+            localeIdentifier: calendar.locale?.identifier,
+            firstWeekday: calendar.firstWeekday,
+            minimumDaysInFirstWeek: calendar.minimumDaysInFirstWeek
+        )
+        if queryCache.groupsKey == groupsKey {
+            return queryCache.visibleGroups
+        }
+        let groups = key.grouping.groups(
+            of: queryCache.matchingItems, sessions: index.sessionsByID, now: now, calendar: calendar
+        )
+        queryCache.groupsKey = groupsKey
+        queryCache.visibleGroups = groups
+        return groups
     }
 
     // MARK: - Selection
@@ -318,24 +404,11 @@ final class History {
     /// Selects an item as a click does: alone; added or removed with Command; or the
     /// run from the anchor to it with Shift.
     func select(_ identifier: Item.ID, toggling: Bool = false, extending: Bool = false) {
-        let order = visibleItems.map(\.id)
-        if extending, let anchor = selectionAnchor,
-           let from = order.firstIndex(of: anchor), let to = order.firstIndex(of: identifier) {
-            selection = Set(order[min(from, to)...max(from, to)])
-            focus = identifier
-            return
-        }
-        if toggling {
-            if selection.contains(identifier) { selection.remove(identifier) } else { selection.insert(identifier) }
-        } else {
-            selection = [identifier]
-        }
-        selectionAnchor = identifier
-        focus = identifier
+        selectionState.select(identifier, in: visibleItems.map(\.id), toggling: toggling, extending: extending)
     }
 
     func selectAll() {
-        selection = Set(visibleItems.map(\.id))
+        selectionState.selectAll(in: visibleItems.map(\.id))
     }
 
     /// Moves the selection by `offset` places in the order shown, as an arrow key does:
@@ -344,27 +417,8 @@ final class History {
     /// moved to.
     @discardableResult
     func moveSelection(by offset: Int, extending: Bool = false) -> Item.ID? {
-        let order = visibleItems.map(\.id)
-        guard !order.isEmpty else { return nil }
         // A review shows one item, so nothing is added to the selection during one.
-        let extending = extending && !isReviewing
-        let current = [focus, selectionAnchor].compactMap { $0 }.first { selection.contains($0) }
-            ?? order.first { selection.contains($0) }
-        let target: Int
-        if let current, let index = order.firstIndex(of: current) {
-            target = min(max(index + offset, 0), order.count - 1)
-        } else {
-            target = offset < 0 ? order.count - 1 : 0
-        }
-        let identifier = order[target]
-        if extending, let anchor = selectionAnchor, let from = order.firstIndex(of: anchor) {
-            selection = Set(order[min(from, target)...max(from, target)])
-        } else {
-            selection = [identifier]
-            selectionAnchor = identifier
-        }
-        focus = identifier
-        return identifier
+        selectionState.move(by: offset, in: visibleItems.map(\.id), extending: extending && !isReviewing)
     }
 
     /// How many items the window shows in a row now, which Up and Down move by.
@@ -377,23 +431,19 @@ final class History {
     func moveSelection(vertically direction: Int, extending: Bool = false) -> Item.ID? {
         // A review has no rows, and a list one item to a row: up and down are the item
         // before and the item after.
-        if isReviewing || layout == .list { return moveSelection(by: direction, extending: extending) }
+        let extending = extending && !isReviewing
+        if isReviewing || layout == .list {
+            return selectionState.move(by: direction, in: visibleItems.map(\.id), extending: extending)
+        }
         let columns = max(columnCount, 1)
         var rows: [[Item.ID]] = []
         for group in visibleGroups() {
             let identifiers = group.items.map(\.id)
-            rows += stride(from: 0, to: identifiers.count, by: columns).map { Array(identifiers[$0..<min($0 + columns, identifiers.count)]) }
+            rows += stride(from: 0, to: identifiers.count, by: columns).map {
+                Array(identifiers[$0..<min($0 + columns, identifiers.count)])
+            }
         }
-        let current = [focus, selectionAnchor].compactMap { $0 }.first { selection.contains($0) }
-        guard let current,
-              let row = rows.firstIndex(where: { $0.contains(current) }),
-              let column = rows[row].firstIndex(of: current)
-        else { return moveSelection(by: direction, extending: extending) }
-        let targetRow = min(max(row + direction, 0), rows.count - 1)
-        let target = rows[targetRow][min(column, rows[targetRow].count - 1)]
-        let order = visibleItems.map(\.id)
-        guard let from = order.firstIndex(of: current), let to = order.firstIndex(of: target) else { return nil }
-        return moveSelection(by: to - from, extending: extending)
+        return selectionState.moveVertically(direction, rows: rows, order: visibleItems.map(\.id), extending: extending)
     }
 
     // MARK: - Acting on items
@@ -413,19 +463,12 @@ final class History {
     /// Moves items' files to the Trash, then selects the item shown after the last of
     /// them, or before the first when none follows.
     func remove(_ removed: [Item]) throws {
-        record(try trash(removed))
+        undoStack.record(try trash(removed))
     }
 
     func remove(_ item: Item) throws { try remove([item]) }
 
     // MARK: - Moving between reactions
-
-    /// One item's move to another reaction, as taking it back needs it.
-    struct Move: Equatable {
-        /// The item where it is now.
-        let item: Item
-        let previousReactionIdentifier: String
-    }
 
     /// Files items under another reaction: moves their files into its folder, but for
     /// the record of a reaction given on a site, which is copied there, so the record
@@ -445,8 +488,10 @@ final class History {
         var left: [Item.ID] = []
         defer {
             reload()
-            if !select(shownAmong: moves.map(\.item.id) + copies.map(\.id)), !select(shownAmong: copied) {
-                selectNeighbour(of: left, in: order)
+            let currentOrder = visibleItems.map(\.id)
+            if !selectionState.selectShown(among: moves.map(\.item.id) + copies.map(\.id), in: currentOrder),
+               !selectionState.selectShown(among: copied, in: currentOrder) {
+                selectionState.selectNeighbour(of: left, in: order, remaining: Set(currentOrder))
             }
         }
         for item in leaving {
@@ -459,7 +504,7 @@ final class History {
             }
         }
         let made = [moves.isEmpty ? nil : Change.moves(moves), copies.isEmpty ? nil : Change.copies(copies)].compactMap { $0 }
-        record(made.count > 1 ? .several(made) : made.first)
+        undoStack.record(made.count > 1 ? .several(made) : made.first)
     }
 
     /// Whether an item is the record of a reaction given on a site: one filed under the
@@ -470,86 +515,24 @@ final class History {
 
     // MARK: - Undo
 
-    /// One item's removal, as putting it back needs it.
-    struct Removal: Equatable {
-        /// The item as it was before it was removed.
-        let item: Item
-        /// Where the Trash keeps its file.
-        let trashed: URL
-    }
-
-    /// What one command changed, as taking it back needs it.
-    enum Change: Equatable {
-        /// Items moved to another reaction; taken back by moving each to the one it left.
-        case moves([Move])
-        /// Items moved to the Trash; taken back by putting each back from there.
-        case removals([Removal])
-        /// Items put back from the Trash; taken back by removing them again.
-        case restorations([Item])
-        /// Copies of records filed under another reaction; taken back by moving the
-        /// copies to the Trash.
-        case copies([Item])
-        /// What one command changed in more than one way, as moving some items and
-        /// copying records; taken back together, the latest first.
-        indirect case several([Change])
-    }
-
-    /// What Undo takes back, the latest last.
-    private(set) var undoableChanges: [Change] = []
-    /// What Redo makes again, the latest last.
-    private(set) var redoableChanges: [Change] = []
-
     /// What Undo would take back, as a menu would name the command: the latest move
     /// or removal, with the reaction moved to and, of more than one item, how many.
     /// Nil when there is nothing to take back.
     var undoTitle: String? {
-        guard let latest = undoableChanges.last else { return nil }
-        func counted(_ count: Int) -> String { count == 1 ? "" : " of \(count) Items" }
-        func filed(_ verb: String, _ items: [Item]) -> String {
-            let destinations = Set(items.map(\.reactionIdentifier))
-            let reaction = destinations.count == 1 ? destinations.first.flatMap(catalog.reaction) : nil
-            return "Undo \(verb)\(counted(items.count))" + (reaction.map { " to \($0.title)" } ?? "")
-        }
-        switch latest {
-        case .moves(let moves):
-            return filed("Move", moves.map(\.item))
-        case .removals(let removals):
-            return "Undo Move\(counted(removals.count)) to Trash"
-        case .restorations(let items):
-            return "Undo Put Back\(counted(items.count))"
-        case .copies(let items):
-            return filed("Copy", items)
-        case .several(let changes):
-            // Only a filing changes things in more than one way: moves and copies, named as a move.
-            let items = changes.flatMap { change -> [Item] in
-                switch change {
-                case .moves(let moves): moves.map(\.item)
-                case .copies(let items): items
-                case .removals, .restorations, .several: []
-                }
-            }
-            return filed("Move", items)
-        }
-    }
-
-    /// Keeps a change a command made for Undo. A new change leaves nothing to make again.
-    private func record(_ change: Change?) {
-        guard let change else { return }
-        undoableChanges.append(change)
-        redoableChanges = []
+        undoStack.undoTitle { catalog.reaction($0)?.title }
     }
 
     /// Takes back the latest move or removal: moved items go back under the reactions
     /// they left, and removed items come back from the Trash, selected.
     func undo() throws {
-        guard let latest = undoableChanges.popLast() else { return }
-        if let reverse = try takeBack(latest) { redoableChanges.append(reverse) }
+        guard let latest = undoStack.popUndo() else { return }
+        if let reverse = try takeBack(latest) { undoStack.pushRedo(reverse) }
     }
 
     /// Makes again the change Undo last took back.
     func redo() throws {
-        guard let latest = redoableChanges.popLast() else { return }
-        if let reverse = try takeBack(latest) { undoableChanges.append(reverse) }
+        guard let latest = undoStack.popRedo() else { return }
+        if let reverse = try takeBack(latest) { undoStack.pushUndo(reverse) }
     }
 
     /// Reverses a change and returns the change that reverses that in turn, or nil when
@@ -583,12 +566,10 @@ final class History {
         let order = visibleItems.map(\.id)
         var removals: [Removal] = []
         defer {
-            if removals.count < removed.count {
-                undoableChanges = []
-                redoableChanges = []
-            }
+            if removals.count < removed.count { undoStack.clear() }
             reload()
-            selectNeighbour(of: removed.map(\.id), in: order)
+            let remaining = Set(visibleItems.map(\.id))
+            selectionState.selectNeighbour(of: removed.map(\.id), in: order, remaining: remaining)
         }
         for item in removed {
             if let trashed = try store.remove(item) { removals.append(Removal(item: item, trashed: trashed)) }
@@ -603,7 +584,7 @@ final class History {
         var restored: [Item] = []
         defer {
             reload()
-            select(shownAmong: restored.map(\.id))
+            selectionState.selectShown(among: restored.map(\.id), in: visibleItems.map(\.id))
         }
         for removal in removals { restored.append(try store.restore(removal.item, from: removal.trashed)) }
         return .restorations(restored)
@@ -626,7 +607,10 @@ final class History {
         var left: [Item.ID] = []
         defer {
             reload()
-            if !select(shownAmong: made.map(\.item.id)) { selectNeighbour(of: left, in: order) }
+            let currentOrder = visibleItems.map(\.id)
+            if !selectionState.selectShown(among: made.map(\.item.id), in: currentOrder) {
+                selectionState.selectNeighbour(of: left, in: order, remaining: Set(currentOrder))
+            }
         }
         for move in leaving {
             let item = try store.move(move.item, to: move.reactionIdentifier)
@@ -634,32 +618,6 @@ final class History {
             left.append(move.item.id)
         }
         return made
-    }
-
-    /// Selects those of the given items the window shows. Returns whether it shows any.
-    @discardableResult
-    private func select(shownAmong identifiers: [Item.ID]) -> Bool {
-        let wanted = Set(identifiers)
-        let shown = visibleItems.map(\.id).filter(wanted.contains)
-        guard let first = shown.first else { return false }
-        selection = Set(shown)
-        selectionAnchor = first
-        focus = first
-        return true
-    }
-
-    /// Selects the item that was shown after the last of the given ones in `order`, or
-    /// before the first when none follows, among the items still shown.
-    private func selectNeighbour(of gone: [Item.ID], in order: [Item.ID]) {
-        let positions = gone.compactMap { order.firstIndex(of: $0) }
-        let remaining = Set(visibleItems.map(\.id))
-        let kept = { (identifier: Item.ID) in !gone.contains(identifier) && remaining.contains(identifier) }
-        if let last = positions.max(), let first = positions.min(),
-           let next = order[(last + 1)...].first(where: kept) ?? order[..<first].last(where: kept) {
-            selection = [next]
-            selectionAnchor = next
-            focus = next
-        }
     }
 
     // MARK: - Review
@@ -763,7 +721,7 @@ final class History {
 
     // MARK: - Describing items
 
-    static func kind(of item: Item) -> ItemKind {
+    nonisolated static func kind(of item: Item) -> ItemKind {
         switch item.payload {
         case .image: .images
         case .file(let fileName): isVideo(fileName: fileName) ? .videos : .files
@@ -774,12 +732,7 @@ final class History {
 
     /// Whether a stored file is a video, judged by its name.
     nonisolated static func isVideo(fileName: String) -> Bool {
-        let fileExtension = (fileName as NSString).pathExtension.lowercased()
-        guard !fileExtension.isEmpty else { return false }
-        // The system knows no type for some containers browsers play, such as Matroska.
-        if ["webm", "mkv"].contains(fileExtension) { return true }
-        guard let type = UTType(filenameExtension: fileExtension) else { return false }
-        return type.conforms(to: .movie) || type.conforms(to: .video)
+        VideoFormat.isVideo(fileName: fileName)
     }
 
     /// What an item is called: the title it was saved with, or its file name without
@@ -810,8 +763,8 @@ final class History {
     /// small for a caption is marked with its reaction. Under one, every mark would be
     /// the same.
     var showsSeveralReactions: Bool {
-        guard let first = visibleItems.first?.reactionIdentifier else { return false }
-        return visibleItems.contains { $0.reactionIdentifier != first }
+        _ = ensureQueryCache()
+        return queryCache.showsSeveralReactions
     }
 
     /// All that a cell's caption would say of an item, on one line: its name, its

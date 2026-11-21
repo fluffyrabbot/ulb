@@ -32,16 +32,25 @@ final class ReactionCatalog {
     }
     /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
     @ObservationIgnored private var observers: [() -> Void] = []
+    @ObservationIgnored private var reactionsByID: [String: Reaction] = [:]
 
-    init(store: ItemStore, preferences: Preferences = Preferences()) {
+    init(store: ItemStore, preferences: Preferences = Preferences(), snapshot: StoreSnapshot? = nil) {
         self.store = store
         self.preferences = preferences
         symbolStyle = preferences.symbolStyle
-        let read = store.reactions()
-        reactions = read.filter { !$0.isExternal }
-        externalReactions = read.filter(\.isExternal)
-        groups = store.reactionGroups()
-        itemCounts = Self.counts(of: read, in: store)
+        if let snapshot {
+            reactions = snapshot.reactions.filter { !$0.isExternal }
+            externalReactions = snapshot.reactions.filter(\.isExternal)
+            groups = snapshot.groups
+            itemCounts = Self.counts(of: snapshot.reactions, among: snapshot.items)
+        } else {
+            let read = store.reactions()
+            reactions = read.filter { !$0.isExternal }
+            externalReactions = read.filter(\.isExternal)
+            groups = store.reactionGroups(among: read)
+            itemCounts = Self.counts(of: read, in: store)
+        }
+        rebuildLookup()
     }
 
     /// The reactions the button holds.
@@ -55,16 +64,35 @@ final class ReactionCatalog {
         for observer in observers { observer() }
     }
 
+    private func rebuildLookup() {
+        reactionsByID = Dictionary((reactions + externalReactions).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Applies an already-read store snapshot without performing extra disk scans.
+    func apply(_ snapshot: StoreSnapshot) {
+        let counts = Self.counts(of: snapshot.reactions, among: snapshot.items)
+        if counts != itemCounts { itemCounts = counts }
+        if snapshot.groups != groups { groups = snapshot.groups }
+        let nextReactions = snapshot.reactions.filter { !$0.isExternal }
+        let nextExternal = snapshot.reactions.filter(\.isExternal)
+        guard nextReactions != reactions || nextExternal != externalReactions else { return }
+        reactions = nextReactions
+        externalReactions = nextExternal
+        rebuildLookup()
+        notifyObservers()
+    }
+
     /// Records any reaction made in the Finder, then reads the reactions again.
     func reload() {
         let read = (try? store.prepareReactions()) ?? store.reactions()
         let counts = Self.counts(of: read, in: store)
         if counts != itemCounts { itemCounts = counts }
-        let grouped = store.reactionGroups()
+        let grouped = store.reactionGroups(among: read)
         if grouped != groups { groups = grouped }
         guard read != reactions + externalReactions else { return }
         reactions = read.filter { !$0.isExternal }
         externalReactions = read.filter(\.isExternal)
+        rebuildLookup()
         notifyObservers()
     }
 
@@ -72,9 +100,15 @@ final class ReactionCatalog {
         Dictionary(reactions.map { ($0.id, store.itemCount(of: $0)) }, uniquingKeysWith: { first, _ in first })
     }
 
+    private static func counts(of reactions: [Reaction], among items: [Item]) -> [String: Int] {
+        var counts = Dictionary(reactions.map { ($0.id, 0) }, uniquingKeysWith: { first, _ in first })
+        for item in items { counts[item.reactionIdentifier, default: 0] += 1 }
+        return counts
+    }
+
     /// The reaction with an identifier, of the button or external.
     func reaction(_ identifier: String) -> Reaction? {
-        reactions.first { $0.id == identifier } ?? externalReactions.first { $0.id == identifier }
+        reactionsByID[identifier]
     }
 
     func face(of reaction: Reaction) -> ReactionFace {

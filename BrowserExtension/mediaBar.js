@@ -12,6 +12,7 @@
 
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
+  const { isXMediaImage, postIdentifier, videoDescriptor } = globalThis.xDom;
   const REACTIONS_MESSAGE_TYPE = "media-bar-reactions";
   const SAVE_MESSAGE_TYPE = "media-bar-save";
 
@@ -143,32 +144,6 @@
   }
 
   /**
-   * The identifier of the post an element is in. A post links to its own address from
-   * its time of posting. Where the page marks that time with a `time` element, the link
-   * around it is the one. X's pages as seen on 20 November 2026 have no such element:
-   * there the post a page is of is known by the page's address, when the post links to
-   * it, and any other post by the first link to a post's own address in it, which is
-   * the one in its heading. A page that shows one post alone names it in its address.
-   */
-  function postIdentifier(element) {
-    const post = element.closest("article");
-    const ofPage = /\/status\/(\d+)/.exec(location.pathname)?.[1] ?? null;
-    const linked = [];
-    for (const link of post?.querySelectorAll("a[href*='/status/']") ?? []) {
-      const address = link.getAttribute("href") ?? "";
-      if (link.querySelector("time")) {
-        const match = /\/status\/(\d+)/.exec(address);
-        if (match) return match[1];
-      }
-      // A post's own address, and not that of a part of it such as one of its pictures.
-      const own = /^(?:https:\/\/(?:x|twitter)\.com)?\/[^/]+\/status\/(\d+)$/.exec(address);
-      if (own) linked.push(own[1]);
-    }
-    if (ofPage && linked.includes(ofPage)) return ofPage;
-    return linked[0] ?? ofPage;
-  }
-
-  /**
    * The image or video at a point, described for the service worker, or null. The page
    * lays other elements over its media, so this goes by where each one is drawn and not
    * by which element received the click. A video wins over an image under it, which is
@@ -176,17 +151,8 @@
    */
   function mediaAt(x, y) {
     const video = smallestAt(document.querySelectorAll("video"), x, y);
-    if (video) {
-      return {
-        kind: "video",
-        source: video.currentSrc || video.src || video.querySelector("source")?.src || "",
-        poster: video.poster || "",
-        post: postIdentifier(video),
-      };
-    }
-    const images = [...document.querySelectorAll("img")].filter((image) =>
-      /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src),
-    );
+    if (video) return videoDescriptor(video, postIdentifier(video));
+    const images = [...document.querySelectorAll("img")].filter((image) => isXMediaImage(image.currentSrc || image.src));
     const image = smallestAt(images, x, y);
     return image ? { kind: "image", address: image.currentSrc || image.src } : null;
   }

@@ -213,9 +213,8 @@ import Testing
         let record = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         #expect(record["id"] as? String == "star")
         #expect(record["version"] as? Int == ItemStore.reactionRecordVersion)
-        // The record is no item, and nothing is kept on the folder itself.
+        // The record is no item.
         #expect(try temporary.store.items().isEmpty)
-        #expect(ExtendedAttribute.value(ItemStore.earlierReactionAttributeName, of: folder) == nil)
     }
 
     @Test func aFolderCopiedWithItsRecordIsStillThatReaction() throws {
@@ -238,33 +237,6 @@ import Testing
         #expect(reactions.first?.title == "Anything at all")
     }
 
-    @Test func aRecordKeptOnTheFolderByAnEarlierVersionIsWrittenToTheFile() throws {
-        let temporary = try TemporaryStore()
-        let root = temporary.store.rootDirectory
-        try FileManager.default.removeItem(at: root)
-        let music = folder(temporary, "🎵 Tunes")
-        try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
-        let earlier = Data(#"{"version":1,"id":"music","icon":{"name":"music","tint":"purple"}}"#.utf8)
-        do {
-            try ExtendedAttribute.set(ItemStore.earlierReactionAttributeName, to: earlier, on: music)
-        } catch {
-            // A file system that keeps no attributes never held such a record.
-            return
-        }
-        let reactions = try temporary.store.prepareReactions()
-        #expect(reactions.map(\.id) == ["music"])
-        #expect(reactions.first?.icon == icon)
-        #expect(temporary.store.reactionRecordInFile(of: music)?.id == "music")
-        #expect(temporary.store.reactionRecordInFile(of: music)?.icon == icon)
-        // The earlier record stays where it was, for an earlier version still running,
-        // and is read no more: the file is the record.
-        #expect(ExtendedAttribute.value(ItemStore.earlierReactionAttributeName, of: music) == earlier)
-        var edited = try #require(reactions.first)
-        edited.icon = ReactionIcon(name: "heart", tint: .red)
-        try temporary.store.updateReaction(edited)
-        #expect(temporary.store.reactions().first?.icon == ReactionIcon(name: "heart", tint: .red))
-    }
-
     @Test func aDamagedRecordFileIsWrittenAnew() throws {
         let temporary = try TemporaryStore()
         let star = try #require(temporary.store.reactions().first { $0.id == "star" })
@@ -273,7 +245,7 @@ import Testing
         // The folder is still the standard reaction its name stands for.
         let reactions = try temporary.store.prepareReactions()
         #expect(reactions.contains { $0.id == "star" && $0.icon == star.icon })
-        #expect(temporary.store.reactionRecordInFile(of: temporary.store.folder(of: star))?.id == "star")
+        #expect(temporary.store.reactionRecord(of: temporary.store.folder(of: star))?.id == "star")
     }
 
     @Test func processesThatMeetOnANewStoreAllReadItWhole() async throws {

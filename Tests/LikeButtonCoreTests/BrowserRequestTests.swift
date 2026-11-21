@@ -265,4 +265,82 @@ import Testing
             try event(BrowserRequest(version: 2, action: .withdrawExternalReaction, url: post, externalReaction: "x-like"))
         }
     }
+
+    @Test func validateFunnelsEveryRequestThroughTypedValidation() throws {
+        let externalFolder = Reaction(
+            id: "x-like",
+            emoji: "🤍",
+            title: "Liked on X",
+            icon: ReactionIcon(name: "brand-x", tint: .gray),
+            externalIdentifier: "x-like"
+        )
+        let reactions = Reaction.standard + [externalFolder]
+
+        #expect(try BrowserCapturePlanner.validate(BrowserRequest(action: .listReactions), reactions: reactions) == .listReactions)
+
+        let save = try BrowserCapturePlanner.validate(
+            BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page, pageTitle: "Home"),
+            reactions: reactions
+        )
+        #expect(save == .save(
+            reaction: Reaction.standard[1],
+            plan: .capture(Capture(content: .link(pageURL), title: "Home"))
+        ))
+
+        // External reactions cannot be chosen for manual `.save`.
+        #expect(throws: BrowserRequestError.unknownReaction("x-like")) {
+            try BrowserCapturePlanner.validate(
+                BrowserRequest(action: .save, reaction: "x-like", kind: .page, pageURL: page),
+                reactions: reactions
+            )
+        }
+
+        let recorded = try BrowserCapturePlanner.validate(
+            BrowserRequest(action: .recordExternalReaction, url: post, externalReaction: "x-like"),
+            reactions: reactions
+        )
+        #expect(recorded == .recordExternalReaction(
+            ExternalReactionEvent(
+                externalReaction: .likeOnX,
+                subject: ExternalReaction.Subject(address: URL(string: post)!, key: "2123520987698270687")
+            )
+        ))
+
+        let withdrawn = try BrowserCapturePlanner.validate(
+            BrowserRequest(action: .withdrawExternalReaction, url: post, externalReaction: "x-like"),
+            reactions: reactions
+        )
+        #expect(withdrawn == .withdrawExternalReaction(
+            ExternalReactionEvent(
+                externalReaction: .likeOnX,
+                subject: ExternalReaction.Subject(address: URL(string: post)!, key: "2123520987698270687")
+            )
+        ))
+
+        #expect(
+            try BrowserCapturePlanner.validate(
+                BrowserRequest(action: .setExternalReactionRecorded, externalReaction: "x-like", recorded: true),
+                reactions: reactions
+            ) == .setExternalReactionRecorded(.likeOnX, true)
+        )
+        #expect(throws: BrowserRequestError.missingRecorded) {
+            try BrowserCapturePlanner.validate(
+                BrowserRequest(action: .setExternalReactionRecorded, externalReaction: "x-like"),
+                reactions: reactions
+            )
+        }
+
+        #expect(
+            try BrowserCapturePlanner.validate(
+                BrowserRequest(action: .setRecording, recorded: false),
+                reactions: reactions
+            ) == .setRecording(false)
+        )
+        #expect(throws: BrowserRequestError.missingRecorded) {
+            try BrowserCapturePlanner.validate(BrowserRequest(action: .setRecording), reactions: reactions)
+        }
+        #expect(throws: BrowserRequestError.unsupportedVersion(2)) {
+            try BrowserCapturePlanner.validate(BrowserRequest(version: 2, action: .listReactions), reactions: reactions)
+        }
+    }
 }

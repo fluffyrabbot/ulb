@@ -20,6 +20,7 @@
 
 (() => {
   const { collapsed, shortened, wordsOf } = globalThis.externalReactionText;
+  const { withoutQuery, isXMediaImage, pathOfPost, videoDescriptor } = globalThis.xDom;
 
   /** The longest text of a post carried in the title of its record, in characters. */
   const MAXIMUM_TEXT_LENGTH = 200;
@@ -52,44 +53,6 @@
     };
   }
 
-  /** The path of a post's own address, `/author/status/number`, in a path that is one; else null. */
-  function postPath(path) {
-    return /^\/[A-Za-z0-9_]{1,15}\/status\/\d{1,20}$/.exec(path)?.[0] ?? null;
-  }
-
-  /** The path of the post this page is of, when it is the page of one post, with or without a part of it. */
-  function pagePostPath() {
-    return /^\/[A-Za-z0-9_]{1,15}\/status\/\d{1,20}/.exec(location.pathname)?.[0] ?? null;
-  }
-
-  /**
-   * The path of a post's own address, read from the post as the page draws it.
-   *
-   * A post links to itself from its time of posting. Where the page marks that time
-   * with a `time` element, the link around it is the one. Otherwise the post this page
-   * is of is known by the page's own address, when the post links to it; and any other
-   * post by the first link to a post in it, which is its time of posting in its
-   * heading, ahead of any post its text links to or quotes.
-   */
-  function pathOfPost(post) {
-    const paths = [];
-    for (const link of post.querySelectorAll("a[href*='/status/']")) {
-      let address;
-      try {
-        address = new URL(link.getAttribute("href"), location.href);
-      } catch {
-        continue;
-      }
-      const path = address.origin === location.origin ? postPath(address.pathname) : null;
-      if (!path) continue;
-      if (link.querySelector("time")) return path;
-      paths.push(path);
-    }
-    const ofPage = pagePostPath();
-    if (ofPage && paths.some((path) => path.toLowerCase() === ofPage.toLowerCase())) return ofPage;
-    return paths[0] ?? null;
-  }
-
   /**
    * What a post is called, as X titles the post's own page: its author's name, then
    * its text in quotation marks. The author is the first link to their profile that
@@ -117,16 +80,6 @@
     return post.querySelector("[data-testid='tweetText']") ?? post.querySelector("[lang]");
   }
 
-  /** An address without its query, for telling whether two name the same file. */
-  function withoutQuery(address) {
-    try {
-      const url = new URL(address);
-      return url.origin + url.pathname;
-    } catch {
-      return null;
-    }
-  }
-
   /**
    * The pictures and videos a post shows, in the order it shows them, described as the
    * reaction bar describes them for the service worker. Those of a post quoted in it,
@@ -141,16 +94,11 @@
     const media = [];
     for (const element of elements) {
       if (element instanceof HTMLVideoElement) {
-        media.push({
-          kind: "video",
-          source: element.currentSrc || element.src || element.querySelector("source")?.src || "",
-          poster: element.poster || "",
-          post: number,
-        });
+        media.push(videoDescriptor(element, number));
         continue;
       }
       const address = element.currentSrc || element.src;
-      if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(address) || stills.has(withoutQuery(address))) continue;
+      if (!isXMediaImage(address) || stills.has(withoutQuery(address))) continue;
       if (!media.some((each) => each.address === address)) media.push({ kind: "image", address });
     }
     return media;

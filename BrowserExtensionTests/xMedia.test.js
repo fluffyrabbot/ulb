@@ -191,7 +191,7 @@ test("the manifest runs the bar on X's pages only, and may read only the embeddi
   // sites have scripts of their own for reactions, and none of them the bar.
   const withBar = manifest.content_scripts.filter((script) => script.js.includes("mediaBar.js"));
   assert.equal(withBar.length, 1);
-  assert.deepEqual(withBar[0].js, ["mediaBar.js", "reactionWatcher.js", "xReactions.js"]);
+  assert.deepEqual(withBar[0].js, ["xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"]);
   for (const pattern of withBar[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }

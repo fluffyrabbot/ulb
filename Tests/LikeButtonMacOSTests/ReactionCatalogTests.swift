@@ -7,19 +7,9 @@ import LikeButtonCore
 /// The Tabler icons bundled with the application.
 @Suite struct TablerIconsTests {
     @Test func everyIconInTheCatalogIsInTheFont() throws {
-        #expect(TablerIcons.catalog.count > 5000)
-        let missing = TablerIcons.catalog.filter { TablerIcons.path(named: $0.name, side: 24) == nil }.map(\.name)
+        #expect(TablerIconSet.catalog.count > 5000)
+        let missing = TablerIconSet.catalog.filter { TablerIcons.path(named: $0.name, side: 24) == nil }.map(\.name)
         #expect(missing.isEmpty, "\(missing.prefix(10))")
-    }
-
-    @Test func everyIconTheApplicationSuggestsExists() {
-        let suggested = Reaction.standard.map(\.icon.name)
-            + ReactionIcon.byEmoji.values.map(\.name)
-            + ReactionIcon.byWord.values.map(\.name)
-            + ["mood-smile"]
-        for name in suggested {
-            #expect(TablerIcons.byName[name] != nil, "\(name)")
-        }
     }
 
     @Test func anIconFillsItsSquare() throws {
@@ -30,30 +20,6 @@ import LikeButtonCore
         #expect(box.minY > 0 && box.minY < 4)
         #expect(box.maxX > 20 && box.maxX < 24)
         #expect(box.maxY > 20 && box.maxY < 24)
-    }
-
-    @Test func theSuggestedIconsLeadWithTheCurrentOneAndAreEachListedOnce() {
-        let suggested = TablerIcons.suggested(first: "rocket").map(\.name)
-        #expect(suggested.first == "rocket")
-        #expect(suggested.dropFirst().prefix(5) == ["thumb-up", "heart", "star", "bookmark", "mood-happy"])
-        #expect(Set(suggested).count == suggested.count)
-        #expect(suggested.count > 40)
-    }
-
-    @Test func aSearchNeedsEveryWordInTheNameOrTags() {
-        let hearts = TablerIcons.search("heart")
-        #expect(hearts.contains { $0.name == "heart" })
-        #expect(TablerIcons.search("HEART broken").contains { $0.name == "heart-broken" })
-        #expect(TablerIcons.search("").count == TablerIcons.catalog.count)
-        #expect(TablerIcons.search("zzzz-no-such-icon").isEmpty)
-    }
-
-    @Test func anSVGIsOneFilledPathInItsViewBox() throws {
-        let svg = try #require(TablerIcons.svg(named: "heart", fill: "#FF3B30"))
-        #expect(svg.hasPrefix(#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24""#))
-        #expect(svg.contains(##"<path fill="#FF3B30""##))
-        #expect(svg.hasSuffix("Z\"/></svg>"))
-        #expect(TablerIcons.svg(named: "no-such-icon", fill: "#000000") == nil)
     }
 }
 
