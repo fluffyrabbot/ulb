@@ -10,6 +10,7 @@ import {
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
   REACTIONS_CHECK_ALARM_NAME,
+  RECORDED_CHECK_MESSAGE_TYPE,
   REACTIONS_CHECK_PERIOD_IN_MINUTES,
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
@@ -257,14 +258,16 @@ async function saveFromMediaBar(message, tab) {
 /**
  * Reports an external reaction a page's script noticed to the application, and shows
  * what came of it on the toolbar button. The page's script reports only while the
- * person has the reaction turned on; this asks again, since a page opened before it
- * was turned off still holds the script, and never reports from a private window.
+ * application was last heard to record the reaction; this looks again, since a page
+ * opened before the record was turned off still holds the script, and never reports
+ * from a private window. The application has the last word: it refuses what its
+ * setting has turned off, and its reply, as every reply, brings the stored copy up to date.
  */
 async function reportExternalReaction(message, tab) {
   if (tab.incognito) return { ok: false, error: "Nothing is recorded in a private window." };
   const stored = await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY);
   if (!isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], message.externalReaction)) {
-    return { ok: false, error: "That reaction is not turned on, so nothing was recorded." };
+    return { ok: false, error: "The record of that reaction is turned off in the application, so nothing was recorded." };
   }
   const request = externalReactionRequest(tab, message);
   if (!request) return { ok: false, error: "The page named nothing to record." };
@@ -286,6 +289,11 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
         savesInFlight -= 1;
       });
     return true;
+  }
+  if (message?.type === RECORDED_CHECK_MESSAGE_TYPE) {
+    // The reply itself is what brings the stored copy of the setting up to date.
+    sendToHost(api, listReactionsRequest()).then(rebuildMenusIfChanged);
+    return;
   }
   if (message?.type === MEDIA_BAR_REACTIONS_MESSAGE_TYPE) {
     sendToHost(api, listReactionsRequest()).then((reply) => {

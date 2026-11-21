@@ -16,6 +16,8 @@ import {
   externalReactionRequest,
   headingMenuId,
   isRecorded,
+  recordedSetting,
+  setRecordedRequest,
   isWebAddress,
   listReactionsRequest,
   menuDefinitions,
@@ -271,6 +273,61 @@ test("a record is kept only of what was turned on", () => {
   assert.equal(isRecorded({ "x-like": true }, "youtube-like"), false);
   assert.deepEqual(EXTERNAL_REACTIONS.map((reaction) => reaction.identifier), ["x-like"]);
   assert.equal(externalReaction("x-like").label, "Likes on X");
+});
+
+test("what a reply says is recorded is read for each reaction the extension knows", () => {
+  assert.deepEqual(recordedSetting({ ok: true, recordedExternalReactions: ["x-like", "youtube-like"] }), { "x-like": true });
+  assert.deepEqual(recordedSetting({ ok: false, error: "refused", recordedExternalReactions: [] }), { "x-like": false });
+  // No reply, and a reply from an application that keeps no such setting, say nothing.
+  assert.equal(recordedSetting({ ok: true, reactions: [] }), null);
+  assert.equal(recordedSetting({ ok: true, recordedExternalReactions: "x-like" }), null);
+  assert.equal(recordedSetting(undefined), null);
+  assert.deepEqual(setRecordedRequest("x-like", false), {
+    version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
+  });
+});
+
+test("every reply from the application brings the stored copy of its setting up to date", async () => {
+  const stored = {};
+  let writes = 0;
+  let reply = { ok: true, recordedExternalReactions: ["x-like"] };
+  const api = {
+    runtime: { sendNativeMessage: async () => reply },
+    storage: {
+      local: {
+        get: async (key) => (key in stored ? { [key]: stored[key] } : {}),
+        set: async (values) => {
+          writes += 1;
+          Object.assign(stored, values);
+        },
+      },
+    },
+  };
+  assert.equal(await sendToHost(api, {}), reply);
+  assert.deepEqual(stored, { externalReactions: { "x-like": true } });
+  // The same again is not written again.
+  await sendToHost(api, {});
+  assert.equal(writes, 1);
+  // A refusal says how the setting stands too.
+  reply = { ok: false, error: "turned off", recordedExternalReactions: [] };
+  await sendToHost(api, {});
+  assert.deepEqual(stored, { externalReactions: { "x-like": false } });
+  // A reply that does not say, and no reply at all, leave what was last heard.
+  reply = { ok: true };
+  await sendToHost(api, {});
+  api.runtime.sendNativeMessage = async () => {
+    throw new Error("Specified native messaging host not found.");
+  };
+  assert.equal((await sendToHost(api, {})).notConnected, true);
+  assert.deepEqual(stored, { externalReactions: { "x-like": false } });
+  assert.equal(writes, 2);
+  // Storage that fails, or is not there, costs no reply.
+  api.runtime.sendNativeMessage = async () => ({ ok: true, recordedExternalReactions: ["x-like"] });
+  api.storage.local.set = async () => {
+    throw new Error("The storage is full.");
+  };
+  assert.equal((await sendToHost(api, {})).ok, true);
+  assert.equal((await sendToHost({ runtime: api.runtime }, {})).ok, true);
 });
 
 test("the outcome of a reported like says whether it was recorded, already on record or withdrawn", () => {

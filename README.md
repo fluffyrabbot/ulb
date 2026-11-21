@@ -25,7 +25,7 @@ browser extension saves into the same folders and the file manager is the histor
 - Settings… in the menu bar item, or Command-Comma in any of the application's
   windows, opens the settings: a General pane for what a click on the button does and
   how reactions are drawn, a Reactions pane, and a Browser pane that registers the
-  application with the browsers. The menu bar item keeps what is done often: Show
+  application with the browsers and says what is recorded of what is done in them. The menu bar item keeps what is done often: Show
   History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a
   window, and in a text being edited, such as a reaction's name or the history's
   search, Command-X, C, V, A, Z and Shift-Command-Z cut, copy, paste, select all, take
@@ -118,9 +118,10 @@ browser extension saves into the same folders and the file manager is the histor
   To find a video's file, the extension asks X's embedding service
   (`cdn.syndication.twimg.com`, what embedded posts are drawn from) for the post; that
   service is undocumented, and it gives nothing for protected or age-restricted posts.
-- The extension can keep a record of the likes you give on X. It is off until you turn
-  on Likes on X in the toolbar button's popup. From then on, a like given in that
-  browser with X's own heart, or with its L key, is filed as a link to the post under
+- The application can keep a record of the likes you give on X. It is off until you
+  turn on Likes on X in the Browser pane of the application's settings; the toolbar
+  button's popup has the same switch, which sets the application's. From then on, a
+  like given in a browser with the extension, with X's own heart, or with its L key, is filed as a link to the post under
   `🤍 Liked on X`, named for the post and dated to the moment, with the page the like
   was given on. Taking the like back moves the link to the Trash. The history shows
   each like among All Items, and the record alone under Given Elsewhere in its
@@ -296,6 +297,9 @@ swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
 
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
 environment, replaces the default store location, `~/Downloads/ulb`.
+`LIKE_BUTTON_SETTINGS_FILE` in the environment names a file for the native messaging
+host to keep which likes are recorded in, in place of the application's preferences;
+the browser tests use both, and leave a person's store and settings alone.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
 
 ## Layout
@@ -305,7 +309,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 | `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, external reactions and their record, and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
-| `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
+| `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
 | `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
@@ -606,8 +610,8 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   `like-button-host` on Linux and Windows answer the extension from the same code. Safari needs an
   application extension, a sandbox and a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`,
-  `alarms` and `storage`, which keeps the revision the menu was built from and which
-  records are turned on, plus one exception for X. Elsewhere the extension has no standing access
+  `alarms` and `storage`, which keeps the revision the menu was built from and what the
+  application last said it records, plus one exception for X. Elsewhere the extension has no standing access
   to sites and no script in any page. It reads a page once, and only when a reaction is
   chosen under Save image behind link, which is the moment the browser lets it read
   that tab. The application fetches an image by its address; when that fails, for
@@ -619,7 +623,9 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   page's own script. The one site the service worker may read is X's embedding service,
   to find a video's file. Images and videos are saved only from X's two media hosts.
   A second script, `xLikes.js`, runs on the same pages for the record of likes, and
-  looks at nothing until that record is turned on.
+  looks at nothing until that record is turned on. When a page is opened or shown
+  again, it has the service worker ask the application how the setting stands, and
+  says nothing of the page in asking.
 - **A reaction given on a site is recorded, not saved.** A like on X is an external
   reaction: one a person gives with a site's own control. What is kept of it is a link
   to the post, not the post's pictures: a like is no request for a copy, and the bar
@@ -660,14 +666,26 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   saw. Posts are matched by their number, whatever form their address takes. A link a
   person moved to a reaction of the button is theirs and stays, and the same post
   liked again is recorded again; a post already on record is not recorded twice.
-- **The record is off until it is turned on, in the browser.** The switch is in the
-  toolbar popup and is kept in the browser's own storage for the extension, so each
-  browser profile is asked for itself and the application holds no setting. The
-  script on X's pages reads it and looks at no click while it is off; the service
-  worker asks again before anything is sent, since a page opened earlier still holds
-  its script, and refuses whatever comes from a private window. The toolbar button
-  shows a mark for a moment when a like is recorded or withdrawn; nothing is drawn on
-  X's own page.
+- **Which likes are recorded is the application's setting, and the browser's switch
+  only sets it.** The switch is in the Browser pane of the settings and is kept in the
+  application's preferences, off until it is turned on. The host, the same executable,
+  reads it for each request: it refuses to record or withdraw while the record is
+  off, says in every reply which records are on, and sets the setting when the switch
+  in the toolbar popup asks, telling a running application, whose own switch follows.
+  The extension keeps no setting. It stores what the application last said, because
+  the script in X's pages cannot ask the application itself; every reply brings that
+  copy up to date, and a page asks anew when it is opened or shown again, so a record
+  turned off in the settings stops on coming back to the browser, and at the latest
+  with the next like, which the application refuses. The popup's switch shows what
+  the application says and cannot be used while the application is not connected.
+  The setting was first the browser's own, one to each profile, and the application
+  knew nothing of it: a person looked for it in the application, and it was not
+  there. `like-button-host`, which has no application beside it, keeps the setting in
+  `settings.json` in a directory of its own where programs keep their settings. The
+  script on X's pages looks at no click while the record is off, and the service
+  worker refuses whatever comes from a private window. The toolbar button shows a
+  mark for a moment when a like is recorded or withdrawn; nothing is drawn on X's own
+  page.
 - **What was liked is in the history with what was saved.** A record's items are
   among All Items, the kinds, the sources and the sittings as any other item is, each
   at the time it was given, and under their own reaction in the sidebar's Given

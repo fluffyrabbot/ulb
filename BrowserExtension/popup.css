@@ -102,6 +102,11 @@ h2 {
   flex: none;
 }
 
+#external-switches label:has(input:disabled) {
+  cursor: default;
+}
+
+#external-unavailable,
 #external-note {
   margin: 6px 0 0;
   font-size: 12px;
