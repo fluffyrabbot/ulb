@@ -50,7 +50,30 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
             item.beginSearchInteraction()
             return true
         }
+        if changeItemSize(for: event) { return true }
         return super.performKeyEquivalent(with: event)
+    }
+
+    // MARK: - Item size
+
+    /// Command-Plus draws the grid's items larger and Command-Minus smaller, wherever
+    /// the keyboard is in the window, as in the Finder. Command-Equals is Command-Plus
+    /// without the Shift a plus takes on most keyboards. A size already at its end, the
+    /// list and a review take the key and change nothing.
+    private func changeItemSize(for event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let modifiers = event.shortcutModifiers
+        guard modifiers == .command || modifiers == [.command, .shift] else { return false }
+        let larger: Bool
+        switch event.charactersIgnoringModifiers {
+        case "+", "=": larger = true
+        case "-" where modifiers == .command: larger = false
+        default: return false
+        }
+        if history.layout == .grid, !history.isReviewing {
+            history.itemSize = larger ? history.itemSize.larger : history.itemSize.smaller
+        }
+        return true
     }
 
     // MARK: - Quick Look

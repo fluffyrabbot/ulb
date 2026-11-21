@@ -77,6 +77,10 @@ final class History {
     var layout: HistoryLayout {
         didSet { if layout != oldValue { preferences?.historyLayout = layout } }
     }
+    /// How large the grid draws its items. It is kept for the next launch.
+    var itemSize: HistoryItemSize {
+        didSet { if itemSize != oldValue { preferences?.historyItemSize = itemSize } }
+    }
     /// The order of the list. It is kept for the next launch.
     var sort: HistorySort {
         didSet { if sort != oldValue { preferences?.historySort = sort } }
@@ -102,6 +106,7 @@ final class History {
         self.preferences = preferences
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
+        itemSize = preferences?.historyItemSize ?? .standard
         sort = preferences?.historySort ?? .newestFirst
         reload()
     }
@@ -706,5 +711,32 @@ final class History {
     /// The reaction an item is filed under.
     func reaction(of item: Item) -> Reaction? {
         catalog.reaction(item.reactionIdentifier)
+    }
+
+    /// Whether the items shown are under more than one reaction, so that a cell too
+    /// small for a caption is marked with its reaction. Under one, every mark would be
+    /// the same.
+    var showsSeveralReactions: Bool {
+        guard let first = visibleItems.first?.reactionIdentifier else { return false }
+        return visibleItems.contains { $0.reactionIdentifier != first }
+    }
+
+    /// All that a cell's caption would say of an item, on one line: its name, its
+    /// reaction, where it came from, and when it was saved.
+    func details(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let origin = HistoryGrouping.site(of: item) ?? HistoryGrouping.application(of: item)
+        return [Self.title(of: item), reaction(of: item)?.title, origin, Self.savedText(of: item.captureDate, now: now, calendar: calendar)]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    /// What the line under the grid says of the selection: the details of the one
+    /// selected item where cells carry no caption, else how many are selected, and
+    /// nothing when none is.
+    func selectionSummary(showingCaptions: Bool) -> String {
+        let selected = selectedItems
+        if selected.count == 1, !showingCaptions, let item = selected.first { return details(of: item) }
+        return selected.isEmpty ? "" : "\(selected.count) selected"
     }
 }

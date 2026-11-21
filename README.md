@@ -44,7 +44,8 @@ browser extension saves into the same folders and the file manager is the histor
 - The history has a sidebar of every reaction and of every kind there is anything of
   (images, videos, links, text, other files), each with how many items it holds, and
   lists items under the day they were saved. A reaction, kind or site with nothing in
-  it says so by its name, and an empty reaction offers its folder. Images, videos and documents show Quick Look thumbnails; a picture
+  it says so by its name, and an empty reaction offers its folder. Images, videos and documents show Quick Look thumbnails, and a link the
+  mark of the site it leads to, as Sources marks it; a picture
   that is lines on nothing, as a diagram or a logo often is, is given paper behind it
   in the dark appearance if the lines are dark, and slate in the light if they are
   light. The
@@ -75,6 +76,12 @@ browser extension saves into the same folders and the file manager is the histor
   it the other way. A narrower window leaves out columns, the application first and
   the name never. Selecting, the keys, the menu, dragging and a review work on rows as
   on the grid's cells, and the layout and the order are kept for the next launch.
+- The slider under the grid sets how large its items are drawn; Command-Plus and
+  Command-Minus, Larger and Smaller in the View menu, or a pinch on the trackpad do the
+  same. Items too small for a caption are drawn square, with the reaction of each
+  marked in its corner where those shown are under more than one, and the line beside
+  the slider says what the caption would of the one selected. Resting the pointer on
+  an item says the same at any size. The size is kept for the next launch.
 - To move items to another reaction from the history, drag them onto the reaction in
   the sidebar, choose it under Move To in their menu, or press the number of its place
   on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.

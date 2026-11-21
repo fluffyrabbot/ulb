@@ -180,13 +180,13 @@ struct HistoryContent: View {
     /// The item the grid is to scroll to, which a key moved the selection to.
     @State private var revealedItem: Item.ID?
 
-    /// The narrowest a cell is drawn, and the space between cells.
-    static let cellMinimumWidth: CGFloat = 160
-    static let spacing: CGFloat = 12
+    /// The item size when a pinch began, which the pinch scales; nil between pinches.
+    @State private var sizeAtPinchStart: HistoryItemSize?
 
-    /// How many cells fit across a grid of the given width.
-    static func columnCount(width: CGFloat) -> Int {
-        max(1, Int((width - 2 * spacing + spacing) / (cellMinimumWidth + spacing)))
+    /// How many cells of the given size fit across a grid of the given width.
+    static func columnCount(width: CGFloat, itemSize: HistoryItemSize = .standard) -> Int {
+        let spacing = itemSize.spacing
+        return max(1, Int((width - 2 * spacing + spacing) / (itemSize.width + spacing)))
     }
 
     var body: some View {
@@ -281,6 +281,15 @@ struct HistoryContent: View {
                 }
                 .pickerStyle(.inline)
                 .disabled(history.layout == .list)
+                // The window answers the keys, wherever the keyboard is; the menu shows them.
+                Section("Item Size") {
+                    Button("Larger") { history.itemSize = history.itemSize.larger }
+                        .keyboardShortcut("+", modifiers: .command)
+                        .disabled(history.layout == .list || history.itemSize.isLargest)
+                    Button("Smaller") { history.itemSize = history.itemSize.smaller }
+                        .keyboardShortcut("-", modifiers: .command)
+                        .disabled(history.layout == .list || history.itemSize.isSmallest)
+                }
             } label: {
                 Label("View", systemImage: history.layout.symbolName)
             }
@@ -319,28 +328,50 @@ struct HistoryContent: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             switch history.layout {
-            case .grid: grid
+            case .grid:
+                VStack(spacing: 0) {
+                    grid
+                    Divider()
+                    HistoryGridBar(history: history)
+                }
             case .list: HistoryList(history: history, revealedItem: $revealedItem) { focus = .grid }
             }
         }
     }
 
+    /// A pinch on the grid scales the item size from what it was when the pinch began.
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let start = sizeAtPinchStart ?? history.itemSize
+                sizeAtPinchStart = start
+                history.itemSize = HistoryItemSize(start.width * value.magnification)
+            }
+            .onEnded { _ in sizeAtPinchStart = nil }
+    }
+
     private var grid: some View {
         let groups = history.visibleGroups()
+        let itemSize = history.itemSize
+        let spacing = itemSize.spacing
+        let marksReactions = !itemSize.showsCaptions && history.showsSeveralReactions
         return GeometryReader { geometry in
-            let columnCount = Self.columnCount(width: geometry.size.width)
+            let columnCount = Self.columnCount(width: geometry.size.width, itemSize: itemSize)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing, alignment: .top), count: columnCount),
+                        columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columnCount),
                         alignment: .leading,
-                        spacing: Self.spacing,
+                        spacing: spacing,
                         pinnedViews: [.sectionHeaders]
                     ) {
                         ForEach(groups) { group in
                             Section {
                                 ForEach(group.items) { item in
-                                    ItemCell(item: item, history: history, isSelected: history.selection.contains(item.id)) {
+                                    ItemCell(
+                                        item: item, history: history, isSelected: history.selection.contains(item.id),
+                                        size: itemSize, marksReaction: marksReactions
+                                    ) {
                                         focus = .grid
                                     }
                                     .id(item.id)
@@ -362,8 +393,9 @@ struct HistoryContent: View {
                             }
                         }
                     }
-                    .padding(Self.spacing)
+                    .padding(spacing)
                 }
+                .simultaneousGesture(pinch)
                 // A click between cells clears the selection, as in the Finder.
                 .background {
                     Color.clear.contentShape(Rectangle()).onTapGesture {
@@ -589,29 +621,83 @@ struct ItemInteraction: ViewModifier {
     }
 }
 
+/// The line under the grid: what is selected, said as a caption would say it where
+/// cells have none, and the slider that sets how large the items are drawn.
+struct HistoryGridBar: View {
+    @Bindable var history: History
+
+    /// The item size as a number the slider sets.
+    private var width: Binding<CGFloat> {
+        Binding(get: { history.itemSize.width }, set: { history.itemSize = HistoryItemSize($0) })
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(history.selectionSummary(showingCaptions: history.itemSize.showsCaptions))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "square.grid.3x3").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
+            Slider(value: width, in: HistoryItemSize.range)
+                .controlSize(.small)
+                .frame(width: 110)
+                // The grid keeps the keyboard: its arrow keys are the selection's.
+                .focusable(false)
+                .accessibilityLabel("Item Size")
+                .help("Item Size (Command-Plus, Command-Minus)")
+            Image(systemName: "square.grid.2x2").imageScale(.large).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .background(.bar)
+    }
+}
+
 struct ItemCell: View {
     let item: Item
     let history: History
     let isSelected: Bool
+    /// How large the grid draws its items, which decides whether the cell has a caption.
+    var size: HistoryItemSize = .standard
+    /// Whether a cell with no caption is marked with its reaction, as it is where the
+    /// items shown are under more than one.
+    var marksReaction = false
     /// Called on a click, so the grid takes the keyboard.
     let onClick: () -> Void
 
-    /// The preview's width to its height, the radius of its corners, and how far
-    /// outside it the ring that marks a selected item is drawn.
-    static let previewAspectRatio: CGFloat = 4 / 3
+    /// The radius of the preview's corners, and how far outside it the ring that marks
+    /// a selected item is drawn.
     static let previewCornerRadius: CGFloat = 8
     static let selectionRingOutset: CGFloat = 4
+    /// The side of the reaction a cell with no caption is marked with.
+    static let reactionMarkSide: CGFloat = 14
+
+    /// The side of a link's site tile in a cell of the given size: a third of the cell,
+    /// within what reads as a mark and not as a picture.
+    static func siteTileSide(for size: HistoryItemSize) -> CGFloat {
+        min(56, max(24, (size.width / 3).rounded()))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // The preview is the cell: nothing is drawn behind it, and a selected item
             // is marked by a ring around its preview, as a photo is in Photos.
             Color.clear
-                .aspectRatio(Self.previewAspectRatio, contentMode: .fit)
+                .aspectRatio(size.previewAspectRatio, contentMode: .fit)
                 .overlay { preview }
                 .clipShape(RoundedRectangle(cornerRadius: Self.previewCornerRadius))
                 // An edge, so a pale picture does not run into the window behind it.
                 .overlay(RoundedRectangle(cornerRadius: Self.previewCornerRadius).strokeBorder(Color.primary.opacity(0.08)))
+                .overlay(alignment: .bottomLeading) {
+                    if marksReaction && !size.showsCaptions, let reaction = history.reaction(of: item) {
+                        ReactionFaceView(catalog: history.catalog, reaction: reaction, side: Self.reactionMarkSide)
+                            .padding(2)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                            .padding(4)
+                    }
+                }
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: Self.previewCornerRadius + Self.selectionRingOutset)
@@ -619,24 +705,7 @@ struct ItemCell: View {
                             .padding(-Self.selectionRingOutset)
                     }
                 }
-            VStack(alignment: .leading, spacing: 2) {
-                if let title = Self.title(under: item) {
-                    Text(title)
-                        .font(.callout)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                HStack(spacing: 4) {
-                    if let reaction = history.reaction(of: item) {
-                        ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
-                    }
-                    Text(caption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
+            if size.showsCaptions { captionLines }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // The cell takes clicks over its whole frame, between its lines as on them,
@@ -644,7 +713,32 @@ struct ItemCell: View {
         // its preview, but not where it takes clicks: without this a tall image
         // answers for the cells above and below it.
         .contentShape(Rectangle())
+        // What a caption says, and what it leaves out or cuts short, is shown when the
+        // pointer rests on the cell: with no caption, that is the one place it is.
+        .help(history.details(of: item))
         .modifier(interaction)
+    }
+
+    /// The name and the caption under the preview.
+    private var captionLines: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let title = Self.title(under: item) {
+                Text(title)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            HStack(spacing: 4) {
+                if let reaction = history.reaction(of: item) {
+                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
+                }
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
     }
 
     /// The item's name, where its preview does not already give it. A text is named
@@ -691,15 +785,19 @@ struct ItemCell: View {
                 .overlay {
                     if isVideo {
                         Image(systemName: "play.circle.fill")
-                            .font(.system(size: 30))
+                            .font(.system(size: min(30, (size.width / 5).rounded())))
                             .foregroundStyle(.white, .black.opacity(0.45))
                             .shadow(radius: 2)
                     }
                 }
         case .link(let url):
+            // The site the link leads to, marked as the sidebar marks it, and named
+            // where the cell has room for words.
             VStack(spacing: 6) {
-                Image(systemName: "link").font(.title)
-                Text(url.host() ?? url.absoluteString).font(.callout).lineLimit(2).multilineTextAlignment(.center)
+                SiteTile(name: HistoryGrouping.site(of: url) ?? "", side: Self.siteTileSide(for: size))
+                if size.showsCaptions {
+                    Text(url.host() ?? url.absoluteString).font(.callout).lineLimit(2).multilineTextAlignment(.center)
+                }
             }
             .foregroundStyle(.secondary)
             .padding(8)
@@ -708,8 +806,8 @@ struct ItemCell: View {
         case .text(let text):
             // As many lines as the preview has room for.
             Text(text)
-                .font(.callout)
-                .padding(10)
+                .font(size.showsCaptions ? .callout : .caption)
+                .padding(size.showsCaptions ? 10 : 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color.secondary.opacity(0.08))
         }

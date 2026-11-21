@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// A site's mark in the sidebar: its first letter on a colour of its own, so one site
-/// is told from the next at a glance. A site's own icon would have to be fetched, and
-/// the history asks nothing of the network.
+/// A site's mark: its first letter on a colour of its own, so one site is told from the
+/// next at a glance, in the sidebar and on a link in the grid alike. A site's own icon
+/// would have to be fetched, and the history asks nothing of the network.
 struct SiteTile: View {
     let name: String
+    /// The side of the tile, in points: the sidebar's is 16.
+    var side: CGFloat = 16
 
     /// The colours a tile is drawn in. Each carries a white letter in either appearance.
     static let colors: [Color] = [.red, .orange, .green, .teal, .blue, .indigo, .purple, .pink, .brown]
@@ -28,17 +30,17 @@ struct SiteTile: View {
 
     var body: some View {
         if let letter = Self.letter(of: name) {
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: side / 4)
                 .fill(Self.colors[Self.colorIndex(of: name)].gradient)
-                .frame(width: 16, height: 16)
+                .frame(width: side, height: side)
                 .overlay {
                     Text(letter)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: side * 5 / 8, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                 }
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: "globe")
+            Image(systemName: "globe").font(.system(size: side * 3 / 4))
         }
     }
 }

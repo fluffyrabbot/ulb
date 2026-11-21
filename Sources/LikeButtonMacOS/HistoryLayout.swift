@@ -22,6 +22,52 @@ enum HistoryLayout: String, CaseIterable, Hashable, Sendable {
     }
 }
 
+/// How large the grid draws its items: the narrowest a cell is drawn, in points, which
+/// the person sets with a slider, Command-Plus and Command-Minus, or a pinch. Cells
+/// wide enough to carry a name and a caption have them, under a preview of four to
+/// three; narrower ones are square previews alone, and what a caption would say is
+/// said in the line under the grid and when the pointer rests on the cell.
+struct HistoryItemSize: Equatable, Sendable {
+    /// The narrowest a cell is drawn, in points, always within `range`.
+    let width: CGFloat
+
+    /// The sizes there are. Under the least, a site's letter is no longer read at a
+    /// glance; at the most, the narrowest window has one column.
+    static let range: ClosedRange<CGFloat> = 80...240
+    /// The size the history has until the person chooses another.
+    static let standard = HistoryItemSize(160)
+    /// How far Command-Plus and Command-Minus change the size.
+    static let step: CGFloat = 20
+    /// The narrowest a cell is drawn with its name and caption, which fit there whole.
+    static let captionThreshold: CGFloat = 140
+    /// Under this, cells are drawn closer together, so small ones do not float apart.
+    static let closeSpacingThreshold: CGFloat = 110
+
+    /// The size of the given width, or the nearest there is; the standard size for a
+    /// width that is not a number.
+    init(_ width: CGFloat) {
+        self.width = width.isFinite ? min(max(width, Self.range.lowerBound), Self.range.upperBound) : Self.standard.width
+    }
+
+    /// Whether a cell carries its name and caption under its preview.
+    var showsCaptions: Bool { width >= Self.captionThreshold }
+
+    /// The width of a preview to its height: four to three with a caption, else square.
+    var previewAspectRatio: CGFloat { showsCaptions ? 4 / 3 : 1 }
+
+    /// The space between cells, and around them.
+    var spacing: CGFloat { width < Self.closeSpacingThreshold ? 8 : 12 }
+
+    /// The next size up that is a whole number of steps, as Command-Plus makes it.
+    var larger: HistoryItemSize { HistoryItemSize(((width / Self.step).rounded(.down) + 1) * Self.step) }
+
+    /// The next size down that is a whole number of steps, as Command-Minus makes it.
+    var smaller: HistoryItemSize { HistoryItemSize(((width / Self.step).rounded(.up) - 1) * Self.step) }
+
+    var isLargest: Bool { width >= Self.range.upperBound }
+    var isSmallest: Bool { width <= Self.range.lowerBound }
+}
+
 /// A column of the list: one thing said of every item, which the list can sort by.
 enum HistoryColumn: String, CaseIterable, Hashable, Sendable {
     case title, reaction, kind, site, application, date, size
