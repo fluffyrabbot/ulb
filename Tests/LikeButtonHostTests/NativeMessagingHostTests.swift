@@ -156,6 +156,71 @@ import LikeButtonCore
         #expect(saved.revision == after.revision)
     }
 
+    // MARK: - External reactions
+
+    private let likeReport = """
+        "externalReaction":"x-like","url":"https://x.com/NASA/status/2123520987698270687","title":"NASA on X: \\"A launch\\"",
+        "pageURL":"https://x.com/home","pageTitle":"Home / X"
+        """
+
+    @Test func aLikeGivenOnXIsRecordedAsALinkUnderAReactionTheBrowserIsNotOffered() async throws {
+        let temporary = try TemporaryStore()
+        let changes = Recorder<Reaction>()
+        let before = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let reply = await host(temporary, changes: changes).reply(to: message(
+            #"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#
+        ))
+
+        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
+        let item = try #require(try temporary.store.items().first)
+        #expect(item.payload == .link(URL(string: "https://x.com/NASA/status/2123520987698270687")!))
+        #expect(item.reactionIdentifier == "x-like")
+        #expect(item.provenance == Provenance(
+            method: .externalReaction, application: browser, title: #"NASA on X: "A launch""#,
+            pageURL: URL(string: "https://x.com/home"), pageTitle: "Home / X"
+        ))
+        #expect(changes.values.map(\.id) == ["x-like"])
+
+        // The browser's reactions, and so its menus, are as they were.
+        let after = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(after.reactions == before.reactions)
+        #expect(after.revision == before.revision)
+        #expect(reply.revision == before.revision)
+        // Nor can anything be saved under it by hand.
+        let saved = await host(temporary).reply(to: message(
+            #"{"version":1,"action":"save","reaction":"x-like","kind":"page","pageURL":"https://example.com/"}"#
+        ))
+        #expect(saved.withoutRevision == .failure(.unknownReaction("x-like")))
+    }
+
+    @Test func aLikeAlreadyOnRecordStoresNothingAndALikeTakenBackIsWithdrawn() async throws {
+        let temporary = try TemporaryStore()
+        let changes = Recorder<Reaction>()
+        let host = host(temporary, changes: changes)
+        _ = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        let again = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        #expect(again.withoutRevision == BrowserReply(ok: true))
+        #expect(try temporary.store.items().count == 1)
+
+        let withdrawn = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        #expect(withdrawn.withoutRevision == BrowserReply(ok: true, removed: 1))
+        #expect(try temporary.store.items().isEmpty)
+        let nothing = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        #expect(nothing.withoutRevision == BrowserReply(ok: true, removed: 0))
+        // The application is told of what changed, and of nothing else.
+        #expect(changes.values.map(\.id) == ["x-like", "x-like"])
+    }
+
+    @Test func aReportForAnAddressThatIsNoPostRecordsNothing() async throws {
+        let temporary = try TemporaryStore()
+        let reply = await host(temporary).reply(to: message(
+            #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://example.com/NASA/status/1"}"#
+        ))
+        #expect(reply.withoutRevision == .failure(.notSubject))
+        #expect(try temporary.store.items().isEmpty)
+        #expect(temporary.store.reaction(holding: .likeOnX) == nil)
+    }
+
     @Test func selectedTextIsStoredWithBrowserProvenance() async throws {
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()

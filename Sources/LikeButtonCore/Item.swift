@@ -21,6 +21,9 @@ public struct Provenance: Codable, Sendable, Equatable {
         case clipboard
         /// Content was sent by the browser extension.
         case browserExtension = "browser-extension"
+        /// The person reacted with a site's own control, and the browser extension
+        /// recorded it (see `ExternalReaction`).
+        case externalReaction = "external-reaction"
     }
 
     /// How the item was captured, or nil for a file put into the store by other means,

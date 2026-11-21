@@ -201,4 +201,66 @@ import Testing
             try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .video, pageURL: page))
         }
     }
+
+    // MARK: - External reactions
+
+    private let post = "https://x.com/NASA/status/2123520987698270687"
+
+    @Test func aReportOfAnExternalReactionIsDecodedFromTheExtensionsJSON() throws {
+        let request = try decode("""
+            {"version": 1, "action": "record-external-reaction", "externalReaction": "x-like",
+             "url": "https://x.com/NASA/status/2123520987698270687", "title": "NASA on X",
+             "pageURL": "https://x.com/home", "pageTitle": "Home / X"}
+            """)
+        #expect(request == BrowserRequest(
+            action: .recordExternalReaction, url: post, pageURL: "https://x.com/home", pageTitle: "Home / X",
+            externalReaction: "x-like", title: "NASA on X"
+        ))
+        #expect(try decode(#"{"version": 1, "action": "withdraw-external-reaction"}"#).action == .withdrawExternalReaction)
+    }
+
+    @Test func anExternalReactionIsRecordedForItsSubjectWithThePageItWasGivenOn() throws {
+        let event = try BrowserCapturePlanner.externalReactionEvent(in: BrowserRequest(
+            action: .recordExternalReaction, url: "https://twitter.com/NASA/status/2123520987698270687/photo/1",
+            pageURL: "https://x.com/home", pageTitle: " Home / X ", externalReaction: "x-like", title: " NASA on X "
+        ))
+        #expect(event == ExternalReactionEvent(
+            externalReaction: .likeOnX,
+            subject: ExternalReaction.Subject(address: URL(string: post)!, key: "2123520987698270687"),
+            title: "NASA on X", pageURL: URL(string: "https://x.com/home"), pageTitle: "Home / X"
+        ))
+    }
+
+    @Test func thePageIsLeftOutWhenItIsTheSubjectsOwn() throws {
+        let event = try BrowserCapturePlanner.externalReactionEvent(in: BrowserRequest(
+            action: .recordExternalReaction, url: post, pageURL: post + "/photo/1", pageTitle: "NASA on X", externalReaction: "x-like"
+        ))
+        #expect(event.pageURL == nil)
+        #expect(event.pageTitle == nil)
+        #expect(event.title == nil)
+    }
+
+    @Test func aReportThatNamesNoKnownReactionOrNoSubjectIsRefused() {
+        func event(_ request: BrowserRequest) throws -> ExternalReactionEvent {
+            try BrowserCapturePlanner.externalReactionEvent(in: request)
+        }
+        #expect(throws: BrowserRequestError.missingExternalReaction) {
+            try event(BrowserRequest(action: .recordExternalReaction, url: post))
+        }
+        #expect(throws: BrowserRequestError.unknownExternalReaction("applause")) {
+            try event(BrowserRequest(action: .recordExternalReaction, url: post, externalReaction: "applause"))
+        }
+        #expect(throws: BrowserRequestError.missingContent) {
+            try event(BrowserRequest(action: .recordExternalReaction, externalReaction: "x-like"))
+        }
+        #expect(throws: BrowserRequestError.unsupportedAddress) {
+            try event(BrowserRequest(action: .recordExternalReaction, url: "file:///NASA/status/1", externalReaction: "x-like"))
+        }
+        #expect(throws: BrowserRequestError.notSubject) {
+            try event(BrowserRequest(action: .recordExternalReaction, url: "https://example.com/NASA/status/1", externalReaction: "x-like"))
+        }
+        #expect(throws: BrowserRequestError.unsupportedVersion(2)) {
+            try event(BrowserRequest(version: 2, action: .withdrawExternalReaction, url: post, externalReaction: "x-like"))
+        }
+    }
 }

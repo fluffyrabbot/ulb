@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Every folder in the store's root that is not hidden is a reaction. Its name gives the
 /// reaction's emoji and title (see `Reaction.parse(folderName:)`); a hidden
-/// `.reaction.json` in it records the reaction's identifier and icon; a hidden
+/// `.reaction.json` in it records the reaction's identifier and icon, and for a folder
+/// that holds the record of an external reaction, which one; a hidden
 /// `.reaction.png` in it is the reaction's picture. Both are ordinary files, so they
 /// go wherever the folder is copied or synchronised, to any platform. The hidden
 /// `.reaction-order` file in the root lists identifiers in the order the button shows
@@ -38,6 +39,9 @@ extension ItemStore {
         var version: Int
         var id: String
         var icon: ReactionIcon
+        /// The identifier of the external reaction the folder holds the record of; absent
+        /// for a reaction of the button.
+        var external: String?
     }
 
     var reactionOrderFile: URL { rootDirectory.appending(path: Self.reactionOrderFileName) }
@@ -119,7 +123,8 @@ extension ItemStore {
                 title: title,
                 icon: record?.icon ?? ReactionIcon.suggestion(emoji: emoji, title: title),
                 hasImage: FileManager.default.fileExists(atPath: folder.appending(path: Self.reactionImageFileName).path(percentEncoded: false)),
-                folderName: name
+                folderName: name,
+                externalIdentifier: record?.external
             ))
         }
         return Self.ordered(reactions, by: reactionOrder())
@@ -170,8 +175,15 @@ extension ItemStore {
     }
 
     func writeRecord(of reaction: Reaction) throws {
-        let record = ReactionRecord(version: Self.reactionRecordVersion, id: reaction.id, icon: reaction.icon)
-        try Self.encoder.encode(record).write(to: reactionRecordFile(in: folder(of: reaction)), options: .atomic)
+        try writeRecord(of: reaction, in: folder(of: reaction))
+    }
+
+    /// Writes a reaction's record into a folder: its own, or the one being made for it.
+    func writeRecord(of reaction: Reaction, in folder: URL) throws {
+        let record = ReactionRecord(
+            version: Self.reactionRecordVersion, id: reaction.id, icon: reaction.icon, external: reaction.externalIdentifier
+        )
+        try Self.encoder.encode(record).write(to: reactionRecordFile(in: folder), options: .atomic)
     }
 
     func writeReactionOrder(_ identifiers: [String]) throws {
@@ -324,7 +336,7 @@ extension ItemStore {
         let title = edited.title.trimmingCharacters(in: .whitespaces)
         var updated = Reaction(
             id: existing.id, emoji: edited.emoji, title: title, icon: edited.icon,
-            hasImage: existing.hasImage, folderName: existing.folderName
+            hasImage: existing.hasImage, folderName: existing.folderName, externalIdentifier: existing.externalIdentifier
         )
         let name = Reaction.folderName(emoji: edited.emoji, title: title)
         if name != existing.folderName {
@@ -360,11 +372,11 @@ extension ItemStore {
 
     /// Moves a reaction's folder to the Trash. With `destination`, its items are first
     /// moved into that reaction's folder, renamed when a name is taken there. The last
-    /// reaction cannot be removed.
+    /// reaction of the button cannot be removed.
     public func removeReaction(_ identifier: String, movingItemsTo destination: String? = nil) throws {
         let current = reactions()
         let reaction = try currentReaction(identifier, among: current)
-        guard current.count > 1 else { throw StoreError.lastReaction }
+        guard reaction.isExternal || current.filter({ !$0.isExternal }).count > 1 else { throw StoreError.lastReaction }
         if let destination {
             guard destination != identifier else { throw StoreError.unknownReaction(destination) }
             let target = try currentReaction(destination, among: current)
