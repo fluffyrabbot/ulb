@@ -162,6 +162,59 @@ import LikeButtonCore
         #expect(history.columnCount == 2)
     }
 
+    /// The report this guards against: a heart marking a red picture was lost in it,
+    /// because what was behind the mark let the picture through. The mark stands on a
+    /// patch of the window's own colour, in either appearance.
+    @Test func aReactionMarkIsDrawnOnAPatchOfItsOwnOverABusyPicture() async throws {
+        let temporary = try TemporaryStore()
+        let picture = temporary.directory.appending(path: "red.png")
+        try imageData(.png).write(to: picture)
+        try temporary.store.save(Capture(content: .file(picture)), reaction: reactions[1], method: .drop, date: start)
+        try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .clipboard, date: start.addingTimeInterval(60))
+        let history = History(store: temporary.store)
+        history.itemSize = HistoryItemSize(80)
+        #expect(history.showsSeveralReactions)
+        let image = try #require(history.items.first { if case .image = $0.payload { true } else { false } })
+        _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: image), side: ThumbnailView.side, scale: 2)
+
+        for (name, isDark) in [("light", false), ("dark", true)] {
+            let bitmap = try await render(
+                history, size: NSSize(width: 430, height: 360), appearance: NSAppearance(named: isDark ? .darkAqua : .aqua),
+                named: "history-reaction-mark-\(name)"
+            )
+            let picture = try #require(boundsOfRed(in: bitmap), "the picture is drawn")
+            // Within the picture, the patch the mark stands on: white in the light
+            // appearance and a dark grey in the dark, where the picture is red.
+            var patch = 0
+            for x in picture.minX...picture.maxX {
+                for y in picture.minY...picture.maxY {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    let (red, green, blue) = (color.redComponent, color.greenComponent, color.blueComponent)
+                    let isGrey = abs(red - green) < 0.06 && abs(green - blue) < 0.06
+                    if isGrey && (isDark ? red < 0.3 : red > 0.9) { patch += 1 }
+                }
+            }
+            // A 20-point patch at twice the scale is some 1,600 pixels; its corners and
+            // the face on it take some of them.
+            #expect(patch > 600, "\(name): \(patch) pixels of the patch")
+        }
+    }
+
+    /// The smallest rectangle of a bitmap's pixels holding all of its pure red, as the
+    /// test picture is drawn; nil when there is none.
+    private func boundsOfRed(in bitmap: NSBitmapImageRep) -> (minX: Int, maxX: Int, minY: Int, maxY: Int)? {
+        var bounds: (minX: Int, maxX: Int, minY: Int, maxY: Int)?
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                      color.redComponent > 0.75 && color.greenComponent < 0.35 && color.blueComponent < 0.35
+                else { continue }
+                bounds = (min(bounds?.minX ?? x, x), max(bounds?.maxX ?? x, x), min(bounds?.minY ?? y, y), max(bounds?.maxY ?? y, y))
+            }
+        }
+        return bounds
+    }
+
     /// How many pixels of the grid in a drawing are a saturated blue, counted on a
     /// coarse grid. The line under the grid is left out: its slider is the accent colour.
     private func bluePixelCount(in bitmap: NSBitmapImageRep) -> Int {

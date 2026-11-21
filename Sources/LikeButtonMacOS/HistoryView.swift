@@ -671,8 +671,10 @@ struct ItemCell: View {
     /// a selected item is drawn.
     static let previewCornerRadius: CGFloat = 8
     static let selectionRingOutset: CGFloat = 4
-    /// The side of the reaction a cell with no caption is marked with.
+    /// The side of the reaction a cell with no caption is marked with, and the margin
+    /// of the patch it stands on around it.
     static let reactionMarkSide: CGFloat = 14
+    static let reactionMarkMargin: CGFloat = 3
 
     /// The side of a link's site tile in a cell of the given size: a third of the cell,
     /// within what reads as a mark and not as a picture.
@@ -692,9 +694,15 @@ struct ItemCell: View {
                 .overlay(RoundedRectangle(cornerRadius: Self.previewCornerRadius).strokeBorder(Color.primary.opacity(0.08)))
                 .overlay(alignment: .bottomLeading) {
                     if marksReaction && !size.showsCaptions, let reaction = history.reaction(of: item) {
+                        // On a patch of the window's own colour, which no picture shows
+                        // through, so a heart is seen on a red picture as on any other.
+                        // Its edge and shadow part it from a picture as pale as itself.
+                        let patch = RoundedRectangle(cornerRadius: 6)
                         ReactionFaceView(catalog: history.catalog, reaction: reaction, side: Self.reactionMarkSide)
-                            .padding(2)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                            .padding(Self.reactionMarkMargin)
+                            .background(Color(nsColor: .controlBackgroundColor), in: patch)
+                            .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
                             .padding(4)
                     }
                 }
