@@ -723,7 +723,11 @@ struct ThumbnailView: View {
 
     @State private var image: NSImage?
     @State private var hasNoThumbnail = false
+    /// What there is to see of the thumbnail, measured for a picture alone: a file's
+    /// icon is made to be seen on anything.
+    @State private var ink: PictureInk?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
 
     init(file: URL, loader: ThumbnailLoader, fills: Bool, side: CGFloat = ThumbnailView.side) {
         self.file = file
@@ -731,7 +735,20 @@ struct ThumbnailView: View {
         self.fills = fills
         self.side = side
         // A thumbnail already made is shown at once, without a frame of placeholder.
-        _image = State(initialValue: loader.cachedThumbnail(of: file, side: side))
+        let cached = loader.cachedThumbnail(of: file, side: side)
+        _image = State(initialValue: cached)
+        _ink = State(initialValue: cached.flatMap { Self.ink(of: $0, thumbnailOf: file) })
+    }
+
+    /// What there is to see of a file's thumbnail, if the file is a picture.
+    static func ink(of thumbnail: NSImage, thumbnailOf file: URL) -> PictureInk? {
+        guard UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true else { return nil }
+        return PictureInk(thumbnail)
+    }
+
+    /// What is drawn behind the thumbnail so that it can be seen in this appearance.
+    private var backing: ThumbnailBacking? {
+        ink.flatMap { ThumbnailBacking(of: $0, inDarkAppearance: colorScheme == .dark) }
     }
 
     /// Changes when the file does, so an edited file gets a new thumbnail.
@@ -747,6 +764,8 @@ struct ThumbnailView: View {
                 // of another shape is cropped by the frame rather than widening it.
                 Color.clear.overlay {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
+                        // Behind the picture alone, not the frame it is fitted into.
+                        .background(backing?.color)
                 }
                 .clipped()
             } else if hasNoThumbnail {
@@ -764,6 +783,7 @@ struct ThumbnailView: View {
         .task(id: version) {
             let made = await loader.thumbnail(of: file, side: side, scale: displayScale)
             image = made
+            ink = made.flatMap { Self.ink(of: $0, thumbnailOf: file) }
             hasNoThumbnail = made == nil
         }
     }

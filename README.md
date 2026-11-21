@@ -43,7 +43,10 @@ browser extension saves into the same folders and the file manager is the histor
   shows its icon either way.
 - The history has a sidebar of every reaction and every kind (images, videos, links,
   text, other files), each with how many items it holds, and lists items under the day
-  they were saved. Images, videos and documents show Quick Look thumbnails. The
+  they were saved. Images, videos and documents show Quick Look thumbnails; a picture
+  that is lines on nothing, as a diagram or a logo often is, is given paper behind it
+  in the dark appearance if the lines are dark, and slate in the light if they are
+  light. The
   window's title is the part of the history shown, with how many items under it, and
   its toolbar holds the layouts, the review and the search field. The search field
   (Command-F) finds items by any of the words in their name, title, page, web
@@ -540,6 +543,14 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 - **A thumbnail takes clicks only inside its frame.** An image scaled to fill is drawn
   clipped, but without this a tall one also answered right-clicks on the entry above
   it, so that entry's Open and Move to Trash acted on the tall image.
+- **A picture of lines on nothing gets a backing where it would be lost.** A diagram
+  in black with no background, saved from a white page, was black on near-black in
+  the dark appearance. A picture's thumbnail is measured once, scaled to 32 pixels a
+  side: how much of it is drawn, and how light that is (`PictureInk`). Drawn over
+  less than six tenths of itself and darker than 0.4, it is given paper in the dark
+  appearance; lighter than 0.7, slate in the light (`ThumbnailBacking`). A picture
+  only edged with nothing, as one of a window is by its shadow, is drawn over more
+  than that and left alone, as is a file's icon, which is made to be seen on anything.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
 - **A click opens the history unless set otherwise.** A click that silently writes the
   clipboard to the history is too easy to make by accident, so saving by click is a
@@ -568,8 +579,10 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   and a table holds a click in a text field back for as long as a double click may
   take, so a click in a name took half a second to be answered. A row is dragged by
   its handle instead, and takes another's place once its edge has passed that row's
-  middle. No field takes the keyboard merely because its pane is shown, or the first
-  name would be selected and replaced by whatever was typed next. Registering with
+  middle. The row dragged is drawn lighter than the rows at rest in the dark
+  appearance, where the window's own colour is darker than they are and made it look
+  sunk among them. No field takes the keyboard merely because its pane is shown, or
+  the first name would be selected and replaced by whatever was typed next. Registering with
   the browsers says what came of it in its
   pane, not in an alert.
 - **The application answers the main menu's keys itself.** It lives in the menu bar
