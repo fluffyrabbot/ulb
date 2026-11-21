@@ -558,9 +558,10 @@ the browser tests use both, and leave a person's store and settings alone.
   that cannot be read stays where it was. There is no expiry and no size limit.
 - **Promised files:** when a drag carries both a promised file and image bytes, the
   promised file is stored, since it is the source's original.
-- **A thumbnail takes clicks only inside its frame.** An image scaled to fill is drawn
-  clipped, but without this a tall one also answered right-clicks on the entry above
-  it, so that entry's Open and Move to Trash acted on the tall image.
+- **A cell takes clicks only inside its frame.** An image scaled to fill is drawn
+  clipped, but clipping does not limit where it takes clicks: a tall one also answered
+  right-clicks on the entry above it, so that entry's Open and Move to Trash acted on
+  the tall image. The cell's shape for clicks is its frame, stated once, on the cell.
 - **A picture of lines on nothing gets a backing where it would be lost.** A diagram
   in black with no background, saved from a white page, was black on near-black in
   the dark appearance. A picture's thumbnail is measured once, scaled to 32 pixels a

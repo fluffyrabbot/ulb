@@ -619,10 +619,6 @@ struct ItemCell: View {
                             .padding(-Self.selectionRingOutset)
                     }
                 }
-                // Clipping hides what an image scaled to fill draws outside this frame,
-                // but not where it takes clicks: a tall image would answer for the
-                // cell above it. This limits clicks to the frame too.
-                .contentShape(Rectangle())
             VStack(alignment: .leading, spacing: 2) {
                 if let title = Self.title(under: item) {
                     Text(title)
@@ -643,6 +639,10 @@ struct ItemCell: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The cell takes clicks over its whole frame, between its lines as on them,
+        // and nowhere else. Clipping hides what an image scaled to fill draws outside
+        // its preview, but not where it takes clicks: without this a tall image
+        // answers for the cells above and below it.
         .contentShape(Rectangle())
         .modifier(interaction)
     }
