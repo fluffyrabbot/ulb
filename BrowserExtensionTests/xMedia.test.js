@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  MAXIMUM_VIDEO_SIZE,
   MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
   MEDIA_BAR_SAVE_MESSAGE_TYPE,
   NOT_X_MEDIA_REPLY,
@@ -72,6 +73,32 @@ test("a post identifier is a decimal number and nothing else", () => {
 test("a video's best file is its MP4 with the highest bitrate", () => {
   const post = { mediaDetails: [video(thumbnail, "one")] };
   assert.equal(videoAddressFromPost(post, `${thumbnail}?name=small`), "https://video.twimg.com/one/vid/1280x720/b.mp4");
+});
+
+test("a long video's best file is the one of highest bitrate the application accepts", () => {
+  // Anthropic's co-founders talking for nearly fifteen minutes: the 1080p file, at 450 MB,
+  // is over the application's limit and would leave the record without the video.
+  const variants = [
+    { content_type: "application/x-mpegURL", url: "https://video.twimg.com/long/pl/list.m3u8" },
+    { content_type: "video/mp4", bitrate: 256000, url: "https://video.twimg.com/long/vid/360x270/a.mp4" },
+    { content_type: "video/mp4", bitrate: 10368000, url: "https://video.twimg.com/long/vid/1440x1080/d.mp4" },
+    { content_type: "video/mp4", bitrate: 832000, url: "https://video.twimg.com/long/vid/480x360/b.mp4" },
+    { content_type: "video/mp4", bitrate: 2176000, url: "https://video.twimg.com/long/vid/960x720/c.mp4" },
+  ];
+  const post = (duration_millis) => ({
+    mediaDetails: [{ type: "video", media_url_https: thumbnail, video_info: { duration_millis, variants } }],
+  });
+  assert.equal(videoAddressFromPost(post(880_546), thumbnail), "https://video.twimg.com/long/vid/960x720/c.mp4");
+  // A short one keeps its best.
+  assert.equal(videoAddressFromPost(post(60_000), thumbnail), "https://video.twimg.com/long/vid/1440x1080/d.mp4");
+  // At exactly the limit a file is accepted.
+  const exactly = (MAXIMUM_VIDEO_SIZE * 8000) / 10368000;
+  assert.equal(videoAddressFromPost(post(exactly), thumbnail), "https://video.twimg.com/long/vid/1440x1080/d.mp4");
+  // One too long for any file gives its smallest, which is the likeliest to be accepted.
+  assert.equal(videoAddressFromPost(post(10 * 3_600_000), thumbnail), "https://video.twimg.com/long/vid/360x270/a.mp4");
+  // Without a length nothing can be estimated, so the best is the highest bitrate.
+  assert.equal(videoAddressFromPost(post(undefined), thumbnail), "https://video.twimg.com/long/vid/1440x1080/d.mp4");
+  assert.equal(videoAddressFromPost(post(0), thumbnail), "https://video.twimg.com/long/vid/1440x1080/d.mp4");
 });
 
 test("of several videos, the one whose still image is under the pointer is chosen, the quoted post's included", () => {

@@ -129,6 +129,9 @@ browser extension saves into the same folders and the file manager is the histor
   To find a video's file, the extension asks X's embedding service
   (`cdn.syndication.twimg.com`, what embedded posts are drawn from) for the post; that
   service is undocumented, and it gives nothing for protected or age-restricted posts.
+  The best file is the one of highest bitrate whose size, judged from its bitrate and
+  the video's length, is within the 250 MB the application takes for a video, so a long
+  talk is saved at a lower quality rather than not at all.
 - The application keeps a record of the reactions you give on six sites with each
   site's own controls, each gesture apart from every other:
 
