@@ -1,0 +1,702 @@
+// The record of reactions given on YouTube, Reddit, GitHub, Bluesky and Pinterest, in
+// a real browser. No site is ever reached: the browser is answered for each with pages
+// laid out as that site lays out its controls, as far as that is known (each site's
+// script says what was seen and what was not), with a script that changes a control
+// over as the site does. The application is replaced with a stand-in that records what
+// it is asked; the last test has the built application record in a real store.
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import test, { after, before } from "node:test";
+
+import { EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
+import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle, standIn } from "./reactionStandIn.js";
+import {
+  chromiumExecutable,
+  extensionDirectory,
+  hostIsBuilt,
+  launchExtension,
+  notBuiltReason,
+  pngBytes,
+  readManifest,
+  waitFor,
+  waitForStoredItems,
+} from "./support.js";
+
+const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
+const skipWithoutHost = skip || (!hostIsBuilt && notBuiltReason);
+
+const STYLE = `<style>
+  body { margin: 0; font: 15px system-ui; }
+  article, .thing, shreddit-post, [data-testid^="feedItem"], [data-testid^="postThreadItem"], [data-grid-item] {
+    display: block; width: 400px; margin: 12px; padding: 8px; border: 1px solid #ccc;
+  }
+  button, .arrow, .save-button a { display: inline-block; min-width: 44px; min-height: 32px; }
+</style>`;
+
+// MARK: YouTube
+
+const VIDEO = "jNQXAC9IVRw";
+
+/**
+ * A page of YouTube's, as seen on 20 November 2026: a like control over the player and
+ * one under the video, each a button inside `like-button-view-model`, kept alike; a
+ * dislike control beside each; and a comment with a like control of its own.
+ */
+const youtubePage = (title) => `<!doctype html>
+<title>${title}</title>
+${STYLE}
+<div id="movie_player"><yt-player-quick-action-buttons>
+  <like-button-view-model><toggle-button-view-model><button-view-model>
+    <button id="over" class="video-like" aria-pressed="false" aria-label="like this video along with 2,527 other people"><span>2.5K</span></button>
+  </button-view-model></toggle-button-view-model></like-button-view-model>
+</yt-player-quick-action-buttons></div>
+<ytd-watch-metadata>
+  <h1>Me at the zoo</h1>
+  <segmented-like-dislike-button-view-model>
+    <like-button-view-model><toggle-button-view-model><button-view-model>
+      <button id="under" class="video-like" aria-pressed="false" aria-label="like this video along with 2,527 other people"><span>2.5K</span></button>
+    </button-view-model></toggle-button-view-model></like-button-view-model>
+    <dislike-button-view-model><toggle-button-view-model><button-view-model>
+      <button id="dislike" aria-pressed="false" aria-label="Dislike this video">dislike</button>
+    </button-view-model></toggle-button-view-model></dislike-button-view-model>
+  </segmented-like-dislike-button-view-model>
+</ytd-watch-metadata>
+<ytd-comments><ytd-comment-view-model>
+  <like-button-view-model><button id="comment" aria-pressed="false" aria-label="Like this comment">like</button></like-button-view-model>
+</ytd-comment-view-model></ytd-comments>
+<script>
+  document.addEventListener("click", (event) => {
+    const control = event.target.closest("button[aria-pressed]");
+    if (!control) return;
+    const given = control.getAttribute("aria-pressed") !== "true";
+    // The video's like controls say the same thing.
+    for (const each of control.matches(".video-like") ? document.querySelectorAll(".video-like") : [control]) {
+      each.setAttribute("aria-pressed", String(given));
+    }
+  });
+</script>`;
+
+// MARK: Reddit
+
+/**
+ * A list of posts in Reddit's current layout, as others' code reads it: each post an
+ * element with its address and title as attributes and its vote controls in a tree of
+ * its own; and a comment, whose vote is not a vote on a post.
+ */
+const REDDIT_PAGE = `<!doctype html>
+<title>r/swift</title>
+${STYLE}
+<shreddit-post id="post" permalink="/r/swift/comments/1abc2d/a_title_of_words/" post-title="A title   of words" subreddit-prefixed-name="r/swift">
+  <template shadowrootmode="open">
+    <span><button upvote aria-pressed="false">up</button><button downvote aria-pressed="false">down</button></span>
+    <slot></slot>
+  </template>
+  <a href="/r/swift/comments/1abc2d/a_title_of_words/">A title of words</a>
+</shreddit-post>
+<shreddit-comment id="comment" permalink="/r/swift/comments/1abc2d/comment/k9zzz1/">
+  <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
+</shreddit-comment>
+<script>
+  document.addEventListener("click", (event) => {
+    const control = event.composedPath()[0].closest?.("button[aria-pressed]");
+    if (control) control.setAttribute("aria-pressed", String(control.getAttribute("aria-pressed") !== "true"));
+  });
+</script>`;
+
+/** The same in the layout of old.reddit.com: a post is a thing, marked with how it is voted on and whether it is saved. */
+const OLD_REDDIT_PAGE = `<!doctype html>
+<title>swift</title>
+${STYLE}
+<div id="post" class="thing link" data-fullname="t3_1abc2d" data-permalink="/r/swift/comments/1abc2d/a_title_of_words/" data-subreddit-prefixed="r/swift">
+  <div class="midcol unvoted"><div class="arrow up" role="button" aria-label="upvote">▲</div><div class="arrow down" role="button">▼</div></div>
+  <div class="entry">
+    <p class="title"><a class="title" href="https://example.com/elsewhere">A title of words</a></p>
+    <ul class="flat-list buttons"><li class="link-save-button save-button"><a href="#">save</a></li></ul>
+  </div>
+</div>
+<div id="saved" class="thing link saved" data-fullname="t3_9zz" data-permalink="/r/swift/comments/9zz/saved_before/" data-subreddit-prefixed="r/swift">
+  <div class="midcol likes"><div class="arrow upmod" role="button">▲</div></div>
+  <div class="entry">
+    <p class="title"><a class="title" href="/r/swift/comments/9zz/saved_before/">Saved before</a></p>
+    <ul class="flat-list buttons"><li class="link-unsave-button save-button"><a href="#">unsave</a></li></ul>
+  </div>
+</div>
+<div id="comment" class="thing comment" data-fullname="t1_k9zzz1" data-permalink="/r/swift/comments/1abc2d/a_title_of_words/k9zzz1/">
+  <div class="midcol unvoted"><div class="arrow up" role="button">▲</div></div>
+  <ul class="flat-list buttons"><li class="save-button"><a href="#">save</a></li></ul>
+</div>
+<script>
+  document.addEventListener("click", (event) => {
+    const thing = event.target.closest(".thing");
+    if (event.target.matches(".arrow.up, .arrow.upmod")) {
+      const given = event.target.classList.toggle("upmod");
+      event.target.classList.toggle("up", !given);
+      const vote = thing.querySelector(".midcol");
+      vote.classList.toggle("likes", given);
+      vote.classList.toggle("unvoted", !given);
+    }
+    if (event.target.matches(".save-button a")) {
+      event.preventDefault();
+      const saved = thing.classList.toggle("saved");
+      event.target.textContent = saved ? "unsave" : "save";
+    }
+  });
+</script>`;
+
+// MARK: GitHub
+
+/**
+ * A repository's page as GitHub draws it now. The control was seen named `star-button`
+ * by a browser not signed in, where it is a link to sign in; signed in it is taken to
+ * be a button whose icon says whether the repository is starred.
+ */
+const githubRepositoryPage = (signedIn) => `<!doctype html>
+<title>GitHub - swiftlang/swift: The Swift Programming Language</title>
+<meta name="octolytics-dimension-repository_nwo" content="swiftlang/swift">
+<meta property="og:title" content="GitHub - swiftlang/swift: The Swift Programming Language">
+${STYLE}
+${
+  signedIn
+    ? `<button id="star" data-testid="star-button" type="button"><svg class="octicon octicon-star" width="16" height="16"></svg><span>Star</span></button>`
+    : `<a id="star" data-testid="star-button" type="button" href="#sign-in"><svg class="octicon octicon-star" width="16" height="16"></svg><span>Star</span></a>`
+}
+<script>
+  document.addEventListener("click", (event) => {
+    const control = event.target.closest("button[data-testid='star-button']");
+    if (!control) return;
+    const starred = control.querySelector("svg").classList.toggle("octicon-star-fill");
+    control.querySelector("svg").classList.toggle("octicon-star", !starred);
+    control.querySelector("span").textContent = starred ? "Starred" : "Star";
+  });
+</script>`;
+
+/** A list of repositories in the earlier layout: two forms to a repository, in a container marked while it is starred. */
+const GITHUB_LIST_PAGE = `<!doctype html>
+<title>Trending repositories on GitHub today</title>
+<meta property="og:title" content="Trending repositories on GitHub today">
+${STYLE}
+<article id="listed">
+  <h2><a href="/apple/swift-nio">apple / swift-nio</a></h2>
+  <div class="js-toggler-container js-social-container starring-container">
+    <form class="starred js-social-form" action="/apple/swift-nio/unstar" method="post"><button type="submit" aria-label="Unstar this repository">Starred</button></form>
+    <form class="unstarred js-social-form" action="/apple/swift-nio/star" method="post"><button type="submit" aria-label="Star this repository">Star</button></form>
+  </div>
+</article>
+<style>.starring-container .starred, .starring-container.on .unstarred { display: none; } .starring-container.on .starred { display: block; }</style>
+<script>
+  document.addEventListener("submit", (event) => {
+    event.preventDefault();
+    event.target.closest(".starring-container").classList.toggle("on");
+  });
+</script>`;
+
+// MARK: Bluesky
+
+const BLUESKY_SCRIPT = `<script>
+  const says = {
+    likeBtn: ["Like (63,827 likes)", "Unlike (63,828 likes)"],
+    postBookmarkBtn: ["Add to saved posts", "Remove from saved posts"],
+    otherLanguage: ["Gefällt mir (3)", "Gefällt mir nicht mehr (4)"],
+  };
+  document.addEventListener("click", (event) => {
+    const control = event.target.closest("button[data-testid]");
+    const labels = says[control?.dataset.says ?? control?.dataset.testid];
+    if (!labels || control.dataset.refuses !== undefined) return;
+    control.setAttribute("aria-label", labels[control.getAttribute("aria-label") === labels[0] ? 1 : 0]);
+  });
+</script>`;
+
+/** A post's controls as seen on 20 November 2026: every button carries \`aria-pressed\`, which says nothing of its state. */
+const blueskyControls = ({ refuses = false, otherLanguage = false } = {}) => `
+  <button data-testid="replyBtn" aria-pressed="false" aria-label="Reply (8,776 replies)">reply</button>
+  <button data-testid="likeBtn" aria-pressed="false" ${otherLanguage ? `data-says="otherLanguage" aria-label="Gefällt mir (3)"` : `aria-label="Like (63,827 likes)"`}${refuses ? " data-refuses" : ""}><div><div data-testid="likeCount">63K</div></div></button>
+  <button data-testid="postBookmarkBtn" aria-pressed="false" aria-label="Add to saved posts">save</button>`;
+
+/** A list of posts: one by Bluesky that quotes another of its own, one a person not signed in is refused, one in German. */
+const BLUESKY_LIST_PAGE = `<!doctype html>
+<title>Bluesky (@bsky.app) — Bluesky</title>
+${STYLE}
+<div id="listed" data-testid="feedItem-by-bsky.app" role="link">
+  <a href="/profile/bsky.app"><img alt="" width="20" height="20"></a>
+  <a href="/profile/bsky.app">Bluesky</a> <a href="/profile/bsky.app"> @bsky.app</a>
+  <a href="/profile/bsky.app/post/3l6oveex3ii2l" aria-label="October 17, 2024 at 12:06 AM">· Oct 17, 2024</a>
+  <div data-testid="postText">Bluesky is an   open social network</div>
+  <a href="/profile/bsky.app/post/3quoted"><div data-testid="contentHider-post">Bluesky @bsky.app · Oct 1, 2024 An earlier post of ours, quoted here</div></a>
+  ${blueskyControls()}
+</div>
+<div id="refusing" data-testid="feedItem-by-someone.bsky.social">
+  <a href="/profile/someone.bsky.social/post/3refused" aria-label="October 18, 2024 at 1:00 AM">· Oct 18, 2024</a>
+  ${blueskyControls({ refuses: true })}
+</div>
+<div id="german" data-testid="feedItem-by-jemand.bsky.social">
+  <a href="/profile/jemand.bsky.social/post/3german" aria-label="18. Oktober 2024 um 01:00">· 18. Okt. 2024</a>
+  ${blueskyControls({ otherLanguage: true })}
+</div>
+${BLUESKY_SCRIPT}`;
+
+/**
+ * The page of one post: the post the page is of quotes another of its author's ahead of
+ * the lists about itself and has no time of posting to link from; a reply under it
+ * links to itself; and a post with no lists about it yet is known by the page alone.
+ */
+const blueskyPostPage = (withLists) => `<!doctype html>
+<title>Post by @bsky.app — Bluesky</title>
+${STYLE}
+<div id="focal" data-testid="postThreadItem-by-bsky.app">
+  <a href="/profile/bsky.app">Bluesky@bsky.app</a>
+  <div data-testid="postText">Bluesky is an open social network</div>
+  <a href="/profile/bsky.app/post/3quoted"><div data-testid="contentHider-post">Bluesky @bsky.app · Oct 1, 2024 An earlier post of ours, quoted here</div></a>
+  ${
+    withLists
+      ? `<a href="/profile/bsky.app/post/3l6oveex3ii2l/reposted-by" aria-label="Reposts of this post">9.5K reposts</a>
+  <a href="/profile/bsky.app/post/3l6oveex3ii2l/liked-by" aria-label="Likes on this post">63K likes</a>`
+      : ""
+  }
+  ${blueskyControls()}
+</div>
+<div id="reply" data-testid="postThreadItem-by-other.bsky.social">
+  <a href="/profile/other.bsky.social">Other</a>
+  <a href="/profile/other.bsky.social/post/3reply" aria-label="October 17, 2024 at 12:07 AM">· Oct 17, 2024</a>
+  <div data-testid="postText">A reply</div>
+  ${blueskyControls()}
+</div>
+${BLUESKY_SCRIPT}`;
+
+// MARK: Pinterest
+
+const PIN = "99360735500167749";
+const PICTURE = "a7/66/56/a76656e966b1958f568d63c3f1c05aec.jpg";
+
+/**
+ * A pin's own page. The picture and the title are as seen on 20 November 2026; the Save
+ * control, which Pinterest shows only to someone signed in, is as others' code names
+ * it, and is taken to say "Saved" once the pin is on a board. Under the pin are more
+ * pins in a list, one of them with a control in German.
+ */
+const PINTEREST_PAGE = `<!doctype html>
+<title>Goodbye Live Tweeting, Hello Live Pinning | Share button ideas</title>
+${STYLE}
+<div data-test-id="CloseupMainPin">
+  <div data-test-id="pin-closeup-image"><img width="100" height="100" alt="two hands making a heart shape"
+    src="https://i.pinimg.com/736x/${PICTURE}"
+    srcset="https://i.pinimg.com/236x/${PICTURE} 1x, https://i.pinimg.com/474x/${PICTURE} 2x, https://i.pinimg.com/originals/${PICTURE} 4x"></div>
+  <h1 data-test-id="pinTitle">Goodbye Live   Tweeting, Hello Live Pinning</h1>
+  <div data-test-id="PinBetterSaveButton"><button id="save" type="button"><div>Save</div></button></div>
+  <button id="react" data-test-id="react-button" aria-label="React to pin" type="button">react</button>
+</div>
+<div id="listed" data-grid-item="true"><div data-test-id="pinWrapper">
+  <a href="/pin/what-a-cute-animal--485825878526052520/" aria-label="What a cute animal"><img width="60" height="60" alt="an animal" src="https://i.pinimg.com/236x/df/09/e9/listed.jpg"></a>
+  <div data-test-id="PinBetterSaveButton"><button type="button"><div>Save</div></button></div>
+</div></div>
+<div id="elsewhere" data-grid-item="true"><div data-test-id="pinWrapper">
+  <a href="/pin/7/" aria-label="A picture served from elsewhere"><img width="60" height="60" alt="" src="https://example.com/elsewhere.jpg"></a>
+  <div data-test-id="PinBetterSaveButton"><button type="button"><div>Save</div></button></div>
+</div></div>
+<div id="german" data-grid-item="true"><div data-test-id="pinWrapper">
+  <a href="/pin/8/" aria-label="Ein Pin"><img width="60" height="60" alt="" src="https://i.pinimg.com/236x/aa/bb/german.jpg"></a>
+  <div data-test-id="PinBetterSaveButton"><button type="button" data-given="Gemerkt"><div>Merken</div></button></div>
+</div></div>
+<script>
+  document.addEventListener("click", (event) => {
+    const control = event.target.closest("[data-test-id='PinBetterSaveButton'] button");
+    if (!control) return;
+    const [notGiven, given] = control.dataset.given ? ["Merken", control.dataset.given] : ["Save", "Saved"];
+    const text = control.querySelector("div");
+    text.textContent = text.textContent === notGiven ? given : notGiven;
+  });
+</script>`;
+
+// MARK: The browser
+
+/** Answers the browser for every site with the pages above, and for the hosts pictures are served from with a picture. */
+async function serveSites(context) {
+  const page = (body) => (route) => route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
+  await context.route(/^https:\/\/www\.youtube\.com\//, (route) => {
+    const { pathname } = new URL(route.request().url());
+    return page(youtubePage(pathname.startsWith("/@") ? "jawed - YouTube" : "(2) Me at the zoo - YouTube"))(route);
+  });
+  await context.route(/^https:\/\/www\.reddit\.com\//, page(REDDIT_PAGE));
+  await context.route(/^https:\/\/old\.reddit\.com\//, page(OLD_REDDIT_PAGE));
+  await context.route(/^https:\/\/github\.com\//, (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === "/trending") return page(GITHUB_LIST_PAGE)(route);
+    return page(githubRepositoryPage(!searchParams.has("signed-out")))(route);
+  });
+  await context.route(/^https:\/\/bsky\.app\//, (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname.includes("/post/")) return page(blueskyPostPage(!searchParams.has("new")))(route);
+    return page(BLUESKY_LIST_PAGE)(route);
+  });
+  await context.route(/^https:\/\/([a-z]+\.)?pinterest\.(com|co\.uk)\//, page(PINTEREST_PAGE));
+  await context.route(/^https:\/\/(i\.pinimg\.com|example\.com)\//, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
+  );
+}
+
+let browser;
+let worker;
+
+before(async () => {
+  if (skip) return;
+  browser = await launchExtension({ registerHost: false });
+  worker = browser.worker;
+  await serveSites(browser.context);
+});
+
+after(async () => {
+  await browser?.close();
+});
+
+const open = (address) => openWatchedPage(browser.context, worker, address);
+const requests = () => requestsTo(worker);
+const reported = (count) => waitFor(async () => (await requests()).length === count, `${count} to be reported`);
+/** What a request asks, in short. */
+const asked = (request) => [request.action, request.externalReaction, request.url];
+/** Longer than the longest a site's script waits before it reads a control again. */
+const settleLong = () => settle(2800);
+
+test("every external reaction the extension knows is watched for by the script of its own site, and by no other", async () => {
+  const manifest = await readManifest();
+  const watched = new Map();
+  for (const entry of manifest.content_scripts) {
+    assert.equal(entry.js.at(-2), "reactionWatcher.js", "the shared watcher is loaded just before the site's own script");
+    const script = await readFile(path.join(extensionDirectory, entry.js.at(-1)), "utf8");
+    for (const [, identifier] of script.matchAll(/"([a-z]+-[a-z]+)"/g)) {
+      if (!EVERY_EXTERNAL_REACTION.includes(identifier)) continue;
+      assert.equal(watched.has(identifier), false, `${identifier} is watched for twice`);
+      watched.set(identifier, entry.js.at(-1));
+    }
+  }
+  assert.deepEqual([...watched.keys()].sort(), EVERY_EXTERNAL_REACTION);
+  for (const reaction of EXTERNAL_REACTIONS) {
+    assert.equal(watched.get(reaction.identifier), `${reaction.site === "X" ? "x" : reaction.site.toLowerCase()}Reactions.js`);
+  }
+});
+
+test("a like given to a video on YouTube is reported by the video's address, and taken back for withdrawal", { skip }, async () => {
+  await standIn(worker);
+  const page = await open(`https://www.youtube.com/watch?v=${VIDEO}&t=4s`);
+  try {
+    await page.locator("#under").click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "youtube-like",
+      url: `https://www.youtube.com/watch?v=${VIDEO}`,
+      pageURL: `https://www.youtube.com/watch?v=${VIDEO}&t=4s`,
+      pageTitle: "(2) Me at the zoo - YouTube",
+      title: "Me at the zoo",
+    });
+    // The control over the player says the same and takes the like back.
+    await page.locator("#over").click();
+    await reported(2);
+    assert.deepEqual(asked((await requests())[1]), ["withdraw-external-reaction", "youtube-like", `https://www.youtube.com/watch?v=${VIDEO}`]);
+
+    // A dislike, and a like of a comment, are not likes of the video.
+    await page.locator("#dislike").click();
+    await page.locator("#comment").click();
+    await settle();
+    assert.equal((await requests()).length, 2);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a video shown as a Short is the same video, and a page of no video reports nothing", { skip }, async () => {
+  await standIn(worker);
+  const short = await open(`https://www.youtube.com/shorts/${VIDEO}`);
+  const channel = await open("https://www.youtube.com/@jawed");
+  try {
+    await short.locator("#under").click();
+    await reported(1);
+    assert.deepEqual(asked((await requests())[0]), ["record-external-reaction", "youtube-like", `https://www.youtube.com/watch?v=${VIDEO}`]);
+    await channel.locator("#under").click();
+    await settle();
+    assert.equal((await requests()).length, 1);
+  } finally {
+    await short.close();
+    await channel.close();
+  }
+});
+
+test("an upvote on Reddit is read from the post's own tree, and a vote on a comment is left alone", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://www.reddit.com/r/swift/");
+  try {
+    await page.locator("#post").getByRole("button", { name: "up" }).click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "reddit-upvote",
+      url: "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/",
+      pageURL: "https://www.reddit.com/r/swift/",
+      pageTitle: "r/swift",
+      title: "A title of words : r/swift",
+    });
+    await page.locator("#post").getByRole("button", { name: "down" }).click();
+    await page.locator("#comment").getByRole("button", { name: "up" }).click();
+    await settle();
+    assert.equal((await requests()).length, 1);
+    await page.locator("#post").getByRole("button", { name: "up" }).click();
+    await reported(2);
+    assert.equal((await requests())[1].action, "withdraw-external-reaction");
+  } finally {
+    await page.close();
+  }
+});
+
+test("on old Reddit an upvote and a save are each reported for the post, apart, and not for a comment", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://old.reddit.com/r/swift/");
+  try {
+    await page.locator("#post .arrow.up").click();
+    await reported(1);
+    await page.locator("#post .save-button a").click();
+    await reported(2);
+    const address = "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/";
+    assert.deepEqual((await requests()).map(asked), [
+      ["record-external-reaction", "reddit-upvote", address],
+      ["record-external-reaction", "reddit-save", address],
+    ]);
+    assert.equal((await requests())[1].title, "A title of words : r/swift");
+
+    // Saved and upvoted before this page showed it: each is taken back.
+    await page.locator("#saved .save-button a").click();
+    await reported(3);
+    await page.locator("#saved .arrow.upmod").click();
+    await reported(4);
+    assert.deepEqual((await requests()).slice(2).map(asked), [
+      ["withdraw-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/9zz/saved_before/"],
+      ["withdraw-external-reaction", "reddit-upvote", "https://www.reddit.com/r/swift/comments/9zz/saved_before/"],
+    ]);
+
+    await page.locator("#comment .arrow.up").click();
+    await page.locator("#comment .save-button a").click();
+    await page.locator("#post .arrow.down").click();
+    await settle();
+    assert.equal((await requests()).length, 4);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a star on GitHub is reported for the repository the page is of, and the link shown to someone not signed in is not one", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://github.com/swiftlang/swift/issues");
+  const signedOut = await open("https://github.com/swiftlang/swift?signed-out");
+  try {
+    await page.locator("#star").click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "github-star",
+      url: "https://github.com/swiftlang/swift",
+      pageURL: "https://github.com/swiftlang/swift/issues",
+      pageTitle: "GitHub - swiftlang/swift: The Swift Programming Language",
+      title: "swiftlang/swift: The Swift Programming Language",
+    });
+    await page.locator("#star").click();
+    await reported(2);
+    assert.equal((await requests())[1].action, "withdraw-external-reaction");
+
+    await signedOut.locator("#star").click();
+    await settleLong();
+    assert.equal((await requests()).length, 2);
+  } finally {
+    await page.close();
+    await signedOut.close();
+  }
+});
+
+test("in a list of repositories a star is reported for the repository its form names", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://github.com/trending");
+  try {
+    await page.getByRole("button", { name: "Star this repository" }).click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "github-star",
+      url: "https://github.com/apple/swift-nio",
+      pageURL: "https://github.com/trending",
+      pageTitle: "Trending repositories on GitHub today",
+      title: "apple/swift-nio",
+    });
+    await page.getByRole("button", { name: "Unstar this repository" }).click();
+    await reported(2);
+    assert.deepEqual(asked((await requests())[1]), ["withdraw-external-reaction", "github-star", "https://github.com/apple/swift-nio"]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a like and a save on Bluesky are read from what each control says, for the post and not one it quotes", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://bsky.app/profile/bsky.app");
+  try {
+    await page.locator("#listed [data-testid='likeCount']").click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "bluesky-like",
+      url: "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l",
+      pageURL: "https://bsky.app/profile/bsky.app",
+      pageTitle: "Bluesky (@bsky.app) — Bluesky",
+      title: 'Bluesky on Bluesky: "Bluesky is an open social network"',
+    });
+    await page.locator("#listed [data-testid='postBookmarkBtn']").click();
+    await reported(2);
+    await page.locator("#listed [data-testid='likeBtn']").click();
+    await reported(3);
+    assert.deepEqual((await requests()).slice(1).map(asked), [
+      ["record-external-reaction", "bluesky-save", "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"],
+      ["withdraw-external-reaction", "bluesky-like", "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"],
+    ]);
+
+    // Another control of the post; a control that does not change over, as for someone
+    // not signed in; and one that says what it does in a language this cannot read.
+    await page.locator("#listed [data-testid='replyBtn']").click();
+    await page.locator("#refusing [data-testid='likeBtn']").click();
+    await page.locator("#german [data-testid='likeBtn']").click();
+    assert.equal(await page.locator("#german [data-testid='likeBtn']").getAttribute("aria-label"), "Gefällt mir nicht mehr (4)");
+    await settle();
+    assert.equal((await requests()).length, 3);
+  } finally {
+    await page.close();
+  }
+});
+
+test("on the page of one Bluesky post, that post is known by the lists about it or by the page, and a reply by its own link", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l");
+  const fresh = await open("https://bsky.app/profile/bsky.app/post/3fresh?new");
+  try {
+    await page.locator("#focal [data-testid='likeBtn']").click();
+    await reported(1);
+    await page.locator("#reply [data-testid='postBookmarkBtn']").click();
+    await reported(2);
+    // A post with no likes or reposts yet has no lists to link to.
+    await fresh.locator("#focal [data-testid='likeBtn']").click();
+    await reported(3);
+    assert.deepEqual((await requests()).map(asked), [
+      ["record-external-reaction", "bluesky-like", "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"],
+      ["record-external-reaction", "bluesky-save", "https://bsky.app/profile/other.bsky.social/post/3reply"],
+      ["record-external-reaction", "bluesky-like", "https://bsky.app/profile/bsky.app/post/3fresh"],
+    ]);
+    assert.equal((await requests())[1].title, 'Other on Bluesky: "A reply"');
+  } finally {
+    await page.close();
+    await fresh.close();
+  }
+});
+
+test("a pin saved on Pinterest is reported with its picture at the largest size the page offers", { skip }, async () => {
+  await standIn(worker);
+  const page = await open(`https://www.pinterest.com/pin/${PIN}/`);
+  try {
+    await page.locator("#save").click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "pinterest-save",
+      url: `https://www.pinterest.com/pin/${PIN}/`,
+      pageURL: `https://www.pinterest.com/pin/${PIN}/`,
+      pageTitle: "Goodbye Live Tweeting, Hello Live Pinning | Share button ideas",
+      title: "Goodbye Live Tweeting, Hello Live Pinning",
+      imageURL: `https://i.pinimg.com/originals/${PICTURE}`,
+    });
+
+    // A pin in a list under it: its own number, name and picture, from a country's own host too.
+    await page.locator("#listed button").click();
+    await reported(2);
+    const listed = (await requests())[1];
+    assert.deepEqual(asked(listed), ["record-external-reaction", "pinterest-save", "https://www.pinterest.com/pin/485825878526052520/"]);
+    assert.equal(listed.title, "What a cute animal");
+    assert.equal(listed.imageURL, "https://i.pinimg.com/236x/df/09/e9/listed.jpg");
+
+    // A picture served from elsewhere is not sent, and the record is then a link.
+    await page.locator("#elsewhere button").click();
+    await reported(3);
+    assert.equal("imageURL" in (await requests())[2], false);
+
+    // Another control of the pin, and a Save control in a language this cannot read.
+    await page.locator("#react").click();
+    await page.locator("#german button").click();
+    assert.equal(await page.locator("#german button").innerText(), "Gemerkt");
+    await settleLong();
+    assert.equal((await requests()).length, 3);
+  } finally {
+    await page.close();
+  }
+});
+
+test("with a site's record turned off its reactions are not reported, and the others' are", { skip }, async () => {
+  await standIn(worker, { recorded: EVERY_EXTERNAL_REACTION.filter((identifier) => !["reddit-upvote", "github-star"].includes(identifier)) });
+  const reddit = await open("https://old.reddit.com/r/swift/");
+  const github = await open("https://github.com/swiftlang/swift");
+  try {
+    await reddit.locator("#post .arrow.up").click();
+    await github.locator("#star").click();
+    await settleLong();
+    assert.deepEqual(await requests(), []);
+    await reddit.locator("#post .save-button a").click();
+    await reported(1);
+    assert.equal((await requests())[0].externalReaction, "reddit-save");
+  } finally {
+    await reddit.close();
+    await github.close();
+  }
+});
+
+test("the built application files each site's reaction under a reaction of its own", { skip: skipWithoutHost }, async () => {
+  const real = await launchExtension();
+  try {
+    await serveSites(real.context);
+    const reddit = await real.context.newPage();
+    await reddit.goto("https://old.reddit.com/r/swift/");
+    await waitFor(
+      async () => (await real.worker.evaluate(async () => (await chrome.storage.local.get("externalReactions")).externalReactions?.["reddit-upvote"])) === true,
+      "the browser hears that upvotes are recorded",
+    );
+    await reddit.locator("#post .arrow.up").click();
+    await waitForStoredItems(real.storeDirectory, 1);
+    await reddit.locator("#post .save-button a").click();
+    await waitForStoredItems(real.storeDirectory, 2);
+
+    const github = await real.context.newPage();
+    await github.goto("https://github.com/swiftlang/swift");
+    await github.locator("#star").click();
+    await waitForStoredItems(real.storeDirectory, 3);
+
+    const youtube = await real.context.newPage();
+    await youtube.goto(`https://www.youtube.com/watch?v=${VIDEO}`);
+    await youtube.locator("#under").click();
+    const items = await waitForStoredItems(real.storeDirectory, 4);
+
+    const filed = Object.fromEntries(items.map((item) => [item.reactionIdentifier, item]));
+    assert.deepEqual(Object.keys(filed).sort(), ["github-star", "reddit-save", "reddit-upvote", "youtube-like"]);
+    // A file's name takes neither the colon nor the stroke of the title.
+    assert.match(filed["reddit-upvote"].id, /^⬆️ Upvoted on Reddit\/.* A title of words - r-swift/u);
+    assert.match(filed["reddit-save"].id, /^📥 Saved on Reddit\//u);
+    assert.match(filed["github-star"].id, /^🌟 Starred on GitHub\//u);
+    assert.match(filed["youtube-like"].id, /^▶️ Liked on YouTube\/.* Me at the zoo/u);
+    assert.deepEqual(filed["github-star"].payload, { link: { _0: "https://github.com/swiftlang/swift" } });
+    assert.deepEqual(filed["youtube-like"].payload, { link: { _0: `https://www.youtube.com/watch?v=${VIDEO}` } });
+    assert.equal(filed["reddit-save"].provenance.externalReaction, "reddit-save");
+    assert.equal(filed["reddit-upvote"].provenance.pageURL, "https://old.reddit.com/r/swift/");
+
+    // The star taken back withdraws its record and leaves the others.
+    await github.locator("#star").click();
+    await waitFor(async () => (await waitForStoredItems(real.storeDirectory, 3)).length === 3, "the star's record is withdrawn");
+  } finally {
+    await real.close();
+  }
+});

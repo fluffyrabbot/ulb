@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { chromium } from "playwright";
 
+import { EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
 import { chromiumExecutable, startServer } from "./support.js";
 
 const reactions = [
@@ -33,7 +34,17 @@ after(async () => {
 });
 
 /** Every external reaction the stand-in application records, in the order it says them. */
-const everyExternalReaction = ["x-bookmark", "x-like"];
+const everyExternalReaction = EXTERNAL_REACTIONS.map((each) => each.identifier).sort();
+
+/** The browser's copy of the setting when every reaction is recorded but those named. */
+const storedSetting = (...notRecorded) =>
+  Object.fromEntries(EXTERNAL_REACTIONS.map((each) => [each.identifier, !notRecorded.includes(each.identifier)]));
+
+/** The browser's copy of the setting when only those named are recorded. */
+const storedOnly = (...recorded) => storedSetting(...everyExternalReaction.filter((identifier) => !recorded.includes(identifier)));
+
+/** A gesture's own switch among those under X. */
+const underX = (page, name) => page.getByRole("group", { name: "On X", exact: true }).getByRole("checkbox", { name });
 
 /**
  * Opens the popup with a stand-in extension interface. The stand-in application keeps
@@ -175,8 +186,8 @@ for (const width of widths) {
     const page = await openPopup(width, { tab: { url: "https://example.com/" } });
     try {
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
-      const likes = page.getByRole("group", { name: "On X" }).getByRole("checkbox", { name: "Likes" });
-      const bookmarks = page.getByRole("group", { name: "On X" }).getByRole("checkbox", { name: "Bookmarks" });
+      const likes = underX(page, "Likes");
+      const bookmarks = underX(page, "Bookmarks");
       await likes.waitFor();
       await page.getByRole("button", { name: "Funny" }).waitFor();
       for (const box of [overAll, likes, bookmarks]) {
@@ -192,17 +203,17 @@ for (const width of widths) {
       }
       // What the application says is kept for the script in X's pages.
       await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === true);
-      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), { "x-like": true, "x-bookmark": true });
+      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting());
 
       // A click on the words turns one off, as on the box: in the application.
-      await page.getByText("Likes", { exact: true }).click();
+      await page.getByRole("group", { name: "On X", exact: true }).getByText("Likes", { exact: true }).click();
       await page.waitForFunction(() => window.setting.excluded.includes("x-like"));
       assert.equal(await likes.isChecked(), false);
       assert.equal(await bookmarks.isChecked(), true);
       const sent = await page.evaluate(() => window.sentRequests.at(-1).request);
       assert.deepEqual(sent, { version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false });
       await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === false);
-      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), { "x-like": false, "x-bookmark": true });
+      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-like"));
 
       await likes.check();
       await page.waitForFunction(() => window.setting.excluded.length === 0 && window.stored.externalReactions?.["x-like"] === true);
@@ -214,12 +225,40 @@ for (const width of widths) {
     }
   });
 
+  test(`every site has its switches under its own name, a gesture each (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, excluded: ["reddit-upvote"] });
+    try {
+      await page.getByRole("button", { name: "Funny" }).waitFor();
+      const groups = {};
+      for (const group of await page.locator("#external-switches fieldset").all()) {
+        const name = await group.locator("legend").innerText();
+        groups[name] = await group.getByRole("checkbox").evaluateAll((boxes) => boxes.map((box) => [box.parentElement.innerText.trim(), box.checked]));
+      }
+      assert.deepEqual(groups, {
+        "On X": [["Likes", true], ["Bookmarks", true]],
+        "On YouTube": [["Likes", true]],
+        "On Reddit": [["Upvotes", false], ["Saves", true]],
+        "On GitHub": [["Stars", true]],
+        "On Bluesky": [["Likes", true], ["Saves", true]],
+        "On Pinterest": [["Saves", true]],
+      });
+      // A switch of the same name under another site is another reaction's.
+      await page.getByRole("group", { name: "On Bluesky", exact: true }).getByRole("checkbox", { name: "Likes" }).uncheck();
+      await page.waitForFunction(() => window.setting.excluded.includes("bluesky-like"));
+      assert.deepEqual(await page.evaluate(() => window.setting.excluded), ["reddit-upvote", "bluesky-like"]);
+      assert.equal(await underX(page, "Likes").isChecked(), true);
+      await assertFitsWidth(page, width);
+    } finally {
+      await page.close();
+    }
+  });
+
   test(`the one switch stops every record and leaves each own switch as it was (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, excluded: ["x-bookmark"] });
     try {
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
-      const likes = page.getByRole("checkbox", { name: "Likes" });
-      const bookmarks = page.getByRole("checkbox", { name: "Bookmarks" });
+      const likes = underX(page, "Likes");
+      const bookmarks = underX(page, "Bookmarks");
       await page.getByRole("button", { name: "Funny" }).waitFor();
       assert.equal(await bookmarks.isChecked(), false);
 
@@ -235,13 +274,13 @@ for (const width of widths) {
       assert.equal(await bookmarks.isDisabled(), true);
       // The script in X's pages is told that nothing is recorded.
       await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === false);
-      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), { "x-like": false, "x-bookmark": false });
+      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedOnly());
       await assertFitsWidth(page, width);
 
       await overAll.check();
       await page.waitForFunction(() => window.setting.recording === true && window.stored.externalReactions?.["x-like"] === true);
       assert.equal(await likes.isEnabled(), true);
-      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), { "x-like": true, "x-bookmark": false });
+      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-bookmark"));
     } finally {
       await page.close();
     }
@@ -251,14 +290,14 @@ for (const width of widths) {
     const page = await openPopup(width, {
       tab: { url: "https://example.com/" },
       excluded: ["x-bookmark", "one-a-later-version-turned-off"],
-      stored: { externalReactions: { "x-like": false, "x-bookmark": true } },
+      stored: { externalReactions: storedSetting("x-like") },
     });
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
-      assert.equal(await page.getByRole("checkbox", { name: "Likes" }).isChecked(), true);
-      assert.equal(await page.getByRole("checkbox", { name: "Bookmarks" }).isChecked(), false);
-      assert.equal(await page.getByRole("checkbox", { name: "Likes" }).isEnabled(), true);
-      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), { "x-like": true, "x-bookmark": false });
+      assert.equal(await underX(page, "Likes").isChecked(), true);
+      assert.equal(await underX(page, "Bookmarks").isChecked(), false);
+      assert.equal(await underX(page, "Likes").isEnabled(), true);
+      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-bookmark"));
     } finally {
       await page.close();
     }
@@ -268,17 +307,17 @@ for (const width of widths) {
     const page = await openPopup(width, {
       tab: { url: "https://example.com/" },
       hostMissing: true,
-      stored: { externalReactions: { "x-like": true, "x-bookmark": false } },
+      stored: { externalReactions: storedSetting("x-bookmark") },
     });
     try {
-      const likes = page.getByRole("checkbox", { name: "Likes" });
+      const likes = underX(page, "Likes");
       await likes.waitFor();
       await page.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
       await page.getByRole("status").filter({ hasText: "work once the application is connected" }).waitFor();
       assert.equal(await likes.isChecked(), true);
-      assert.equal(await page.getByRole("checkbox", { name: "Bookmarks" }).isChecked(), false);
+      assert.equal(await underX(page, "Bookmarks").isChecked(), false);
       for (const box of await page.getByRole("checkbox").all()) assert.equal(await box.isDisabled(), true);
-      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), { "x-like": true, "x-bookmark": false });
+      assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-bookmark"));
       await assertFitsWidth(page, width);
     } finally {
       await page.close();
@@ -302,13 +341,13 @@ for (const width of widths) {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, application: "before-switch-over-all", recorded: ["x-like"] });
     try {
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
-      const likes = page.getByRole("checkbox", { name: "Likes" });
+      const likes = underX(page, "Likes");
       await page.getByRole("button", { name: "Funny" }).waitFor();
       await page.getByRole("status").filter({ hasText: "Update it to use that switch." }).waitFor();
       assert.equal(await overAll.isDisabled(), true);
       assert.equal(await likes.isChecked(), true);
       assert.equal(await likes.isEnabled(), true);
-      assert.equal(await page.getByRole("checkbox", { name: "Bookmarks" }).isChecked(), false);
+      assert.equal(await underX(page, "Bookmarks").isChecked(), false);
       await likes.uncheck();
       await page.waitForFunction(() => window.recorded.length === 0 && window.stored.externalReactions?.["x-like"] === false);
       await assertFitsWidth(page, width);
@@ -323,7 +362,7 @@ for (const width of widths) {
       setReply: { ok: false, error: "The setting could not be kept." },
     });
     try {
-      const likes = page.getByRole("checkbox", { name: "Likes" });
+      const likes = underX(page, "Likes");
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
       await page.getByRole("button", { name: "Funny" }).waitFor();
       await likes.uncheck({ noWaitAfter: true, force: true }).catch(() => {});

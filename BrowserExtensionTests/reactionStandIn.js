@@ -1,0 +1,70 @@
+// A stand-in for the application, for the tests of reactions given on sites: it takes
+// the place of the native messaging host in the extension's service worker, keeps what
+// it is asked, and answers as the application does.
+
+import { EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY } from "../BrowserExtension/protocol.js";
+import { waitFor } from "./support.js";
+
+/** Every external reaction the extension knows, in the order the application lists them. */
+export const EVERY_EXTERNAL_REACTION = EXTERNAL_REACTIONS.map((each) => each.identifier).sort();
+
+/**
+ * Replaces the application, in a service worker, with a stand-in that keeps every
+ * request but those for its reactions. `recorded` is what its setting has it record:
+ * everything (of `everything`), nothing, or the external reactions listed. Its replies
+ * say how the setting stands, as the application's do, and it refuses a reaction it
+ * does not record. `heard` is what the browser last heard of the setting, which is
+ * the same unless given.
+ */
+export async function standIn(worker, { recorded = true, heard = recorded, everything = EVERY_EXTERNAL_REACTION } = {}) {
+  const listOf = (setting) => (setting === true ? everything : setting === false ? [] : setting);
+  await worker.evaluate(
+    async ({ key, recorded, heard, everything }) => {
+      globalThis.requests = [];
+      globalThis.listed ??= 0;
+      chrome.runtime.sendNativeMessage = async (host, request) => {
+        const common = { revision: "first", recordedExternalReactions: recorded };
+        if (request.action === "list-reactions") {
+          globalThis.listed += 1;
+          return { ok: true, reactions: [], ...common };
+        }
+        globalThis.requests.push(request);
+        if (!recorded.includes(request.externalReaction)) {
+          return { ok: false, error: "The record of that reaction is turned off in the application.", ...common };
+        }
+        if (request.action === "record-external-reaction") return { ok: true, saved: request.imageURL ? "image" : "link", ...common };
+        return { ok: true, removed: 1, ...common };
+      };
+      await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });
+    },
+    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded: listOf(recorded), heard: listOf(heard), everything },
+  );
+}
+
+/** What the browser last heard the application records of an external reaction. */
+export const heardOf = (worker, identifier) =>
+  worker.evaluate(async ({ key, identifier }) => (await chrome.storage.local.get(key))[key]?.[identifier], {
+    key: EXTERNAL_REACTIONS_SETTING_KEY,
+    identifier,
+  });
+
+/** The requests the stand-in was sent, but those for its reactions. */
+export const requestsTo = (worker) => worker.evaluate(() => globalThis.requests);
+
+/** How many times the stand-in was asked for its reactions, which is how a page asks what is recorded. */
+export const timesListed = (worker) => worker.evaluate(() => globalThis.listed ?? 0);
+
+/**
+ * Opens a page, and waits until the stand-in is asked what is recorded, as a page has
+ * it asked on opening: what a test does to the stand-in next comes after that answer.
+ */
+export async function openWatchedPage(context, worker, address) {
+  const earlier = await timesListed(worker);
+  const page = await context.newPage();
+  await page.goto(address);
+  await waitFor(async () => (await timesListed(worker)) > earlier, "the page has the application asked what is recorded");
+  return page;
+}
+
+/** Waits past the time a page's script takes to read a control again, and then some. */
+export const settle = (milliseconds = 1700) => new Promise((resolve) => setTimeout(resolve, milliseconds));

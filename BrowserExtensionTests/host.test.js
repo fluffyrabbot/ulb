@@ -18,6 +18,7 @@ import {
   temporaryDirectory,
   unframe,
 } from "./support.js";
+import { EVERY_EXTERNAL_REACTION } from "./reactionStandIn.js";
 
 /** The file a run of the host keeps its setting in: beside the store, not where a person's is kept. */
 const settingsFile = (storeDirectory) => path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-settings.json`);
@@ -79,9 +80,9 @@ test("a save request puts one item in the store named by the environment", { ski
         ok: true,
         saved: "text",
         revision: undefined,
-        recordedExternalReactions: ["x-bookmark", "x-like"],
+        recordedExternalReactions: EVERY_EXTERNAL_REACTION,
         recordsExternalReactions: true,
-        includedExternalReactions: ["x-bookmark", "x-like"],
+        includedExternalReactions: EVERY_EXTERNAL_REACTION,
       },
     );
     const items = await storedItems(storeDirectory);
@@ -103,7 +104,7 @@ test("a like is recorded from the start, and refused once the one switch is off,
     const [recorded] = unframe((await runHost(storeDirectory, like)).output);
     assert.equal(recorded.ok, true);
     assert.equal(recorded.saved, "link");
-    assert.deepEqual(recorded.recordedExternalReactions, ["x-bookmark", "x-like"]);
+    assert.deepEqual(recorded.recordedExternalReactions, EVERY_EXTERNAL_REACTION);
     assert.equal((await storedItems(storeDirectory)).length, 1);
 
     const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-recording", recorded: false }))).output);
@@ -111,7 +112,7 @@ test("a like is recorded from the start, and refused once the one switch is off,
     assert.deepEqual(set.recordedExternalReactions, []);
     assert.equal(set.recordsExternalReactions, false);
     // Each reaction's own switch is as it was.
-    assert.deepEqual(set.includedExternalReactions, ["x-bookmark", "x-like"]);
+    assert.deepEqual(set.includedExternalReactions, EVERY_EXTERNAL_REACTION);
     const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
     assert.deepEqual([kept.recordsExternalReactions, kept.excludedExternalReactions], [false, []]);
 
@@ -124,7 +125,7 @@ test("a like is recorded from the start, and refused once the one switch is off,
     // One reaction's own switch, turned off while the one over all is turned on again.
     await runHost(storeDirectory, frame({ version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false }));
     const [resumed] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-recording", recorded: true }))).output);
-    assert.deepEqual(resumed.recordedExternalReactions, ["x-bookmark"]);
+    assert.deepEqual(resumed.recordedExternalReactions, EVERY_EXTERNAL_REACTION.filter((identifier) => identifier !== "x-like"));
     assert.equal(unframe((await runHost(storeDirectory, like)).output)[0].ok, false);
     const [second] = unframe((await runHost(storeDirectory, bookmark)).output);
     assert.equal(second.saved, "link");
