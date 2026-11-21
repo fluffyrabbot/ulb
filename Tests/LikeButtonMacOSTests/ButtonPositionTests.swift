@@ -146,7 +146,8 @@ import LikeButtonCore
         panel.setFrameOrigin(NSPoint(x: 1512 - side, y: 300))
         #expect(!panel.dropView.opensLeftward)
         panel.dropView.collapse()
-        try await Task.sleep(for: .milliseconds(100))
+        // Other tests share the main thread, so the collapse is waited out, not timed.
+        for _ in 0..<200 where !panel.dropView.isCollapsed { try await Task.sleep(for: .milliseconds(50)) }
         #expect(panel.dropView.isCollapsed)
         #expect(panel.dropView.opensLeftward)
         #expect(panel.buttonOrigin == NSPoint(x: 1512 - side, y: 300))

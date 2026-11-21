@@ -10,6 +10,9 @@ import LikeButtonCore
 /// the panel finds no room on the right (see `opensLeftward`).
 final class ReactionDropView: NSView {
     static let cellSize: CGFloat = 52
+    /// How long the pointer rests on the collapsed button before it opens, so that a
+    /// pointer on its way elsewhere opens nothing. A drag opens it at once.
+    static let hoverDelay: Duration = .milliseconds(200)
 
     /// The view keeps this size in both states so the panel never resizes mid-drag.
     static func expandedSize(reactionCount: Int) -> NSSize {
@@ -69,6 +72,7 @@ final class ReactionDropView: NSView {
 
     private var dragSourceApplication: SourceApplication?
     private var collapseTask: Task<Void, Never>?
+    private var hoverTask: Task<Void, Never>?
     private var mouseDownLocation: NSPoint?
     /// Whether the person is dragging the button to another place.
     private(set) var isMovingWindow = false
@@ -107,6 +111,7 @@ final class ReactionDropView: NSView {
 
     func expand() {
         collapseTask?.cancel()
+        hoverTask?.cancel()
         isExpanded = true
     }
 
@@ -224,10 +229,18 @@ final class ReactionDropView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        expand()
+        // Back over a button still open, the pointer keeps it open.
+        guard !isExpanded else { return expand() }
+        hoverTask?.cancel()
+        hoverTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.hoverDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.expand()
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
+        hoverTask?.cancel()
         collapse(after: .milliseconds(400))
     }
 
