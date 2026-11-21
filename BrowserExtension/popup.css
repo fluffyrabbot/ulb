@@ -75,7 +75,8 @@ h1 {
   color: #b3261e;
 }
 
-#external-reactions {
+#external-reactions,
+#posts-seen {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
@@ -87,7 +88,8 @@ h2 {
   font-weight: 600;
 }
 
-#external-reactions label {
+#external-reactions label,
+#posts-seen label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -95,14 +97,16 @@ h2 {
   cursor: pointer;
 }
 
-#external-reactions input {
+#external-reactions input,
+#posts-seen input {
   width: 16px;
   height: 16px;
   margin: 0;
   flex: none;
 }
 
-#external-reactions label:has(input:disabled) {
+#external-reactions label:has(input:disabled),
+#posts-seen label:has(input:disabled) {
   cursor: default;
 }
 
@@ -133,7 +137,8 @@ h2 {
 }
 
 #external-unavailable,
-#external-note {
+#external-note,
+#posts-seen-note {
   margin: 6px 0 0;
   font-size: 12px;
   color: color-mix(in srgb, currentColor 65%, transparent);

@@ -25,7 +25,8 @@ browser extension saves into the same folders and the file manager is the histor
 - Settings… in the menu bar item, or Command-Comma in any of the application's
   windows, opens the settings: a General pane for what a click on the button does and
   how reactions are drawn, a Reactions pane, and a Browser pane that registers the
-  application with the browsers and says what is recorded of what is done in them. The menu bar item keeps what is done often: Show
+  application with the browsers and says what is recorded of what is done in them, and a
+  Rates pane for how often you react to what you see. The menu bar item keeps what is done often: Show
   History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a
   window, and in a text being edited, such as a reaction's name or the history's
   search, Command-X, C, V, A, Z and Shift-Command-Z cut, copy, paste, select all, take
@@ -167,6 +168,19 @@ browser extension saves into the same folders and the file manager is the histor
   the application's. The Browser pane says so once, with the way out beside it. Under
   the one switch each site has a row, with a switch for each gesture given on it;
   turning the one off leaves those as they are.
+- The Rates pane of the settings says how often you react to what you see on X,
+  Bluesky and Reddit: of the posts seen on each in a day, the last 7 or 30 days, or
+  ever, how many were given each of its reactions, and the share that is, with a chart
+  of each site's first reaction by day over the past 30 days. Nothing is counted until
+  Count Posts Seen is turned on there or in the toolbar button's popup. A post is seen
+  once at least half of it, or half the window's height of a tall one, has been on the
+  screen for a second in a tab that is shown, and counts once a day however often it
+  is seen; a reaction counts once a day too, and one taken back the same day stops
+  counting. Only the numbers are kept, by day and site, in `reaction-rates.json` beside
+  the settings (`~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`
+  on a Mac); which posts were seen stays in the browser's memory until the day ends or
+  the browser closes. Reactions are counted whether or not they are recorded. Nothing
+  is counted in a private window, and Remove All Counts starts again from nothing.
 
 ## Browser extension
 
@@ -227,7 +241,9 @@ data. Items go to `ulb` in the Downloads folder the desktop names, links as `.ur
 files, and deleting in the file manager is the way to remove one. Reactions are drawn
 as emoji, and as icons where a reaction has none: nothing on these platforms keeps the
 Show Reactions As setting yet. A reaction's picture is sent as it is stored, not
-scaled. A browser installed as a Flatpak or Snap package is not covered: it keeps its
+scaled. The popup's Count Posts Seen switch works there too, and the counts are kept in
+`reaction-rates.json` in the program's directory under the configuration folder (on
+Windows, the local application data); nothing shows them yet. A browser installed as a Flatpak or Snap package is not covered: it keeps its
 files elsewhere and may start no program outside its package.
 
 On Windows the store's own files (`.reaction.json`, `.reaction-order`,
@@ -343,16 +359,16 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, and external reactions and their record; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
 | `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the application and offers it for download: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
 | `PageTests` | Node and Playwright tests for the page. |
@@ -888,6 +904,23 @@ the browser tests use both, and leave a person's store and settings alone.
   gone; the group is shown without it, and has it back if that reaction is recorded
   again. A group is closed until it is opened, and opens by itself while the window
   shows one of its reactions, so the row of what is shown is never out of sight.
+- **The count of posts seen is off until turned on, and keeps numbers alone.** The
+  record of reactions is on by default because it keeps what a person chose to keep;
+  the count is of what they look at, so it waits to be asked for. A post is counted
+  by the address its reactions are given to, so that the two sides of a rate are of
+  the same things. Its address goes from the page to the service worker, which tells
+  a post seen again from a new one with a list kept in the browser's session storage,
+  in memory, and sends the application a count for each day and site every half minute
+  or so; the application never sees an address. A browser restarted the same day
+  forgets which posts it saw, so a post seen before and after counts twice. A count
+  is refused for a day more than a week back or after tomorrow, or of more than ten
+  thousand posts. The counts are kept beside the settings and not in the store, since
+  the history watches the store's folder and would be read again each time. Only X,
+  Bluesky and Reddit count posts: a video on YouTube, a repository on GitHub and a
+  pin on Pinterest are not seen in a list the way a post is, and their rate would
+  not mean the same thing. Each site's own layout decides what a post is, so the
+  count is as good as the script that reads it; on Reddit that script has never been
+  checked on the real site.
 - **The menu names what it saves.** Each kind of content has its own heading or nested
   menu, shown only where the browser reports that kind, and the chosen item alone
   decides what is stored; nothing is substituted for it.

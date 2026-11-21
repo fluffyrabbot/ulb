@@ -1,14 +1,20 @@
-// The service worker: builds the context menu and sends each reaction to the application.
+// The service worker: builds the context menu, sends each reaction to the application,
+// and, while the person has it on, sends the application the count of posts seen.
 // It may be stopped at any time, so it keeps nothing that must outlive it and registers
 // its listeners at top level.
 
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
+  COUNT_SEND_ALARM_NAME,
+  COUNT_SEND_DELAY_IN_MINUTES,
   CONNECTED_MESSAGE_TYPE,
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
+  POSTS_SEEN_MESSAGE_TYPE,
+  POSTS_SEEN_SETTING_KEY,
+  REACTION_COUNTED_MESSAGE_TYPE,
   REACTIONS_CHECK_ALARM_NAME,
   RECORDED_CHECK_MESSAGE_TYPE,
   REACTIONS_CHECK_PERIOD_IN_MINUTES,
@@ -19,6 +25,7 @@ import {
   externalReaction,
   externalReactionOutcomeTitle,
   externalReactionRequest,
+  isCounting,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
@@ -32,6 +39,16 @@ import {
   saveRequestFromMenuClick,
   sendToHost,
 } from "./protocol.js";
+import {
+  SEEN_COUNT_KEY,
+  dayOf,
+  hasPending,
+  noteReaction,
+  noteSeen,
+  pendingRequests,
+  withUnsent,
+  withoutPending,
+} from "./seenCount.js";
 import {
   MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
   MEDIA_BAR_SAVE_MESSAGE_TYPE,
@@ -210,7 +227,63 @@ scheduleReactionsCheck().catch((error) => console.warn("The check for changed re
 api.runtime.onInstalled.addListener(rebuildMenus);
 api.runtime.onStartup.addListener(rebuildMenus);
 
+// MARK: The count of posts seen
+
+// Each step on the count reads and writes the whole of it, so no two may interleave.
+let counting = Promise.resolve();
+
+function serially(step) {
+  counting = counting.then(step, step);
+  return counting;
+}
+
+/** Whether the application was last heard to count posts seen. */
+async function isCountingNow() {
+  return isCounting((await api.storage.local.get(POSTS_SEEN_SETTING_KEY))[POSTS_SEEN_SETTING_KEY]);
+}
+
+/**
+ * Changes the count kept for the session with `update`, a function of the count and
+ * today, and has what it counted sent a while later. Nothing is counted from a private
+ * window, or while the application was last heard not to count.
+ */
+function noteCounted(tab, update) {
+  return serially(async () => {
+    if (tab.incognito || !(await isCountingNow())) return;
+    const stored = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
+    const next = update(stored, dayOf(new Date())).state;
+    await api.storage.session.set({ [SEEN_COUNT_KEY]: next });
+    if (hasPending(next) && !(await api.alarms.get(COUNT_SEND_ALARM_NAME))) {
+      await api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
+    }
+  });
+}
+
+/**
+ * Sends the application every count not yet sent. A count it could not be reached
+ * for waits for the next time; one it refuses, its count being off, is dropped.
+ */
+function sendCounts() {
+  return serially(async () => {
+    const stored = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
+    if (!stored) return;
+    const requests = pendingRequests(stored);
+    if (requests.length === 0) return;
+    await api.storage.session.set({ [SEEN_COUNT_KEY]: withoutPending(stored) });
+    const unsent = [];
+    for (const request of requests) {
+      const reply = await sendToHost(api, request);
+      if (reply.notConnected) unsent.push(request);
+    }
+    if (unsent.length === 0) return;
+    const now = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
+    await api.storage.session.set({ [SEEN_COUNT_KEY]: withUnsent(now, unsent) });
+    await api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
+  });
+}
+
 api.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === COUNT_SEND_ALARM_NAME) return sendCounts();
   if (alarm.name === RETRY_ALARM_NAME) return rebuildMenus();
   if (alarm.name === UPDATE_CHECK_ALARM_NAME) return reloadIfNewerOnDisk();
   if (alarm.name === REACTIONS_CHECK_ALARM_NAME) return checkReactions();
@@ -326,6 +399,14 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
     trackInFlight(reportExternalReaction(message, sender.tab).then(sendResponse));
     return true;
+  }
+  if (message?.type === POSTS_SEEN_MESSAGE_TYPE) {
+    noteCounted(sender.tab, (state, day) => noteSeen(state, day, message.site, message.addresses));
+    return;
+  }
+  if (message?.type === REACTION_COUNTED_MESSAGE_TYPE) {
+    noteCounted(sender.tab, (state, day) => noteReaction(state, day, message.externalReaction, message.address, message.given === true));
+    return;
   }
   if (message?.type === RECORDED_CHECK_MESSAGE_TYPE) {
     // The reply itself is what brings the stored copy of the setting up to date.

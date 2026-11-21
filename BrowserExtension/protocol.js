@@ -221,7 +221,8 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
  * The external reactions the application records: reactions a person gives with a
  * site's own control, each one gesture on one site. `identifier` is the application's
  * name for one, the site and the gesture joined; `site` is what the site is called and
- * `label` what the gesture's switch says under it in the toolbar popup; `given`,
+ * `label` what the gesture's switch says under it in the toolbar popup;
+ * `siteIdentifier` the application's name for the site, as a count names it; `given`,
  * `present` and `withdrawn` are what the toolbar button says of each outcome.
  */
 export const EXTERNAL_REACTIONS = [
@@ -237,6 +238,7 @@ export const EXTERNAL_REACTIONS = [
 ].map(([identifier, site, label, one]) => ({
   identifier,
   site,
+  siteIdentifier: identifier.split("-")[0],
   label,
   given: `${one} on ${site} recorded`,
   present: `${one} on ${site} already on record`,
@@ -313,8 +315,55 @@ export function setRecordingRequest(recorded) {
   return { version: PROTOCOL_VERSION, action: "set-recording", recorded };
 }
 
-/** Stores what a reply says is recorded, when it says and the stored copy differs. */
+/**
+ * Where the browser keeps whether the application last said it counts the posts seen
+ * on sites: true or false, and absent until it said. As with the record, the setting
+ * is the application's and this is a copy for the scripts in pages. The count is off
+ * until the person turns it on.
+ */
+export const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
+
+/** Whether the stored copy says posts seen are counted. */
+export function isCounting(stored) {
+  return stored === true;
+}
+
+/** The request to turn the count of posts seen on or off, in the application. */
+export function setCountingSeenRequest(counting) {
+  return { version: PROTOCOL_VERSION, action: "set-counting-seen", counting };
+}
+
+/**
+ * The request for what was counted on a site on a day: `seen`, the posts seen there
+ * for the first time that day, and `given`, the change in the count of each external
+ * reaction given there, by its identifier. Changes of nothing are left out.
+ */
+export function countSeenRequest(day, site, seen, given = {}) {
+  const changes = Object.fromEntries(Object.entries(given).filter(([, change]) => change !== 0));
+  return { version: PROTOCOL_VERSION, action: "count-seen", day, site, seen, given: changes };
+}
+
+/** The message a page's script sends the service worker with the addresses of posts seen there. */
+export const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
+/** The message a page's script sends the service worker when an external reaction was given or taken back, for the count. */
+export const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
+/** The most addresses of posts one message from a page carries. */
+export const MAXIMUM_SEEN_ADDRESSES = 200;
+
+/** The alarm that sends the application what was counted, a while after something was. */
+export const COUNT_SEND_ALARM_NAME = "count-send";
+export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
+
+/** Stores what a reply says is recorded and counted, when it says and the stored copy differs. */
 async function keepRecordedSetting(api, reply) {
+  if (typeof reply?.countsPostsSeen === "boolean" && api.storage?.local) {
+    try {
+      const stored = (await api.storage.local.get(POSTS_SEEN_SETTING_KEY))[POSTS_SEEN_SETTING_KEY];
+      if (stored !== reply.countsPostsSeen) await api.storage.local.set({ [POSTS_SEEN_SETTING_KEY]: reply.countsPostsSeen });
+    } catch (error) {
+      console.warn("Whether the application counts posts seen could not be stored:", error);
+    }
+  }
   const setting = recordedSetting(reply);
   if (!setting || !api.storage?.local) return;
   try {

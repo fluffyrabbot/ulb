@@ -1,12 +1,15 @@
 // The toolbar popup: one button per reaction, each saving the page in the active tab,
-// and the switches of what the application records of reactions given on sites: one
-// over every record, and one for each gesture under its site. The switches are the
-// application's setting: they show what it says and ask it to change.
+// the switches of what the application records of reactions given on sites: one
+// over every record, and one for each gesture under its site; and the switch of the
+// count of posts seen. The switches are the application's setting: they show what it
+// says and ask it to change.
 
 import {
   CONNECTED_MESSAGE_TYPE,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
+  POSTS_SEEN_SETTING_KEY,
+  isCounting,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
@@ -14,6 +17,7 @@ import {
   recordingSwitches,
   saveRequestForPage,
   sendToHost,
+  setCountingSeenRequest,
   setRecordedRequest,
   setRecordingRequest,
 } from "./protocol.js";
@@ -129,11 +133,36 @@ async function makeExternalSwitches() {
   }
 }
 
+/** The switch of the count of posts seen, which an application from before the count does not offer. */
+const countingSwitch = document.getElementById("counting");
+
+/** Shows the count's switch as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
+function showCounting(reply) {
+  const says = typeof reply?.countsPostsSeen === "boolean";
+  if (says) countingSwitch.checked = reply.countsPostsSeen;
+  countingSwitch.disabled = !says;
+  return says;
+}
+
+async function makeCountingSwitch() {
+  const stored = (await api.storage.local.get(POSTS_SEEN_SETTING_KEY))[POSTS_SEEN_SETTING_KEY];
+  countingSwitch.checked = isCounting(stored);
+  countingSwitch.addEventListener("change", async () => {
+    const wanted = countingSwitch.checked;
+    countingSwitch.disabled = true;
+    const reply = await sendToHost(api, setCountingSeenRequest(wanted));
+    if (!showCounting(reply)) countingSwitch.checked = !wanted;
+    if (!reply.ok) showStatus(reply.error ?? "The count was not turned on or off.", "error");
+  });
+}
+
 async function start() {
   await makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error));
+  await makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error));
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const reply = await sendToHost(api, listReactionsRequest());
   showRecorded(reply);
+  showCounting(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");

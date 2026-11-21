@@ -302,6 +302,8 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
   // The host keeps its setting in a file of the test's own, not where a person's is kept.
   const settingsDirectory = await temporaryDirectory("settings");
   const settingsFile = path.join(settingsDirectory, "settings.json");
+  // So does it keep its counts of reaction rates.
+  const ratesFile = path.join(settingsDirectory, "reaction-rates.json");
   const temporaryDirectories = [profileDirectory, storeDirectory, settingsDirectory];
 
   let loadedDirectory = extensionDirectory;
@@ -350,7 +352,12 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
     executablePath: chromiumExecutable(),
     headless: true,
     args: [`--disable-extensions-except=${loadedDirectory}`, `--load-extension=${loadedDirectory}`],
-    env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory, LIKE_BUTTON_SETTINGS_FILE: settingsFile },
+    env: {
+      ...process.env,
+      LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
+      LIKE_BUTTON_SETTINGS_FILE: settingsFile,
+      LIKE_BUTTON_REACTION_RATES_FILE: ratesFile,
+    },
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
 
@@ -371,6 +378,6 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
     }
   };
   return {
-    context, worker, identifier, profileDirectory, storeDirectory, settingsFile, loadedDirectory, register, unregister, menuState, close,
+    context, worker, identifier, profileDirectory, storeDirectory, settingsFile, ratesFile, loadedDirectory, register, unregister, menuState, close,
   };
 }

@@ -24,6 +24,13 @@
 // When a site changes its pages, reactions go unnoticed there until its script is
 // brought up to date; nothing false is recorded meanwhile.
 //
+// Apart from the record, and only once the person has turned it on in the application,
+// it counts the posts they see on a site whose script says what a post is, for the
+// rate of reactions given to them. A post is seen once at least half of it, or half the
+// window's height of a tall one, has been on the screen for a second in a page that is
+// shown. Its address goes to the service worker, which counts each post once a day and
+// sends the application the count alone; each reaction given or taken back goes too.
+//
 // The browser runs this as a classic script, so it may not import; the message types
 // and the setting's key are those named in protocol.js.
 
@@ -33,6 +40,16 @@
   const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
   const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
   const RECORDED_CHECK_MESSAGE_TYPE = "external-reactions-recorded-check";
+  const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
+  const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
+  const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
+
+  /** How long a post must stay on the screen to count as seen, in milliseconds. */
+  const SEEN_DWELL = 1000;
+  /** How long the addresses of posts seen are gathered before they go to the service worker, in milliseconds. */
+  const SEEN_GATHERING = 2000;
+  /** The most addresses of posts one message carries, as protocol.js names it. */
+  const MAXIMUM_SEEN_ADDRESSES = 200;
 
   /** How long after the person's click or key press the control is read again, in milliseconds, unless a site says. */
   const SETTLE_DELAY = 1000;
@@ -105,12 +122,18 @@
    *   with an address.
    * - `keyScope()`: the thing the keyboard is on, for a site with keys.
    * - `settleDelay`: how long the site takes to change a control over, if longer than most.
+   * - `identifier`: the application's name for the site, as a count names it.
+   * - `posts`, for a site whose posts are counted when seen: `selector`, which matches
+   *   each post's element in the page's own tree, and `addressOf(post)`, the post's own
+   *   address in full, the one its reactions are given to, or null.
    */
   function watchExternalReactions(site) {
     if (api.extension?.inIncognitoContext) return;
 
     /** The external reactions the application was last heard to record. Nothing is looked at until it was heard. */
     let recorded = new Set();
+    /** Whether the application was last heard to count the posts seen and the reactions given to them. */
+    let counting = false;
 
     function readSetting(setting) {
       recorded = new Set(
@@ -118,19 +141,35 @@
       );
     }
 
+    function readCounting(stored) {
+      counting = stored === true && Boolean(site.identifier);
+      if (counting) seenCounter.start();
+      else seenCounter.stop();
+    }
+
     function isRecorded(gesture) {
       return recorded.has(gesture.externalReaction);
     }
 
+    /** Whether anything is looked at: a record, or the count. */
+    function isWatching() {
+      return recorded.size > 0 || counting;
+    }
+
+    const seenCounter = countsPostsSeen(site, report);
+
     try {
-      api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY).then(
-        (stored) => readSetting(stored[EXTERNAL_REACTIONS_SETTING_KEY]),
+      api.storage.local.get([EXTERNAL_REACTIONS_SETTING_KEY, POSTS_SEEN_SETTING_KEY]).then(
+        (stored) => {
+          readSetting(stored[EXTERNAL_REACTIONS_SETTING_KEY]);
+          readCounting(stored[POSTS_SEEN_SETTING_KEY]);
+        },
         () => {},
       );
       api.storage.onChanged.addListener((changes, area) => {
-        if (area === "local" && EXTERNAL_REACTIONS_SETTING_KEY in changes) {
-          readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
-        }
+        if (area !== "local") return;
+        if (EXTERNAL_REACTIONS_SETTING_KEY in changes) readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
+        if (POSTS_SEEN_SETTING_KEY in changes) readCounting(changes[POSTS_SEEN_SETTING_KEY].newValue);
       });
     } catch {
       // The extension was reloaded or removed since this page was opened.
@@ -146,11 +185,6 @@
       }
     }
 
-    askWhatIsRecorded();
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") askWhatIsRecorded();
-    });
-
     function report(message) {
       try {
         api.runtime.sendMessage(message).catch(() => {});
@@ -158,6 +192,11 @@
         // The extension was reloaded or removed since this page was opened.
       }
     }
+
+    askWhatIsRecorded();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") askWhatIsRecorded();
+    });
 
     /** What a site's own reading gives, or null when the page is not laid out as the reading expects. */
     function read(reading) {
@@ -188,7 +227,7 @@
       if (Array.isArray(subject.media) && subject.media.length > 0) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
       if (subject.words) message.words = subject.words;
       setTimeout(() => {
-        if (!isRecorded(gesture)) return;
+        if (!isRecorded(gesture) && !counting) return;
         // A site may put another element in the control's place when it changes over.
         const now = control.isConnected
           ? control
@@ -198,7 +237,10 @@
         if (!now) return;
         const isGiven = read(() => gesture.isGiven(now));
         if (isGiven === null || isGiven === wasGiven) return;
-        report({ ...message, given: isGiven });
+        if (counting) {
+          report({ type: REACTION_COUNTED_MESSAGE_TYPE, externalReaction: gesture.externalReaction, address: subject.address, given: isGiven });
+        }
+        if (isRecorded(gesture)) report({ ...message, given: isGiven });
       }, site.settleDelay ?? SETTLE_DELAY);
     }
 
@@ -206,11 +248,11 @@
     window.addEventListener(
       "click",
       (event) => {
-        if (recorded.size === 0 || !event.isTrusted) return;
+        if (!isWatching() || !event.isTrusted) return;
         // The path runs through every tree the click passed, a component's own included.
         for (const element of event.composedPath()) {
           if (!(element instanceof Element)) continue;
-          const gesture = site.gestures.find((each) => isRecorded(each) && read(() => each.isControl(element)));
+          const gesture = site.gestures.find((each) => (counting || isRecorded(each)) && read(() => each.isControl(element)));
           if (!gesture) continue;
           follow(element, gesture);
           return;
@@ -224,9 +266,9 @@
       window.addEventListener(
         "keydown",
         (event) => {
-          if (recorded.size === 0 || !event.isTrusted || event.repeat) return;
+          if (!isWatching() || !event.isTrusted || event.repeat) return;
           if (event.ctrlKey || event.metaKey || event.altKey) return;
-          const gesture = site.gestures.find((each) => each.key === event.key && isRecorded(each));
+          const gesture = site.gestures.find((each) => each.key === event.key && (counting || isRecorded(each)));
           if (!gesture) return;
           const target = event.target;
           if (!(target instanceof Element) || target.closest("input, textarea, select") || target.isContentEditable) return;
@@ -237,6 +279,144 @@
         { capture: true, passive: true },
       );
     }
+  }
+
+  /**
+   * The count of a site's posts seen, which does nothing until started. It notices
+   * each post as the page adds it, follows how much of it is on the screen, and once
+   * one has been seen gathers its address for the service worker, once for the page.
+   * A site with no `posts` has nothing counted.
+   */
+  function countsPostsSeen(site, report) {
+    const posts = site.posts;
+    if (!posts || typeof IntersectionObserver !== "function") return { start() {}, stop() {} };
+    /** The posts on the screen enough to be seen, each with the timer that counts it. */
+    const onScreen = new Map();
+    /** The addresses this page has gathered, and those not yet sent. */
+    const counted = new Set();
+    let gathered = [];
+    let gatheringTimer = null;
+    let intersections = null;
+    let additions = null;
+
+    function send() {
+      clearTimeout(gatheringTimer);
+      gatheringTimer = null;
+      while (gathered.length > 0) {
+        report({ type: POSTS_SEEN_MESSAGE_TYPE, site: site.identifier, addresses: gathered.slice(0, MAXIMUM_SEEN_ADDRESSES) });
+        gathered = gathered.slice(MAXIMUM_SEEN_ADDRESSES);
+      }
+    }
+
+    function gather(post) {
+      // It stays observed: a page may later show another post in the same element.
+      onScreen.delete(post);
+      if (!post.isConnected) return;
+      let address = null;
+      try {
+        address = posts.addressOf(post) ?? null;
+      } catch {
+        address = null;
+      }
+      if (!address || counted.has(address)) return;
+      counted.add(address);
+      gathered.push(address);
+      gatheringTimer ??= setTimeout(send, SEEN_GATHERING);
+    }
+
+    function startTimer(post) {
+      if (document.visibilityState !== "visible") return null;
+      return setTimeout(() => gather(post), SEEN_DWELL);
+    }
+
+    /** Whether enough of a post is on the screen for it to be seen. */
+    function isSeen(entry) {
+      if (!entry.isIntersecting) return false;
+      const viewportHeight = entry.rootBounds?.height || window.innerHeight;
+      return entry.intersectionRatio >= 0.5 || entry.intersectionRect.height >= viewportHeight / 2;
+    }
+
+    /** The posts an added or removed node is or holds. */
+    function postsIn(node) {
+      if (!(node instanceof Element)) return [];
+      return node.matches(posts.selector) ? [node, ...node.querySelectorAll(posts.selector)] : [...node.querySelectorAll(posts.selector)];
+    }
+
+    function observe(node) {
+      for (const post of postsIn(node)) intersections.observe(post);
+    }
+
+    /** Stops following posts the page took away, so a long list does not keep them all. */
+    function forget(node) {
+      for (const post of postsIn(node)) {
+        if (post.isConnected) continue;
+        intersections.unobserve(post);
+        clearTimeout(onScreen.get(post));
+        onScreen.delete(post);
+      }
+    }
+
+    function shownAgain() {
+      if (!intersections) return;
+      if (document.visibilityState === "visible") {
+        for (const [post, timer] of onScreen) if (timer === null) onScreen.set(post, startTimer(post));
+      } else {
+        // A post on the screen of a page not shown is not seen; what was gathered goes now.
+        for (const [post, timer] of onScreen) {
+          clearTimeout(timer);
+          onScreen.set(post, null);
+        }
+        send();
+      }
+    }
+
+    document.addEventListener("visibilitychange", shownAgain);
+    window.addEventListener("pagehide", () => send());
+
+    return {
+      start() {
+        if (intersections) return;
+        intersections = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const post = entry.target;
+              if (isSeen(entry)) {
+                if (!onScreen.has(post)) onScreen.set(post, startTimer(post));
+              } else if (onScreen.has(post)) {
+                clearTimeout(onScreen.get(post));
+                onScreen.delete(post);
+              }
+            }
+          },
+          { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] },
+        );
+        additions = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.removedNodes) forget(node);
+            for (const node of record.addedNodes) observe(node);
+          }
+        });
+        const begin = () => {
+          if (!intersections) return;
+          observe(document.documentElement);
+          additions.observe(document.documentElement, { childList: true, subtree: true });
+        };
+        if (document.documentElement) begin();
+        else document.addEventListener("DOMContentLoaded", begin, { once: true });
+      },
+      stop() {
+        if (!intersections) return;
+        intersections.disconnect();
+        additions.disconnect();
+        intersections = null;
+        additions = null;
+        for (const timer of onScreen.values()) clearTimeout(timer);
+        onScreen.clear();
+        gathered = [];
+        clearTimeout(gatheringTimer);
+        gatheringTimer = null;
+      },
+    };
   }
 
   globalThis.watchExternalReactions = watchExternalReactions;
