@@ -794,7 +794,10 @@ the browser tests use both, and leave a person's store and settings alone.
     so it is taken for the video and not kept apart; a link's card (`/card_img/`) and
     an author's picture are not the post's, nor is a post it quotes, drawn inside it as
     an element that acts as a link. An emoji in the text is a picture whose `alt` is
-    the emoji, and the words keep it.
+    the emoji, and the words keep it. A line is begun only where the page draws an
+    element as a block: signed in, X puts a mention in an element of its own drawn
+    inline, and the first words kept, of 21 November 2026, broke the line there. A
+    long post liked in a list keeps the part X shows there, before "Show more".
   - **Bluesky**: pictures from `cdn.bsky.app` under `/img/feed_thumbnail/`, fetched
     from the same address under `/img/feed_fullsize/`, which is the size posted. Seen
     without a sign-in on 21 November 2026, a post it quotes is drawn in an element

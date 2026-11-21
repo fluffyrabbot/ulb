@@ -157,7 +157,8 @@ const STILL = "https://pbs.twimg.com/media/still?format=webp&name=medium";
 
 /**
  * A post with pictures and a video, laid out the earlier way. Its text has an emoji
- * drawn as a picture and a line break. Among its pictures are the video's still image,
+ * drawn as a picture, a line break, and a mention drawn as X draws one signed in, in
+ * an element of its own drawn inline, and something it does not draw. Among its pictures are the video's still image,
  * drawn as X draws one, as a picture of its own; a link's card; and the picture of a
  * post it quotes, drawn inside it as an element that acts as a link.
  */
@@ -168,7 +169,7 @@ ${STYLE}
   <div data-testid="User-Name"><a href="/someone">Some One</a> <a href="/someone">@someone</a></div>
   <a href="/someone/status/1585341984679469057"><time>1h</time></a>
   <div data-testid="tweetText" lang="en"><span>Two pictures </span><img alt="🚀" width="16" height="16"><span> and a video
-On two lines</span></div>
+On two lines, for </span><div style="display: inline-flex"><span><a href="/grok">@grok</a></span></div><span> ?</span><span style="display: none">Show more</span></div>
   <a href="/someone/status/1585341984679469057/photo/1"><img alt="Image" width="40" height="40" src="https://pbs.twimg.com/media/first?format=webp&name=small"></a>
   <div data-testid="videoPlayer"><img alt="" width="40" height="40" src="${STILL}"><video poster="${STILL}" src="blob:https://x.com/0002"></video></div>
   <a href="https://example.com/article"><img alt="" width="40" height="40" src="https://pbs.twimg.com/card_img/1/a?format=webp&name=medium"></a>
@@ -327,7 +328,7 @@ test("a like of a post sends its pictures and video to be kept, and not its vide
       { kind: "image", url: "https://pbs.twimg.com/media/second?format=jpg&name=orig" },
     ]);
     assert.equal(given.imageURL, "https://pbs.twimg.com/media/first?format=jpg&name=orig");
-    assert.equal(given.text, "Two pictures 🚀 and a video\nOn two lines");
+    assert.equal(given.text, "Two pictures 🚀 and a video\nOn two lines, for @grok ?");
     // The embedding service was asked once, for this post.
     const service = await worker.evaluate(() => globalThis.service);
     assert.equal(service.length, 1);

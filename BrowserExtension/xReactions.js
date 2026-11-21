@@ -13,7 +13,8 @@
 // asks X's embedding service for their files as the reaction bar does. Seen without a
 // sign-in on 21 November 2026, a video's still image is itself a `/media/` picture, so a
 // picture that is a video's still image is the video and is not kept apart; an emoji in
-// a post's text is a picture whose `alt` is the emoji. A link's card (`/card_img/`) and
+// a post's text is a picture whose `alt` is the emoji. Signed in, a mention in the
+// text is an element of its own drawn inline, which does not break the line. A link's card (`/card_img/`) and
 // an author's picture are not the post's. A post quoted in another is drawn inside it
 // as an element that acts as a link, and its pictures are left to it.
 

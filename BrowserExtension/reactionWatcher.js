@@ -45,33 +45,36 @@
   /** The most pictures and videos one record keeps, as protocol.js names it. */
   const MAXIMUM_COPY_COUNT = 4;
 
-  /** Elements that begin a line of their own, and those after which a paragraph ends. */
-  const LINE = new Set(["div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "tr"]);
-  const PARAGRAPH = new Set(["p"]);
-
   /**
    * The words an element shows, as its text and line breaks say them, with an emoji a
-   * page draws as a picture given as the character it stands for. A run of blank lines
-   * is one, and there is no blank space at the ends.
+   * page draws as a picture given as the character it stands for. An element begins a
+   * line of its own where the page draws it as a block, and a paragraph ends after one
+   * drawn as a block that is a `p`; one drawn inline, as X draws a mention, does not
+   * break the line, nor does anything in it, which a browser draws as blocks inside an
+   * element drawn `inline-flex`. What the page does not draw is left out. A run of
+   * blank lines is one, and there is no blank space at the ends.
    */
   function wordsOf(element) {
     if (!element) return "";
     let words = "";
-    const walk = (node) => {
+    const walk = (node, isInline) => {
       for (const child of node.childNodes) {
         if (child.nodeType === Node.TEXT_NODE) words += child.data;
         else if (child instanceof HTMLBRElement) words += "\n";
         else if (child instanceof HTMLImageElement) words += child.alt ?? "";
         else if (child instanceof Element) {
-          const name = child.localName;
-          if (LINE.has(name) && words && !words.endsWith("\n")) words += "\n";
-          walk(child);
-          if (PARAGRAPH.has(name)) words += "\n\n";
-          else if (LINE.has(name) && !words.endsWith("\n")) words += "\n";
+          const display = getComputedStyle(child).display;
+          if (display === "none") continue;
+          const isDrawnInline = display.startsWith("inline");
+          const isLine = !isInline && !isDrawnInline && display !== "contents";
+          if (isLine && words && !words.endsWith("\n")) words += "\n";
+          walk(child, isInline || isDrawnInline);
+          if (isLine && child.localName === "p") words += "\n\n";
+          else if (isLine && !words.endsWith("\n")) words += "\n";
         }
       }
     };
-    walk(element);
+    walk(element, false);
     return words
       .replace(/[ \t\u00a0]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
