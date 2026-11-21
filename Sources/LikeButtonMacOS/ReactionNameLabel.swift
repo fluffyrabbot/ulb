@@ -14,6 +14,7 @@ final class ReactionNameLabel: NSPanel {
     /// The space kept between the label and the edge of its screen.
     static let screenMargin: CGFloat = 4
     private static let horizontalPadding: CGFloat = 10
+    private static let fieldMargin: CGFloat = 4
     private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
 
     private let field = NSTextField(labelWithString: "")
@@ -54,9 +55,12 @@ final class ReactionNameLabel: NSPanel {
             let size = Self.size(of: newValue)
             setContentSize(size)
             let textHeight = ceil(Self.font.ascender - Self.font.descender + Self.font.leading)
+            // The field is centred and wider than the name by most of the padding: a
+            // text field keeps a little space of its own at each end, and one exactly
+            // as wide as the name would cut the name short.
             field.frame = NSRect(
-                x: Self.horizontalPadding, y: ((size.height - textHeight) / 2).rounded(),
-                width: size.width - 2 * Self.horizontalPadding, height: textHeight
+                x: Self.fieldMargin, y: ((size.height - textHeight) / 2).rounded(),
+                width: size.width - 2 * Self.fieldMargin, height: textHeight
             )
             contentView?.needsDisplay = true
             invalidateShadow()
