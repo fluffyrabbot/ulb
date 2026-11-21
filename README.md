@@ -102,6 +102,16 @@ browser extension saves into the same folders and the file manager is the histor
   To find a video's file, the extension asks X's embedding service
   (`cdn.syndication.twimg.com`, what embedded posts are drawn from) for the post; that
   service is undocumented, and it gives nothing for protected or age-restricted posts.
+- The extension can keep a record of the likes you give on X. It is off until you turn
+  on Likes on X in the toolbar button's popup. From then on, a like given in that
+  browser with X's own heart, or with its L key, is filed as a link to the post under
+  `🤍 Liked on X`, named for the post and dated to the moment, with the page the like
+  was given on. Taking the like back moves the link to the Trash. The history lists
+  the record under Given Elsewhere in its sidebar: it is not on the button, in a menu
+  or among All Items. To save one of its items as any other, drag it onto a reaction,
+  or move it with a number in a review. Only likes given in that browser are seen, not
+  those given on a phone or in X's own application, and nothing is recorded in a
+  private window.
 
 ## Browser extension
 
@@ -275,7 +285,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, external reactions and their record, and the move from its first format; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
@@ -284,7 +294,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 | `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, and the reaction bar on X with what finds X's image and video files. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a like given on X. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the application and offers it for download: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
 | `PageTests` | Node and Playwright tests for the page. |
@@ -539,8 +549,9 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   scaling of a picture, and word to a running application. So the Mac's executable and
   `like-button-host` on Linux and Windows answer the extension from the same code. Safari needs an
   application extension, a sandbox and a signing team, and is not built yet.
-- **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`
-  and `alarms`, plus one exception for X. Elsewhere the extension has no standing access
+- **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`,
+  `alarms` and `storage`, which keeps the revision the menu was built from and which
+  records are turned on, plus one exception for X. Elsewhere the extension has no standing access
   to sites and no script in any page. It reads a page once, and only when a reaction is
   chosen under Save image behind link, which is the moment the browser lets it read
   that tab. The application fetches an image by its address; when that fails, for
@@ -551,6 +562,62 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   cancels and stops nothing, and a click counts only when the person made it, not the
   page's own script. The one site the service worker may read is X's embedding service,
   to find a video's file. Images and videos are saved only from X's two media hosts.
+  A second script, `xLikes.js`, runs on the same pages for the record of likes, and
+  looks at nothing until that record is turned on.
+- **A reaction given on a site is recorded, not saved.** A like on X is an external
+  reaction: one a person gives with a site's own control. What is kept of it is a link
+  to the post, not the post's pictures: a like is no request for a copy, and the bar
+  is there for that. The time is the item's date. The place is two addresses the
+  record already had names for: the link is the post's own address in one form
+  (`https://x.com/author/status/number`), and the page is where the like was given, a
+  list or a search, left out when it is the post's own page. The title is what X
+  titles the post's page with: the author's name and the post's text.
+- **An external reaction has a folder of its own, which is not on the button.** It is
+  a reaction's folder like any other, so the Finder shows it, it can be renamed, and
+  items move out of it as files do. Its `.reaction.json` names the external reaction
+  it holds the record of (`"external": "x-like"`), by which the application finds it
+  whatever it is called; with that, it is left off the button, out of the menus and
+  out of the browser's reactions, takes none of the nine places, and nothing is saved
+  under it by hand. The folder is made at the first like, not with the store, so a
+  store that never turns the record on has nothing new. It is made whole under
+  `.incoming`, record and all, and moved into place in one step, under the lock a new
+  store is made under: a host is started for each like, and no reader may take a
+  folder half made for a reaction of the button. A version from before this reads it
+  as an ordinary reaction.
+- **A like counts when the person's own gesture is followed by the control changing
+  over.** The script reads the like control at a real click on it, or at the L key
+  with the keyboard on a post, and again a second later; it reports a like given or
+  taken back only when the control then says the other thing. So nothing is reported
+  for someone not signed in, whom X only asks to sign in; for a click a page's script
+  made; or for a post liked before the page showed it. A like X shows and then takes
+  back after more than a second, as when its server refuses, is recorded all the
+  same. X gives its pages' parts no lasting names. Two layouts are read: the earlier
+  one, with `data-testid` on each control and a `time` element in the link to a post,
+  and the one seen on 20 November 2026 by a browser not signed in, where the control
+  is a plain button whose `aria-pressed` gives its state and whose icon is named
+  `icon-heart`, and the time of posting is a plain link. Neither was tried signed in:
+  no like was ever given on X by these tests, which answer the browser for x.com
+  themselves. When X changes its pages, likes go unnoticed until the script is
+  brought up to date; nothing false is recorded meanwhile.
+- **A like taken back withdraws its record.** The link goes to the Trash, from where
+  it can be put back, so the folder says what is liked on X as far as this browser
+  saw. Posts are matched by their number, whatever form their address takes. A link a
+  person moved to a reaction of the button is theirs and stays, and the same post
+  liked again is recorded again; a post already on record is not recorded twice.
+- **The record is off until it is turned on, in the browser.** The switch is in the
+  toolbar popup and is kept in the browser's own storage for the extension, so each
+  browser profile is asked for itself and the application holds no setting. The
+  script on X's pages reads it and looks at no click while it is off; the service
+  worker asks again before anything is sent, since a page opened earlier still holds
+  its script, and refuses whatever comes from a private window. The toolbar button
+  shows a mark for a moment when a like is recorded or withdrawn; nothing is drawn on
+  X's own page.
+- **What was liked is apart from what was saved.** In the history, a record's items
+  are under their own reaction in the sidebar's Given Elsewhere and nowhere else:
+  not among All Items, the kinds or the sources, and not joining the sessions of
+  saving, since an evening of likes would bury the saves. The record has sittings of
+  its own. An item moved to a reaction of the button is saved as any other from then
+  on. A link is called by its own title before its page's, as its file is named.
 - **The menu names what it saves.** Each kind of content has its own heading or nested
   menu, shown only where the browser reports that kind, and the chosen item alone
   decides what is stored; nothing is substituted for it.
