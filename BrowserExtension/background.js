@@ -5,6 +5,8 @@
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
   CONNECTED_MESSAGE_TYPE,
+  EXTERNAL_REACTIONS_SETTING_KEY,
+  EXTERNAL_REACTION_MESSAGE_TYPE,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
   REACTIONS_CHECK_ALARM_NAME,
@@ -12,6 +14,9 @@ import {
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
+  externalReactionOutcomeTitle,
+  externalReactionRequest,
+  isRecorded,
   listReactionsRequest,
   menuDefinitions,
   menuItemTarget,
@@ -106,12 +111,17 @@ async function scheduleReactionsCheck() {
   }
 }
 
-/** Shows the result on the toolbar button for a moment. */
-async function showOutcome(reply, menuName, tab) {
+/** Shows the result of a save from the menu with the given name on the toolbar button for a moment. */
+function showOutcome(reply, menuName, tab) {
+  return showOutcomeTitle(reply, outcomeTitle(reply, menuName), tab);
+}
+
+/** Shows a result on the toolbar button for a moment: a mark, and what came of it as the button's title. */
+async function showOutcomeTitle(reply, title, tab) {
   const tabId = tab?.id;
   await api.action.setBadgeBackgroundColor({ color: reply.ok ? "#1a7f37" : "#b3261e", tabId });
   await api.action.setBadgeText({ text: reply.ok ? "✓" : "!", tabId });
-  await api.action.setTitle({ title: outcomeTitle(reply, menuName), tabId });
+  await api.action.setTitle({ title, tabId });
   setTimeout(() => {
     api.action.setBadgeText({ text: "", tabId });
     api.action.setTitle({ title: "React to this page", tabId });
@@ -244,9 +254,39 @@ async function saveFromMediaBar(message, tab) {
   return { ...reply, complete: reply.ok && reply.saved === saveMenu(menuName).storedAs, title };
 }
 
+/**
+ * Reports an external reaction a page's script noticed to the application, and shows
+ * what came of it on the toolbar button. The page's script reports only while the
+ * person has the reaction turned on; this asks again, since a page opened before it
+ * was turned off still holds the script, and never reports from a private window.
+ */
+async function reportExternalReaction(message, tab) {
+  if (tab.incognito) return { ok: false, error: "Nothing is recorded in a private window." };
+  const stored = await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY);
+  if (!isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], message.externalReaction)) {
+    return { ok: false, error: "That reaction is not turned on, so nothing was recorded." };
+  }
+  const request = externalReactionRequest(tab, message);
+  if (!request) return { ok: false, error: "The page named nothing to record." };
+  const reply = await sendToHost(api, request);
+  if (reply.notConnected) await rebuildMenus();
+  else await rebuildMenusIfChanged(reply);
+  await showOutcomeTitle(reply, externalReactionOutcomeTitle(reply, message), tab);
+  return reply;
+}
+
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Only this extension's own scripts, running in a tab, send these.
   if (sender.id !== api.runtime.id || !sender.tab) return;
+  if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
+    savesInFlight += 1;
+    reportExternalReaction(message, sender.tab)
+      .then(sendResponse)
+      .finally(() => {
+        savesInFlight -= 1;
+      });
+    return true;
+  }
   if (message?.type === MEDIA_BAR_REACTIONS_MESSAGE_TYPE) {
     sendToHost(api, listReactionsRequest()).then((reply) => {
       sendResponse(reply);

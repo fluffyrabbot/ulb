@@ -33,14 +33,21 @@ after(async () => {
 });
 
 /** Opens the popup with a stand-in extension interface. */
-async function openPopup(width, { tab, hostMissing = false, saveReply = { ok: true, saved: "link" } }) {
+async function openPopup(width, { tab, hostMissing = false, saveReply = { ok: true, saved: "link" }, stored = {} }) {
   const page = await browser.newPage({ viewport: { width, height: 480 } });
   await page.addInitScript(
-    ({ reactions, tab, hostMissing, saveReply }) => {
+    ({ reactions, tab, hostMissing, saveReply, stored }) => {
       window.sentRequests = [];
       window.workerMessages = [];
+      window.stored = stored;
       window.chrome = {
         tabs: { query: async () => [tab] },
+        storage: {
+          local: {
+            get: async (key) => (key in window.stored ? { [key]: window.stored[key] } : {}),
+            set: async (values) => void Object.assign(window.stored, values),
+          },
+        },
         runtime: {
           sendMessage: async (message) => void window.workerMessages.push(message),
           sendNativeMessage: async (host, request) => {
@@ -54,7 +61,7 @@ async function openPopup(width, { tab, hostMissing = false, saveReply = { ok: tr
         window.closeWasRequested = true;
       };
     },
-    { reactions, tab, hostMissing, saveReply },
+    { reactions, tab, hostMissing, saveReply, stored },
   );
   await page.goto(`${server.origin}/popup.html`);
   return page;
@@ -107,6 +114,52 @@ for (const width of widths) {
       assert.equal(await page.getByRole("button").count(), 0);
       assert.deepEqual(await page.evaluate(() => window.workerMessages), []);
       await assertFitsWidth(page, width);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`the record of likes on X is off until its switch is turned on, and the choice is kept (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+    try {
+      const box = page.getByRole("checkbox", { name: "Likes on X" });
+      await box.waitFor();
+      assert.equal(await box.isChecked(), false);
+      assert.deepEqual(await page.evaluate(() => window.stored), {});
+      await page.getByText("Nothing is recorded in a private window.").waitFor();
+      await assertFitsWidth(page, width);
+      const row = await page.locator("#external-switches label").boundingBox();
+      assert.ok(row.height >= 32, "the switch's row is too low to press");
+
+      // A click on the words turns it on, as on the box.
+      await page.getByText("Likes on X").click();
+      assert.equal(await box.isChecked(), true);
+      await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === true);
+      await box.uncheck();
+      await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === false);
+      // Saving the page is as it was.
+      assert.equal(await page.getByRole("button").count(), reactions.length);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`a record turned on earlier is shown as on, also while the application is missing (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      hostMissing: true,
+      stored: { externalReactions: { "x-like": true, "one-a-later-version-keeps": true } },
+    });
+    try {
+      const box = page.getByRole("checkbox", { name: "Likes on X" });
+      await box.waitFor();
+      assert.equal(await box.isChecked(), true);
+      await page.getByRole("status").filter({ hasText: "Install Browser Integration" }).waitFor();
+      await assertFitsWidth(page, width);
+      // Turning it off leaves what it does not know of as it was.
+      await box.uncheck();
+      await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === false);
+      assert.equal(await page.evaluate(() => window.stored.externalReactions["one-a-later-version-keeps"]), true);
     } finally {
       await page.close();
     }

@@ -2,13 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  EXTERNAL_REACTIONS,
+  EXTERNAL_REACTION_MESSAGE_TYPE,
   HOST_NAME,
+  MAXIMUM_EXTERNAL_TITLE_LENGTH,
   NOT_CONNECTED_MESSAGE,
   NO_IMAGE_BEHIND_LINK_REPLY,
   RETRY_MENU_ID,
   ROOT_MENU_ID,
   SAVE_MENUS,
+  externalReaction,
+  externalReactionOutcomeTitle,
+  externalReactionRequest,
   headingMenuId,
+  isRecorded,
   isWebAddress,
   listReactionsRequest,
   menuDefinitions,
@@ -223,12 +230,56 @@ test("an unusable reply becomes a failure", async () => {
 
 test("the manifest asks for no standing site access beyond the exception for X", async () => {
   const manifest = await readManifest();
-  // Storage keeps, for the session, which reactions the menu was built from.
+  // Storage keeps, for the session, which reactions the menu was built from, and for
+  // good which external reactions the person turned the record of on.
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting", "storage"]);
   assert.equal(manifest.optional_host_permissions, undefined);
   // The exception itself is checked in xMedia.test.js.
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
-  assert.deepEqual(manifest.content_scripts.map((script) => script.js), [["mediaBar.js"]]);
+  assert.deepEqual(manifest.content_scripts.map((script) => script.js), [["mediaBar.js", "xLikes.js"]]);
+});
+
+test("a like a page reports becomes a request to record it, and one taken back a request to withdraw it", () => {
+  const xTab = { id: 7, url: "https://x.com/home", title: "Home / X", incognito: false };
+  const message = { type: EXTERNAL_REACTION_MESSAGE_TYPE, externalReaction: "x-like", given: true, address: "https://x.com/NASA/status/1", title: "NASA on X" };
+  assert.deepEqual(externalReactionRequest(xTab, message), {
+    version: 1,
+    action: "record-external-reaction",
+    externalReaction: "x-like",
+    url: "https://x.com/NASA/status/1",
+    pageURL: "https://x.com/home",
+    pageTitle: "Home / X",
+    title: "NASA on X",
+  });
+  assert.equal(externalReactionRequest(xTab, { ...message, given: false }).action, "withdraw-external-reaction");
+  // A title is capped, and one that is missing is left out.
+  const long = externalReactionRequest(xTab, { ...message, title: "x".repeat(MAXIMUM_EXTERNAL_TITLE_LENGTH + 50) });
+  assert.equal(long.title.length, MAXIMUM_EXTERNAL_TITLE_LENGTH);
+  assert.equal("title" in externalReactionRequest(xTab, { ...message, title: undefined }), false);
+  // Nothing is asked for a reaction the extension does not know, or without a web address.
+  assert.equal(externalReactionRequest(xTab, { ...message, externalReaction: "applause" }), null);
+  assert.equal(externalReactionRequest(xTab, { ...message, address: "javascript:alert(1)" }), null);
+  assert.equal(externalReactionRequest(xTab, null), null);
+});
+
+test("a record is kept only of what was turned on", () => {
+  assert.equal(isRecorded(undefined, "x-like"), false);
+  assert.equal(isRecorded({}, "x-like"), false);
+  assert.equal(isRecorded({ "x-like": false }, "x-like"), false);
+  assert.equal(isRecorded({ "x-like": "yes" }, "x-like"), false);
+  assert.equal(isRecorded({ "x-like": true }, "x-like"), true);
+  assert.equal(isRecorded({ "x-like": true }, "youtube-like"), false);
+  assert.deepEqual(EXTERNAL_REACTIONS.map((reaction) => reaction.identifier), ["x-like"]);
+  assert.equal(externalReaction("x-like").label, "Likes on X");
+});
+
+test("the outcome of a reported like says whether it was recorded, already on record or withdrawn", () => {
+  const given = { externalReaction: "x-like", given: true };
+  assert.equal(externalReactionOutcomeTitle({ ok: true, saved: "link" }, given), "Like on X recorded");
+  assert.equal(externalReactionOutcomeTitle({ ok: true }, given), "Like on X already on record");
+  assert.equal(externalReactionOutcomeTitle({ ok: true, removed: 1 }, { ...given, given: false }), "Like on X withdrawn from the record");
+  assert.equal(externalReactionOutcomeTitle({ ok: false, error: NOT_CONNECTED_MESSAGE }, given), NOT_CONNECTED_MESSAGE);
+  assert.equal(externalReactionOutcomeTitle({ ok: false }, given), "Not recorded");
 });
 
 test("the outcome names what was saved, and says when an image could only be stored as a link", () => {

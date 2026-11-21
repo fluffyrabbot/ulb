@@ -75,6 +75,40 @@ h1 {
   color: #b3261e;
 }
 
+#external-reactions {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#external-switches label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+#external-switches input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+}
+
+#external-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 65%, transparent);
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-color-scheme: dark) {
   #status[data-kind="error"] {
     color: #f2b8b5;
