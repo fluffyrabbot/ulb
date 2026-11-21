@@ -1,0 +1,239 @@
+import AppKit
+import LikeButtonCore
+import LikeButtonHost
+import SwiftUI
+
+/// A pane of the Settings window.
+enum SettingsPane: String, CaseIterable {
+    case general, reactions, browser
+
+    /// The width of every pane, so the window keeps its width from one to the next.
+    static let width: CGFloat = 540
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .reactions: "Reactions"
+        case .browser: "Browser"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: "gearshape"
+        case .reactions: "face.smiling"
+        case .browser: "globe"
+        }
+    }
+}
+
+/// The window the application's settings are in, one pane to each kind: what the
+/// button does and how reactions are drawn, the reactions themselves, and the
+/// connection to the browsers. The panes are chosen in the toolbar, as in the system's
+/// own applications; the window is titled by the pane shown and as tall as it needs.
+final class SettingsWindow: NSWindow {
+    private let panes = PaneController()
+
+    /// - Parameter registerWithBrowsers: registers the application with the browsers
+    ///   in use and says which, as `BrowserIntegration.install` does.
+    init(
+        catalog: ReactionCatalog,
+        clickController: ClickController,
+        registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
+    ) {
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 300),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        isReleasedWhenClosed = false
+        toolbarStyle = .preference
+        panes.tabStyle = .toolbar
+        for pane in SettingsPane.allCases {
+            let controller: NSViewController
+            switch pane {
+            case .general:
+                controller = hosting(GeneralSettingsView(catalog: catalog, clickController: clickController), as: pane)
+            case .reactions:
+                controller = hosting(ReactionsView(catalog: catalog), as: pane)
+            case .browser:
+                controller = hosting(BrowserSettingsView(register: registerWithBrowsers), as: pane)
+            }
+            let item = NSTabViewItem(viewController: controller)
+            item.label = pane.title
+            item.image = NSImage(systemSymbolName: pane.symbolName, accessibilityDescription: nil)
+            panes.addTabViewItem(item)
+        }
+        contentViewController = panes
+        panes.fitWindowToSelectedPane(animating: false)
+        center()
+    }
+
+    /// The pane shown.
+    var pane: SettingsPane {
+        get { SettingsPane.allCases[panes.selectedTabViewItemIndex] }
+        set {
+            guard let index = SettingsPane.allCases.firstIndex(of: newValue) else { return }
+            panes.selectedTabViewItemIndex = index
+        }
+    }
+
+    /// A pane's view in a controller. A pane that comes to need another height, as the
+    /// reactions do when one is added, takes the window with it.
+    private func hosting(_ view: some View, as pane: SettingsPane) -> NSViewController {
+        NSHostingController(rootView: view.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak panes] height in
+            panes?.fitWindow(to: pane, ofHeight: height)
+        })
+    }
+
+    /// Shows the panes and keeps the window titled by the one shown and as tall as it.
+    private final class PaneController: NSTabViewController {
+        override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+            super.tabView(tabView, didSelect: tabViewItem)
+            fitWindowToSelectedPane(animating: view.window?.isVisible == true)
+        }
+
+        /// Makes the window as tall as a pane has come to be, if it is the pane shown.
+        func fitWindow(to pane: SettingsPane, ofHeight height: CGFloat) {
+            guard SettingsPane.allCases.firstIndex(of: pane) == selectedTabViewItemIndex, height > 0 else { return }
+            fitWindowToSelectedPane(animating: false, height: height)
+        }
+
+        /// Titles the window by the pane shown and makes it the pane's size, leaving
+        /// its title bar where it is: the window grows and shrinks at the bottom.
+        ///
+        /// - Parameter height: the height the pane has come to be; nil to ask its view
+        ///   what it needs, as when the pane has only now been chosen.
+        func fitWindowToSelectedPane(animating: Bool, height: CGFloat? = nil) {
+            guard let window = view.window, tabViewItems.indices.contains(selectedTabViewItemIndex) else { return }
+            let item = tabViewItems[selectedTabViewItemIndex]
+            window.title = item.label
+            guard let pane = item.viewController else { return }
+            pane.view.layoutSubtreeIfNeeded()
+            let size = NSSize(width: SettingsPane.width, height: max(height ?? pane.view.fittingSize.height, 1))
+            var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+            frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+            window.setFrame(frame, display: true, animate: animating)
+        }
+    }
+}
+
+// MARK: - General
+
+/// The General pane: what a click on the button does, how reactions are drawn, and the
+/// keys that save the clipboard.
+struct GeneralSettingsView: View {
+    @Bindable var catalog: ReactionCatalog
+    @Bindable var clickController: ClickController
+
+    /// The keys that save the clipboard under the first reaction, as a menu writes them.
+    static let clipboardShortcutTitle = "⌃⌥⌘L"
+
+    var body: some View {
+        Form {
+            Section("Button") {
+                Picker("Clicking the button", selection: $clickController.clickAction) {
+                    ForEach(ClickAction.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Picker(selection: $catalog.symbolStyle) {
+                    ForEach(SymbolStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Show reactions as")
+                    Text("On the button, in the menus, in the history and in the browser.")
+                }
+                .pickerStyle(.segmented)
+            }
+            Section("Clipboard") {
+                LabeledContent {
+                    Text(Self.clipboardShortcutTitle)
+                        .accessibilityLabel("Control-Option-Command-L")
+                } label: {
+                    Text("Save the clipboard")
+                    Text("Under the first reaction, from any application.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsPane.width)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Browser
+
+/// What registering the application with the browsers came to, as the Browser pane
+/// says it.
+enum BrowserRegistrationOutcome: Equatable {
+    /// Registered with the named browsers.
+    case registered([String])
+    case noBrowserFound
+    /// The reason it could not be done.
+    case failed(String)
+
+    /// Registers and says what came of it.
+    init(registering register: () throws -> BrowserIntegration.Installation) {
+        do {
+            let names = try register().browserNames
+            self = names.isEmpty ? .noBrowserFound : .registered(names)
+        } catch {
+            self = .failed(error.localizedDescription)
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .registered(let names): "Registered with \(names.formatted(.list(type: .and)))."
+        case .noBrowserFound: "No supported browser was found."
+        case .failed(let reason): "The application could not be registered: \(reason)"
+        }
+    }
+
+    /// Whether the application is now registered with a browser.
+    var isRegistered: Bool {
+        if case .registered = self { true } else { false }
+    }
+}
+
+/// The Browser pane: registering the application with the browsers, and what is left
+/// to do in the browser itself.
+struct BrowserSettingsView: View {
+    let register: () throws -> BrowserIntegration.Installation
+    @State private var outcome: BrowserRegistrationOutcome?
+
+    /// - Parameter outcome: what the pane says a registration came to before any is
+    ///   made here; nil, as in the application, to say nothing.
+    init(register: @escaping () throws -> BrowserIntegration.Installation, outcome: BrowserRegistrationOutcome? = nil) {
+        self.register = register
+        _outcome = State(initialValue: outcome)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent {
+                    Button("Register") { outcome = BrowserRegistrationOutcome(registering: register) }
+                } label: {
+                    Text("Register with browsers")
+                    Text("Lets the browser extension save through this application. Google Chrome, Brave, Chromium and Microsoft Edge are supported. Register again if the application is moved.")
+                }
+                if let outcome {
+                    Label {
+                        Text(outcome.message)
+                    } icon: {
+                        Image(systemName: outcome.isRegistered ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(outcome.isRegistered ? Color.green : Color.yellow)
+                    }
+                }
+            }
+            Section("Then, in the browser") {
+                Text("Open the extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: SettingsPane.width)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}

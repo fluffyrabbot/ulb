@@ -17,21 +17,26 @@ browser extension saves into the same folders and the file manager is the histor
 - Click a reaction on the button to open the history at that reaction; the menu bar
   item's Show History opens it as it was left. Control-Option-Command-L saves the clipboard
   under the first reaction, and the menu bar item's Save Clipboard As saves it under
-  any. To make a click on a reaction save the clipboard under it instead, choose
-  Clicking the Button, then Saves the Clipboard, in the menu bar item.
+  any. To make a click on a reaction save the clipboard under it instead, set
+  Clicking the Button to Saves the Clipboard in the settings.
 - Drag the button itself to move it; it starts there the next time. Where a screen has
   no room to the right of it, the button opens to the left instead, with its first
   reaction still where the button is. The menu bar item opens the history.
-- Edit Reactions… in the menu bar item, or the button beside Reactions in the
-  history's sidebar, opens the Reactions window: add up to nine reactions, rename them,
+- Settings… in the menu bar item, or Command-Comma in any of the application's
+  windows, opens the settings: a General pane for what a click on the button does and
+  how reactions are drawn, a Reactions pane, and a Browser pane that registers the
+  application with the browsers. The menu bar item keeps what is done often: Show
+  History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a window.
+- The Reactions pane, which the button beside Reactions in the history's sidebar
+  opens too, is where reactions are made: add up to nine reactions, rename them,
   drag them into order (the first is where the clipboard shortcut saves), and click a
   reaction's symbol to choose its emoji, its icon and colour, or a picture (an image
   can also be dropped on the symbol). Deleting a reaction that holds items offers to
   move them to another reaction first; either way its folder goes to the Trash.
-- Show Reactions As, in the menu bar item or at the top of the Reactions window,
-  switches every reaction between its emoji and its icon from the Tabler set, on the
-  button, in the menus, in the history and in the browser. A reaction with a picture
-  shows it either way; one without an emoji shows its icon either way.
+- Show Reactions As, in the General pane, switches every reaction between its emoji
+  and its icon from the Tabler set, on the button, in the menus, in the history and in
+  the browser. A reaction with a picture shows it either way; one without an emoji
+  shows its icon either way.
 - The history has a sidebar of every reaction and every kind (images, videos, links,
   text, other files), each with how many items it holds, and lists items under the day
   they were saved. Images, videos and documents show Quick Look thumbnails. The
@@ -121,9 +126,9 @@ Microsoft Edge are registered by the install command but untested, and Brave's
 directory is taken from its source code, not its documentation. Helium is not covered.
 To connect it:
 
-1. In the application's menu bar item, choose Install Browser Integration. This writes a
+1. In the Browser pane of the application's settings, click Register. This writes a
    native messaging host manifest, naming the application's executable, into each
-   browser's support directory. Choose it again if the application is moved.
+   browser's support directory. Register again if the application is moved.
 2. Open the browser's extensions page, turn on Developer mode, choose Load unpacked and
    select `BrowserExtension/`.
 
@@ -290,7 +295,7 @@ environment, replaces the default store location, `~/Downloads/ulb`.
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Reactions window, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
 | `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
@@ -536,6 +541,16 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   contents under the same reaction, such as the second click of a double-click, adds
   nothing; copying again makes the contents new. The record is kept in memory, so after
   a relaunch the same clipboard can be saved once more.
+- **Commands are in the menu, settings in one window.** The menu bar item's menu,
+  which a right click on the button opens too, holds what is done often; what is set
+  once is in a Settings window with a pane to each kind, chosen in its toolbar as in
+  the system's own applications. Each setting is in one place: how reactions are drawn
+  was in the menu and in the Reactions window both. The window is as wide for every
+  pane and as tall as the pane shown, growing at the bottom, and the Reactions pane is
+  as tall as its reactions. Registering with the browsers says what came of it in its
+  pane, not in an alert. The application lives in the menu bar and has no main menu,
+  so Command-Comma and Command-W, which a main menu would carry, are answered by the
+  application itself in whichever of its windows has the keyboard.
 - **The menu bar item is a system symbol, not an emoji.** It is the outlined thumbs-up
   drawn as a template image, so the system colours and dims it with the rest of the
   bar. Its line is semibold, because the regular one goes soft on a display of

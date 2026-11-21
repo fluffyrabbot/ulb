@@ -178,21 +178,22 @@ import LikeButtonCore
         #expect(emoji.pixelsWide == icons.pixelsWide)
     }
 
-    @Test func theReactionsWindowRendersInEitherStyleAtItsNarrowestWidth() async throws {
+    @Test func theReactionsPaneRendersInEitherStyleAtThePanesWidth() async throws {
         let temporary = try storeWithAnImageAndAText()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
         let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
         for style in SymbolStyle.allCases {
             catalog.symbolStyle = style
-            let hosting = NSHostingView(rootView: ReactionsView(catalog: catalog).frame(width: 440, height: 520))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
+            let hosting = NSHostingView(rootView: ReactionsView(catalog: catalog))
+            let size = NSSize(width: SettingsPane.width, height: hosting.fittingSize.height)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = hosting
             hosting.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(300))
             let bitmap = try render(hosting, named: "reactions-\(style.rawValue)")
-            #expect(hosting.fittingSize.width <= 440)
+            #expect(hosting.fittingSize.width == SettingsPane.width)
             if style == .icons { #expect(tintRedPixelCount(in: bitmap) > 20) }
         }
     }

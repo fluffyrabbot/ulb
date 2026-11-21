@@ -45,8 +45,7 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
     /// Command-F finds, as in every other window: the application has no Edit menu to
     /// carry the key, so the window takes it.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
-        if event.type == .keyDown, modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f",
+        if event.type == .keyDown, event.shortcutModifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f",
            let item = toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
             item.beginSearchInteraction()
             return true

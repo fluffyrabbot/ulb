@@ -1,13 +1,14 @@
 import AppKit
 import LikeButtonCore
+import Observation
 
 /// What a click on a reaction of the button does.
 enum ClickAction: String, CaseIterable {
     case showHistory = "show-history"
     case saveClipboard = "save-clipboard"
 
-    /// The action's name in the menu, completing "Clicking the Button".
-    var menuTitle: String {
+    /// The action's name in the settings, completing "Clicking the button".
+    var title: String {
         switch self {
         case .showHistory: "Opens the History"
         case .saveClipboard: "Saves the Clipboard"
@@ -23,8 +24,10 @@ enum ClickAction: String, CaseIterable {
     }
 }
 
-/// Carries out a click on a reaction of the button, as the person's setting says.
+/// Carries out a click on a reaction of the button, as the person's setting says, and
+/// is where that setting is changed.
 @MainActor
+@Observable
 final class ClickController {
     let preferences: Preferences
     let captureController: CaptureController
@@ -32,9 +35,24 @@ final class ClickController {
     let pasteboard: NSPasteboard
 
     /// Opens the history at the clicked reaction.
-    var showHistory: (Reaction) -> Void = { _ in }
+    @ObservationIgnored var showHistory: (Reaction) -> Void = { _ in }
     /// Tells the person what a request to save the clipboard came to.
-    var showClipboardSaveOutcome: (ClipboardSaveOutcome, Reaction) -> Void = { _, _ in }
+    @ObservationIgnored var showClipboardSaveOutcome: (ClipboardSaveOutcome, Reaction) -> Void = { _, _ in }
+    /// Told what a click does from now on, when the person chooses it here.
+    @ObservationIgnored var clickActionDidChange: (ClickAction) -> Void = { _ in }
+
+    /// What a click does. It is kept in the preferences and read from them at each
+    /// click, so nothing here can disagree with them.
+    var clickAction: ClickAction {
+        get {
+            access(keyPath: \.clickAction)
+            return preferences.clickAction
+        }
+        set {
+            withMutation(keyPath: \.clickAction) { preferences.clickAction = newValue }
+            clickActionDidChange(newValue)
+        }
+    }
 
     init(preferences: Preferences, captureController: CaptureController, pasteboard: NSPasteboard = .general) {
         self.preferences = preferences
@@ -43,7 +61,7 @@ final class ClickController {
     }
 
     func click(on reaction: Reaction) {
-        switch preferences.clickAction {
+        switch clickAction {
         case .showHistory:
             showHistory(reaction)
         case .saveClipboard:
