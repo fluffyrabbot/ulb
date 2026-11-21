@@ -86,6 +86,90 @@ import LikeButtonCore
         #expect(history.selection.count == 2, "outside a review Shift selects a run again")
     }
 
+    @Test func aReviewIsBegunAtAnItemOrOfASection() async throws {
+        let (temporary, history, _) = try await historyInAWindow()
+        try history.move([history.visibleItems[3]], to: reactions[2].id)
+        #expect(try temporary.store.items().count == 4)
+
+        history.beginReview(at: history.visibleItems[2])
+        #expect(history.isReviewing)
+        #expect(reviewedText(of: history) == "note 1")
+        #expect(history.reviewPosition?.place == 3)
+        history.endReview()
+
+        // Of a section it starts at the section's first item, whatever was selected.
+        history.beginReview(of: .reaction(reactions[0].id))
+        #expect(history.isReviewing)
+        #expect(history.section == .reaction(reactions[0].id))
+        #expect(reviewedText(of: history) == "note 3")
+        #expect(history.reviewPosition?.count == 3)
+        history.endReview()
+
+        // Of the section already shown too.
+        history.select(history.visibleItems[2].id)
+        history.beginReview(of: .reaction(reactions[0].id))
+        #expect(reviewedText(of: history) == "note 3")
+    }
+
+    /// Every view of a kind in a view, itself included.
+    private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> [Kind] {
+        ((view as? Kind).map { [$0] } ?? []) + view.subviews.flatMap { views(kind, in: $0) }
+    }
+
+    /// A review begun from a menu of the sidebar's leaves the keyboard with the
+    /// sidebar, where no number would answer an item.
+    @Test func aReviewBegunFromTheSidebarAnswersTheKeyboard() async throws {
+        // The store lasts as long as its holder: let go, a move would find no folder.
+        let (temporary, history, window) = try await historyInAWindow()
+        defer { withExtendedLifetime(temporary) {} }
+        let frame = try #require(window.contentView?.superview)
+        let sidebar = try #require(views(NSOutlineView.self, in: frame).first)
+        #expect(window.makeFirstResponder(sidebar))
+
+        history.beginReview(of: .reaction(reactions[0].id))
+        try await settle(window)
+        try pressKey("2", in: window)
+        #expect(reviewedText(of: history) == "note 2")
+        #expect(history.items.filter { $0.reactionIdentifier == reactions[1].id }.count == 1)
+
+        try pressKey(.escape, in: window)
+        try await settle(window)
+        #expect(!history.isReviewing)
+    }
+
+    @Test func undoIsNamedByWhatItWouldTakeBack() async throws {
+        let (temporary, history, _) = try await historyInAWindow()
+        defer { withExtendedLifetime(temporary) {} }
+        #expect(history.undoTitle == nil)
+
+        try history.move([history.visibleItems[0]], to: reactions[1].id)
+        #expect(history.undoTitle == "Undo Move to Love")
+        try history.move(Array(history.visibleItems[1...2]), to: reactions[2].id)
+        #expect(history.undoTitle == "Undo Move of 2 Items to Favorite")
+        try history.remove([history.visibleItems[3]])
+        #expect(history.undoTitle == "Undo Move to Trash")
+
+        // Taken back, the change before it is the one Undo would take back next.
+        try history.undo()
+        #expect(history.undoTitle == "Undo Move of 2 Items to Favorite")
+        try history.redo()
+        #expect(history.undoTitle == "Undo Move to Trash")
+        try history.undo()
+        try history.undo()
+        try history.undo()
+        #expect(history.undoTitle == nil)
+    }
+
+    @Test func theLegendNamesTheKeysThatAnswerAnItemAndUndoWhileThereIsSomethingToTakeBack() {
+        #expect(ReviewKey.legend(undoTitle: nil, isBrief: false).map(\.symbol) == ["→", "←", "⌫", "space", "↩", "esc"])
+        #expect(ReviewKey.legend(undoTitle: nil, isBrief: false).map(\.title) == ["Keep", "Back", "Trash", "Quick Look", "Open", "Done"])
+
+        let brief = ReviewKey.legend(undoTitle: "Undo Move to Love", isBrief: true)
+        #expect(brief.map(\.symbol) == ["→", "←", "⌫", "⌘Z", "esc"])
+        #expect(brief.map(\.title) == ["Keep", "Back", "Trash", "Undo Move to Love", "Done"])
+        #expect(Set(brief.map(\.id)).count == brief.count)
+    }
+
     /// How many pixels of a bitmap are the red of the test image, counted on a coarse grid.
     private func redPixelCount(in bitmap: NSBitmapImageRep) -> Int {
         var count = 0

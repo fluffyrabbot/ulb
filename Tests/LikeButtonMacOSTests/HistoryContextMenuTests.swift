@@ -132,4 +132,30 @@ import LikeButtonCore
         #expect(history.items.map(\.reactionIdentifier) == [reactions[2].id])
         #expect(history.selection == [history.items[0].id])
     }
+
+    @Test func reviewFromHereBeginsAReviewAtTheCellsItem() async throws {
+        let temporary = try TemporaryStore()
+        for (index, text) in ["older", "newer"].enumerated() {
+            try temporary.store.save(
+                Capture(content: .text(text)), reaction: reactions[0], method: .clipboard,
+                date: Date(timeIntervalSince1970: 1_800_000_000 + Double(index) * 60)
+            )
+        }
+        let history = History(store: temporary.store)
+        let size = NSSize(width: 760, height: 520)
+        let (window, hosting) = try await window(of: history, size: size)
+        // A review begun any other way starts at the selected item, the older one here.
+        history.select(history.visibleItems[1].id)
+
+        // The first cell, of the newer item, is the one beside the sidebar.
+        let point = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
+            (try? self.contextMenu(of: hosting, in: window, at: point))?.items.contains { $0.title == "Review from Here" } == true
+        })
+        let menu = try contextMenu(of: hosting, in: window, at: point)
+        menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Review from Here" }))
+
+        #expect(history.isReviewing)
+        #expect(history.reviewedItem?.payload == .text("newer"))
+        #expect(history.reviewPosition?.place == 1)
+    }
 }

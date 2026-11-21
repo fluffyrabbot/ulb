@@ -65,6 +65,12 @@ struct HistorySidebar: View {
         )
     }
 
+    /// The command, in a section's menu, that goes through its items one at a time.
+    private func reviewButton(of section: HistorySection) -> some View {
+        Button("Review") { history.beginReview(of: section) }
+            .disabled(history.count(in: section) == 0)
+    }
+
     var body: some View {
         List(selection: Binding<HistorySection?>(
             get: { history.section },
@@ -73,6 +79,7 @@ struct HistorySidebar: View {
             Label("All Items", systemImage: "tray.full")
                 .badge(history.count(in: .all))
                 .tag(HistorySection.all)
+                .contextMenu { reviewButton(of: .all) }
             Section {
                 ForEach(history.reactions) { reaction in
                     Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
@@ -86,6 +93,8 @@ struct HistorySidebar: View {
                         .listRowBackground(dropTarget == reaction.id ? Self.dropHighlight : nil)
                         .tag(HistorySection.reaction(reaction.id))
                         .contextMenu {
+                            reviewButton(of: .reaction(reaction.id))
+                            Divider()
                             Button("Edit Reactions…") { editReactions() }
                             Button("Show in Finder") {
                                 NSWorkspace.shared.activateFileViewerSelecting([history.store.folder(of: reaction)])
@@ -112,6 +121,8 @@ struct HistorySidebar: View {
                             .badge(history.count(in: .reaction(reaction.id)))
                             .tag(HistorySection.reaction(reaction.id))
                             .contextMenu {
+                                reviewButton(of: .reaction(reaction.id))
+                                Divider()
                                 Button("Show in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([history.store.folder(of: reaction)])
                                 }
@@ -124,6 +135,7 @@ struct HistorySidebar: View {
                     Label(kind.title, systemImage: kind.symbolName)
                         .badge(history.count(in: .kind(kind)))
                         .tag(HistorySection.kind(kind))
+                        .contextMenu { reviewButton(of: .kind(kind)) }
                 }
             }
             let sites = history.sites
@@ -136,6 +148,7 @@ struct HistorySidebar: View {
                             .badge(site.itemCount)
                             .tag(HistorySection.site(site.name))
                             .help(site.name)
+                            .contextMenu { reviewButton(of: .site(site.name)) }
                     }
                     if sites.count > Self.siteLimit {
                         Button(showsEverySite ? "Show Fewer" : "Show All \(sites.count)") { showsEverySite.toggle() }
@@ -177,6 +190,9 @@ struct HistoryContent: View {
         .focused($focus, equals: .grid)
         .onKeyPress(phases: .down) { press in history.isReviewing ? respondInReview(to: press) : respond(to: press) }
         .onAppear { if focus == nil { focus = .grid } }
+        // A review answers the keyboard wherever it was begun or ended from: a menu
+        // of the sidebar's leaves the keyboard with the sidebar.
+        .onChange(of: history.isReviewing) { focus = .grid }
         .navigationTitle(sectionTitle)
         .navigationSubtitle(countTitle)
         .toolbar { toolbar }
@@ -266,7 +282,7 @@ struct HistoryContent: View {
             Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
                 .keyboardShortcut("r")
                 .disabled(!history.isReviewing && history.visibleItems.isEmpty)
-                .help(history.isReviewing ? "Go back to all the items" : "Go through the items one at a time")
+                .help(history.isReviewing ? "Go back to all the items (Escape)" : "Go through the items one at a time (Command-R)")
         }
     }
 
@@ -509,6 +525,7 @@ struct ItemInteraction: ViewModifier {
             QuickLook.toggle()
         }
         Button("Show in Finder") { HistoryActions.showInFinder(targets, in: history) }
+        Button("Review from Here") { history.beginReview(at: item) }
         if targets.count == 1 {
             if let source = item.provenance.sourceURL {
                 Button("Open Source Address") { NSWorkspace.shared.open(source) }

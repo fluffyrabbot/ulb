@@ -24,11 +24,19 @@ struct HistoryReview: View {
             ContentUnavailableView.search(text: history.searchText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ContentUnavailableView(
-                "Nothing left to review",
-                systemImage: "checkmark.circle",
-                description: Text("Every item here has been moved or removed.")
-            )
+            ContentUnavailableView {
+                Label("Nothing left to review", systemImage: "checkmark.circle")
+            } description: {
+                Text("Every item here has been moved or removed.")
+            } actions: {
+                // The keys still answer here; these say so.
+                Button("Done") { history.endReview() }
+                    .help("Go back to all the items (Escape)")
+                if let undoTitle = history.undoTitle {
+                    Button(undoTitle) { HistoryActions.undo(in: history) }
+                        .help("\(undoTitle) (Command-Z)")
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -97,6 +105,10 @@ struct ReviewControls: View {
                     Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
+                Button { HistoryActions.undo(in: history) } label: { Image(systemName: "arrow.uturn.backward") }
+                    .help(history.undoTitle.map { "\($0) (Command-Z)" } ?? "Nothing to undo")
+                    .accessibilityLabel(history.undoTitle ?? "Undo")
+                    .disabled(history.undoTitle == nil)
                 Button(role: .destructive) {
                     HistoryActions.removeReviewedItem(in: history)
                 } label: {
@@ -121,6 +133,14 @@ struct ReviewControls: View {
                 reactionButtons(titled: false)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Every key where there is room, else those that answer an item, else none:
+            // the buttons above say the same to a pointer.
+            ViewThatFits(in: .horizontal) {
+                ReviewKeyLegend(keys: ReviewKey.legend(undoTitle: history.undoTitle, isBrief: false))
+                ReviewKeyLegend(keys: ReviewKey.legend(undoTitle: history.undoTitle, isBrief: true))
+                Color.clear.frame(height: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -142,6 +162,69 @@ struct ReviewControls: View {
         let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
         let saved = item.captureDate.formatted(date: .abbreviated, time: .shortened)
         return [origin, saved].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// A key a review answers, beyond the numbers that name the reactions, as the legend
+/// under the reactions shows it. What each does is `HistoryContent`'s to carry out.
+struct ReviewKey: Equatable, Identifiable {
+    /// The key as a menu writes it.
+    let symbol: String
+    /// The key in words, for those who are read the screen.
+    let name: String
+    /// What the key does.
+    let title: String
+
+    var id: String { symbol }
+
+    static let keep = ReviewKey(symbol: "→", name: "Right Arrow", title: "Keep")
+    static let back = ReviewKey(symbol: "←", name: "Left Arrow", title: "Back")
+    static let remove = ReviewKey(symbol: "⌫", name: "Delete", title: "Trash")
+    static let quickLook = ReviewKey(symbol: "space", name: "Space", title: "Quick Look")
+    static let open = ReviewKey(symbol: "↩", name: "Return", title: "Open")
+    static let done = ReviewKey(symbol: "esc", name: "Escape", title: "Done")
+
+    static func undo(titled title: String) -> ReviewKey {
+        ReviewKey(symbol: "⌘Z", name: "Command-Z", title: title)
+    }
+
+    /// The keys the legend shows: those that answer an item, and Undo while there is
+    /// something to take back, named by what it is. Brief, it leaves out the two that
+    /// only look at the item.
+    static func legend(undoTitle: String?, isBrief: Bool) -> [ReviewKey] {
+        var keys = [keep, back, remove]
+        if !isBrief { keys += [quickLook, open] }
+        if let undoTitle { keys.append(undo(titled: undoTitle)) }
+        keys.append(done)
+        return keys
+    }
+}
+
+/// The keys of a review in a line, each on a key cap before what it does.
+struct ReviewKeyLegend: View {
+    let keys: [ReviewKey]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(keys) { key in
+                HStack(spacing: 4) {
+                    Text(key.symbol)
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 18, minHeight: 16)
+                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.3), lineWidth: 0.5))
+                    Text(key.title).font(.caption)
+                }
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(key.name): \(key.title)")
+            }
+        }
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Keys")
     }
 }
 
