@@ -87,7 +87,7 @@ h2 {
   font-weight: 600;
 }
 
-#external-switches label {
+#external-reactions label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -95,15 +95,33 @@ h2 {
   cursor: pointer;
 }
 
-#external-switches input {
+#external-reactions input {
   width: 16px;
   height: 16px;
   margin: 0;
   flex: none;
 }
 
-#external-switches label:has(input:disabled) {
+#external-reactions label:has(input:disabled) {
   cursor: default;
+}
+
+/* The one switch over every record, and under it each site's own. */
+#recording-switch {
+  font-weight: 600;
+}
+
+#external-switches fieldset {
+  margin: 4px 0 0;
+  padding: 0 0 0 24px;
+  border: none;
+  min-width: 0;
+}
+
+#external-switches legend {
+  padding: 0;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 65%, transparent);
 }
 
 #external-unavailable,

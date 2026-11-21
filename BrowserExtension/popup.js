@@ -1,6 +1,7 @@
 // The toolbar popup: one button per reaction, each saving the page in the active tab,
-// and a switch for each external reaction the application can keep a record of. The
-// switches are the application's setting: they show what it says and ask it to change.
+// and the switches of what the application records of reactions given on sites: one
+// over every record, and one for each gesture under its site. The switches are the
+// application's setting: they show what it says and ask it to change.
 
 import {
   CONNECTED_MESSAGE_TYPE,
@@ -10,10 +11,11 @@ import {
   isWebAddress,
   listReactionsRequest,
   reactionFace,
-  recordedSetting,
+  recordingSwitches,
   saveRequestForPage,
   sendToHost,
   setRecordedRequest,
+  setRecordingRequest,
 } from "./protocol.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -42,59 +44,87 @@ async function react(reaction, tab, button) {
   setTimeout(() => window.close(), 800);
 }
 
-/** The switch of each external reaction, by the reaction's identifier. */
+/** The switch over every record, and the switch of each external reaction, by the reaction's identifier. */
+const recordingSwitch = document.getElementById("recording");
 const externalSwitches = new Map();
 const unavailableElement = document.getElementById("external-unavailable");
 
 /** Why the switches cannot be used when the application is not connected, and when it is an earlier one. */
-const SWITCH_NEEDS_APPLICATION = "The switch is the application's setting, so it works once the application is connected.";
-const SWITCH_NEEDS_UPDATE = "This application is from before the switch was its setting. Update it to turn a record on or off.";
+const SWITCH_NEEDS_APPLICATION = "The switches are the application's setting, so they work once the application is connected.";
+const SWITCH_NEEDS_UPDATE = "This application is from before the switches were its setting. Update it to turn a record on or off.";
+const SWITCH_OVER_ALL_NEEDS_UPDATE = "This application is from before there was one switch over every record. Update it to use that switch.";
 
 /**
  * Shows the switches as a reply from the application says the setting stands, and lets
  * them be used. A reply that does not say leaves them as they were, unusable, with the
- * reason given. Returns whether the reply said.
+ * reason given. While nothing is recorded, each reaction's own switch shows how it
+ * stands and waits for the one over all. Returns whether the reply said.
  */
 function showRecorded(reply) {
-  const setting = recordedSetting(reply);
+  const switches = recordingSwitches(reply);
+  // An application from before the switch over all records whatever its own switches say.
+  const isRecording = switches ? switches.recording ?? true : false;
+  if (switches) recordingSwitch.checked = isRecording;
+  recordingSwitch.disabled = !switches || switches.recording === null;
   for (const [identifier, box] of externalSwitches) {
-    if (setting) box.checked = setting[identifier];
-    box.disabled = !setting;
+    if (switches) box.checked = switches.included[identifier];
+    box.disabled = !switches || !isRecording;
   }
-  unavailableElement.hidden = Boolean(setting);
-  if (!setting) unavailableElement.textContent = reply?.ok ? SWITCH_NEEDS_UPDATE : SWITCH_NEEDS_APPLICATION;
-  return Boolean(setting);
+  const reason = !switches
+    ? reply?.ok
+      ? SWITCH_NEEDS_UPDATE
+      : SWITCH_NEEDS_APPLICATION
+    : switches.recording === null
+      ? SWITCH_OVER_ALL_NEEDS_UPDATE
+      : null;
+  unavailableElement.hidden = reason === null;
+  unavailableElement.textContent = reason ?? "";
+  return Boolean(switches);
 }
 
-/** Asks the application to turn a record on or off, and shows what it then says. */
-async function setRecorded(reaction, box) {
+/** Asks the application to change a switch, and shows what it then says. */
+async function setSwitch(box, request) {
   const wanted = box.checked;
-  box.disabled = true;
-  const reply = await sendToHost(api, setRecordedRequest(reaction.identifier, wanted));
+  recordingSwitch.disabled = true;
+  for (const each of externalSwitches.values()) each.disabled = true;
+  const reply = await sendToHost(api, request);
   // An application that did not answer has changed nothing.
   if (!showRecorded(reply)) box.checked = !wanted;
   if (!reply.ok) showStatus(reply.error ?? "The record was not turned on or off.", "error");
 }
 
 /**
- * Makes a switch for each external reaction, showing what the application was last
- * heard to record. They cannot be used until the application says how its setting
- * stands now.
+ * Makes a switch for each external reaction, under the site it is given on, showing
+ * what the application was last heard to record. They cannot be used until the
+ * application says how its setting stands now.
  */
 async function makeExternalSwitches() {
   const switches = document.getElementById("external-switches");
-  const stored = await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY);
+  const stored = (await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY))[EXTERNAL_REACTIONS_SETTING_KEY];
+  recordingSwitch.checked = EXTERNAL_REACTIONS.some((reaction) => isRecorded(stored, reaction.identifier));
+  recordingSwitch.setAttribute("aria-label", "Record reactions given on sites");
+  recordingSwitch.addEventListener("change", () => setSwitch(recordingSwitch, setRecordingRequest(recordingSwitch.checked)));
+  const sites = new Map();
   for (const reaction of EXTERNAL_REACTIONS) {
+    let group = sites.get(reaction.site);
+    if (!group) {
+      group = document.createElement("fieldset");
+      const legend = document.createElement("legend");
+      legend.textContent = `On ${reaction.site}`;
+      group.append(legend);
+      switches.append(group);
+      sites.set(reaction.site, group);
+    }
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], reaction.identifier);
+    box.checked = isRecorded(stored, reaction.identifier);
     box.disabled = true;
-    box.addEventListener("change", () => setRecorded(reaction, box));
+    box.addEventListener("change", () => setSwitch(box, setRecordedRequest(reaction.identifier, box.checked)));
     const text = document.createElement("span");
     text.textContent = reaction.label;
     label.append(box, text);
-    switches.append(label);
+    group.append(label);
     externalSwitches.set(reaction.identifier, box);
   }
 }

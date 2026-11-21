@@ -218,19 +218,28 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
 }
 
 /**
- * The external reactions the application can record: reactions a person gives with a
- * site's own control. `identifier` is the application's name for one, `label` what its
- * switch in the toolbar popup says, `site` where it is given, and `given`, `present`
- * and `withdrawn` what the toolbar button says of each outcome.
+ * The external reactions the application records: reactions a person gives with a
+ * site's own control, each one gesture on one site. `identifier` is the application's
+ * name for one, the site and the gesture joined; `site` is what the site is called and
+ * `label` what the gesture's switch says under it in the toolbar popup; and `given`,
+ * `present` and `withdrawn` are what the toolbar button says of each outcome.
  */
 export const EXTERNAL_REACTIONS = [
   {
     identifier: "x-like",
-    label: "Likes on X",
-    site: "x.com",
+    site: "X",
+    label: "Likes",
     given: "Like on X recorded",
     present: "Like on X already on record",
     withdrawn: "Like on X withdrawn from the record",
+  },
+  {
+    identifier: "x-bookmark",
+    site: "X",
+    label: "Bookmarks",
+    given: "Bookmark on X recorded",
+    present: "Bookmark on X already on record",
+    withdrawn: "Bookmark on X withdrawn from the record",
   },
 ];
 
@@ -246,12 +255,13 @@ export const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
  * Where the browser keeps what the application last said is recorded: an object of
  * identifiers, each true when its reactions are recorded. The setting is the
  * application's, which says how it stands in every reply; this is a copy of it for the
- * script in a site's pages, which cannot ask the application itself. Nothing is
- * recorded until the person turns a record on.
+ * script in a site's pages, which cannot ask the application itself. The application
+ * records everything unless the person has turned it off; the browser records nothing
+ * until the application has said so.
  */
 export const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
 
-/** Whether the setting as stored has the external reaction turned on. */
+/** Whether the setting as stored says the external reaction is recorded. */
 export function isRecorded(setting, identifier) {
   return setting?.[identifier] === true;
 }
@@ -276,9 +286,31 @@ export function recordedSetting(reply) {
   );
 }
 
-/** The request to turn the record of an external reaction on or off, in the application. */
+/**
+ * How a reply from the application says its switches stand, for the toolbar popup to
+ * show: `recording`, the one switch over every record, and `included`, each external
+ * reaction's own switch, whatever the one over all says. Null for a reply that does
+ * not say. An application from before there was a switch over all says only what is
+ * recorded: `recording` is null then, and what is recorded is each one's own switch.
+ */
+export function recordingSwitches(reply) {
+  if (!Array.isArray(reply?.recordedExternalReactions)) return null;
+  const hasSwitchOverAll = typeof reply.recordsExternalReactions === "boolean" && Array.isArray(reply.includedExternalReactions);
+  const included = hasSwitchOverAll ? reply.includedExternalReactions : reply.recordedExternalReactions;
+  return {
+    recording: hasSwitchOverAll ? reply.recordsExternalReactions : null,
+    included: Object.fromEntries(EXTERNAL_REACTIONS.map((each) => [each.identifier, included.includes(each.identifier)])),
+  };
+}
+
+/** The request to turn an external reaction's own switch on or off, in the application. */
 export function setRecordedRequest(identifier, recorded) {
   return { version: PROTOCOL_VERSION, action: "set-external-reaction-recorded", externalReaction: identifier, recorded };
+}
+
+/** The request to turn the record of every external reaction on or off at once, in the application. */
+export function setRecordingRequest(recorded) {
+  return { version: PROTOCOL_VERSION, action: "set-recording", recorded };
 }
 
 /** Stores what a reply says is recorded, when it says and the stored copy differs. */

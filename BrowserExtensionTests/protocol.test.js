@@ -17,7 +17,9 @@ import {
   headingMenuId,
   isRecorded,
   recordedSetting,
+  recordingSwitches,
   setRecordedRequest,
+  setRecordingRequest,
   isWebAddress,
   listReactionsRequest,
   menuDefinitions,
@@ -238,7 +240,7 @@ test("the manifest asks for no standing site access beyond the exception for X",
   assert.equal(manifest.optional_host_permissions, undefined);
   // The exception itself is checked in xMedia.test.js.
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
-  assert.deepEqual(manifest.content_scripts.map((script) => script.js), [["mediaBar.js", "xLikes.js"]]);
+  assert.deepEqual(manifest.content_scripts.map((script) => script.js), [["mediaBar.js", "xReactions.js"]]);
 });
 
 test("a like a page reports becomes a request to record it, and one taken back a request to withdraw it", () => {
@@ -264,20 +266,32 @@ test("a like a page reports becomes a request to record it, and one taken back a
   assert.equal(externalReactionRequest(xTab, null), null);
 });
 
-test("a record is kept only of what was turned on", () => {
+test("the browser records only what the application was heard to record", () => {
   assert.equal(isRecorded(undefined, "x-like"), false);
   assert.equal(isRecorded({}, "x-like"), false);
   assert.equal(isRecorded({ "x-like": false }, "x-like"), false);
   assert.equal(isRecorded({ "x-like": "yes" }, "x-like"), false);
   assert.equal(isRecorded({ "x-like": true }, "x-like"), true);
+  assert.equal(isRecorded({ "x-like": true }, "x-bookmark"), false);
   assert.equal(isRecorded({ "x-like": true }, "youtube-like"), false);
-  assert.deepEqual(EXTERNAL_REACTIONS.map((reaction) => reaction.identifier), ["x-like"]);
-  assert.equal(externalReaction("x-like").label, "Likes on X");
+});
+
+test("an external reaction is one gesture on one site, and the extension knows a like and a bookmark on X", () => {
+  assert.deepEqual(EXTERNAL_REACTIONS.map((reaction) => reaction.identifier), ["x-like", "x-bookmark"]);
+  assert.deepEqual(EXTERNAL_REACTIONS.map((reaction) => [reaction.site, reaction.label]), [["X", "Likes"], ["X", "Bookmarks"]]);
+  assert.equal(externalReaction("x-bookmark").given, "Bookmark on X recorded");
+  assert.equal(externalReaction("applause"), undefined);
 });
 
 test("what a reply says is recorded is read for each reaction the extension knows", () => {
-  assert.deepEqual(recordedSetting({ ok: true, recordedExternalReactions: ["x-like", "youtube-like"] }), { "x-like": true });
-  assert.deepEqual(recordedSetting({ ok: false, error: "refused", recordedExternalReactions: [] }), { "x-like": false });
+  assert.deepEqual(recordedSetting({ ok: true, recordedExternalReactions: ["x-like", "youtube-like"] }), {
+    "x-like": true,
+    "x-bookmark": false,
+  });
+  assert.deepEqual(recordedSetting({ ok: false, error: "refused", recordedExternalReactions: [] }), {
+    "x-like": false,
+    "x-bookmark": false,
+  });
   // No reply, and a reply from an application that keeps no such setting, say nothing.
   assert.equal(recordedSetting({ ok: true, reactions: [] }), null);
   assert.equal(recordedSetting({ ok: true, recordedExternalReactions: "x-like" }), null);
@@ -285,6 +299,30 @@ test("what a reply says is recorded is read for each reaction the extension know
   assert.deepEqual(setRecordedRequest("x-like", false), {
     version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
   });
+});
+
+test("the switches are read apart from what is recorded: the one over all, and each reaction's own", () => {
+  // The one over all is off: nothing is recorded, and each one's own switch stands as it was.
+  const paused = { ok: true, recordedExternalReactions: [], recordsExternalReactions: false, includedExternalReactions: ["x-like"] };
+  assert.deepEqual(recordingSwitches(paused), { recording: false, included: { "x-like": true, "x-bookmark": false } });
+  assert.deepEqual(recordedSetting(paused), { "x-like": false, "x-bookmark": false });
+  const everything = {
+    ok: true,
+    recordedExternalReactions: ["x-bookmark", "x-like"],
+    recordsExternalReactions: true,
+    includedExternalReactions: ["x-bookmark", "x-like", "one-of-a-later-version"],
+  };
+  assert.deepEqual(recordingSwitches(everything), { recording: true, included: { "x-like": true, "x-bookmark": true } });
+  // An application from before the switch over all says only what it records.
+  assert.deepEqual(recordingSwitches({ ok: true, recordedExternalReactions: ["x-like"] }), {
+    recording: null,
+    included: { "x-like": true, "x-bookmark": false },
+  });
+  // One that says nothing of its setting, and no reply, have no switches to show.
+  assert.equal(recordingSwitches({ ok: true }), null);
+  assert.equal(recordingSwitches(undefined), null);
+  assert.deepEqual(setRecordingRequest(false), { version: 1, action: "set-recording", recorded: false });
+  assert.deepEqual(setRecordingRequest(true), { version: 1, action: "set-recording", recorded: true });
 });
 
 test("every reply from the application brings the stored copy of its setting up to date", async () => {
@@ -304,14 +342,14 @@ test("every reply from the application brings the stored copy of its setting up 
     },
   };
   assert.equal(await sendToHost(api, {}), reply);
-  assert.deepEqual(stored, { externalReactions: { "x-like": true } });
+  assert.deepEqual(stored, { externalReactions: { "x-like": true, "x-bookmark": false } });
   // The same again is not written again.
   await sendToHost(api, {});
   assert.equal(writes, 1);
   // A refusal says how the setting stands too.
   reply = { ok: false, error: "turned off", recordedExternalReactions: [] };
   await sendToHost(api, {});
-  assert.deepEqual(stored, { externalReactions: { "x-like": false } });
+  assert.deepEqual(stored, { externalReactions: { "x-like": false, "x-bookmark": false } });
   // A reply that does not say, and no reply at all, leave what was last heard.
   reply = { ok: true };
   await sendToHost(api, {});
@@ -319,7 +357,7 @@ test("every reply from the application brings the stored copy of its setting up 
     throw new Error("Specified native messaging host not found.");
   };
   assert.equal((await sendToHost(api, {})).notConnected, true);
-  assert.deepEqual(stored, { externalReactions: { "x-like": false } });
+  assert.deepEqual(stored, { externalReactions: { "x-like": false, "x-bookmark": false } });
   assert.equal(writes, 2);
   // Storage that fails, or is not there, costs no reply.
   api.runtime.sendNativeMessage = async () => ({ ok: true, recordedExternalReactions: ["x-like"] });
@@ -330,13 +368,20 @@ test("every reply from the application brings the stored copy of its setting up 
   assert.equal((await sendToHost({ runtime: api.runtime }, {})).ok, true);
 });
 
-test("the outcome of a reported like says whether it was recorded, already on record or withdrawn", () => {
+test("the outcome of a reported reaction says whether it was recorded, already on record or withdrawn", () => {
   const given = { externalReaction: "x-like", given: true };
   assert.equal(externalReactionOutcomeTitle({ ok: true, saved: "link" }, given), "Like on X recorded");
   assert.equal(externalReactionOutcomeTitle({ ok: true }, given), "Like on X already on record");
   assert.equal(externalReactionOutcomeTitle({ ok: true, removed: 1 }, { ...given, given: false }), "Like on X withdrawn from the record");
   assert.equal(externalReactionOutcomeTitle({ ok: false, error: NOT_CONNECTED_MESSAGE }, given), NOT_CONNECTED_MESSAGE);
   assert.equal(externalReactionOutcomeTitle({ ok: false }, given), "Not recorded");
+  const bookmark = { externalReaction: "x-bookmark", given: true };
+  assert.equal(externalReactionOutcomeTitle({ ok: true, saved: "link" }, bookmark), "Bookmark on X recorded");
+  assert.equal(externalReactionOutcomeTitle({ ok: true }, bookmark), "Bookmark on X already on record");
+  assert.equal(
+    externalReactionOutcomeTitle({ ok: true, removed: 1 }, { ...bookmark, given: false }),
+    "Bookmark on X withdrawn from the record",
+  );
 });
 
 test("the outcome names what was saved, and says when an image could only be stored as a link", () => {
