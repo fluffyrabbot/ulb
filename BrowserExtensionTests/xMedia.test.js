@@ -161,8 +161,8 @@ test("the manifest runs its scripts on X's pages only, and may read only the emb
   const manifest = await readManifest();
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
   assert.equal(manifest.content_scripts.length, 1);
-  // The bar, and what notices a like given there (see xLikes.test.js).
-  assert.deepEqual(manifest.content_scripts[0].js, ["mediaBar.js", "xLikes.js"]);
+  // The bar, and what notices a like given there (see xReactions.test.js).
+  assert.deepEqual(manifest.content_scripts[0].js, ["mediaBar.js", "xReactions.js"]);
   for (const pattern of manifest.content_scripts[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }

@@ -1,8 +1,9 @@
-// The record of likes given on X, in a real browser. X itself is never reached: the
-// browser is answered for x.com by pages made to be laid out as X lays out posts, in
-// both of the ways it has, with a script that changes a like control over as X does.
-// In most of this file the application is replaced with a stand-in that records what
-// it is asked; the last test has the built application record a like in a real store.
+// The record of reactions given on X, a like and a bookmark, in a real browser. X
+// itself is never reached: the browser is answered for x.com by pages made to be laid
+// out as X lays out posts, in both of the ways it has, with a script that changes a
+// control over as X does. In most of this file the application is replaced with a
+// stand-in that records what it is asked; the last test has the built application
+// record a like and a bookmark in a real store.
 
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -10,10 +11,10 @@ import path from "node:path";
 import test, { after, before } from "node:test";
 
 import {
+  EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
-  externalReaction,
 } from "../BrowserExtension/protocol.js";
 import {
   chromiumExecutable,
@@ -32,30 +33,37 @@ const skipWithoutHost = skip || (!hostIsBuilt && notBuiltReason);
 const TIMELINE_ADDRESS = "https://x.com/home";
 const POST_ADDRESS = "https://x.com/NASA/status/2123520987698270687";
 
-/** What stands in for X's own script: a click or the L key changes a like control over. */
+/**
+ * What stands in for X's own script: a click changes a like control or a bookmark
+ * control over, and so does the L key or the B key for the post that has the keyboard.
+ */
 const SCRIPT = `<script>
+  const earlierNames = { like: "unlike", unlike: "like", bookmark: "removeBookmark", removeBookmark: "bookmark" };
   function changeOver(control) {
     if (control.dataset.refuses !== undefined) return;
     if (control.dataset.testid) {
       // The earlier layout puts another element in the control's place.
       const next = document.createElement("button");
-      next.dataset.testid = control.dataset.testid === "like" ? "unlike" : "like";
+      next.dataset.testid = earlierNames[control.dataset.testid];
       next.textContent = next.dataset.testid;
       control.replaceWith(next);
     } else {
       const given = control.getAttribute("aria-pressed") !== "true";
       control.setAttribute("aria-pressed", String(given));
-      control.setAttribute("aria-label", given ? "1706 Likes. Liked" : "1705 Likes. Like");
+      if (control.matches(".like")) control.setAttribute("aria-label", given ? "1706 Likes. Liked" : "1705 Likes. Like");
+      else control.setAttribute("aria-label", given ? "Bookmarked" : "Bookmark");
     }
   }
-  const controls = "[data-testid='like'], [data-testid='unlike'], button.like";
+  const likeControls = "[data-testid='like'], [data-testid='unlike'], button.like";
+  const bookmarkControls = "[data-testid='bookmark'], [data-testid='removeBookmark'], button.bookmark";
   document.addEventListener("click", (event) => {
-    const control = event.target.closest(controls);
+    const control = event.target.closest(likeControls + ", " + bookmarkControls);
     if (control) changeOver(control);
   });
   document.addEventListener("keydown", (event) => {
-    const control = document.activeElement?.closest("article")?.querySelector(controls);
-    if (event.key === "l" && control) changeOver(control);
+    const controls = { l: likeControls, b: bookmarkControls }[event.key];
+    const control = controls && document.activeElement?.closest("article")?.querySelector(controls);
+    if (control) changeOver(control);
   });
 </script>`;
 
@@ -72,11 +80,16 @@ function currentControl({ given = false, refuses = false } = {}) {
   </button>`;
 }
 
+/** A bookmark control as X draws it now: pressed or not as the like control is, and saying only what it does. */
+function currentBookmarkControl({ given = false } = {}) {
+  return `<button class="bookmark" type="button" aria-pressed="${given}" aria-label="${given ? "Bookmarked" : "Bookmark"}"><svg><use href="#icon-bookmark"></use></svg></button>`;
+}
+
 /**
  * A list of posts. The first is laid out as X lays posts out now: no names on its
  * parts, its time of posting a plain link, and other controls that are pressed or not
  * as the like control is. Its text links to another post. The second is laid out the
- * earlier way. The third is already liked. The fourth refuses, as X does for someone
+ * earlier way. The third is already liked and bookmarked. The fourth refuses, as X does for someone
  * not signed in. The last has a control in a language this cannot read by name.
  */
 const TIMELINE_PAGE = `<!doctype html>
@@ -90,18 +103,20 @@ ${STYLE}
   <a href="/NASA/status/2123520987698270687/photo/1" aria-label="Image"></a>
   <button type="button" aria-pressed="false" aria-label="283 reposts. Repost"><svg><use href="#icon-repost"></use></svg></button>
   ${currentControl()}
-  <button type="button" aria-pressed="false" aria-label="Bookmark"><svg><use href="#icon-bookmark"></use></svg></button>
+  ${currentBookmarkControl()}
 </article>
 <article id="earlier">
   <div data-testid="User-Name"><a href="/someone">Some One</a> <a href="/someone">@someone</a></div>
   <a href="/someone/status/1585341984679469056"><time>1h</time></a>
   <div data-testid="tweetText">The earlier layout</div>
   <button data-testid="like" type="button">like</button>
+  <button data-testid="bookmark" type="button">bookmark</button>
 </article>
 <article id="liked">
   <a href="/NASA">NASA</a> <a href="/NASA/status/7">Nov 19</a>
   <div dir="auto" lang="en">Liked before this page showed it</div>
   ${currentControl({ given: true })}
+  ${currentBookmarkControl({ given: true })}
 </article>
 <article id="refusing">
   <a href="/NASA">NASA</a> <a href="/NASA/status/8">Nov 18</a>
@@ -156,38 +171,47 @@ after(async () => {
   await browser?.close();
 });
 
+/** Every external reaction the stand-in application knows. */
+const EVERYTHING = ["x-bookmark", "x-like"];
+
 /**
  * Replaces the application with a stand-in that keeps every request but those for its
- * reactions, and whose setting has the record of likes on or off. Its replies say how
- * the setting stands, as the application's do. `heard` is what the browser last heard
- * of the setting, which is the same unless given.
+ * reactions. `recorded` is what its setting has it record: everything, nothing, or the
+ * external reactions listed. Its replies say how the setting stands, as the
+ * application's do, and it refuses a reaction it does not record. `heard` is what the
+ * browser last heard of the setting, which is the same unless given.
  */
 async function standIn({ recorded = true, heard = recorded } = {}, target = worker) {
+  const listOf = (setting) => (setting === true ? EVERYTHING : setting === false ? [] : setting);
   await target.evaluate(
-    async ({ key, recorded, heard }) => {
+    async ({ key, recorded, heard, everything }) => {
       globalThis.requests = [];
       globalThis.listed ??= 0;
-      const recordedExternalReactions = recorded ? ["x-like"] : [];
       chrome.runtime.sendNativeMessage = async (host, request) => {
-        const common = { revision: "first", recordedExternalReactions };
+        const common = { revision: "first", recordedExternalReactions: recorded };
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
           return { ok: true, reactions: [], ...common };
         }
         globalThis.requests.push(request);
-        if (!recorded) return { ok: false, error: "The record of that reaction is turned off in the application.", ...common };
+        if (!recorded.includes(request.externalReaction)) {
+          return { ok: false, error: "The record of that reaction is turned off in the application.", ...common };
+        }
         if (request.action === "record-external-reaction") return { ok: true, saved: "link", ...common };
         return { ok: true, removed: 1, ...common };
       };
-      await chrome.storage.local.set({ [key]: { "x-like": heard } });
+      await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });
     },
-    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded, heard },
+    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded: listOf(recorded), heard: listOf(heard), everything: EVERYTHING },
   );
 }
 
-/** What the browser last heard the application records of likes on X. */
-const heard = (target = worker) =>
-  target.evaluate(async (key) => (await chrome.storage.local.get(key))[key]?.["x-like"], EXTERNAL_REACTIONS_SETTING_KEY);
+/** What the browser last heard the application records of an external reaction, likes on X unless another is named. */
+const heard = (target = worker, identifier = "x-like") =>
+  target.evaluate(async ({ key, identifier }) => (await chrome.storage.local.get(key))[key]?.[identifier], {
+    key: EXTERNAL_REACTIONS_SETTING_KEY,
+    identifier,
+  });
 
 const requests = () => worker.evaluate(() => globalThis.requests);
 
@@ -210,20 +234,25 @@ async function open(address) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 1700));
 
 test("the script names the message and the setting as the service worker does", async () => {
-  const script = await readFile(path.join(extensionDirectory, "xLikes.js"), "utf8");
+  const script = await readFile(path.join(extensionDirectory, "xReactions.js"), "utf8");
   assert.ok(script.includes(`"${EXTERNAL_REACTION_MESSAGE_TYPE}"`));
   assert.ok(script.includes(`"${EXTERNAL_REACTIONS_SETTING_KEY}"`));
   assert.ok(script.includes(`"${RECORDED_CHECK_MESSAGE_TYPE}"`));
-  assert.ok(externalReaction("x-like"));
-  assert.ok(script.includes(`"x-like"`));
+  // Every external reaction the extension knows is one the script watches for.
+  for (const each of EXTERNAL_REACTIONS) assert.ok(script.includes(`"${each.identifier}"`), each.identifier);
+  assert.deepEqual(EXTERNAL_REACTIONS.map((each) => each.identifier).sort(), EVERYTHING);
 });
 
-test("until the record is turned on, a like is not reported", { skip }, async () => {
+test("while the record is turned off, neither a like nor a bookmark is reported", { skip }, async () => {
   await standIn({ recorded: false });
   const page = await open(TIMELINE_ADDRESS);
   try {
     await page.locator("#current button.like").click();
+    await page.locator("#current button.bookmark").click();
     assert.equal(await page.locator("#current button.like").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#current button.bookmark").getAttribute("aria-pressed"), "true");
+    await page.locator("#current").focus();
+    await page.keyboard.press("b");
     await settle();
     assert.deepEqual(await requests(), []);
   } finally {
@@ -257,11 +286,66 @@ test("a like is reported with the post's own address, what it is called and the 
     );
     assert.equal(await worker.evaluate((tabId) => chrome.action.getTitle({ tabId }), tabId), "Like on X recorded");
 
-    // The other pressed controls of the post are not likes.
-    await page.getByRole("button", { name: "Bookmark" }).first().click();
+    // Another pressed control of the post is no reaction that is recorded.
     await page.getByRole("button", { name: /Repost/ }).click();
     await settle();
     assert.equal((await requests()).length, 1);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a bookmark is reported apart from a like of the same post, and taken back for withdrawal", { skip }, async () => {
+  await standIn();
+  const page = await open(TIMELINE_ADDRESS);
+  try {
+    await page.bringToFront();
+    await page.locator("#current button.like").click();
+    await waitFor(async () => (await requests()).length === 1, "the like to be reported");
+    await page.locator("#current button.bookmark").click();
+    await waitFor(async () => (await requests()).length === 2, "the bookmark to be reported");
+    const made = await requests();
+    assert.deepEqual(made[1], {
+      version: 1,
+      action: "record-external-reaction",
+      externalReaction: "x-bookmark",
+      url: POST_ADDRESS,
+      pageURL: TIMELINE_ADDRESS,
+      pageTitle: "Home / X",
+      title: 'NASA on X: "Watch the launch, as in x.com/someone/status/5 before it."',
+    });
+    assert.deepEqual({ ...made[0], externalReaction: "x-bookmark" }, made[1]);
+    const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
+    await waitFor(
+      async () => (await worker.evaluate((tabId) => chrome.action.getTitle({ tabId }), tabId)) === "Bookmark on X recorded",
+      "the toolbar button to say the bookmark was recorded",
+    );
+
+    // Taken back, where the post was bookmarked before this page showed it.
+    await page.locator("#liked button.bookmark").click();
+    await waitFor(async () => (await requests()).length === 3, "the withdrawal to be reported");
+    const withdrawal = (await requests())[2];
+    assert.deepEqual(
+      [withdrawal.action, withdrawal.externalReaction, withdrawal.url],
+      ["withdraw-external-reaction", "x-bookmark", "https://x.com/NASA/status/7"],
+    );
+  } finally {
+    await page.close();
+  }
+});
+
+test("with the record of one gesture turned off, the other is still reported", { skip }, async () => {
+  await standIn({ recorded: ["x-like"] });
+  const page = await open(TIMELINE_ADDRESS);
+  try {
+    await page.locator("#current button.bookmark").click();
+    await page.locator("#current").focus();
+    await page.keyboard.press("b");
+    await settle();
+    assert.deepEqual(await requests(), []);
+    await page.locator("#current button.like").click();
+    await waitFor(async () => (await requests()).length === 1, "the like to be reported");
+    assert.equal((await requests())[0].externalReaction, "x-like");
   } finally {
     await page.close();
   }
@@ -296,6 +380,18 @@ test("the earlier layout is read too, where the control is replaced when it chan
     await page.locator("#earlier [data-testid='unlike']").click();
     await waitFor(async () => (await requests()).length === 2, "the withdrawal to be reported");
     assert.equal((await requests())[1].action, "withdraw-external-reaction");
+
+    await page.locator("#earlier [data-testid='bookmark']").click();
+    await waitFor(async () => (await requests()).length === 3, "the bookmark to be reported");
+    await page.locator("#earlier [data-testid='removeBookmark']").click();
+    await waitFor(async () => (await requests()).length === 4, "the bookmark's withdrawal to be reported");
+    assert.deepEqual(
+      (await requests()).slice(2).map((request) => [request.action, request.externalReaction, request.url]),
+      [
+        ["record-external-reaction", "x-bookmark", "https://x.com/someone/status/1585341984679469056"],
+        ["withdraw-external-reaction", "x-bookmark", "https://x.com/someone/status/1585341984679469056"],
+      ],
+    );
   } finally {
     await page.close();
   }
@@ -338,20 +434,33 @@ test("a control that does not change over, and a click the page made itself, rep
   }
 });
 
-test("the L key likes the post that has the keyboard, and not while typing", { skip }, async () => {
+test("the L key likes and the B key bookmarks the post that has the keyboard, and not while typing", { skip }, async () => {
   await standIn();
   const page = await open(TIMELINE_ADDRESS);
   try {
     await page.locator("#field").focus();
     await page.keyboard.press("l");
+    await page.keyboard.press("b");
+    // With a modifier the key is another command. The stand-in changes the control
+    // over all the same, and back on the second press; neither is the person's like.
     await page.locator("#current").focus();
-    await page.keyboard.press("Meta+l");
+    for (const key of ["Meta+l", "Meta+b", "Meta+l", "Meta+b"]) await page.keyboard.press(key);
+    assert.equal(await page.locator("#current button.like").getAttribute("aria-pressed"), "false");
     await settle();
     assert.deepEqual(await requests(), []);
 
     await page.keyboard.press("l");
     await waitFor(async () => (await requests()).length === 1, "the like to be reported");
     assert.equal((await requests())[0].url, POST_ADDRESS);
+    await page.keyboard.press("b");
+    await waitFor(async () => (await requests()).length === 2, "the bookmark to be reported");
+    assert.deepEqual(
+      (await requests()).map((request) => [request.action, request.externalReaction, request.url]),
+      [
+        ["record-external-reaction", "x-like", POST_ADDRESS],
+        ["record-external-reaction", "x-bookmark", POST_ADDRESS],
+      ],
+    );
   } finally {
     await page.close();
   }
@@ -451,31 +560,16 @@ test("a like the application refuses, its record being off, tells the browser so
   }
 });
 
-test("the built application records a like once its own setting is turned on, with the browser's switch or without", { skip: skipWithoutHost }, async () => {
+test("the built application records a like and a bookmark from the start, until a switch says not", { skip: skipWithoutHost }, async () => {
   const real = await launchExtension();
   try {
     await serveX(real.context);
     const page = await real.context.newPage();
     await page.goto(TIMELINE_ADDRESS);
 
-    // Off until turned on: the application says so, and a like is not reported.
-    await waitFor(async () => (await heard(real.worker)) === false, "the browser hears that the record is off");
-    await page.locator("#current button.like").click();
-    await settle();
-    assert.deepEqual(await storedItems(real.storeDirectory), []);
-    await page.locator("#current button.like").click();
-    await settle();
-
-    // Turned on with the switch in the toolbar popup: the application keeps the setting.
-    const popup = await real.context.newPage();
-    await popup.goto(`chrome-extension://${real.identifier}/popup.html`);
-    const box = popup.getByRole("checkbox", { name: "Likes on X" });
-    await waitFor(() => box.isEnabled(), "the switch can be used");
-    assert.equal(await box.isChecked(), false);
-    await box.check();
-    await waitFor(async () => (await heard(real.worker)) === true, "the browser hears that the record is on");
-    assert.deepEqual(JSON.parse(await readFile(real.settingsFile, "utf8")).recordedExternalReactions, ["x-like"]);
-    await popup.close();
+    // Nothing was ever set: the application says it records everything.
+    await waitFor(async () => (await heard(real.worker)) === true, "the browser hears that likes are recorded");
+    assert.equal(await heard(real.worker, "x-bookmark"), true);
 
     const before = Date.now();
     await page.locator("#current button.like").click();
@@ -484,29 +578,71 @@ test("the built application records a like once its own setting is turned on, wi
     assert.match(item.id, /^🤍 Liked on X\/\d{4}-\d{2}-\d{2} \d{2}\.\d{2} NASA on X/);
     assert.deepEqual(item.payload, { link: { _0: POST_ADDRESS } });
     assert.equal(item.provenance.method, "external-reaction");
+    assert.equal(item.provenance.externalReaction, "x-like");
     assert.equal(item.provenance.pageURL, TIMELINE_ADDRESS);
     assert.equal(item.provenance.pageTitle, "Home / X");
     assert.match(item.provenance.title, /^NASA on X: "Watch the launch/);
     assert.ok(item.captureDate >= before && item.captureDate <= Date.now(), "the item is dated when the like was given");
 
+    // A bookmark of the same post is a record of its own, in a section of its own.
+    await page.locator("#current button.bookmark").click();
+    const both = await waitForStoredItems(real.storeDirectory, 2);
+    const bookmark = both.find((each) => each.reactionIdentifier === "x-bookmark");
+    assert.match(bookmark.id, /^📑 Bookmarked on X\/\d{4}-\d{2}-\d{2} \d{2}\.\d{2} NASA on X/);
+    assert.deepEqual(bookmark.payload, { link: { _0: POST_ADDRESS } });
+    assert.equal(bookmark.provenance.externalReaction, "x-bookmark");
+
     // The same like, given again after the page forgot it, is already on record.
     await page.reload();
     await page.locator("#current button.like").click();
     await settle();
-    assert.equal((await storedItems(real.storeDirectory)).length, 1);
+    assert.equal((await storedItems(real.storeDirectory)).length, 2);
     // The browser's menus still offer the reactions of the button alone.
     const reply = await real.worker.evaluate(() =>
       chrome.runtime.sendNativeMessage("io.github.fluffyrabbot.universal_like_button", { version: 1, action: "list-reactions" }),
     );
     assert.deepEqual(reply.reactions.map((reaction) => reaction.id), ["thumbs-up", "heart", "star", "bookmark", "laugh"]);
-    assert.deepEqual(reply.recordedExternalReactions, ["x-like"]);
+    assert.deepEqual(reply.recordedExternalReactions, ["x-bookmark", "x-like"]);
+    assert.equal(reply.recordsExternalReactions, true);
 
-    // Turned off where the application keeps it, as its settings do, with the browser
-    // not told: the next like is refused, and the browser hears of it from the refusal.
-    await writeFile(real.settingsFile, JSON.stringify({ version: 1, recordedExternalReactions: [] }));
+    // Turned off with the one switch in the toolbar popup: the application keeps the
+    // setting, and the page already open stops reporting.
+    const popup = await real.context.newPage();
+    await popup.goto(`chrome-extension://${real.identifier}/popup.html`);
+    const overAll = popup.getByRole("checkbox", { name: "Record reactions given on sites" });
+    await waitFor(() => overAll.isEnabled(), "the switch can be used");
+    assert.equal(await overAll.isChecked(), true);
+    assert.equal(await popup.getByRole("checkbox", { name: "Bookmarks" }).isChecked(), true);
+    await overAll.uncheck();
+    await waitFor(async () => (await heard(real.worker)) === false, "the browser hears that nothing is recorded");
+    assert.equal(await heard(real.worker, "x-bookmark"), false);
+    const kept = JSON.parse(await readFile(real.settingsFile, "utf8"));
+    assert.equal(kept.recordsExternalReactions, false);
+    assert.deepEqual(kept.excludedExternalReactions, []);
+    await page.locator("#earlier [data-testid='like']").click();
+    await page.locator("#earlier [data-testid='bookmark']").click();
+    await settle();
+    assert.equal((await storedItems(real.storeDirectory)).length, 2);
+
+    await overAll.check();
+    await waitFor(async () => (await heard(real.worker)) === true, "the browser hears that the record is on again");
+    await popup.close();
+
+    // The record of likes turned off where the application keeps it, as its settings
+    // do, with the browser not told: the next like is refused, the browser hears of it
+    // from the refusal, and a bookmark is recorded still.
+    await writeFile(
+      real.settingsFile,
+      JSON.stringify({ version: 2, recordsExternalReactions: true, excludedExternalReactions: ["x-like"] }),
+    );
     await page.locator("#unnamed button.like").click();
-    await waitFor(async () => (await heard(real.worker)) === false, "the browser hears that the record is off");
-    assert.equal((await storedItems(real.storeDirectory)).length, 1);
+    await waitFor(async () => (await heard(real.worker)) === false, "the browser hears that likes are not recorded");
+    assert.equal(await heard(real.worker, "x-bookmark"), true);
+    assert.equal((await storedItems(real.storeDirectory)).length, 2);
+    await page.locator("#earlier [data-testid='removeBookmark']").click();
+    await page.locator("#earlier [data-testid='bookmark']").click();
+    const all = await waitForStoredItems(real.storeDirectory, 3);
+    assert.deepEqual(all.map((each) => each.reactionIdentifier).sort(), ["x-bookmark", "x-bookmark", "x-like"]);
   } finally {
     await real.close();
   }
