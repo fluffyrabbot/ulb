@@ -74,15 +74,30 @@ struct ReviewPreview: View {
             }
             .frame(maxWidth: 520)
         case .text(let text):
-            ScrollView {
-                Text(text)
-                    .font(.title3)
-                    .lineSpacing(4)
-                    .frame(maxWidth: 620, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+            // In the middle when all of it can be seen at once, as a picture is; a
+            // text longer than that is read from its beginning.
+            ViewThatFits(in: .vertical) {
+                Self.sheet(of: text)
+                ScrollView { Self.sheet(of: text).frame(maxWidth: .infinity) }
             }
         }
+    }
+
+    /// The width of the widest sheet, about as many letters to a line as are read
+    /// with ease, and the height of the shortest, so a word or two is still a note.
+    static let sheetWidth: CGFloat = 620
+    static let sheetMinimumHeight: CGFloat = 160
+
+    /// A text on a sheet of its own, as its cell in the grid is, with the text
+    /// beginning at the sheet's top corner: without one, a short text was a few words
+    /// at the edge of an empty window.
+    static func sheet(of text: String) -> some View {
+        Text(text)
+            .font(.title3)
+            .lineSpacing(4)
+            .padding(24)
+            .frame(maxWidth: sheetWidth, minHeight: sheetMinimumHeight, alignment: .topLeading)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var thumbnail: some View {

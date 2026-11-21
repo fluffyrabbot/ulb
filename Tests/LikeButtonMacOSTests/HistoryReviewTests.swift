@@ -214,7 +214,18 @@ import LikeButtonCore
         history.review(by: 1)
         _ = try await render(history, size: wide, named: "review-link")
         history.review(by: 1)
-        _ = try await render(history, size: wide, named: "review-text")
+        let text = try await render(history, size: wide, named: "review-text")
+        // A short text is on a sheet in the middle of its place, as a picture is, not
+        // a few words at the edge of an empty window: there is sheet well below and
+        // to the right of the words, and none in the corner.
+        let scale = CGFloat(text.pixelsWide) / wide.width
+        func isDrawn(atX x: CGFloat, y: CGFloat) -> Bool {
+            (text.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0) > 0.03
+        }
+        #expect(isDrawn(atX: wide.width / 2 + 200, y: 240))
+        #expect(isDrawn(atX: wide.width / 2 - 200, y: 240))
+        #expect(!isDrawn(atX: 30, y: 30))
+        #expect(!isDrawn(atX: wide.width - 30, y: 240))
         // Beside the sidebar at the window's narrowest, with nine reactions.
         for index in 0..<4 { _ = try temporary.store.addReaction(emoji: nil, title: "Added \(index)", icon: Reaction.standard[0].icon) }
         history.catalog.reload()

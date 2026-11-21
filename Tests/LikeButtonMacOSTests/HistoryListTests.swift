@@ -134,7 +134,7 @@ import LikeButtonCore
         #expect(history.text(in: .kind, of: picture) == "Image")
         #expect(history.text(in: .site, of: picture) == "x.com")
         #expect(history.text(in: .application, of: picture) == "Chromium")
-        #expect(history.text(in: .date, of: picture) == picture.captureDate.formatted(date: .numeric, time: .shortened))
+        #expect(history.text(in: .date, of: picture) == History.savedText(of: picture.captureDate))
         let size = try #require(history.byteCount(of: picture))
         #expect(size == imageData(.png).count)
         #expect(history.text(in: .size, of: picture) == ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
@@ -154,6 +154,30 @@ import LikeButtonCore
         history.reload()
         #expect(history.items.count == 3)
         #expect(history.byteCount(of: note) == nil && history.text(in: .size, of: note) == nil)
+    }
+
+    /// The report this guards against: every row gave its date in figures, "11/20/2026,
+    /// 7:41 PM", so the items of today were not told at a glance from older ones.
+    @Test func theListSaysTodayAndYesterdayByNameAndAnyOtherDayInFigures() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        calendar.locale = Locale(identifier: "en_US")
+        func moment(_ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute)))
+        }
+        func saved(_ date: Date, now: Date) -> String {
+            // The space before AM and PM is a narrow one that does not break.
+            History.savedText(of: date, now: now, calendar: calendar).replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        let now = try moment(15, 9, 30)
+        #expect(saved(try moment(15, 0, 4), now: now) == "Today, 12:04 AM")
+        #expect(saved(try moment(15, 9, 30), now: now) == "Today, 9:30 AM")
+        // By the day on the calendar, not by twenty-four hours: late yesterday is
+        // yesterday though fewer than ten hours ago, and early the day before is not.
+        #expect(saved(try moment(14, 23, 59), now: now) == "Yesterday, 11:59 PM")
+        #expect(saved(try moment(14, 0, 0), now: now) == "Yesterday, 12:00 AM")
+        #expect(saved(try moment(13, 23, 59), now: now) == "1/13/2027, 11:59 PM")
+        #expect(saved(try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 19, minute: 41))), now: now) == "11/20/2026, 7:41 PM")
     }
 
     @Test func theSelectionTheKeysAndAReviewGoByTheListsOrder() throws {

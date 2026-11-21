@@ -184,8 +184,23 @@ final class History {
         case .kind: Self.kind(of: item).singularTitle
         case .site: HistoryGrouping.site(of: item)
         case .application: HistoryGrouping.application(of: item)
-        case .date: item.captureDate.formatted(date: .numeric, time: .shortened)
+        case .date: Self.savedText(of: item.captureDate)
         case .size: byteCount(of: item).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+        }
+    }
+
+    /// When an item was saved, as the list says it: today and yesterday by name with
+    /// the time, as the Finder does, and any other day as a date in figures.
+    static func savedText(of date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let today = calendar.startOfDay(for: now)
+        let daysAgo = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day
+        var style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
+        style.locale = calendar.locale ?? .current
+        let time = date.formatted(style.hour().minute())
+        switch daysAgo {
+        case 0: return "Today, \(time)"
+        case 1: return "Yesterday, \(time)"
+        default: return date.formatted(style.year().month(.defaultDigits).day().hour().minute())
         }
     }
 

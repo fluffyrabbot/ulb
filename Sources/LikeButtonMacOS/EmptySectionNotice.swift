@@ -1,0 +1,70 @@
+import LikeButtonCore
+
+/// What the window says in place of the items of a section that has none: what is
+/// missing, and how something comes to be there.
+struct EmptySectionNotice: Equatable {
+    let title: String
+    let symbolName: String
+    let description: String
+    /// The reaction whose folder the notice offers to show; nil when it speaks of no
+    /// one folder, or of one that nothing is put into by hand.
+    let folderReaction: Reaction?
+
+    /// The notice of a history with nothing in it, and of a section no longer known.
+    static let ofEverything = EmptySectionNotice(
+        title: "Nothing here yet",
+        symbolName: "tray",
+        description: "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.",
+        folderReaction: nil
+    )
+
+    /// - Parameter reaction: gives the reaction of an identifier, as a catalog does.
+    init(of section: HistorySection, reaction: (String) -> Reaction?) {
+        switch section {
+        case .all:
+            self = .ofEverything
+        case .reaction(let identifier):
+            guard let reaction = reaction(identifier) else {
+                self = .ofEverything
+                return
+            }
+            if let external = reaction.externalIdentifier.flatMap(ExternalReaction.init(rawValue:)) {
+                // Given on the site, not here: there is nothing to drag and no folder to fill.
+                self.init(
+                    title: "Nothing under \(reaction.title) yet",
+                    symbolName: "tray",
+                    description: "\(external.recordTitle) are recorded here from a browser with the extension, when their record is turned on in the Browser pane of Settings.",
+                    folderReaction: nil
+                )
+            } else {
+                self.init(
+                    title: "Nothing under \(reaction.title) yet",
+                    symbolName: "tray",
+                    description: "Drag an image, a link, a file or text onto \(reaction.title) on the floating button, or put a file into its folder.",
+                    folderReaction: reaction
+                )
+            }
+        case .kind(let kind):
+            self.init(
+                title: "No \(kind.title.lowercased()) yet",
+                symbolName: kind.symbolName,
+                description: "Whatever is saved of this kind is listed here, under any reaction.",
+                folderReaction: nil
+            )
+        case .site(let name):
+            self.init(
+                title: "Nothing from \(name)",
+                symbolName: "globe",
+                description: "Whatever is saved from a page of this site is listed here.",
+                folderReaction: nil
+            )
+        }
+    }
+
+    private init(title: String, symbolName: String, description: String, folderReaction: Reaction?) {
+        self.title = title
+        self.symbolName = symbolName
+        self.description = description
+        self.folderReaction = folderReaction
+    }
+}

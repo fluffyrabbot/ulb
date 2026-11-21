@@ -41,9 +41,10 @@ browser extension saves into the same folders and the file manager is the histor
   and its icon from the Tabler set, on the button, in the menus, in the history and in
   the browser. A reaction with a picture shows it either way; one without an emoji
   shows its icon either way.
-- The history has a sidebar of every reaction and every kind (images, videos, links,
-  text, other files), each with how many items it holds, and lists items under the day
-  they were saved. Images, videos and documents show Quick Look thumbnails; a picture
+- The history has a sidebar of every reaction and of every kind there is anything of
+  (images, videos, links, text, other files), each with how many items it holds, and
+  lists items under the day they were saved. A reaction, kind or site with nothing in
+  it says so by its name, and an empty reaction offers its folder. Images, videos and documents show Quick Look thumbnails; a picture
   that is lines on nothing, as a diagram or a logo often is, is given paper behind it
   in the dark appearance if the lines are dark, and slate in the light if they are
   light. The
@@ -64,12 +65,13 @@ browser extension saves into the same folders and the file manager is the histor
   follow the order shown. Sessions, sites and applications each say how many items
   they hold. The choice is kept for the next launch.
 - Under Sources the sidebar lists the sites items were saved from, each with how many,
-  the site with the most first. A click on one shows what came from it, to search,
+  the site with the most first, and each marked with its first letter on a colour of
+  its own. A click on one shows what came from it, to search,
   group, sort or review as any other part of the history. Eight are listed until Show
   All is clicked.
 - The same menu shows the history as a list instead of a grid: one item to a line,
-  with its name, reaction, kind, site, application, the date it was saved and its
-  size. A click on a column's heading sorts the list by it, and a second click sorts
+  with its name, reaction, kind, site, application, the date it was saved (Today and
+  Yesterday by name) and its size. A click on a column's heading sorts the list by it, and a second click sorts
   it the other way. A narrower window leaves out columns, the application first and
   the name never. Selecting, the keys, the menu, dragging and a review work on rows as
   on the grid's cells, and the layout and the order are kept for the next launch.
@@ -511,6 +513,18 @@ the browser tests use both, and leave a person's store and settings alone.
   still frame for a video, so nothing in it takes the keyboard from the review; Quick
   Look plays the video. The thumbnail cache is held to 512 MB as well as to 500
   pictures, since one of these is some twenty times a cell's.
+- **A section with nothing in it is not a history with nothing in it.** An empty
+  reaction said what an empty history says, of the button and of some reaction's
+  folder, and not which (`EmptySectionNotice`). A reaction given on a site says where
+  its records come from, since nothing is dragged onto it. The sidebar lists a kind
+  only when there is something of it, as Photos lists its kinds of media, and keeps
+  the kind being looked at when its last item goes, for the reason it keeps a site. A
+  site is marked with a letter and a colour worked out from its name (`SiteTile`):
+  its own icon would have to be fetched, and the history asks nothing of the network.
+  The list says today and yesterday by name, as the Finder does, and other days in
+  figures. A text in a review is on a sheet, as its cell in the grid is, in the middle
+  of its place when all of it can be seen at once: without one, a short text was a few
+  words at the edge of an empty window.
 - **A review says its keys.** It is answered from the keyboard, and nothing but tool
   tips said so: the numbers were on the reactions' buttons and every other key was to
   be guessed. A line of key caps under the buttons names them; where the window is too
