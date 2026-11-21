@@ -9,6 +9,7 @@ struct Preferences {
     static let symbolStyleKey = "SymbolStyle"
     static let historyGroupingKey = "HistoryGrouping"
     static let historyLayoutKey = "HistoryLayout"
+    static let historyItemSizeKey = "HistoryItemSize"
     static let historySortColumnKey = "HistorySortColumn"
     static let historySortAscendingKey = "HistorySortAscending"
     static let recordsExternalReactionsKey = "RecordsExternalReactions"
@@ -46,6 +47,14 @@ struct Preferences {
     var historyLayout: HistoryLayout {
         get { defaults.string(forKey: Self.historyLayoutKey).flatMap(HistoryLayout.init(rawValue:)) ?? .grid }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.historyLayoutKey) }
+    }
+
+    /// How large the history's grid draws its items: the standard size, unless the
+    /// person chose another. Stored as a number of points; anything else reads as the
+    /// standard size, and a number out of range as the nearest size there is.
+    var historyItemSize: HistoryItemSize {
+        get { (defaults.object(forKey: Self.historyItemSizeKey) as? Double).map { HistoryItemSize(CGFloat($0)) } ?? .standard }
+        nonmutating set { defaults.set(Double(newValue.width), forKey: Self.historyItemSizeKey) }
     }
 
     /// The order of the history's list: newest first, unless the person chose otherwise.
