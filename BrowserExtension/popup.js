@@ -1,7 +1,11 @@
-// The toolbar popup: one button per reaction, each saving the page in the active tab.
+// The toolbar popup: one button per reaction, each saving the page in the active tab,
+// and a switch for each external reaction the extension can keep a record of.
 
 import {
   CONNECTED_MESSAGE_TYPE,
+  EXTERNAL_REACTIONS,
+  EXTERNAL_REACTIONS_SETTING_KEY,
+  isRecorded,
   isWebAddress,
   listReactionsRequest,
   reactionFace,
@@ -35,7 +39,33 @@ async function react(reaction, tab, button) {
   setTimeout(() => window.close(), 800);
 }
 
+/**
+ * Shows a switch for each external reaction, as the browser has it kept, and keeps a
+ * change at once. They are off until the person turns them on.
+ */
+async function showExternalReactions() {
+  const switches = document.getElementById("external-switches");
+  const stored = await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY);
+  const setting = { ...stored[EXTERNAL_REACTIONS_SETTING_KEY] };
+  for (const reaction of EXTERNAL_REACTIONS) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = isRecorded(setting, reaction.identifier);
+    box.addEventListener("change", async () => {
+      setting[reaction.identifier] = box.checked;
+      await api.storage.local.set({ [EXTERNAL_REACTIONS_SETTING_KEY]: setting });
+    });
+    const text = document.createElement("span");
+    text.textContent = reaction.label;
+    label.append(box, text);
+    switches.append(label);
+  }
+}
+
 async function start() {
+  // The switches need nothing of the application, so they are there when it is not.
+  showExternalReactions().catch((error) => console.warn("The record's switches could not be shown:", error));
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const reply = await sendToHost(api, listReactionsRequest());
   if (!reply.ok || !Array.isArray(reply.reactions)) {

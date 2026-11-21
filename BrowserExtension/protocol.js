@@ -217,6 +217,75 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
   };
 }
 
+/**
+ * The external reactions the extension can record: reactions a person gives with a
+ * site's own control. `identifier` is the application's name for one, `label` what its
+ * switch in the toolbar popup says, `site` where it is given, and `given`, `present`
+ * and `withdrawn` what the toolbar button says of each outcome.
+ */
+export const EXTERNAL_REACTIONS = [
+  {
+    identifier: "x-like",
+    label: "Likes on X",
+    site: "x.com",
+    given: "Like on X recorded",
+    present: "Like on X already on record",
+    withdrawn: "Like on X withdrawn from the record",
+  },
+];
+
+/** The external reaction with the given identifier, or undefined. */
+export function externalReaction(identifier) {
+  return EXTERNAL_REACTIONS.find((each) => each.identifier === identifier);
+}
+
+/** The message a page's script sends the service worker when an external reaction was given or taken back. */
+export const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
+
+/**
+ * Where the browser keeps which external reactions the person has turned on: an object
+ * of identifiers, each true when its reactions are recorded. Nothing is recorded until
+ * the person turns one on.
+ */
+export const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
+
+/** Whether the setting as stored has the external reaction turned on. */
+export function isRecorded(setting, identifier) {
+  return setting?.[identifier] === true;
+}
+
+/** The longest title sent for what an external reaction was given to, in characters. */
+export const MAXIMUM_EXTERNAL_TITLE_LENGTH = 300;
+
+/**
+ * The request for an external reaction a page's script reports: to record it when it
+ * was given, to withdraw its record when it was taken back. Returns null for a message
+ * that names no known reaction or no web address.
+ */
+export function externalReactionRequest(tab, message) {
+  if (!externalReaction(message?.externalReaction) || !isWebAddress(message.address)) return null;
+  const request = {
+    version: PROTOCOL_VERSION,
+    action: message.given ? "record-external-reaction" : "withdraw-external-reaction",
+    externalReaction: message.externalReaction,
+    url: message.address,
+    pageURL: tab?.url,
+    pageTitle: tab?.title,
+  };
+  if (typeof message.title === "string" && message.title) {
+    request.title = message.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
+  }
+  return request;
+}
+
+/** The toolbar button's title after an external reaction was reported: what came of it, in a few words. */
+export function externalReactionOutcomeTitle(reply, message) {
+  if (!reply.ok) return reply.error ?? "Not recorded";
+  const reaction = externalReaction(message?.externalReaction);
+  if (!message?.given) return reaction?.withdrawn ?? "Withdrawn";
+  return (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
+}
+
 /** Sends one request to the application. Never rejects: a failure is a reply with `ok: false`. */
 export async function sendToHost(api, request) {
   try {
