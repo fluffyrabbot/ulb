@@ -157,6 +157,34 @@ export function titleOf(capture) {
   return fallback;
 }
 
+/** The site an address is of: its host in lower case, without a leading `www.`; null for none. */
+export function siteOf(address) {
+  const host = (address ? webAddress(address) : null)?.hostname.toLowerCase() ?? "";
+  if (host === "") return null;
+  return host.startsWith("www.") ? host.slice(4) : host;
+}
+
+/**
+ * An item's name, where its preview in the history does not already give it. A text is
+ * named by its first line and an untitled link by its host, and the preview shows both,
+ * so neither has a line of its own: null then.
+ */
+export function titleShownUnder(item) {
+  if (item.kind === "text") return null;
+  if (item.kind === "links" && item.address) {
+    const host = webAddress(item.address)?.hostname ?? "";
+    if (item.title.toLowerCase() === host.toLowerCase()) return null;
+  }
+  return item.title;
+}
+
+/** Where an item came from, unless that is the site a link's own preview names: null then. */
+export function originShownUnder(item) {
+  if (!item.source) return null;
+  if (item.kind === "links" && siteOf(item.address) !== null && siteOf(`https://${item.source}`) === siteOf(item.address)) return null;
+  return item.source;
+}
+
 /** The extension of the file a capture is saved as: a link is a `.webloc`, text a `.txt`. */
 export function extensionFor(capture) {
   if (capture.kind === "links") return "webloc";

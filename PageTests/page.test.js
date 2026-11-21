@@ -265,7 +265,9 @@ for (const engine of engines) {
       await page.locator(".history-filter", { hasText: "All Items" }).click();
       await page.locator("#history-search").fill("train READ");
       assert.equal(await page.locator("#history-count").textContent(), "1 item");
-      assert.equal(await page.locator(".history-item-title").textContent(), "Things to read on the train");
+      // A text's name is its first line, which its preview shows, so the cell does not say it again.
+      assert.equal(await page.locator(".history-thumbnail.is-text").textContent(), "Things to read on the train");
+      assert.equal(await page.locator(".history-item-title").count(), 0);
       await page.locator("#history-search").fill("zebra");
       assert.match(await page.locator(".history-empty").textContent(), /^No Results for “zebra”/);
       await assertFitsWidth(page, width);

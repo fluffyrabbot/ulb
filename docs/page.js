@@ -9,6 +9,8 @@ import {
   TINT_COLORS,
   captureFromTransfer,
   folderName,
+  originShownUnder,
+  titleShownUnder,
 } from "./demonstrationStore.js";
 import { release } from "./release.js";
 import { tablerIconPaths } from "./tablerIconPaths.js";
@@ -307,6 +309,7 @@ function thumbnailElement(item) {
 
 function historyItemElement(item) {
   const time = item.date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const title = titleShownUnder(item);
   const remove = h("button", { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" }, iconElement("trash"));
   remove.addEventListener("click", () => {
     if (item.picture?.startsWith("blob:")) URL.revokeObjectURL(item.picture);
@@ -317,12 +320,13 @@ function historyItemElement(item) {
     "article",
     { class: "history-item", "data-item": item.id },
     thumbnailElement(item),
-    h("p", { class: "history-item-title", title: item.title }, item.title),
+    // Nothing is said twice: no name the preview gives, no site a link's preview names.
+    title === null ? null : h("p", { class: "history-item-title", title }, title),
     h(
       "p",
       { class: "history-item-meta" },
       symbolElement(store.reaction(item.reactionId)),
-      h("span", { class: "history-item-source" }, [item.source, time].filter(Boolean).join(" · ")),
+      h("span", { class: "history-item-source" }, [originShownUnder(item), time].filter(Boolean).join(" · ")),
       remove,
     ),
   );
