@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import LikeButtonCore
 @testable import LikeButtonMacOS
@@ -150,4 +151,22 @@ func pressKey(_ key: SpecialKey, modifiers: NSEvent.ModifierFlags = [], in windo
     let arrows: [SpecialKey] = [.leftArrow, .rightArrow, .upArrow, .downArrow]
     let flags = arrows.contains(key) ? modifiers.union([.numericPad, .function]) : modifiers
     try pressKey(key.characters, modifiers: flags, keyCode: key.keyCode, in: window)
+}
+
+/// A drawing of the items' side of the window, written to `LIKE_BUTTON_RENDER_DIRECTORY` when that is set.
+@MainActor
+func render(_ history: History, size: NSSize, named name: String) async throws -> NSBitmapImageRep {
+    let hosting = NSHostingView(rootView: HistoryContent(history: history).frame(width: size.width, height: size.height))
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = hosting
+    hosting.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(400))
+    let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+    hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+    if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {
+        let url = URL(fileURLWithPath: directory, isDirectory: true).appending(path: "\(name).png")
+        try bitmap.representation(using: .png, properties: [:])?.write(to: url)
+    }
+    return bitmap
 }

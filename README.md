@@ -42,6 +42,12 @@ browser extension saves into the same folders and the file manager is the histor
   and applications are in the order of their newest item, each with how many items it
   holds, and the arrow keys and a review follow the order shown. The choice is kept
   for the next launch.
+- The same menu shows the history as a list instead of a grid: one item to a line,
+  with its name, reaction, kind, site, application, the date it was saved and its
+  size. A click on a column's heading sorts the list by it, and a second click sorts
+  it the other way. A narrower window leaves out columns, the application first and
+  the name never. Selecting, the keys, the menu, dragging and a review work on rows as
+  on the grid's cells, and the layout and the order are kept for the next launch.
 - To move items to another reaction from the history, drag them onto the reaction in
   the sidebar, choose it under Move To in their menu, or press the number of its place
   on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.
@@ -404,6 +410,21 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   menu is a symbol, as the Finder's is, because the grouping's name left the search
   field no room at the window's narrowest; the choice is the user default
   `HistoryGrouping`.
+- **The list is the same items in another order, on rows that behave as cells do.** It
+  is not a table view: rows and cells take clicks, the drag and the menu through one
+  modifier (`ItemInteraction`), and the list's order is one more case of the order
+  shown, so the selection, the keys and a review need nothing of their own. The list
+  has no headings to gather under, so the grouping applies to the grid alone and its
+  choice is dimmed in a list. A heading sorts first the way people look: the newest
+  and the largest first, names and origins from the start of the alphabet, reactions
+  in the order of the button, kinds in the order of the sidebar. Items equal in the
+  column stay newest first, and items with nothing in it (no site, no application, a
+  folder's size) come last whichever way it is sorted. Columns that do not fit are
+  left out by need (application, size, kind, site, reaction, date) rather than
+  squeezed, and a narrower one is never put in the place of one left out. A size is
+  read from the file when a row first shows it and kept until the folder is read
+  again. The choices are the user defaults `HistoryLayout`, `HistorySortColumn` and
+  `HistorySortAscending`.
 - **A review is the history with one item selected, drawn another way.** It keeps no
   list or place of its own: its item is the first selected item of those shown, so the
   sidebar, the search, Quick Look, moves and Undo act in a review as they do in the

@@ -86,23 +86,6 @@ import LikeButtonCore
         #expect(history.selection.count == 2, "outside a review Shift selects a run again")
     }
 
-    /// A drawing of the items' side of the window, written to `LIKE_BUTTON_RENDER_DIRECTORY` when that is set.
-    private func render(_ history: History, size: NSSize, named name: String) async throws -> NSBitmapImageRep {
-        let hosting = NSHostingView(rootView: HistoryContent(history: history).frame(width: size.width, height: size.height))
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
-        hosting.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(400))
-        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {
-            let url = URL(fileURLWithPath: directory, isDirectory: true).appending(path: "\(name).png")
-            try bitmap.representation(using: .png, properties: [:])?.write(to: url)
-        }
-        return bitmap
-    }
-
     /// How many pixels of a bitmap are the red of the test image, counted on a coarse grid.
     private func redPixelCount(in bitmap: NSBitmapImageRep) -> Int {
         var count = 0
