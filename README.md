@@ -71,8 +71,8 @@ browser extension saves into the same folders and the file manager is the histor
   group, sort or review as any other part of the history. Eight are listed until Show
   All is clicked.
 - The same menu shows the history as a list instead of a grid: one item to a line,
-  with its name, reaction, kind, site, application, the date it was saved (Today and
-  Yesterday by name) and its size. A click on a column's heading sorts the list by it, and a second click sorts
+  with its name, reaction, kind, site, application, the date it was saved (Today,
+  Yesterday and the days of the past week by name) and its size. A click on a column's heading sorts the list by it, and a second click sorts
   it the other way. A narrower window leaves out columns, the application first and
   the name never. Selecting, the keys, the menu, dragging and a review work on rows as
   on the grid's cells, and the layout and the order are kept for the next launch.
