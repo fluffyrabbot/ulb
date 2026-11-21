@@ -252,7 +252,7 @@ final class History {
 
     /// The visible items under the headings of the grouping, in the order shown.
     func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
-        grouping.groups(of: matchingItems, now: now, calendar: calendar)
+        grouping.groups(of: matchingItems, among: items, now: now, calendar: calendar)
     }
 
     // MARK: - Selection
