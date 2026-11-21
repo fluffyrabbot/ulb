@@ -377,6 +377,14 @@ the browser tests use both, and leave a person's store and settings alone.
   hidden `.preparing` folder, since making a folder is atomic everywhere. A store
   already ready is read without it. A lock left by a process that died is removed
   after ten seconds, and a process that waits five goes on without it.
+- **A folder is listed entry by entry.** On Windows, and by the look of its code on
+  Linux, Foundation's listing of a folder with its entries' properties gives up the
+  whole folder when one entry goes while it is read. A store read at the moment
+  another process removed its lock then looked empty, and a reaction recorded just
+  then was refused; a folder of items read while one was trashed looked empty too. So
+  outside Apple's platforms the store reads the names alone and then looks at each
+  entry, leaving out one that has gone. Windows found this, one run in four, when
+  twelve likes were recorded at once.
 - **Icons come from Tabler** (tabler.io, MIT licence, notice in
   `Sources/LikeButtonCore/Resources/TablerIcons/LICENSE`): its outline font, drawn
   with Core Text in the application and turned into SVG paths for the browser, so one
