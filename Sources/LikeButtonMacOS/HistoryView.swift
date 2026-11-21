@@ -102,6 +102,23 @@ struct HistorySidebar: View {
                         .accessibilityLabel("Edit Reactions")
                 }
             }
+            let externalReactions = history.catalog.externalReactions
+            if !externalReactions.isEmpty {
+                // What was reacted to on a site, with the site's own control. Nothing is
+                // dropped here: the site is where such a reaction is given.
+                Section("Given Elsewhere") {
+                    ForEach(externalReactions) { reaction in
+                        Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
+                            .badge(history.count(in: .reaction(reaction.id)))
+                            .tag(HistorySection.reaction(reaction.id))
+                            .contextMenu {
+                                Button("Show in Finder") {
+                                    NSWorkspace.shared.activateFileViewerSelecting([history.store.folder(of: reaction)])
+                                }
+                            }
+                    }
+                }
+            }
             Section("Kinds") {
                 ForEach(ItemKind.allCases, id: \.self) { kind in
                     Label(kind.title, systemImage: kind.symbolName)
@@ -198,7 +215,7 @@ struct HistoryContent: View {
         switch history.section {
         case .all: "All Items"
         case .reaction(let identifier):
-            history.reactions.first { $0.id == identifier }.map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
+            history.catalog.reaction(identifier).map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
         case .kind(let kind): kind.title
         case .site(let site): site
         }

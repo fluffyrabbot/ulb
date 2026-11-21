@@ -12,7 +12,11 @@ import Observation
 final class ReactionCatalog {
     let store: ItemStore
     @ObservationIgnored private let preferences: Preferences
+    /// The reactions of the button, in its order.
     private(set) var reactions: [Reaction] = []
+    /// The reactions that hold the record of an external reaction, such as a like given
+    /// on X. They are not on the button or in a menu, and nothing is moved into them.
+    private(set) var externalReactions: [Reaction] = []
     /// How many items each reaction holds, by identifier.
     private(set) var itemCounts: [String: Int] = [:]
     /// What went wrong with the last edit, said for people; nil when it succeeded.
@@ -31,8 +35,10 @@ final class ReactionCatalog {
         self.store = store
         self.preferences = preferences
         symbolStyle = preferences.symbolStyle
-        reactions = store.reactions()
-        itemCounts = Self.counts(of: reactions, in: store)
+        let read = store.reactions()
+        reactions = read.filter { !$0.isExternal }
+        externalReactions = read.filter(\.isExternal)
+        itemCounts = Self.counts(of: read, in: store)
     }
 
     /// The reactions the button holds.
@@ -51,8 +57,9 @@ final class ReactionCatalog {
         let read = (try? store.prepareReactions()) ?? store.reactions()
         let counts = Self.counts(of: read, in: store)
         if counts != itemCounts { itemCounts = counts }
-        guard read != reactions else { return }
-        reactions = read
+        guard read != reactions + externalReactions else { return }
+        reactions = read.filter { !$0.isExternal }
+        externalReactions = read.filter(\.isExternal)
         notifyObservers()
     }
 
@@ -60,8 +67,9 @@ final class ReactionCatalog {
         Dictionary(reactions.map { ($0.id, store.itemCount(of: $0)) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// The reaction with an identifier, of the button or external.
     func reaction(_ identifier: String) -> Reaction? {
-        reactions.first { $0.id == identifier }
+        reactions.first { $0.id == identifier } ?? externalReactions.first { $0.id == identifier }
     }
 
     func face(of reaction: Reaction) -> ReactionFace {
@@ -104,7 +112,7 @@ final class ReactionCatalog {
     /// Adds a reaction with a title no other reaction has, and an emoji and icon, last.
     @discardableResult
     func addReaction() -> Reaction? {
-        let titles = Set(reactions.map { $0.title.lowercased() })
+        let titles = Set((reactions + externalReactions).map { $0.title.lowercased() })
         var title = "New Reaction"
         var number = 2
         while titles.contains(title.lowercased()) {
@@ -118,7 +126,8 @@ final class ReactionCatalog {
 
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
     func problem(emoji: String?, title: String, of reaction: Reaction) -> ReactionProblem? {
-        ReactionProblem.of(emoji: emoji, title: title, among: reactions, excluding: reaction.id)
+        // An external reaction's title is taken too: two folders cannot have one name.
+        ReactionProblem.of(emoji: emoji, title: title, among: reactions + externalReactions, excluding: reaction.id)
     }
 
     func update(_ reaction: Reaction) {
