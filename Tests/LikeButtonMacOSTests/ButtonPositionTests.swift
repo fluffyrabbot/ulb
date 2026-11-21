@@ -45,29 +45,111 @@ import LikeButtonCore
         #expect(!ReactionPanel.isReachable(origin: NSPoint(x: 700, y: 400), screenFrames: []))
     }
 
+    /// A panel on the two screens, whose main screen is the first.
+    private func panel(_ preferences: Preferences? = nil, screenFrames: [NSRect]? = nil) -> ReactionPanel {
+        ReactionPanel(
+            reactions: reactions, preferences: preferences, screenFrames: screenFrames ?? self.screenFrames,
+            mainVisibleFrame: self.screenFrames[0]
+        )
+    }
+
     @Test func aMovedButtonStartsWhereItWasLeft() throws {
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
 
-        let first = ReactionPanel(reactions: reactions, preferences: preferences, screenFrames: screenFrames)
+        let first = panel(preferences)
         // Placing the button at launch is not the person moving it.
         #expect(preferences.buttonOrigin == nil)
-        let defaultOrigin = first.frame.origin
+        let defaultOrigin = first.buttonOrigin
+        #expect(defaultOrigin == ReactionPanel.defaultButtonOrigin(mainVisibleFrame: screenFrames[0]))
 
-        first.setFrameOrigin(NSPoint(x: -600, y: 1200))
+        first.move(buttonTo: NSPoint(x: -600, y: 1200))
         #expect(preferences.buttonOrigin == NSPoint(x: -600, y: 1200))
 
-        let second = ReactionPanel(reactions: reactions, preferences: preferences, screenFrames: screenFrames)
-        #expect(second.frame.origin == NSPoint(x: -600, y: 1200))
+        let second = panel(preferences)
+        #expect(second.buttonOrigin == NSPoint(x: -600, y: 1200))
+        #expect(second.frame.origin == NSPoint(x: -600, y: 1200), "with room on the right the window starts at the button")
 
         // With that screen gone, the button returns to its default position.
-        let third = ReactionPanel(reactions: reactions, preferences: preferences, screenFrames: [screenFrames[0]])
-        #expect(third.frame.origin == defaultOrigin)
+        let third = panel(preferences, screenFrames: [screenFrames[0]])
+        #expect(third.buttonOrigin == defaultOrigin)
     }
 
     @Test func aPanelWithoutPreferencesRecordsNothing() throws {
-        let panel = ReactionPanel(reactions: reactions, screenFrames: screenFrames)
-        panel.setFrameOrigin(NSPoint(x: 300, y: 300))
-        #expect(panel.frame.origin == NSPoint(x: 300, y: 300))
+        let panel = panel()
+        panel.move(buttonTo: NSPoint(x: 300, y: 300))
+        #expect(panel.buttonOrigin == NSPoint(x: 300, y: 300))
+    }
+
+    @Test func theButtonOpensLeftwardOnlyWhereItsCellsFitOnTheLeftAndNotOnTheRight() {
+        let side = ReactionDropView.cellSize
+        let opensLeftward = { (x: CGFloat, count: Int) in
+            ReactionPanel.opensLeftward(buttonOrigin: NSPoint(x: x, y: 400), reactionCount: count, screenFrames: self.screenFrames)
+        }
+        #expect(!opensLeftward(700, 5))
+        // The last place its five cells fit to the right of the first, and the one after.
+        #expect(!opensLeftward(1512 - 5 * side, 5))
+        #expect(opensLeftward(1512 - 5 * side + 1, 5))
+        #expect(opensLeftward(1512 - side, 5))
+        // Half off the right edge it is still on that screen, and opens into it.
+        #expect(opensLeftward(1512 - side / 2, 5))
+        // By the right edge of the left screen the cells would cross to the other; they stay on their own.
+        #expect(opensLeftward(-side, 5))
+        // A button wider than its screen has room on neither side and opens to the right.
+        let narrow = [NSRect(x: 0, y: 0, width: 4 * side, height: 982)]
+        #expect(!ReactionPanel.opensLeftward(buttonOrigin: NSPoint(x: 3 * side, y: 400), reactionCount: 9, screenFrames: narrow))
+        // On no screen at all.
+        #expect(!opensLeftward(5000, 5))
+        #expect(!ReactionPanel.opensLeftward(buttonOrigin: NSPoint(x: 700, y: 400), reactionCount: 5, screenFrames: []))
+    }
+
+    @Test func byTheRightEdgeTheWindowLiesToTheLeftOfTheButtonAndItsCellsRunLeftward() throws {
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let side = ReactionDropView.cellSize
+        let panel = panel(preferences)
+
+        // Never moved, the button is by the right edge of the main screen and opens into it.
+        #expect(panel.dropView.opensLeftward)
+        #expect(panel.frame.maxX == panel.buttonOrigin.x + side)
+        #expect(panel.frame.maxX <= screenFrames[0].maxX)
+        #expect(panel.dropView.cellRect(at: 0).minX == side * 4)
+        #expect(panel.dropView.cellRect(at: 4).minX == 0)
+        // Collapsed, only the first cell answers, and it is the rightmost.
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: side * 4.5, y: 10)) == 0)
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: side * 0.5, y: 10)) == nil)
+        panel.dropView.expand()
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: side * 0.5, y: 10)) == 4)
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: side * 3.5, y: 10)) == 1)
+
+        // Dragged while open, the button is not turned under the pointer: the window
+        // moves as it is, and the place of its first cell is what is kept.
+        panel.setFrameOrigin(NSPoint(x: 400, y: 300))
+        #expect(panel.dropView.opensLeftward)
+        #expect(preferences.buttonOrigin == NSPoint(x: 400 + side * 4, y: 300))
+    }
+
+    @Test func aCollapsedButtonTurnsWhereItIsPutAndKeepsItsFirstCellInPlace() async throws {
+        let side = ReactionDropView.cellSize
+        let panel = panel()
+        #expect(panel.dropView.opensLeftward)
+        let origin = NSPoint(x: 400 + side * 4, y: 300)
+
+        // Moved as a window, collapsed: the first cell is where the window put it.
+        panel.setFrameOrigin(NSPoint(x: 400, y: 300))
+        #expect(panel.buttonOrigin == origin)
+        #expect(!panel.dropView.opensLeftward)
+        #expect(panel.frame.origin == origin)
+
+        // Left open by the right edge, it turns when it collapses.
+        panel.dropView.expand()
+        panel.setFrameOrigin(NSPoint(x: 1512 - side, y: 300))
+        #expect(!panel.dropView.opensLeftward)
+        panel.dropView.collapse()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(panel.dropView.isCollapsed)
+        #expect(panel.dropView.opensLeftward)
+        #expect(panel.buttonOrigin == NSPoint(x: 1512 - side, y: 300))
+        #expect(panel.frame.maxX == 1512)
     }
 }

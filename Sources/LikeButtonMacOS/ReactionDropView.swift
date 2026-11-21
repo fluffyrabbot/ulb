@@ -6,7 +6,8 @@ import LikeButtonCore
 /// Collapsed, only the first reaction is drawn. Content dragged over the button
 /// expands it; dropping on a cell saves the content under that reaction. A click on
 /// a cell is reported to the click handler, which decides what it does. Dragging the
-/// button moves it.
+/// button moves it. The cells after the first lie to its right, or to its left where
+/// the panel finds no room on the right (see `opensLeftward`).
 final class ReactionDropView: NSView {
     static let cellSize: CGFloat = 52
 
@@ -39,19 +40,38 @@ final class ReactionDropView: NSView {
         didSet { needsDisplay = true }
     }
 
+    /// Whether the cells after the first lie to its left rather than its right, so
+    /// that a button near the right edge of a screen opens toward the screen's
+    /// interior. The first cell is then the rightmost, and collapsed it alone is drawn
+    /// either way.
+    var opensLeftward = false {
+        didSet {
+            guard opensLeftward != oldValue else { return }
+            needsDisplay = true
+            updateTrackingAreas()
+        }
+    }
+
+    /// Called when the button has collapsed, which is when the panel may turn it to
+    /// open the other way without anything being seen to move.
+    var didCollapse: () -> Void = {}
+
     /// Saves the dragged pasteboard under a reaction; returns whether anything was accepted.
     var dropHandler: (NSPasteboard, Reaction, SourceApplication?) -> Bool = { _, _, _ in false }
     /// Called with the reaction whose cell was clicked.
     var clickHandler: (Reaction) -> Void = { _ in }
 
     private(set) var isExpanded = false { didSet { stateDidChange(from: oldValue) } }
+    /// Whether the button is collapsed, with nothing of the other cells drawn.
+    var isCollapsed: Bool { !isExpanded }
     private(set) var highlightedIndex: Int? { didSet { if highlightedIndex != oldValue { needsDisplay = true } } }
     private(set) var confirmedIndex: Int? { didSet { needsDisplay = true } }
 
     private var dragSourceApplication: SourceApplication?
     private var collapseTask: Task<Void, Never>?
     private var mouseDownLocation: NSPoint?
-    private var isMovingWindow = false
+    /// Whether the person is dragging the button to another place.
+    private(set) var isMovingWindow = false
 
     init(reactions: [Reaction]) {
         self.reactions = reactions
@@ -68,14 +88,16 @@ final class ReactionDropView: NSView {
     // MARK: Geometry
 
     func cellRect(at index: Int) -> NSRect {
-        NSRect(x: Self.cellSize * CGFloat(index), y: 0, width: Self.cellSize, height: Self.cellSize)
+        let place = opensLeftward ? max(reactions.count, 1) - 1 - index : index
+        return NSRect(x: Self.cellSize * CGFloat(place), y: 0, width: Self.cellSize, height: Self.cellSize)
     }
 
     /// The index of the visible reaction cell containing a point in view coordinates.
     func reactionIndex(at point: NSPoint) -> Int? {
         guard bounds.contains(point) else { return nil }
         guard !reactions.isEmpty else { return nil }
-        let index = min(Int(point.x / Self.cellSize), reactions.count - 1)
+        let place = min(Int(point.x / Self.cellSize), reactions.count - 1)
+        let index = opensLeftward ? reactions.count - 1 - place : place
         return isExpanded || index == 0 ? index : nil
     }
 
@@ -114,6 +136,7 @@ final class ReactionDropView: NSView {
         updateTrackingAreas()
         displayIfNeeded()
         window?.invalidateShadow()
+        if !isExpanded { didCollapse() }
     }
 
     // MARK: Drawing
@@ -223,7 +246,10 @@ final class ReactionDropView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { mouseDownLocation = nil }
+        defer {
+            mouseDownLocation = nil
+            isMovingWindow = false
+        }
         guard !isMovingWindow, mouseDownLocation != nil,
               let index = reactionIndex(at: convert(event.locationInWindow, from: nil))
         else { return }
