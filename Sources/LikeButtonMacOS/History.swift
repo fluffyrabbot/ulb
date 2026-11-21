@@ -36,15 +36,6 @@ enum HistorySection: Hashable, Sendable {
     case kind(ItemKind)
 }
 
-/// The visible items captured on one calendar day, under a heading.
-struct HistoryDay: Identifiable, Equatable {
-    /// The start of the day.
-    let start: Date
-    let title: String
-    let items: [Item]
-    var id: Date { start }
-}
-
 /// The stored items as the history window shows them, and what is selected among them.
 @MainActor
 @Observable
@@ -56,6 +47,10 @@ final class History {
     }
     /// Words every shown item must contain, in its name, titles, addresses or text.
     var searchText = ""
+    /// What the shown items are gathered by. It is kept for the next launch.
+    var grouping: HistoryGrouping {
+        didSet { if grouping != oldValue { preferences?.historyGrouping = grouping } }
+    }
     /// The identifiers of the selected items.
     var selection: Set<Item.ID> = []
     /// The item a Shift-click or Shift-arrow extends the selection from.
@@ -66,10 +61,14 @@ final class History {
     /// The reactions the sidebar lists and items are filed under.
     let catalog: ReactionCatalog
     let thumbnails = ThumbnailLoader()
+    /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
+    @ObservationIgnored private let preferences: Preferences?
 
-    init(store: ItemStore, catalog: ReactionCatalog? = nil) {
+    init(store: ItemStore, catalog: ReactionCatalog? = nil, preferences: Preferences? = nil) {
         self.store = store
         self.catalog = catalog ?? ReactionCatalog(store: store)
+        self.preferences = preferences
+        grouping = preferences?.historyGrouping ?? .day
         reload()
     }
 
@@ -95,8 +94,8 @@ final class History {
 
     func count(in section: HistorySection) -> Int { items(in: section).count }
 
-    /// The items the window shows: those of the section that match the search, newest first.
-    var visibleItems: [Item] {
+    /// The items of the section that match the search, newest first.
+    private var matchingItems: [Item] {
         let words = searchText.split(whereSeparator: \.isWhitespace)
         let inSection = items(in: section)
         guard !words.isEmpty else { return inSection }
@@ -104,6 +103,14 @@ final class History {
             let text = searchableText(of: item)
             return words.allSatisfy { text.localizedStandardContains($0) }
         }
+    }
+
+    /// The items the window shows, in the order it shows them: those of the section
+    /// that match the search, newest first, or gathered by origin when grouped by one.
+    /// The selection, the keys and a review all go by this order.
+    var visibleItems: [Item] {
+        let matching = matchingItems
+        return grouping.isByTime ? matching : grouping.groups(of: matching).flatMap(\.items)
     }
 
     /// Everything a search looks through for an item.
@@ -118,35 +125,9 @@ final class History {
         return parts.compactMap { $0 }.joined(separator: "\n")
     }
 
-    /// The visible items grouped by the day they were captured, newest day first.
-    func visibleDays(now: Date = Date(), calendar: Calendar = .current) -> [HistoryDay] {
-        var days: [HistoryDay] = []
-        for item in visibleItems {
-            let start = calendar.startOfDay(for: item.captureDate)
-            if let last = days.last, last.start == start {
-                days[days.count - 1] = HistoryDay(start: start, title: last.title, items: last.items + [item])
-            } else {
-                days.append(HistoryDay(start: start, title: Self.dayTitle(of: start, now: now, calendar: calendar), items: [item]))
-            }
-        }
-        return days
-    }
-
-    /// A day's heading: Today, Yesterday, a weekday within the past week, else the date,
-    /// with the year only when it is not this year.
-    static func dayTitle(of day: Date, now: Date, calendar: Calendar) -> String {
-        let today = calendar.startOfDay(for: now)
-        let daysAgo = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 0
-        var style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
-        style.locale = calendar.locale ?? .current
-        switch daysAgo {
-        case 0: return "Today"
-        case 1: return "Yesterday"
-        case 2..<7: return day.formatted(style.weekday(.wide))
-        default:
-            let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
-            return day.formatted(sameYear ? style.month(.wide).day() : style.month(.wide).day().year())
-        }
+    /// The visible items under the headings of the grouping, in the order shown.
+    func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
+        grouping.groups(of: matchingItems, now: now, calendar: calendar)
     }
 
     // MARK: - Selection
@@ -210,7 +191,7 @@ final class History {
     var columnCount = 1
 
     /// Moves the selection a row up (`direction` -1) or down (1) as the window lays the
-    /// items out: rows of `columnCount` under each day's heading. It keeps its column,
+    /// items out: rows of `columnCount` under each group's heading. It keeps its column,
     /// or takes the last item of a shorter row. Returns the item moved to.
     @discardableResult
     func moveSelection(vertically direction: Int, extending: Bool = false) -> Item.ID? {
@@ -218,8 +199,8 @@ final class History {
         if isReviewing { return moveSelection(by: direction) }
         let columns = max(columnCount, 1)
         var rows: [[Item.ID]] = []
-        for day in visibleDays() {
-            let identifiers = day.items.map(\.id)
+        for group in visibleGroups() {
+            let identifiers = group.items.map(\.id)
             rows += stride(from: 0, to: identifiers.count, by: columns).map { Array(identifiers[$0..<min($0 + columns, identifiers.count)]) }
         }
         let current = [focus, selectionAnchor].compactMap { $0 }.first { selection.contains($0) }

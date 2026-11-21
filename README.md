@@ -37,6 +37,11 @@ browser extension saves into the same folders and the file manager is the histor
   selects everything, Space opens Quick Look, which follows the arrow keys, Return or
   a double click opens, and Command-Delete moves the selection to the Trash. Drag an
   item out of the window to give it to another application.
+- The grouping menu in the history's header gathers the items shown by the day, week
+  or month they were saved, or by the site or the application they came from. Sites
+  and applications are in the order of their newest item, each with how many items it
+  holds, and the arrow keys and a review follow the order shown. The choice is kept
+  for the next launch.
 - To move items to another reaction from the history, drag them onto the reaction in
   the sidebar, choose it under Move To in their menu, or press the number of its place
   on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.
@@ -386,6 +391,19 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   where it went and can move it back: this was tried from a process that could not
   list the Trash. On Linux the record the Trash keeps beside the file is removed with
   it, so no file manager offers to put back what is no longer there.
+- **A grouping changes the headings, and by origin the order too.** Days, weeks and
+  months only put other headings over the items as they were saved, newest first. A
+  site or an application brings its items together, so the order shown is no longer
+  the order saved; the origins follow by their newest item, which keeps what was saved
+  last at the top, and the items with no such origin come last. The order shown is the
+  one the selection, the keys and a review go by, defined once. An item's site is the
+  host of the page it was on before that of its own address, without a leading `www.`:
+  an image saved from a post belongs to the post's site, not to the server holding its
+  file. What was saved from the clipboard has no application on record and is gathered
+  as Clipboard. Under any heading but a day's, a cell gives the date with the time. The
+  menu is a symbol, as the Finder's is, because the grouping's name left the search
+  field no room at the window's narrowest; the choice is the user default
+  `HistoryGrouping`.
 - **A review is the history with one item selected, drawn another way.** It keeps no
   list or place of its own: its item is the first selected item of those shown, so the
   sidebar, the search, Quick Look, moves and Undo act in a review as they do in the
