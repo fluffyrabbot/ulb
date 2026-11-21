@@ -124,25 +124,105 @@ import LikeButtonCore
         #expect(history.visibleGroups().map(\.items.count) == [1, 2])
     }
 
-    @Test func anItemMovedToAReactionOfTheButtonLeavesTheRecordAndNoNumberMovesIntoIt() throws {
+    /// Filed under a reaction of the button, a record is copied there: the record still
+    /// holds every like and is still withdrawn when the like is taken back on X, the copy
+    /// is the person's own and stays, and everything but the record's section shows the
+    /// copy alone, so the thing filed is shown once.
+    @Test func aRecordFiledUnderAReactionOfTheButtonIsCopiedThereAndShownOnce() throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.section = .reaction("x-like")
         let liked = try #require(history.visibleItems.last)
+        history.selection = [liked.id]
         try history.move([liked], to: "star")
-        #expect(history.count(in: .reaction("x-like")) == 2)
+        #expect(history.count(in: .reaction("x-like")) == 3)
         #expect(history.count(in: .reaction("star")) == 1)
-        #expect(history.count(in: .all) == 5)
-        // Taking the like back on X leaves the item a person moved.
-        #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 0)
+        // The record stays selected, where the window still shows it.
+        #expect(history.selection == [liked.id])
+        let copy = try #require(history.items(in: .reaction("star")).first)
+        #expect(copy.payload == liked.payload)
+        #expect(copy.provenance == liked.provenance)
+        #expect(copy.captureDate == liked.captureDate)
+        #expect((copy.id as NSString).lastPathComponent == (liked.id as NSString).lastPathComponent)
 
-        // The numbers are the places on the button, which the record has none of.
+        // Shown once among all items, its kind and its site: as the copy.
+        #expect(history.count(in: .all) == 5)
+        #expect(history.items(in: .all).contains(copy))
+        #expect(!history.items(in: .all).contains(liked))
+        #expect(history.count(in: .kind(.links)) == 3)
+        #expect(history.sites == [HistorySite(name: "x.com", itemCount: 4), HistorySite(name: "example.com", itemCount: 1)])
+        #expect(history.undoTitle == "Undo Copy to Favorite")
+
+        // Taking the like back on X withdraws the record and leaves the copy.
+        #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 1)
+        history.reload()
+        #expect(history.count(in: .reaction("x-like")) == 2)
+        #expect(history.items(in: .all).contains { $0.id == copy.id })
+    }
+
+    /// Undo takes the copy back to the Trash, and the record is shown among all items again.
+    @Test func undoTakesBackTheCopyOfARecordAndRedoPutsItBack() throws {
+        let temporary = try storeOfNotesAndLikes()
+        let history = History(store: temporary.store)
+        let liked = try #require(history.items(in: .reaction("x-like")).last)
+        try history.move([liked], to: "star")
+        try history.undo()
+        #expect(history.count(in: .reaction("star")) == 0)
+        #expect(history.count(in: .reaction("x-like")) == 3)
+        #expect(history.items(in: .all).contains(liked))
+        try history.redo()
+        #expect(history.count(in: .reaction("star")) == 1)
+        #expect(!history.items(in: .all).contains(liked))
+        #expect(history.count(in: .all) == 5)
+    }
+
+    /// An item saved by hand and a record filed together are one command: the item moves,
+    /// the record is copied, and one Undo takes back both.
+    @Test func anItemAndARecordFiledTogetherAreMovedAndCopiedAndTakenBackAsOne() throws {
+        let temporary = try storeOfNotesAndLikes()
+        let history = History(store: temporary.store)
+        let note = try #require(history.items(in: .reaction(reactions[0].id)).first)
+        let liked = try #require(history.items(in: .reaction("x-like")).first)
+        try history.move([note, liked], to: "star")
+        #expect(history.count(in: .reaction(reactions[0].id)) == 0)
+        #expect(history.count(in: .reaction("x-like")) == 3)
+        #expect(history.count(in: .reaction("star")) == 2)
+        #expect(history.undoTitle == "Undo Move of 2 Items to Favorite")
+        try history.undo()
+        #expect(history.count(in: .reaction(reactions[0].id)) == 1)
+        #expect(history.count(in: .reaction("star")) == 0)
+        #expect(history.count(in: .reaction("x-like")) == 3)
+        #expect(history.undoTitle == nil)
+    }
+
+    /// In a review of the record, a number files the item and goes on to the next, which
+    /// the record still holds; the numbers are the places on the button, which the
+    /// record has none of.
+    @Test func aNumberInAReviewOfTheRecordCopiesTheItemAndGoesOn() throws {
+        let temporary = try storeOfNotesAndLikes()
+        let history = History(store: temporary.store)
+        history.beginReview(of: .reaction("x-like"))
+        let first = try #require(history.reviewedItem)
+        try history.moveReviewedItem(to: "star")
+        #expect(history.reviewedItem != first)
+        #expect(history.reviewedItem == history.visibleItems[1])
+        #expect(history.count(in: .reaction("x-like")) == 3)
+        #expect(history.count(in: .reaction("star")) == 1)
         #expect(HistoryContent.reaction(numbered: "6", among: history.reactions) == nil)
         #expect(history.reactions.map(\.id) == reactions.map(\.id))
+    }
 
-        try history.undo()
-        #expect(history.count(in: .reaction("x-like")) == 3)
-        #expect(history.count(in: .reaction("star")) == 0)
+    /// The store's copy: the record and its date go with it, and it never replaces a file.
+    @Test func aCopyKeepsItsRecordAndTakesTheFirstFreeName() throws {
+        let temporary = try storeOfNotesAndLikes()
+        let liked = try #require(try temporary.store.items().first { $0.reactionIdentifier == "x-like" })
+        let first = try temporary.store.copy(liked, to: "star")
+        let second = try temporary.store.copy(liked, to: "star")
+        #expect(first.provenance == liked.provenance && second.provenance == liked.provenance)
+        #expect(first.captureDate == liked.captureDate)
+        let name = (liked.id as NSString).lastPathComponent as NSString
+        #expect((second.id as NSString).lastPathComponent == "\(name.deletingPathExtension) 2.\(name.pathExtension)")
+        #expect(try temporary.store.items().filter { $0.reactionIdentifier == "x-like" }.count == 3)
     }
 
     @Test func aLinkIsCalledByItsOwnTitleAndAnythingElseByItsPages() {

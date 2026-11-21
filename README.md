@@ -85,6 +85,8 @@ browser extension saves into the same folders and the file manager is the histor
 - To move items to another reaction from the history, drag them onto the reaction in
   the sidebar, choose it under Move To in their menu, or press the number of its place
   on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.
+  A record of a reaction given on a site is copied there instead, and stays on record;
+  its menu says Copy To.
 - Command-Z in the history takes back the latest move or removal, and
   Shift-Command-Z makes it again. A removed item comes back from the Trash to where it
   was, selected.
@@ -147,8 +149,8 @@ browser extension saves into the same folders and the file manager is the histor
   with the page the reaction was given on. Taking a reaction back moves its record,
   every copy of it, to the Trash. The history shows each among All Items, and each record alone under Given
   Elsewhere in its sidebar; these reactions are not on the button or in a menu. To
-  file one of their items under a reaction of the button, drag it onto that reaction,
-  or move it with a number in a review. To show several of these records as one, drag
+  file a copy of one of their items under a reaction of the button, drag it onto that
+  reaction, choose it under Copy To in its menu, or press its number in a review. To show several of these records as one, drag
   one's row onto another's under Given Elsewhere, or choose Group With in its menu:
   the likes on X and those on Bluesky become one row, Likes, that shows both and
   opens to each. A group's menu has Ungroup, and a row's has Remove from Group; the
@@ -465,7 +467,8 @@ the browser tests use both, and leave a person's store and settings alone.
   One thing differs. A file with no record is dated by when it was put into its
   folder, so a move would bring it to today; the history first writes it a record of
   the date and addresses it was read with, and the item stays on its day. The items of
-  a deleted reaction are moved the same way.
+  a deleted reaction are moved the same way. A record of a reaction given on a site is
+  the one item the history does not move: see below.
 - **A number key moves, so a move can be taken back, and a removal with it.** A digit
   pressed by accident changes an item's reaction with little to show for it, so the
   history keeps what it changed and Command-Z reverses the latest: a moved item goes
@@ -814,9 +817,8 @@ the browser tests use both, and leave a person's store and settings alone.
   where it can be put back, so a folder says what is liked on X, or starred on
   GitHub, as far as this browser saw. A thing is matched by what names it whatever
   form its address takes: a post's number, a video's identifier, a repository's
-  owner and name. A link a
-  person moved to a reaction of the button is theirs and stays, and the same post
-  liked again is recorded again; a post already on record is not recorded twice.
+  owner and name. What a person filed under a reaction of the button is theirs and
+  stays, and a post already on record is not recorded twice.
 - **Everything is recorded unless it is turned off, and one switch turns all of it
   off.** A person who installs this means to keep more of what they react to, so the
   record of every gesture is on from the start, and a gesture added later is on when
@@ -858,9 +860,20 @@ the browser tests use both, and leave a person's store and settings alone.
   at the time it was given, and under their own reaction in the sidebar's Given
   Elsewhere besides. They were first kept under that reaction alone, so that an
   evening of likes would not bury the saves; a like then showed nowhere a person
-  looks for what was just recorded, and read as nothing having happened. An item
-  moved to a reaction of the button leaves the record. A link is called by its own
-  title before its page's, as its file is named.
+  looks for what was just recorded, and read as nothing having happened. A link is
+  called by its own title before its page's, as its file is named.
+- **A record filed under a reaction of the button is copied, and shown once.** Filed by
+  a drag, a menu or a number, a record was first moved, and the record then no longer
+  held all that was given on the site, nor found the item when the reaction was taken
+  back there. So the history copies it instead, by the rename that never replaces, with
+  its date and provenance, and its menu says Copy To; a selection that also holds
+  items saved by hand moves those and copies the records, and one Undo takes back
+  both, the copies to the Trash. The copy is the person's own and stays when the
+  reaction is taken back. A thing filed would then show twice wherever the two are
+  shown together, so outside the record's own section, and its group, the copy stands
+  for the record: the two are known as one by the reaction given, the moment and what
+  they are of, all of which a copy keeps. Only the history copies: a move in the
+  Finder is a move, and the record then loses the item, as before.
 - **Records are shown together as a group, and stay apart on disk.** Every gesture on
   every site is recorded under a reaction of its own, which keeps what was done
   exactly; nine rows of them is more than most people want to look at, so a row

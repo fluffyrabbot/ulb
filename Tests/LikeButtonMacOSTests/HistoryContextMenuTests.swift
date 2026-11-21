@@ -134,6 +134,29 @@ import LikeButtonCore
         #expect(history.selection == [history.items[0].id])
     }
 
+    /// A record of a reaction given on a site is copied when it is filed, and its menu says so.
+    @Test func theMenuOfARecordCopiesItToAReaction() async throws {
+        let temporary = try TemporaryStore()
+        let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
+        try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X")
+        let history = History(store: temporary.store)
+        let size = NSSize(width: 760, height: 520)
+        let (window, hosting) = try await window(of: history, size: size)
+
+        let point = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
+            (try? self.contextMenu(of: hosting, in: window, at: point))?.items.contains { $0.title == "Copy To" } == true
+        })
+        let menu = try contextMenu(of: hosting, in: window, at: point)
+        #expect(!menu.items.contains { $0.title == "Move To" })
+        let copyTo = try #require(menu.items.first { $0.title == "Copy To" }?.submenu)
+        copyTo.delegate?.menuNeedsUpdate?(copyTo)
+        copyTo.update()
+        #expect(copyTo.items.map(\.title) == reactions.map(\.title))
+        copyTo.performActionForItem(at: 1)
+
+        #expect(Set(try temporary.store.items().map(\.reactionIdentifier)) == ["x-like", reactions[1].id])
+    }
+
     @Test func reviewFromHereBeginsAReviewAtTheCellsItem() async throws {
         let temporary = try TemporaryStore()
         for (index, text) in ["older", "newer"].enumerated() {
