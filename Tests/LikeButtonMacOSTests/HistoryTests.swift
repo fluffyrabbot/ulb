@@ -194,9 +194,9 @@ import LikeButtonCore
         // The arrow keys go on from the moved items.
         #expect(history.moveSelection(by: 1) == history.visibleItems[2].id)
         // An item already under the reaction is left alone, and nothing is recorded for Undo.
-        let recorded = history.undoableMoves.count
+        let recorded = history.undoableChanges.count
         try history.move([history.visibleItems[1]], to: reactions[1].id)
-        #expect(history.undoableMoves.count == recorded)
+        #expect(history.undoableChanges.count == recorded)
     }
 
     @Test func itemsMovedOutOfTheShownReactionLeaveTheItemThatFollowedSelected() throws {
@@ -223,42 +223,125 @@ import LikeButtonCore
         try history.move([history.visibleItems[0]], to: reactions[2].id)
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[2].id, reactions[1].id, reactions[0].id])
 
-        try history.undoMove()
+        try history.undo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[1].id, reactions[0].id])
         #expect(texts(history.selectedItems) == ["note 2"])
-        try history.undoMove()
+        try history.undo()
         #expect(history.visibleItems == before)
         #expect(texts(history.selectedItems) == ["note 2", "note 1"])
         // Nothing is left to take back.
-        try history.undoMove()
+        try history.undo()
         #expect(history.visibleItems == before)
 
-        try history.redoMove()
-        try history.redoMove()
+        try history.redo()
+        try history.redo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[2].id, reactions[1].id, reactions[0].id])
         // A new move leaves nothing to make again.
-        try history.undoMove()
+        try history.undo()
         try history.move([history.visibleItems[2]], to: reactions[3].id)
-        #expect(history.redoableMoves.isEmpty)
+        #expect(history.redoableChanges.isEmpty)
         #expect(try temporary.store.items() == history.items)
     }
 
-    @Test func undoSkipsAnItemChangedInTheFinderAndNothingIsUndoneAfterARemoval() throws {
+    @Test func undoSkipsAnItemChangedInTheFinder() throws {
         let (temporary, history) = try storeOfNotes(3)
         try history.move(Array(history.visibleItems.prefix(2)), to: reactions[1].id)
         // Renamed in the Finder since: it is no longer where the move put it.
         let renamed = temporary.store.fileURL(of: history.visibleItems[0])
         try FileManager.default.moveItem(at: renamed, to: renamed.deletingLastPathComponent().appending(path: "renamed.txt"))
         history.reload()
-        try history.undoMove()
+        try history.undo()
         #expect(texts(history.items(in: .reaction(reactions[1].id))) == ["note 2"])
         #expect(texts(history.items(in: .reaction(reactions[0].id))) == ["note 1", "note 0"])
+    }
 
-        try history.move([history.visibleItems[2]], to: reactions[2].id)
+    private func trashedNames(of temporary: TemporaryStore) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false))) ?? []).sorted()
+    }
+
+    @Test func undoPutsRemovedItemsBackSelectedAndRedoRemovesThemAgain() throws {
+        let (temporary, history) = try storeOfNotes(4)
+        let before = history.visibleItems
+        history.select(before[1].id)
+        history.select(before[2].id, extending: true)
+        try history.remove(history.selectedItems)
+        #expect(texts(history.visibleItems) == ["note 3", "note 0"])
+        #expect(trashedNames(of: temporary).count == 2)
+
+        try history.undo()
+        // The same items in the same places, and nothing of them left in the Trash.
+        #expect(history.visibleItems == before)
+        #expect(history.selection == [before[1].id, before[2].id])
+        #expect(trashedNames(of: temporary).isEmpty)
+        #expect(try temporary.store.items() == before)
+
+        try history.redo()
+        #expect(texts(history.visibleItems) == ["note 3", "note 0"])
+        #expect(history.selection == [before[3].id])
+        #expect(trashedNames(of: temporary).count == 2)
+        try history.undo()
+        #expect(history.visibleItems == before)
+        // Nothing is left to take back.
+        try history.undo()
+        #expect(history.visibleItems == before)
+    }
+
+    @Test func undoTakesBackMovesAndRemovalsInTheOrderTheyWereMade() throws {
+        let (temporary, history) = try storeOfNotes(3)
+        let before = history.visibleItems
+        try history.move([before[0]], to: reactions[1].id)
         try history.remove([history.visibleItems[1]])
-        #expect(history.undoableMoves.isEmpty && history.redoableMoves.isEmpty)
-        try history.undoMove()
-        #expect(texts(history.items(in: .reaction(reactions[2].id))) == ["note 0"])
+        try history.move([history.visibleItems[1]], to: reactions[2].id)
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[2].id])
+
+        try history.undo()
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[0].id])
+        try history.undo()
+        #expect(texts(history.visibleItems) == ["note 2", "note 1", "note 0"])
+        #expect(texts(history.selectedItems) == ["note 1"])
+        try history.undo()
+        #expect(history.visibleItems == before)
+        #expect(history.undoableChanges.isEmpty && history.redoableChanges.count == 3)
+        try history.redo()
+        try history.redo()
+        try history.redo()
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[2].id])
+        #expect(trashedNames(of: temporary).count == 1)
+
+        // Put back while only its reaction is shown, an item that went there is not selected in passing.
+        history.section = .reaction(reactions[2].id)
+        try history.undo()
+        try history.undo()
+        #expect(texts(history.visibleItems).isEmpty && history.selection.isEmpty)
+        #expect(try temporary.store.items().count == 3)
+    }
+
+    @Test func aRemovalTheTrashNoLongerHoldsIsSkippedAndOneItKeepsNoPlaceForEndsUndo() throws {
+        let (temporary, history) = try storeOfNotes(3)
+        try history.move([history.visibleItems[0]], to: reactions[1].id)
+        try history.remove([history.visibleItems[2]])
+        // The Trash emptied since.
+        try FileManager.default.removeItem(at: temporary.directory.appending(path: "Trash"))
+        try history.undo()
+        #expect(texts(history.visibleItems) == ["note 2", "note 1"])
+        #expect(history.redoableChanges.isEmpty)
+        // The move before it is still there to take back.
+        try history.undo()
+        #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[0].id, reactions[0].id])
+
+        // A Trash that does not say where it keeps a file, as the Recycle Bin does not:
+        // the removal cannot be taken back, and nothing made before it either.
+        let silent = ItemStore(rootDirectory: temporary.store.rootDirectory, moveToTrash: { file in
+            try FileManager.default.removeItem(at: file)
+            return nil
+        })
+        let other = History(store: silent)
+        try other.move([other.visibleItems[0]], to: reactions[1].id)
+        #expect(other.undoableChanges.count == 1)
+        try other.remove([other.visibleItems[1]])
+        #expect(other.undoableChanges.isEmpty && other.redoableChanges.isEmpty)
+        try other.undo()
+        #expect(other.visibleItems.map(\.reactionIdentifier) == [reactions[1].id])
     }
 
     @Test func aReviewStartsAtTheSelectedItemElseTheFirstAndStopsAtEitherEnd() throws {
@@ -300,14 +383,14 @@ import LikeButtonCore
         // The reaction it is under already keeps it there and goes on.
         try history.moveReviewedItem(to: reactions[0].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 2"])
-        #expect(history.undoableMoves.count == 1)
+        #expect(history.undoableChanges.count == 1)
         try history.removeReviewedItem()
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 1"])
         #expect(texts(history.visibleItems) == ["note 4", "note 3", "note 1", "note 0"])
         // Undo shows the item it put back.
         try history.moveReviewedItem(to: reactions[2].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 0"])
-        try history.undoMove()
+        try history.undo()
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 1"])
 
         // Under one reaction a moved item leaves, and the one that followed is shown;

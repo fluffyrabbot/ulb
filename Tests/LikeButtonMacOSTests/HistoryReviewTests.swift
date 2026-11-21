@@ -62,6 +62,12 @@ import LikeButtonCore
         #expect(reviewedText(of: history) == "note 1")
         try pressKey(.delete, in: window)
         #expect(reviewedText(of: history) == "note 0")
+        // Command-Z puts the removed item back and shows it.
+        try pressKey("z", modifiers: .command, in: window)
+        #expect(reviewedText(of: history) == "note 1")
+        #expect(history.visibleItems.count == 4)
+        try pressKey(.delete, in: window)
+        #expect(reviewedText(of: history) == "note 0")
         try pressKey(.leftArrow, in: window)
         #expect(reviewedText(of: history) == "note 2")
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[0].id, reactions[0].id])
