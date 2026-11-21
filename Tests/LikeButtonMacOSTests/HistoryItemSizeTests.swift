@@ -103,8 +103,12 @@ import LikeButtonCore
         calendar.locale = Locale(identifier: "en_US")
         let note = try #require(history.items.first { $0.payload == .text("cherry cake") })
         let now = start.addingTimeInterval(3600)
-        #expect(history.details(of: note, now: now, calendar: calendar)
-            == "cherry cake · \(reactions[1].title) · example.com · \(History.savedText(of: note.captureDate, now: now, calendar: calendar))")
+        // The system puts a narrow space before AM and PM.
+        let details = { (now: Date) in history.details(of: note, now: now, calendar: calendar).replacingOccurrences(of: "\u{202F}", with: " ") }
+        // Today and yesterday by name, as the list says them, and any other day in figures.
+        #expect(details(now) == "cherry cake · \(reactions[1].title) · example.com · Today, 8:02 AM")
+        #expect(details(now.addingTimeInterval(24 * 3600)) == "cherry cake · \(reactions[1].title) · example.com · Yesterday, 8:02 AM")
+        #expect(details(now.addingTimeInterval(2 * 24 * 3600)) == "cherry cake · \(reactions[1].title) · example.com · 1/15/2027, 8:02 AM")
 
         #expect(history.selectionSummary(showingCaptions: false) == "")
         history.select(note.id)
