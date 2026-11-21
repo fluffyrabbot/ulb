@@ -22,6 +22,13 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         /// Asks to turn the record of every external reaction on or off at once: the
         /// one switch over all the others, which leaves each reaction's own as it was.
         case setRecording = "set-recording"
+        /// Reports what the browser counted on a site: posts seen there for the first
+        /// time that day, and the change in the count of each external reaction given
+        /// there. Only while the person has turned the count on.
+        case countSeen = "count-seen"
+        /// Asks to turn the count of posts seen on or off, as the switch in the browser
+        /// does. The setting is the application's; the reply says how it stands.
+        case setCountingSeen = "set-counting-seen"
     }
 
     /// What the person reacted to.
@@ -55,6 +62,16 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     /// record keeps copies of (see `ExternalReaction.copy(of:at:)`). With these, `text`
     /// is the words of the post the reaction was given to.
     public var media: [Media]?
+    /// The day a count is of, as `yyyy-mm-dd` on the person's own clock; required for `count-seen`.
+    public var day: String?
+    /// The site a count is of (see `ExternalReaction.Site`); required for `count-seen`.
+    public var site: String?
+    /// How many posts were seen for the first time that day; required for `count-seen`.
+    public var seen: Int?
+    /// The change in the count of each external reaction given, by its identifier.
+    public var given: [String: Int]?
+    /// Whether posts seen are to be counted; required for `set-counting-seen`.
+    public var counting: Bool?
 
     /// A picture or video named by its address.
     public struct Media: Codable, Sendable, Equatable {
@@ -80,8 +97,18 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         title: String? = nil,
         imageURL: String? = nil,
         media: [Media]? = nil,
-        recorded: Bool? = nil
+        recorded: Bool? = nil,
+        day: String? = nil,
+        site: String? = nil,
+        seen: Int? = nil,
+        given: [String: Int]? = nil,
+        counting: Bool? = nil
     ) {
+        self.day = day
+        self.site = site
+        self.seen = seen
+        self.given = given
+        self.counting = counting
         self.media = media
         self.version = version
         self.action = action
@@ -148,12 +175,17 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// The identifiers of the external reactions whose own switch is on, in order,
     /// whatever the one over all says. Every reply carries it, with that switch.
     public var includedExternalReactions: [String]?
+    /// Whether the application counts the posts seen on sites, for the rate of
+    /// reactions given to them. Every reply carries it; it is off until the person
+    /// turns it on, and an application from before the count sends none.
+    public var countsPostsSeen: Bool?
 
     public init(
         ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, removed: Int? = nil, error: String? = nil,
         revision: String? = nil, recordedExternalReactions: [String]? = nil, recordsExternalReactions: Bool? = nil,
-        includedExternalReactions: [String]? = nil
+        includedExternalReactions: [String]? = nil, countsPostsSeen: Bool? = nil
     ) {
+        self.countsPostsSeen = countsPostsSeen
         self.ok = ok
         self.reactions = reactions
         self.saved = saved
@@ -188,6 +220,9 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     /// A request to turn a record on or off does not say which.
     case missingRecorded
     case settingNotKept
+    case invalidCount
+    case notCounted
+    case missingCounting
 
     /// The text shown to the person in the browser.
     public var message: String {
@@ -207,6 +242,9 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .notRecorded: "The record of that reaction is turned off in the application, so nothing was recorded."
         case .missingRecorded: "The request does not say whether to turn the record on or off."
         case .settingNotKept: "The setting could not be kept."
+        case .invalidCount: "The count could not be read."
+        case .notCounted: "The count of posts seen is turned off in the application, so nothing was counted."
+        case .missingCounting: "The request does not say whether to turn the count on or off."
         }
     }
 }
@@ -326,6 +364,8 @@ public enum ValidatedBrowserRequest: Sendable, Equatable {
     case withdrawExternalReaction(ExternalReactionEvent)
     case setExternalReactionRecorded(ExternalReaction, Bool)
     case setRecording(Bool)
+    case countSeen(SeenCount)
+    case setCountingSeen(Bool)
 }
 
 /// Validates a `save` request and decides what to store.
@@ -338,6 +378,7 @@ public enum BrowserCapturePlanner {
     /// Validates a decoded browser request against `reactions`, returning a typed payload for dispatch.
     public static func validate(
         _ request: BrowserRequest,
+        today: CalendarDay = CalendarDay(Date()),
         reactions: () -> [Reaction]
     ) throws -> ValidatedBrowserRequest {
         guard request.version == BrowserRequest.currentVersion else {
@@ -361,6 +402,11 @@ public enum BrowserCapturePlanner {
         case .setRecording:
             guard let recorded = request.recorded else { throw BrowserRequestError.missingRecorded }
             return .setRecording(recorded)
+        case .countSeen:
+            return .countSeen(try seenCount(in: request, today: today))
+        case .setCountingSeen:
+            guard let counting = request.counting else { throw BrowserRequestError.missingCounting }
+            return .setCountingSeen(counting)
         }
     }
 
@@ -437,6 +483,33 @@ public enum BrowserCapturePlanner {
     }
 
     /// The external reaction a request names.
+    /// The most posts one count may say were seen, and the most any reaction's count may change by.
+    public static let maximumSeenCount = 10_000
+    /// How many days before today a count may still be of: a browser that was asleep
+    /// sends what it counted when it wakes.
+    public static let countableDaysBefore = 7
+
+    /// The count a `count-seen` request reports. Its day is today, or a day of the week
+    /// before, or tomorrow, which is today on a clock that is ahead; its counts are
+    /// within bounds, and its reactions are those of its site.
+    public static func seenCount(in request: BrowserRequest, today: CalendarDay = CalendarDay(Date())) throws -> SeenCount {
+        guard let text = request.day, let day = CalendarDay(text),
+              day >= today.adding(days: -countableDaysBefore), day <= today.adding(days: 1)
+        else { throw BrowserRequestError.invalidCount }
+        guard let name = request.site, let site = ExternalReaction.Site(rawValue: name) else {
+            throw BrowserRequestError.invalidCount
+        }
+        guard let seen = request.seen, (0...maximumSeenCount).contains(seen) else { throw BrowserRequestError.invalidCount }
+        var given: [ExternalReaction: Int] = [:]
+        for (identifier, change) in request.given ?? [:] {
+            guard let external = ExternalReaction(rawValue: identifier), external.site == site,
+                  (-maximumSeenCount...maximumSeenCount).contains(change)
+            else { throw BrowserRequestError.invalidCount }
+            given[external] = change
+        }
+        return SeenCount(day: day, site: site, seen: seen, given: given)
+    }
+
     public static func externalReaction(in request: BrowserRequest) throws -> ExternalReaction {
         guard request.version == BrowserRequest.currentVersion else {
             throw BrowserRequestError.unsupportedVersion(request.version)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a person has chosen of the record of external reactions: whether any is kept
-/// at all, and which are left out. Everything is recorded until they choose otherwise:
+/// at all, and which are left out; and whether the posts seen are counted beside them. Everything is recorded until they choose otherwise:
 /// the application is for keeping what one reacts to, and what is given with a site's
 /// own control is part of that.
 public struct RecordingChoice: Equatable, Sendable {
@@ -12,13 +12,18 @@ public struct RecordingChoice: Equatable, Sendable {
     /// The identifiers of the external reactions whose own switch is off, in order.
     /// One this version does not know is one a later version kept, and stays.
     public private(set) var excludedIdentifiers: [String]
+    /// Whether the posts seen on sites are counted, for the rate of reactions given to
+    /// them (see `ReactionRateTally`). Apart from the record, and off until the person
+    /// turns it on: it counts what they look at, not what they keep.
+    public var countsPostsSeen: Bool
 
-    /// Everything recorded: how the choice stands until a person makes one.
+    /// Everything recorded and nothing counted: how the choice stands until a person makes one.
     public static let everything = RecordingChoice()
 
-    public init(isRecording: Bool = true, excludedIdentifiers: [String] = []) {
+    public init(isRecording: Bool = true, excludedIdentifiers: [String] = [], countsPostsSeen: Bool = false) {
         self.isRecording = isRecording
         self.excludedIdentifiers = Set(excludedIdentifiers).sorted()
+        self.countsPostsSeen = countsPostsSeen
     }
 
     /// Whether an external reaction's own switch is on, whatever the one over all says.

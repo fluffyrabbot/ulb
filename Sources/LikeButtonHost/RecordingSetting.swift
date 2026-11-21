@@ -35,6 +35,13 @@ package struct RecordingSetting: Sendable {
         try setChoice(changed)
     }
 
+    /// Turns the count of posts seen on or off, and keeps that.
+    package func setCountingPostsSeen(_ isCounting: Bool) throws {
+        var changed = choice()
+        changed.countsPostsSeen = isCounting
+        try setChoice(changed)
+    }
+
     /// The setting kept in a file, for a platform whose host is a program of its own
     /// with no application beside it. The file is JSON, written whole each time.
     package static func file(_ file: URL) -> RecordingSetting {
@@ -71,26 +78,31 @@ package struct RecordingSetting: Sendable {
     }
 
     /// What the file holds. A file that is missing or cannot be read holds no choice,
-    /// which is everything recorded, and so does what a file leaves out: one from
+    /// which is everything recorded and nothing counted, and so does what a file leaves out: one from
     /// before everything was recorded unless turned off says nothing this reads.
     private struct SettingsFile: Codable {
         var version = 2
         var recordsExternalReactions = true
         var excludedExternalReactions: [String] = []
+        var countsPostsSeen = false
 
         init(_ choice: RecordingChoice = .everything) {
             recordsExternalReactions = choice.isRecording
             excludedExternalReactions = choice.excludedIdentifiers
+            countsPostsSeen = choice.countsPostsSeen
         }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             recordsExternalReactions = try container.decodeIfPresent(Bool.self, forKey: .recordsExternalReactions) ?? true
             excludedExternalReactions = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
+            countsPostsSeen = try container.decodeIfPresent(Bool.self, forKey: .countsPostsSeen) ?? false
         }
 
         var choice: RecordingChoice {
-            RecordingChoice(isRecording: recordsExternalReactions, excludedIdentifiers: excludedExternalReactions)
+            RecordingChoice(
+                isRecording: recordsExternalReactions, excludedIdentifiers: excludedExternalReactions, countsPostsSeen: countsPostsSeen
+            )
         }
 
         static func read(_ file: URL) -> SettingsFile {
