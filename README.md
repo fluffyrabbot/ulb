@@ -145,7 +145,11 @@ browser extension saves into the same folders and the file manager is the histor
   Trash. The history shows each among All Items, and each record alone under Given
   Elsewhere in its sidebar; these reactions are not on the button or in a menu. To
   file one of their items under a reaction of the button, drag it onto that reaction,
-  or move it with a number in a review. Only what is given in a browser with the
+  or move it with a number in a review. To show several of these records as one, drag
+  one's row onto another's under Given Elsewhere, or choose Group With in its menu:
+  the likes on X and those on Bluesky become one row, Likes, that shows both and
+  opens to each. A group's menu has Ungroup, and a row's has Remove from Group; the
+  folders and the items in them stay as they were. Only what is given in a browser with the
   extension is seen, not what is given on a phone or in a site's own application, and
   nothing is recorded in a private window. What each site's script was written from,
   and what it does not notice, is under Decisions.
@@ -218,8 +222,8 @@ Show Reactions As setting yet. A reaction's picture is sent as it is stored, not
 scaled. A browser installed as a Flatpak or Snap package is not covered: it keeps its
 files elsewhere and may start no program outside its package.
 
-On Windows the store's own files (`.reaction.json`, `.reaction-order`, `.reaction.png`,
-`.incoming`) are hidden from the history by their leading dot, as everywhere, but
+On Windows the store's own files (`.reaction.json`, `.reaction-order`,
+`.reaction-groups`, `.reaction.png`, `.incoming`) are hidden from the history by their leading dot, as everywhere, but
 Explorer shows them: it hides by an attribute, which the program does not set.
 
 Both are verified on real machines, not only in a container: on CachyOS (x86-64,
@@ -822,6 +826,22 @@ the browser tests use both, and leave a person's store and settings alone.
   looks for what was just recorded, and read as nothing having happened. An item
   moved to a reaction of the button leaves the record. A link is called by its own
   title before its page's, as its file is named.
+- **Records are shown together as a group, and stay apart on disk.** Every gesture on
+  every site is recorded under a reaction of its own, which keeps what was done
+  exactly; nine rows of them is more than most people want to look at, so a row
+  dragged onto another shows the two as one group, and its menu parts them again. A
+  group is only which reactions are shown together, kept in the store's hidden
+  `.reaction-groups` file beside the order of the button: no folder is merged and no
+  item moves, so each item still says where it was given and how, a reaction taken
+  back on its site still finds its record, and parting a group loses nothing because
+  nothing was joined. A group is named for what its reactions share, the gesture
+  ("Likes") or the site ("X"), and otherwise for the first of them and how many more;
+  under that name each row says only what sets it apart, the site or the gesture.
+  Only these reactions are grouped, with each other: the button's are what a person
+  files under, each in its own place. The file may list a reaction whose folder is
+  gone; the group is shown without it, and has it back if that reaction is recorded
+  again. A group is closed until it is opened, and opens by itself while the window
+  shows one of its reactions, so the row of what is shown is never out of sight.
 - **The menu names what it saves.** Each kind of content has its own heading or nested
   menu, shown only where the browser reports that kind, and the chosen item alone
   decides what is stored; nothing is substituted for it.
