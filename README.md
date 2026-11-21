@@ -120,23 +120,34 @@ browser extension saves into the same folders and the file manager is the histor
   To find a video's file, the extension asks X's embedding service
   (`cdn.syndication.twimg.com`, what embedded posts are drawn from) for the post; that
   service is undocumented, and it gives nothing for protected or age-restricted posts.
-- The application keeps a record of the reactions you give on X with X's own
-  controls: likes and bookmarks, each apart from the other. A like given in a browser
-  with the extension, with X's own heart or with its L key, is filed as a link to the
-  post under `🤍 Liked on X`; a bookmark, with X's own control or its B key, under
-  `📑 Bookmarked on X`. Each is named for the post and dated to the moment, with the
-  page it was given on, and taking one back moves its link to the Trash. The history
-  shows each among All Items, and each record alone under Given Elsewhere in its
-  sidebar; these reactions are not on the button or in a menu. To file one of their
-  items under a reaction of the button, drag it onto that reaction, or move it with a
-  number in a review. Only what is given in that browser is seen, not what is given
-  on a phone or in X's own application, and nothing is recorded in a private window.
+- The application keeps a record of the reactions you give on six sites with each
+  site's own controls, each gesture apart from every other:
+
+  | Site | What is recorded | Filed under |
+  |---|---|---|
+  | X | a like (the heart, or the L key), a bookmark (its control, or the B key) | `🤍 Liked on X`, `📑 Bookmarked on X` |
+  | YouTube | a like of a video | `▶️ Liked on YouTube` |
+  | Reddit | an upvote of a post; a save of a post, on old.reddit.com only | `⬆️ Upvoted on Reddit`, `📥 Saved on Reddit` |
+  | GitHub | a star on a repository | `🌟 Starred on GitHub` |
+  | Bluesky | a like of a post, a post added to saved posts | `🩵 Liked on Bluesky`, `🦋 Saved on Bluesky` |
+  | Pinterest | a pin saved with the Save control | `📍 Saved on Pinterest` |
+
+  Each is filed as a link to what was reacted to, named for it and dated to the
+  moment, with the page it was given on; a pin is filed as its picture, with a link
+  when the picture cannot be fetched. Taking a reaction back moves its record to the
+  Trash. The history shows each among All Items, and each record alone under Given
+  Elsewhere in its sidebar; these reactions are not on the button or in a menu. To
+  file one of their items under a reaction of the button, drag it onto that reaction,
+  or move it with a number in a review. Only what is given in a browser with the
+  extension is seen, not what is given on a phone or in a site's own application, and
+  nothing is recorded in a private window. What each site's script was written from,
+  and what it does not notice, is under Decisions.
 - This record is on unless you turn it off, and one switch turns all of it off:
   Record Reactions Given on Sites, in the menu bar's menu, at the head of the Browser
   pane of the application's settings, and in the toolbar button's popup, which sets
   the application's. The Browser pane says so once, with the way out beside it. Under
-  the one switch each gesture has its own, Likes and Bookmarks under On X; turning
-  the one off leaves those as they are.
+  the one switch each site has a row, with a switch for each gesture given on it;
+  turning the one off leaves those as they are.
 
 ## Browser extension
 
@@ -322,7 +333,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a like or a bookmark given on X. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the application and offers it for download: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
 | `PageTests` | Node and Playwright tests for the page. |
@@ -642,14 +653,19 @@ the browser tests use both, and leave a person's store and settings alone.
   cancels and stops nothing, and a click counts only when the person made it, not the
   page's own script. The one site the service worker may read is X's embedding service,
   to find a video's file. Images and videos are saved only from X's two media hosts.
-  A second script, `xReactions.js`, runs on the same pages for the record of likes
-  and bookmarks, and looks at nothing until the application has said that it records
-  them, nor while their record is turned off. When a page is opened or shown
+  The record of reactions is the other standing access: `reactionWatcher.js` and one
+  script to a site run on X, YouTube, Reddit, GitHub, Bluesky and Pinterest, each on
+  its own site's hosts alone and none of them asking to read any other. That is what
+  recording by default costs: a script cannot be added to a page after the click it
+  is to notice, so each site is named in the manifest, and the browser says so when
+  the extension is installed or a site is added. The scripts look at nothing until
+  the application has said that it records a reaction, nor while its record is
+  turned off. When a page is opened or shown
   again, it has the service worker ask the application how the setting stands, and
   says nothing of the page in asking.
 - **A reaction given on a site is recorded, not saved.** A like on X is an external
   reaction: one a person gives with a site's own control. An external reaction is one
-  gesture on one site, named by both (`x-like`, `x-bookmark`), and each has a record of
+  gesture on one site, named by both (`x-like`, `reddit-upvote`), and each has a record of
   its own: a like and a bookmark of one post are two items in two folders, and an item
   says which it is the record of (`externalReaction` in its record) wherever it is
   moved. Nothing is folded together in the store; what a person wants seen together
@@ -672,27 +688,68 @@ the browser tests use both, and leave a person's store and settings alone.
   store is made under: a host is started for each like, and no reader may take a
   folder half made for a reaction of the button. A version from before this reads it
   as an ordinary reaction.
-- **A like counts when the person's own gesture is followed by the control changing
-  over.** The script reads the like control at a real click on it, or at the L key
-  with the keyboard on a post, and again a second later; it reports a like given or
-  taken back only when the control then says the other thing. So nothing is reported
-  for someone not signed in, whom X only asks to sign in; for a click a page's script
-  made; or for a post liked before the page showed it. A like X shows and then takes
-  back after more than a second, as when its server refuses, is recorded all the
-  same. X gives its pages' parts no lasting names. Two layouts are read: the earlier
-  one, with `data-testid` on each control and a `time` element in the link to a post,
-  and the one seen on 20 November 2026 by a browser not signed in, where the control
-  is a plain button whose `aria-pressed` gives its state and whose icon is named
-  `icon-heart`, and the time of posting is a plain link. Neither was tried signed in:
-  no like was ever given on X by these tests, which answer the browser for x.com
-  themselves. A bookmark is read the same way, by `icon-bookmark` and the B key; in
-  the earlier layout its control is taken to be named `bookmark` and `removeBookmark`,
-  which is remembered and was not seen. When X changes its pages, reactions go
-  unnoticed until the script is brought up to date; nothing false is recorded
-  meanwhile.
-- **A like taken back withdraws its record.** The link goes to the Trash, from where
-  it can be put back, so the folder says what is liked on X as far as this browser
-  saw. Posts are matched by their number, whatever form their address takes. A link a
+- **A reaction counts when the person's own gesture is followed by the control
+  changing over.** The watcher reads a control at a real click on it, or at the key a
+  site gives the gesture, and again a second or two later; it reports a reaction
+  given or taken back only when the control then says the other thing. So nothing is
+  reported for someone not signed in, whom a site only asks to sign in; for a click a
+  page's script made; or for a thing reacted to before the page showed it. A
+  reaction a site shows and then takes back after that, as when its server refuses,
+  is recorded all the same. Where a control's state cannot be told, nothing is
+  reported. When a site changes its pages, reactions go unnoticed there until its
+  script is brought up to date; nothing false is recorded meanwhile.
+- **Each site's script says how that site's controls are known, and one watcher does
+  the rest.** The watching, the setting, the wait and the report are the same on
+  every site (`reactionWatcher.js`); a site's own script holds only what differs: how
+  a control is recognised, how it says whether the reaction is given, and what it is
+  given to. What each was written from differs, and matters, because no reaction was
+  ever given on a real site by these tests, which answer the browser for each site
+  themselves with pages laid out as far as is known:
+  - **X** gives its pages' parts no lasting names. Two layouts are read: the earlier
+    one, with `data-testid` on each control and a `time` element in the link to a
+    post, and the one seen on 20 November 2026 by a browser not signed in, where a
+    control is a plain button whose `aria-pressed` gives its state and whose icon is
+    named (`icon-heart`, `icon-bookmark`), and the time of posting is a plain link. In
+    the earlier layout a bookmark's control is taken to be named `bookmark` and
+    `removeBookmark`, which is remembered and was not seen.
+  - **YouTube** was seen the same day, not signed in: the like control under a video
+    and the one over the player are buttons inside `like-button-view-model`, with
+    `aria-pressed`. The video is known by the page's address, a Short included; a
+    Short's control is taken to be the same and was not seen. A like of a comment is
+    not a like of the video.
+  - **Reddit** could not be opened where this was written. Its current layout is read
+    as others' published code reads it: a post is a `shreddit-post` element carrying
+    its address and title, with a `button[upvote]` in the element's own tree. How that
+    layout marks a saved post is not known, so a save is noticed only on
+    old.reddit.com, whose layout (`.thing`, `.midcol`, `.save-button`) has not changed
+    in years. A vote on a comment is left alone.
+  - **GitHub** was seen not signed in, where the control named `star-button` is a link
+    to sign in. Signed in it is taken to be a button whose icon is the filled star
+    once starred. Lists of repositories are read in the earlier layout, two forms in
+    a container marked `on`, each naming its repository.
+  - **Bluesky** was seen not signed in: controls named `likeBtn` and `postBookmarkBtn`
+    inside an element named for the post's author. Every button there carries
+    `aria-pressed`, which says only whether it is being pressed, so the state is read
+    from what the control says, in English; in another language nothing is reported.
+    A post is told from one it quotes by its author and by which link says only a
+    time.
+  - **Pinterest** shows no Save control to a browser not signed in. The control is
+    known by the name others' code knows it by (`PinBetterSaveButton`) and its state
+    by what it says, "Save" or "Saved", in English. A pin saved by choosing a board
+    from the list beside the control, and a pin taken off a board, which is done in
+    a dialog, are not noticed.
+- **A pin is recorded as its picture.** A post or a repository is found again by its
+  address; a pin is its picture, and Pinterest's pages come and go. The page's script
+  sends the address of the picture at the largest size the page offers, the
+  application fetches it, only from Pinterest's own host for pictures, and files it
+  with the pin's page as the page it is on, by which the record is found again when
+  the pin is saved twice or taken back. Where the picture cannot be had, the record
+  is a link, as for any other site.
+- **A reaction taken back withdraws its record.** The record goes to the Trash, from
+  where it can be put back, so a folder says what is liked on X, or starred on
+  GitHub, as far as this browser saw. A thing is matched by what names it whatever
+  form its address takes: a post's number, a video's identifier, a repository's
+  owner and name. A link a
   person moved to a reaction of the button is theirs and stays, and the same post
   liked again is recorded again; a post already on record is not recorded twice.
 - **Everything is recorded unless it is turned off, and one switch turns all of it
