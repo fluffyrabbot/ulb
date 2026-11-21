@@ -13,6 +13,7 @@ import LikeButtonCore
 /// the right, and the window lies to that side of the first cell.
 final class ReactionPanel: NSPanel {
     let dropView: ReactionDropView
+    private let nameLabel = ReactionNameLabel()
     private let preferences: Preferences?
     private let screenFrames: () -> [NSRect]
     private var moveObserver: (any NSObjectProtocol)?
@@ -94,6 +95,7 @@ final class ReactionPanel: NSPanel {
         }
         // Collapsed, the button can be turned to open the other way unseen.
         dropView.didCollapse = { [weak self] in self?.orientButton() }
+        dropView.highlightDidChange = { [weak self] in self?.nameHighlightedReaction() }
         // Observed only now, so the placement above is not recorded as the person's own.
         moveObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: self, queue: nil
@@ -139,6 +141,32 @@ final class ReactionPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// The name shown beside the button, of the reaction a drag is over; nil while
+    /// none is shown.
+    var shownName: String? { nameLabel.parent == nil ? nil : nameLabel.name }
+
+    /// Where the name is shown, in the coordinates of the screens.
+    var nameLabelFrame: NSRect { nameLabel.frame }
+
+    /// Shows the name of the reaction a drag is over beside its cell, and no name
+    /// when the drag is over none.
+    private func nameHighlightedReaction() {
+        guard let index = dropView.highlightedIndex, dropView.reactions.indices.contains(index) else {
+            if nameLabel.parent != nil {
+                removeChildWindow(nameLabel)
+                nameLabel.orderOut(nil)
+            }
+            return
+        }
+        nameLabel.name = dropView.reactions[index].title
+        let cell = dropView.cellRect(at: index).offsetBy(dx: frame.minX, dy: frame.minY)
+        // On no screen, which a drag cannot reach, the name simply goes above the cell.
+        let screen = screenFrames().first { $0.intersects(cell) } ?? cell.insetBy(dx: -10_000, dy: -10_000)
+        nameLabel.setFrameOrigin(ReactionNameLabel.origin(ofLabelSized: nameLabel.frame.size, naming: cell, on: screen))
+        // As a child it moves with the button and is in front of it.
+        if nameLabel.parent == nil { addChildWindow(nameLabel, ordered: .above) }
+    }
 
     /// Puts the button's first cell at an origin and the window to the side of it the
     /// button opens to there.
