@@ -433,7 +433,8 @@ package struct NativeMessagingHost: Sendable {
     /// The store's reactions as the browser draws them.
     func browserReactions() -> [BrowserReaction] {
         let style = symbolStyle()
-        return store.reactions().map { reaction in
+        // The browser offers the reactions of the button; an external one is given on its site.
+        return store.reactions().filter { !$0.isExternal }.map { reaction in
             let picture: String?
             switch ReactionFace.of(reaction, style: style, store: store) {
             case .picture(let file):
@@ -488,11 +489,41 @@ package struct NativeMessagingHost: Sendable {
                 HostLog.error("Storing a browser capture failed: \(String(describing: error))")
                 return .failure(.storeFailed)
             }
+        case .recordExternalReaction, .withdrawExternalReaction:
+            do {
+                let event = try BrowserCapturePlanner.externalReactionEvent(in: request)
+                return try request.action == .recordExternalReaction ? record(event) : withdraw(event)
+            } catch let error as BrowserRequestError {
+                return .failure(error)
+            } catch {
+                HostLog.error("Recording an external reaction failed: \(String(describing: error))")
+                return .failure(.storeFailed)
+            }
         }
     }
 
+    /// Records an external reaction that was given. One already on record is left as it
+    /// is, and the reply then names nothing stored.
+    private func record(_ event: ExternalReactionEvent) throws -> BrowserReply {
+        let item = try store.record(
+            event.externalReaction, givenTo: event.subject, title: event.title,
+            pageURL: event.pageURL, pageTitle: event.pageTitle, application: application
+        )
+        guard item != nil else { return BrowserReply(ok: true) }
+        if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(reaction) }
+        return BrowserReply(ok: true, saved: "link")
+    }
+
+    /// Withdraws the record of an external reaction that was taken back.
+    private func withdraw(_ event: ExternalReactionEvent) throws -> BrowserReply {
+        let removed = try store.withdraw(event.externalReaction, from: event.subject)
+        if removed > 0, let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(reaction) }
+        return BrowserReply(ok: true, removed: removed)
+    }
+
     private func save(_ request: BrowserRequest) async throws -> BrowserReply {
-        let reaction = try BrowserCapturePlanner.reaction(for: request, among: store.reactions())
+        // Nothing is saved by hand under an external reaction: it is no one's to choose.
+        let reaction = try BrowserCapturePlanner.reaction(for: request, among: store.reactions().filter { !$0.isExternal })
         let capture: Capture
         var downloadDirectory: URL?
         defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }

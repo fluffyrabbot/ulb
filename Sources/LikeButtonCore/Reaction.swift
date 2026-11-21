@@ -131,14 +131,26 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
     public var hasImage: Bool
     /// The name of the reaction's folder in the store.
     public var folderName: String
+    /// The external reaction this one holds the record of, by its identifier (see
+    /// `ExternalReaction`), or nil for a reaction of the button. It is kept as it was
+    /// read, so one a later version records is not taken for a reaction of the button.
+    public var externalIdentifier: String?
 
-    public init(id: String, emoji: String?, title: String, icon: ReactionIcon, hasImage: Bool = false, folderName: String? = nil) {
+    /// Whether the reaction holds the record of an external reaction. Such a reaction
+    /// is not on the button, in a menu or in the browser, and nothing is moved into it.
+    public var isExternal: Bool { externalIdentifier != nil }
+
+    public init(
+        id: String, emoji: String?, title: String, icon: ReactionIcon, hasImage: Bool = false, folderName: String? = nil,
+        externalIdentifier: String? = nil
+    ) {
         self.id = id
         self.emoji = emoji
         self.title = title
         self.icon = icon
         self.hasImage = hasImage
         self.folderName = folderName ?? Self.folderName(emoji: emoji, title: title)
+        self.externalIdentifier = externalIdentifier
     }
 
     /// The folder name a reaction with this emoji and title is given, in the Unicode
@@ -240,7 +252,8 @@ public enum ReactionProblem: Error, Equatable, Sendable {
         if let existing = others.first(where: { Reaction.isSameTitle($0.title, trimmed) }) {
             return .duplicateTitle(existing.title)
         }
-        if identifier == nil, reactions.count >= Reaction.maximumCount { return .tooMany }
+        // The button holds the reactions that are its own; an external one takes no place.
+        if identifier == nil, reactions.filter({ !$0.isExternal }).count >= Reaction.maximumCount { return .tooMany }
         return nil
     }
 }

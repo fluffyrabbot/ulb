@@ -1,0 +1,171 @@
+import Foundation
+import Testing
+@testable import LikeButtonCore
+
+/// External reactions: what an address names, the reaction a store files them under,
+/// and their recording and withdrawal.
+@Suite struct ExternalReactionTests {
+    private let date = Date(timeIntervalSince1970: 1_800_000_000.25)
+    private let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/2123520987698270687")!, key: "2123520987698270687")
+    private let timeline = URL(string: "https://x.com/home")!
+
+    @Test(arguments: [
+        "https://x.com/NASA/status/2123520987698270687",
+        "https://twitter.com/NASA/status/2123520987698270687",
+        "http://www.x.com/NASA/status/2123520987698270687",
+        "https://mobile.twitter.com/NASA/status/2123520987698270687/photo/1",
+        "https://x.com/NASA/status/2123520987698270687?s=20#m",
+    ])
+    func everyFormOfAPostsAddressNamesThePostInOneForm(address: String) throws {
+        #expect(ExternalReaction.likeOnX.subject(at: try #require(URL(string: address))) == post)
+    }
+
+    @Test func aPostWithoutItsAuthorIsNamedByItsNumber() throws {
+        let subject = try #require(ExternalReaction.likeOnX.subject(at: URL(string: "https://x.com/i/web/status/42")!))
+        #expect(subject.key == "42")
+        #expect(subject.address.absoluteString == "https://x.com/i/status/42")
+    }
+
+    @Test(arguments: [
+        "https://x.com/NASA",
+        "https://x.com/home",
+        "https://x.com/NASA/status/",
+        "https://x.com/NASA/status/abc",
+        "https://x.com/NASA/likes/2123520987698270687",
+        "https://x.com/a-b/status/1",
+        "https://x.com/aNameLongerThanXAllows/status/1",
+        "https://example.com/NASA/status/2123520987698270687",
+        "https://x.com.example.com/NASA/status/2123520987698270687",
+        "https://notx.com/NASA/status/2123520987698270687",
+        "ftp://x.com/NASA/status/2123520987698270687",
+        "file:///NASA/status/2123520987698270687",
+    ])
+    func anyOtherAddressNamesNothingALikeIsGivenTo(address: String) throws {
+        #expect(ExternalReaction.likeOnX.subject(at: try #require(URL(string: address))) == nil)
+    }
+
+    @Test func theFirstRecordMakesAReactionOfItsOwnThatIsNotOfTheButton() throws {
+        let temporary = try TemporaryStore()
+        #expect(temporary.store.reaction(holding: .likeOnX) == nil)
+
+        let item = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", pageURL: timeline, pageTitle: "Home / X", date: date))
+
+        let reaction = try #require(temporary.store.reaction(holding: .likeOnX))
+        #expect(reaction.id == "x-like")
+        #expect(reaction.folderName == "🤍 Liked on X")
+        #expect(reaction.icon == ReactionIcon(name: "brand-x", tint: .gray))
+        #expect(reaction.isExternal)
+        #expect(temporary.store.reactionRecordInFile(of: temporary.store.folder(of: reaction))?.external == "x-like")
+        // The reactions of the button are as they were, in their order, and the store needs nothing done.
+        #expect(temporary.store.reactions().filter { !$0.isExternal } == Reaction.standard)
+        #expect(temporary.store.reactionsIfPrepared()?.count == Reaction.standard.count + 1)
+        #expect(temporary.names(in: temporary.store.incomingDirectory) == [])
+
+        #expect(item.id == "🤍 Liked on X/\(ItemStore.datePrefix(of: date)) NASA on X.\(LinkFile.filenameExtension)")
+        #expect(item.reactionIdentifier == "x-like")
+        #expect(item.payload == .link(post.address))
+        #expect(item.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
+        #expect(item.provenance == Provenance(method: .externalReaction, title: "NASA on X", pageURL: timeline, pageTitle: "Home / X"))
+        #expect(try temporary.store.items() == [item])
+    }
+
+    @Test func aSubjectAlreadyOnRecordIsNotRecordedAgainWhateverFormItsAddressTakes() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X", date: date)
+        let again = try #require(ExternalReaction.likeOnX.subject(at: URL(string: "https://twitter.com/nasa/status/2123520987698270687/photo/1")!))
+        #expect(try temporary.store.record(.likeOnX, givenTo: again, title: "NASA on X", date: date.addingTimeInterval(60)) == nil)
+        #expect(try temporary.store.items().count == 1)
+
+        let other = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/7")!, key: "7")
+        #expect(try temporary.store.record(.likeOnX, givenTo: other, date: date) != nil)
+        #expect(try temporary.store.items().count == 2)
+    }
+
+    @Test func withdrawingMovesTheRecordToTheTrashAndLeavesWhatWasMovedToAnotherReaction() throws {
+        let temporary = try TemporaryStore()
+        #expect(try temporary.store.withdraw(.likeOnX, from: post) == 0)
+
+        let other = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/7")!, key: "7")
+        let kept = try #require(try temporary.store.record(.likeOnX, givenTo: other, title: "Kept", date: date))
+        let recorded = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "Withdrawn", date: date))
+        #expect(try temporary.store.withdraw(.likeOnX, from: post) == 1)
+        #expect(try temporary.store.items() == [kept])
+        #expect(temporary.names(in: temporary.trash) == [(recorded.id as NSString).lastPathComponent])
+        #expect(try temporary.store.withdraw(.likeOnX, from: post) == 0)
+
+        // A record a person moved under a reaction of the button is theirs: it stays.
+        let moved = try temporary.store.move(kept, to: "heart")
+        #expect(try temporary.store.withdraw(.likeOnX, from: other) == 0)
+        #expect(try temporary.store.items() == [moved])
+        // And the reaction given again is recorded again.
+        #expect(try temporary.store.record(.likeOnX, givenTo: other, date: date) != nil)
+    }
+
+    @Test func aRenamedFolderStillHoldsTheRecordAndATitleTakenIsLeftToItsFolder() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.addReaction(emoji: nil, title: "liked on x", icon: ReactionIcon(name: "heart", tint: .red))
+        try temporary.store.record(.likeOnX, givenTo: post, date: date)
+        var reaction = try #require(temporary.store.reaction(holding: .likeOnX))
+        #expect(reaction.title == "Liked on X 2")
+
+        reaction.title = "Posts I liked"
+        reaction.emoji = "🐦"
+        let renamed = try temporary.store.updateReaction(reaction)
+        #expect(renamed.externalIdentifier == "x-like")
+        #expect(temporary.store.reaction(holding: .likeOnX)?.folderName == "🐦 Posts I liked")
+        #expect(try temporary.store.record(.likeOnX, givenTo: post, date: date) == nil)
+        #expect(try temporary.store.items().map(\.reactionIdentifier) == ["x-like"])
+    }
+
+    @Test func anExternalReactionTakesNoPlaceOnTheButtonAndIsNeverTheLastReaction() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.record(.likeOnX, givenTo: post, date: date)
+        let icon = ReactionIcon(name: "music", tint: .purple)
+        for number in Reaction.standard.count..<Reaction.maximumCount {
+            try temporary.store.addReaction(emoji: nil, title: "Reaction \(number)", icon: icon)
+        }
+        #expect(temporary.store.reactions().filter { !$0.isExternal }.count == Reaction.maximumCount)
+        #expect(throws: ReactionProblem.tooMany) { try temporary.store.addReaction(emoji: nil, title: "One more", icon: icon) }
+        // Its title is still taken: two folders cannot have one name.
+        #expect(throws: ReactionProblem.duplicateTitle("Liked on X")) {
+            try temporary.store.addReaction(emoji: nil, title: "liked on x", icon: icon)
+        }
+
+        for reaction in temporary.store.reactions().filter({ !$0.isExternal }).dropFirst() {
+            try temporary.store.removeReaction(reaction.id)
+        }
+        #expect(throws: ItemStore.StoreError.lastReaction) { try temporary.store.removeReaction("thumbs-up") }
+        try temporary.store.removeReaction("x-like")
+        #expect(temporary.store.reactions().map(\.id) == ["thumbs-up"])
+    }
+
+    @Test func anExternalReactionALaterVersionRecordsIsKeptAsItIsRead() throws {
+        let temporary = try TemporaryStore()
+        let folder = temporary.store.rootDirectory.appending(path: "Liked on YouTube", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"version":1,"id":"youtube-like","icon":{"name":"brand-youtube","tint":"red"},"external":"youtube-like"}"#.utf8)
+            .write(to: temporary.store.reactionRecordFile(in: folder))
+
+        let reaction = try #require(try temporary.store.prepareReactions().first { $0.id == "youtube-like" })
+        #expect(reaction.isExternal)
+        // Writing its record again, as an edit does, keeps what it holds the record of.
+        try temporary.store.writeRecord(of: reaction)
+        #expect(temporary.store.reactionRecordInFile(of: folder)?.external == "youtube-like")
+    }
+
+    @Test func recordsMadeFromManyThreadsAtOnceShareOneReaction() async throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for number in 1...12 {
+                group.addTask {
+                    let subject = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/\(number)")!, key: "\(number)")
+                    try store.record(.likeOnX, givenTo: subject)
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(store.reactions().filter(\.isExternal).map(\.folderName) == ["🤍 Liked on X"])
+        #expect(try store.items().count == 12)
+    }
+}

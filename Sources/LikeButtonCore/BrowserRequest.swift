@@ -12,6 +12,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         case listReactions = "list-reactions"
         /// Asks to store content under a reaction.
         case save
+        /// Reports that the person gave an external reaction, to be recorded.
+        case recordExternalReaction = "record-external-reaction"
+        /// Reports that the person took an external reaction back, so its record is withdrawn.
+        case withdrawExternalReaction = "withdraw-external-reaction"
     }
 
     /// What the person reacted to.
@@ -24,12 +28,16 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     /// The identifier of the chosen reaction; required for `save`.
     public var reaction: String?
     public var kind: Kind?
-    /// The address of the image, video or link.
+    /// The address of the image, video or link, or of what an external reaction was given to.
     public var url: String?
     /// The selected text.
     public var text: String?
     public var pageURL: String?
     public var pageTitle: String?
+    /// The identifier of the external reaction given or taken back (see `ExternalReaction`).
+    public var externalReaction: String?
+    /// What an external reaction was given to is called, as its page names it.
+    public var title: String?
 
     public init(
         version: Int = BrowserRequest.currentVersion,
@@ -39,7 +47,9 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         url: String? = nil,
         text: String? = nil,
         pageURL: String? = nil,
-        pageTitle: String? = nil
+        pageTitle: String? = nil,
+        externalReaction: String? = nil,
+        title: String? = nil
     ) {
         self.version = version
         self.action = action
@@ -49,6 +59,8 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         self.text = text
         self.pageURL = pageURL
         self.pageTitle = pageTitle
+        self.externalReaction = externalReaction
+        self.title = title
     }
 }
 
@@ -80,17 +92,25 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// The reactions to offer, in answer to `list-reactions`.
     public var reactions: [BrowserReaction]?
     /// What was stored, in answer to `save`: `image`, `file` (a video), `link` or `text`.
+    /// In answer to `record-external-reaction` it is `link`, or absent when the record
+    /// already held one.
     public var saved: String?
+    /// How many items were moved to the Trash, in answer to `withdraw-external-reaction`.
+    public var removed: Int?
     public var error: String?
     /// Names the reactions and how they are drawn as they are now. It differs from an
     /// earlier reply's when anything about them changed, so the browser knows to read
     /// them again. Every reply carries it.
     public var revision: String?
 
-    public init(ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, error: String? = nil, revision: String? = nil) {
+    public init(
+        ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, removed: Int? = nil, error: String? = nil,
+        revision: String? = nil
+    ) {
         self.ok = ok
         self.reactions = reactions
         self.saved = saved
+        self.removed = removed
         self.error = error
         self.revision = revision
     }
@@ -109,6 +129,10 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case missingContent
     case unsupportedAddress
     case storeFailed
+    case missingExternalReaction
+    case unknownExternalReaction(String)
+    /// The address names nothing the external reaction is given to.
+    case notSubject
 
     /// The text shown to the person in the browser.
     public var message: String {
@@ -121,6 +145,10 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .missingContent: "There is nothing to save."
         case .unsupportedAddress: "Only http and https addresses can be saved."
         case .storeFailed: "The item could not be stored."
+        case .missingExternalReaction: "The request does not say which reaction was given."
+        case .unknownExternalReaction(let identifier):
+            "The reaction \"\(identifier)\" is not one this application records. Update the application."
+        case .notSubject: "That address is not of something the reaction is given to, so nothing was recorded."
         }
     }
 }
@@ -195,6 +223,17 @@ public struct BrowserMediaDownload: Sendable, Equatable {
     public var fallback: Capture {
         Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle)
     }
+}
+
+/// An external reaction given or taken back, as a request reports it, once validated.
+public struct ExternalReactionEvent: Sendable, Equatable {
+    public let externalReaction: ExternalReaction
+    public let subject: ExternalReaction.Subject
+    /// What the subject is called.
+    public let title: String?
+    /// The page the reaction was given on, when that is not the subject's own page.
+    public let pageURL: URL?
+    public let pageTitle: String?
 }
 
 /// What to do with a `save` request.
@@ -273,6 +312,34 @@ public enum BrowserCapturePlanner {
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
             return .capture(Capture(content: .link(pageURL), title: pageTitle))
         }
+    }
+
+    /// Validates a request that reports an external reaction. The address must name
+    /// something that reaction is given to, on the site's own hosts; the page is left
+    /// out when it is the subject's own, since it then says nothing more.
+    public static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
+        guard request.version == BrowserRequest.currentVersion else {
+            throw BrowserRequestError.unsupportedVersion(request.version)
+        }
+        guard let identifier = request.externalReaction, !identifier.isEmpty else {
+            throw BrowserRequestError.missingExternalReaction
+        }
+        guard let external = ExternalReaction(rawValue: identifier) else {
+            throw BrowserRequestError.unknownExternalReaction(String(identifier.prefix(64)))
+        }
+        guard let string = request.url else { throw BrowserRequestError.missingContent }
+        guard let address = webAddress(string) else { throw BrowserRequestError.unsupportedAddress }
+        guard let subject = external.subject(at: address) else { throw BrowserRequestError.notSubject }
+        let pageURL = request.pageURL.flatMap(webAddress).flatMap { page in
+            external.subject(at: page)?.key == subject.key ? nil : page
+        }
+        return ExternalReactionEvent(
+            externalReaction: external,
+            subject: subject,
+            title: request.title.flatMap(title),
+            pageURL: pageURL,
+            pageTitle: pageURL == nil ? nil : request.pageTitle.flatMap(title)
+        )
     }
 
     /// The string as an `http` or `https` address with a host, or `nil`.
