@@ -34,14 +34,17 @@ browser extension saves into the same folders and the file manager is the histor
   shows it either way; one without an emoji shows its icon either way.
 - The history has a sidebar of every reaction and every kind (images, videos, links,
   text, other files), each with how many items it holds, and lists items under the day
-  they were saved. Images, videos and documents show Quick Look thumbnails. The search
-  field (Command-F) finds items by any of the words in their name, title, page, web
-  addresses or text. Click to select, Command-click to add or remove, Shift-click for
-  a run; the arrow keys move the selection (with Shift, they extend it), Command-A
-  selects everything, Space opens Quick Look, which follows the arrow keys, Return or
-  a double click opens, and Command-Delete moves the selection to the Trash. Drag an
-  item out of the window to give it to another application.
-- The grouping menu in the history's header gathers the items shown by the session,
+  they were saved. Images, videos and documents show Quick Look thumbnails. The
+  window's title is the part of the history shown, with how many items under it, and
+  its toolbar holds the layouts, the review and the search field. The search field
+  (Command-F) finds items by any of the words in their name, title, page, web
+  addresses or text, and Return there goes back to the items. Click to select,
+  Command-click to add or remove, Shift-click for a run; the arrow keys move the
+  selection (with Shift, they extend it), Command-A selects everything, Space opens
+  Quick Look, which follows the arrow keys, Return or a double click opens, and
+  Command-Delete moves the selection to the Trash. Drag an item out of the window to
+  give it to another application.
+- The View menu in the history's toolbar gathers the items shown by the session,
   day, week or month they were saved in, or by the site or the application they came
   from. A session is one sitting: it lasts until more than half an hour passes without
   a save, and is headed by its day and its first and last times. Sites and
@@ -64,7 +67,7 @@ browser extension saves into the same folders and the file manager is the histor
 - Command-Z in the history takes back the latest move or removal, and
   Shift-Command-Z makes it again. A removed item comes back from the Trash to where it
   was, selected.
-- Review, in the history's header or Command-R, goes through the items shown one at a
+- Review, in the history's toolbar or Command-R, goes through the items shown one at a
   time, each drawn as large as the window allows, starting at the selected item. A
   number moves the item to the reaction in that place and goes on to the next; the
   number of the reaction it is under keeps it there and goes on. Right Arrow keeps it
@@ -417,9 +420,16 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   an image saved from a post belongs to the post's site, not to the server holding its
   file. What was saved from the clipboard has no application on record and is gathered
   as Clipboard. Under any heading but a day's, a cell gives the date with the time. The
-  menu is a symbol, as the Finder's is, because the grouping's name left the search
-  field no room at the window's narrowest; the choice is the user default
+  menu is a symbol, as the Finder's is; the choice is the user default
   `HistoryGrouping`.
+- **The history's title, toolbar and search field are the window's own.** The view
+  declares them and the system lays them out in the title bar beside the sidebar
+  (`sceneBridgingOptions`), so the window has one bar, not a title bar over a header
+  of its own, and the search field is the system's, with its clear button and its
+  place in the toolbar. The application has no Edit menu to carry Command-F, so the
+  window takes the key and gives it to the toolbar's search field. Where a window is
+  too narrow for the whole toolbar, the system keeps the search field and puts the
+  View menu and Review in the toolbar's overflow menu; Command-R works all the same.
 - **The list is the same items in another order, on rows that behave as cells do.** It
   is not a table view: rows and cells take clicks, the drag and the menu through one
   modifier (`ItemInteraction`), and the list's order is one more case of the order

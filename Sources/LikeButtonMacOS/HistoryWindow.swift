@@ -3,10 +3,13 @@ import LikeButtonCore
 import Quartz
 import SwiftUI
 
-/// The window the history is shown in. It answers Quick Look for the selected items,
-/// and passes the arrow keys pressed in the Quick Look panel back to the history, so
-/// the preview follows the selection as it does in the Finder. Quick Look calls its
-/// data source and delegate on the main thread, which `@preconcurrency` checks at run time.
+/// The window the history is shown in. Its title and toolbar are the history's own:
+/// what is shown and how many, the choice of layout, the review and the search field,
+/// which the system takes from `HistoryView` and lays out beside the sidebar. It
+/// answers Quick Look for the selected items, and passes the arrow keys pressed in the
+/// Quick Look panel back to the history, so the preview follows the selection as it
+/// does in the Finder. Quick Look calls its data source and delegate on the main
+/// thread, which `@preconcurrency` checks at run time.
 final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
     let history: History
 
@@ -18,13 +21,37 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
             backing: .buffered,
             defer: false
         )
+        // Until the history names the section it shows.
         title = "History"
-        contentViewController = NSHostingController(rootView: HistoryView(history: history))
+        toolbarStyle = .unified
+        let controller = NSHostingController(rootView: HistoryView(history: history))
+        // The history's title, toolbar and search field become the window's.
+        controller.sceneBridgingOptions = [.title, .toolbars]
+        contentViewController = controller
         setContentSize(NSSize(width: 960, height: 620))
         contentMinSize = NSSize(width: 620, height: 380)
         isReleasedWhenClosed = false
         center()
         setFrameAutosaveName("History")
+    }
+
+    // MARK: - Search
+
+    /// The search field of the toolbar.
+    var searchField: NSSearchField? {
+        toolbar?.items.lazy.compactMap { ($0 as? NSSearchToolbarItem)?.searchField }.first
+    }
+
+    /// Command-F finds, as in every other window: the application has no Edit menu to
+    /// carry the key, so the window takes it.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        if event.type == .keyDown, modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f",
+           let item = toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            item.beginSearchInteraction()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     // MARK: - Quick Look

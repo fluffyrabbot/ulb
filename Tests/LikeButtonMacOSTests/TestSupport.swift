@@ -170,3 +170,20 @@ func render(_ history: History, size: NSSize, named name: String) async throws -
     }
     return bitmap
 }
+
+/// A drawing of a whole window, title bar and toolbar with its content, written to
+/// `LIKE_BUTTON_RENDER_DIRECTORY` when that is set. The window is never shown, so its
+/// toolbar is drawn as an inactive window's is, and a scrolling grid inside it is not
+/// drawn at all: this shows the toolbar, and `render(_:size:named:)` the content.
+@MainActor
+func render(_ window: NSWindow, named name: String) throws -> NSBitmapImageRep {
+    // The frame around the content holds the title bar, and so the toolbar.
+    let frame = try #require(window.contentView?.superview)
+    let bitmap = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+    frame.cacheDisplay(in: frame.bounds, to: bitmap)
+    if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {
+        let url = URL(fileURLWithPath: directory, isDirectory: true).appending(path: "\(name).png")
+        try bitmap.representation(using: .png, properties: [:])?.write(to: url)
+    }
+    return bitmap
+}

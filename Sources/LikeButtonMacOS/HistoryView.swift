@@ -5,6 +5,11 @@ import UniformTypeIdentifiers
 
 /// The history window: a sidebar of reactions, kinds and sites, and the items of the chosen
 /// one, searched, grouped by day and selectable from the keyboard.
+///
+/// What is shown and how many, the choice of layout, the review and the search field
+/// are the window's title and toolbar, as in the Finder: `HistoryWindow` has the
+/// system put them there. Drawn in a bare view, as most tests draw it, the history is
+/// its sidebar and its items alone.
 struct HistoryView: View {
     @Bindable var history: History
 
@@ -130,7 +135,7 @@ struct HistorySidebar: View {
 
 struct HistoryContent: View {
     @Bindable var history: History
-    private enum Field: Hashable { case grid, search }
+    private enum Field: Hashable { case grid }
     @FocusState private var focus: Field?
     /// The item the grid is to scroll to, which a key moved the selection to.
     @State private var revealedItem: Item.ID?
@@ -145,20 +150,22 @@ struct HistoryContent: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            // The grid and the review take the keyboard as one view: were each to take
-            // it for itself, it would be left behind with the one that goes away.
-            ZStack {
-                if history.isReviewing { HistoryReview(history: history) } else { content }
-            }
-            .focusable()
-            .focusEffectDisabled()
-            .focused($focus, equals: .grid)
-            .onKeyPress(phases: .down) { press in history.isReviewing ? respondInReview(to: press) : respond(to: press) }
-            .onAppear { if focus == nil { focus = .grid } }
+        // The grid and the review take the keyboard as one view: were each to take
+        // it for itself, it would be left behind with the one that goes away.
+        ZStack {
+            if history.isReviewing { HistoryReview(history: history) } else { content }
         }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focus, equals: .grid)
+        .onKeyPress(phases: .down) { press in history.isReviewing ? respondInReview(to: press) : respond(to: press) }
+        .onAppear { if focus == nil { focus = .grid } }
+        .navigationTitle(sectionTitle)
+        .navigationSubtitle(countTitle)
+        .toolbar { toolbar }
+        .searchable(text: $history.searchText, placement: .toolbar, prompt: "Search")
+        // Return in the search field gives the keyboard back to the items it found.
+        .onSubmit(of: .search) { focus = .grid }
     }
 
     private func respondInReview(to press: KeyPress) -> KeyPress.Result {
@@ -216,17 +223,10 @@ struct HistoryContent: View {
         focus = .grid
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text(sectionTitle).font(.headline).lineLimit(1).truncationMode(.tail)
-            Text(countTitle)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            Spacer(minLength: 8)
-            // By its symbol alone, as the Finder's is: beside the sidebar at the window's
-            // narrowest, the layout's or the grouping's name would leave the search field
-            // no room.
+    /// The window's toolbar: the choice of layout and the review. The search field is
+    /// put beside them by `searchable`, and Command-F reaches it through the window.
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 Picker("View", selection: $history.layout) {
                     ForEach(HistoryLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbolName).tag($0) }
@@ -239,42 +239,17 @@ struct HistoryContent: View {
                 .pickerStyle(.inline)
                 .disabled(history.layout == .list)
             } label: {
-                Image(systemName: history.layout.symbolName)
+                Label("View", systemImage: history.layout.symbolName)
             }
-            .fixedSize()
             .help("View: \(layoutTitle)")
             .accessibilityLabel("View")
             .accessibilityValue(layoutTitle)
+        }
+        ToolbarItem(placement: .primaryAction) {
             Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
                 .keyboardShortcut("r")
                 .disabled(!history.isReviewing && history.visibleItems.isEmpty)
                 .help(history.isReviewing ? "Go back to all the items" : "Go through the items one at a time")
-            HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $history.searchText)
-                    .textFieldStyle(.plain)
-                    .focused($focus, equals: .search)
-                    .onSubmit { focus = .grid }
-                if !history.searchText.isEmpty {
-                    Button { history.searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("Clear the search")
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .frame(minWidth: 80, maxWidth: 240)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        // Command-F finds, as in every other window.
-        .background {
-            Button("Find") { focus = .search }
-                .keyboardShortcut("f")
-                .opacity(0)
-                .accessibilityHidden(true)
         }
     }
 
