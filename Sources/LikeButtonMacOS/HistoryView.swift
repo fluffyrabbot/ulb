@@ -327,8 +327,7 @@ struct HistoryContent: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
-                                    // How much came from one origin is part of what its heading says.
-                                    if !history.grouping.isByTime {
+                                    if history.grouping.headingStatesItemCount {
                                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
                                     }
                                 }
@@ -647,7 +646,7 @@ struct ItemCell: View {
     /// which gives the day, and the date with it under any other.
     private var caption: String {
         let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
-        let saved = item.captureDate.formatted(date: history.grouping == .day ? .omitted : .abbreviated, time: .shortened)
+        let saved = item.captureDate.formatted(date: history.grouping.headingStatesDay ? .omitted : .abbreviated, time: .shortened)
         return [origin, saved].compactMap { $0 }.joined(separator: " · ")
     }
 }

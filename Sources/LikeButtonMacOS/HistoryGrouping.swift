@@ -4,19 +4,20 @@ import LikeButtonCore
 /// The visible items gathered under one heading.
 struct HistoryGroup: Identifiable, Equatable {
     /// What the items share, told apart from every other group's: the start of a span
-    /// of time, a site or an application.
+    /// of time or of a session, a site or an application.
     let id: String
     let title: String
     let items: [Item]
 }
 
-/// What the history gathers its items by: the span of time they were saved in, or
-/// where they came from.
+/// What the history gathers its items by: the session or the span of time they were
+/// saved in, or where they came from.
 enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
-    case day, week, month, site, application
+    case session, day, week, month, site, application
 
     var title: String {
         switch self {
+        case .session: "Session"
         case .day: "Day"
         case .week: "Week"
         case .month: "Month"
@@ -31,20 +32,50 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
         case .day: .day
         case .week: .weekOfYear
         case .month: .month
-        case .site, .application: nil
+        case .session, .site, .application: nil
         }
     }
 
     /// Whether the groups are spans of time, which leaves the items in the order they
     /// were saved; a grouping by origin brings each origin's items together.
-    var isByTime: Bool { calendarComponent != nil }
+    var isByTime: Bool { self != .site && self != .application }
+
+    /// Whether a heading says how many items are under it. A day's, a week's or a
+    /// month's does not; how much one sitting or one origin gave is part of what its
+    /// heading says.
+    var headingStatesItemCount: Bool { calendarComponent == nil }
+
+    /// Whether a heading gives the day its items were saved, so that an item under it
+    /// needs only the time.
+    var headingStatesDay: Bool { self == .day || self == .session }
 
     /// Gathers items, given newest first, into groups in the order the window shows them.
     ///
     /// Spans of time follow from the newest. Origins follow by their newest item, so
     /// what was saved last is still at the top, and within one the items are newest
     /// first; the items with no such origin come last.
-    func groups(of items: [Item], now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
+    ///
+    /// Sessions are those of `all`, the items these were chosen from, which is these
+    /// when nil: a session is one sitting of saving, whatever part of it is shown.
+    func groups(of items: [Item], among all: [Item]? = nil, now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
+        if self == .session {
+            let sessions = Self.sessions(of: all ?? items)
+            var spans: [(session: DateInterval, items: [Item])] = []
+            for item in items {
+                let session = sessions[item.id] ?? DateInterval(start: item.captureDate, duration: 0)
+                if let last = spans.indices.last, spans[last].session == session {
+                    spans[last].items.append(item)
+                } else {
+                    spans.append((session, [item]))
+                }
+            }
+            return spans.map { span in
+                HistoryGroup(
+                    id: "\(rawValue) \(span.session.start.timeIntervalSince1970)",
+                    title: Self.title(of: span.session, now: now, calendar: calendar), items: span.items
+                )
+            }
+        }
         if let component = calendarComponent {
             var spans: [(start: Date, items: [Item])] = []
             for item in items {
@@ -84,7 +115,7 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     /// and for an item that has none.
     func origin(of item: Item) -> String? {
         switch self {
-        case .day, .week, .month: nil
+        case .session, .day, .week, .month: nil
         case .site: Self.site(of: item)
         case .application: Self.application(of: item)
         }
@@ -114,6 +145,52 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     static func application(of item: Item) -> String? {
         if let name = item.provenance.application?.name, !name.isEmpty { return name }
         return item.provenance.method == .clipboard ? "Clipboard" : nil
+    }
+
+    // MARK: - Sessions
+
+    /// The longest pause between one save and the next within a session.
+    static let sessionPause: TimeInterval = 30 * 60
+
+    /// The session each item was saved in: one sitting, which lasts for as long as no
+    /// save comes more than `sessionPause` after the one before it. A session is the
+    /// span from its first save to its last, and of one item it has no length.
+    static func sessions(of items: [Item]) -> [Item.ID: DateInterval] {
+        var sessions: [Item.ID: DateInterval] = [:]
+        var sitting: [Item] = []
+        func close() {
+            guard let newest = sitting.first, let oldest = sitting.last else { return }
+            let session = DateInterval(start: oldest.captureDate, end: newest.captureDate)
+            for item in sitting { sessions[item.id] = session }
+            sitting = []
+        }
+        for item in items.sorted(by: { $0.captureDate > $1.captureDate }) {
+            if let previous = sitting.last, previous.captureDate.timeIntervalSince(item.captureDate) > sessionPause { close() }
+            sitting.append(item)
+        }
+        close()
+        return sessions
+    }
+
+    /// The heading of a session: the day it began, as a day is headed, and the times
+    /// of its first and last save, or the one time when they are in the same minute.
+    static func title(of session: DateInterval, now: Date, calendar: Calendar) -> String {
+        let day = HistoryGrouping.day.title(ofSpanStarting: session.start, now: now, calendar: calendar)
+        let locale = calendar.locale ?? .current
+        let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let times: String
+        if calendar.isDate(session.start, equalTo: session.end, toGranularity: .minute) {
+            times = session.start.formatted(time)
+        } else if calendar.isDate(session.start, inSameDayAs: session.end) {
+            times = (session.start..<session.end).formatted(
+                Date.IntervalFormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            )
+        } else {
+            // Past midnight the system writes both dates out; the heading has the day
+            // already, and the second time is plainly of the next.
+            times = "\(session.start.formatted(time)) – \(session.end.formatted(time))"
+        }
+        return "\(day), \(times)"
     }
 
     // MARK: - Spans of time

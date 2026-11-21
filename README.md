@@ -37,11 +37,13 @@ browser extension saves into the same folders and the file manager is the histor
   selects everything, Space opens Quick Look, which follows the arrow keys, Return or
   a double click opens, and Command-Delete moves the selection to the Trash. Drag an
   item out of the window to give it to another application.
-- The grouping menu in the history's header gathers the items shown by the day, week
-  or month they were saved, or by the site or the application they came from. Sites
-  and applications are in the order of their newest item, each with how many items it
-  holds, and the arrow keys and a review follow the order shown. The choice is kept
-  for the next launch.
+- The grouping menu in the history's header gathers the items shown by the session,
+  day, week or month they were saved in, or by the site or the application they came
+  from. A session is one sitting: it lasts until more than half an hour passes without
+  a save, and is headed by its day and its first and last times. Sites and
+  applications are in the order of their newest item, and the arrow keys and a review
+  follow the order shown. Sessions, sites and applications each say how many items
+  they hold. The choice is kept for the next launch.
 - Under Sources the sidebar lists the sites items were saved from, each with how many,
   the site with the most first. A click on one shows what came from it, to search,
   group, sort or review as any other part of the history. Eight are listed until Show
@@ -429,6 +431,19 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   read from the file when a row first shows it and kept until the folder is read
   again. The choices are the user defaults `HistoryLayout`, `HistorySortColumn` and
   `HistorySortAscending`.
+- **A session is a sitting of saving, and is the same whatever part of it is shown.**
+  Saves belong to one session for as long as none comes more than thirty minutes
+  after the one before (`HistoryGrouping.sessionPause`); a pause of exactly thirty
+  minutes does not end it. Thirty minutes is the common cut for a session of activity,
+  long enough to read what was just saved and short enough to keep the morning from
+  the afternoon. Sessions are found among all the items, not among those shown: two
+  items under one reaction forty minutes apart are one sitting when something saved
+  between them under another reaction joins them, and each section and each search
+  shows its part under the heading of the whole. Nothing is stored: sessions follow
+  from the dates the items already carry. A heading gives the day the session began
+  as a day's heading does, then its first and last times, or one time when they are
+  in the same minute; past midnight it gives the two times and not the system's two
+  full dates. As under a day, a cell gives the time alone.
 - **A source is a site, named as the grouping by site names it.** One definition
   (`HistoryGrouping.site(of:)`) says which site an item is of, so the sidebar, the
   grouping and the list's column cannot disagree: the page's host before that of the
