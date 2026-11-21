@@ -49,6 +49,18 @@ package struct RecordingSetting: Sendable {
         )
     }
 
+    /// An environment variable that names a file to keep the setting in, in place of
+    /// wherever the platform's application keeps it. As with the store's location, the
+    /// browser starts the host and gives it no launch arguments of ours; the tests use
+    /// it to leave a person's own setting alone.
+    package static let environmentKey = "LIKE_BUTTON_SETTINGS_FILE"
+
+    /// The setting kept in the file the environment names, or nil when it names none.
+    package static func replaced(environment: [String: String] = ProcessInfo.processInfo.environment) -> RecordingSetting? {
+        guard let path = environment[environmentKey], !path.isEmpty else { return nil }
+        return .file(URL(fileURLWithPath: path))
+    }
+
     /// The file `like-button-host` keeps the setting in: `settings.json` in a directory
     /// of its own where programs keep their settings on the platform (see
     /// `BrowserIntegration.supportDirectory`).
