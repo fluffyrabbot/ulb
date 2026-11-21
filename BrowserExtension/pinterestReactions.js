@@ -3,11 +3,12 @@
 //
 // As seen signed in on 20 November 2026, the Save control is a button inside an element
 // named `quick-save-button`, on a pin in a list once the pointer is over it and beside
-// the pin a page is of, and it says "Save". It is taken to say "Saved" once the pin is
-// on a board, which was not seen: the account had saved nothing. In another language
-// nothing is reported. The names others' published code knows the control by are read
-// too. A pin saved by choosing a board from the list beside the control, and a pin
-// taken off a board, which Pinterest does in a dialog, are not noticed.
+// the pin a page is of. It says "Save", and "Saved" once the pin is saved; among one's
+// own pins it says "Save" again. In another language nothing is reported. The names
+// others' published code knows the control by are read too. A pin saved by choosing a
+// board from the list beside the control, and a pin taken off a board, which Pinterest
+// does in a dialog, are not noticed. One pin saved from a list that day was recorded
+// as its picture, at the size Pinterest calls the original.
 //
 // A pin in a list is the element named `pin`, which holds a link to the pin's own page
 // at `/pin/number/` and its picture. The pin a page is of is laid out in the element
@@ -90,7 +91,8 @@
         if (!link) return null;
         number = pinNumber(new URL(link.href).pathname);
         image = listed.querySelector("img");
-        title = collapsed(link.getAttribute("aria-label")) || collapsed(image?.alt);
+        // The link says the pin's title and that it leads to the pin's page.
+        title = collapsed(link.getAttribute("aria-label")).replace(/ pin page$/i, "") || collapsed(image?.alt);
       } else {
         number = pinNumber(location.pathname);
         if (!number) return null;

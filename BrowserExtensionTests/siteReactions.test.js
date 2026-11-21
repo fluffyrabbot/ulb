@@ -275,7 +275,7 @@ const PICTURE = "a7/66/56/a76656e966b1958f568d63c3f1c05aec.jpg";
  * A pin's own page, as seen signed in on 20 November 2026. The pin the page is of is
  * laid out in an item of the same grid the pins under it are in, and links to no page
  * of its own; its Save control is beside it, named as the one on every pin in the list
- * is. The control is taken to say "Saved" once the pin is on a board. Of the pins
+ * is, and says "Saved" once the pin is saved, as one pin saved that day did. Of the pins
  * under it one has no link, one has its control under a name others' code knows, and
  * one has it in German.
  */
@@ -293,7 +293,7 @@ ${STYLE}
   <div data-test-id="closeup-title"><div data-test-id="pinTitle"><h1>Goodbye Live   Tweeting, Hello Live Pinning</h1></div></div>
 </div></div></div>
 <div id="listed" data-grid-item="true"><div data-test-id="pin"><div data-test-id="pinWrapper">
-  <a href="/pin/485825878526052520/" aria-label="What a cute animal"><img width="60" height="60" alt="an animal"
+  <a href="/pin/485825878526052520/" aria-label="What a cute animal pin page"><img width="60" height="60" alt="an animal"
     src="https://i.pinimg.com/236x/df/09/e9/listed.jpg"
     srcset="https://i.pinimg.com/236x/df/09/e9/listed.jpg 1x, https://i.pinimg.com/474x/df/09/e9/listed.jpg 2x, https://i.pinimg.com/originals/df/09/e9/listed.jpg 4x"></a>
   <div data-test-id="contentLayer"><div data-test-id="quick-save-button"><button type="button" aria-label="Save"><div>Save</div></button></div></div>
