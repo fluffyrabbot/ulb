@@ -242,7 +242,7 @@ test("the manifest's standing site access is a script on each site reactions are
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
   // Each site has the shared watcher and its own script, and X its bar besides.
   assert.deepEqual(manifest.content_scripts.map((script) => script.js), [
-    ["mediaBar.js", "reactionWatcher.js", "xReactions.js"],
+    ["xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"],
     ["reactionWatcher.js", "youtubeReactions.js"],
     ["reactionWatcher.js", "redditReactions.js"],
     ["reactionWatcher.js", "githubReactions.js"],

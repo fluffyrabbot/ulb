@@ -12,9 +12,9 @@ import Testing
         let outlines = try #require(TablerIconSet.outlines)
         let side = 24.0
         let height = outlines.ascender - outlines.descender
-        #expect(TablerIcons.catalog.count > 5000)
+        #expect(TablerIconSet.catalog.count > 5000)
         var differing: [String] = []
-        for icon in TablerIcons.catalog {
+        for icon in TablerIconSet.catalog {
             guard let system = TablerIcons.path(named: icon.name, side: side),
                   let glyph = outlines.glyph(of: icon.codePoint),
                   let segments = outlines.outline(ofGlyph: glyph)

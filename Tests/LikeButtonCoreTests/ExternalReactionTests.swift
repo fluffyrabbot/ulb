@@ -55,7 +55,7 @@ import Testing
         #expect(reaction.folderName == "🤍 Liked on X")
         #expect(reaction.icon == ReactionIcon(name: "brand-x", tint: .gray))
         #expect(reaction.isExternal)
-        #expect(temporary.store.reactionRecordInFile(of: temporary.store.folder(of: reaction))?.external == "x-like")
+        #expect(temporary.store.reactionRecord(of: temporary.store.folder(of: reaction))?.external == "x-like")
         // The reactions of the button are as they were, in their order, and the store needs nothing done.
         #expect(temporary.store.reactions().filter { !$0.isExternal } == Reaction.standard)
         #expect(temporary.store.reactionsIfPrepared()?.count == Reaction.standard.count + 1)
@@ -223,7 +223,7 @@ import Testing
         #expect(reaction.isExternal)
         // Writing its record again, as an edit does, keeps what it holds the record of.
         try temporary.store.writeRecord(of: reaction)
-        #expect(temporary.store.reactionRecordInFile(of: folder)?.external == "mastodon-favourite")
+        #expect(temporary.store.reactionRecord(of: folder)?.external == "mastodon-favourite")
     }
 
     @Test func recordsMadeFromManyThreadsAtOnceShareOneReaction() async throws {

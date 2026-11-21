@@ -50,6 +50,24 @@ const api = globalThis.browser ?? globalThis.chrome;
 /** The menu clicks this worker has not yet answered: a reload now would lose their saves. */
 let savesInFlight = 0;
 
+/** Tracks an asynchronous save/record promise in `savesInFlight`. */
+async function trackInFlight(promise) {
+  savesInFlight += 1;
+  try {
+    return await promise;
+  } finally {
+    savesInFlight -= 1;
+  }
+}
+
+/** Sends `request` to the native host and syncs context menus/settings from its reply. */
+async function sendToHostAndSyncMenus(request) {
+  const reply = await sendToHost(api, request);
+  if (reply.notConnected) await rebuildMenus();
+  else await rebuildMenusIfChanged(reply);
+  return reply;
+}
+
 function createMenuItem(properties) {
   // The callback reads lastError so a duplicate identifier is not reported as unchecked.
   api.contextMenus.create(properties, () => void api.runtime.lastError);
@@ -220,9 +238,7 @@ async function saveFromMenuClick(info, tab, target) {
     await showOutcome(NOTHING_TO_SAVE_REPLY, menu.name, tab);
     return;
   }
-  const reply = await sendToHost(api, request);
-  if (reply.notConnected) await rebuildMenus();
-  else await rebuildMenusIfChanged(reply);
+  const reply = await sendToHostAndSyncMenus(request);
   await showOutcome(reply, menu.name, tab);
 }
 
@@ -250,9 +266,7 @@ async function saveFromMediaBar(message, tab) {
     await showOutcome(resolved.failure, menuName, tab);
     return resolved.failure;
   }
-  const reply = await sendToHost(api, saveRequestForMedia(tab, message.reaction, message.media.kind, resolved.address));
-  if (reply.notConnected) await rebuildMenus();
-  else await rebuildMenusIfChanged(reply);
+  const reply = await sendToHostAndSyncMenus(saveRequestForMedia(tab, message.reaction, message.media.kind, resolved.address));
   await showOutcome(reply, menuName, tab);
   const title = outcomeTitle(reply, menuName);
   return { ...reply, complete: reply.ok && reply.saved === saveMenu(menuName).storedAs, title };
@@ -301,9 +315,7 @@ async function reportExternalReaction(message, tab) {
   }
   const request = externalReactionRequest(tab, message, await copiesDescribed(message));
   if (!request) return { ok: false, error: "The page named nothing to record." };
-  const reply = await sendToHost(api, request);
-  if (reply.notConnected) await rebuildMenus();
-  else await rebuildMenusIfChanged(reply);
+  const reply = await sendToHostAndSyncMenus(request);
   await showOutcomeTitle(reply, externalReactionOutcomeTitle(reply, message), tab);
   return reply;
 }
@@ -312,12 +324,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Only this extension's own scripts, running in a tab, send these.
   if (sender.id !== api.runtime.id || !sender.tab) return;
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
-    savesInFlight += 1;
-    reportExternalReaction(message, sender.tab)
-      .then(sendResponse)
-      .finally(() => {
-        savesInFlight -= 1;
-      });
+    trackInFlight(reportExternalReaction(message, sender.tab).then(sendResponse));
     return true;
   }
   if (message?.type === RECORDED_CHECK_MESSAGE_TYPE) {
@@ -333,12 +340,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === MEDIA_BAR_SAVE_MESSAGE_TYPE) {
-    savesInFlight += 1;
-    saveFromMediaBar(message, sender.tab)
-      .then(sendResponse)
-      .finally(() => {
-        savesInFlight -= 1;
-      });
+    trackInFlight(saveFromMediaBar(message, sender.tab).then(sendResponse));
     return true;
   }
 });
@@ -350,10 +352,5 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   }
   const target = menuItemTarget(info.menuItemId);
   if (!target) return;
-  savesInFlight += 1;
-  try {
-    await saveFromMenuClick(info, tab, target);
-  } finally {
-    savesInFlight -= 1;
-  }
+  await trackInFlight(saveFromMenuClick(info, tab, target));
 });

@@ -15,6 +15,32 @@ import Testing
         #expect(TablerIconSet.svg(named: "no-such-icon", fill: "#000000") == nil)
     }
 
+    @Test func everyIconTheApplicationSuggestsExists() {
+        let suggested = Reaction.standard.map(\.icon.name)
+            + ReactionIcon.byEmoji.values.map(\.name)
+            + ReactionIcon.byWord.values.map(\.name)
+            + ["mood-smile"]
+        for name in suggested {
+            #expect(TablerIconSet.byName[name] != nil, "\(name)")
+        }
+    }
+
+    @Test func theSuggestedIconsLeadWithTheCurrentOneAndAreEachListedOnce() {
+        let suggested = TablerIconSet.suggested(first: "rocket").map(\.name)
+        #expect(suggested.first == "rocket")
+        #expect(suggested.dropFirst().prefix(5) == ["thumb-up", "heart", "star", "bookmark", "mood-happy"])
+        #expect(Set(suggested).count == suggested.count)
+        #expect(suggested.count > 40)
+    }
+
+    @Test func aSearchNeedsEveryWordInTheNameOrTags() {
+        let hearts = TablerIconSet.search("heart")
+        #expect(hearts.contains { $0.name == "heart" })
+        #expect(TablerIconSet.search("HEART broken").contains { $0.name == "heart-broken" })
+        #expect(TablerIconSet.search("").count == TablerIconSet.catalog.count)
+        #expect(TablerIconSet.search("zzzz-no-such-icon").isEmpty)
+    }
+
     /// The page's copy of some outlines was written from what a Mac draws from the
     /// font. Read here from the font's own tables, on any platform, they are the same.
     @Test func outlinesReadFromTheFontAreTheOnesAMacDraws() throws {

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import LikeButtonCore
 import Quartz
 import SwiftUI
@@ -13,7 +14,12 @@ import SwiftUI
 final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
     let history: History
 
-    init(history: History) {
+    init(
+        history: History,
+        onEditReactions: @escaping () -> Void = {
+            NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
+        }
+    ) {
         self.history = history
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 620),
@@ -24,7 +30,7 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
         // Until the history names the section it shows.
         title = "History"
         toolbarStyle = .unified
-        let controller = NSHostingController(rootView: HistoryView(history: history))
+        let controller = NSHostingController(rootView: HistoryView(history: history, onEditReactions: onEditReactions))
         // The history's title, toolbar and search field become the window's.
         controller.sceneBridgingOptions = [.title, .toolbars]
         contentViewController = controller
@@ -108,10 +114,10 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
         guard event.type == .keyDown else { return false }
         let extending = event.modifierFlags.contains(.shift)
         switch Int(event.keyCode) {
-        case 123: history.moveSelection(by: -1, extending: extending)
-        case 124: history.moveSelection(by: 1, extending: extending)
-        case 126: history.moveSelection(vertically: -1, extending: extending)
-        case 125: history.moveSelection(vertically: 1, extending: extending)
+        case kVK_LeftArrow: history.moveSelection(by: -1, extending: extending)
+        case kVK_RightArrow: history.moveSelection(by: 1, extending: extending)
+        case kVK_UpArrow: history.moveSelection(vertically: -1, extending: extending)
+        case kVK_DownArrow: history.moveSelection(vertically: 1, extending: extending)
         default: return false
         }
         panel.reloadData()

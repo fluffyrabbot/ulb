@@ -50,12 +50,4 @@ public enum StoreLocation {
         XDGDirectories.downloads()
         #endif
     }
-
-    #if canImport(Darwin)
-    /// Where versions before the store moved to the Downloads folder kept it, in their
-    /// format. Those versions ran only on a Mac.
-    public static var legacyDirectory: URL {
-        URL.applicationSupportDirectory.appending(path: reverseDomainName, directoryHint: .isDirectory)
-    }
-    #endif
 }

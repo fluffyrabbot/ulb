@@ -318,12 +318,58 @@ public enum BrowserCapturePlan: Sendable, Equatable {
     case download(BrowserMediaDownload)
 }
 
+/// A validated browser request ready for execution by the native messaging host.
+public enum ValidatedBrowserRequest: Sendable, Equatable {
+    case listReactions
+    case save(reaction: Reaction, plan: BrowserCapturePlan)
+    case recordExternalReaction(ExternalReactionEvent)
+    case withdrawExternalReaction(ExternalReactionEvent)
+    case setExternalReactionRecorded(ExternalReaction, Bool)
+    case setRecording(Bool)
+}
+
 /// Validates a `save` request and decides what to store.
 public enum BrowserCapturePlanner {
     public static let maximumTextLength = 100_000
     public static let maximumTitleLength = 1_000
     public static let maximumAddressLength = 8_192
     public static let maximumInlineImageSize = 20 * 1024 * 1024
+
+    /// Validates a decoded browser request against `reactions`, returning a typed payload for dispatch.
+    public static func validate(
+        _ request: BrowserRequest,
+        reactions: () -> [Reaction]
+    ) throws -> ValidatedBrowserRequest {
+        guard request.version == BrowserRequest.currentVersion else {
+            throw BrowserRequestError.unsupportedVersion(request.version)
+        }
+        switch request.action {
+        case .listReactions:
+            return .listReactions
+        case .save:
+            // Nothing is saved by hand under an external reaction: it is no one's to choose.
+            let reaction = try reaction(for: request, among: reactions().filter { !$0.isExternal })
+            return .save(reaction: reaction, plan: try plan(for: request))
+        case .recordExternalReaction:
+            return .recordExternalReaction(try externalReactionEvent(in: request))
+        case .withdrawExternalReaction:
+            return .withdrawExternalReaction(try externalReactionEvent(in: request))
+        case .setExternalReactionRecorded:
+            let external = try externalReaction(in: request)
+            guard let recorded = request.recorded else { throw BrowserRequestError.missingRecorded }
+            return .setExternalReactionRecorded(external, recorded)
+        case .setRecording:
+            guard let recorded = request.recorded else { throw BrowserRequestError.missingRecorded }
+            return .setRecording(recorded)
+        }
+    }
+
+    public static func validate(
+        _ request: BrowserRequest,
+        reactions: [Reaction]
+    ) throws -> ValidatedBrowserRequest {
+        try validate(request) { reactions }
+    }
 
     public static func reaction(for request: BrowserRequest, among reactions: [Reaction]) throws -> Reaction {
         guard let identifier = request.reaction, !identifier.isEmpty else {

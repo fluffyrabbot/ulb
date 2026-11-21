@@ -58,8 +58,15 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     /// Sessions are those of `all`, the items these were chosen from, which is these
     /// when nil: a session is one sitting of saving, whatever part of it is shown.
     func groups(of items: [Item], among all: [Item]? = nil, now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
+        let sessions = self == .session ? Self.sessions(of: all ?? items) : [:]
+        return groups(of: items, sessions: sessions, now: now, calendar: calendar)
+    }
+
+    /// Gathers items using precomputed `sessions` when grouping by session.
+    func groups(
+        of items: [Item], sessions: [Item.ID: DateInterval], now: Date = Date(), calendar: Calendar = .current
+    ) -> [HistoryGroup] {
         if self == .session {
-            let sessions = Self.sessions(of: all ?? items)
             var spans: [(session: DateInterval, items: [Item])] = []
             for item in items {
                 let session = sessions[item.id] ?? DateInterval(start: item.captureDate, duration: 0)
@@ -160,6 +167,11 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     /// save comes more than `sessionPause` after the one before it. A session is the
     /// span from its first save to its last, and of one item it has no length.
     static func sessions(of items: [Item]) -> [Item.ID: DateInterval] {
+        let isDescending = zip(items, items.dropFirst()).allSatisfy { $0.captureDate >= $1.captureDate }
+        return sessions(ofSortedNewestFirst: isDescending ? items : items.sorted(by: { $0.captureDate > $1.captureDate }))
+    }
+
+    static func sessions(ofSortedNewestFirst items: [Item]) -> [Item.ID: DateInterval] {
         var sessions: [Item.ID: DateInterval] = [:]
         var sitting: [Item] = []
         func close() {
@@ -168,7 +180,7 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
             for item in sitting { sessions[item.id] = session }
             sitting = []
         }
-        for item in items.sorted(by: { $0.captureDate > $1.captureDate }) {
+        for item in items {
             if let previous = sitting.last, previous.captureDate.timeIntervalSince(item.captureDate) > sessionPause { close() }
             sitting.append(item)
         }
