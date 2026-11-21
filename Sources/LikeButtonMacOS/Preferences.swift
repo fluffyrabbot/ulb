@@ -14,6 +14,7 @@ struct Preferences {
     static let historySortAscendingKey = "HistorySortAscending"
     static let recordsExternalReactionsKey = "RecordsExternalReactions"
     static let excludedExternalReactionsKey = "ExcludedExternalReactions"
+    static let countsPostsSeenKey = "CountsPostsSeen"
     static let hasAnsweredRecordingNoticeKey = "HasAnsweredRecordingNotice"
 
     let defaults: UserDefaults
@@ -72,18 +73,20 @@ struct Preferences {
     }
 
     /// What the person has chosen of the record of external reactions: everything is
-    /// recorded until they choose otherwise. The native messaging host, the same
+    /// recorded, and the posts seen are not counted, until they choose otherwise. The native messaging host, the same
     /// executable, reads the same setting, and sets it when a switch in the browser asks.
     var recordingChoice: RecordingChoice {
         get {
             RecordingChoice(
                 isRecording: defaults.object(forKey: Self.recordsExternalReactionsKey) as? Bool ?? true,
-                excludedIdentifiers: defaults.stringArray(forKey: Self.excludedExternalReactionsKey) ?? []
+                excludedIdentifiers: defaults.stringArray(forKey: Self.excludedExternalReactionsKey) ?? [],
+                countsPostsSeen: defaults.bool(forKey: Self.countsPostsSeenKey)
             )
         }
         nonmutating set {
             defaults.set(newValue.isRecording, forKey: Self.recordsExternalReactionsKey)
             defaults.set(newValue.excludedIdentifiers, forKey: Self.excludedExternalReactionsKey)
+            defaults.set(newValue.countsPostsSeen, forKey: Self.countsPostsSeenKey)
         }
     }
 

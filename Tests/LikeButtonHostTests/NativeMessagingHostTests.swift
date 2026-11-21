@@ -47,6 +47,7 @@ import LikeButtonCore
     private func host(
         _ temporary: TemporaryStore,
         changes: Recorder<Reaction> = Recorder(),
+        rateChanges: Recorder<Void> = Recorder(),
         style: SymbolStyle = .emoji,
         fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia? = { _ in nil }
     ) -> NativeMessagingHost {
@@ -55,9 +56,16 @@ import LikeButtonCore
             symbolStyle: { style },
             recording: recording(temporary),
             downloader: MediaDownloader(fetch: fetch),
+            rates: ratesFile(temporary),
+            ratesDidChange: { rateChanges.record(()) },
             application: browser,
             itemsDidChange: { changes.record($0) }
         )
+    }
+
+    /// The file a test's host keeps its counts of reaction rates in, beside the store.
+    private func ratesFile(_ temporary: TemporaryStore) -> ReactionRateFile {
+        ReactionRateFile(url: temporary.directory.appending(path: "settings/reaction-rates.json"))
     }
 
     /// The file a test's host keeps its setting in, beside the store.
@@ -835,14 +843,15 @@ import LikeButtonCore
 }
 
 extension BrowserReply {
-    /// The reply without what every reply carries, the revision and the external
-    /// reactions recorded, to compare with an expected one.
+    /// The reply without what every reply carries, the revision, the external
+    /// reactions recorded and whether posts seen are counted, to compare with an expected one.
     var outcome: BrowserReply {
         var reply = self
         reply.revision = nil
         reply.recordedExternalReactions = nil
         reply.recordsExternalReactions = nil
         reply.includedExternalReactions = nil
+        reply.countsPostsSeen = nil
         return reply
     }
 }
@@ -855,4 +864,78 @@ private func everyExternalReaction(but excluded: ExternalReaction...) -> [Extern
 /// The same by identifier, in the order a reply lists them.
 private func everyIdentifier(but excluded: ExternalReaction...) -> [String] {
     ExternalReaction.allCases.filter { !excluded.contains($0) }.map(\.rawValue).sorted()
+}
+
+// MARK: - The count of posts seen
+
+extension NativeMessagingHostTests {
+    /// A count of posts seen on X today, with a like given there.
+    private func countReport(day: CalendarDay = CalendarDay(Date()), seen: Int = 3, given: String = #"{"x-like":1}"#) -> String {
+        #"{"version":1,"action":"count-seen","day":"\#(day)","site":"x","seen":\#(seen),"given":\#(given)}"#
+    }
+
+    @Test func postsSeenAreCountedOnlyOnceThePersonTurnsTheCountOn() async throws {
+        let temporary = try TemporaryStore()
+        let rateChanges = Recorder<Void>()
+        let host = host(temporary, rateChanges: rateChanges)
+
+        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(listed.countsPostsSeen == false)
+        #expect(await host.reply(to: message(countReport())).outcome == .failure(.notCounted))
+        #expect(ratesFile(temporary).tally() == ReactionRateTally())
+
+        let turnedOn = await host.reply(to: message(#"{"version":1,"action":"set-counting-seen","counting":true}"#))
+        #expect(turnedOn.outcome == BrowserReply(ok: true))
+        #expect(turnedOn.countsPostsSeen == true)
+        // The count is apart from the record: turning it on leaves what is recorded as it was.
+        #expect(turnedOn.recordedExternalReactions == everyIdentifier())
+
+        #expect(await host.reply(to: message(countReport())).outcome == BrowserReply(ok: true))
+        #expect(await host.reply(to: message(countReport(seen: 5, given: #"{"x-like":-1,"x-bookmark":1}"#))).ok)
+        let today = CalendarDay(Date())
+        #expect(ratesFile(temporary).tally().entries == [
+            ReactionRateTally.Entry(day: today, site: .x, seen: 8, given: [.bookmarkOnX: 1]),
+        ])
+        #expect(rateChanges.values.count == 2)
+
+        let turnedOff = await host.reply(to: message(#"{"version":1,"action":"set-counting-seen","counting":false}"#))
+        #expect(turnedOff.countsPostsSeen == false)
+        #expect(await host.reply(to: message(countReport())).outcome == .failure(.notCounted))
+        #expect(ratesFile(temporary).tally().entries.first?.seen == 8)
+    }
+
+    @Test func aCountThatCannotBeTrustedCountsNothing() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        try recording(temporary).setCountingPostsSeen(true)
+        let today = CalendarDay(Date())
+        for refused in [
+            countReport(day: today.adding(days: 2)),
+            countReport(day: today.adding(days: -8)),
+            countReport(seen: -1),
+            countReport(seen: 10_001),
+            // A reaction of another site is not counted on this one.
+            countReport(given: #"{"reddit-upvote":1}"#),
+            countReport(given: #"{"mastodon-favourite":1}"#),
+            #"{"version":1,"action":"count-seen","day":"2026-02-30","site":"x","seen":1}"#,
+            #"{"version":1,"action":"count-seen","day":"\#(today)","site":"mastodon","seen":1}"#,
+            #"{"version":1,"action":"count-seen","day":"\#(today)","site":"x"}"#,
+        ] {
+            #expect(await host.reply(to: message(refused)).outcome == .failure(.invalidCount), "\(refused)")
+        }
+        #expect(await host.reply(to: message(#"{"version":1,"action":"set-counting-seen"}"#)).outcome == .failure(.missingCounting))
+        #expect(ratesFile(temporary).tally() == ReactionRateTally())
+        // A day of the week before is still counted: a browser asleep sends what it counted on waking.
+        #expect(await host.reply(to: message(countReport(day: today.adding(days: -7)))).ok)
+    }
+
+    @Test func theCountIsKeptInTheSettingsFileWithTheRestOfTheChoice() throws {
+        let temporary = try TemporaryStore()
+        let setting = recording(temporary)
+        try setting.setIncluded(.likeOnX, false)
+        try setting.setCountingPostsSeen(true)
+        #expect(setting.choice() == RecordingChoice(isRecording: true, excludedIdentifiers: ["x-like"], countsPostsSeen: true))
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: settingsFile(temporary))) as? [String: Any]
+        #expect(written?["countsPostsSeen"] as? Bool == true)
+    }
 }

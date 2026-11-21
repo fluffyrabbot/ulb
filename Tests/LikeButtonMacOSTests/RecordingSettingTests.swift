@@ -138,7 +138,9 @@ import LikeButtonCore
         let host = NativeMessagingHost(
             store: temporary.store, symbolStyle: { .emoji },
             recording: .ofApplication(defaults: { defaults }, settingsDidChange: { announcements.add() }),
-            downloader: MediaDownloader(fetch: { _ in nil }), application: nil, itemsDidChange: { _ in }
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
+            application: nil, itemsDidChange: { _ in }
         )
         let list = Data(#"{"version":1,"action":"list-reactions"}"#.utf8)
         let like = Data(#"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1"}"#.utf8)

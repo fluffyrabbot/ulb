@@ -71,6 +71,7 @@ import Testing
         let host = NativeMessagingHost(
             store: temporary.store, symbolStyle: { .icons }, recording: .file(temporary.directory.appending(path: "settings.json")),
             downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
             application: nil, itemsDidChange: { _ in },
             picture: { ReactionArtwork.pictureData(from: $0, side: NativeMessagingHost.browserPictureSide) }
         )

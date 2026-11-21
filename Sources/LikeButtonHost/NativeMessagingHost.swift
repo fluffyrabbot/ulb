@@ -15,6 +15,10 @@ package struct NativeMessagingHost: Sendable {
     package static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
     /// Posted to other processes when the host changes a setting the application keeps.
     package static let settingsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.settings-did-change")
+    /// Posted to other processes when the host adds to the counts of reaction rates.
+    package static let reactionRatesDidChangeNotification = Notification.Name(
+        "io.github.fluffyrabbot.universal-like-button.reaction-rates-did-change"
+    )
 
     /// What the notification carries: the reaction used and the store written to, so an
     /// application showing a different store ignores it.
@@ -50,6 +54,10 @@ package struct NativeMessagingHost: Sendable {
     /// Which external reactions are recorded, as the application keeps it.
     let recording: RecordingSetting
     let downloader: MediaDownloader
+    /// Where the counts of posts seen and reactions given are kept.
+    let rates: ReactionRateFile
+    /// Tells a running application that the counts changed.
+    let ratesDidChange: @Sendable () -> Void
     /// The browser that started the host.
     let application: SourceApplication?
     let itemsDidChange: @Sendable (Reaction) -> Void
@@ -62,10 +70,14 @@ package struct NativeMessagingHost: Sendable {
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
         downloader: MediaDownloader,
+        rates: ReactionRateFile,
+        ratesDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (Reaction) -> Void,
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) {
+        self.rates = rates
+        self.ratesDidChange = ratesDidChange
         self.store = store
         self.symbolStyle = symbolStyle
         self.recording = recording
@@ -98,6 +110,8 @@ package struct NativeMessagingHost: Sendable {
             symbolStyle: symbolStyle,
             recording: RecordingSetting.replaced() ?? recording,
             downloader: .live,
+            rates: .located(in: BrowserIntegration.supportDirectory()),
+            ratesDidChange: ratesAnnouncement(),
             application: parentApplication(),
             itemsDidChange: announcement(of: storeDirectory),
             picture: picture
@@ -119,6 +133,20 @@ package struct NativeMessagingHost: Sendable {
         }
         #else
         return { _ in }
+        #endif
+    }
+
+    /// What tells a running application that the counts of reaction rates changed. As
+    /// with items, only the Mac has an application to tell.
+    static func ratesAnnouncement() -> @Sendable () -> Void {
+        #if os(macOS)
+        return {
+            DistributedNotificationCenter.default().postNotificationName(
+                reactionRatesDidChangeNotification, object: nil, userInfo: nil, deliverImmediately: true
+            )
+        }
+        #else
+        return {}
         #endif
     }
 
@@ -214,6 +242,7 @@ package struct NativeMessagingHost: Sendable {
         reply.recordedExternalReactions = choice.recorded.map(\.rawValue).sorted()
         reply.recordsExternalReactions = choice.isRecording
         reply.includedExternalReactions = choice.included.map(\.rawValue).sorted()
+        reply.countsPostsSeen = choice.countsPostsSeen
         if reply.reactions != nil { reply.reactions = reactions }
         return reply
     }
@@ -319,6 +348,28 @@ package struct NativeMessagingHost: Sendable {
                 return BrowserReply(ok: true)
             } catch {
                 HostLog.error("Keeping the setting of the record failed: \(String(describing: error))")
+                return .failure(.settingNotKept)
+            }
+
+        case .countSeen(let count):
+            // As with the record, the browser counts only while it last heard the count is
+            // on; the setting may have been turned off since, and it is the application's.
+            guard recording.choice().countsPostsSeen else { return .failure(.notCounted) }
+            do {
+                try rates.add(count)
+                ratesDidChange()
+                return BrowserReply(ok: true)
+            } catch {
+                HostLog.error("Adding to the counts of reaction rates failed: \(String(describing: error))")
+                return .failure(.storeFailed)
+            }
+
+        case .setCountingSeen(let counting):
+            do {
+                try recording.setCountingPostsSeen(counting)
+                return BrowserReply(ok: true)
+            } catch {
+                HostLog.error("Keeping the setting of the count failed: \(String(describing: error))")
                 return .failure(.settingNotKept)
             }
         }
