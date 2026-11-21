@@ -105,10 +105,12 @@ import LikeButtonCore
         let now = start.addingTimeInterval(3600)
         // The system puts a narrow space before AM and PM.
         let details = { (now: Date) in history.details(of: note, now: now, calendar: calendar).replacingOccurrences(of: "\u{202F}", with: " ") }
-        // Today and yesterday by name, as the list says them, and any other day in figures.
+        // Today, yesterday and the past week's days by name, as the list says them,
+        // and any other day in figures.
         #expect(details(now) == "cherry cake · \(reactions[1].title) · example.com · Today, 8:02 AM")
         #expect(details(now.addingTimeInterval(24 * 3600)) == "cherry cake · \(reactions[1].title) · example.com · Yesterday, 8:02 AM")
-        #expect(details(now.addingTimeInterval(2 * 24 * 3600)) == "cherry cake · \(reactions[1].title) · example.com · 1/15/2027, 8:02 AM")
+        #expect(details(now.addingTimeInterval(2 * 24 * 3600)) == "cherry cake · \(reactions[1].title) · example.com · Friday, 8:02 AM")
+        #expect(details(now.addingTimeInterval(7 * 24 * 3600)) == "cherry cake · \(reactions[1].title) · example.com · 1/15/2027, 8:02 AM")
 
         #expect(history.selectionSummary(showingCaptions: false) == "")
         history.select(note.id)

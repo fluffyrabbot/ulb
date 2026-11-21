@@ -158,7 +158,7 @@ import LikeButtonCore
 
     /// The report this guards against: every row gave its date in figures, "11/20/2026,
     /// 7:41 PM", so the items of today were not told at a glance from older ones.
-    @Test func theListSaysTodayAndYesterdayByNameAndAnyOtherDayInFigures() throws {
+    @Test func theListSaysTodayYesterdayAndTheWeekdaysOfThePastWeekByNameAndAnyOtherDayInFigures() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
         calendar.locale = Locale(identifier: "en_US")
@@ -176,7 +176,14 @@ import LikeButtonCore
         // yesterday though fewer than ten hours ago, and early the day before is not.
         #expect(saved(try moment(14, 23, 59), now: now) == "Yesterday, 11:59 PM")
         #expect(saved(try moment(14, 0, 0), now: now) == "Yesterday, 12:00 AM")
-        #expect(saved(try moment(13, 23, 59), now: now) == "1/13/2027, 11:59 PM")
+        // Within the past week, by the weekday, as a day's heading names it: the 15th
+        // of January 2027 is a Friday.
+        #expect(saved(try moment(13, 23, 59), now: now) == "Wednesday, 11:59 PM")
+        #expect(saved(try moment(9, 8, 0), now: now) == "Saturday, 8:00 AM")
+        // A week ago is on today's weekday, and named by its date.
+        #expect(saved(try moment(8, 23, 59), now: now) == "1/8/2027, 11:59 PM")
+        // A moment later than now, as a clock set back can leave one, is not today.
+        #expect(saved(try moment(16, 8, 0), now: now) == "1/16/2027, 8:00 AM")
         #expect(saved(try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 19, minute: 41))), now: now) == "11/20/2026, 7:41 PM")
     }
 

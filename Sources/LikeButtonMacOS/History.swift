@@ -202,8 +202,10 @@ final class History {
         }
     }
 
-    /// When an item was saved, as the list says it: today and yesterday by name with
-    /// the time, as the Finder does, and any other day as a date in figures.
+    /// When an item was saved, as the list and the line under the grid say it: today
+    /// and yesterday by name with the time, as the Finder does, a day within the past
+    /// week by its weekday, as a day's heading names it, and any other day as a date in
+    /// figures. Six days ago is named; a week ago, on the same weekday as today, is not.
     static func savedText(of date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let today = calendar.startOfDay(for: now)
         let daysAgo = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day
@@ -213,6 +215,7 @@ final class History {
         switch daysAgo {
         case 0: return "Today, \(time)"
         case 1: return "Yesterday, \(time)"
+        case .some(2..<7): return "\(date.formatted(style.weekday(.wide))), \(time)"
         default: return date.formatted(style.year().month(.defaultDigits).day().hour().minute())
         }
     }
