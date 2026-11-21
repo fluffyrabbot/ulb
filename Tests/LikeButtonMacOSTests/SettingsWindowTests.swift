@@ -16,6 +16,7 @@ import LikeButtonHost
         let removePreferences: () -> Void
         let catalog: ReactionCatalog
         let clickController: ClickController
+        let recordingController: RecordingController
         let window: SettingsWindow
 
         @MainActor
@@ -27,7 +28,8 @@ import LikeButtonHost
             clickController = ClickController(
                 preferences: preferences, captureController: CaptureController(store: temporaryStore.store)
             )
-            window = SettingsWindow(catalog: catalog, clickController: clickController) {
+            recordingController = RecordingController(preferences: preferences)
+            window = SettingsWindow(catalog: catalog, clickController: clickController, recordingController: recordingController) {
                 BrowserIntegration.Installation(browserNames: ["Google Chrome"])
             }
         }

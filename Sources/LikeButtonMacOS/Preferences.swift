@@ -1,5 +1,6 @@
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 
 /// The person's settings, kept in user defaults.
 struct Preferences {
@@ -10,6 +11,7 @@ struct Preferences {
     static let historyLayoutKey = "HistoryLayout"
     static let historySortColumnKey = "HistorySortColumn"
     static let historySortAscendingKey = "HistorySortAscending"
+    static let recordedExternalReactionsKey = "RecordedExternalReactions"
 
     let defaults: UserDefaults
 
@@ -56,6 +58,19 @@ struct Preferences {
             defaults.set(newValue.column.rawValue, forKey: Self.historySortColumnKey)
             defaults.set(newValue.isAscending, forKey: Self.historySortAscendingKey)
         }
+    }
+
+    /// The external reactions the person has the record of turned on: none, until one
+    /// is turned on. The native messaging host, the same executable, reads the same
+    /// setting, and sets it when the switch in the browser asks.
+    var recordedExternalReactions: Set<ExternalReaction> {
+        Set((defaults.stringArray(forKey: Self.recordedExternalReactionsKey) ?? []).compactMap(ExternalReaction.init(rawValue:)))
+    }
+
+    /// Turns the record of an external reaction on or off.
+    func setRecorded(_ external: ExternalReaction, _ recorded: Bool) {
+        let kept = defaults.stringArray(forKey: Self.recordedExternalReactionsKey) ?? []
+        defaults.set(RecordingSetting.identifiers(kept, setting: external, recorded: recorded), forKey: Self.recordedExternalReactionsKey)
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was

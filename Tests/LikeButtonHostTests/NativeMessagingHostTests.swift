@@ -53,10 +53,21 @@ import LikeButtonCore
         NativeMessagingHost(
             store: temporary.store,
             symbolStyle: { style },
+            recording: recording(temporary),
             downloader: MediaDownloader(fetch: fetch),
             application: browser,
             itemsDidChange: { changes.record($0) }
         )
+    }
+
+    /// The file a test's host keeps its setting in, beside the store.
+    private func settingsFile(_ temporary: TemporaryStore) -> URL {
+        temporary.directory.appending(path: "settings/settings.json")
+    }
+
+    /// Which external reactions are recorded, as a test's host keeps it: none, until one is turned on.
+    private func recording(_ temporary: TemporaryStore) -> RecordingSetting {
+        .file(settingsFile(temporary))
     }
 
     private func message(_ json: String) -> Data { Data(json.utf8) }
@@ -165,13 +176,14 @@ import LikeButtonCore
 
     @Test func aLikeGivenOnXIsRecordedAsALinkUnderAReactionTheBrowserIsNotOffered() async throws {
         let temporary = try TemporaryStore()
+        try recording(temporary).setRecorded(.likeOnX, true)
         let changes = Recorder<Reaction>()
         let before = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
         let reply = await host(temporary, changes: changes).reply(to: message(
             #"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#
         ))
 
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .link(URL(string: "https://x.com/NASA/status/2123520987698270687")!))
         #expect(item.reactionIdentifier == "x-like")
@@ -190,35 +202,146 @@ import LikeButtonCore
         let saved = await host(temporary).reply(to: message(
             #"{"version":1,"action":"save","reaction":"x-like","kind":"page","pageURL":"https://example.com/"}"#
         ))
-        #expect(saved.withoutRevision == .failure(.unknownReaction("x-like")))
+        #expect(saved.outcome == .failure(.unknownReaction("x-like")))
     }
 
     @Test func aLikeAlreadyOnRecordStoresNothingAndALikeTakenBackIsWithdrawn() async throws {
         let temporary = try TemporaryStore()
+        try recording(temporary).setRecorded(.likeOnX, true)
         let changes = Recorder<Reaction>()
         let host = host(temporary, changes: changes)
         _ = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
         let again = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
-        #expect(again.withoutRevision == BrowserReply(ok: true))
+        #expect(again.outcome == BrowserReply(ok: true))
         #expect(try temporary.store.items().count == 1)
 
         let withdrawn = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
-        #expect(withdrawn.withoutRevision == BrowserReply(ok: true, removed: 1))
+        #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 1))
         #expect(try temporary.store.items().isEmpty)
         let nothing = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
-        #expect(nothing.withoutRevision == BrowserReply(ok: true, removed: 0))
+        #expect(nothing.outcome == BrowserReply(ok: true, removed: 0))
         // The application is told of what changed, and of nothing else.
         #expect(changes.values.map(\.id) == ["x-like", "x-like"])
     }
 
     @Test func aReportForAnAddressThatIsNoPostRecordsNothing() async throws {
         let temporary = try TemporaryStore()
+        try recording(temporary).setRecorded(.likeOnX, true)
         let reply = await host(temporary).reply(to: message(
             #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://example.com/NASA/status/1"}"#
         ))
-        #expect(reply.withoutRevision == .failure(.notSubject))
+        #expect(reply.outcome == .failure(.notSubject))
         #expect(try temporary.store.items().isEmpty)
         #expect(temporary.store.reaction(holding: .likeOnX) == nil)
+    }
+
+    // MARK: - The setting of a record
+
+    @Test func aLikeReportedWhileItsRecordIsOffIsRefusedAndTheReplySaysSo() async throws {
+        let temporary = try TemporaryStore()
+        let changes = Recorder<Reaction>()
+        let host = host(temporary, changes: changes)
+        let refused = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        #expect(refused.outcome == .failure(.notRecorded))
+        // The browser learns from the same reply that the record is off.
+        #expect(refused.recordedExternalReactions == [])
+        #expect(try temporary.store.items().isEmpty)
+        #expect(temporary.store.reaction(holding: .likeOnX) == nil)
+
+        // Turned off after likes were recorded, nothing more is done with them: one
+        // taken back then stays on record.
+        try recording(temporary).setRecorded(.likeOnX, true)
+        _ = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        try recording(temporary).setRecorded(.likeOnX, false)
+        let kept = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        #expect(kept.outcome == .failure(.notRecorded))
+        #expect(try temporary.store.items().count == 1)
+        #expect(changes.values.count == 1)
+    }
+
+    @Test func everyReplySaysWhatIsRecordedAndTheBrowsersSwitchSetsIt() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        let list = message(#"{"version":1,"action":"list-reactions"}"#)
+        #expect(await host.reply(to: list).recordedExternalReactions == [])
+
+        let on = await host.reply(to: message(
+            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#
+        ))
+        #expect(on.outcome == BrowserReply(ok: true))
+        #expect(on.recordedExternalReactions == ["x-like"])
+        #expect(on.revision == NativeMessagingHost.revision(of: host.browserReactions()))
+        // It is kept: a host started for the next request reads it.
+        #expect(await self.host(temporary).reply(to: list).recordedExternalReactions == ["x-like"])
+        let save = await host.reply(to: message(
+            #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
+        ))
+        #expect(save.recordedExternalReactions == ["x-like"])
+        #expect(await host.reply(to: message("not JSON")).recordedExternalReactions == ["x-like"])
+
+        let off = await host.reply(to: message(
+            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
+        ))
+        #expect(off.outcome == BrowserReply(ok: true))
+        #expect(off.recordedExternalReactions == [])
+        // The setting makes no reaction's folder: that is made at the first like.
+        #expect(temporary.store.reaction(holding: .likeOnX) == nil)
+    }
+
+    @Test func aSwitchThatSaysTooLittleSetsNothing() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        func reply(_ fields: String) async -> BrowserReply {
+            await host.reply(to: message(#"{"version":1,"action":"set-external-reaction-recorded"\#(fields)}"#))
+        }
+        #expect(await reply(#","recorded":true"#).outcome == .failure(.missingExternalReaction))
+        #expect(await reply(#","externalReaction":"youtube-like","recorded":true"#).outcome == .failure(.unknownExternalReaction("youtube-like")))
+        #expect(await reply(#","externalReaction":"x-like""#).outcome == .failure(.missingRecorded))
+        // Anything but true or false is no request this version reads.
+        #expect(await reply(#","externalReaction":"x-like","recorded":"yes""#).outcome == .failure(.unreadable))
+        #expect(recording(temporary).recorded().isEmpty)
+    }
+
+    @Test func aSettingThatCannotBeKeptIsSaidSo() async throws {
+        let temporary = try TemporaryStore()
+        // A file where the settings' directory would be: nothing can be written in it.
+        try Data().write(to: settingsFile(temporary).deletingLastPathComponent())
+        let reply = await host(temporary).reply(to: message(
+            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#
+        ))
+        #expect(reply.outcome == .failure(.settingNotKept))
+        #expect(reply.recordedExternalReactions == [])
+    }
+
+    @Test func theSettingsFileKeepsWhatALaterVersionWroteAndAnUnreadableOneIsEverythingOff() throws {
+        let temporary = try TemporaryStore()
+        let file = settingsFile(temporary)
+        let setting = RecordingSetting.file(file)
+        #expect(setting.recorded() == [])
+
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"version":1,"recordedExternalReactions":["youtube-like"]}"#.utf8).write(to: file)
+        #expect(setting.recorded() == [])
+        try setting.setRecorded(.likeOnX, true)
+        try setting.setRecorded(.likeOnX, true)
+        #expect(setting.recorded() == [.likeOnX])
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect(written?["recordedExternalReactions"] as? [String] == ["x-like", "youtube-like"])
+        #expect(written?["version"] as? Int == 1)
+        try setting.setRecorded(.likeOnX, false)
+        #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["recordedExternalReactions"] as? [String] == ["youtube-like"])
+
+        try Data("not JSON".utf8).write(to: file)
+        #expect(setting.recorded() == [])
+        try setting.setRecorded(.likeOnX, true)
+        #expect(setting.recorded() == [.likeOnX])
+    }
+
+    @Test func theHostCommandKeepsItsSettingWhereProgramsKeepSettings() {
+        let file = RecordingSetting.hostCommandFile(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"])
+        #expect(Array(file.pathComponents.suffix(2)) == ["io.github.fluffyrabbot.universal-like-button", "settings.json"])
+        #expect(file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
+            == BrowserIntegration.supportDirectory(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"]).standardizedFileURL)
     }
 
     @Test func selectedTextIsStoredWithBrowserProvenance() async throws {
@@ -229,7 +352,7 @@ import LikeButtonCore
              "pageURL":"https://example.com/essay","pageTitle":"An essay"}
             """))
 
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "text"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "text"))
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .text("A sentence."))
         #expect(item.reactionIdentifier == "star")
@@ -252,7 +375,7 @@ import LikeButtonCore
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery","pageTitle":"Cats"}
             """))
 
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "image"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "image"))
         #expect(requested.values.map(\.url) == [URL(string: "https://cdn.example.com/cat.png")!])
         #expect(requested.values.map(\.pageURL) == [URL(string: "https://example.com/gallery")])
         let item = try #require(try temporary.store.items().first)
@@ -271,7 +394,7 @@ import LikeButtonCore
             {"version":1,"action":"save","reaction":"heart","kind":"image",
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery"}
             """))
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.payload) == [.link(URL(string: "https://cdn.example.com/cat.png")!)])
     }
 
@@ -288,7 +411,7 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
         let reply = await host(temporary, changes: changes).reply(to: message(json))
-        #expect(reply.withoutRevision == BrowserReply.failure(error))
+        #expect(reply.outcome == BrowserReply.failure(error))
         #expect(try temporary.store.items().isEmpty)
         #expect(changes.values.isEmpty)
     }
@@ -313,7 +436,7 @@ import LikeButtonCore
         let second = try #require(try NativeMessageFraming.readMessage(from: output.fileHandleForReading))
         #expect(try NativeMessageFraming.readMessage(from: output.fileHandleForReading) == nil)
         #expect(try JSONDecoder().decode(BrowserReply.self, from: first).reactions?.map(\.id) == Reaction.standard.map(\.id))
-        #expect(try JSONDecoder().decode(BrowserReply.self, from: second).withoutRevision == BrowserReply(ok: true, saved: "link"))
+        #expect(try JSONDecoder().decode(BrowserReply.self, from: second).outcome == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.provenance.title) == ["Example"])
     }
 
@@ -386,7 +509,7 @@ import LikeButtonCore
              "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip","pageTitle":"A clip"}
             """))
 
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "file"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "file"))
         #expect(requested.values == [BrowserMediaDownload(
             media: .video, url: URL(string: "https://i.example.com/clip.mp4")!,
             pageURL: URL(string: "https://example.com/gallery/clip"), pageTitle: "A clip"
@@ -414,7 +537,7 @@ import LikeButtonCore
             {"version":1,"action":"save","reaction":"heart","kind":"video",
              "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip"}
             """))
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.payload) == [.link(URL(string: "https://i.example.com/clip.mp4")!)])
     }
 
@@ -428,7 +551,7 @@ import LikeButtonCore
             {"version":1,"action":"save","reaction":"heart","kind":"video",
              "url":"blob:https://video.example.com/0a1b","pageURL":"https://video.example.com/watch","pageTitle":"A stream"}
             """))
-        #expect(reply.withoutRevision == BrowserReply(ok: true, saved: "link"))
+        #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
         #expect(requested.values.isEmpty)
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .link(URL(string: "https://video.example.com/watch")!))
@@ -441,17 +564,19 @@ import LikeButtonCore
             let reply = await host(temporary).reply(to: message("""
                 {"version":1,"action":"save","reaction":"heart","kind":"video","url":"\(address)"}
                 """))
-            #expect(reply.withoutRevision == .failure(.unsupportedAddress), "\(address)")
+            #expect(reply.outcome == .failure(.unsupportedAddress), "\(address)")
         }
         #expect(try temporary.store.items().isEmpty)
     }
 }
 
 extension BrowserReply {
-    /// The reply without the revision every reply carries, to compare with an expected one.
-    var withoutRevision: BrowserReply {
+    /// The reply without what every reply carries, the revision and the external
+    /// reactions recorded, to compare with an expected one.
+    var outcome: BrowserReply {
         var reply = self
         reply.revision = nil
+        reply.recordedExternalReactions = nil
         return reply
     }
 }

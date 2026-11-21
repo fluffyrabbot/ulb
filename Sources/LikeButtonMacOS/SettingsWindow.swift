@@ -29,18 +29,23 @@ enum SettingsPane: String, CaseIterable {
 
 /// The window the application's settings are in, one pane to each kind: what the
 /// button does and how reactions are drawn, the reactions themselves, and the
-/// connection to the browsers. The panes are chosen in the toolbar, as in the system's
+/// connection to the browsers with what is recorded of what is done in them. The panes are chosen in the toolbar, as in the system's
 /// own applications; the window is titled by the pane shown and as tall as it needs.
 final class SettingsWindow: NSWindow {
     private let panes = PaneController()
 
-    /// - Parameter registerWithBrowsers: registers the application with the browsers
-    ///   in use and says which, as `BrowserIntegration.install` does.
+    /// - Parameters:
+    ///   - recordingController: which external reactions are recorded; nil for one
+    ///     over the preferences the click controller keeps its setting in.
+    ///   - registerWithBrowsers: registers the application with the browsers in use
+    ///     and says which, as `BrowserIntegration.install` does.
     init(
         catalog: ReactionCatalog,
         clickController: ClickController,
+        recordingController: RecordingController? = nil,
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
+        let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 300),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -58,7 +63,7 @@ final class SettingsWindow: NSWindow {
             case .reactions:
                 controller = hosting(ReactionsView(catalog: catalog), as: pane)
             case .browser:
-                controller = hosting(BrowserSettingsView(register: registerWithBrowsers), as: pane)
+                controller = hosting(BrowserSettingsView(recording: recordingController, register: registerWithBrowsers), as: pane)
             }
             let item = NSTabViewItem(viewController: controller)
             item.label = pane.title
@@ -208,17 +213,31 @@ enum BrowserRegistrationOutcome: Equatable {
     }
 }
 
-/// The Browser pane: registering the application with the browsers, and what is left
-/// to do in the browser itself.
+/// The Browser pane: registering the application with the browsers, what is left to
+/// do in the browser itself, and which reactions given on sites are recorded.
 struct BrowserSettingsView: View {
+    let recording: RecordingController
     let register: () throws -> BrowserIntegration.Installation
     @State private var outcome: BrowserRegistrationOutcome?
 
+    /// What the pane says of the records it has switches for.
+    static let recordNote = "Each one you give in a browser with the extension is filed as a link in the history, with the time and the page you gave it on. Taking one back moves its link to the Trash. Nothing is recorded in a private window. The extension's toolbar button has the same switch."
+
     /// - Parameter outcome: what the pane says a registration came to before any is
     ///   made here; nil, as in the application, to say nothing.
-    init(register: @escaping () throws -> BrowserIntegration.Installation, outcome: BrowserRegistrationOutcome? = nil) {
+    init(
+        recording: RecordingController,
+        register: @escaping () throws -> BrowserIntegration.Installation,
+        outcome: BrowserRegistrationOutcome? = nil
+    ) {
+        self.recording = recording
         self.register = register
         _outcome = State(initialValue: outcome)
+    }
+
+    /// Whether an external reaction is recorded, as a switch reads and sets it.
+    private func isRecorded(_ external: ExternalReaction) -> Binding<Bool> {
+        Binding { recording.isRecorded(external) } set: { recording.setRecorded(external, $0) }
     }
 
     var body: some View {
@@ -242,6 +261,16 @@ struct BrowserSettingsView: View {
             Section("Then, in the browser") {
                 Text("Open the extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                ForEach(ExternalReaction.allCases, id: \.self) { external in
+                    Toggle(external.recordTitle, isOn: isRecorded(external))
+                }
+            } header: {
+                Text("Keep a record of")
+            } footer: {
+                Text(Self.recordNote)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
