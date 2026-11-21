@@ -99,6 +99,35 @@ import LikeButtonCore
         #expect(clicked.isEmpty)
     }
 
+    private func pointerEvent(_ type: NSEvent.EventType) throws -> NSEvent {
+        try #require(NSEvent.enterExitEvent(
+            with: type, location: center(ofCell: 0), modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+    }
+
+    @Test func aPointerThatRestsOnTheButtonOpensItAndOneThatPassesOverDoesNot() async throws {
+        let view = ReactionDropView(reactions: reactions)
+        view.mouseEntered(with: try pointerEvent(.mouseEntered))
+        #expect(!view.isExpanded, "not at once")
+        // Other tests share the main thread, so the moment is waited out, not timed.
+        for _ in 0..<200 where !view.isExpanded { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(view.isExpanded)
+
+        let passed = ReactionDropView(reactions: reactions)
+        passed.mouseEntered(with: try pointerEvent(.mouseEntered))
+        passed.mouseExited(with: try pointerEvent(.mouseExited))
+        try await Task.sleep(for: ReactionDropView.hoverDelay + .milliseconds(150))
+        #expect(!passed.isExpanded)
+
+        // A click on the collapsed button does not wait for it to open.
+        var clicked: [Reaction] = []
+        passed.clickHandler = { clicked.append($0) }
+        passed.mouseEntered(with: try pointerEvent(.mouseEntered))
+        try click(passed, at: center(ofCell: 0))
+        #expect(clicked == [reactions[0]])
+    }
+
     @Test func enteringDragExpandsAndHighlightsTheCellUnderIt() {
         let view = ReactionDropView(reactions: reactions)
         let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
