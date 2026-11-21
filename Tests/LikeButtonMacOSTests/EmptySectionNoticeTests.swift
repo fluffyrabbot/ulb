@@ -1,0 +1,119 @@
+import AppKit
+import SwiftUI
+import Testing
+import LikeButtonCore
+@testable import LikeButtonMacOS
+
+/// What the window says of a section with no items, and what the sidebar lists of
+/// sections that have none.
+@MainActor
+@Suite struct EmptySectionNoticeTests {
+    private let reactions = Reaction.standard
+
+    private func notice(of section: HistorySection, in catalog: ReactionCatalog) -> EmptySectionNotice {
+        EmptySectionNotice(of: section, reaction: catalog.reaction)
+    }
+
+    @Test func anEmptyHistorySaysHowAnythingIsSaved() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store)
+        let everything = notice(of: .all, in: catalog)
+        #expect(everything == .ofEverything)
+        #expect(everything.title == "Nothing here yet")
+        #expect(everything.description.contains("onto the floating button"))
+        #expect(everything.folderReaction == nil)
+    }
+
+    /// The report this guards against: an empty reaction said what an empty history
+    /// says, of the button and of some reaction's folder, and not which.
+    @Test func anEmptyReactionIsNamedAndOffersItsFolder() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store)
+        let funny = reactions[4]
+        let empty = notice(of: .reaction(funny.id), in: catalog)
+        #expect(empty.title == "Nothing under Funny yet")
+        #expect(empty.description == "Drag an image, a link, a file or text onto Funny on the floating button, or put a file into its folder.")
+        #expect(empty.folderReaction == funny)
+
+        // By the name it has now, not the one it began with.
+        var renamed = funny
+        renamed.title = "Comedy"
+        catalog.update(renamed)
+        #expect(notice(of: .reaction(funny.id), in: catalog).title == "Nothing under Comedy yet")
+        #expect(notice(of: .reaction(funny.id), in: catalog).folderReaction?.title == "Comedy")
+
+        // A reaction that is gone has nothing to be named by.
+        #expect(notice(of: .reaction("applause"), in: catalog) == .ofEverything)
+    }
+
+    /// Nothing is dragged onto a reaction given on a site, and nothing put into its
+    /// folder by hand: its notice says where its records come from.
+    @Test func anEmptyExternalReactionSaysWhereItsRecordsComeFrom() throws {
+        let temporary = try TemporaryStore()
+        let subject = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
+        try temporary.store.record(.likeOnX, givenTo: subject, title: "NASA on X", pageURL: nil, pageTitle: nil, date: Date())
+        let catalog = ReactionCatalog(store: temporary.store)
+        let liked = try #require(catalog.externalReactions.first)
+        let empty = notice(of: .reaction(liked.id), in: catalog)
+        #expect(empty.title == "Nothing under Liked on X yet")
+        #expect(empty.description.hasPrefix("Likes on X are recorded here from a browser with the extension"))
+        #expect(empty.description.contains("Browser pane of Settings"))
+        #expect(!empty.description.contains("Drag"))
+        #expect(empty.folderReaction == nil)
+    }
+
+    @Test func anEmptyKindAndAnEmptySiteAreNamed() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store)
+        #expect(ItemKind.allCases.map { notice(of: .kind($0), in: catalog).title } == [
+            "No images yet", "No videos yet", "No links yet", "No text yet", "No other files yet",
+        ])
+        let videos = notice(of: .kind(.videos), in: catalog)
+        #expect(videos.symbolName == ItemKind.videos.symbolName)
+        #expect(videos.folderReaction == nil)
+
+        let site = notice(of: .site("example.com"), in: catalog)
+        #expect(site.title == "Nothing from example.com")
+        #expect(site.folderReaction == nil)
+    }
+
+    /// The kinds the sidebar lists, by how many items each has.
+    private func kinds(_ counts: [ItemKind: Int], section: HistorySection = .all) -> [ItemKind] {
+        HistorySidebar.kinds(shownWith: { counts[$0] ?? 0 }, section: section)
+    }
+
+    @Test func theSidebarListsTheKindsThatHaveItems() {
+        #expect(kinds([:]).isEmpty)
+        #expect(kinds([.text: 3, .images: 1]) == [.images, .text])
+        #expect(kinds([.images: 1, .videos: 2, .links: 3, .text: 4, .files: 5]) == ItemKind.allCases)
+        // The kind a person is looking at stays listed when its last item is gone.
+        #expect(kinds([.text: 3], section: .kind(.videos)) == [.videos, .text])
+        #expect(kinds([:], section: .kind(.links)) == [.links])
+        #expect(kinds([.text: 3], section: .reaction("heart")) == [.text])
+    }
+
+    @Test func theSidebarOfAStoreListsOnlyTheKindsInIt() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .clipboard)
+        try temporary.store.save(Capture(content: .link(URL(string: "https://example.com/")!)), reaction: reactions[1], method: .drop)
+        let history = History(store: temporary.store)
+        #expect(HistorySidebar.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section) == [.links, .text])
+    }
+
+    @Test func aSiteIsMarkedWithItsFirstLetterOnAColourThatIsAlwaysTheSame() {
+        #expect(SiteTile.letter(of: "example.com") == "E")
+        #expect(SiteTile.letter(of: "9to5mac.com") == "9")
+        #expect(SiteTile.letter(of: "éclair.example") == "É")
+        #expect(SiteTile.letter(of: "-.-") == nil)
+        #expect(SiteTile.letter(of: "") == nil)
+
+        // FNV-1a of the name, worked out apart from the application: the language's
+        // own hash of a string differs from one run to the next.
+        #expect(SiteTile.colors.count == 9)
+        #expect(SiteTile.colorIndex(of: "example.com") == 5)
+        #expect(SiteTile.colorIndex(of: "x.com") == 4)
+        #expect(SiteTile.colorIndex(of: "github.com") == 2)
+        #expect(SiteTile.colorIndex(of: "apple.com") == 8)
+        #expect(SiteTile.colorIndex(of: "") < SiteTile.colors.count)
+    }
+}

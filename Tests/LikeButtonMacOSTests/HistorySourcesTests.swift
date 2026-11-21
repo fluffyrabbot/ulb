@@ -128,9 +128,9 @@ import LikeButtonCore
         ])
         let (window, hosting, table) = try await sidebar(of: history, height: 560)
         try draw(hosting, named: "sidebar-sources")
-        // All Items, a heading and five reactions, a heading and five kinds, a heading
-        // and two sites.
-        #expect(table.numberOfRows == 1 + 6 + 6 + 3)
+        // All Items, a heading and five reactions, a heading and the one kind there
+        // is anything of, a heading and two sites.
+        #expect(table.numberOfRows == 1 + 6 + 2 + 3)
         table.selectRowIndexes([table.numberOfRows - 2], byExtendingSelection: false)
         try await Task.sleep(for: .milliseconds(150))
         #expect(history.section == .site("x.com"))
@@ -147,14 +147,19 @@ import LikeButtonCore
         let (temporary, history) = try storeOfNotes(from: [nil, nil])
         let (_, _, table) = try await sidebar(of: history, height: 560)
         #expect(history.sites.isEmpty)
-        #expect(table.numberOfRows == 1 + 6 + 6)
+        #expect(table.numberOfRows == 1 + 6 + 2)
+
+        // With nothing saved there is no kind to list, and no heading over none.
+        let nothing = try TemporaryStore()
+        let (_, _, bareTable) = try await sidebar(of: History(store: nothing.store), height: 560)
+        #expect(bareTable.numberOfRows == 1 + 6)
 
         let (many, crowded) = try storeOfNotes(from: (0..<11).map { "https://site\($0).example/page" } + ["https://site3.example/again"])
         let (_, hosting, crowdedTable) = try await sidebar(of: crowded, height: 800)
         try draw(hosting, named: "sidebar-sources-many")
         // The eight with the most items, and the row that offers all eleven.
         #expect(crowded.sites.first == HistorySite(name: "site3.example", itemCount: 2))
-        #expect(crowdedTable.numberOfRows == 1 + 6 + 6 + 1 + HistorySidebar.siteLimit + 1)
+        #expect(crowdedTable.numberOfRows == 1 + 6 + 2 + 1 + HistorySidebar.siteLimit + 1)
         #expect(try temporary.store.items().count == 2)
         #expect(try many.store.items().count == 12)
     }

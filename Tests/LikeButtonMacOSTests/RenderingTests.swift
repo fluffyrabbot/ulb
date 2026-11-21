@@ -231,7 +231,7 @@ import LikeButtonCore
 
     /// The sidebar on its own: inside the split view it is drawn on a translucent
     /// material, which a drawing without a screen leaves blank.
-    @Test func sidebarListsEveryReactionAndKindWithTheirCounts() async throws {
+    @Test func sidebarListsEveryReactionAndTheKindsInTheStoreWithTheirCounts() async throws {
         let temporary = try storeWithAnImageAndAText()
         let history = History(store: temporary.store)
         let hosting = NSHostingView(rootView: HistorySidebar(history: history).frame(width: 220, height: 480))
@@ -243,6 +243,7 @@ import LikeButtonCore
         _ = try render(hosting, named: "history-sidebar")
         #expect(history.count(in: .reaction(reactions[1].id)) == 1)
         #expect(history.count(in: .kind(.images)) == 1)
+        #expect(HistorySidebar.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section) == [.images, .text])
     }
 
     @Test func historyShowsStoredItems() async throws {

@@ -46,6 +46,13 @@ struct HistorySidebar: View {
         return shown
     }
 
+    /// The kinds the sidebar lists: those with an item, as Photos lists the kinds of
+    /// media it has. The kind whose items the window shows stays listed when its last
+    /// item is gone, for the reason a site does.
+    static func kinds(shownWith itemCount: (ItemKind) -> Int, section: HistorySection) -> [ItemKind] {
+        ItemKind.allCases.filter { itemCount($0) > 0 || section == .kind($0) }
+    }
+
     private func editReactions() {
         NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
     }
@@ -130,19 +137,22 @@ struct HistorySidebar: View {
                     }
                 }
             }
-            Section("Kinds") {
-                ForEach(ItemKind.allCases, id: \.self) { kind in
-                    Label(kind.title, systemImage: kind.symbolName)
-                        .badge(history.count(in: .kind(kind)))
-                        .tag(HistorySection.kind(kind))
-                        .contextMenu { reviewButton(of: .kind(kind)) }
+            let kinds = Self.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section)
+            if !kinds.isEmpty {
+                Section("Kinds") {
+                    ForEach(kinds, id: \.self) { kind in
+                        Label(kind.title, systemImage: kind.symbolName)
+                            .badge(history.count(in: .kind(kind)))
+                            .tag(HistorySection.kind(kind))
+                            .contextMenu { reviewButton(of: .kind(kind)) }
+                    }
                 }
             }
             let sites = history.sites
             if !sites.isEmpty {
                 Section("Sources") {
                     ForEach(Self.sites(shownOf: sites, everySite: showsEverySite, section: history.section)) { site in
-                        Label(site.name, systemImage: "globe")
+                        Label { Text(site.name) } icon: { SiteTile(name: site.name) }
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .badge(site.itemCount)
@@ -292,11 +302,18 @@ struct HistoryContent: View {
                 if !history.searchText.isEmpty {
                     ContentUnavailableView.search(text: history.searchText)
                 } else {
-                    ContentUnavailableView(
-                        "Nothing here yet",
-                        systemImage: "tray",
-                        description: Text("Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.")
-                    )
+                    let notice = EmptySectionNotice(of: history.section, reaction: history.catalog.reaction)
+                    ContentUnavailableView {
+                        Label(notice.title, systemImage: notice.symbolName)
+                    } description: {
+                        Text(notice.description)
+                    } actions: {
+                        if let reaction = notice.folderReaction {
+                            Button("Show in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([history.store.folder(of: reaction)])
+                            }
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
