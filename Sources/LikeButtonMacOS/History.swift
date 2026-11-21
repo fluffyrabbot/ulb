@@ -40,11 +40,21 @@ enum ItemKind: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// A part of the history the sidebar can show: everything, one reaction, or one kind.
+/// A part of the history the sidebar can show: everything, one reaction, one kind, or
+/// what was saved from one site.
 enum HistorySection: Hashable, Sendable {
     case all
     case reaction(String)
     case kind(ItemKind)
+    case site(String)
+}
+
+/// A site items were saved from, as `HistoryGrouping.site(of:)` names it, and how many.
+struct HistorySite: Identifiable, Hashable, Sendable {
+    let name: String
+    let itemCount: Int
+
+    var id: String { name }
 }
 
 /// The stored items as the history window shows them, and what is selected among them.
@@ -113,10 +123,22 @@ final class History {
         case .all: items
         case .reaction(let identifier): items.filter { $0.reactionIdentifier == identifier }
         case .kind(let kind): items.filter { Self.kind(of: $0) == kind }
+        case .site(let site): items.filter { HistoryGrouping.site(of: $0) == site }
         }
     }
 
     func count(in section: HistorySection) -> Int { items(in: section).count }
+
+    /// The sites the items were saved from, the one with the most items first and
+    /// those with as many by name. Items with no web address are of no site.
+    var sites: [HistorySite] {
+        var counts: [String: Int] = [:]
+        for item in items {
+            if let site = HistoryGrouping.site(of: item) { counts[site, default: 0] += 1 }
+        }
+        return counts.map { HistorySite(name: $0.key, itemCount: $0.value) }
+            .sorted { $0.itemCount != $1.itemCount ? $0.itemCount > $1.itemCount : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     /// The items of the section that match the search, newest first.
     private var matchingItems: [Item] {
