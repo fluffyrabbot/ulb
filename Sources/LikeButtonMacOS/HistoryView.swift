@@ -575,7 +575,8 @@ struct ItemInteraction: ViewModifier {
             }
         }
         Divider()
-        Menu("Move To") {
+        // A record of a reaction given on a site is copied, and stays on record.
+        Menu(targets.allSatisfy(history.isRecord) ? "Copy To" : "Move To") {
             ForEach(history.reactions) { reaction in
                 Button {
                     HistoryActions.move(targets, to: reaction, in: history)

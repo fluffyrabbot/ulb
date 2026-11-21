@@ -66,6 +66,10 @@ struct HistorySite: Identifiable, Hashable, Sendable {
 @Observable
 final class History {
     private(set) var items: [Item] = []
+    /// The items every section but a record's own shows: all of them but the records of
+    /// reactions given on sites that were filed under a reaction of the button, for
+    /// which the copy filed stands, so that a thing filed is shown once.
+    private(set) var listedItems: [Item] = []
     /// The part of the history the window shows.
     var section: HistorySection = .all {
         didSet { if section != oldValue { selection = [] } }
@@ -119,6 +123,7 @@ final class History {
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
         items = (try? store.items()) ?? []
+        listedItems = Self.withoutFiledRecords(items, isRecord: isRecord)
         byteCounts = [:]
         let existing = Set(items.map(\.id))
         selection.formIntersection(existing)
@@ -131,14 +136,32 @@ final class History {
 
     func items(in section: HistorySection) -> [Item] {
         switch section {
-        case .all: items
+        case .all: listedItems
         case .reaction(let identifier): items.filter { $0.reactionIdentifier == identifier }
         case .group(let identifier): items.filter { item in
             catalog.groups.first { $0.id == identifier }?.members.contains(item.reactionIdentifier) == true
         }
-        case .kind(let kind): items.filter { Self.kind(of: $0) == kind }
-        case .site(let site): items.filter { HistoryGrouping.site(of: $0) == site }
+        case .kind(let kind): listedItems.filter { Self.kind(of: $0) == kind }
+        case .site(let site): listedItems.filter { HistoryGrouping.site(of: $0) == site }
         }
+    }
+
+    /// The items less the records that were filed under a reaction of the button. A
+    /// copy of a record keeps the record's date and provenance, so the two are known as
+    /// one by the reaction given, the moment and what they are of.
+    static func withoutFiledRecords(_ items: [Item], isRecord: (Item) -> Bool) -> [Item] {
+        func identity(of item: Item) -> String? {
+            guard let external = item.provenance.externalReaction else { return nil }
+            let content = switch item.payload {
+            case .link(let url): url.absoluteString
+            case .text(let text): text
+            case .image, .file: item.provenance.sourceURL?.absoluteString ?? ""
+            }
+            return "\(external)\n\(item.captureDate.timeIntervalSince1970)\n\(content)"
+        }
+        let filed = Set(items.filter { !isRecord($0) }.compactMap(identity))
+        guard !filed.isEmpty else { return items }
+        return items.filter { item in !(isRecord(item) && identity(of: item).map(filed.contains) == true) }
     }
 
     func count(in section: HistorySection) -> Int { items(in: section).count }
@@ -147,7 +170,7 @@ final class History {
     /// those with as many by name. Items with no web address are of no site.
     var sites: [HistorySite] {
         var counts: [String: Int] = [:]
-        for item in items {
+        for item in listedItems {
             if let site = HistoryGrouping.site(of: item) { counts[site, default: 0] += 1 }
         }
         return counts.map { HistorySite(name: $0.key, itemCount: $0.value) }
@@ -404,13 +427,45 @@ final class History {
         let previousReactionIdentifier: String
     }
 
-    /// Moves items to another reaction: their files into its folder. The moved items
-    /// stay selected where the window still shows them; where it does not, as under
-    /// the reaction they left, the item that followed them is selected, as after a
+    /// Files items under another reaction: moves their files into its folder, but for
+    /// the record of a reaction given on a site, which is copied there, so the record
+    /// still holds everything given on the site and is still found when the reaction is
+    /// taken back there. The items filed stay selected where the window still shows
+    /// them, or failing that the records copied; where it shows neither, as under the
+    /// reaction moved items left, the item that followed them is selected, as after a
     /// removal. Items already under the reaction are left alone.
     func move(_ moved: [Item], to reactionIdentifier: String) throws {
-        let made = try make(moved.map { (item: $0, reactionIdentifier: reactionIdentifier) })
-        record(made.isEmpty ? nil : .moves(made))
+        let leaving = moved.filter { $0.reactionIdentifier != reactionIdentifier }
+        guard !leaving.isEmpty else { return }
+        let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
+        let order = visibleItems.map(\.id)
+        var moves: [Move] = []
+        var copies: [Item] = []
+        var copied: [Item.ID] = []
+        var left: [Item.ID] = []
+        defer {
+            reload()
+            if !select(shownAmong: moves.map(\.item.id) + copies.map(\.id)), !select(shownAmong: copied) {
+                selectNeighbour(of: left, in: order)
+            }
+        }
+        for item in leaving {
+            if copiesRecords, isRecord(item) {
+                copies.append(try store.copy(item, to: reactionIdentifier))
+                copied.append(item.id)
+            } else {
+                moves.append(Move(item: try store.move(item, to: reactionIdentifier), previousReactionIdentifier: item.reactionIdentifier))
+                left.append(item.id)
+            }
+        }
+        let made = [moves.isEmpty ? nil : Change.moves(moves), copies.isEmpty ? nil : Change.copies(copies)].compactMap { $0 }
+        record(made.count > 1 ? .several(made) : made.first)
+    }
+
+    /// Whether an item is the record of a reaction given on a site: one filed under the
+    /// reaction that holds that record.
+    func isRecord(_ item: Item) -> Bool {
+        catalog.reaction(item.reactionIdentifier)?.isExternal == true
     }
 
     // MARK: - Undo
@@ -431,6 +486,12 @@ final class History {
         case removals([Removal])
         /// Items put back from the Trash; taken back by removing them again.
         case restorations([Item])
+        /// Copies of records filed under another reaction; taken back by moving the
+        /// copies to the Trash.
+        case copies([Item])
+        /// What one command changed in more than one way, as moving some items and
+        /// copying records; taken back together, the latest first.
+        indirect case several([Change])
     }
 
     /// What Undo takes back, the latest last.
@@ -444,15 +505,30 @@ final class History {
     var undoTitle: String? {
         guard let latest = undoableChanges.last else { return nil }
         func counted(_ count: Int) -> String { count == 1 ? "" : " of \(count) Items" }
+        func filed(_ verb: String, _ items: [Item]) -> String {
+            let destinations = Set(items.map(\.reactionIdentifier))
+            let reaction = destinations.count == 1 ? destinations.first.flatMap(catalog.reaction) : nil
+            return "Undo \(verb)\(counted(items.count))" + (reaction.map { " to \($0.title)" } ?? "")
+        }
         switch latest {
         case .moves(let moves):
-            let destinations = Set(moves.map(\.item.reactionIdentifier))
-            let reaction = destinations.count == 1 ? destinations.first.flatMap(catalog.reaction) : nil
-            return "Undo Move\(counted(moves.count))" + (reaction.map { " to \($0.title)" } ?? "")
+            return filed("Move", moves.map(\.item))
         case .removals(let removals):
             return "Undo Move\(counted(removals.count)) to Trash"
         case .restorations(let items):
             return "Undo Put Back\(counted(items.count))"
+        case .copies(let items):
+            return filed("Copy", items)
+        case .several(let changes):
+            // Only a filing changes things in more than one way: moves and copies, named as a move.
+            let items = changes.flatMap { change -> [Item] in
+                switch change {
+                case .moves(let moves): moves.map(\.item)
+                case .copies(let items): items
+                case .removals, .restorations, .several: []
+                }
+            }
+            return filed("Move", items)
         }
     }
 
@@ -487,8 +563,14 @@ final class History {
             return made.isEmpty ? nil : .moves(made)
         case .removals(let removals):
             return try restore(removals.filter { fileManager.fileExists(atPath: $0.trashed.path(percentEncoded: false)) })
-        case .restorations(let items):
+        case .restorations(let items), .copies(let items):
             return try trash(items.filter { fileManager.fileExists(atPath: store.fileURL(of: $0).path(percentEncoded: false)) })
+        case .several(let changes):
+            var reverses: [Change] = []
+            for change in changes.reversed() {
+                if let reverse = try takeBack(change) { reverses.append(reverse) }
+            }
+            return reverses.count > 1 ? .several(reverses) : reverses.first
         }
     }
 

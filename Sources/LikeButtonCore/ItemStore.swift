@@ -343,6 +343,34 @@ public struct ItemStore: Sendable {
         return try Self.place(file, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
     }
 
+    /// Copies an item's file into another reaction's folder, under its own name or the
+    /// first free one after it, never replacing a file, and returns the copy as it is
+    /// read from there. The copy keeps the date and provenance the item was read with,
+    /// so it stays on the item's day and says where the item came from.
+    ///
+    /// The copy is made whole under `.incoming` and moved into place in one step, as a
+    /// save is, so no reader takes a half-written file for an item.
+    @discardableResult
+    public func copy(_ item: Item, to reactionIdentifier: String) throws -> Item {
+        let destination = try currentReaction(reactionIdentifier, among: reactions())
+        let file = fileURL(of: item)
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { throw StoreError.fileNotFound(file) }
+        let staging = incomingDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: staging) }
+        let copied = staging.appending(path: file.lastPathComponent)
+        try fileManager.copyItem(at: file, to: copied)
+        // Written whether or not the platform's copy carried the attributes along.
+        let record = Record(version: Self.recordVersion, captureDate: Self.milliseconds(of: item.captureDate), provenance: item.provenance)
+        try? ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: copied)
+        let whereFrom = [item.provenance.sourceURL, item.provenance.pageURL].compactMap { $0?.absoluteString }
+        if !whereFrom.isEmpty { try? WhereFrom.write(whereFrom, on: copied) }
+        let name = file.lastPathComponent as NSString
+        let placed = try Self.place(copied, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
+        return try self.item(at: placed, reaction: destination)
+    }
+
     // MARK: - Removing
 
     /// Moves an item's file to the Trash, from where it can be put back. Returns where
