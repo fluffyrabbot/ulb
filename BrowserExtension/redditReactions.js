@@ -1,7 +1,8 @@
 // How reactions are known on Reddit's pages: an upvote and a save, each given to a post.
 // reactionWatcher.js, loaded before this, does the watching.
 //
-// Reddit's pages could not be opened where this was written, so nothing here was seen.
+// Reddit's pages could not be opened where this was written or where the other sites
+// were checked: both browsers refuse the site. So nothing here was seen.
 // The current layout is read as others' published code reads it: a post is a
 // `shreddit-post` element that carries its address and title as attributes, and its
 // upvote control is a `button[upvote]` inside that element's own tree, with

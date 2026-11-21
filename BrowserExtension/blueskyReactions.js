@@ -1,13 +1,14 @@
 // How reactions are known on Bluesky's pages: a like and a save, each given to a post.
 // reactionWatcher.js, loaded before this, does the watching.
 //
-// As seen on 20 November 2026 by a browser not signed in, each control is a button
-// named `likeBtn` or `postBookmarkBtn`, inside an element named for the post's author
-// (`feedItem-by-…` in a list, `postThreadItem-by-…` on a post's page). Every button
-// there carries `aria-pressed`, which says only whether it is being pressed, so a
-// control's state is read from what it says, in English: "Like" or "Unlike", "Add to
-// saved posts" or "Remove from saved posts". In another language nothing is reported.
-// What each says once given is from Bluesky's published source, and was not seen.
+// As seen signed in on 20 November 2026, each control is a button named `likeBtn` or
+// `postBookmarkBtn`, inside an element named for the post's author (`feedItem-by-…` in
+// a list, `postThreadItem-by-…` on a post's page). Every button there carries
+// `aria-pressed`, which says only whether it is being pressed, so a control's state is
+// read from what it says, in English: "Like" or "Unlike", "Add to saved posts" or
+// "Remove from saved posts". In another language nothing is reported. All but the last
+// were seen; that one is from Bluesky's published source, the account having saved
+// nothing. No reaction was given there.
 
 (() => {
   const { collapsed, shortened } = globalThis.externalReactionText;

@@ -1,25 +1,31 @@
 // How a save is known on Pinterest's pages: given to a pin, whose picture is the point.
 // reactionWatcher.js, loaded before this, does the watching.
 //
-// Pinterest shows no Save control to a browser not signed in, so the control was not
-// seen. It is known as others' published code knows it, by the name
-// `PinBetterSaveButton`, and its state by what it says, in English: "Save", and
-// "Saved" once the pin is on a board. In another language nothing is reported. A pin
-// saved by choosing a board from the list beside the control, and a pin taken off a
-// board, which Pinterest does in a dialog, are not noticed.
+// As seen signed in on 20 November 2026, the Save control is a button inside an element
+// named `quick-save-button`, on a pin in a list once the pointer is over it and beside
+// the pin a page is of, and it says "Save". It is taken to say "Saved" once the pin is
+// on a board, which was not seen: the account had saved nothing. In another language
+// nothing is reported. The names others' published code knows the control by are read
+// too. A pin saved by choosing a board from the list beside the control, and a pin
+// taken off a board, which Pinterest does in a dialog, are not noticed.
 //
-// What was seen, on 20 November 2026: a pin's own page is at `/pin/number/`, and its
-// picture is the image inside the element named `pin-closeup-image`, served from
-// i.pinimg.com. The picture's address is sent with the report, and the application
-// fetches it; without one, the record is a link.
+// A pin in a list is the element named `pin`, which holds a link to the pin's own page
+// at `/pin/number/` and its picture. The pin a page is of is laid out in the element
+// named `closeup-body`, which is itself an item of the grid the pins under it are in
+// and holds no link to itself; its picture is the image in `closeup-image-main`, and
+// its title, when it has one, is in `pinTitle`. Pictures are served from i.pinimg.com.
+// The picture's address is sent with the report, and the application fetches it;
+// without one, the record is a link.
 
 (() => {
   const { collapsed, shortened } = globalThis.externalReactionText;
 
   const MAXIMUM_TITLE_LENGTH = 200;
-  const NAMED = "[data-test-id='PinBetterSaveButton'], [data-test-id='closeup-save-button'], [data-test-id='SaveButton']";
-  /** A pin in a list of pins. */
-  const LISTED_PIN = "[data-test-id='pin'], [data-test-id='pinWrapper'], [data-grid-item='true']";
+  const NAMED = ":is([data-test-id='quick-save-button'], [data-test-id='PinBetterSaveButton'], [data-test-id='closeup-save-button'], [data-test-id='SaveButton'])";
+  /** Where the pin a page is of is laid out. */
+  const CLOSEUP = "[data-test-id='closeup-body']";
+  const CLOSEUP_IMAGE = "[data-test-id='closeup-image-main'] img, [data-test-id='closeup-image'] img, [data-test-id='pin-closeup-image'] img";
+  const PIN_LINK = "a[href*='/pin/']";
   const PIN_PATH = /^\/pin\/(?:[^/]*--)?([A-Za-z0-9_-]{1,64})\/?$/;
 
   /** The number of the pin a path names, or null. */
@@ -44,6 +50,19 @@
     }
   }
 
+  /**
+   * The pin in a list that a control is of, or null when the control is of the pin the
+   * page is of. An item of the grid counts only when it links to a pin: the pin a page
+   * is of is an item too.
+   */
+  function listedPin(control) {
+    if (control.closest(CLOSEUP)) return null;
+    const pin = control.closest("[data-test-id='pin']") ?? control.closest("[data-test-id='pinWrapper']");
+    if (pin) return pin;
+    const item = control.closest("[data-grid-item='true']");
+    return item?.querySelector(PIN_LINK) ? item : null;
+  }
+
   globalThis.watchExternalReactions({
     // The control changes over once Pinterest has answered.
     settleDelay: 2000,
@@ -51,7 +70,7 @@
       {
         externalReaction: "pinterest-save",
         isControl: (element) => element.matches("button, [role='button']") && Boolean(element.closest(NAMED)),
-        controlIn: (scope) => scope.querySelector(`${NAMED} button, button${NAMED}`) ?? scope.querySelector(NAMED),
+        controlIn: (scope) => scope.querySelector(`${NAMED} button, button${NAMED}`),
         isGiven(control) {
           const says = collapsed(control.textContent);
           if (says === "Saved") return true;
@@ -60,27 +79,32 @@
       },
     ],
     subjectOf(control) {
-      const listed = control.closest(LISTED_PIN);
+      const listed = listedPin(control);
       let number;
       let image;
       let title;
+      let scope = listed;
       if (listed) {
-        const link = [...listed.querySelectorAll("a[href*='/pin/']")].find((each) => pinNumber(new URL(each.href).pathname));
+        // Some pins in a list link to no page of their own, and are not recorded.
+        const link = [...listed.querySelectorAll(PIN_LINK)].find((each) => pinNumber(new URL(each.href).pathname));
         if (!link) return null;
         number = pinNumber(new URL(link.href).pathname);
         image = listed.querySelector("img");
         title = collapsed(link.getAttribute("aria-label")) || collapsed(image?.alt);
       } else {
-        // Outside any list, the control is of the pin the page is of.
         number = pinNumber(location.pathname);
         if (!number) return null;
-        image = document.querySelector("[data-test-id='pin-closeup-image'] img");
-        title = collapsed(document.querySelector("[data-test-id='pinTitle']")?.textContent) || collapsed(document.title);
+        scope = control.closest(CLOSEUP) ?? document.body;
+        image = scope.querySelector(CLOSEUP_IMAGE);
+        // A pin without a title leaves the page's, after a count of what is new.
+        title =
+          collapsed(scope.querySelector("[data-test-id='pinTitle']")?.textContent) ||
+          collapsed(document.title.replace(/^\(\d+\+?\)\s*/, ""));
       }
       return {
         address: `https://www.pinterest.com/pin/${number}/`,
         title: title ? shortened(title, MAXIMUM_TITLE_LENGTH) : "Pin on Pinterest",
-        scope: listed ?? document.body,
+        scope,
         imageAddress: pictureAddress(image),
       };
     },
