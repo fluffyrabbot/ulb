@@ -166,6 +166,14 @@ struct HistoryContent: View {
         return history.visibleItems.count == 1 ? "1 item" : "\(history.visibleItems.count) items"
     }
 
+    /// The layout in words, with what orders it: the grid's grouping or the list's column.
+    private var layoutTitle: String {
+        switch history.layout {
+        case .grid: "Grid, grouped by \(history.grouping.title)"
+        case .list: "List, sorted by \(history.sort.column.title)"
+        }
+    }
+
     private func toggleReview() {
         if history.isReviewing { history.endReview() } else { history.beginReview() }
         focus = .grid
@@ -180,19 +188,26 @@ struct HistoryContent: View {
                 .fixedSize()
             Spacer(minLength: 8)
             // By its symbol alone, as the Finder's is: beside the sidebar at the window's
-            // narrowest, the grouping's name would leave the search field no room.
+            // narrowest, the layout's or the grouping's name would leave the search field
+            // no room.
             Menu {
+                Picker("View", selection: $history.layout) {
+                    ForEach(HistoryLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbolName).tag($0) }
+                }
+                .pickerStyle(.inline)
+                // The list has no headings to gather under: it is in the order of a column.
                 Picker("Group By", selection: $history.grouping) {
                     ForEach(HistoryGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline)
+                .disabled(history.layout == .list)
             } label: {
-                Image(systemName: "square.grid.3x1.below.line.grid.1x2")
+                Image(systemName: history.layout.symbolName)
             }
             .fixedSize()
-            .help("Group By: \(history.grouping.title)")
-            .accessibilityLabel("Group By")
-            .accessibilityValue(history.grouping.title)
+            .help("View: \(layoutTitle)")
+            .accessibilityLabel("View")
+            .accessibilityValue(layoutTitle)
             Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
                 .keyboardShortcut("r")
                 .disabled(!history.isReviewing && history.visibleItems.isEmpty)
@@ -227,8 +242,7 @@ struct HistoryContent: View {
     }
 
     @ViewBuilder private var content: some View {
-        let groups = history.visibleGroups()
-        if groups.isEmpty {
+        if history.visibleItems.isEmpty {
             Group {
                 if !history.searchText.isEmpty {
                     ContentUnavailableView.search(text: history.searchText)
@@ -242,61 +256,69 @@ struct HistoryContent: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            GeometryReader { geometry in
-                let columnCount = Self.columnCount(width: geometry.size.width)
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVGrid(
-                            columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing, alignment: .top), count: columnCount),
-                            alignment: .leading,
-                            spacing: Self.spacing,
-                            pinnedViews: [.sectionHeaders]
-                        ) {
-                            ForEach(groups) { group in
-                                Section {
-                                    ForEach(group.items) { item in
-                                        ItemCell(item: item, history: history, isSelected: history.selection.contains(item.id)) {
-                                            focus = .grid
-                                        }
-                                        .id(item.id)
+            switch history.layout {
+            case .grid: grid
+            case .list: HistoryList(history: history, revealedItem: $revealedItem) { focus = .grid }
+            }
+        }
+    }
+
+    private var grid: some View {
+        let groups = history.visibleGroups()
+        return GeometryReader { geometry in
+            let columnCount = Self.columnCount(width: geometry.size.width)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing, alignment: .top), count: columnCount),
+                        alignment: .leading,
+                        spacing: Self.spacing,
+                        pinnedViews: [.sectionHeaders]
+                    ) {
+                        ForEach(groups) { group in
+                            Section {
+                                ForEach(group.items) { item in
+                                    ItemCell(item: item, history: history, isSelected: history.selection.contains(item.id)) {
+                                        focus = .grid
                                     }
-                                } header: {
-                                    HStack(spacing: 6) {
-                                        Text(group.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        // How much came from one origin is part of what its heading says.
-                                        if !history.grouping.isByTime {
-                                            Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 4)
-                                    .background(.background)
+                                    .id(item.id)
                                 }
+                            } header: {
+                                HStack(spacing: 6) {
+                                    Text(group.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    // How much came from one origin is part of what its heading says.
+                                    if !history.grouping.isByTime {
+                                        Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 4)
+                                .background(.background)
                             }
                         }
-                        .padding(Self.spacing)
                     }
-                    // A click between cells clears the selection, as in the Finder.
-                    .background {
-                        Color.clear.contentShape(Rectangle()).onTapGesture {
-                            history.selection = []
-                            focus = .grid
-                        }
+                    .padding(Self.spacing)
+                }
+                // A click between cells clears the selection, as in the Finder.
+                .background {
+                    Color.clear.contentShape(Rectangle()).onTapGesture {
+                        history.selection = []
+                        focus = .grid
                     }
-                    .onAppear {
-                        history.columnCount = columnCount
-                        // Back from a review, the grid shows the item the review ended on.
-                        if let selected = history.selectedItems.first { proxy.scrollTo(selected.id) }
-                    }
-                    .onChange(of: columnCount) { history.columnCount = columnCount }
-                    .onChange(of: revealedItem) {
-                        if let revealedItem { proxy.scrollTo(revealedItem) }
-                        revealedItem = nil
-                    }
+                }
+                .onAppear {
+                    history.columnCount = columnCount
+                    // Back from a review, the grid shows the item the review ended on.
+                    if let selected = history.selectedItems.first { proxy.scrollTo(selected.id) }
+                }
+                .onChange(of: columnCount) { history.columnCount = columnCount }
+                .onChange(of: revealedItem) {
+                    if let revealedItem { proxy.scrollTo(revealedItem) }
+                    revealedItem = nil
                 }
             }
         }
@@ -418,46 +440,23 @@ enum HistoryActions {
     }
 }
 
-struct ItemCell: View {
+/// What a person does to an item wherever the history shows it, in a cell of the grid
+/// or on a row of the list: a click selects it, a double click opens it, dragging
+/// carries it, and a secondary click gives its menu.
+struct ItemInteraction: ViewModifier {
     let item: Item
     let history: History
     let isSelected: Bool
-    /// Called on a click, so the grid takes the keyboard.
+    /// Called on a click, so the items take the keyboard.
     let onClick: () -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            preview
-                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                // Clipping hides what an image scaled to fill draws outside this frame,
-                // but not where it takes clicks: a tall image would answer for the
-                // cell above it. This limits clicks to the frame too.
-                .contentShape(Rectangle())
-            Text(History.title(of: item))
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            HStack(spacing: 4) {
-                if let reaction = history.reaction(of: item) {
-                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
-                }
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .padding(8)
-        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture { click() }
-        .onDrag { dragProvider }
-        .contextMenu { menu }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture { click() }
+            .onDrag { dragProvider }
+            .contextMenu { menu }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
     }
 
     /// A click selects; Command adds or removes; Shift selects the run; a double click opens.
@@ -505,7 +504,7 @@ struct ItemCell: View {
         Button("Move to Trash", role: .destructive) { HistoryActions.moveToTrash(targets, in: history) }
     }
 
-    /// What dragging the cell carries: for another application the file, the address
+    /// What dragging the item carries: for another application the file, the address
     /// or the text, and for the history which of its items they are.
     var dragProvider: NSItemProvider {
         let provider: NSItemProvider
@@ -518,7 +517,7 @@ struct ItemCell: View {
             provider = NSItemProvider(contentsOf: history.store.fileURL(of: item)) ?? NSItemProvider()
         }
         // For the history's own sidebar: which items are dragged, the whole selection
-        // when the cell is in it.
+        // when the item is in it.
         let dragged = history.draggedItemsData(startingAt: item)
         provider.registerDataRepresentation(forTypeIdentifier: History.draggedItemsType.identifier, visibility: .all) { completion in
             completion(dragged, nil)
@@ -526,6 +525,52 @@ struct ItemCell: View {
         }
         return provider
     }
+}
+
+struct ItemCell: View {
+    let item: Item
+    let history: History
+    let isSelected: Bool
+    /// Called on a click, so the grid takes the keyboard.
+    let onClick: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            preview
+                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                // Clipping hides what an image scaled to fill draws outside this frame,
+                // but not where it takes clicks: a tall image would answer for the
+                // cell above it. This limits clicks to the frame too.
+                .contentShape(Rectangle())
+            Text(History.title(of: item))
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            HStack(spacing: 4) {
+                if let reaction = history.reaction(of: item) {
+                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
+                }
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(8)
+        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .modifier(interaction)
+    }
+
+    private var interaction: ItemInteraction {
+        ItemInteraction(item: item, history: history, isSelected: isSelected, onClick: onClick)
+    }
+
+    /// What dragging the cell carries.
+    var dragProvider: NSItemProvider { interaction.dragProvider }
 
     @ViewBuilder private var preview: some View {
         switch item.payload {
@@ -578,9 +623,11 @@ struct ThumbnailView: View {
     let fills: Bool
     /// The side of the square the thumbnail is made to fit, in points.
     let side: CGFloat
-    /// The side a cell's thumbnail is made at, and the side a review's is.
+    /// The side a cell's thumbnail is made at, the side a review's is, and the side of
+    /// the one on a row of the list.
     static let side: CGFloat = 240
     static let reviewSide: CGFloat = 1024
+    static let rowSide: CGFloat = 36
 
     @State private var image: NSImage?
     @State private var hasNoThumbnail = false
@@ -614,7 +661,8 @@ struct ThumbnailView: View {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: file.path(percentEncoded: false)))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .padding(20)
+                    // A twelfth of the side around a cell's icon, and no more at any size.
+                    .padding(min(20, side / 12))
             } else {
                 Color.secondary.opacity(0.08)
             }
