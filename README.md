@@ -11,7 +11,8 @@ browser extension saves into the same folders and the file manager is the histor
 ## Use
 
 - Drag content over the button; it expands into one cell per reaction, and the name of
-  the reaction the drag is over is shown above its cell. Drop on a cell.
+  the reaction the drag is over is shown above its cell. Drop on a cell, and a check
+  mark on it says the content was saved.
   A pointer carrying nothing opens it too, once it has rested there a moment.
 - Click a reaction on the button to open the history at that reaction; the menu bar
   item's Show History opens it as it was left. Control-Option-Command-L saves the clipboard

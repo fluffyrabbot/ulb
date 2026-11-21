@@ -128,6 +128,44 @@ import LikeButtonCore
         #expect(clicked == [reactions[0]])
     }
 
+    @Test func theButtonOpensAndClosesOverAMomentAndIsCollapsedOnlyWhenNothingMoreIsDrawn() async throws {
+        let view = ReactionDropView(reactions: reactions)
+        view.animatesExpansion = true
+        var collapses = 0
+        view.didCollapse = { collapses += 1 }
+
+        view.expand()
+        #expect(view.isExpanded, "it answers as open at once")
+        #expect(view.reactionIndex(at: center(ofCell: 3)) == 3)
+        #expect(view.drawnExpansion < 1, "and is drawn open over a moment")
+        // Other tests share the main thread, so the moment is waited out, not timed.
+        for _ in 0..<400 where view.drawnExpansion < 1 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(view.drawnExpansion == 1)
+
+        view.collapse()
+        for _ in 0..<400 where view.isExpanded { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!view.isCollapsed || collapses == 1, "it is not collapsed while it is still drawn closing")
+        for _ in 0..<400 where !view.isCollapsed { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(view.drawnExpansion == 0)
+        #expect(collapses == 1)
+
+        // Opened again before it has closed, it never says it collapsed.
+        view.expand()
+        for _ in 0..<400 where view.drawnExpansion < 1 { try await Task.sleep(for: .milliseconds(25)) }
+        view.collapse()
+        for _ in 0..<400 where view.isExpanded { try await Task.sleep(for: .milliseconds(25)) }
+        view.expand()
+        for _ in 0..<400 where view.drawnExpansion < 1 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(collapses == 1 || view.drawnExpansion == 1)
+        #expect(!view.isCollapsed)
+    }
+
+    @Test func withoutAScreenTheButtonIsDrawnOpenAtOnce() {
+        let view = ReactionDropView(reactions: reactions)
+        view.expand()
+        #expect(view.drawnExpansion == 1)
+    }
+
     @Test func enteringDragExpandsAndHighlightsTheCellUnderIt() {
         let view = ReactionDropView(reactions: reactions)
         let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
