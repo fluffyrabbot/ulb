@@ -33,6 +33,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let preferences = Preferences()
     private let clickController: ClickController
     private let recordingController: RecordingController
+    private let loginItemController = LoginItemController()
 
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
@@ -84,6 +85,14 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let executablePath = Bundle.main.executablePath {
+            do {
+                try BrowserIntegration.refreshStaleRegistration(executablePath: executablePath)
+            } catch {
+                Self.logger.error("Browser registration could not be refreshed: \(String(describing: error), privacy: .public)")
+            }
+        }
+
         let panel = ReactionPanel(reactions: catalog.buttonReactions, preferences: preferences)
         panel.dropView.face = { [catalog] reaction in catalog.face(of: reaction) }
         panel.dropView.dropHandler = { [captureController] pasteboard, reaction, application in
@@ -240,6 +249,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         menu.addItem(recordingItem)
         self.recordingItem = recordingItem
         menu.addItem(withTitle: "Settings…", action: #selector(showSettingsFromMenu), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "About Universal Like Button", action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -282,6 +292,10 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         showSettings(at: .reactions)
     }
 
+    @objc private func showAbout() {
+        AboutPanel.show()
+    }
+
     @objc private func showSettingsFromMenu() {
         showSettings(at: nil)
     }
@@ -289,8 +303,18 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     /// Opens the settings at a pane, or as they were left.
     private func showSettings(at pane: SettingsPane?) {
         catalog.reload()
+        loginItemController.refresh()
         if settingsWindow == nil {
-            settingsWindow = SettingsWindow(catalog: catalog, clickController: clickController, recordingController: recordingController) {
+            settingsWindow = SettingsWindow(
+                catalog: catalog,
+                clickController: clickController,
+                recordingController: recordingController,
+                loginItemController: loginItemController,
+                registrationStatus: {
+                    guard let executablePath = Bundle.main.executablePath else { return .noBrowserFound }
+                    return BrowserIntegration.registrationStatus(executablePath: executablePath)
+                }
+            ) {
                 guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
                 return try BrowserIntegration.install(executablePath: executablePath)
             }

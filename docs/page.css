@@ -311,6 +311,12 @@ button.menu-row:hover, button.menu-row:focus-visible { background: var(--selecti
 
 /* Cards and steps */
 
+.site-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; margin-top: 28px; }
+.site-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 18px 20px; }
+.site-card h3 { display: flex; align-items: center; gap: 8px; }
+.site-card h3 .icon { width: 20px; height: 20px; color: var(--text-secondary); }
+.site-card p { color: var(--text-secondary); font-size: 15px; margin-top: 8px; }
+
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 28px; }
 .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 20px; }
 .card h3 { display: flex; align-items: center; gap: 8px; }

@@ -196,6 +196,113 @@ import CryptoKit
         #expect(manifest["path"] as? String == "/new/host")
     }
 
+    @Test func registrationStatusDistinguishesEmptyUnregisteredRegisteredPartialAndElsewhere() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Applications/ULB.app/Contents/MacOS/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers
+            ) == .noBrowserFound
+        )
+
+        try FileManager.default.createDirectory(
+            at: support.appending(path: "Google/Chrome", directoryHint: .isDirectory), withIntermediateDirectories: true
+        )
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Applications/ULB.app/Contents/MacOS/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers
+            ) == .notRegistered(["Google Chrome"])
+        )
+
+        _ = try BrowserIntegration.install(
+            executablePath: "/Applications/ULB.app/Contents/MacOS/ULB",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers
+        )
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Applications/ULB.app/Contents/MacOS/../MacOS/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers
+            ) == .registered(["Google Chrome"])
+        )
+
+        try FileManager.default.createDirectory(
+            at: support.appending(path: "Chromium", directoryHint: .isDirectory), withIntermediateDirectories: true
+        )
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Applications/ULB.app/Contents/MacOS/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers
+            ) == .partiallyRegistered(registered: ["Google Chrome"], unregistered: ["Chromium"])
+        )
+
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Users/ada/Downloads/ULB.app/Contents/MacOS/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers,
+                fileExists: { $0 == "/Applications/ULB.app/Contents/MacOS/ULB" }
+            ) == .registeredElsewhere(
+                browsers: ["Google Chrome"],
+                paths: ["/Applications/ULB.app/Contents/MacOS/ULB"],
+                allMissingOnDisk: false
+            )
+        )
+    }
+
+    @Test func refreshStaleRegistrationUpdatesMovedBinaryWithoutTouchingUnregisteredOrLiveCopies() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        try FileManager.default.createDirectory(
+            at: support.appending(path: "Chromium", directoryHint: .isDirectory), withIntermediateDirectories: true
+        )
+
+        // Never registered: stays unregistered.
+        let unregisteredRefresh = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/Applications/ULB.app/Contents/MacOS/ULB",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers
+        )
+        #expect(unregisteredRefresh == nil)
+
+        // Registered to an older binary that still exists on disk: do not hijack it.
+        _ = try BrowserIntegration.install(
+            executablePath: "/old/host",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers
+        )
+        let liveCopyRefresh = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/new/host",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers,
+            fileExists: { $0 == "/old/host" }
+        )
+        #expect(liveCopyRefresh == nil)
+
+        // Old binary was moved/removed on disk: refresh automatically to the new location.
+        let movedRefresh = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/new/host",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers,
+            fileExists: { _ in false }
+        )
+        #expect(movedRefresh?.browserNames == ["Chromium"])
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/new/host",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers
+            ) == .registered(["Chromium"])
+        )
+    }
+
     @Test func announcementSurvivesItsUserInfoForm() {
         let announcement = NativeMessagingHost.Announcement(reactionIdentifier: "heart", storePath: "/tmp/store/")
         #expect(NativeMessagingHost.Announcement(userInfo: announcement.userInfo) == announcement)

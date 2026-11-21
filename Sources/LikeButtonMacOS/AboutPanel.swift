@@ -1,0 +1,48 @@
+import AppKit
+import Foundation
+
+/// Builds and presents the standard About panel from the application bundle's metadata.
+enum AboutPanel {
+    static func versionString(bundle: Bundle = .main) -> String {
+        let value = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "0.1.0" : trimmed
+    }
+
+    static func buildString(bundle: Bundle = .main) -> String {
+        let value = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "1" : trimmed
+    }
+
+    static func credits() -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        return NSAttributedString(
+            string: "A floating reaction button and local archive in ordinary files.\nIcons from Tabler (MIT licence).",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: style,
+            ]
+        )
+    }
+
+    static func options(bundle: Bundle = .main) -> [NSApplication.AboutPanelOptionKey: Any] {
+        let rawCopyright = bundle.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String ?? ""
+        let copyright = rawCopyright.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [
+            .applicationName: "Universal Like Button",
+            .applicationVersion: versionString(bundle: bundle),
+            .version: buildString(bundle: bundle),
+            .credits: credits(),
+            NSApplication.AboutPanelOptionKey(rawValue: "Copyright"): copyright,
+        ]
+    }
+
+    @MainActor
+    static func show(bundle: Bundle = .main) {
+        NSApplication.shared.activate()
+        NSApplication.shared.orderFrontStandardAboutPanel(options: options(bundle: bundle))
+    }
+}

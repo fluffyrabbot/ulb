@@ -299,6 +299,20 @@ import LikeButtonHost
         #expect(failed == .failed(CocoaError(.fileNoSuchFile).localizedDescription))
         #expect(failed.message.hasPrefix("The application could not be registered: "))
         #expect(!failed.isRegistered)
+
+        #expect(BrowserRegistrationOutcome(status: .registered(["Google Chrome"])) == .registered(["Google Chrome"]))
+        #expect(
+            BrowserRegistrationOutcome(status: .partiallyRegistered(registered: ["Brave"], unregistered: ["Chromium"]))
+                == .registered(["Brave"])
+        )
+        let elsewhere = BrowserRegistrationOutcome(
+            status: .registeredElsewhere(browsers: ["Google Chrome"], paths: ["/old/host"], allMissingOnDisk: false)
+        )
+        #expect(elsewhere == .registeredElsewhere(["Google Chrome"]))
+        #expect(elsewhere?.isRegistered == false)
+        #expect(elsewhere?.message == "Registered to another copy of the application. Click Register to use this copy.")
+        #expect(BrowserRegistrationOutcome(status: .notRegistered(["Google Chrome"])) == nil)
+        #expect(BrowserRegistrationOutcome(status: .noBrowserFound) == nil)
     }
 
     /// The notice that everything is recorded stands at the head of the switches

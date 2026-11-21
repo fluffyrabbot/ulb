@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Universal Like Button: a like button for everything on your Mac</title>
-  <meta name="description" content="A floating reaction button for macOS. Drag an image, a file, a link or text onto it, drop on a reaction, and it is saved as an ordinary file in a folder named for that reaction.">
+  <title>Universal Like Button: own every like on your Mac</title>
+  <meta name="description" content="A floating reaction button and local archive for macOS. Drag images, files, links or text onto a reaction, and keep local copies of what you like, bookmark, upvote, star or pin on X, Bluesky, Reddit, YouTube, GitHub and Pinterest — all as ordinary files in Finder.">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="page.css">
   <script type="module" src="page.js"></script>
@@ -16,6 +16,7 @@
   <header class="masthead">
     <a class="masthead-name" href="#main">Universal Like Button</a>
     <nav class="masthead-links" aria-label="Sections">
+      <a href="#sites">Across sites</a>
       <a href="#files">Files</a>
       <a href="#history">History</a>
       <a href="#browser">Browser</a>
@@ -31,8 +32,8 @@
   <main id="main">
     <section class="hero" aria-labelledby="hero-heading">
       <div class="hero-words">
-        <h1 id="hero-heading">A like button for everything on your Mac</h1>
-        <p class="lede">Drag an image, a file, a link or a piece of text onto a small floating button and drop it on a reaction. It is saved as an ordinary file, in a folder named for that reaction.</p>
+        <h1 id="hero-heading">Own every like you give</h1>
+        <p class="lede">A floating reaction button for macOS, and a local copy of what you like, bookmark, upvote, star or pin on X, Bluesky, Reddit, YouTube, GitHub and Pinterest. Drag anything onto the button, or keep reacting on sites as you already do — everything is saved as an ordinary file in Finder, with no account and no lock-in.</p>
         <div class="release-control">
           <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Download for macOS</a>
           <p class="release-note" data-release-note="diskImageAddress"></p>
@@ -75,6 +76,42 @@
       <p class="aside">Something of your own works too: drag a photo from the Finder, a tab's address or a paragraph from another window onto the button. It is kept in this page's memory only and is gone when the page is closed.</p>
     </section>
 
+    <section id="sites" aria-labelledby="sites-heading">
+      <h2 id="sites-heading">Keep what you like across the web</h2>
+      <p class="section-lede">With the browser extension connected, reactions you give with a site's own controls are filed in <code>~/Downloads/ulb</code> — as the actual images, videos or words where they can be fetched, so a deleted post or closed account does not take them with it.</p>
+      <div class="site-grid">
+        <article class="site-card">
+          <h3><span data-icon="heart"></span>X</h3>
+          <p>Likes (heart or <code>L</code>) and bookmarks (<code>B</code>). Saves full-size images, best-bitrate MP4 videos (up to 250 MB), or post text.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="bookmark"></span>Bluesky</h3>
+          <p>Likes and saved posts. Saves full-size images or post text.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="thumb-up"></span>Reddit</h3>
+          <p>Upvotes, and saves on <code>old.reddit.com</code>. Saves images, post text, or links.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="pin"></span>Pinterest</h3>
+          <p>Saved pins. Saves the pin's image.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="movie"></span>YouTube</h3>
+          <p>Liked videos. Saves a link with the video's title and address.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-github"></span>GitHub</h3>
+          <p>Starred repositories. Saves a link with the repository's title and description.</p>
+        </article>
+      </div>
+      <ul class="points points-row">
+        <li>Taking a reaction back on a site moves its record to the Trash, while anything you copy into your own button reactions stays yours.</li>
+        <li>Drag one site's record onto another under Given Elsewhere in the sidebar (such as X likes and Bluesky likes) to browse them together while each site keeps its own folder on disk.</li>
+        <li>One switch turns site recording off everywhere (with a switch for each gesture under it). Turn on Count Posts Seen (off by default) to see how often you react to what you scroll past on X, Bluesky and Reddit — daily counts only, never which posts, and nothing runs in a private window.</li>
+      </ul>
+    </section>
+
     <section id="files" aria-labelledby="files-heading">
       <div class="section-words">
         <h2 id="files-heading">Your likes are ordinary files</h2>
@@ -82,7 +119,7 @@
         <ul class="points">
           <li>Put a file into a reaction's folder in the Finder and it is in the history a moment later.</li>
           <li>Move a file to another folder to change its reaction. Rename a folder to rename the reaction.</li>
-          <li>Links are <code>.webloc</code> files and text is <code>.txt</code> files. Get Info shows where each one came from.</li>
+          <li>Links are <code>.webloc</code> files on macOS (<code>.url</code> on Linux and Windows) and text is <code>.txt</code> files. Get Info shows where each one came from under "Where from".</li>
         </ul>
       </div>
       <div class="window" aria-label="The store's folder as the Finder would list it">
@@ -96,7 +133,7 @@
     </section>
 
     <section id="history" aria-labelledby="history-heading">
-      <h2 id="history-heading">A history you can search</h2>
+      <h2 id="history-heading">A history you can search, group and review</h2>
       <p class="section-lede">Click a reaction on the button to open the history there. It lists every reaction, and every kind there is anything of, with its count, and shows items under the day they were saved.</p>
       <div class="window history" aria-label="The history window">
         <div class="history-sidebar" id="history-sidebar"></div>
@@ -113,9 +150,9 @@
         </div>
       </div>
       <ul class="points points-row">
-        <li>Images, videos and documents show Quick Look thumbnails; Space opens Quick Look.</li>
-        <li>Search finds items by their name, title, page, web address or text.</li>
-        <li>Drag an item out of the window to give it to another application.</li>
+        <li>Group by sitting (session), day, week, month, site or application, or switch to a sortable list view; filter by reaction, kind or top sources in the sidebar.</li>
+        <li>Press Command-R for Review mode: step through items full-size, press 1 to 9 to move (or copy a site record) into a reaction, Delete to move to the Trash, and Command-Z to undo moves and removals.</li>
+        <li>Images, videos and documents show Quick Look thumbnails (Space opens Quick Look); search matches words in names, titles, pages, addresses and text; drag any item out to another application.</li>
       </ul>
     </section>
 
@@ -124,9 +161,9 @@
         <h2 id="browser-heading">In the browser, on a right-click</h2>
         <p class="section-lede">With the extension, a right-click offers Save with reaction. The menu names what it will save: an image, a video, the selected text, a link or the page.</p>
         <ul class="points">
-          <li>The browser starts the application itself to do the saving, so the button need not be running.</li>
-          <li>On X, where the browser's menu offers no image or video, a bar of the reactions appears beside the menu. One click saves the image at the size it was posted, or the video as a file.</li>
-          <li>A Chromium browser is needed. It is tested in Chromium; Brave and Microsoft Edge are registered but untested. Safari is not supported yet.</li>
+          <li>Right-click an image, video, selection, link or page for Save with reaction (including Save image behind link), or use the toolbar button (Option-Shift-L). The browser starts the host itself, so the floating button need not be running.</li>
+          <li>On X, where the browser's menu offers no image or video, a reaction bar appears beside the menu to save the full-size image or best MP4 within 250 MB.</li>
+          <li>Targets Chromium browsers (tested in Chromium; Brave and Microsoft Edge are registered but untested; Safari is not supported yet).</li>
         </ul>
       </div>
       <div class="window browser" id="browser-window" aria-label="A browser window showing a picture">
@@ -170,19 +207,19 @@
       <div class="cards">
         <article class="card">
           <h3><span data-icon="cloud-off"></span>No account, no server</h3>
-          <p>The application keeps nothing anywhere but your Downloads folder. It uses the network only to fetch an image or a video you chose to save from a browser.</p>
+          <p>Everything you save lives in <code>~/Downloads/ulb</code>, and settings (plus optional daily rate counts) stay in Application Support. The network is used only to fetch the image or video of something you saved or reacted to, over HTTPS from that site's own media hosts.</p>
         </article>
         <article class="card">
           <h3><span data-icon="lock"></span>No watching the screen</h3>
           <p>Dragging onto the button needs no privacy permission: no Accessibility and no Screen Recording. On first use macOS asks to let the application use the Downloads folder, where it keeps what you save.</p>
         </article>
         <article class="card">
-          <h3><span data-icon="puzzle"></span>A narrow extension</h3>
-          <p>The extension adds the menu and talks to the application. It has no standing access to sites and no script in any page, with one exception: on X it listens for the right-click and shows the bar.</p>
+          <h3><span data-icon="puzzle"></span>Six named sites, nothing else</h3>
+          <p>Content scripts run only on X, YouTube, Reddit, GitHub, Bluesky and Pinterest to record reactions you give there (and on X, to show the media bar and look up video files via X's embedding service). On every other site the extension has no standing access and injects no script — it reads a tab only at the moment you choose Save image behind link. One switch turns all site recording off, Count Posts Seen is off until you turn it on, and nothing runs in a private window.</p>
         </article>
         <article class="card">
           <h3><span data-icon="trash"></span>Nothing deleted for good</h3>
-          <p>Removing an item or a reaction moves its file or folder to the Trash, so a mistake can be put back. A save never overwrites another file.</p>
+          <p>Removing an item or a reaction moves its file or folder to the Trash, and Command-Z puts moved or Trashed items back. A save never overwrites another file.</p>
         </article>
       </div>
       <p class="aside">This page sets no cookies, loads nothing from other sites and counts no visits.</p>
@@ -202,7 +239,7 @@
         </li>
         <li class="step">
           <h3>Add the extension</h3>
-          <p>For Save with reaction on a right-click, and the bar on X, in a Chromium browser.</p>
+          <p>For Save with reaction on a right-click, the bar on X, and automatic recording of reactions on six sites in a Chromium browser.</p>
           <div class="release-control">
             <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>Add to Chrome</a>
             <p class="release-note" data-release-note="extensionAddress"></p>
@@ -213,6 +250,7 @@
           <p>In the application's settings, open the Browser pane and click Register. The two steps work in either order; register again if the application is moved.</p>
         </li>
       </ol>
+      <p class="aside">On Linux and Windows, the browser extension and its native host (<code>like-button-host</code>) build from source and save into <code>ulb</code> inside your Downloads folder, where your file manager is the history. There is no desktop window on those platforms yet.</p>
     </section>
   </main>
 

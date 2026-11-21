@@ -36,12 +36,16 @@ enum SettingsPane: String, CaseIterable {
 /// own applications; the window is titled by the pane shown and as tall as it needs.
 final class SettingsWindow: NSWindow {
     private let panes = PaneController()
+    private let loginItemController: LoginItemController
 
     /// - Parameters:
     ///   - recordingController: which external reactions are recorded; nil for one
     ///     over the preferences the click controller keeps its setting in.
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
     ///     browser's host adds to.
+    ///   - loginItemController: manages Start at Login; nil for the system login item.
+    ///   - registrationStatus: inspects existing browser host manifests when the
+    ///     Browser pane appears; nil to leave registration status unread until clicked.
     ///   - registerWithBrowsers: registers the application with the browsers in use
     ///     and says which, as `BrowserIntegration.install` does.
     init(
@@ -49,10 +53,14 @@ final class SettingsWindow: NSWindow {
         clickController: ClickController,
         recordingController: RecordingController? = nil,
         rates: ReactionRateModel? = nil,
+        loginItemController: LoginItemController? = nil,
+        registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
+        let loginItemController = loginItemController ?? LoginItemController()
+        self.loginItemController = loginItemController
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 300),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -62,15 +70,28 @@ final class SettingsWindow: NSWindow {
         isReleasedWhenClosed = false
         toolbarStyle = .preference
         panes.tabStyle = .toolbar
+        panes.onSelectPane = { [weak loginItemController] selected in
+            if selected == .general { loginItemController?.refresh() }
+        }
         for pane in SettingsPane.allCases {
             let controller: NSViewController
             switch pane {
             case .general:
-                controller = hosting(GeneralSettingsView(catalog: catalog, clickController: clickController), as: pane)
+                controller = hosting(
+                    GeneralSettingsView(catalog: catalog, clickController: clickController, loginItem: loginItemController),
+                    as: pane
+                )
             case .reactions:
                 controller = hosting(ReactionsView(catalog: catalog), as: pane)
             case .browser:
-                controller = hosting(BrowserSettingsView(recording: recordingController, register: registerWithBrowsers), as: pane)
+                controller = hosting(
+                    BrowserSettingsView(
+                        recording: recordingController,
+                        registrationStatus: registrationStatus,
+                        register: registerWithBrowsers
+                    ),
+                    as: pane
+                )
             case .rates:
                 controller = hosting(RatesSettingsView(recording: recordingController, rates: rates), as: pane)
             }
@@ -103,10 +124,15 @@ final class SettingsWindow: NSWindow {
 
     /// Shows the panes and keeps the window titled by the one shown and as tall as it.
     private final class PaneController: NSTabViewController {
+        var onSelectPane: ((SettingsPane) -> Void)?
+
         override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
             super.tabView(tabView, didSelect: tabViewItem)
             fitWindowToSelectedPane(animating: view.window?.isVisible == true)
             releaseKeyboard()
+            if SettingsPane.allCases.indices.contains(selectedTabViewItemIndex) {
+                onSelectPane?(SettingsPane.allCases[selectedTabViewItemIndex])
+            }
         }
 
         override func viewDidAppear() {
@@ -153,6 +179,7 @@ final class SettingsWindow: NSWindow {
 struct GeneralSettingsView: View {
     @Bindable var catalog: ReactionCatalog
     @Bindable var clickController: ClickController
+    @Bindable var loginItem: LoginItemController
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
@@ -180,6 +207,21 @@ struct GeneralSettingsView: View {
                     Text("Under the first reaction, from any application.")
                 }
             }
+            Section("Startup") {
+                Toggle(isOn: $loginItem.isEnabled) {
+                    Text("Start at login")
+                    Text("Opens the floating button when you sign in.")
+                }
+                if let note = loginItem.statusNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if loginItem.needsSystemSettingsApproval {
+                    Button("Open Login Items…") { loginItem.openSystemSettings() }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
@@ -195,6 +237,8 @@ enum BrowserRegistrationOutcome: Equatable {
     /// Registered with the named browsers.
     case registered([String])
     case noBrowserFound
+    /// Existing manifests point to another copy of the application.
+    case registeredElsewhere([String])
     /// The reason it could not be done.
     case failed(String)
 
@@ -208,10 +252,24 @@ enum BrowserRegistrationOutcome: Equatable {
         }
     }
 
+    init?(status: BrowserIntegration.RegistrationStatus) {
+        switch status {
+        case .registered(let names):
+            self = .registered(names)
+        case .partiallyRegistered(let registered, _):
+            self = .registered(registered)
+        case .registeredElsewhere(let names, _, _):
+            self = .registeredElsewhere(names)
+        case .notRegistered, .noBrowserFound:
+            return nil
+        }
+    }
+
     var message: String {
         switch self {
         case .registered(let names): "Registered with \(names.formatted(.list(type: .and)))."
         case .noBrowserFound: "No supported browser was found."
+        case .registeredElsewhere: "Registered to another copy of the application. Click Register to use this copy."
         case .failed(let reason): "The application could not be registered: \(reason)"
         }
     }
@@ -226,6 +284,7 @@ enum BrowserRegistrationOutcome: Equatable {
 /// do in the browser itself, and what is recorded of the reactions given on sites.
 struct BrowserSettingsView: View {
     @Bindable var recording: RecordingController
+    let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
     let register: () throws -> BrowserIntegration.Installation
     @State private var outcome: BrowserRegistrationOutcome?
 
@@ -251,10 +310,12 @@ struct BrowserSettingsView: View {
     ///   made here; nil, as in the application, to say nothing.
     init(
         recording: RecordingController,
+        registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         register: @escaping () throws -> BrowserIntegration.Installation,
         outcome: BrowserRegistrationOutcome? = nil
     ) {
         self.recording = recording
+        self.registrationStatus = registrationStatus
         self.register = register
         _outcome = State(initialValue: outcome)
     }
@@ -289,7 +350,7 @@ struct BrowserSettingsView: View {
                     Button("Register") { outcome = BrowserRegistrationOutcome(registering: register) }
                 } label: {
                     Text("Register with browsers")
-                    Text("Lets the browser extension save through this application. Google Chrome, Brave, Chromium and Microsoft Edge are supported. Register again if the application is moved.")
+                    Text("Lets the browser extension save through this application. Google Chrome, Brave, Chromium and Microsoft Edge are supported. Registration updates automatically if the application is moved.")
                 }
                 if let outcome {
                     Label {
@@ -337,5 +398,10 @@ struct BrowserSettingsView: View {
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
+        .onAppear {
+            if let registrationStatus {
+                outcome = BrowserRegistrationOutcome(status: registrationStatus())
+            }
+        }
     }
 }
