@@ -303,6 +303,9 @@ import LikeButtonHost
         #expect(fixture.recordingController.showsNotice)
         let withNotice = window.frame
         _ = try render(window, named: "settings-browser-notice")
+        // Every site's row is in it, and it is still no taller than a small display
+        // shows: a section to each site made it taller than a large one.
+        #expect(withNotice.height <= 860, "\(withNotice.height)")
 
         fixture.recordingController.keepRecording()
         try await settle(window) { window.frame.height < withNotice.height }

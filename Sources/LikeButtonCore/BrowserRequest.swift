@@ -48,6 +48,9 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     public var recorded: Bool?
     /// What an external reaction was given to is called, as its page names it.
     public var title: String?
+    /// The address of the picture of what an external reaction was given to, for a
+    /// reaction whose record holds the picture (see `ExternalReaction.recordsImage`).
+    public var imageURL: String?
 
     public init(
         version: Int = BrowserRequest.currentVersion,
@@ -60,6 +63,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         pageTitle: String? = nil,
         externalReaction: String? = nil,
         title: String? = nil,
+        imageURL: String? = nil,
         recorded: Bool? = nil
     ) {
         self.version = version
@@ -72,6 +76,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         self.pageTitle = pageTitle
         self.externalReaction = externalReaction
         self.title = title
+        self.imageURL = imageURL
         self.recorded = recorded
     }
 }
@@ -270,6 +275,21 @@ public struct ExternalReactionEvent: Sendable, Equatable {
     /// The page the reaction was given on, when that is not the subject's own page.
     public let pageURL: URL?
     public let pageTitle: String?
+    /// The address of the subject's picture, for a reaction whose record holds it and
+    /// when the address is on the host the site serves its pictures from.
+    public let imageURL: URL?
+
+    public init(
+        externalReaction: ExternalReaction, subject: ExternalReaction.Subject, title: String? = nil,
+        pageURL: URL? = nil, pageTitle: String? = nil, imageURL: URL? = nil
+    ) {
+        self.externalReaction = externalReaction
+        self.subject = subject
+        self.title = title
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
+        self.imageURL = imageURL
+    }
 }
 
 /// What to do with a `save` request.
@@ -380,7 +400,9 @@ public enum BrowserCapturePlanner {
             subject: subject,
             title: request.title.flatMap(title),
             pageURL: pageURL,
-            pageTitle: pageURL == nil ? nil : request.pageTitle.flatMap(title)
+            pageTitle: pageURL == nil ? nil : request.pageTitle.flatMap(title),
+            // A picture from anywhere else is left out, and the record is a link.
+            imageURL: request.imageURL.flatMap(webAddress).flatMap(external.image(at:))
         )
     }
 

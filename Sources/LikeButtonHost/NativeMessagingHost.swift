@@ -509,7 +509,7 @@ package struct NativeMessagingHost: Sendable {
                 // The browser reports only what it last heard is recorded; the setting
                 // may have been turned off since, and it is the application's to say.
                 guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
-                return try request.action == .recordExternalReaction ? record(event) : withdraw(event)
+                return try request.action == .recordExternalReaction ? await record(event) : withdraw(event)
             } catch let error as BrowserRequestError {
                 return .failure(error)
             } catch {
@@ -543,14 +543,24 @@ package struct NativeMessagingHost: Sendable {
 
     /// Records an external reaction that was given. One already on record is left as it
     /// is, and the reply then names nothing stored.
-    private func record(_ event: ExternalReactionEvent) throws -> BrowserReply {
+    ///
+    /// Where the record holds the subject's picture, the picture is fetched first, from
+    /// the site's own host for pictures; when it cannot be had, a link is recorded.
+    private func record(_ event: ExternalReactionEvent) async throws -> BrowserReply {
+        var picture: ExternalReaction.Picture?
+        if let address = event.imageURL, !store.isOnRecord(event.subject, of: event.externalReaction) {
+            let download = BrowserMediaDownload(media: .image, url: address, pageURL: event.subject.address, pageTitle: nil)
+            if case .image(let data, let typeIdentifier) = await downloader.fetch(download) {
+                picture = ExternalReaction.Picture(data: data, typeIdentifier: typeIdentifier, address: address)
+            }
+        }
         let item = try store.record(
             event.externalReaction, givenTo: event.subject, title: event.title,
-            pageURL: event.pageURL, pageTitle: event.pageTitle, application: application
+            pageURL: event.pageURL, pageTitle: event.pageTitle, picture: picture, application: application
         )
         guard item != nil else { return BrowserReply(ok: true) }
         if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(reaction) }
-        return BrowserReply(ok: true, saved: "link")
+        return BrowserReply(ok: true, saved: picture == nil ? "link" : "image")
     }
 
     /// Withdraws the record of an external reaction that was taken back.

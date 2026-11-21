@@ -221,7 +221,10 @@ struct BrowserSettingsView: View {
     @State private var outcome: BrowserRegistrationOutcome?
 
     /// What the pane says of the records it has switches for.
-    static let recordNote = "Each one you give in a browser with the extension is filed as a link in the history, with the time and the page you gave it on. Taking one back moves its link to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
+    static let recordNote = "Each one is filed in the history as a link, or a pin as its picture, with the time and the page you gave it on. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
+
+    /// What stands over the sites, each with the gestures recorded on it.
+    static let sitesTitle = "On Each Site"
 
     /// What the switch over every record is called, here and in the menu.
     static let recordingTitle = "Record Reactions Given on Sites"
@@ -230,8 +233,9 @@ struct BrowserSettingsView: View {
     /// so they are told, where the browser is connected, and given the way out.
     static let noticeTitle = "Reactions you give on sites are recorded"
     static var noticeText: String {
-        let records = ExternalReaction.allCases.map(\.recordTitle).formatted(.list(type: .and))
-        return "\(records) are filed in the history as you give them. Turn that off here or in the menu bar at any time."
+        let gestures = ExternalReaction.Gesture.allCases.map { $0.recordTitle.lowercased() }.formatted(.list(type: .and))
+        let sites = ExternalReaction.Site.allCases.map(\.name).formatted(.list(type: .and))
+        return "The \(gestures) you give on \(sites) are filed in the history as you give them. Turn that off here or in the menu bar at any time."
     }
 
     /// - Parameter outcome: what the pane says a registration came to before any is
@@ -296,24 +300,29 @@ struct BrowserSettingsView: View {
                 if recording.showsNotice { notice }
                 Toggle(isOn: $recording.isRecording) {
                     Text(Self.recordingTitle)
-                    Text("What you give with a site’s own control. Off, nothing is recorded, and each switch below stays as it is.")
+                    Text("What you give with a site’s own control. Off, nothing is recorded, and each choice below stays as it is.")
                 }
             }
-            // A switch for each gesture, under the site it is given on.
-            ForEach(ExternalReaction.Site.allCases, id: \.self) { site in
-                Section {
-                    ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
-                        Toggle(external.gesture.recordTitle, isOn: includes(external))
-                    }
-                    .disabled(!recording.isRecording)
-                } header: {
-                    Text("On \(site.name)")
-                } footer: {
-                    if site == ExternalReaction.Site.allCases.last {
-                        Text(Self.recordNote)
-                            .fixedSize(horizontal: false, vertical: true)
+            // A row for each site, with a switch for each gesture given on it. One
+            // section to a site made a pane taller than a screen once there were six.
+            Section {
+                ForEach(ExternalReaction.Site.allCases, id: \.self) { site in
+                    LabeledContent(site.name) {
+                        HStack(spacing: 16) {
+                            ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
+                                Toggle(external.gesture.recordTitle, isOn: includes(external))
+                                    .toggleStyle(.checkbox)
+                                    .accessibilityLabel(external.recordTitle)
+                            }
+                        }
                     }
                 }
+                .disabled(!recording.isRecording)
+            } header: {
+                Text(Self.sitesTitle)
+            } footer: {
+                Text(Self.recordNote)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)

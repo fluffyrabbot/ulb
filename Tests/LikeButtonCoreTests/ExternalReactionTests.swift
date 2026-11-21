@@ -73,13 +73,27 @@ import Testing
 
     /// Each external reaction is one gesture on one site, named by the two.
     @Test func anExternalReactionIsAGestureOnASiteAndIsNamedByBoth() {
-        #expect(ExternalReaction.allCases.map(\.rawValue) == ["x-like", "x-bookmark"])
+        #expect(ExternalReaction.allCases.map(\.rawValue) == [
+            "x-like", "x-bookmark", "youtube-like", "reddit-upvote", "reddit-save", "github-star",
+            "bluesky-like", "bluesky-save", "pinterest-save",
+        ])
         for external in ExternalReaction.allCases {
             #expect(external.rawValue == "\(external.site.rawValue)-\(external.gesture.rawValue)")
         }
         #expect(ExternalReaction.reactions(on: .x) == [.likeOnX, .bookmarkOnX])
-        #expect(ExternalReaction.allCases.map(\.title) == ["Liked on X", "Bookmarked on X"])
-        #expect(ExternalReaction.allCases.map(\.recordTitle) == ["Likes on X", "Bookmarks on X"])
+        #expect(ExternalReaction.reactions(on: .reddit) == [.upvoteOnReddit, .saveOnReddit])
+        #expect(ExternalReaction.allCases.map(\.title) == [
+            "Liked on X", "Bookmarked on X", "Liked on YouTube", "Upvoted on Reddit", "Saved on Reddit",
+            "Starred on GitHub", "Liked on Bluesky", "Saved on Bluesky", "Saved on Pinterest",
+        ])
+        #expect(ExternalReaction.allCases.map(\.recordTitle) == [
+            "Likes on X", "Bookmarks on X", "Likes on YouTube", "Upvotes on Reddit", "Saves on Reddit",
+            "Stars on GitHub", "Likes on Bluesky", "Saves on Bluesky", "Saves on Pinterest",
+        ])
+        // Every mark is one the icon font holds.
+        for external in ExternalReaction.allCases {
+            #expect(TablerIconSet.pathData(named: external.icon.name) != nil, "\(external.icon.name)")
+        }
         // No two are drawn alike, and none as a reaction of the button is.
         #expect(Set(ExternalReaction.allCases.map(\.emoji)).count == ExternalReaction.allCases.count)
         #expect(Set(ExternalReaction.allCases.map(\.icon)).count == ExternalReaction.allCases.count)
@@ -200,16 +214,16 @@ import Testing
 
     @Test func anExternalReactionALaterVersionRecordsIsKeptAsItIsRead() throws {
         let temporary = try TemporaryStore()
-        let folder = temporary.store.rootDirectory.appending(path: "Liked on YouTube", directoryHint: .isDirectory)
+        let folder = temporary.store.rootDirectory.appending(path: "Favourited on Mastodon", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(#"{"version":1,"id":"youtube-like","icon":{"name":"brand-youtube","tint":"red"},"external":"youtube-like"}"#.utf8)
+        try Data(#"{"version":1,"id":"mastodon-favourite","icon":{"name":"brand-mastodon","tint":"purple"},"external":"mastodon-favourite"}"#.utf8)
             .write(to: temporary.store.reactionRecordFile(in: folder))
 
-        let reaction = try #require(try temporary.store.prepareReactions().first { $0.id == "youtube-like" })
+        let reaction = try #require(try temporary.store.prepareReactions().first { $0.id == "mastodon-favourite" })
         #expect(reaction.isExternal)
         // Writing its record again, as an edit does, keeps what it holds the record of.
         try temporary.store.writeRecord(of: reaction)
-        #expect(temporary.store.reactionRecordInFile(of: folder)?.external == "youtube-like")
+        #expect(temporary.store.reactionRecordInFile(of: folder)?.external == "mastodon-favourite")
     }
 
     @Test func recordsMadeFromManyThreadsAtOnceShareOneReaction() async throws {
