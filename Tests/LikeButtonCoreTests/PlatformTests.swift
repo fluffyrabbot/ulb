@@ -241,6 +241,30 @@ final class TemporaryDirectory {
         #expect(temporary.names(in: trash.infoDirectory) == ["Funny.trashinfo"])
     }
 
+    @Test func aFileMovedBackOutLeavesNoRecordAndAFileStillInTheTrashKeepsIts() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "LikeButtonTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let trash = FreedesktopTrash(directory: directory.appending(path: "Trash", directoryHint: .isDirectory))
+        func names(_ url: URL) -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: url.path(percentEncoded: false))) ?? []).sorted()
+        }
+        let kept = directory.appending(path: "kept.txt"), back = directory.appending(path: "back.txt")
+        try Data([1]).write(to: kept)
+        try Data([2]).write(to: back)
+        let keptTrashed = try trash.move(kept)
+        let backTrashed = try trash.move(back)
+        #expect(names(trash.infoDirectory) == ["back.txt.trashinfo", "kept.txt.trashinfo"])
+
+        try FileManager.default.moveItem(at: backTrashed, to: back)
+        trash.discardRecord(of: backTrashed)
+        // Still in the Trash, and somewhere that is not this trash at all: both left alone.
+        trash.discardRecord(of: keptTrashed)
+        trash.discardRecord(of: directory.appending(path: "kept.txt"))
+        #expect(names(trash.infoDirectory) == ["kept.txt.trashinfo"])
+        #expect(names(trash.filesDirectory) == ["kept.txt"])
+    }
+
     @Test func theHomeTrashIsInTheDataDirectoryTheEnvironmentNames() {
         #expect(FreedesktopTrash.home(environment: ["XDG_DATA_HOME": "/data"]).directory.path(percentEncoded: false) == "/data/Trash/")
         #expect(FreedesktopTrash.home(environment: ["HOME": "/home/ada"]).directory.path(percentEncoded: false) == "/home/ada/.local/share/Trash/")

@@ -19,7 +19,15 @@ final class TemporaryStore {
             rootDirectory: directory.appending(path: "store", directoryHint: .isDirectory),
             moveToTrash: { file in
                 try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-                try FileManager.default.moveItem(at: file, to: trash.appending(path: file.lastPathComponent))
+                // Under its own name, or as a Trash does when that is taken, another.
+                var trashed = trash.appending(path: file.lastPathComponent)
+                var number = 2
+                while FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) {
+                    trashed = trash.appending(path: "\(number) \(file.lastPathComponent)")
+                    number += 1
+                }
+                try FileManager.default.moveItem(at: file, to: trashed)
+                return trashed
             }
         )
         try store.prepareReactions()
@@ -490,6 +498,68 @@ final class TemporaryStore {
         try temporary.store.remove(saved)
         #expect(try temporary.store.items().isEmpty)
         #expect(temporary.names(in: temporary.trash) == [temporary.store.fileURL(of: saved).lastPathComponent])
+    }
+
+    @Test func aRemovedItemIsPutBackFromWhereTheTrashKeptIt() throws {
+        let temporary = try TemporaryStore()
+        let saved = try temporary.store.save(
+            Capture(content: .text("back again"), pageURL: URL(string: "https://example.com")), reaction: love, method: .clipboard, date: date
+        )
+        let trashed = try #require(try temporary.store.remove(saved))
+        #expect(try temporary.store.items().isEmpty)
+        #expect(temporary.names(in: temporary.trash) == ["\(prefix) back again.txt"])
+
+        let restored = try temporary.store.restore(saved, from: trashed)
+        #expect(restored == saved)
+        #expect(try temporary.store.items() == [saved])
+        #expect(temporary.names(in: temporary.trash).isEmpty)
+        // A second time there is nothing in the Trash to put back, and nothing changes.
+        #expect(throws: ItemStore.StoreError.fileNotFound(trashed)) { try temporary.store.restore(saved, from: trashed) }
+        #expect(try temporary.store.items() == [saved])
+    }
+
+    @Test func anItemIsPutBackUnderItsOwnNameOrTheNextFreeOneAndUnderItsReactionAsItIsNow() throws {
+        let temporary = try TemporaryStore()
+        let first = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
+        let firstTrashed = try #require(try temporary.store.remove(first))
+        // The same name is taken in the folder, and was taken in the Trash.
+        let second = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .clipboard, date: date)
+        #expect(second.id == first.id)
+        let secondTrashed = try #require(try temporary.store.remove(second))
+        #expect(secondTrashed.lastPathComponent != firstTrashed.lastPathComponent)
+        let third = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
+
+        // Whatever the Trash called it, it comes back under the name it had.
+        let restored = try temporary.store.restore(second, from: secondTrashed)
+        #expect(restored.id == "❤️ Love/\(prefix) same 2.txt")
+        #expect(restored.provenance.method == .clipboard)
+        #expect(try temporary.store.items().contains(third))
+
+        // The reaction renamed since: the item goes into its folder as it is now.
+        var renamed = try #require(temporary.store.reactions().first { $0.id == love.id })
+        renamed.title = "Adore"
+        _ = try temporary.store.updateReaction(renamed)
+        #expect(try temporary.store.restore(first, from: firstTrashed).id == "❤️ Adore/\(prefix) same 3.txt")
+        // The reaction gone: there is nowhere to put it, and it stays in the Trash.
+        let other = try temporary.store.save(Capture(content: .text("other")), reaction: like, method: .drop, date: date)
+        let otherTrashed = try #require(try temporary.store.remove(other))
+        try temporary.store.removeReaction(like.id)
+        #expect(throws: ItemStore.StoreError.unknownReaction(like.id)) { try temporary.store.restore(other, from: otherTrashed) }
+        #expect(FileManager.default.fileExists(atPath: otherTrashed.path(percentEncoded: false)))
+    }
+
+    /// As with a move: back from the Trash a file with no record would be dated today.
+    @Test func anItemWithNoRecordIsPutBackWithTheDateItWasReadWith() throws {
+        let temporary = try TemporaryStore()
+        try Data([1]).write(to: temporary.store.folder(of: love).appending(path: "put in by hand.pdf"))
+        let read = try #require(try temporary.store.items().first)
+        let earlier = Item(
+            id: read.id, reactionIdentifier: read.reactionIdentifier, payload: read.payload, provenance: read.provenance, captureDate: date
+        )
+        let trashed = try #require(try temporary.store.remove(earlier))
+        let restored = try temporary.store.restore(earlier, from: trashed)
+        #expect(restored.id == read.id)
+        #expect(restored.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
     }
 
     @Test func abandonedStagingOlderThanTheAgeIsRemovedAndRecentStagingIsLeft() throws {

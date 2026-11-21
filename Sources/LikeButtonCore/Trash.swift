@@ -6,15 +6,29 @@ import CWindowsSystem
 /// The place the platform keeps what a person deleted, from where it can be put back:
 /// the Trash, which Windows calls the Recycle Bin.
 public enum Trash {
-    /// Moves a file or folder to the Trash.
-    public static func move(_ file: URL) throws {
+    /// Moves a file or folder to the Trash. Returns where the Trash now keeps it, on a
+    /// platform that says; the Recycle Bin does not, and there the answer is nil.
+    @discardableResult
+    public static func move(_ file: URL) throws -> URL? {
         #if canImport(Darwin)
-        try FileManager.default.trashItem(at: file, resultingItemURL: nil)
+        var trashed: NSURL?
+        try FileManager.default.trashItem(at: file, resultingItemURL: &trashed)
+        return trashed as URL?
         #elseif os(Windows)
         let status = file.standardizedFileURL.withWindowsPath { windows_move_to_recycle_bin($0) }
         if status != 0 { throw CocoaError(.fileWriteUnknown) }
+        return nil
         #else
-        try FreedesktopTrash.home().move(file)
+        return try FreedesktopTrash.home().move(file)
+        #endif
+    }
+
+    /// Removes what the Trash still records of a file that has been moved back out of
+    /// it from the place `move` returned. Only the freedesktop.org trash keeps such a
+    /// record apart from the file; elsewhere there is nothing to remove.
+    public static func discardRecord(of trashed: URL) {
+        #if !canImport(Darwin) && !os(Windows)
+        FreedesktopTrash.home().discardRecord(of: trashed)
         #endif
     }
 }
@@ -71,6 +85,18 @@ struct FreedesktopTrash {
             return trashed
         }
         throw CocoaError(.fileWriteFileExists)
+    }
+
+    /// Removes the record of a file that was in this trash and has been moved out of
+    /// it, so no file manager offers to put back what is no longer there. A location
+    /// outside this trash, or a file still in it, is left alone.
+    func discardRecord(of trashed: URL) {
+        let fileManager = FileManager.default
+        guard trashed.deletingLastPathComponent().standardizedFileURL.path(percentEncoded: false)
+                == filesDirectory.standardizedFileURL.path(percentEncoded: false),
+              !fileManager.fileExists(atPath: trashed.path(percentEncoded: false))
+        else { return }
+        try? fileManager.removeItem(at: infoDirectory.appending(path: "\(trashed.lastPathComponent).trashinfo"))
     }
 
     /// The time of deletion as the specification writes it: local time, to the second.

@@ -43,12 +43,13 @@ public struct ItemStore: Sendable {
     static let maximumTitleLength = 80
 
     public let rootDirectory: URL
-    /// Moves a file to the Trash. Tests give one that keeps their files out of the person's Trash.
-    let moveToTrash: @Sendable (URL) throws -> Void
+    /// Moves a file to the Trash and returns where it now is, when the Trash says (see
+    /// `Trash.move`). Tests give one that keeps their files out of the person's Trash.
+    let moveToTrash: @Sendable (URL) throws -> URL?
 
     public init(
         rootDirectory: URL,
-        moveToTrash: @escaping @Sendable (URL) throws -> Void = { try Trash.move($0) }
+        moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) }
     ) {
         self.rootDirectory = rootDirectory
         self.moveToTrash = moveToTrash
@@ -325,12 +326,13 @@ public struct ItemStore: Sendable {
         return try self.item(at: try move(file, of: item, into: destination), reaction: destination)
     }
 
-    /// Moves an item's file into a reaction's folder and returns where it was put.
+    /// Moves an item's file into a reaction's folder, under the file's own name or the
+    /// one given, and returns where it was put.
     ///
     /// A file with no record is dated by when it was put into its folder, which this
     /// move would make now. So such a file is first given a record of the date and
     /// provenance it was read with, and the item stays on the day it was saved.
-    func move(_ file: URL, of item: Item, into destination: Reaction) throws -> URL {
+    func move(_ file: URL, of item: Item, into destination: Reaction, named fileName: String? = nil) throws -> URL {
         if ExtendedAttribute.value(Self.recordAttributeName, of: file) == nil {
             let record = Record(
                 version: Self.recordVersion, captureDate: Self.milliseconds(of: item.captureDate), provenance: item.provenance
@@ -338,15 +340,33 @@ public struct ItemStore: Sendable {
             // Without room for the record the file moves all the same, and takes today's date.
             try? ExtendedAttribute.set(Self.recordAttributeName, to: Self.encoder.encode(record), on: file)
         }
-        let name = file.lastPathComponent as NSString
+        let name = (fileName ?? file.lastPathComponent) as NSString
         return try Self.place(file, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
     }
 
     // MARK: - Removing
 
-    /// Moves an item's file to the Trash, from where it can be put back.
-    public func remove(_ item: Item) throws {
+    /// Moves an item's file to the Trash, from where it can be put back. Returns where
+    /// the Trash keeps it, when the Trash says (see `Trash.move`).
+    @discardableResult
+    public func remove(_ item: Item) throws -> URL? {
         try moveToTrash(fileURL(of: item))
+    }
+
+    /// Puts a removed item back: moves its file from where the Trash kept it into its
+    /// reaction's folder as that is now, under the name it had or the first free one
+    /// after it, never replacing a file. Returns the item as it is read from there,
+    /// with the date and provenance it had.
+    @discardableResult
+    public func restore(_ item: Item, from trashed: URL) throws -> Item {
+        let reaction = try currentReaction(item.reactionIdentifier, among: reactions())
+        guard FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) else {
+            throw StoreError.fileNotFound(trashed)
+        }
+        let name = (item.id as NSString).lastPathComponent
+        let placed = try move(trashed, of: item, into: reaction, named: name)
+        Trash.discardRecord(of: trashed)
+        return try self.item(at: placed, reaction: reaction)
     }
 
     /// Removes what saves left under `.incoming` when they were cut short, for example
