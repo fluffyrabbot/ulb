@@ -372,7 +372,7 @@ extension ItemStore {
                 _ = try move(file, of: try item(at: file, reaction: reaction), into: target)
             }
         }
-        try moveToTrash(folder(of: reaction))
+        _ = try moveToTrash(folder(of: reaction))
         try writeReactionOrder(current.map(\.id).filter { $0 != identifier })
     }
 

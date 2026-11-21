@@ -17,7 +17,15 @@ final class TemporaryStore {
             rootDirectory: directory.appending(path: "store", directoryHint: .isDirectory),
             moveToTrash: { file in
                 try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-                try FileManager.default.moveItem(at: file, to: trash.appending(path: file.lastPathComponent))
+                // Under its own name, or as a Trash does when that is taken, another.
+                var trashed = trash.appending(path: file.lastPathComponent)
+                var number = 2
+                while FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) {
+                    trashed = trash.appending(path: "\(number) \(file.lastPathComponent)")
+                    number += 1
+                }
+                try FileManager.default.moveItem(at: file, to: trashed)
+                return trashed
             }
         )
         try store.prepareReactions()
