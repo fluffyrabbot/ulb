@@ -43,6 +43,26 @@ const POST_PAGE = `<!doctype html>
   window.addEventListener("contextmenu", (event) => window.rightClicks.push(event.defaultPrevented));
 </script>`;
 
+/**
+ * A list of posts as X lays one out since November 2026: the time of posting is a plain
+ * link with no `time` element, and the post's text, which links to another post, and
+ * its picture's own link follow it.
+ */
+const LIST_ADDRESS = "https://x.com/home";
+const LIST_PAGE = `<!doctype html>
+<title>Home / X</title>
+<style>
+  body { margin: 0; font: 15px system-ui; }
+  article { width: 300px; margin: 40px 0 0 auto; }
+  video { display: block; width: 300px; height: 170px; background: #000; }
+</style>
+<article>
+  <a href="/NASA">NASA</a> <a href="/NASA/status/2123820070803542306">9h</a>
+  <div dir="auto" lang="en">As in <a href="/someone/status/5">x.com/someone/status/5</a></div>
+  <a href="/NASA/status/2123820070803542306/photo/1" aria-label="Image"></a>
+  <video id="video" poster="${STILL_ADDRESS}" src="blob:https://x.com/0001"></video>
+</article>`;
+
 const REACTIONS = [
   { id: "thumbs-up", symbol: "👍", title: "Like" },
   { id: "heart", symbol: "❤️", title: "Love" },
@@ -73,9 +93,10 @@ before(async () => {
   if (skip) return;
   browser = await launchExtension({ registerHost: false });
   worker = browser.worker;
-  await browser.context.route(/^https:\/\/x\.com\//, (route) =>
-    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: POST_PAGE }),
-  );
+  await browser.context.route(/^https:\/\/x\.com\//, (route) => {
+    const body = route.request().url() === LIST_ADDRESS ? LIST_PAGE : POST_PAGE;
+    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
+  });
   await browser.context.route(/^https:\/\/(pbs|video)\.twimg\.com\//, (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
   );
@@ -191,6 +212,26 @@ test("a streamed video is saved as its post's best file, on a page that cancels 
     assert.equal(save.kind, "video");
     assert.equal(save.url, "https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/high.mp4");
     assert.deepEqual(await page.evaluate(() => window.rightClicks), [true]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("in a list laid out without a time element, a video's post is the one its heading links to", { skip }, async () => {
+  await standIns();
+  const page = await browser.context.newPage();
+  try {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(LIST_ADDRESS);
+    await rightClick(page, "#video");
+    await reactionButton(page, "Like").click();
+    await waitFor(async () => (await barBox(page)) === null, "the bar to close");
+    const { application, service } = await recorded();
+    assert.equal(service.length, 1);
+    assert.equal(new URL(service[0]).searchParams.get("id"), "2123820070803542306");
+    const [save] = application.filter((request) => request.action === "save");
+    assert.equal(save.kind, "video");
+    assert.equal(save.url, "https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/high.mp4");
   } finally {
     await page.close();
   }
