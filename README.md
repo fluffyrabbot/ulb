@@ -120,18 +120,23 @@ browser extension saves into the same folders and the file manager is the histor
   To find a video's file, the extension asks X's embedding service
   (`cdn.syndication.twimg.com`, what embedded posts are drawn from) for the post; that
   service is undocumented, and it gives nothing for protected or age-restricted posts.
-- The application can keep a record of the likes you give on X. It is off until you
-  turn on Likes on X in the Browser pane of the application's settings; the toolbar
-  button's popup has the same switch, which sets the application's. From then on, a
-  like given in a browser with the extension, with X's own heart, or with its L key, is filed as a link to the post under
-  `🤍 Liked on X`, named for the post and dated to the moment, with the page the like
-  was given on. Taking the like back moves the link to the Trash. The history shows
-  each like among All Items, and the record alone under Given Elsewhere in its
-  sidebar; the reaction is not on the button or in a menu. To file one of its items
-  under a reaction of the button, drag it onto that reaction, or move it with a number
-  in a review. Only likes given in that browser are seen, not
-  those given on a phone or in X's own application, and nothing is recorded in a
-  private window.
+- The application keeps a record of the reactions you give on X with X's own
+  controls: likes and bookmarks, each apart from the other. A like given in a browser
+  with the extension, with X's own heart or with its L key, is filed as a link to the
+  post under `🤍 Liked on X`; a bookmark, with X's own control or its B key, under
+  `📑 Bookmarked on X`. Each is named for the post and dated to the moment, with the
+  page it was given on, and taking one back moves its link to the Trash. The history
+  shows each among All Items, and each record alone under Given Elsewhere in its
+  sidebar; these reactions are not on the button or in a menu. To file one of their
+  items under a reaction of the button, drag it onto that reaction, or move it with a
+  number in a review. Only what is given in that browser is seen, not what is given
+  on a phone or in X's own application, and nothing is recorded in a private window.
+- This record is on unless you turn it off, and one switch turns all of it off:
+  Record Reactions Given on Sites, in the menu bar's menu, at the head of the Browser
+  pane of the application's settings, and in the toolbar button's popup, which sets
+  the application's. The Browser pane says so once, with the way out beside it. Under
+  the one switch each gesture has its own, Likes and Bookmarks under On X; turning
+  the one off leaves those as they are.
 
 ## Browser extension
 
@@ -300,7 +305,7 @@ swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
 environment, replaces the default store location, `~/Downloads/ulb`.
 `LIKE_BUTTON_SETTINGS_FILE` in the environment names a file for the native messaging
-host to keep which likes are recorded in, in place of the application's preferences;
+host to keep what is recorded in, in place of the application's preferences;
 the browser tests use both, and leave a person's store and settings alone.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
 
@@ -317,7 +322,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Scripts` | Helper scripts, among them the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a like given on X. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a like or a bookmark given on X. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the application and offers it for download: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
 | `PageTests` | Node and Playwright tests for the page. |
@@ -637,12 +642,18 @@ the browser tests use both, and leave a person's store and settings alone.
   cancels and stops nothing, and a click counts only when the person made it, not the
   page's own script. The one site the service worker may read is X's embedding service,
   to find a video's file. Images and videos are saved only from X's two media hosts.
-  A second script, `xLikes.js`, runs on the same pages for the record of likes, and
-  looks at nothing until that record is turned on. When a page is opened or shown
+  A second script, `xReactions.js`, runs on the same pages for the record of likes
+  and bookmarks, and looks at nothing until the application has said that it records
+  them, nor while their record is turned off. When a page is opened or shown
   again, it has the service worker ask the application how the setting stands, and
   says nothing of the page in asking.
 - **A reaction given on a site is recorded, not saved.** A like on X is an external
-  reaction: one a person gives with a site's own control. What is kept of it is a link
+  reaction: one a person gives with a site's own control. An external reaction is one
+  gesture on one site, named by both (`x-like`, `x-bookmark`), and each has a record of
+  its own: a like and a bookmark of one post are two items in two folders, and an item
+  says which it is the record of (`externalReaction` in its record) wherever it is
+  moved. Nothing is folded together in the store; what a person wants seen together
+  is for the history to show together. What is kept of it is a link
   to the post, not the post's pictures: a like is no request for a copy, and the bar
   is there for that. The time is the item's date. The place is two addresses the
   record already had names for: the link is the post's own address in one form
@@ -655,8 +666,8 @@ the browser tests use both, and leave a person's store and settings alone.
   it holds the record of (`"external": "x-like"`), by which the application finds it
   whatever it is called; with that, it is left off the button, out of the menus and
   out of the browser's reactions, takes none of the nine places, and nothing is saved
-  under it by hand. The folder is made at the first like, not with the store, so a
-  store that never turns the record on has nothing new. It is made whole under
+  under it by hand. The folder is made at the first reaction recorded, not with the
+  store, so a store that never has one given has nothing new. It is made whole under
   `.incoming`, record and all, and moved into place in one step, under the lock a new
   store is made under: a host is started for each like, and no reader may take a
   folder half made for a reaction of the button. A version from before this reads it
@@ -674,24 +685,43 @@ the browser tests use both, and leave a person's store and settings alone.
   is a plain button whose `aria-pressed` gives its state and whose icon is named
   `icon-heart`, and the time of posting is a plain link. Neither was tried signed in:
   no like was ever given on X by these tests, which answer the browser for x.com
-  themselves. When X changes its pages, likes go unnoticed until the script is
-  brought up to date; nothing false is recorded meanwhile.
+  themselves. A bookmark is read the same way, by `icon-bookmark` and the B key; in
+  the earlier layout its control is taken to be named `bookmark` and `removeBookmark`,
+  which is remembered and was not seen. When X changes its pages, reactions go
+  unnoticed until the script is brought up to date; nothing false is recorded
+  meanwhile.
 - **A like taken back withdraws its record.** The link goes to the Trash, from where
   it can be put back, so the folder says what is liked on X as far as this browser
   saw. Posts are matched by their number, whatever form their address takes. A link a
   person moved to a reaction of the button is theirs and stays, and the same post
   liked again is recorded again; a post already on record is not recorded twice.
-- **Which likes are recorded is the application's setting, and the browser's switch
-  only sets it.** The switch is in the Browser pane of the settings and is kept in the
-  application's preferences, off until it is turned on. The host, the same executable,
-  reads it for each request: it refuses to record or withdraw while the record is
-  off, says in every reply which records are on, and sets the setting when the switch
-  in the toolbar popup asks, telling a running application, whose own switch follows.
+- **Everything is recorded unless it is turned off, and one switch turns all of it
+  off.** A person who installs this means to keep more of what they react to, so the
+  record of every gesture is on from the start, and a gesture added later is on when
+  it arrives. That makes the way out the thing to get right: one switch over every
+  record, a step from anywhere (the menu bar's menu, the head of the Browser pane,
+  the toolbar popup), and a notice in the Browser pane, where the browser is
+  connected, which says once that reactions are recorded and offers Don't Record
+  beside Keep Recording. The setting is kept as that one switch and the gestures
+  turned off, not as the gestures turned on, which is what makes a new one on by
+  default; the one switch off leaves each gesture's own as it was. The record was
+  first off until turned on, one switch to a gesture. That earlier setting is not
+  read: whoever had turned likes on has them on still, and whoever had not is told by
+  the notice.
+- **What is recorded is the application's setting, and the browser's switches only
+  set it.** The switches are in the Browser pane of the settings and are kept in the
+  application's preferences. The host, the same executable, reads them for each
+  request: it refuses to record or withdraw what is turned off, says in every reply
+  how the setting stands (what is recorded, the one switch, and each gesture's own),
+  and sets the setting when a switch in the toolbar popup asks, telling a running
+  application, whose own switches follow. An application from before the one switch
+  says only what it records; the popup then leaves that switch unusable and says to
+  update.
   The extension keeps no setting. It stores what the application last said, because
   the script in X's pages cannot ask the application itself; every reply brings that
   copy up to date, and a page asks anew when it is opened or shown again, so a record
   turned off in the settings stops on coming back to the browser, and at the latest
-  with the next like, which the application refuses. The popup's switch shows what
+  with the next like, which the application refuses. The popup's switches show what
   the application says and cannot be used while the application is not connected.
   The setting was first the browser's own, one to each profile, and the application
   knew nothing of it: a person looked for it in the application, and it was not
