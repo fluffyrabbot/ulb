@@ -109,7 +109,7 @@ for (const width of widths) {
   test(`a missing application is explained instead of showing reactions (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, hostMissing: true });
     try {
-      await page.getByRole("status").filter({ hasText: "Install Browser Integration" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
       await page.getByRole("status").filter({ hasText: "Specified native messaging host not found." }).waitFor();
       assert.equal(await page.getByRole("button").count(), 0);
       assert.deepEqual(await page.evaluate(() => window.workerMessages), []);
@@ -154,7 +154,7 @@ for (const width of widths) {
       const box = page.getByRole("checkbox", { name: "Likes on X" });
       await box.waitFor();
       assert.equal(await box.isChecked(), true);
-      await page.getByRole("status").filter({ hasText: "Install Browser Integration" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
       await assertFitsWidth(page, width);
       // Turning it off leaves what it does not know of as it was.
       await box.uncheck();
