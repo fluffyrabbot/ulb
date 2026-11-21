@@ -67,10 +67,29 @@ function withoutQuery(address) {
 }
 
 /**
+ * The largest video file the application accepts, in bytes, as the host names it
+ * (`maximumVideoSize`). A larger file is not saved at all.
+ */
+export const MAXIMUM_VIDEO_SIZE = 250 * 1024 * 1024;
+
+/**
+ * The size a video file is estimated at, in bytes: its bitrate over the video's length,
+ * or null when the record gives no length. X names a file's bitrate as the most it
+ * streams at, so the file is smaller than this, by a factor of two to four for a talk.
+ */
+function estimatedSize(file, durationMilliseconds) {
+  if (!(durationMilliseconds > 0)) return null;
+  return ((file.bitrate ?? 0) * durationMilliseconds) / 8000;
+}
+
+/**
  * The address of the best MP4 file of the video in a post record whose still image is
  * `posterAddress`, or null. The record's videos are its own and those of the post it
  * quotes. Without a still image to match, a record with exactly one video gives that one.
- * Of a video's files, the one with the highest bitrate is the best.
+ * Of a video's files, the best is the one with the highest bitrate whose estimated size
+ * is within `MAXIMUM_VIDEO_SIZE`, so that a long video is saved at a lower quality rather
+ * than not at all; when none is, the one with the lowest bitrate, and when the record
+ * gives no length, the one with the highest.
  */
 export function videoAddressFromPost(post, posterAddress) {
   const media = [...(post?.mediaDetails ?? []), ...(post?.quoted_tweet?.mediaDetails ?? [])];
@@ -83,8 +102,10 @@ export function videoAddressFromPost(post, posterAddress) {
     (variant) => variant?.content_type === "video/mp4" && isXMediaAddress(variant.url),
   );
   if (files.length === 0) return null;
-  const best = files.reduce((chosen, file) => ((file.bitrate ?? 0) > (chosen.bitrate ?? 0) ? file : chosen));
-  return best.url;
+  const byBitrate = [...files].sort((one, other) => (other.bitrate ?? 0) - (one.bitrate ?? 0));
+  const duration = video.video_info.duration_millis;
+  const fitting = byBitrate.find((file) => (estimatedSize(file, duration) ?? 0) <= MAXIMUM_VIDEO_SIZE);
+  return (fitting ?? byBitrate.at(-1)).url;
 }
 
 export const VIDEO_NOT_FOUND_REPLY = {
