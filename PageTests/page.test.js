@@ -257,12 +257,24 @@ for (const engine of engines) {
       assert.equal(await page.locator(".history-item-title").textContent(), "Mountains at dawn");
       assert.ok(await page.locator("#history").evaluate((section) => section.getBoundingClientRect().top < innerHeight), "the history is scrolled to");
 
+      // The sidebar lists the kinds there is something of, and an empty part of the
+      // history says which it is.
+      const filterTitles = () => page.locator(".history-filter-title").allTextContents();
+      assert.deepEqual((await filterTitles()).slice(-3), ["Images", "Links", "Text"]);
+      await page.locator(".history-filter", { hasText: "Funny" }).click();
+      assert.match(await page.locator(".history-empty").textContent(), /^Nothing under Funny yetDrag an image, a link, a file or text onto Funny on the floating button/);
+
       await page.locator(".history-filter", { hasText: "Links" }).click();
       assert.equal(await page.locator(".history-item-title").textContent(), "Tabler Icons");
-      await page.locator(".history-filter", { hasText: "Videos" }).click();
-      assert.match(await page.locator(".history-empty").textContent(), /^Nothing here yet/);
-
+      // The kind looked at stays listed when its last item goes, and leaves once
+      // another part is chosen.
+      await page.locator(".history-remove").click();
+      assert.match(await page.locator(".history-empty").textContent(), /^No links yetWhatever is saved of this kind/);
+      assert.equal(await page.locator('.history-filter[aria-pressed="true"] .history-filter-title').textContent(), "Links");
+      assert.deepEqual((await filterTitles()).slice(-3), ["Images", "Links", "Text"]);
       await page.locator(".history-filter", { hasText: "All Items" }).click();
+      assert.deepEqual((await filterTitles()).slice(-3), ["Funny", "Images", "Text"]);
+
       await page.locator("#history-search").fill("train READ");
       assert.equal(await page.locator("#history-count").textContent(), "1 item");
       // A text's name is its first line, which its preview shows, so the cell does not say it again.
