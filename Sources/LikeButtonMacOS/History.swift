@@ -40,8 +40,9 @@ enum ItemKind: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// A part of the history the sidebar can show: everything, one reaction, one kind, or
-/// what was saved from one site.
+/// A part of the history the sidebar can show: everything saved, one reaction, one
+/// kind, or what was saved from one site. What an external reaction's record holds was
+/// not saved by hand, and is shown under that reaction alone.
 enum HistorySection: Hashable, Sendable {
     case all
     case reaction(String)
@@ -118,13 +119,32 @@ final class History {
 
     // MARK: - Sections and search
 
+    /// The items a person saved: all but those an external reaction's record holds.
+    /// A like given on a site is no save, and an evening of them would bury the saves;
+    /// the record is shown under its own reaction, and an item moved from there to a
+    /// reaction of the button is saved as any other.
+    var savedItems: [Item] {
+        let external = Set(catalog.externalReactions.map(\.id))
+        return external.isEmpty ? items : items.filter { !external.contains($0.reactionIdentifier) }
+    }
+
     func items(in section: HistorySection) -> [Item] {
         switch section {
-        case .all: items
+        case .all: savedItems
         case .reaction(let identifier): items.filter { $0.reactionIdentifier == identifier }
-        case .kind(let kind): items.filter { Self.kind(of: $0) == kind }
-        case .site(let site): items.filter { HistoryGrouping.site(of: $0) == site }
+        case .kind(let kind): savedItems.filter { Self.kind(of: $0) == kind }
+        case .site(let site): savedItems.filter { HistoryGrouping.site(of: $0) == site }
         }
+    }
+
+    /// The items sessions are found among for the section shown: those of an external
+    /// reaction's record for that record, which has sittings of its own, and the saved
+    /// items for every other section.
+    private var itemsOfSessions: [Item] {
+        if case .reaction(let identifier) = section, catalog.externalReactions.contains(where: { $0.id == identifier }) {
+            return items(in: section)
+        }
+        return savedItems
     }
 
     func count(in section: HistorySection) -> Int { items(in: section).count }
@@ -133,7 +153,7 @@ final class History {
     /// those with as many by name. Items with no web address are of no site.
     var sites: [HistorySite] {
         var counts: [String: Int] = [:]
-        for item in items {
+        for item in savedItems {
             if let site = HistoryGrouping.site(of: item) { counts[site, default: 0] += 1 }
         }
         return counts.map { HistorySite(name: $0.key, itemCount: $0.value) }
@@ -252,7 +272,7 @@ final class History {
 
     /// The visible items under the headings of the grouping, in the order shown.
     func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
-        grouping.groups(of: matchingItems, among: items, now: now, calendar: calendar)
+        grouping.groups(of: matchingItems, among: itemsOfSessions, now: now, calendar: calendar)
     }
 
     // MARK: - Selection
@@ -638,9 +658,17 @@ final class History {
     }
 
     /// What an item is called: the title it was saved with, or its file name without
-    /// the date it starts with and without its extension.
+    /// the date it starts with and without its extension. A link is called by its own
+    /// title before its page's, as its file is named: its title is of what it links to,
+    /// and its page only where the link was found.
     static func title(of item: Item) -> String {
-        if let title = item.provenance.pageTitle ?? item.provenance.title, !title.isEmpty { return title }
+        let titles: [String?]
+        if case .link = item.payload {
+            titles = [item.provenance.title, item.provenance.pageTitle]
+        } else {
+            titles = [item.provenance.pageTitle, item.provenance.title]
+        }
+        if let title = titles.compactMap({ $0 }).first(where: { !$0.isEmpty }) { return title }
         var name = ((item.id as NSString).lastPathComponent as NSString).deletingPathExtension
         if let range = name.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} "#, options: .regularExpression) {
             name.removeSubrange(range)

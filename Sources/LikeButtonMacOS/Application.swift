@@ -122,8 +122,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
 
     private func itemsDidChangeElsewhere(_ announcement: NativeMessagingHost.Announcement) {
         guard announcement.storePath == NativeMessagingHost.storePath(of: history.store.rootDirectory) else { return }
+        // The host may have made a reaction for what it stored, as for the first like on record.
+        catalog.reload()
         history.reload()
-        if let reaction = catalog.reaction(announcement.reactionIdentifier) {
+        // An external reaction has no place on the button to confirm it at.
+        if let reaction = catalog.reactions.first(where: { $0.id == announcement.reactionIdentifier }) {
             panel?.dropView.showConfirmation(for: reaction)
         }
     }
