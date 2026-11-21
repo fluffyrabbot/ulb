@@ -143,16 +143,29 @@
   }
 
   /**
-   * The identifier of the post an element is in. A post's own address is the link around
-   * its time of posting; a page that shows one post alone names it in its address.
+   * The identifier of the post an element is in. A post links to its own address from
+   * its time of posting. Where the page marks that time with a `time` element, the link
+   * around it is the one. X's pages as seen on 20 November 2026 have no such element:
+   * there the post a page is of is known by the page's address, when the post links to
+   * it, and any other post by the first link to a post's own address in it, which is
+   * the one in its heading. A page that shows one post alone names it in its address.
    */
   function postIdentifier(element) {
     const post = element.closest("article");
-    for (const time of post?.querySelectorAll("a[href*='/status/'] time") ?? []) {
-      const match = /\/status\/(\d+)/.exec(time.closest("a").getAttribute("href"));
-      if (match) return match[1];
+    const ofPage = /\/status\/(\d+)/.exec(location.pathname)?.[1] ?? null;
+    const linked = [];
+    for (const link of post?.querySelectorAll("a[href*='/status/']") ?? []) {
+      const address = link.getAttribute("href") ?? "";
+      if (link.querySelector("time")) {
+        const match = /\/status\/(\d+)/.exec(address);
+        if (match) return match[1];
+      }
+      // A post's own address, and not that of a part of it such as one of its pictures.
+      const own = /^(?:https:\/\/(?:x|twitter)\.com)?\/[^/]+\/status\/(\d+)$/.exec(address);
+      if (own) linked.push(own[1]);
     }
-    return /\/status\/(\d+)/.exec(location.pathname)?.[1] ?? null;
+    if (ofPage && linked.includes(ofPage)) return ofPage;
+    return linked[0] ?? ofPage;
   }
 
   /**
