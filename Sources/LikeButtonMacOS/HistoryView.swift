@@ -137,8 +137,8 @@ struct HistoryContent: View {
                 HistoryActions.removeReviewedItem(in: history)
             } else if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
-                case "z" where press.modifiers.contains(.shift): HistoryActions.redoMove(in: history)
-                case "z": HistoryActions.undoMove(in: history)
+                case "z" where press.modifiers.contains(.shift): HistoryActions.redo(in: history)
+                case "z": HistoryActions.undo(in: history)
                 default: return .ignored
                 }
             } else if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.reactions) {
@@ -308,8 +308,8 @@ struct HistoryContent: View {
             if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
                 case "a": history.selectAll()
-                case "z" where extending: HistoryActions.redoMove(in: history)
-                case "z": HistoryActions.undoMove(in: history)
+                case "z" where extending: HistoryActions.redo(in: history)
+                case "z": HistoryActions.undo(in: history)
                 default: return .ignored
                 }
                 return .handled
@@ -362,12 +362,12 @@ enum HistoryActions {
         perform { try history.removeReviewedItem() }
     }
 
-    static func undoMove(in history: History) {
-        perform { try history.undoMove() }
+    static func undo(in history: History) {
+        perform { try history.undo() }
     }
 
-    static func redoMove(in history: History) {
-        perform { try history.redoMove() }
+    static func redo(in history: History) {
+        perform { try history.redo() }
     }
 
     /// Moves the items a drag within the history carries to a reaction. Returns whether

@@ -143,7 +143,7 @@ import LikeButtonCore
         #expect(try temporary.store.items() == history.items)
     }
 
-    @Test func commandDeleteMovesTheSelectionToTheTrashAndDeleteAloneDoesNot() async throws {
+    @Test func commandDeleteMovesTheSelectionToTheTrashDeleteAloneDoesNotAndCommandZPutsItBack() async throws {
         let (temporary, history, window) = try await historyInAWindow()
         history.select(history.visibleItems[1].id)
         try pressKey(.delete, in: window)
@@ -151,6 +151,13 @@ import LikeButtonCore
         try pressKey(.delete, modifiers: .command, in: window)
         #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 0")])
         #expect(history.selectedItems.map(\.payload) == [.text("note 0")])
+        #expect(try temporary.store.items() == history.items)
+        // Command-Z puts it back where it was, selected.
+        try pressKey("z", modifiers: .command, in: window)
+        #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 1"), .text("note 0")])
+        #expect(history.selectedItems.map(\.payload) == [.text("note 1")])
+        try pressKey("Z", modifiers: [.command, .shift], in: window)
+        #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 0")])
         #expect(try temporary.store.items() == history.items)
     }
 

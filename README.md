@@ -40,13 +40,15 @@ browser extension saves into the same folders and the file manager is the histor
 - To move items to another reaction from the history, drag them onto the reaction in
   the sidebar, choose it under Move To in their menu, or press the number of its place
   on the button, 1 to 9. A drag or a menu on a selected item moves the whole selection.
-  Command-Z takes the latest move back and Shift-Command-Z makes it again.
+- Command-Z in the history takes back the latest move or removal, and
+  Shift-Command-Z makes it again. A removed item comes back from the Trash to where it
+  was, selected.
 - Review, in the history's header or Command-R, goes through the items shown one at a
   time, each drawn as large as the window allows, starting at the selected item. A
   number moves the item to the reaction in that place and goes on to the next; the
   number of the reaction it is under keeps it there and goes on. Right Arrow keeps it
   and goes on, Left Arrow goes back, Delete moves it to the Trash, Return opens it,
-  Space opens Quick Look, and Command-Z takes back the latest move. Escape or Done
+  Space opens Quick Look, and Command-Z takes back the latest move or removal. Escape or Done
   ends the review with its item selected. The buttons under the item do the same.
 - Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
   reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
@@ -369,12 +371,21 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   folder, so a move would bring it to today; the history first writes it a record of
   the date and addresses it was read with, and the item stays on its day. The items of
   a deleted reaction are moved the same way.
-- **A number key moves, so a move can be taken back.** A digit pressed by accident
-  changes an item's reaction with little to show for it, so the history keeps the
-  moves it made and Command-Z reverses the latest. It covers moves only: a removal is
-  put back from the Trash, and it empties the list, since Undo would otherwise pass
-  over the removal and reverse something older. An item renamed or moved in the Finder
-  since is skipped, and the list is not kept when the application quits.
+- **A number key moves, so a move can be taken back, and a removal with it.** A digit
+  pressed by accident changes an item's reaction with little to show for it, so the
+  history keeps what it changed and Command-Z reverses the latest: a moved item goes
+  back under the reaction it left, and a removed item is moved back out of the Trash
+  into its reaction's folder, under the name it had or the first free one. Removals
+  are kept in the same list as moves, since Undo that passed over a removal would
+  reverse something older than the person's last act. The Trash says where it put a
+  file on a Mac and on Linux; where it does not, as the Recycle Bin does not, a
+  removal empties the list instead. An item renamed or moved in the Finder since, or
+  gone from the Trash, is skipped, and the list is not kept when the application quits.
+- **A file is taken back out of the Trash by its path.** macOS lets no application
+  list the Trash without Full Disk Access, but one that moved a file there is told
+  where it went and can move it back: this was tried from a process that could not
+  list the Trash. On Linux the record the Trash keeps beside the file is removed with
+  it, so no file manager offers to put back what is no longer there.
 - **A review is the history with one item selected, drawn another way.** It keeps no
   list or place of its own: its item is the first selected item of those shown, so the
   sidebar, the search, Quick Look, moves and Undo act in a review as they do in the

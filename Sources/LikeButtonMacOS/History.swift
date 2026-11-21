@@ -249,17 +249,9 @@ final class History {
     }
 
     /// Moves items' files to the Trash, then selects the item shown after the last of
-    /// them, or before the first when none follows. A move made before this can no
-    /// longer be undone: Undo would then skip the removal and take back something older.
+    /// them, or before the first when none follows.
     func remove(_ removed: [Item]) throws {
-        let order = visibleItems.map(\.id)
-        defer {
-            undoableMoves = []
-            redoableMoves = []
-            reload()
-            selectNeighbour(of: removed.map(\.id), in: order)
-        }
-        for item in removed { try store.remove(item) }
+        record(try trash(removed))
     }
 
     func remove(_ item: Item) throws { try remove([item]) }
@@ -273,35 +265,109 @@ final class History {
         let previousReactionIdentifier: String
     }
 
-    /// What Undo takes back, the latest last: the moves each command made.
-    private(set) var undoableMoves: [[Move]] = []
-    /// What Redo makes again, the latest last.
-    private(set) var redoableMoves: [[Move]] = []
-
     /// Moves items to another reaction: their files into its folder. The moved items
     /// stay selected where the window still shows them; where it does not, as under
     /// the reaction they left, the item that followed them is selected, as after a
     /// removal. Items already under the reaction are left alone.
     func move(_ moved: [Item], to reactionIdentifier: String) throws {
         let made = try make(moved.map { (item: $0, reactionIdentifier: reactionIdentifier) })
-        if !made.isEmpty {
-            undoableMoves.append(made)
-            redoableMoves = []
+        record(made.isEmpty ? nil : .moves(made))
+    }
+
+    // MARK: - Undo
+
+    /// One item's removal, as putting it back needs it.
+    struct Removal: Equatable {
+        /// The item as it was before it was removed.
+        let item: Item
+        /// Where the Trash keeps its file.
+        let trashed: URL
+    }
+
+    /// What one command changed, as taking it back needs it.
+    enum Change: Equatable {
+        /// Items moved to another reaction; taken back by moving each to the one it left.
+        case moves([Move])
+        /// Items moved to the Trash; taken back by putting each back from there.
+        case removals([Removal])
+        /// Items put back from the Trash; taken back by removing them again.
+        case restorations([Item])
+    }
+
+    /// What Undo takes back, the latest last.
+    private(set) var undoableChanges: [Change] = []
+    /// What Redo makes again, the latest last.
+    private(set) var redoableChanges: [Change] = []
+
+    /// Keeps a change a command made for Undo. A new change leaves nothing to make again.
+    private func record(_ change: Change?) {
+        guard let change else { return }
+        undoableChanges.append(change)
+        redoableChanges = []
+    }
+
+    /// Takes back the latest move or removal: moved items go back under the reactions
+    /// they left, and removed items come back from the Trash, selected.
+    func undo() throws {
+        guard let latest = undoableChanges.popLast() else { return }
+        if let reverse = try takeBack(latest) { redoableChanges.append(reverse) }
+    }
+
+    /// Makes again the change Undo last took back.
+    func redo() throws {
+        guard let latest = redoableChanges.popLast() else { return }
+        if let reverse = try takeBack(latest) { undoableChanges.append(reverse) }
+    }
+
+    /// Reverses a change and returns the change that reverses that in turn, or nil when
+    /// nothing was there to reverse. An item whose file is no longer where the change
+    /// left it, as after a change in the Finder or once the Trash is emptied, is skipped.
+    private func takeBack(_ change: Change) throws -> Change? {
+        let fileManager = FileManager.default
+        switch change {
+        case .moves(let moves):
+            let made = try make(reversing: moves)
+            return made.isEmpty ? nil : .moves(made)
+        case .removals(let removals):
+            return try restore(removals.filter { fileManager.fileExists(atPath: $0.trashed.path(percentEncoded: false)) })
+        case .restorations(let items):
+            return try trash(items.filter { fileManager.fileExists(atPath: store.fileURL(of: $0).path(percentEncoded: false)) })
         }
     }
 
-    /// Takes back the latest move: its items go back under the reactions they left.
-    func undoMove() throws {
-        guard let latest = undoableMoves.popLast() else { return }
-        let made = try make(reversing: latest)
-        if !made.isEmpty { redoableMoves.append(made) }
+    /// Moves items to the Trash, reads the store again and selects the item that
+    /// followed them. Returns the change that puts them back. When the Trash does not
+    /// say where it keeps one, or a removal fails, nothing made before can be taken
+    /// back any more: Undo would pass over this removal and reverse something older.
+    private func trash(_ removed: [Item]) throws -> Change? {
+        guard !removed.isEmpty else { return nil }
+        let order = visibleItems.map(\.id)
+        var removals: [Removal] = []
+        defer {
+            if removals.count < removed.count {
+                undoableChanges = []
+                redoableChanges = []
+            }
+            reload()
+            selectNeighbour(of: removed.map(\.id), in: order)
+        }
+        for item in removed {
+            if let trashed = try store.remove(item) { removals.append(Removal(item: item, trashed: trashed)) }
+        }
+        return removals.count == removed.count ? .removals(removals) : nil
     }
 
-    /// Makes again the move Undo last took back.
-    func redoMove() throws {
-        guard let latest = redoableMoves.popLast() else { return }
-        let made = try make(reversing: latest)
-        if !made.isEmpty { undoableMoves.append(made) }
+    /// Puts removed items back from the Trash, reads the store again and selects those
+    /// of them the window shows. Returns the change that removes them again.
+    private func restore(_ removals: [Removal]) throws -> Change? {
+        guard !removals.isEmpty else { return nil }
+        var restored: [Item] = []
+        defer {
+            reload()
+            select(shownAmong: restored.map(\.id))
+        }
+        for removal in removals { restored.append(try store.restore(removal.item, from: removal.trashed)) }
+        return .restorations(restored)
     }
 
     /// Moves each item back under the reaction it left. An item whose file is no
@@ -321,15 +387,7 @@ final class History {
         var left: [Item.ID] = []
         defer {
             reload()
-            let arrived = Set(made.map(\.item.id))
-            let shown = visibleItems.map(\.id).filter(arrived.contains)
-            if let first = shown.first {
-                selection = Set(shown)
-                selectionAnchor = first
-                focus = first
-            } else {
-                selectNeighbour(of: left, in: order)
-            }
+            if !select(shownAmong: made.map(\.item.id)) { selectNeighbour(of: left, in: order) }
         }
         for move in leaving {
             let item = try store.move(move.item, to: move.reactionIdentifier)
@@ -337,6 +395,18 @@ final class History {
             left.append(move.item.id)
         }
         return made
+    }
+
+    /// Selects those of the given items the window shows. Returns whether it shows any.
+    @discardableResult
+    private func select(shownAmong identifiers: [Item.ID]) -> Bool {
+        let wanted = Set(identifiers)
+        let shown = visibleItems.map(\.id).filter(wanted.contains)
+        guard let first = shown.first else { return false }
+        selection = Set(shown)
+        selectionAnchor = first
+        focus = first
+        return true
     }
 
     /// Selects the item that was shown after the last of the given ones in `order`, or
