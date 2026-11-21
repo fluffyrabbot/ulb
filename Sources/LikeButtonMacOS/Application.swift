@@ -50,7 +50,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         Self.prepare(store)
         catalog = ReactionCatalog(store: store, preferences: preferences)
         captureController = CaptureController(store: store)
-        history = History(store: store, catalog: catalog)
+        history = History(store: store, catalog: catalog, preferences: preferences)
         clickController = ClickController(preferences: preferences, captureController: captureController)
         super.init()
         captureController.itemsDidChange = { [history] in history.reload() }

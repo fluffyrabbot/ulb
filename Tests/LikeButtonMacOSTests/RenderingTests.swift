@@ -156,7 +156,7 @@ import LikeButtonCore
     @Test func emptyHistoryRendersItsSidebarAndSaysThereIsNothingYet() async throws {
         let temporary = try TemporaryStore()
         let history = History(store: temporary.store)
-        #expect(history.visibleDays().isEmpty)
+        #expect(history.visibleGroups().isEmpty)
         #expect(Reaction.standard.allSatisfy { history.count(in: .reaction($0.id)) == 0 })
         let bitmap = try await renderHistory(history, named: "history-empty")
         #expect(redPixelCount(in: bitmap) == 0)
@@ -201,7 +201,7 @@ import LikeButtonCore
         #expect(history.items(in: .reaction(reactions[3].id)).map(\.payload) == [.link(URL(string: "https://example.com/article")!)])
         #expect(history.items(in: .reaction(reactions[4].id)).isEmpty)
         #expect(history.reaction(of: history.items[0])?.id == reactions[0].id)
-        #expect(history.visibleDays().map(\.items.count) == [3])
+        #expect(history.visibleGroups().map(\.items.count) == [3])
 
         let bitmap = try await renderHistory(history, named: "history")
         #expect(redPixelCount(in: bitmap) > 100, "the image's thumbnail is drawn")

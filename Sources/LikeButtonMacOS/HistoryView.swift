@@ -173,10 +173,26 @@ struct HistoryContent: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(sectionTitle).font(.headline)
+            Text(sectionTitle).font(.headline).lineLimit(1).truncationMode(.tail)
             Text(countTitle)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
             Spacer(minLength: 8)
+            // By its symbol alone, as the Finder's is: beside the sidebar at the window's
+            // narrowest, the grouping's name would leave the search field no room.
+            Menu {
+                Picker("Group By", selection: $history.grouping) {
+                    ForEach(HistoryGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: "square.grid.3x1.below.line.grid.1x2")
+            }
+            .fixedSize()
+            .help("Group By: \(history.grouping.title)")
+            .accessibilityLabel("Group By")
+            .accessibilityValue(history.grouping.title)
             Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
                 .keyboardShortcut("r")
                 .disabled(!history.isReviewing && history.visibleItems.isEmpty)
@@ -196,7 +212,7 @@ struct HistoryContent: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .frame(maxWidth: 240)
+            .frame(minWidth: 80, maxWidth: 240)
             .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
         }
         .padding(.horizontal, 12)
@@ -211,8 +227,8 @@ struct HistoryContent: View {
     }
 
     @ViewBuilder private var content: some View {
-        let days = history.visibleDays()
-        if days.isEmpty {
+        let groups = history.visibleGroups()
+        if groups.isEmpty {
             Group {
                 if !history.searchText.isEmpty {
                     ContentUnavailableView.search(text: history.searchText)
@@ -236,21 +252,29 @@ struct HistoryContent: View {
                             spacing: Self.spacing,
                             pinnedViews: [.sectionHeaders]
                         ) {
-                            ForEach(days) { day in
+                            ForEach(groups) { group in
                                 Section {
-                                    ForEach(day.items) { item in
+                                    ForEach(group.items) { item in
                                         ItemCell(item: item, history: history, isSelected: history.selection.contains(item.id)) {
                                             focus = .grid
                                         }
                                         .id(item.id)
                                     }
                                 } header: {
-                                    Text(day.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.vertical, 4)
-                                        .background(.background)
+                                    HStack(spacing: 6) {
+                                        Text(group.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        // How much came from one origin is part of what its heading says.
+                                        if !history.grouping.isByTime {
+                                            Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 4)
+                                    .background(.background)
                                 }
                             }
                         }
@@ -537,11 +561,12 @@ struct ItemCell: View {
         }
     }
 
-    /// Where it came from and the time it was saved; the day is the heading above.
+    /// Where it came from and when it was saved: the time alone under a day's heading,
+    /// which gives the day, and the date with it under any other.
     private var caption: String {
         let origin = item.provenance.pageURL?.host() ?? item.provenance.sourceURL?.host() ?? item.provenance.application?.name
-        let time = item.captureDate.formatted(date: .omitted, time: .shortened)
-        return [origin, time].compactMap { $0 }.joined(separator: " · ")
+        let saved = item.captureDate.formatted(date: history.grouping == .day ? .omitted : .abbreviated, time: .shortened)
+        return [origin, saved].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

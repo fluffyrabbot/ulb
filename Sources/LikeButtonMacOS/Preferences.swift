@@ -6,6 +6,7 @@ struct Preferences {
     static let clickActionKey = "ClickAction"
     static let buttonOriginKey = "ButtonOrigin"
     static let symbolStyleKey = "SymbolStyle"
+    static let historyGroupingKey = "HistoryGrouping"
 
     let defaults: UserDefaults
 
@@ -25,6 +26,13 @@ struct Preferences {
     var symbolStyle: SymbolStyle {
         get { defaults.string(forKey: Self.symbolStyleKey).flatMap(SymbolStyle.init(rawValue:)) ?? .emoji }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.symbolStyleKey) }
+    }
+
+    /// What the history gathers its items by: the day they were saved, unless the
+    /// person chose otherwise.
+    var historyGrouping: HistoryGrouping {
+        get { defaults.string(forKey: Self.historyGroupingKey).flatMap(HistoryGrouping.init(rawValue:)) ?? .day }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.historyGroupingKey) }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was
