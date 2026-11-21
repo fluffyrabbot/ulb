@@ -6,9 +6,9 @@
 // a list, `postThreadItem-by-…` on a post's page). Every button there carries
 // `aria-pressed`, which says only whether it is being pressed, so a control's state is
 // read from what it says, in English: "Like" or "Unlike", "Add to saved posts" or
-// "Remove from saved posts". In another language nothing is reported. All but the last
-// were seen; that one is from Bluesky's published source, the account having saved
-// nothing. No reaction was given there.
+// "Remove from saved posts". In another language nothing is reported. A post saved and
+// unsaved that day was recorded and withdrawn; no like was given, and "Unlike" was read
+// on posts already liked.
 
 (() => {
   const { collapsed, shortened } = globalThis.externalReactionText;

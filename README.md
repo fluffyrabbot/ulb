@@ -712,9 +712,9 @@ the browser tests use both, and leave a person's store and settings alone.
   a control is recognised, how it says whether the reaction is given, and what it is
   given to. The tests answer the browser for each site themselves, with pages laid out
   as the real ones were seen. On 20 November 2026 each site but Reddit was read signed
-  in, in the owner's own browser with the extension loaded, and on X, YouTube and
-  GitHub a reaction was given to something of Anthropic's and taken back, and was
-  recorded and withdrawn:
+  in, in the owner's own browser with the extension loaded, and on each of those five
+  a reaction was given, to something of Anthropic's where there was any, and was
+  recorded, and withdrawn when taken back:
   - **X** gives its pages' parts no lasting names. Two layouts are read: one with
     `data-testid` on each control (`like` and `unlike`, `bookmark` and
     `removeBookmark`) and a `time` element in the link to a post, which is what a
@@ -744,20 +744,19 @@ the browser tests use both, and leave a person's store and settings alone.
   - **Bluesky**: controls named `likeBtn` and `postBookmarkBtn` inside an element
     named for the post's author. Every button there carries `aria-pressed`, which says
     only whether it is being pressed, so the state is read from what the control says,
-    in English; in another language nothing is reported. "Like" and "Unlike" were both
-    seen, and "Add to saved posts"; "Remove from saved posts" is from Bluesky's
-    published source, since the account had saved nothing. A post is told from one it
-    quotes by its author and by which link says only a time. Anthropic has posted
-    nothing there, so no reaction was given.
+    in English; in another language nothing is reported. A post is told from one it
+    quotes by its author and by which link says only a time. A post was saved and
+    unsaved, and "Unlike" was read on posts already liked; no like was given, Anthropic
+    having posted nothing there.
   - **Pinterest**: the Save control is a button in an element named
     `quick-save-button`, on a pin in a list and beside the pin a page is of, and says
-    "Save". It is taken to say "Saved" once the pin is on a board, which was not seen:
-    the account had saved nothing, and no pin was saved. The pin a page is of is laid
-    out in `closeup-body`, itself an item of the grid the pins under it are in, with
-    its picture in `closeup-image-main`. The first script, written from a page not
-    signed in, knew none of these names and would have recorded nothing. A pin saved
-    by choosing a board from the list beside the control, and a pin taken off a board,
-    which is done in a dialog, are not noticed.
+    "Save", then "Saved" once the pin is saved. The pin a page is of is laid out in
+    `closeup-body`, itself an item of the grid the pins under it are in, with its
+    picture in `closeup-image-main`. The first script, written from a page not signed
+    in, knew none of these names and would have recorded nothing. One pin was saved
+    from a list and recorded as its picture; a save beside the pin a page is of was
+    read and not made. A pin saved by choosing a board from the list beside the
+    control, and a pin taken off a board, which is done in a dialog, are not noticed.
 - **A pin is recorded as its picture.** A post or a repository is found again by its
   address; a pin is its picture, and Pinterest's pages come and go. The page's script
   sends the address of the picture at the largest size the page offers, the
