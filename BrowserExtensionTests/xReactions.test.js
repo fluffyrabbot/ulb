@@ -16,6 +16,7 @@ import {
   EXTERNAL_REACTION_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
 } from "../BrowserExtension/protocol.js";
+import { EVERY_EXTERNAL_REACTION, heardOf, openWatchedPage, requestsTo, settle, standIn as standInFor } from "./reactionStandIn.js";
 import {
   chromiumExecutable,
   extensionDirectory,
@@ -171,76 +172,31 @@ after(async () => {
   await browser?.close();
 });
 
-/** Every external reaction the stand-in application knows. */
+/** Every external reaction given on X, which is what the stand-in application records in this file. */
 const EVERYTHING = ["x-bookmark", "x-like"];
 
-/**
- * Replaces the application with a stand-in that keeps every request but those for its
- * reactions. `recorded` is what its setting has it record: everything, nothing, or the
- * external reactions listed. Its replies say how the setting stands, as the
- * application's do, and it refuses a reaction it does not record. `heard` is what the
- * browser last heard of the setting, which is the same unless given.
- */
-async function standIn({ recorded = true, heard = recorded } = {}, target = worker) {
-  const listOf = (setting) => (setting === true ? EVERYTHING : setting === false ? [] : setting);
-  await target.evaluate(
-    async ({ key, recorded, heard, everything }) => {
-      globalThis.requests = [];
-      globalThis.listed ??= 0;
-      chrome.runtime.sendNativeMessage = async (host, request) => {
-        const common = { revision: "first", recordedExternalReactions: recorded };
-        if (request.action === "list-reactions") {
-          globalThis.listed += 1;
-          return { ok: true, reactions: [], ...common };
-        }
-        globalThis.requests.push(request);
-        if (!recorded.includes(request.externalReaction)) {
-          return { ok: false, error: "The record of that reaction is turned off in the application.", ...common };
-        }
-        if (request.action === "record-external-reaction") return { ok: true, saved: "link", ...common };
-        return { ok: true, removed: 1, ...common };
-      };
-      await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });
-    },
-    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded: listOf(recorded), heard: listOf(heard), everything: EVERYTHING },
-  );
-}
+/** The stand-in application of reactionStandIn.js, in this file's service worker unless another is given. */
+const standIn = (setting = {}, target = worker) => standInFor(target, { ...setting, everything: EVERYTHING });
 
 /** What the browser last heard the application records of an external reaction, likes on X unless another is named. */
-const heard = (target = worker, identifier = "x-like") =>
-  target.evaluate(async ({ key, identifier }) => (await chrome.storage.local.get(key))[key]?.[identifier], {
-    key: EXTERNAL_REACTIONS_SETTING_KEY,
-    identifier,
-  });
+const heard = (target = worker, identifier = "x-like") => heardOf(target, identifier);
 
-const requests = () => worker.evaluate(() => globalThis.requests);
+const requests = () => requestsTo(worker);
 
-/** How many times the stand-in was asked for its reactions, which is how a page asks what is recorded. */
-const listed = () => worker.evaluate(() => globalThis.listed ?? 0);
-
-/**
- * Opens a page, and waits until the stand-in is asked what is recorded, as a page has
- * it asked on opening: what a test does to the stand-in next comes after that answer.
- */
-async function open(address) {
-  const earlier = await listed();
-  const page = await browser.context.newPage();
-  await page.goto(address);
-  await waitFor(async () => (await listed()) > earlier, "the page has the application asked what is recorded");
-  return page;
-}
-
-/** Waits past the time the page's script takes to read a control again, and then some. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 1700));
+const open = (address) => openWatchedPage(browser.context, worker, address);
 
 test("the script names the message and the setting as the service worker does", async () => {
+  const watcher = await readFile(path.join(extensionDirectory, "reactionWatcher.js"), "utf8");
+  assert.ok(watcher.includes(`"${EXTERNAL_REACTION_MESSAGE_TYPE}"`));
+  assert.ok(watcher.includes(`"${EXTERNAL_REACTIONS_SETTING_KEY}"`));
+  assert.ok(watcher.includes(`"${RECORDED_CHECK_MESSAGE_TYPE}"`));
   const script = await readFile(path.join(extensionDirectory, "xReactions.js"), "utf8");
-  assert.ok(script.includes(`"${EXTERNAL_REACTION_MESSAGE_TYPE}"`));
-  assert.ok(script.includes(`"${EXTERNAL_REACTIONS_SETTING_KEY}"`));
-  assert.ok(script.includes(`"${RECORDED_CHECK_MESSAGE_TYPE}"`));
-  // Every external reaction the extension knows is one the script watches for.
-  for (const each of EXTERNAL_REACTIONS) assert.ok(script.includes(`"${each.identifier}"`), each.identifier);
-  assert.deepEqual(EXTERNAL_REACTIONS.map((each) => each.identifier).sort(), EVERYTHING);
+  // Every external reaction given on X is one the script watches for.
+  for (const identifier of EVERYTHING) {
+    assert.ok(EXTERNAL_REACTIONS.some((each) => each.identifier === identifier && each.site === "X"), identifier);
+    assert.ok(script.includes(`"${identifier}"`), identifier);
+  }
+  assert.deepEqual(EXTERNAL_REACTIONS.filter((each) => each.site === "X").map((each) => each.identifier).sort(), EVERYTHING);
 });
 
 test("while the record is turned off, neither a like nor a bookmark is reported", { skip }, async () => {
@@ -602,7 +558,7 @@ test("the built application records a like and a bookmark from the start, until 
       chrome.runtime.sendNativeMessage("io.github.fluffyrabbot.universal_like_button", { version: 1, action: "list-reactions" }),
     );
     assert.deepEqual(reply.reactions.map((reaction) => reaction.id), ["thumbs-up", "heart", "star", "bookmark", "laugh"]);
-    assert.deepEqual(reply.recordedExternalReactions, ["x-bookmark", "x-like"]);
+    assert.deepEqual(reply.recordedExternalReactions, EVERY_EXTERNAL_REACTION);
     assert.equal(reply.recordsExternalReactions, true);
 
     // Turned off with the one switch in the toolbar popup: the application keeps the

@@ -111,14 +111,22 @@ h2 {
   font-weight: 600;
 }
 
+/* A row to a site: its name, then a switch for each gesture given on it. A legend
+   that floats is laid out as any other child, so it can stand at the head of the row. */
 #external-switches fieldset {
-  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  margin: 0;
   padding: 0 0 0 24px;
   border: none;
   min-width: 0;
 }
 
 #external-switches legend {
+  float: left;
+  width: 76px;
   padding: 0;
   font-size: 12px;
   color: color-mix(in srgb, currentColor 65%, transparent);

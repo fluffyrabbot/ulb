@@ -221,27 +221,29 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
  * The external reactions the application records: reactions a person gives with a
  * site's own control, each one gesture on one site. `identifier` is the application's
  * name for one, the site and the gesture joined; `site` is what the site is called and
- * `label` what the gesture's switch says under it in the toolbar popup; and `given`,
- * `present` and `withdrawn` are what the toolbar button says of each outcome.
+ * `label` what the gesture's switch says under it in the toolbar popup; `given`,
+ * `present` and `withdrawn` are what the toolbar button says of each outcome; and
+ * `picture` marks one whose record holds the picture of what was reacted to.
  */
 export const EXTERNAL_REACTIONS = [
-  {
-    identifier: "x-like",
-    site: "X",
-    label: "Likes",
-    given: "Like on X recorded",
-    present: "Like on X already on record",
-    withdrawn: "Like on X withdrawn from the record",
-  },
-  {
-    identifier: "x-bookmark",
-    site: "X",
-    label: "Bookmarks",
-    given: "Bookmark on X recorded",
-    present: "Bookmark on X already on record",
-    withdrawn: "Bookmark on X withdrawn from the record",
-  },
-];
+  ["x-like", "X", "Likes", "Like"],
+  ["x-bookmark", "X", "Bookmarks", "Bookmark"],
+  ["youtube-like", "YouTube", "Likes", "Like"],
+  ["reddit-upvote", "Reddit", "Upvotes", "Upvote"],
+  ["reddit-save", "Reddit", "Saves", "Save"],
+  ["github-star", "GitHub", "Stars", "Star"],
+  ["bluesky-like", "Bluesky", "Likes", "Like"],
+  ["bluesky-save", "Bluesky", "Saves", "Save"],
+  ["pinterest-save", "Pinterest", "Saves", "Save", { picture: true }],
+].map(([identifier, site, label, one, more = {}]) => ({
+  identifier,
+  site,
+  label,
+  given: `${one} on ${site} recorded`,
+  present: `${one} on ${site} already on record`,
+  withdrawn: `${one} on ${site} withdrawn from the record`,
+  picture: more.picture === true,
+}));
 
 /** The external reaction with the given identifier, or undefined. */
 export function externalReaction(identifier) {
@@ -346,6 +348,10 @@ export function externalReactionRequest(tab, message) {
   };
   if (typeof message.title === "string" && message.title) {
     request.title = message.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
+  }
+  // The picture goes only with a reaction whose record holds one, and only when given.
+  if (message.given && externalReaction(message.externalReaction).picture && isWebAddress(message.imageAddress)) {
+    request.imageURL = message.imageAddress;
   }
   return request;
 }

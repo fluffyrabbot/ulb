@@ -157,13 +157,15 @@ test("the bar's script uses the message types the service worker answers", async
   assert.ok(script.includes(`"${MEDIA_BAR_SAVE_MESSAGE_TYPE}"`));
 });
 
-test("the manifest runs its scripts on X's pages only, and may read only the embedding service", async () => {
+test("the manifest runs the bar on X's pages only, and may read only the embedding service", async () => {
   const manifest = await readManifest();
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
-  assert.equal(manifest.content_scripts.length, 1);
-  // The bar, and what notices a like given there (see xReactions.test.js).
-  assert.deepEqual(manifest.content_scripts[0].js, ["mediaBar.js", "xReactions.js"]);
-  for (const pattern of manifest.content_scripts[0].matches) {
+  // The bar, and what notices a reaction given there (see xReactions.test.js). Other
+  // sites have scripts of their own for reactions, and none of them the bar.
+  const withBar = manifest.content_scripts.filter((script) => script.js.includes("mediaBar.js"));
+  assert.equal(withBar.length, 1);
+  assert.deepEqual(withBar[0].js, ["mediaBar.js", "reactionWatcher.js", "xReactions.js"]);
+  for (const pattern of withBar[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }
 });
