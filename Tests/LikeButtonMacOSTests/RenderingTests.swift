@@ -53,6 +53,72 @@ import LikeButtonCore
         }
     }
 
+    @Test func openingLeftwardTheCollapsedButtonIsItsLastCellAndTheFacesRunFromTheRight() throws {
+        let view = ReactionDropView(reactions: reactions)
+        view.opensLeftward = true
+        let collapsed = try render(view, named: "button-collapsed-leftward")
+        for index in reactions.indices {
+            #expect((bodyAlpha(of: collapsed, cell: index) > 0.9) == (index == reactions.count - 1))
+        }
+        view.expand()
+        let expanded = try render(view, named: "button-expanded-leftward")
+        for index in reactions.indices {
+            #expect(bodyAlpha(of: expanded, cell: index) > 0.9)
+        }
+    }
+
+    /// How many pixels in a cell of the button are the green of the mark that confirms a save.
+    private func greenPixelCount(in bitmap: NSBitmapImageRep, cell index: Int) -> Int {
+        let scale = CGFloat(bitmap.pixelsWide) / (ReactionDropView.cellSize * CGFloat(reactions.count))
+        var count = 0
+        for x in Int(ReactionDropView.cellSize * CGFloat(index) * scale)..<Int(ReactionDropView.cellSize * CGFloat(index + 1) * scale) {
+            for y in 0..<bitmap.pixelsHigh {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.alphaComponent > 0.9 else { continue }
+                if color.greenComponent > 0.6 && color.redComponent < 0.45 && color.blueComponent < 0.5 { count += 1 }
+            }
+        }
+        return count
+    }
+
+    @Test func aSaveIsConfirmedByACheckMarkOnItsReactionsCellAlone() throws {
+        let view = ReactionDropView(reactions: reactions)
+        view.showConfirmation(for: reactions[1])
+        #expect(view.isExpanded && view.confirmedIndex == 1)
+        let bitmap = try render(view, named: "button-confirmed")
+        // The mark is a disc 18 points across, so some hundreds of pixels of green.
+        #expect(greenPixelCount(in: bitmap, cell: 1) > 150)
+        for index in reactions.indices where index != 1 {
+            #expect(greenPixelCount(in: bitmap, cell: index) == 0)
+        }
+    }
+
+    @Test func aReactionsNameIsDrawnOnABodyAsWideAsItNeeds() throws {
+        let label = ReactionNameLabel()
+        label.name = "Read Later"
+        let body = try #require(label.contentView)
+        #expect(body.frame.size == ReactionNameLabel.size(of: "Read Later"))
+        let bitmap = try render(body, named: "button-name-label")
+        // Opaque in the middle, where the name is, and clear at the corners its round ends leave.
+        #expect((bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.9)
+        #expect(bitmap.colorAt(x: 0, y: 0)?.alphaComponent == 0)
+        // The name itself: pixels darker than the body, across the whole width the name
+        // needs. Cut short, as it once was to "Read L…", it would be narrower.
+        var darkColumns: [Int] = []
+        for x in 0..<bitmap.pixelsWide {
+            for y in 0..<bitmap.pixelsHigh {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.alphaComponent > 0.9 else { continue }
+                if color.brightnessComponent < 0.5 {
+                    darkColumns.append(x)
+                    break
+                }
+            }
+        }
+        let scale = CGFloat(bitmap.pixelsWide) / body.frame.width
+        let nameWidth = ("Read Later" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width
+        let drawnWidth = CGFloat((darkColumns.last ?? 0) - (darkColumns.first ?? 0)) / scale
+        #expect(drawnWidth > nameWidth * 0.9 && drawnWidth <= nameWidth + 2)
+    }
+
     /// Draws a history in an offscreen window of the given size, once every image and
     /// file thumbnail it shows has been made, so the drawing does not depend on timing.
     private func renderHistory(_ history: History, width: CGFloat = 960, height: CGFloat = 520, named name: String) async throws -> NSBitmapImageRep {

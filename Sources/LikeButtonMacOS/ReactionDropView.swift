@@ -13,6 +13,8 @@ final class ReactionDropView: NSView {
     /// How long the pointer rests on the collapsed button before it opens, so that a
     /// pointer on its way elsewhere opens nothing. A drag opens it at once.
     static let hoverDelay: Duration = .milliseconds(200)
+    /// How long the button takes to open or to close.
+    static let expansionDuration: TimeInterval = 0.18
 
     /// The view keeps this size in both states so the panel never resizes mid-drag.
     static func expandedSize(reactionCount: Int) -> NSSize {
@@ -70,7 +72,13 @@ final class ReactionDropView: NSView {
 
     private(set) var isExpanded = false { didSet { stateDidChange(from: oldValue) } }
     /// Whether the button is collapsed, with nothing of the other cells drawn.
-    var isCollapsed: Bool { !isExpanded }
+    var isCollapsed: Bool { !isExpanded && drawnExpansion == 0 }
+    /// How far open the button is drawn, from 0, collapsed, to 1, with every cell.
+    /// It follows `isExpanded`: over a moment where the button is seen, at once elsewhere.
+    private(set) var drawnExpansion: CGFloat = 0
+    /// Whether the button is drawn opening and closing over a moment. Nil leaves it
+    /// to whether the button is on a screen and the person has not asked for less motion.
+    var animatesExpansion: Bool?
     private(set) var highlightedIndex: Int? {
         didSet {
             guard highlightedIndex != oldValue else { return }
@@ -83,6 +91,7 @@ final class ReactionDropView: NSView {
     private var dragSourceApplication: SourceApplication?
     private var collapseTask: Task<Void, Never>?
     private var hoverTask: Task<Void, Never>?
+    private var expansionTask: Task<Void, Never>?
     private var mouseDownLocation: NSPoint?
     /// Whether the person is dragging the button to another place.
     private(set) var isMovingWindow = false
@@ -115,7 +124,16 @@ final class ReactionDropView: NSView {
         return isExpanded || index == 0 ? index : nil
     }
 
-    private var drawnRect: NSRect { isExpanded ? bounds : cellRect(at: 0) }
+    /// The part of the view the button takes up once it has finished opening or closing.
+    private var occupiedRect: NSRect { isExpanded ? bounds : cellRect(at: 0) }
+
+    /// The button's body as it is drawn now: growing from the first cell to every cell.
+    private var bodyRect: NSRect {
+        let first = cellRect(at: 0)
+        let minX = first.minX + (bounds.minX - first.minX) * drawnExpansion
+        let maxX = first.maxX + (bounds.maxX - first.maxX) * drawnExpansion
+        return NSRect(x: minX, y: 0, width: maxX - minX, height: Self.cellSize)
+    }
 
     // MARK: State
 
@@ -147,18 +165,41 @@ final class ReactionDropView: NSView {
 
     private func stateDidChange(from wasExpanded: Bool) {
         guard isExpanded != wasExpanded else { return }
-        needsDisplay = true
         updateTrackingAreas()
+        expansionTask?.cancel()
+        let target: CGFloat = isExpanded ? 1 : 0
+        let isSeen = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard animatesExpansion ?? isSeen else { return draw(expansion: target) }
+        // From wherever it is drawn now, so that a button turned back half way does not jump.
+        let start = drawnExpansion
+        let duration = Self.expansionDuration * abs(target - start)
+        let began = ContinuousClock.now
+        expansionTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let elapsed = ContinuousClock.now - began
+                let fraction = duration > 0 ? min(1, elapsed / .seconds(duration)) : 1
+                // Fast at first and settling, as a thing let go of does.
+                self.draw(expansion: start + (target - start) * (1 - pow(1 - fraction, 3)))
+                if fraction >= 1 { return }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
+
+    /// Draws the button open as far as given, and says so when that is collapsed.
+    private func draw(expansion: CGFloat) {
+        drawnExpansion = expansion
+        needsDisplay = true
         displayIfNeeded()
         window?.invalidateShadow()
-        if !isExpanded { didCollapse() }
+        if isCollapsed { didCollapse() }
     }
 
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         let body = NSBezierPath(
-            roundedRect: drawnRect.insetBy(dx: 1, dy: 1),
+            roundedRect: bodyRect.insetBy(dx: 1, dy: 1),
             xRadius: Self.cellSize / 2,
             yRadius: Self.cellSize / 2
         )
@@ -168,20 +209,51 @@ final class ReactionDropView: NSView {
         body.lineWidth = 1
         body.stroke()
 
-        for (index, reaction) in reactions.enumerated() where isExpanded || index == 0 {
+        // The cells after the first come into view as the body reaches them.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        body.addClip()
+        for (index, reaction) in reactions.enumerated() where index == 0 || drawnExpansion > 0 {
             let cell = cellRect(at: index)
+            let opacity = index == 0 ? 1 : drawnExpansion
             if index == confirmedIndex {
-                NSColor.systemGreen.withAlphaComponent(0.45).setFill()
+                NSColor.systemGreen.withAlphaComponent(0.3 * opacity).setFill()
                 NSBezierPath(ovalIn: cell.insetBy(dx: 5, dy: 5)).fill()
             } else if index == highlightedIndex {
-                NSColor.controlAccentColor.withAlphaComponent(0.35).setFill()
+                NSColor.controlAccentColor.withAlphaComponent(0.35 * opacity).setFill()
                 NSBezierPath(ovalIn: cell.insetBy(dx: 5, dy: 5)).fill()
             }
             let isEmphasized = index == highlightedIndex || index == confirmedIndex
             let side: CGFloat = isEmphasized ? 34 : 28
             let image = ReactionArtwork.image(of: face(reaction), side: side)
-            image.draw(in: NSRect(x: cell.midX - side / 2, y: cell.midY - side / 2, width: side, height: side))
+            image.draw(
+                in: NSRect(x: cell.midX - side / 2, y: cell.midY - side / 2, width: side, height: side),
+                from: .zero, operation: .sourceOver, fraction: opacity
+            )
+            if index == confirmedIndex { Self.drawConfirmationMark(in: cell) }
         }
+    }
+
+    /// The side of the mark that says a reaction has just been used.
+    static let confirmationMarkSide: CGFloat = 18
+
+    /// Draws a check mark on green at the lower right of a cell: the content was
+    /// saved, under the reaction in that cell.
+    private static func drawConfirmationMark(in cell: NSRect) {
+        let side = confirmationMarkSide
+        let mark = NSRect(x: cell.maxX - side - 5, y: cell.minY + 5, width: side, height: side)
+        // A rim in the body's colour sets the mark apart from the face behind it.
+        NSColor.windowBackgroundColor.setFill()
+        NSBezierPath(ovalIn: mark.insetBy(dx: -1.5, dy: -1.5)).fill()
+        NSColor.systemGreen.setFill()
+        NSBezierPath(ovalIn: mark).fill()
+        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        guard let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        else { return }
+        let size = check.size
+        check.draw(in: NSRect(x: mark.midX - size.width / 2, y: mark.midY - size.height / 2, width: size.width, height: size.height))
     }
 
     // MARK: Drag destination
@@ -234,7 +306,7 @@ final class ReactionDropView: NSView {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(
-            NSTrackingArea(rect: drawnRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+            NSTrackingArea(rect: occupiedRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
         )
     }
 
