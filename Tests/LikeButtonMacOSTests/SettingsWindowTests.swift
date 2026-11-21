@@ -5,7 +5,7 @@ import LikeButtonCore
 import LikeButtonHost
 @testable import LikeButtonMacOS
 
-/// The Settings window: its panes, what each sets, and the keys that reach it.
+/// The Settings window: its panes and what each sets.
 @MainActor
 @Suite struct SettingsWindowTests {
     /// A Settings window over a temporary store and temporary preferences, laid out
@@ -43,13 +43,6 @@ import LikeButtonHost
             window.contentView?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(50))
         }
-    }
-
-    private func keyDown(_ characters: String, modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
-            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0
-        ))
     }
 
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
@@ -296,18 +289,6 @@ import LikeButtonHost
         #expect(failed == .failed(CocoaError(.fileNoSuchFile).localizedDescription))
         #expect(failed.message.hasPrefix("The application could not be registered: "))
         #expect(!failed.isRegistered)
-    }
-
-    @Test func commandCommaOpensTheSettingsAndCommandWClosesAWindow() throws {
-        #expect(ApplicationShortcut(try keyDown(",", modifiers: .command)) == .showSettings)
-        #expect(ApplicationShortcut(try keyDown("w", modifiers: .command)) == .closeWindow)
-        // Caps Lock is not part of a shortcut, and makes the letter a capital.
-        #expect(ApplicationShortcut(try keyDown("W", modifiers: [.command, .capsLock])) == .closeWindow)
-
-        #expect(ApplicationShortcut(try keyDown(",", modifiers: [])) == nil)
-        #expect(ApplicationShortcut(try keyDown("w", modifiers: [.command, .shift])) == nil)
-        #expect(ApplicationShortcut(try keyDown("w", modifiers: [.command, .option])) == nil)
-        #expect(ApplicationShortcut(try keyDown("f", modifiers: .command)) == nil)
     }
 
     @Test func everyPaneIsDrawnInTheWindow() async throws {

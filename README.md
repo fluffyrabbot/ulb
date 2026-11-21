@@ -26,7 +26,10 @@ browser extension saves into the same folders and the file manager is the histor
   windows, opens the settings: a General pane for what a click on the button does and
   how reactions are drawn, a Reactions pane, and a Browser pane that registers the
   application with the browsers. The menu bar item keeps what is done often: Show
-  History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a window.
+  History, Save Clipboard As, and Hide Button or Show Button. Command-W closes a
+  window, and in a text being edited, such as a reaction's name or the history's
+  search, Command-X, C, V, A, Z and Shift-Command-Z cut, copy, paste, select all, take
+  back and make again.
 - The Reactions pane, which the button beside Reactions in the history's sidebar
   opens too, is where reactions are made: add up to nine reactions, rename them,
   drag them by their handles into order (the first is where the clipboard shortcut
@@ -555,9 +558,14 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   middle. No field takes the keyboard merely because its pane is shown, or the first
   name would be selected and replaced by whatever was typed next. Registering with
   the browsers says what came of it in its
-  pane, not in an alert. The application lives in the menu bar and has no main menu,
-  so Command-Comma and Command-W, which a main menu would carry, are answered by the
-  application itself in whichever of its windows has the keyboard.
+  pane, not in an alert.
+- **The application answers the main menu's keys itself.** It lives in the menu bar
+  and has no main menu, which is what carries Command-Comma, Command-W and the Edit
+  menu's keys to an application's windows; without one, nothing could be pasted into a
+  name. It watches for those keys in whichever of its windows has the keyboard. The
+  Edit menu's keys are carried out only on a text being edited: with the history's
+  items in front, Command-A and Command-Z are the history's own, to select every item
+  and to take back a move.
 - **The menu bar item is a system symbol, not an emoji.** It is the outlined thumbs-up
   drawn as a template image, so the system colours and dims it with the rest of the
   bar. Its line is semibold, because the regular one goes soft on a display of

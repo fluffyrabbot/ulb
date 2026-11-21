@@ -139,6 +139,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             guard let window = NSApplication.shared.keyWindow, window.styleMask.contains(.closable) else { return false }
             window.performClose(nil)
             return true
+        case .edit(let edit):
+            return NSApplication.shared.keyWindow?.perform(edit) ?? false
         }
     }
 
