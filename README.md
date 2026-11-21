@@ -119,10 +119,11 @@ browser extension saves into the same folders and the file manager is the histor
   on Likes on X in the toolbar button's popup. From then on, a like given in that
   browser with X's own heart, or with its L key, is filed as a link to the post under
   `🤍 Liked on X`, named for the post and dated to the moment, with the page the like
-  was given on. Taking the like back moves the link to the Trash. The history lists
-  the record under Given Elsewhere in its sidebar: it is not on the button, in a menu
-  or among All Items. To save one of its items as any other, drag it onto a reaction,
-  or move it with a number in a review. Only likes given in that browser are seen, not
+  was given on. Taking the like back moves the link to the Trash. The history shows
+  each like among All Items, and the record alone under Given Elsewhere in its
+  sidebar; the reaction is not on the button or in a menu. To file one of its items
+  under a reaction of the button, drag it onto that reaction, or move it with a number
+  in a review. Only likes given in that browser are seen, not
   those given on a phone or in X's own application, and nothing is recorded in a
   private window.
 
@@ -654,12 +655,14 @@ environment, replaces the default store location, `~/Downloads/ulb`.
   its script, and refuses whatever comes from a private window. The toolbar button
   shows a mark for a moment when a like is recorded or withdrawn; nothing is drawn on
   X's own page.
-- **What was liked is apart from what was saved.** In the history, a record's items
-  are under their own reaction in the sidebar's Given Elsewhere and nowhere else:
-  not among All Items, the kinds or the sources, and not joining the sessions of
-  saving, since an evening of likes would bury the saves. The record has sittings of
-  its own. An item moved to a reaction of the button is saved as any other from then
-  on. A link is called by its own title before its page's, as its file is named.
+- **What was liked is in the history with what was saved.** A record's items are
+  among All Items, the kinds, the sources and the sittings as any other item is, each
+  at the time it was given, and under their own reaction in the sidebar's Given
+  Elsewhere besides. They were first kept under that reaction alone, so that an
+  evening of likes would not bury the saves; a like then showed nowhere a person
+  looks for what was just recorded, and read as nothing having happened. An item
+  moved to a reaction of the button leaves the record. A link is called by its own
+  title before its page's, as its file is named.
 - **The menu names what it saves.** Each kind of content has its own heading or nested
   menu, shown only where the browser reports that kind, and the chosen item alone
   decides what is stored; nothing is substituted for it.

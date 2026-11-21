@@ -4,8 +4,8 @@ import Testing
 import LikeButtonCore
 @testable import LikeButtonMacOS
 
-/// What an external reaction's record holds, in the history: under its own reaction,
-/// and apart from what a person saved.
+/// What an external reaction's record holds, in the history: among everything else,
+/// and under its own reaction.
 @MainActor
 @Suite struct HistoryExternalReactionTests {
     private let reactions = Reaction.standard
@@ -64,16 +64,18 @@ import LikeButtonCore
         #expect(catalog.problem(emoji: nil, title: "liked on x", of: reactions[0]) == .duplicateTitle("Liked on X"))
     }
 
-    @Test func whatWasLikedIsShownUnderItsOwnReactionAndNowhereAmongWhatWasSaved() throws {
+    @Test func whatWasLikedIsInTheHistoryAsWhatWasSavedIsAndUnderItsOwnReaction() throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         #expect(history.items.count == 5)
-        #expect(titles(history.items(in: .all)) == ["second note", "first note"])
-        #expect(history.count(in: .kind(.links)) == 0)
+        // Newest first, the likes among the notes by when each was given.
+        #expect(titles(history.items(in: .all)) == [
+            "NASA on X: \"Landing\"", "NASA on X: \"Orbit\"", "second note", "NASA on X: \"Launch\"", "first note",
+        ])
+        #expect(history.count(in: .kind(.links)) == 3)
         #expect(history.count(in: .kind(.text)) == 2)
-        // The sites are those of the saved items: the three likes add nothing to x.com.
-        #expect(history.sites == [HistorySite(name: "example.com", itemCount: 1), HistorySite(name: "x.com", itemCount: 1)])
-        #expect(history.count(in: .site("x.com")) == 1)
+        // A like is of the site it was given on, as a save is of the page it was made on.
+        #expect(history.sites == [HistorySite(name: "x.com", itemCount: 4), HistorySite(name: "example.com", itemCount: 1)])
 
         history.section = .reaction("x-like")
         // A link is called by what it links to, not by the page it was found on.
@@ -84,29 +86,53 @@ import LikeButtonCore
         #expect(history.visibleItems.count == 3, "the page a like was given on is searched too")
     }
 
-    @Test func sessionsOfSavingAreNotJoinedByLikesAndTheRecordHasSittingsOfItsOwn() throws {
+    /// A like recorded while the history is open, as the browser's host does it from
+    /// another process: reading the store again shows it, and its reaction with it.
+    @Test func aLikeRecordedWhileTheHistoryIsOpenIsShownWhenTheStoreIsReadAgain() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .drop, date: start)
+        let catalog = ReactionCatalog(store: temporary.store)
+        let history = History(store: temporary.store, catalog: catalog)
+        #expect(catalog.externalReactions.isEmpty)
+        #expect(history.count(in: .all) == 1)
+
+        try temporary.store.record(.likeOnX, givenTo: post(1), title: "NASA on X: \"Launch\"", date: start.addingTimeInterval(60))
+        // What the application does when the store's folder changes or the host says it stored something.
+        catalog.reload()
+        history.reload()
+        #expect(catalog.externalReactions.map(\.id) == ["x-like"])
+        #expect(titles(history.items(in: .all)) == ["NASA on X: \"Launch\"", "a note"])
+        #expect(history.count(in: .reaction("x-like")) == 1)
+        #expect(history.reaction(of: history.items[0])?.title == "Liked on X")
+
+        // Taken back on X, it leaves the history the same way.
+        #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 1)
+        catalog.reload()
+        history.reload()
+        #expect(titles(history.items(in: .all)) == ["a note"])
+    }
+
+    @Test func aSittingIsOfWhatWasSavedAndWhatWasLikedAlike() throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.grouping = .session
-        // The notes are twenty minutes apart: one sitting, which the like between them is no part of.
-        #expect(history.visibleGroups().map(\.items.count) == [2])
+        // At 0, 10, 20 and 40 minutes: one sitting. The like at a hundred is another.
+        #expect(history.visibleGroups().map(\.items.count) == [1, 4])
 
         history.section = .reaction("x-like")
-        // The likes are at ten, forty and a hundred minutes: the first two are thirty
-        // minutes apart, which is one sitting, and the third is another.
+        // The same sittings, of which the record shows its own items.
         #expect(history.visibleGroups().map(\.items.count) == [1, 2])
     }
 
-    @Test func anItemMovedToAReactionOfTheButtonIsSavedAsAnyOtherAndNoNumberMovesIntoTheRecord() throws {
+    @Test func anItemMovedToAReactionOfTheButtonLeavesTheRecordAndNoNumberMovesIntoIt() throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.section = .reaction("x-like")
         let liked = try #require(history.visibleItems.last)
         try history.move([liked], to: "star")
         #expect(history.count(in: .reaction("x-like")) == 2)
-        #expect(history.count(in: .all) == 3)
-        #expect(history.count(in: .kind(.links)) == 1)
-        #expect(history.sites.first == HistorySite(name: "x.com", itemCount: 2))
+        #expect(history.count(in: .reaction("star")) == 1)
+        #expect(history.count(in: .all) == 5)
         // Taking the like back on X leaves the item a person moved.
         #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 0)
 
@@ -116,7 +142,7 @@ import LikeButtonCore
 
         try history.undo()
         #expect(history.count(in: .reaction("x-like")) == 3)
-        #expect(history.count(in: .all) == 2)
+        #expect(history.count(in: .reaction("star")) == 0)
     }
 
     @Test func aLinkIsCalledByItsOwnTitleAndAnythingElseByItsPages() {
