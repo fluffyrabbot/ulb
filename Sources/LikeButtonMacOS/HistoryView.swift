@@ -58,7 +58,7 @@ struct HistorySidebar: View {
     }
 
     /// What marks the reaction a drag is over, as the Finder marks a folder.
-    private static var dropHighlight: some View {
+    static var dropHighlight: some View {
         RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 2).padding(.horizontal, 10)
     }
 
@@ -120,21 +120,11 @@ struct HistorySidebar: View {
             }
             let externalReactions = history.catalog.externalReactions
             if !externalReactions.isEmpty {
-                // What was reacted to on a site, with the site's own control. Nothing is
-                // dropped here: the site is where such a reaction is given.
+                // What was reacted to on a site, with the site's own control. No item is
+                // dropped here: the site is where such a reaction is given. A row dropped
+                // on another shows the two as one group.
                 Section("Given Elsewhere") {
-                    ForEach(externalReactions) { reaction in
-                        Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
-                            .badge(history.count(in: .reaction(reaction.id)))
-                            .tag(HistorySection.reaction(reaction.id))
-                            .contextMenu {
-                                reviewButton(of: .reaction(reaction.id))
-                                Divider()
-                                Button("Show in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([history.store.folder(of: reaction)])
-                                }
-                            }
-                    }
+                    ExternalReactionRows(history: history)
                 }
             }
             let kinds = Self.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section)
@@ -242,6 +232,7 @@ struct HistoryContent: View {
         case .all: "All Items"
         case .reaction(let identifier):
             history.catalog.reaction(identifier).map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
+        case .group(let identifier): history.entry(ofGroup: identifier)?.title ?? "Group"
         case .kind(let kind): kind.title
         case .site(let site): site
         }
@@ -523,7 +514,7 @@ enum HistoryActions {
 
     /// Makes a change to the history, shows why when it fails, and has Quick Look
     /// follow the selection the change leaves.
-    private static func perform(_ change: () throws -> Void) {
+    static func perform(_ change: () throws -> Void) {
         do {
             try change()
         } catch {
