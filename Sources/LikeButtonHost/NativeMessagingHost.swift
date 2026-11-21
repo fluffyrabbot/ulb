@@ -239,6 +239,8 @@ private final class BoundedDownload: NSObject, URLSessionDataDelegate, @unchecke
 package struct NativeMessagingHost: Sendable {
     /// Posted to other processes when the host stores an item.
     package static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
+    /// Posted to other processes when the host changes a setting the application keeps.
+    package static let settingsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.settings-did-change")
 
     /// What the notification carries: the reaction used and the store written to, so an
     /// application showing a different store ignores it.
@@ -271,6 +273,8 @@ package struct NativeMessagingHost: Sendable {
     let store: ItemStore
     /// Whether reactions are drawn as emoji or icons, read for each request.
     let symbolStyle: @Sendable () -> SymbolStyle
+    /// Which external reactions are recorded, as the application keeps it.
+    let recording: RecordingSetting
     let downloader: MediaDownloader
     /// The browser that started the host.
     let application: SourceApplication?
@@ -282,6 +286,7 @@ package struct NativeMessagingHost: Sendable {
     init(
         store: ItemStore,
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
+        recording: RecordingSetting,
         downloader: MediaDownloader,
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (Reaction) -> Void,
@@ -289,6 +294,7 @@ package struct NativeMessagingHost: Sendable {
     ) {
         self.store = store
         self.symbolStyle = symbolStyle
+        self.recording = recording
         self.downloader = downloader
         self.application = application
         self.itemsDidChange = itemsDidChange
@@ -303,17 +309,20 @@ package struct NativeMessagingHost: Sendable {
     /// The host as a browser runs it: the real store, real downloads, and word of
     /// what it stores to the running application.
     ///
-    /// How reactions are drawn is the caller's to say, since the setting is kept by
-    /// whatever application the platform has. So is the scaling of a picture, which
-    /// needs the platform's image decoder; without one a picture is sent as stored.
+    /// How reactions are drawn and which external reactions are recorded are the
+    /// caller's to say, since the settings are kept by whatever application the
+    /// platform has. So is the scaling of a picture, which needs the platform's image
+    /// decoder; without one a picture is sent as stored.
     package static func live(
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
+        recording: RecordingSetting,
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
         let storeDirectory = StoreLocation.directory()
         return NativeMessagingHost(
             store: ItemStore(rootDirectory: storeDirectory),
             symbolStyle: symbolStyle,
+            recording: recording,
             downloader: .live,
             application: parentApplication(),
             itemsDidChange: announcement(of: storeDirectory),
@@ -418,7 +427,8 @@ package struct NativeMessagingHost: Sendable {
         }
     }
 
-    /// The answer to a message, with the revision of the reactions as they are after it.
+    /// The answer to a message, with the revision of the reactions and the external
+    /// reactions recorded, both as they are after it.
     func reply(to message: Data) async -> BrowserReply {
         // A browser may ask before the application ever ran, and of several hosts at
         // once: the store is made ready as the application would, by one of them.
@@ -426,6 +436,7 @@ package struct NativeMessagingHost: Sendable {
         var reply = await answer(to: message)
         let reactions = browserReactions()
         reply.revision = Self.revision(of: reactions)
+        reply.recordedExternalReactions = recording.recorded().map(\.rawValue).sorted()
         if reply.reactions != nil { reply.reactions = reactions }
         return reply
     }
@@ -492,12 +503,28 @@ package struct NativeMessagingHost: Sendable {
         case .recordExternalReaction, .withdrawExternalReaction:
             do {
                 let event = try BrowserCapturePlanner.externalReactionEvent(in: request)
+                // The browser reports only what it last heard is recorded; the setting
+                // may have been turned off since, and it is the application's to say.
+                guard recording.recorded().contains(event.externalReaction) else { return .failure(.notRecorded) }
                 return try request.action == .recordExternalReaction ? record(event) : withdraw(event)
             } catch let error as BrowserRequestError {
                 return .failure(error)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
                 return .failure(.storeFailed)
+            }
+        case .setExternalReactionRecorded:
+            do {
+                let external = try BrowserCapturePlanner.externalReaction(in: request)
+                guard let recorded = request.recorded else { return .failure(.missingRecorded) }
+                try recording.setRecorded(external, recorded)
+                // How the setting now stands is filled in by `reply(to:)`.
+                return BrowserReply(ok: true)
+            } catch let error as BrowserRequestError {
+                return .failure(error)
+            } catch {
+                HostLog.error("Keeping the setting of a record failed: \(String(describing: error))")
+                return .failure(.settingNotKept)
             }
         }
     }

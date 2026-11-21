@@ -4,12 +4,37 @@ import LikeButtonHost
 
 extension NativeMessagingHost {
     /// The host as a browser runs it from the application's own executable: reactions
-    /// drawn as the person set them in the application, and each picture scaled to the
-    /// size the browser draws it at.
+    /// drawn and external reactions recorded as the person set them in the application,
+    /// and each picture scaled to the size the browser draws it at.
     static func live() -> NativeMessagingHost {
         .live(
             symbolStyle: { Preferences().symbolStyle },
+            recording: .ofApplication(),
             picture: { ReactionArtwork.pictureData(from: $0, side: browserPictureSide) }
+        )
+    }
+}
+
+extension RecordingSetting {
+    /// The setting as the application keeps it, in its preferences. The host is another
+    /// process of the same executable: what it sets is written through before the
+    /// process ends, and a running application is told to read its preferences again.
+    static func ofApplication(
+        defaults: @escaping @Sendable () -> UserDefaults = { .standard },
+        settingsDidChange: @escaping @Sendable () -> Void = {
+            DistributedNotificationCenter.default().postNotificationName(
+                NativeMessagingHost.settingsDidChangeNotification, object: nil, userInfo: nil, deliverImmediately: true
+            )
+        }
+    ) -> RecordingSetting {
+        RecordingSetting(
+            recorded: { Preferences(defaults: defaults()).recordedExternalReactions },
+            setRecorded: { external, recorded in
+                let preferences = Preferences(defaults: defaults())
+                preferences.setRecorded(external, recorded)
+                preferences.defaults.synchronize()
+                settingsDidChange()
+            }
         )
     }
 }

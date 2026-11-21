@@ -1,8 +1,9 @@
 import Foundation
 
 /// A reaction a person gives outside this application, with a site's own control: a
-/// like on X. Where the person has turned that on, the browser extension records each
-/// one as a link to what was reacted to, with when it was given and on which page.
+/// like on X. Where the person has turned its record on in the application, the
+/// browser extension reports each one, and it is recorded as a link to what was
+/// reacted to, with when it was given and on which page.
 ///
 /// Each is filed under a reaction of its own (see `Reaction.externalIdentifier`), which
 /// the button does not hold and nothing is saved under by hand. Taking the reaction
@@ -22,6 +23,13 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .likeOnX: "Liked on X"
+        }
+    }
+
+    /// What the record of this is called where a person turns it on or off.
+    public var recordTitle: String {
+        switch self {
+        case .likeOnX: "Likes on X"
         }
     }
 

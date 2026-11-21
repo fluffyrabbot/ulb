@@ -32,6 +32,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let history: History
     private let preferences = Preferences()
     private let clickController: ClickController
+    private let recordingController: RecordingController
 
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
@@ -52,6 +53,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         captureController = CaptureController(store: store)
         history = History(store: store, catalog: catalog, preferences: preferences)
         clickController = ClickController(preferences: preferences, captureController: captureController)
+        recordingController = RecordingController(preferences: preferences)
         super.init()
         captureController.itemsDidChange = { [history] in history.reload() }
         storeWatcher = StoreWatcher(directory: store.rootDirectory) { [catalog, history] in
@@ -110,6 +112,15 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             guard let announcement = NativeMessagingHost.Announcement(userInfo: notification.userInfo) else { return }
             MainActor.assumeIsolated {
                 self?.itemsDidChangeElsewhere(announcement)
+            }
+        }
+
+        // So does it announce a setting it changed, as the switch in the browser has it do.
+        DistributedNotificationCenter.default().addObserver(
+            forName: NativeMessagingHost.settingsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.recordingController.settingsDidChangeElsewhere()
             }
         }
 
@@ -249,7 +260,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private func showSettings(at pane: SettingsPane?) {
         catalog.reload()
         if settingsWindow == nil {
-            settingsWindow = SettingsWindow(catalog: catalog, clickController: clickController) {
+            settingsWindow = SettingsWindow(catalog: catalog, clickController: clickController, recordingController: recordingController) {
                 guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
                 return try BrowserIntegration.install(executablePath: executablePath)
             }

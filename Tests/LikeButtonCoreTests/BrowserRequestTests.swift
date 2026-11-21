@@ -217,6 +217,8 @@ import Testing
             externalReaction: "x-like", title: "NASA on X"
         ))
         #expect(try decode(#"{"version": 1, "action": "withdraw-external-reaction"}"#).action == .withdrawExternalReaction)
+        #expect(try decode(#"{"version": 1, "action": "set-external-reaction-recorded", "externalReaction": "x-like", "recorded": false}"#)
+            == BrowserRequest(action: .setExternalReactionRecorded, externalReaction: "x-like", recorded: false))
     }
 
     @Test func anExternalReactionIsRecordedForItsSubjectWithThePageItWasGivenOn() throws {

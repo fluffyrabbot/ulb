@@ -69,7 +69,8 @@ import Testing
         let star = try #require(temporary.store.reactions().first { $0.id == "star" })
 
         let host = NativeMessagingHost(
-            store: temporary.store, symbolStyle: { .icons }, downloader: MediaDownloader(fetch: { _ in nil }),
+            store: temporary.store, symbolStyle: { .icons }, recording: .file(temporary.directory.appending(path: "settings.json")),
+            downloader: MediaDownloader(fetch: { _ in nil }),
             application: nil, itemsDidChange: { _ in },
             picture: { ReactionArtwork.pictureData(from: $0, side: NativeMessagingHost.browserPictureSide) }
         )

@@ -16,6 +16,9 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         case recordExternalReaction = "record-external-reaction"
         /// Reports that the person took an external reaction back, so its record is withdrawn.
         case withdrawExternalReaction = "withdraw-external-reaction"
+        /// Asks to turn the record of an external reaction on or off, as the switch in
+        /// the browser does. The setting is the application's; the reply says how it stands.
+        case setExternalReactionRecorded = "set-external-reaction-recorded"
     }
 
     /// What the person reacted to.
@@ -34,8 +37,11 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     public var text: String?
     public var pageURL: String?
     public var pageTitle: String?
-    /// The identifier of the external reaction given or taken back (see `ExternalReaction`).
+    /// The identifier of the external reaction given or taken back, or whose record is
+    /// turned on or off (see `ExternalReaction`).
     public var externalReaction: String?
+    /// Whether the external reaction is to be recorded; required for `set-external-reaction-recorded`.
+    public var recorded: Bool?
     /// What an external reaction was given to is called, as its page names it.
     public var title: String?
 
@@ -49,7 +55,8 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         pageURL: String? = nil,
         pageTitle: String? = nil,
         externalReaction: String? = nil,
-        title: String? = nil
+        title: String? = nil,
+        recorded: Bool? = nil
     ) {
         self.version = version
         self.action = action
@@ -61,6 +68,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         self.pageTitle = pageTitle
         self.externalReaction = externalReaction
         self.title = title
+        self.recorded = recorded
     }
 }
 
@@ -102,10 +110,15 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// earlier reply's when anything about them changed, so the browser knows to read
     /// them again. Every reply carries it.
     public var revision: String?
+    /// The identifiers of the external reactions the application has the record of
+    /// turned on, in order. Every reply carries it, so the browser, which keeps no
+    /// setting of its own, knows what to report; an application from before the
+    /// setting was its own sends none.
+    public var recordedExternalReactions: [String]?
 
     public init(
         ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, removed: Int? = nil, error: String? = nil,
-        revision: String? = nil
+        revision: String? = nil, recordedExternalReactions: [String]? = nil
     ) {
         self.ok = ok
         self.reactions = reactions
@@ -113,6 +126,7 @@ public struct BrowserReply: Codable, Sendable, Equatable {
         self.removed = removed
         self.error = error
         self.revision = revision
+        self.recordedExternalReactions = recordedExternalReactions
     }
 
     public static func failure(_ error: BrowserRequestError) -> BrowserReply {
@@ -133,6 +147,11 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case unknownExternalReaction(String)
     /// The address names nothing the external reaction is given to.
     case notSubject
+    /// The record of the external reaction is turned off in the application.
+    case notRecorded
+    /// A request to turn a record on or off does not say which.
+    case missingRecorded
+    case settingNotKept
 
     /// The text shown to the person in the browser.
     public var message: String {
@@ -149,6 +168,9 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .unknownExternalReaction(let identifier):
             "The reaction \"\(identifier)\" is not one this application records. Update the application."
         case .notSubject: "That address is not of something the reaction is given to, so nothing was recorded."
+        case .notRecorded: "The record of that reaction is turned off in the application, so nothing was recorded."
+        case .missingRecorded: "The request does not say whether to turn the record on or off."
+        case .settingNotKept: "The setting could not be kept."
         }
     }
 }
@@ -314,10 +336,8 @@ public enum BrowserCapturePlanner {
         }
     }
 
-    /// Validates a request that reports an external reaction. The address must name
-    /// something that reaction is given to, on the site's own hosts; the page is left
-    /// out when it is the subject's own, since it then says nothing more.
-    public static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
+    /// The external reaction a request names.
+    public static func externalReaction(in request: BrowserRequest) throws -> ExternalReaction {
         guard request.version == BrowserRequest.currentVersion else {
             throw BrowserRequestError.unsupportedVersion(request.version)
         }
@@ -327,6 +347,14 @@ public enum BrowserCapturePlanner {
         guard let external = ExternalReaction(rawValue: identifier) else {
             throw BrowserRequestError.unknownExternalReaction(String(identifier.prefix(64)))
         }
+        return external
+    }
+
+    /// Validates a request that reports an external reaction. The address must name
+    /// something that reaction is given to, on the site's own hosts; the page is left
+    /// out when it is the subject's own, since it then says nothing more.
+    public static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
+        let external = try externalReaction(in: request)
         guard let string = request.url else { throw BrowserRequestError.missingContent }
         guard let address = webAddress(string) else { throw BrowserRequestError.unsupportedAddress }
         guard let subject = external.subject(at: address) else { throw BrowserRequestError.notSubject }
