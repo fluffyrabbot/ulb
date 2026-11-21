@@ -154,11 +154,14 @@ func pressKey(_ key: SpecialKey, modifiers: NSEvent.ModifierFlags = [], in windo
 }
 
 /// A drawing of the items' side of the window, written to `LIKE_BUTTON_RENDER_DIRECTORY` when that is set.
+///
+/// - Parameter appearance: the appearance it is drawn in; nil for the one the tests run in.
 @MainActor
-func render(_ history: History, size: NSSize, named name: String) async throws -> NSBitmapImageRep {
+func render(_ history: History, size: NSSize, appearance: NSAppearance? = nil, named name: String) async throws -> NSBitmapImageRep {
     let hosting = NSHostingView(rootView: HistoryContent(history: history).frame(width: size.width, height: size.height))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
+    window.appearance = appearance
     window.contentView = hosting
     hosting.layoutSubtreeIfNeeded()
     try await Task.sleep(for: .milliseconds(400))

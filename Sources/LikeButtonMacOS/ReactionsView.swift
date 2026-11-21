@@ -12,6 +12,7 @@ struct ReactionsView: View {
     @State private var rowHeights: [Reaction.ID: CGFloat] = [:]
     /// The row being dragged to another place, while it is.
     @State private var move: RowMove?
+    @Environment(\.colorScheme) private var colorScheme
 
     private static let listCornerRadius: CGFloat = 8
     /// The height a row is taken to have until it has been measured.
@@ -62,11 +63,14 @@ struct ReactionsView: View {
                 }
                 .padding(.horizontal, 10)
                 .background {
-                    // The row dragged covers those it passes over.
+                    // The row dragged covers those it passes over, and is lifted above
+                    // them: lighter than they are, which in the dark appearance the
+                    // window's own colour is not.
                     if move?.source == index {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(Color(nsColor: .windowBackgroundColor))
-                            .shadow(color: .black.opacity(0.2), radius: 4, y: 1)
+                            .overlay(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(colorScheme == .dark ? 0.12 : 0)))
+                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.2), radius: 4, y: 1)
                     }
                 }
                 .overlay(alignment: .bottom) {
