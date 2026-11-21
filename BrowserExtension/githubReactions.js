@@ -1,13 +1,16 @@
 // How a star is known on GitHub's pages: given to a repository.
 // reactionWatcher.js, loaded before this, does the watching.
 //
-// Two layouts are read. The earlier one holds two forms in a container, one to star
-// and one to unstar, each posting to the repository's own address, and marks the
-// container `on` while the repository is starred; lists of repositories are laid out
-// so still. The one seen on a repository's page on 20 November 2026, by a browser not
-// signed in, names the control `star-button`; there it was a link to sign in. Signed
-// in, it is taken to be a button whose icon is the filled star once the repository is
-// starred, which was not seen.
+// Two layouts are read, both seen signed in on 20 November 2026. A repository's page
+// names the control `star-button`; it says "Star owner/name" with the outlined star,
+// and "Unstar owner/name" with the filled one once the repository is starred. To a
+// browser not signed in the same name is on a link to sign in, which is not a control.
+// Lists of repositories, as the page of one's own stars is, hold two forms in a
+// container, one to star and one to unstar, each posting to the repository's own
+// address, and mark the container `on` while the repository is starred.
+//
+// A star given to a repository of Anthropic's and taken back, that day, was recorded
+// and withdrawn.
 
 (() => {
   const { collapsed } = globalThis.externalReactionText;
@@ -49,9 +52,12 @@
     subjectOf(control) {
       const repository = repositoryOf(control);
       if (!repository) return null;
-      // A repository's own page is titled with what the repository is for.
+      // A repository's own page is titled with what the repository is for. Signed in,
+      // the page carries that in its title alone, with nothing about it for other sites.
       const ofPage = location.pathname.split("/").slice(1, 3).join("/").toLowerCase() === repository.toLowerCase();
-      const described = collapsed(document.querySelector("meta[property='og:title']")?.content).replace(/^GitHub - /, "");
+      const described = collapsed(document.querySelector("meta[property='og:title']")?.content || document.title)
+        .replace(/^GitHub - /, "")
+        .replace(/ · GitHub$/, "");
       return {
         address: `https://github.com/${repository}`,
         title: ofPage && described.toLowerCase().startsWith(repository.toLowerCase()) ? described : repository,

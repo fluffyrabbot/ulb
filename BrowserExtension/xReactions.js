@@ -1,10 +1,12 @@
 // How reactions are known on X's pages: a like and a bookmark, each given to a post.
 // reactionWatcher.js, loaded before this, does the watching.
 //
-// X's pages carry no stable names for their parts, and have been laid out two ways:
-// with `data-testid` on each control, and, as seen on 20 November 2026, with a plain
-// button whose `aria-pressed` gives its state and whose icon is named, `icon-heart`
-// for a like and `icon-bookmark` for a bookmark. Both are recognised.
+// X's pages carry no stable names for their parts, and are laid out two ways, both
+// seen on 20 November 2026: signed in, with `data-testid` on each control (`like` and
+// `unlike`, `bookmark` and `removeBookmark`); not signed in, with a plain button whose
+// `aria-pressed` gives its state and whose icon is named, `icon-heart` for a like and
+// `icon-bookmark` for a bookmark. Both are recognised. A like and a bookmark given to
+// a post of Anthropic's and taken back, that day, were each recorded and withdrawn.
 
 (() => {
   const { collapsed, shortened } = globalThis.externalReactionText;

@@ -148,18 +148,19 @@ ${STYLE}
 // MARK: GitHub
 
 /**
- * A repository's page as GitHub draws it now. The control was seen named `star-button`
- * by a browser not signed in, where it is a link to sign in; signed in it is taken to
- * be a button whose icon says whether the repository is starred.
+ * A repository's page as GitHub draws it, seen signed in and not on 20 November 2026.
+ * Signed in, the control is a button that says "Star owner/name" with the outlined
+ * star, or "Unstar owner/name" with the filled one, and the page says what the
+ * repository is for in its title alone. Not signed in, the control is a link to sign in.
  */
 const githubRepositoryPage = (signedIn) => `<!doctype html>
-<title>GitHub - swiftlang/swift: The Swift Programming Language</title>
+<title>${signedIn ? "swiftlang/swift: The Swift Programming Language" : "GitHub - swiftlang/swift: The Swift Programming Language · GitHub"}</title>
 <meta name="octolytics-dimension-repository_nwo" content="swiftlang/swift">
-<meta property="og:title" content="GitHub - swiftlang/swift: The Swift Programming Language">
+${signedIn ? "" : `<meta property="og:title" content="GitHub - swiftlang/swift: The Swift Programming Language">`}
 ${STYLE}
 ${
   signedIn
-    ? `<button id="star" data-testid="star-button" type="button"><svg class="octicon octicon-star" width="16" height="16"></svg><span>Star</span></button>`
+    ? `<button id="star" data-testid="star-button" type="button" aria-label="Star swiftlang/swift"><svg class="octicon octicon-star" width="16" height="16"></svg><span>Star</span></button>`
     : `<a id="star" data-testid="star-button" type="button" href="#sign-in"><svg class="octicon octicon-star" width="16" height="16"></svg><span>Star</span></a>`
 }
 <script>
@@ -168,6 +169,7 @@ ${
     if (!control) return;
     const starred = control.querySelector("svg").classList.toggle("octicon-star-fill");
     control.querySelector("svg").classList.toggle("octicon-star", !starred);
+    control.setAttribute("aria-label", (starred ? "Unstar" : "Star") + " swiftlang/swift");
     control.querySelector("span").textContent = starred ? "Starred" : "Star";
   });
 </script>`;
@@ -270,41 +272,54 @@ const PIN = "99360735500167749";
 const PICTURE = "a7/66/56/a76656e966b1958f568d63c3f1c05aec.jpg";
 
 /**
- * A pin's own page. The picture and the title are as seen on 20 November 2026; the Save
- * control, which Pinterest shows only to someone signed in, is as others' code names
- * it, and is taken to say "Saved" once the pin is on a board. Under the pin are more
- * pins in a list, one of them with a control in German.
+ * A pin's own page, as seen signed in on 20 November 2026. The pin the page is of is
+ * laid out in an item of the same grid the pins under it are in, and links to no page
+ * of its own; its Save control is beside it, named as the one on every pin in the list
+ * is. The control is taken to say "Saved" once the pin is on a board. Of the pins
+ * under it one has no link, one has its control under a name others' code knows, and
+ * one has it in German.
  */
 const PINTEREST_PAGE = `<!doctype html>
-<title>Goodbye Live Tweeting, Hello Live Pinning | Share button ideas</title>
+<title>(12) Goodbye Live Tweeting, Hello Live Pinning | Share button ideas</title>
 ${STYLE}
-<div data-test-id="CloseupMainPin">
-  <div data-test-id="pin-closeup-image"><img width="100" height="100" alt="two hands making a heart shape"
+<div data-test-id="closeup-container"><div data-grid-item="true"><div data-test-id="closeup-body">
+  <div data-test-id="closeup-image-main"><img width="100" height="100" alt="" elementtiming="closeup-image-main-MainPinImage"
     src="https://i.pinimg.com/736x/${PICTURE}"
-    srcset="https://i.pinimg.com/236x/${PICTURE} 1x, https://i.pinimg.com/474x/${PICTURE} 2x, https://i.pinimg.com/originals/${PICTURE} 4x"></div>
-  <h1 data-test-id="pinTitle">Goodbye Live   Tweeting, Hello Live Pinning</h1>
-  <div data-test-id="PinBetterSaveButton"><button id="save" type="button"><div>Save</div></button></div>
-  <button id="react" data-test-id="react-button" aria-label="React to pin" type="button">react</button>
-</div>
-<div id="listed" data-grid-item="true"><div data-test-id="pinWrapper">
-  <a href="/pin/what-a-cute-animal--485825878526052520/" aria-label="What a cute animal"><img width="60" height="60" alt="an animal" src="https://i.pinimg.com/236x/df/09/e9/listed.jpg"></a>
-  <div data-test-id="PinBetterSaveButton"><button type="button"><div>Save</div></button></div>
-</div></div>
+    srcset="https://i.pinimg.com/736x/${PICTURE} 736w, https://i.pinimg.com/1200x/${PICTURE} 1200w"></div>
+  <div data-test-id="closeupActionBar">
+    <button id="react" data-test-id="react-button" aria-label="React" type="button">react</button>
+    <div data-test-id="quick-save-button"><button id="save" type="button" aria-label="Save"><div>Save</div></button></div>
+  </div>
+  <div data-test-id="closeup-title"><div data-test-id="pinTitle"><h1>Goodbye Live   Tweeting, Hello Live Pinning</h1></div></div>
+</div></div></div>
+<div id="listed" data-grid-item="true"><div data-test-id="pin"><div data-test-id="pinWrapper">
+  <a href="/pin/485825878526052520/" aria-label="What a cute animal"><img width="60" height="60" alt="an animal"
+    src="https://i.pinimg.com/236x/df/09/e9/listed.jpg"
+    srcset="https://i.pinimg.com/236x/df/09/e9/listed.jpg 1x, https://i.pinimg.com/474x/df/09/e9/listed.jpg 2x, https://i.pinimg.com/originals/df/09/e9/listed.jpg 4x"></a>
+  <div data-test-id="contentLayer"><div data-test-id="quick-save-button"><button type="button" aria-label="Save"><div>Save</div></button></div></div>
+</div></div></div>
+<div id="unlinked" data-grid-item="true"><div data-test-id="pin"><div data-test-id="pinWrapper">
+  <img width="60" height="60" alt="" src="https://i.pinimg.com/236x/cc/dd/unlinked.jpg">
+  <div data-test-id="quick-save-button"><button type="button" aria-label="Save"><div>Save</div></button></div>
+</div></div></div>
 <div id="elsewhere" data-grid-item="true"><div data-test-id="pinWrapper">
-  <a href="/pin/7/" aria-label="A picture served from elsewhere"><img width="60" height="60" alt="" src="https://example.com/elsewhere.jpg"></a>
+  <a href="/pin/a-picture-from-elsewhere--7/" aria-label="A picture served from elsewhere"><img width="60" height="60" alt="" src="https://example.com/elsewhere.jpg"></a>
   <div data-test-id="PinBetterSaveButton"><button type="button"><div>Save</div></button></div>
 </div></div>
-<div id="german" data-grid-item="true"><div data-test-id="pinWrapper">
+<div id="german" data-grid-item="true"><div data-test-id="pin"><div data-test-id="pinWrapper">
   <a href="/pin/8/" aria-label="Ein Pin"><img width="60" height="60" alt="" src="https://i.pinimg.com/236x/aa/bb/german.jpg"></a>
-  <div data-test-id="PinBetterSaveButton"><button type="button" data-given="Gemerkt"><div>Merken</div></button></div>
-</div></div>
+  <div data-test-id="quick-save-button"><button type="button" data-given="Gemerkt"><div>Merken</div></button></div>
+</div></div></div>
 <script>
+  // Pinterest puts another button in the control's place once the pin is saved.
   document.addEventListener("click", (event) => {
-    const control = event.target.closest("[data-test-id='PinBetterSaveButton'] button");
+    const control = event.target.closest("[data-test-id='quick-save-button'] button, [data-test-id='PinBetterSaveButton'] button");
     if (!control) return;
     const [notGiven, given] = control.dataset.given ? ["Merken", control.dataset.given] : ["Save", "Saved"];
-    const text = control.querySelector("div");
+    const changed = control.cloneNode(true);
+    const text = changed.querySelector("div");
     text.textContent = text.textContent === notGiven ? given : notGiven;
+    control.replaceWith(changed);
   });
 </script>`;
 
@@ -497,7 +512,7 @@ test("a star on GitHub is reported for the repository the page is of, and the li
       externalReaction: "github-star",
       url: "https://github.com/swiftlang/swift",
       pageURL: "https://github.com/swiftlang/swift/issues",
-      pageTitle: "GitHub - swiftlang/swift: The Swift Programming Language",
+      pageTitle: "swiftlang/swift: The Swift Programming Language",
       title: "swiftlang/swift: The Swift Programming Language",
     });
     await page.locator("#star").click();
@@ -609,9 +624,9 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
       externalReaction: "pinterest-save",
       url: `https://www.pinterest.com/pin/${PIN}/`,
       pageURL: `https://www.pinterest.com/pin/${PIN}/`,
-      pageTitle: "Goodbye Live Tweeting, Hello Live Pinning | Share button ideas",
+      pageTitle: "(12) Goodbye Live Tweeting, Hello Live Pinning | Share button ideas",
       title: "Goodbye Live Tweeting, Hello Live Pinning",
-      imageURL: `https://i.pinimg.com/originals/${PICTURE}`,
+      imageURL: `https://i.pinimg.com/1200x/${PICTURE}`,
     });
 
     // A pin in a list under it: its own number, name and picture, from a country's own host too.
@@ -620,15 +635,17 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
     const listed = (await requests())[1];
     assert.deepEqual(asked(listed), ["record-external-reaction", "pinterest-save", "https://www.pinterest.com/pin/485825878526052520/"]);
     assert.equal(listed.title, "What a cute animal");
-    assert.equal(listed.imageURL, "https://i.pinimg.com/236x/df/09/e9/listed.jpg");
+    assert.equal(listed.imageURL, "https://i.pinimg.com/originals/df/09/e9/listed.jpg");
 
     // A picture served from elsewhere is not sent, and the record is then a link.
     await page.locator("#elsewhere button").click();
     await reported(3);
     assert.equal("imageURL" in (await requests())[2], false);
 
-    // Another control of the pin, and a Save control in a language this cannot read.
+    // Another control of the pin, a pin that links to no page of its own, and a Save
+    // control in a language this cannot read.
     await page.locator("#react").click();
+    await page.locator("#unlinked button").click();
     await page.locator("#german button").click();
     assert.equal(await page.locator("#german button").innerText(), "Gemerkt");
     await settleLong();

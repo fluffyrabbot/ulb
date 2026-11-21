@@ -710,42 +710,54 @@ the browser tests use both, and leave a person's store and settings alone.
   the rest.** The watching, the setting, the wait and the report are the same on
   every site (`reactionWatcher.js`); a site's own script holds only what differs: how
   a control is recognised, how it says whether the reaction is given, and what it is
-  given to. What each was written from differs, and matters, because no reaction was
-  ever given on a real site by these tests, which answer the browser for each site
-  themselves with pages laid out as far as is known:
-  - **X** gives its pages' parts no lasting names. Two layouts are read: the earlier
-    one, with `data-testid` on each control and a `time` element in the link to a
-    post, and the one seen on 20 November 2026 by a browser not signed in, where a
+  given to. The tests answer the browser for each site themselves, with pages laid out
+  as the real ones were seen. On 20 November 2026 each site but Reddit was read signed
+  in, in the owner's own browser with the extension loaded, and on X, YouTube and
+  GitHub a reaction was given to something of Anthropic's and taken back, and was
+  recorded and withdrawn:
+  - **X** gives its pages' parts no lasting names. Two layouts are read: one with
+    `data-testid` on each control (`like` and `unlike`, `bookmark` and
+    `removeBookmark`) and a `time` element in the link to a post, which is what a
+    browser signed in was shown, and one shown to a browser not signed in, where a
     control is a plain button whose `aria-pressed` gives its state and whose icon is
-    named (`icon-heart`, `icon-bookmark`), and the time of posting is a plain link. In
-    the earlier layout a bookmark's control is taken to be named `bookmark` and
-    `removeBookmark`, which is remembered and was not seen.
-  - **YouTube** was seen the same day, not signed in: the like control under a video
-    and the one over the player are buttons inside `like-button-view-model`, with
-    `aria-pressed`. The video is known by the page's address, a Short included; a
-    Short's control is taken to be the same and was not seen. A like of a comment is
-    not a like of the video.
-  - **Reddit** could not be opened where this was written. Its current layout is read
-    as others' published code reads it: a post is a `shreddit-post` element carrying
-    its address and title, with a `button[upvote]` in the element's own tree. How that
-    layout marks a saved post is not known, so a save is noticed only on
-    old.reddit.com, whose layout (`.thing`, `.midcol`, `.save-button`) has not changed
-    in years. A vote on a comment is left alone.
-  - **GitHub** was seen not signed in, where the control named `star-button` is a link
-    to sign in. Signed in it is taken to be a button whose icon is the filled star
-    once starred. Lists of repositories are read in the earlier layout, two forms in
-    a container marked `on`, each naming its repository.
-  - **Bluesky** was seen not signed in: controls named `likeBtn` and `postBookmarkBtn`
-    inside an element named for the post's author. Every button there carries
-    `aria-pressed`, which says only whether it is being pressed, so the state is read
-    from what the control says, in English; in another language nothing is reported.
-    A post is told from one it quotes by its author and by which link says only a
-    time.
-  - **Pinterest** shows no Save control to a browser not signed in. The control is
-    known by the name others' code knows it by (`PinBetterSaveButton`) and its state
-    by what it says, "Save" or "Saved", in English. A pin saved by choosing a board
-    from the list beside the control, and a pin taken off a board, which is done in
-    a dialog, are not noticed.
+    named (`icon-heart`, `icon-bookmark`), and the time of posting is a plain link. A
+    like and a bookmark were each given and taken back.
+  - **YouTube**: the like control under a video, the one over the player and the one
+    beside a Short are buttons inside `like-button-view-model`, with `aria-pressed`,
+    which was read `true` on a video already liked. The video is known by the page's
+    address, a Short included. A like of a comment is not a like of the video. A like
+    was given and taken back.
+  - **Reddit** could not be opened: both browsers these were checked with refuse the
+    site. Its current layout is read as others' published code reads it: a post is a
+    `shreddit-post` element carrying its address and title, with a `button[upvote]` in
+    the element's own tree. How that layout marks a saved post is not known, so a save
+    is noticed only on old.reddit.com, whose layout (`.thing`, `.midcol`,
+    `.save-button`) has not changed in years. A vote on a comment is left alone.
+    Nothing of this was seen.
+  - **GitHub**: on a repository's page the control is the button named `star-button`,
+    which says "Star" with the outlined star and "Unstar" with the filled one; not
+    signed in, the same name is on a link to sign in. Lists of repositories, the page
+    of one's own stars among them, hold two forms in a container marked `on`, each
+    naming its repository. Signed in, the page says what the repository is for in its
+    title alone, so the record's title is read from there. A star was given and taken
+    back.
+  - **Bluesky**: controls named `likeBtn` and `postBookmarkBtn` inside an element
+    named for the post's author. Every button there carries `aria-pressed`, which says
+    only whether it is being pressed, so the state is read from what the control says,
+    in English; in another language nothing is reported. "Like" and "Unlike" were both
+    seen, and "Add to saved posts"; "Remove from saved posts" is from Bluesky's
+    published source, since the account had saved nothing. A post is told from one it
+    quotes by its author and by which link says only a time. Anthropic has posted
+    nothing there, so no reaction was given.
+  - **Pinterest**: the Save control is a button in an element named
+    `quick-save-button`, on a pin in a list and beside the pin a page is of, and says
+    "Save". It is taken to say "Saved" once the pin is on a board, which was not seen:
+    the account had saved nothing, and no pin was saved. The pin a page is of is laid
+    out in `closeup-body`, itself an item of the grid the pins under it are in, with
+    its picture in `closeup-image-main`. The first script, written from a page not
+    signed in, knew none of these names and would have recorded nothing. A pin saved
+    by choosing a board from the list beside the control, and a pin taken off a board,
+    which is done in a dialog, are not noticed.
 - **A pin is recorded as its picture.** A post or a repository is found again by its
   address; a pin is its picture, and Pinterest's pages come and go. The page's script
   sends the address of the picture at the largest size the page offers, the

@@ -1,10 +1,11 @@
 // How a like is known on YouTube's pages: given to the video the page is of.
 // reactionWatcher.js, loaded before this, does the watching.
 //
-// As seen on 20 November 2026 by a browser not signed in, the like control under a
-// video and the one over the player are each a button inside a `like-button-view-model`
-// element, whose `aria-pressed` gives its state. A video shown as a Short is taken to
-// have the same control, which was not seen. The video is known by the page's address.
+// As seen signed in on 20 November 2026, the like control under a video, the one over
+// the player and the one beside a Short are each a button inside a
+// `like-button-view-model` element, whose `aria-pressed` gives its state: it was read
+// `true` on a video already liked. The video is known by the page's address. A like
+// given to a video of Anthropic's and taken back, that day, was recorded and withdrawn.
 
 (() => {
   const { collapsed } = globalThis.externalReactionText;
