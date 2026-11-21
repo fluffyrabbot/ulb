@@ -5,13 +5,14 @@
 // it is asked; the last test has the built application record a like in a real store.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
 import {
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
+  RECORDED_CHECK_MESSAGE_TYPE,
   externalReaction,
 } from "../BrowserExtension/protocol.js";
 import {
@@ -155,28 +156,53 @@ after(async () => {
   await browser?.close();
 });
 
-/** Replaces the application with a stand-in that records every request, and turns the record on or off. */
-async function standIn({ recorded = true } = {}, target = worker) {
+/**
+ * Replaces the application with a stand-in that keeps every request but those for its
+ * reactions, and whose setting has the record of likes on or off. Its replies say how
+ * the setting stands, as the application's do. `heard` is what the browser last heard
+ * of the setting, which is the same unless given.
+ */
+async function standIn({ recorded = true, heard = recorded } = {}, target = worker) {
   await target.evaluate(
-    async ({ key, recorded }) => {
+    async ({ key, recorded, heard }) => {
       globalThis.requests = [];
+      globalThis.listed ??= 0;
+      const recordedExternalReactions = recorded ? ["x-like"] : [];
       chrome.runtime.sendNativeMessage = async (host, request) => {
-        if (request.action === "list-reactions") return { ok: true, reactions: [], revision: "first" };
+        const common = { revision: "first", recordedExternalReactions };
+        if (request.action === "list-reactions") {
+          globalThis.listed += 1;
+          return { ok: true, reactions: [], ...common };
+        }
         globalThis.requests.push(request);
-        if (request.action === "record-external-reaction") return { ok: true, saved: "link", revision: "first" };
-        return { ok: true, removed: 1, revision: "first" };
+        if (!recorded) return { ok: false, error: "The record of that reaction is turned off in the application.", ...common };
+        if (request.action === "record-external-reaction") return { ok: true, saved: "link", ...common };
+        return { ok: true, removed: 1, ...common };
       };
-      await chrome.storage.local.set({ [key]: { "x-like": recorded } });
+      await chrome.storage.local.set({ [key]: { "x-like": heard } });
     },
-    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded },
+    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded, heard },
   );
 }
 
+/** What the browser last heard the application records of likes on X. */
+const heard = (target = worker) =>
+  target.evaluate(async (key) => (await chrome.storage.local.get(key))[key]?.["x-like"], EXTERNAL_REACTIONS_SETTING_KEY);
+
 const requests = () => worker.evaluate(() => globalThis.requests);
 
+/** How many times the stand-in was asked for its reactions, which is how a page asks what is recorded. */
+const listed = () => worker.evaluate(() => globalThis.listed ?? 0);
+
+/**
+ * Opens a page, and waits until the stand-in is asked what is recorded, as a page has
+ * it asked on opening: what a test does to the stand-in next comes after that answer.
+ */
 async function open(address) {
+  const earlier = await listed();
   const page = await browser.context.newPage();
   await page.goto(address);
+  await waitFor(async () => (await listed()) > earlier, "the page has the application asked what is recorded");
   return page;
 }
 
@@ -187,6 +213,7 @@ test("the script names the message and the setting as the service worker does", 
   const script = await readFile(path.join(extensionDirectory, "xLikes.js"), "utf8");
   assert.ok(script.includes(`"${EXTERNAL_REACTION_MESSAGE_TYPE}"`));
   assert.ok(script.includes(`"${EXTERNAL_REACTIONS_SETTING_KEY}"`));
+  assert.ok(script.includes(`"${RECORDED_CHECK_MESSAGE_TYPE}"`));
   assert.ok(externalReaction("x-like"));
   assert.ok(script.includes(`"x-like"`));
 });
@@ -367,7 +394,7 @@ test("turning the record off stops a page already open, and the service worker r
       return { off, privately };
     }, EXTERNAL_REACTION_MESSAGE_TYPE);
     assert.equal(answers.off.ok, false);
-    assert.match(answers.off.error, /not turned on/);
+    assert.match(answers.off.error, /turned off in the application/);
     assert.equal(answers.privately.ok, false);
     assert.match(answers.privately.error, /private window/);
     assert.deepEqual(await requests(), []);
@@ -376,13 +403,80 @@ test("turning the record off stops a page already open, and the service worker r
   }
 });
 
-test("the built application files a like under a reaction of its own, with the time and the page", { skip: skipWithoutHost }, async () => {
+test("a page asks what the application records when it is opened, and reports once the record is heard to be on", { skip }, async () => {
+  // Turned on in the application's settings since the browser last heard.
+  await standIn({ recorded: true, heard: false });
+  const page = await open(TIMELINE_ADDRESS);
+  try {
+    await waitFor(async () => (await heard()) === true, "the browser hears that the record is on");
+    await page.locator("#current button.like").click();
+    await waitFor(async () => (await requests()).length === 1, "the like is reported");
+    assert.equal((await requests())[0].action, "record-external-reaction");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a page shown again asks anew, so a record turned off in the application stops there", { skip }, async () => {
+  await standIn();
+  const page = await open(TIMELINE_ADDRESS);
+  try {
+    // Turned off in the application's settings, of which the browser has not heard.
+    await standIn({ recorded: false, heard: true });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(async () => (await heard()) === false, "the browser hears that the record is off");
+    await page.locator("#current button.like").click();
+    await settle();
+    assert.deepEqual(await requests(), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a like the application refuses, its record being off, tells the browser so", { skip }, async () => {
+  await standIn();
+  const page = await open(TIMELINE_ADDRESS);
+  try {
+    // Off in the application, while the page and the worker still hold it to be on.
+    await standIn({ recorded: false, heard: true });
+    await page.locator("#current button.like").click();
+    await waitFor(async () => (await requests()).length === 1, "the like is reported");
+    await waitFor(async () => (await heard()) === false, "the browser hears that the record is off");
+    // From then on nothing is reported.
+    await page.locator("#unnamed button.like").click();
+    await settle();
+    assert.equal((await requests()).length, 1);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the built application records a like once its own setting is turned on, with the browser's switch or without", { skip: skipWithoutHost }, async () => {
   const real = await launchExtension();
   try {
     await serveX(real.context);
-    await real.worker.evaluate((key) => chrome.storage.local.set({ [key]: { "x-like": true } }), EXTERNAL_REACTIONS_SETTING_KEY);
     const page = await real.context.newPage();
     await page.goto(TIMELINE_ADDRESS);
+
+    // Off until turned on: the application says so, and a like is not reported.
+    await waitFor(async () => (await heard(real.worker)) === false, "the browser hears that the record is off");
+    await page.locator("#current button.like").click();
+    await settle();
+    assert.deepEqual(await storedItems(real.storeDirectory), []);
+    await page.locator("#current button.like").click();
+    await settle();
+
+    // Turned on with the switch in the toolbar popup: the application keeps the setting.
+    const popup = await real.context.newPage();
+    await popup.goto(`chrome-extension://${real.identifier}/popup.html`);
+    const box = popup.getByRole("checkbox", { name: "Likes on X" });
+    await waitFor(() => box.isEnabled(), "the switch can be used");
+    assert.equal(await box.isChecked(), false);
+    await box.check();
+    await waitFor(async () => (await heard(real.worker)) === true, "the browser hears that the record is on");
+    assert.deepEqual(JSON.parse(await readFile(real.settingsFile, "utf8")).recordedExternalReactions, ["x-like"]);
+    await popup.close();
+
     const before = Date.now();
     await page.locator("#current button.like").click();
     const [item] = await waitForStoredItems(real.storeDirectory, 1);
@@ -405,6 +499,14 @@ test("the built application files a like under a reaction of its own, with the t
       chrome.runtime.sendNativeMessage("io.github.fluffyrabbot.universal_like_button", { version: 1, action: "list-reactions" }),
     );
     assert.deepEqual(reply.reactions.map((reaction) => reaction.id), ["thumbs-up", "heart", "star", "bookmark", "laugh"]);
+    assert.deepEqual(reply.recordedExternalReactions, ["x-like"]);
+
+    // Turned off where the application keeps it, as its settings do, with the browser
+    // not told: the next like is refused, and the browser hears of it from the refusal.
+    await writeFile(real.settingsFile, JSON.stringify({ version: 1, recordedExternalReactions: [] }));
+    await page.locator("#unnamed button.like").click();
+    await waitFor(async () => (await heard(real.worker)) === false, "the browser hears that the record is off");
+    assert.equal((await storedItems(real.storeDirectory)).length, 1);
   } finally {
     await real.close();
   }

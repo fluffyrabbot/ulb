@@ -3,7 +3,8 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -18,10 +19,13 @@ import {
   unframe,
 } from "./support.js";
 
+/** The file a run of the host keeps its setting in: beside the store, not where a person's is kept. */
+const settingsFile = (storeDirectory) => path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-settings.json`);
+
 async function runHost(storeDirectory, input) {
   const origin = `chrome-extension://${extensionIdentifier((await readManifest()).key)}/`;
   const child = spawn(hostExecutable, [origin], {
-    env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory },
+    env: { ...process.env, LIKE_BUTTON_STORE_DIRECTORY: storeDirectory, LIKE_BUTTON_SETTINGS_FILE: settingsFile(storeDirectory) },
   });
   const output = [];
   const errors = [];
@@ -68,7 +72,8 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.deepEqual(rest, []);
     // Every reply names the revision of the reactions, so a stale menu learns of changes.
     assert.match(reply.revision, /^[0-9a-f]{16}$/);
-    assert.deepEqual({ ...reply, revision: undefined }, { ok: true, saved: "text", revision: undefined });
+    // And what the application records, which is nothing until a record is turned on.
+    assert.deepEqual({ ...reply, revision: undefined }, { ok: true, saved: "text", revision: undefined, recordedExternalReactions: [] });
     const items = await storedItems(storeDirectory);
     assert.equal(items.length, 1);
     assert.deepEqual(items[0].payload, { text: { _0: "piped in" } });
@@ -77,6 +82,34 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.equal(items[0].provenance.pageURL, "https://example.com/essay");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+  }
+});
+
+test("a like is refused until its record is turned on, which the setting named by the environment keeps", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+  const storeDirectory = await temporaryDirectory("host");
+  const like = frame({ version: 1, action: "record-external-reaction", externalReaction: "x-like", url: "https://x.com/NASA/status/1" });
+  try {
+    const [refused] = unframe((await runHost(storeDirectory, like)).output);
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /turned off in the application/);
+    assert.deepEqual(refused.recordedExternalReactions, []);
+    assert.deepEqual(await storedItems(storeDirectory), []);
+
+    const [set] = unframe(
+      (await runHost(storeDirectory, frame({ version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: true }))).output,
+    );
+    assert.equal(set.ok, true);
+    assert.deepEqual(set.recordedExternalReactions, ["x-like"]);
+    assert.deepEqual(JSON.parse(await readFile(settingsFile(storeDirectory), "utf8")).recordedExternalReactions, ["x-like"]);
+
+    // Another process, as a browser starts one for each request, reads what was kept.
+    const [recorded] = unframe((await runHost(storeDirectory, like)).output);
+    assert.equal(recorded.ok, true);
+    assert.equal(recorded.saved, "link");
+    assert.equal((await storedItems(storeDirectory)).length, 1);
+  } finally {
+    await rm(storeDirectory, { recursive: true, force: true });
+    await rm(settingsFile(storeDirectory), { force: true });
   }
 });
 

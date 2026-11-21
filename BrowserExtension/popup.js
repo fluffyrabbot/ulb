@@ -1,5 +1,6 @@
 // The toolbar popup: one button per reaction, each saving the page in the active tab,
-// and a switch for each external reaction the extension can keep a record of.
+// and a switch for each external reaction the application can keep a record of. The
+// switches are the application's setting: they show what it says and ask it to change.
 
 import {
   CONNECTED_MESSAGE_TYPE,
@@ -9,8 +10,10 @@ import {
   isWebAddress,
   listReactionsRequest,
   reactionFace,
+  recordedSetting,
   saveRequestForPage,
   sendToHost,
+  setRecordedRequest,
 } from "./protocol.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -39,35 +42,68 @@ async function react(reaction, tab, button) {
   setTimeout(() => window.close(), 800);
 }
 
+/** The switch of each external reaction, by the reaction's identifier. */
+const externalSwitches = new Map();
+const unavailableElement = document.getElementById("external-unavailable");
+
+/** Why the switches cannot be used when the application is not connected, and when it is an earlier one. */
+const SWITCH_NEEDS_APPLICATION = "The switch is the application's setting, so it works once the application is connected.";
+const SWITCH_NEEDS_UPDATE = "This application is from before the switch was its setting. Update it to turn a record on or off.";
+
 /**
- * Shows a switch for each external reaction, as the browser has it kept, and keeps a
- * change at once. They are off until the person turns them on.
+ * Shows the switches as a reply from the application says the setting stands, and lets
+ * them be used. A reply that does not say leaves them as they were, unusable, with the
+ * reason given. Returns whether the reply said.
  */
-async function showExternalReactions() {
+function showRecorded(reply) {
+  const setting = recordedSetting(reply);
+  for (const [identifier, box] of externalSwitches) {
+    if (setting) box.checked = setting[identifier];
+    box.disabled = !setting;
+  }
+  unavailableElement.hidden = Boolean(setting);
+  if (!setting) unavailableElement.textContent = reply?.ok ? SWITCH_NEEDS_UPDATE : SWITCH_NEEDS_APPLICATION;
+  return Boolean(setting);
+}
+
+/** Asks the application to turn a record on or off, and shows what it then says. */
+async function setRecorded(reaction, box) {
+  const wanted = box.checked;
+  box.disabled = true;
+  const reply = await sendToHost(api, setRecordedRequest(reaction.identifier, wanted));
+  // An application that did not answer has changed nothing.
+  if (!showRecorded(reply)) box.checked = !wanted;
+  if (!reply.ok) showStatus(reply.error ?? "The record was not turned on or off.", "error");
+}
+
+/**
+ * Makes a switch for each external reaction, showing what the application was last
+ * heard to record. They cannot be used until the application says how its setting
+ * stands now.
+ */
+async function makeExternalSwitches() {
   const switches = document.getElementById("external-switches");
   const stored = await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY);
-  const setting = { ...stored[EXTERNAL_REACTIONS_SETTING_KEY] };
   for (const reaction of EXTERNAL_REACTIONS) {
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = isRecorded(setting, reaction.identifier);
-    box.addEventListener("change", async () => {
-      setting[reaction.identifier] = box.checked;
-      await api.storage.local.set({ [EXTERNAL_REACTIONS_SETTING_KEY]: setting });
-    });
+    box.checked = isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], reaction.identifier);
+    box.disabled = true;
+    box.addEventListener("change", () => setRecorded(reaction, box));
     const text = document.createElement("span");
     text.textContent = reaction.label;
     label.append(box, text);
     switches.append(label);
+    externalSwitches.set(reaction.identifier, box);
   }
 }
 
 async function start() {
-  // The switches need nothing of the application, so they are there when it is not.
-  showExternalReactions().catch((error) => console.warn("The record's switches could not be shown:", error));
+  await makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error));
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const reply = await sendToHost(api, listReactionsRequest());
+  showRecorded(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");

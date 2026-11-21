@@ -218,7 +218,7 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
 }
 
 /**
- * The external reactions the extension can record: reactions a person gives with a
+ * The external reactions the application can record: reactions a person gives with a
  * site's own control. `identifier` is the application's name for one, `label` what its
  * switch in the toolbar popup says, `site` where it is given, and `given`, `present`
  * and `withdrawn` what the toolbar button says of each outcome.
@@ -243,15 +243,55 @@ export function externalReaction(identifier) {
 export const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
 
 /**
- * Where the browser keeps which external reactions the person has turned on: an object
- * of identifiers, each true when its reactions are recorded. Nothing is recorded until
- * the person turns one on.
+ * Where the browser keeps what the application last said is recorded: an object of
+ * identifiers, each true when its reactions are recorded. The setting is the
+ * application's, which says how it stands in every reply; this is a copy of it for the
+ * script in a site's pages, which cannot ask the application itself. Nothing is
+ * recorded until the person turns a record on.
  */
 export const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
 
 /** Whether the setting as stored has the external reaction turned on. */
 export function isRecorded(setting, identifier) {
   return setting?.[identifier] === true;
+}
+
+/**
+ * The message a page's script sends the service worker to have it ask the application
+ * what is recorded: when the page is opened, and when it is shown again, which is when
+ * a person comes back from the application's settings.
+ */
+export const RECORDED_CHECK_MESSAGE_TYPE = "external-reactions-recorded-check";
+
+/**
+ * What a reply from the application says is recorded, in the form it is stored in: an
+ * object giving true or false for each external reaction the extension knows. Null for
+ * a reply that does not say: none came, or the application is from before the setting
+ * was its own.
+ */
+export function recordedSetting(reply) {
+  if (!Array.isArray(reply?.recordedExternalReactions)) return null;
+  return Object.fromEntries(
+    EXTERNAL_REACTIONS.map((each) => [each.identifier, reply.recordedExternalReactions.includes(each.identifier)]),
+  );
+}
+
+/** The request to turn the record of an external reaction on or off, in the application. */
+export function setRecordedRequest(identifier, recorded) {
+  return { version: PROTOCOL_VERSION, action: "set-external-reaction-recorded", externalReaction: identifier, recorded };
+}
+
+/** Stores what a reply says is recorded, when it says and the stored copy differs. */
+async function keepRecordedSetting(api, reply) {
+  const setting = recordedSetting(reply);
+  if (!setting || !api.storage?.local) return;
+  try {
+    const stored = (await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY))[EXTERNAL_REACTIONS_SETTING_KEY];
+    if (EXTERNAL_REACTIONS.every((each) => stored?.[each.identifier] === setting[each.identifier])) return;
+    await api.storage.local.set({ [EXTERNAL_REACTIONS_SETTING_KEY]: setting });
+  } catch (error) {
+    console.warn("What the application records could not be stored:", error);
+  }
 }
 
 /** The longest title sent for what an external reaction was given to, in characters. */
@@ -286,11 +326,18 @@ export function externalReactionOutcomeTitle(reply, message) {
   return (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
 }
 
-/** Sends one request to the application. Never rejects: a failure is a reply with `ok: false`. */
+/**
+ * Sends one request to the application. Never rejects: a failure is a reply with
+ * `ok: false`. Every reply says what the application records, which is stored for the
+ * scripts in pages before the reply is returned.
+ */
 export async function sendToHost(api, request) {
   try {
     const reply = await api.runtime.sendNativeMessage(HOST_NAME, request);
-    if (reply && typeof reply.ok === "boolean") return reply;
+    if (reply && typeof reply.ok === "boolean") {
+      await keepRecordedSetting(api, reply);
+      return reply;
+    }
     return { ok: false, error: "The application sent no usable reply." };
   } catch (error) {
     // `detail` is the browser's own wording, which tells a missing host from a refused one.
