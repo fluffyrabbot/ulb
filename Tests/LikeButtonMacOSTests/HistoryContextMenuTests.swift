@@ -43,7 +43,8 @@ import LikeButtonCore
 
     /// The report this guards against: the menu of one entry acted on the tall image below it.
     /// An image scaled to fill its thumbnail is drawn clipped, but a tall one still
-    /// reached over the cells above and below it for clicks.
+    /// reached over the cells above and below it for clicks. What keeps it in is the
+    /// cell's own shape for clicks (`ItemCell.body`): this fails without it.
     @Test func theMenuOfACellActsOnThatCellEvenAboveATallImage() async throws {
         let temporary = try TemporaryStore()
         let tall = temporary.directory.appending(path: "tall.png")
