@@ -1,11 +1,15 @@
 import AppKit
+import LikeButtonCore
 import SwiftUI
 
-/// The window shown at the first launch, and again from the menu: what the button
-/// does, the connection to the browser, what is recorded there, and where the items
-/// are kept.
+/// The window shown at the first launch, and again from the menu: the choosing of the
+/// button's reactions, what the button does, the connection to the browser, what is
+/// recorded there, and where the items are kept.
 final class GettingStartedWindow: NSWindow {
+    /// - Parameter chooseReactions: opens the choosing of the button's reactions.
     init(
+        catalog: ReactionCatalog,
+        chooseReactions: @escaping () -> Void,
         connection: BrowserConnection,
         recording: RecordingController,
         storeLocation: StoreLocationController
@@ -18,7 +22,10 @@ final class GettingStartedWindow: NSWindow {
         )
         title = "Getting Started"
         isReleasedWhenClosed = false
-        let view = GettingStartedView(connection: connection, recording: recording, storeLocation: storeLocation) { [weak self] in
+        let view = GettingStartedView(
+            catalog: catalog, chooseReactions: chooseReactions, connection: connection, recording: recording,
+            storeLocation: storeLocation
+        ) { [weak self] in
             self?.close()
         }
         let hosting = NSHostingController(rootView: view)
@@ -31,6 +38,8 @@ final class GettingStartedWindow: NSWindow {
 struct GettingStartedView: View {
     static let width: CGFloat = 520
 
+    let catalog: ReactionCatalog
+    let chooseReactions: () -> Void
     @Bindable var connection: BrowserConnection
     @Bindable var recording: RecordingController
     let storeLocation: StoreLocationController
@@ -38,6 +47,8 @@ struct GettingStartedView: View {
 
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
+    /// What the window says of the button's reactions, under the button as it is.
+    static let reactionsText = "The button has these now. How many ways you have to say yes, and whether you have one to say no, is yours to choose: take a set made beforehand, or pick each of up to \(Reaction.maximumCount) from \(ReactionRegistry.entries.count) reactions."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -51,11 +62,17 @@ struct GettingStartedView: View {
                     Text(Self.summary).foregroundStyle(.secondary)
                 }
             }
-            Step(number: 1, title: "Drag anything onto the button") {
+            Step(number: 1, title: "Choose your reactions") {
+                ButtonPreview(catalog: catalog)
+                Text(Self.reactionsText)
+                    .foregroundStyle(.secondary)
+                Button("Choose Reactions…") { chooseReactions() }
+            }
+            Step(number: 2, title: "Drag anything onto the button") {
                 Text("Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
                     .foregroundStyle(.secondary)
             }
-            Step(number: 2, title: "Connect your browser") {
+            Step(number: 3, title: "Connect your browser") {
                 if let registration = connection.registration {
                     RegistrationLabel(registration: registration)
                     if !registration.isRegistered {
@@ -64,12 +81,12 @@ struct GettingStartedView: View {
                 }
                 ExtensionInstallationView(connection: connection)
             }
-            Step(number: 3, title: "Choose what is recorded") {
+            Step(number: 4, title: "Choose what is recorded") {
                 Text(BrowserSettingsView.noticeText)
                     .foregroundStyle(.secondary)
                 Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
             }
-            Step(number: 4, title: "Find your items") {
+            Step(number: 5, title: "Find your items") {
                 Text("They are kept in \(storeLocation.displayedPath), one folder to each reaction.")
                     .foregroundStyle(.secondary)
                 HStack {

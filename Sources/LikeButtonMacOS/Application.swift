@@ -57,6 +57,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private var historyWindow: NSWindow?
     private var settingsWindow: SettingsWindow?
     private var gettingStartedWindow: GettingStartedWindow?
+    private var reactionPickerWindow: ReactionPickerWindow?
     private let clipboardMenu = NSMenu()
     private var buttonVisibilityItem: NSMenuItem?
     private var recordingItem: RecordingMenuItem?
@@ -141,6 +142,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         if !preferences.hasShownGettingStarted {
             registerAtFirstLaunch()
             showGettingStarted()
+            // A person whose store is as it was made is asked for their reactions first.
+            chooseReactions(onlyIfStoreIsUntouched: true)
             preferences.hasShownGettingStarted = true
         }
         updateController.startIfConfigured()
@@ -404,10 +407,22 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         browserConnection.contactDidChangeElsewhere()
         if gettingStartedWindow == nil {
             gettingStartedWindow = GettingStartedWindow(
+                catalog: catalog, chooseReactions: { [weak self] in self?.chooseReactions() },
                 connection: browserConnection, recording: recordingController, storeLocation: storeLocation
             )
         }
         gettingStartedWindow?.bringToFront()
+    }
+
+    /// Opens the choosing of the button's reactions, in a window of its own in front
+    /// of the others.
+    private func chooseReactions(onlyIfStoreIsUntouched: Bool = false) {
+        let picker = ReactionPicker(catalog: catalog)
+        guard !onlyIfStoreIsUntouched || picker.storeIsUntouched else { return }
+        reactionPickerWindow?.close()
+        let window = ReactionPickerWindow(picker: picker)
+        reactionPickerWindow = window
+        window.bringToFront()
     }
 
     /// Opens the settings at a pane, or as they were left.

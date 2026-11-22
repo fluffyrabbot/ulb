@@ -113,6 +113,7 @@ private final class Clock: @unchecked Sendable {
             BrowserIntegration.Installation()
         }
         let window = GettingStartedWindow(
+            catalog: ReactionCatalog(store: temporary.store, preferences: preferences), chooseReactions: {},
             connection: connection, recording: recording,
             storeLocation: StoreLocationController(directory: temporary.store.rootDirectory) {}
         )
