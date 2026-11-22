@@ -14,6 +14,7 @@ import {
   originShownUnder,
   titleShownUnder,
 } from "./demonstrationStore.js";
+import { reactionSetOfFragment, reactionStyle } from "./reactionSet.js";
 import { release } from "./release.js";
 import { tablerIconPaths } from "./tablerIconPaths.js";
 
@@ -629,6 +630,32 @@ function renderRelease() {
   for (const text of document.querySelectorAll("[data-release-text=version]")) text.textContent = release.version;
 }
 
+// MARK: A shared button
+
+/**
+ * Draws the set of reactions the address tells after its hash, if it tells one. An
+ * address that tells none leaves what is drawn as it is: the hash is also how the
+ * page's own links move within it, and following one does not take the button away.
+ */
+function renderSharedSet() {
+  const set = reactionSetOfFragment(location.hash);
+  if (!set) return;
+  const style = reactionStyle(set);
+  document.getElementById("shared-set-heading").textContent = style.title;
+  const cells = set.entries.slice(0, MAXIMUM_REACTION_COUNT).map((entry) =>
+    h("li", {}, h("span", { class: "shared-set-symbol", "aria-hidden": "true" }, entry.emoji), h("span", { class: "shared-set-name" }, entry.title)),
+  );
+  if (set.customCount > 0) {
+    cells.push(
+      h("li", { class: "shared-set-more" }, h("span", { class: "shared-set-symbol" }, `+${set.customCount}`), h("span", { class: "shared-set-name" }, "by hand")),
+    );
+  }
+  document.getElementById("shared-set-reactions").replaceChildren(...cells);
+  document.getElementById("shared-set-lines").textContent = style.lines.join(" ");
+  document.getElementById("shared-set").hidden = false;
+}
+window.addEventListener("hashchange", renderSharedSet);
+
 // MARK: Start
 
 function renderAll(arrivedIdentifier = null) {
@@ -654,6 +681,7 @@ function saveExamples(now = new Date()) {
 for (const placeholder of document.querySelectorAll("[data-icon]")) placeholder.append(iconElement(placeholder.dataset.icon));
 saveExamples();
 renderRelease();
+renderSharedSet();
 renderAll();
 
 store.subscribe((change) => {
