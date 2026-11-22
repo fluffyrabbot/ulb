@@ -1,7 +1,7 @@
 // Chrome Web Store extension zip packaging checks.
 
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +19,12 @@ import { extensionDirectory, readManifest } from "./support.js";
 
 const execFileAsync = promisify(execFile);
 
+// The archive is made and read by the `zip` and `unzip` programs, which macOS and most
+// Linux systems have and Windows does not. The package is made on the Mac for release,
+// so the test is left out where either is missing.
+const missingArchiver = ["zip", "unzip"].find((program) => spawnSync(program, ["-v"]).error);
+const archiverAbsence = missingArchiver ? `\`${missingArchiver}\` is not installed` : false;
+
 test("stripKeyForStore removes only the development key and keeps manifest fields intact", async () => {
   const rawText = await readFile(path.join(extensionDirectory, "manifest.json"), "utf8");
   const original = JSON.parse(rawText);
@@ -30,7 +36,7 @@ test("stripKeyForStore removes only the development key and keeps manifest field
   assert.deepEqual(stripped, expected);
 });
 
-test("packageExtension produces a clean archive at root with no key, dotfiles, or test files", async () => {
+test("packageExtension produces a clean archive at root with no key, dotfiles, or test files", { skip: archiverAbsence }, async () => {
   const workspace = await mkdtemp(path.join(os.tmpdir(), "ulb-cws-test-"));
   try {
     const sourceCopy = path.join(workspace, "extension");
