@@ -59,6 +59,13 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   that draws the same button on the web page; it waits until the page is published.
   Change… goes back to the choosing, and Show Card there returns to the card while
   the button is as chosen.
+- A button someone shared can be taken as a start. On the web page that draws it,
+  Open in the application hands it to the application, which opens the choosing with
+  its reactions chosen. Or copy the link, or the code alone, and take A Shared Button
+  among the sets made beforehand. Either way the window says what kind of button it
+  is and what of it is not here: the reactions its owner made by hand, which a link
+  does not tell, and any your button has no room for. Nothing changes until Use These
+  Reactions, and what you keep stays as with any other choice.
 - The third step of Getting Started, and the Browser pane,
   say whether the extension is connected: the host notes each time a browser reaches
   it, and the extension asks once a minute while the browser runs, so a browser heard
@@ -447,7 +454,7 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by and the address that tells it, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
@@ -537,7 +544,7 @@ the browser tests use both, and leave a person's store and settings alone.
   with it, everything chosen still fits beside what stays. Use These Reactions is not
   the window's default button, since Return belongs to the search field. A reaction
   that is no entry is still made in the settings, not here, and the choosing is so
-  far reached only through Getting Started.
+  far reached only through Getting Started, or by a set offered from elsewhere.
 - **A button's style is reckoned from its set, and told by an address that is not
   sent.** What a button is called (`ReactionStyle`) follows from the set alone, by
   rules taken in order: a button mostly of the person's own making is The Original;
@@ -559,6 +566,21 @@ the browser tests use both, and leave a person's store and settings alone.
   both, so the two cannot come to name a button differently. While the page is not
   published `ReactionSet.publishedPageAddress` is nil and no link is offered, as the
   page itself offers no download it does not have.
+- **A shared set is offered, never given.** The application answers addresses of a
+  scheme of its own, `universal-like-button://set/` and a code, declared in
+  `project.yml`; the page's link to the application is such an address. Any page may
+  hold one, and a browser asks before it opens the application, so the address does
+  the least it can: it opens the choosing with the set's entries chosen
+  (`ReactionPicker.offer(_:)`), exactly as a template is taken, and the store is given
+  nothing until the person presses Use These Reactions there. The code is read by
+  the same rules as anywhere, so what is not digits and dots within the length a
+  code may have is no set, and an address of the scheme that offers none is ignored.
+  The page writes its link from the set it read and not from the text of its own
+  address. Text a person copied is read the same way (`ReactionSet(text:)`): a code
+  by itself, the page's address or the application's, and the clipboard is read only
+  when A Shared Button is clicked. A set with no entry of the registry is not
+  offered, since there would be nothing to choose, and the page shows no link for
+  one. The fixture the page and the core share holds each set's address as well.
 - **A folder is listed entry by entry.** On Windows, and by the look of its code on
   Linux, Foundation's listing of a folder with its entries' properties gives up the
   whole folder when one entry goes while it is read. A store read at the moment
