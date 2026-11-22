@@ -190,14 +190,38 @@ import LikeButtonHost
         #expect(ClipboardOriginController.application(nil) == nil)
     }
 
-    @Test func theHostReadsTheSettingAsTheApplicationKeepsIt() throws {
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        nonisolated(unsafe) let defaults = preferences.defaults
-        let setting = ClipboardOriginSetting.ofApplication(defaults: { defaults })
+    @Test func theHostReadsAndSetsTheSettingAsTheApplicationKeepsItAndTheApplicationFollows() throws {
+        let fixture = try Fixture(isNoting: false)
+        defer { fixture.finish() }
+        nonisolated(unsafe) let defaults = fixture.preferences.defaults
+        let told = Recorder()
+        let setting = ClipboardOriginSetting.ofApplication(defaults: { defaults }, settingsDidChange: { told.record() })
         #expect(!setting.isNoting())
-        preferences.notesClipboardOrigin = true
+
+        // The switch in the browser turns it on, in another process.
+        nonisolated(unsafe) var changeCount = 0
+        withObservationTracking { _ = fixture.controller.isNoting } onChange: { changeCount += 1 }
+        try setting.setNoting(true)
+        #expect(told.count == 1)
         #expect(setting.isNoting())
+        fixture.controller.settingDidChangeElsewhere()
+        #expect(changeCount == 1, "the switch in the settings follows")
+        #expect(fixture.controller.isNoting)
+        fixture.copy("a note")
+        #expect(fixture.controller.origin(of: fixture.pasteboard)?.application == Self.notes)
+
+        try setting.setNoting(false)
+        fixture.controller.settingDidChangeElsewhere()
+        #expect(!fixture.controller.isNoting)
+        #expect(fixture.controller.origin(of: fixture.pasteboard) == nil)
+    }
+
+    /// Counts what another thread may tell it.
+    private final class Recorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func record() { lock.withLock { value += 1 } }
+        var count: Int { lock.withLock { value } }
     }
 
     @Test func theGeneralPaneOffersTheSwitchAndSaysWhatItDoes() async throws {

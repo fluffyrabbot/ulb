@@ -36,6 +36,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         /// never what. Only while the application notes where the clipboard came from,
         /// which is the application's setting; the reply says how it stands.
         case noteCopy = "note-copy"
+        /// Asks to turn the noting of where the clipboard came from on or off, as the
+        /// switch in the browser does. The setting is the application's; the reply says
+        /// how it stands.
+        case setNotingClipboardOrigin = "set-noting-clipboard-origin"
     }
 
     /// What the person reacted to.
@@ -84,6 +88,9 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     /// When a copy was made, in milliseconds since 1970 on the person's own clock;
     /// required for `note-copy`.
     public var time: Double?
+    /// Whether the origin of the clipboard is to be noted; required for
+    /// `set-noting-clipboard-origin`.
+    public var noting: Bool?
 
     /// A picture or video named by its address.
     public struct Media: Codable, Sendable, Equatable {
@@ -116,8 +123,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         given: [String: Int]? = nil,
         counting: Bool? = nil,
         orientation: Orientation? = nil,
-        time: Double? = nil
+        time: Double? = nil,
+        noting: Bool? = nil
     ) {
+        self.noting = noting
         self.time = time
         self.orientation = orientation
         self.day = day
@@ -200,8 +209,9 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// is then a row.
     public var reactionBarOrientation: Orientation?
     /// Whether the application notes where the clipboard's contents came from, and so
-    /// takes word of a copy made on a page. Every reply carries it; it is off until the
-    /// person turns it on, and an application from before the note sends none.
+    /// takes word of a copy made on a page. Every reply of an application that can note
+    /// it carries it, and it is off until the person turns it on; an application from
+    /// before the note, and a host with no application beside it, send none.
     public var notesClipboardOrigin: Bool?
 
     public init(
@@ -259,6 +269,8 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case missingTime
     /// The application does not note where the clipboard came from.
     case originNotNoted
+    /// A request to turn the noting of the clipboard's origin on or off does not say which.
+    case missingNoting
 
     /// The text shown to the person in the browser.
     public var message: String {
@@ -287,6 +299,7 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .missingTime: "The request does not say when the copy was made."
         case .originNotNoted:
             "Noting where copies come from is turned off in the application, so nothing was noted."
+        case .missingNoting: "The request does not say whether to note where copies come from."
         }
     }
 }
@@ -411,6 +424,7 @@ public enum ValidatedBrowserRequest: Sendable, Equatable {
     case setReactionBarOrientation(Orientation)
     /// A copy made on a page. The browser it was made in is the host's to say.
     case noteCopy(PageCopy)
+    case setNotingClipboardOrigin(Bool)
 }
 
 /// Validates a `save` request and decides what to store.
@@ -457,6 +471,9 @@ public enum BrowserCapturePlanner {
             return .setReactionBarOrientation(orientation)
         case .noteCopy:
             return .noteCopy(try pageCopy(in: request))
+        case .setNotingClipboardOrigin:
+            guard let noting = request.noting else { throw BrowserRequestError.missingNoting }
+            return .setNotingClipboardOrigin(noting)
         }
     }
 

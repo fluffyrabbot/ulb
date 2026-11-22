@@ -6,18 +6,19 @@ import LikeButtonCore
 ///
 /// As with the record of external reactions (see `RecordingSetting`), the setting is
 /// the application's and the extension keeps none of its own: the host reads it for
-/// each request, refuses word of a copy while it is off, and says how it stands in
-/// every reply. It is set in the application alone.
+/// each request, refuses word of a copy while it is off, says how it stands in every
+/// reply, and sets it when the switch in the browser asks. A host with no application
+/// beside it has no such setting: nothing there notes where the clipboard came from.
 package struct ClipboardOriginSetting: Sendable {
     /// Whether the origin is noted: not, until the person turns it on.
     package var isNoting: @Sendable () -> Bool
+    /// Keeps whether the origin is noted, in place of what stood.
+    package var setNoting: @Sendable (Bool) throws -> Void
 
-    package init(isNoting: @escaping @Sendable () -> Bool) {
+    package init(isNoting: @escaping @Sendable () -> Bool, setNoting: @escaping @Sendable (Bool) throws -> Void) {
         self.isNoting = isNoting
+        self.setNoting = setNoting
     }
-
-    /// Nothing is noted: for a host with no application beside it to note anything.
-    package static let never = ClipboardOriginSetting(isNoting: { false })
 }
 
 extension PageCopy {

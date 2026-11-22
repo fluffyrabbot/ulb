@@ -66,8 +66,9 @@ package struct NativeMessagingHost: Sendable {
     let recording: RecordingSetting
     /// Whether the reaction bar is laid out in a row or a column, as the application keeps it.
     let reactionBar: ReactionBarSetting
-    /// Whether the application notes where the clipboard came from, as it keeps it.
-    let clipboardOrigin: ClipboardOriginSetting
+    /// Whether the application notes where the clipboard came from, as it keeps it;
+    /// nil for a host with no application beside it, where nothing notes that.
+    let clipboardOrigin: ClipboardOriginSetting?
     /// Tells a running application of a copy made on a page.
     let pageCopyDidOccur: @Sendable (PageCopy) -> Void
     let downloader: MediaDownloader
@@ -92,7 +93,7 @@ package struct NativeMessagingHost: Sendable {
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
         reactionBar: ReactionBarSetting = .row,
-        clipboardOrigin: ClipboardOriginSetting = .never,
+        clipboardOrigin: ClipboardOriginSetting? = nil,
         pageCopyDidOccur: @escaping @Sendable (PageCopy) -> Void = { _ in },
         downloader: MediaDownloader,
         rates: ReactionRateFile,
@@ -142,7 +143,7 @@ package struct NativeMessagingHost: Sendable {
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
         reactionBar: ReactionBarSetting,
-        clipboardOrigin: ClipboardOriginSetting = .never,
+        clipboardOrigin: ClipboardOriginSetting? = nil,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
@@ -153,7 +154,7 @@ package struct NativeMessagingHost: Sendable {
             recording: RecordingSetting.replaced() ?? recording,
             reactionBar: ReactionBarSetting.replaced() ?? reactionBar,
             // A host whose settings a file stands in for has no application to tell.
-            clipboardOrigin: RecordingSetting.replaced() == nil ? clipboardOrigin : .never,
+            clipboardOrigin: RecordingSetting.replaced() == nil ? clipboardOrigin : nil,
             pageCopyDidOccur: pageCopyAnnouncement(),
             downloader: .live,
             rates: .located(in: BrowserIntegration.supportDirectory()),
@@ -311,7 +312,7 @@ package struct NativeMessagingHost: Sendable {
         reply.includedExternalReactions = choice.included.map(\.rawValue).sorted()
         reply.countsPostsSeen = choice.countsPostsSeen
         reply.reactionBarOrientation = reactionBar.orientation()
-        reply.notesClipboardOrigin = clipboardOrigin.isNoting()
+        reply.notesClipboardOrigin = clipboardOrigin?.isNoting()
         if reply.reactions != nil { reply.reactions = reactions }
         return reply
     }
@@ -454,10 +455,20 @@ package struct NativeMessagingHost: Sendable {
         case .noteCopy(var copy):
             // As with the record, the browser reports only while it last heard the note
             // is on; the setting may have been turned off since, and it is the application's.
-            guard clipboardOrigin.isNoting() else { return .failure(.originNotNoted) }
+            guard clipboardOrigin?.isNoting() == true else { return .failure(.originNotNoted) }
             copy.application = application
             pageCopyDidOccur(copy)
             return BrowserReply(ok: true)
+
+        case .setNotingClipboardOrigin(let noting):
+            guard let clipboardOrigin else { return .failure(.settingNotKept) }
+            do {
+                try clipboardOrigin.setNoting(noting)
+                return BrowserReply(ok: true)
+            } catch {
+                HostLog.error("Keeping the setting of the clipboard's origin failed: \(String(describing: error))")
+                return .failure(.settingNotKept)
+            }
         }
     }
 

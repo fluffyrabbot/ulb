@@ -114,6 +114,18 @@ import Testing
         }
     }
 
+    @Test func aRequestToTurnTheNoteOnOrOffSaysWhich() throws {
+        let on = BrowserRequest(action: .setNotingClipboardOrigin, noting: true)
+        #expect(try BrowserCapturePlanner.validate(on, reactions: []) == .setNotingClipboardOrigin(true))
+        let decoded = try JSONDecoder().decode(
+            BrowserRequest.self, from: Data(#"{"version":1,"action":"set-noting-clipboard-origin","noting":false}"#.utf8)
+        )
+        #expect(try BrowserCapturePlanner.validate(decoded, reactions: []) == .setNotingClipboardOrigin(false))
+        #expect(throws: BrowserRequestError.missingNoting) {
+            try BrowserCapturePlanner.validate(BrowserRequest(action: .setNotingClipboardOrigin), reactions: [])
+        }
+    }
+
     // MARK: A capture with its origin
 
     @Test func copiedTextIsGivenItsPageAndTheAddressOfItsPassage() {

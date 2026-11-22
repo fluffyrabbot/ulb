@@ -178,6 +178,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             MainActor.assumeIsolated {
                 self?.recordingController.settingsDidChangeElsewhere()
                 self?.reactionBarOrientation.orientationDidChangeElsewhere()
+                self?.clipboardOrigin.settingDidChangeElsewhere()
             }
         }
 

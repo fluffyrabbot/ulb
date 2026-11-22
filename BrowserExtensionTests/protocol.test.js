@@ -8,6 +8,7 @@ import {
   REACTION_BAR_SCRIPT,
   isNotingClipboardOrigin,
   noteCopyRequest,
+  setNotingClipboardOriginRequest,
   pageCopyScript,
   isReactionBarWanted,
   saveRequestForSubject,
@@ -530,6 +531,7 @@ test("the script that tells of copies runs on every site once allowed, and until
 
 test("whether copies are noted is the application's to say, and is not until it says so", async () => {
   assert.equal(isNotingClipboardOrigin(true), true);
+  assert.deepEqual(setNotingClipboardOriginRequest(true), { version: 1, action: "set-noting-clipboard-origin", noting: true });
   for (const stored of [undefined, null, false, "true", 1]) assert.equal(isNotingClipboardOrigin(stored), false, String(stored));
 
   const stored = {};

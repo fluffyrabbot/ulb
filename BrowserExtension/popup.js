@@ -2,7 +2,8 @@
 // the switch of the reaction bar on every site, which is the extension's own,
 // the switches of what the application records of reactions given on sites: one
 // over every record, and one for each gesture under its site; and the switch of the
-// count of posts seen; and the choice of a row or a column for the reaction bar. The
+// count of posts seen; the choice of a row or a column for the reaction bar; and the
+// switch of noting where copies come from, shown where the application can note it. The
 // switches but the bar's own, and the choice, are the application's setting: they show
 // what it says and ask it to change.
 
@@ -23,6 +24,7 @@ import {
   saveRequestForPage,
   sendToHost,
   setCountingSeenRequest,
+  setNotingClipboardOriginRequest,
   setReactionBarOrientationRequest,
   setRecordedRequest,
   setRecordingRequest,
@@ -162,6 +164,35 @@ async function makeCountingSwitch() {
   });
 }
 
+/**
+ * The switch of noting where copies come from, and the section it is in, which is
+ * shown only once the application says how the setting stands: an application from
+ * before the note does not offer it, nor does a host with no application beside it.
+ */
+const clipboardOriginSection = document.getElementById("clipboard-origin");
+const clipboardOriginSwitch = document.getElementById("noting-clipboard-origin");
+
+/** Shows the switch as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
+function showClipboardOrigin(reply) {
+  const says = typeof reply?.notesClipboardOrigin === "boolean";
+  if (says) {
+    clipboardOriginSwitch.checked = reply.notesClipboardOrigin;
+    clipboardOriginSection.hidden = false;
+  }
+  clipboardOriginSwitch.disabled = !says;
+  return says;
+}
+
+function makeClipboardOriginSwitch() {
+  clipboardOriginSwitch.addEventListener("change", async () => {
+    const wanted = clipboardOriginSwitch.checked;
+    clipboardOriginSwitch.disabled = true;
+    const reply = await sendToHost(api, setNotingClipboardOriginRequest(wanted));
+    if (!showClipboardOrigin(reply)) clipboardOriginSwitch.checked = !wanted;
+    if (!reply.ok) showStatus(reply.error ?? "Noting where copies come from was not turned on or off.", "error");
+  });
+}
+
 /** The choice of a row or a column for the reaction bar, which an application from before the choice does not offer. */
 const orientationChoice = document.getElementById("reaction-bar-orientation");
 
@@ -221,11 +252,13 @@ async function start() {
   await makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error));
   await makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error));
   makeOrientationChoice();
+  makeClipboardOriginSwitch();
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const reply = await sendToHost(api, listReactionsRequest());
   showRecorded(reply);
   showCounting(reply);
   showOrientation(reply);
+  showClipboardOrigin(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");
