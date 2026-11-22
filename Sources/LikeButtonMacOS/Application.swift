@@ -18,7 +18,18 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
         dispatchMain()
     }
     let application = NSApplication.shared
-    let controller = ApplicationController(updateDriver: makeUpdateDriver?())
+    // A folder the person chose for the store that is not there is asked about first:
+    // nothing is made in its place.
+    let setting = StoreLocationSetting()
+    let storeDirectory: URL
+    switch setting.resolve() {
+    case .found(let directory):
+        storeDirectory = directory
+    case .missing(let missing):
+        guard let directory = StoreFolderPanel.directoryForMissingStore(missing, setting: setting) else { exit(0) }
+        storeDirectory = directory
+    }
+    let controller = ApplicationController(storeDirectory: storeDirectory, updateDriver: makeUpdateDriver?())
     application.delegate = controller
     application.setActivationPolicy(.accessory)
     application.run()
@@ -53,8 +64,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private var reloadTask: Task<Void, Never>?
     private var pendingConfirmationReactionID: String?
 
-    init(updateDriver: (any UpdateDriver)? = nil) {
-        let store = ItemStore(rootDirectory: StoreLocation.directory())
+    init(storeDirectory: URL, updateDriver: (any UpdateDriver)? = nil) {
+        let store = ItemStore(rootDirectory: storeDirectory)
         Self.prepare(store)
         let snapshot = store.snapshot(preparing: false)
         catalog = ReactionCatalog(store: store, preferences: preferences, snapshot: snapshot)
@@ -336,6 +347,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             settingsWindow = SettingsWindow(
                 catalog: catalog,
                 clickController: clickController,
+                storeLocation: StoreLocationController(directory: history.store.rootDirectory),
                 recordingController: recordingController,
                 loginItemController: loginItemController,
                 updateController: updateController,

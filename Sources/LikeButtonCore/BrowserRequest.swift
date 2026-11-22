@@ -211,6 +211,9 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case missingContent
     case unsupportedAddress
     case storeFailed
+    /// The folder the person chose to keep the store in is not there, as on a disk not
+    /// connected, so nothing is stored until it is back or another is chosen.
+    case storeMissing
     case missingExternalReaction
     case unknownExternalReaction(String)
     /// The address names nothing the external reaction is given to.
@@ -235,6 +238,8 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .missingContent: "There is nothing to save."
         case .unsupportedAddress: "Only http and https addresses can be saved."
         case .storeFailed: "The item could not be stored."
+        case .storeMissing:
+            "The folder your items are kept in cannot be found. Open Universal Like Button to find it or choose another."
         case .missingExternalReaction: "The request does not say which reaction was given."
         case .unknownExternalReaction(let identifier):
             "The reaction \"\(identifier)\" is not one this application records. Update the application."

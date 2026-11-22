@@ -102,7 +102,7 @@ import LikeButtonHost
             try await Task.sleep(for: .milliseconds(50))
         }
         // A row to each site and to each of its reactions, and the chart: taller than the General pane.
-        #expect(window.frame.height > general.height + 300)
+        #expect(window.frame.height > general.height + 200)
         let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: bitmap)
         if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {

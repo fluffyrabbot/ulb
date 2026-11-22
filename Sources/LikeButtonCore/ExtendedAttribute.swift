@@ -128,6 +128,17 @@ enum WhereFrom {
     /// The number of the zone Windows calls the internet.
     static let internetZone = 3
 
+    /// The names of the attributes the addresses are kept in on this platform.
+    static var attributeNames: [String] {
+        #if canImport(Darwin)
+        [attributeName]
+        #elseif os(Windows)
+        [streamName]
+        #else
+        [originAttributeName, referrerAttributeName]
+        #endif
+    }
+
     /// Records up to two addresses: the content's own, then its page's.
     static func write(_ addresses: [String], on file: URL) throws {
         #if canImport(Darwin)

@@ -533,6 +533,30 @@ import LikeButtonCore
         #expect(bookmark.outcome == .failure(.notRecorded))
     }
 
+    @Test func aChosenFolderThatIsNotThereMakesNoStoreAndStoresNothing() async throws {
+        let temporary = try TemporaryStore()
+        let missing = ItemStore(rootDirectory: temporary.directory.appending(path: "Unplugged/Likes", directoryHint: .isDirectory))
+        let host = NativeMessagingHost(
+            store: missing,
+            isStoreMissing: true,
+            symbolStyle: { .emoji },
+            recording: recording(temporary),
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _ in }
+        )
+        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(listed.outcome == .failure(.storeMissing))
+        // The browser still learns how the record stands, for its switches.
+        #expect(listed.recordsExternalReactions == true)
+        let saved = await host.reply(to: message(
+            #"{"version":1,"action":"save","reaction":"like","kind":"text","text":"kept"}"#
+        ))
+        #expect(saved.outcome == .failure(.storeMissing))
+        #expect(!FileManager.default.fileExists(atPath: temporary.directory.appending(path: "Unplugged").path(percentEncoded: false)))
+    }
+
     @Test func aSwitchThatSaysTooLittleSetsNothing() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)

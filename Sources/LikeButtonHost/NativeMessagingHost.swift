@@ -49,6 +49,9 @@ package struct NativeMessagingHost: Sendable {
     }
 
     let store: ItemStore
+    /// Whether the store's folder is one the person chose that is not there. The host
+    /// then makes no store in its place and stores nothing.
+    let isStoreMissing: Bool
     /// Whether reactions are drawn as emoji or icons, read for each request.
     let symbolStyle: @Sendable () -> SymbolStyle
     /// Which external reactions are recorded, as the application keeps it.
@@ -67,6 +70,7 @@ package struct NativeMessagingHost: Sendable {
 
     init(
         store: ItemStore,
+        isStoreMissing: Bool = false,
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
         downloader: MediaDownloader,
@@ -79,6 +83,7 @@ package struct NativeMessagingHost: Sendable {
         self.rates = rates
         self.ratesDidChange = ratesDidChange
         self.store = store
+        self.isStoreMissing = isStoreMissing
         self.symbolStyle = symbolStyle
         self.recording = recording
         self.downloader = downloader
@@ -99,14 +104,20 @@ package struct NativeMessagingHost: Sendable {
     /// caller's to say, since the settings are kept by whatever application the
     /// platform has. So is the scaling of a picture, which needs the platform's image
     /// decoder; without one a picture is sent as stored.
+    ///
+    /// - Parameters:
+    ///   - storeDirectory: the store's folder, as the platform's application keeps it.
+    ///   - isStoreMissing: whether that folder is one the person chose that is not there.
     package static func live(
+        storeDirectory: URL = StoreLocation.directory(),
+        isStoreMissing: Bool = false,
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
-        let storeDirectory = StoreLocation.directory()
-        return NativeMessagingHost(
+        NativeMessagingHost(
             store: ItemStore(rootDirectory: storeDirectory),
+            isStoreMissing: isStoreMissing,
             symbolStyle: symbolStyle,
             recording: RecordingSetting.replaced() ?? recording,
             downloader: .live,
@@ -232,10 +243,15 @@ package struct NativeMessagingHost: Sendable {
     /// The answer to a message, with the revision of the reactions and the external
     /// reactions recorded, both as they are after it.
     func reply(to message: Data) async -> BrowserReply {
-        // A browser may ask before the application ever ran, and of several hosts at
-        // once: the store is made ready as the application would, by one of them.
-        _ = try? store.prepareReactions()
-        var reply = await answer(to: message)
+        var reply: BrowserReply
+        if isStoreMissing {
+            reply = .failure(.storeMissing)
+        } else {
+            // A browser may ask before the application ever ran, and of several hosts at
+            // once: the store is made ready as the application would, by one of them.
+            _ = try? store.prepareReactions()
+            reply = await answer(to: message)
+        }
         let reactions = browserReactions()
         reply.revision = Self.revision(of: reactions)
         let choice = recording.choice()

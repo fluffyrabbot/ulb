@@ -8,7 +8,8 @@ engineering gates for shipping Universal Like Button (`ulb`) to external users.
 - **Primary hook:** *"Own every like you give"* — a native floating drag-and-drop
   reaction button for macOS plus automatic local archival of what you like, bookmark,
   upvote, star, or pin across **X, Bluesky, Reddit, YouTube, GitHub, and Pinterest**,
-  saved as ordinary files in Finder (`~/Downloads/ulb`) with no account and no lock-in.
+  saved as ordinary files in Finder (`~/Universal Like Button`, or any folder chosen) with no
+  account and no lock-in.
 - **Secondary hooks:**
   - Keyboard-driven `Command-R` Review triage (`1`–`9` to file/copy, `Delete` to Trash,
     `Command-Z` to undo) and session/day/site/app groupings.
@@ -56,7 +57,8 @@ an optional paid upgrade or subscription (while keeping the local Finder-folder 
 
 Currently `project.yml` sets `CODE_SIGN_IDENTITY: "-"` and `ENABLE_HARDENED_RUNTIME: false`,
 and the local keychain only has an `Apple Development` certificate (`SR2RFBB8D6`). Because
-builds are signed ad hoc, macOS re-prompts for Downloads folder access on every rebuild.
+builds are signed ad hoc, macOS re-prompts for folder access on every rebuild where the store
+is in a guarded folder (an earlier store in `~/Downloads/ulb`; a new store in the home folder asks nothing).
 
 - [x] **Sparkle 2 updater & gentle menu-bar reminders:** `SparkleUpdateDriver` + `UpdateController`
   wire **Check for Updates…** in the menu bar menu and the **Updates** controls in Settings →
@@ -82,7 +84,8 @@ builds are signed ad hoc, macOS re-prompts for Downloads folder access on every 
     --download-url "https://<host>/UniversalLikeButton-0.1.0.dmg"
   ```
   (Or generate `appcast.xml` separately via `node Scripts/generate-appcast.mjs --archive <dmg> --url <https-url>`.)
-- [ ] Smoke-test first-launch Downloads permission prompt, Sparkle update check, and browser
+- [ ] Smoke-test a first launch with no folder prompt (store in `~/Universal Like Button`), a move of the
+  store to another folder from Settings → General, Sparkle update check, and browser
   native-messaging launch on a clean macOS user account.
 - [ ] Host the notarized `.dmg` and `appcast.xml`, then populate `diskImageAddress` in `docs/release.js`.
 
@@ -148,7 +151,7 @@ check signed-in:
 Record a 35-second silent, captioned screen capture (1280×720 or 1920×1080, dark & light
 friendly):
 1. **0–10s:** Drag a picture, quote, and link onto the floating button → reveal the real
-   timestamped files created immediately in Finder (`~/Downloads/ulb`).
+   timestamped files created immediately in Finder (`~/Universal Like Button`).
 2. **10–25s:** Like an X video + star a GitHub repo + upvote on Reddit → open History →
    show the local MP4 and archived posts playing/previewing offline via Quick Look.
 3. **25–35s:** Press `Command-R` for Review mode, triage rapidly with `1`–`9`, `Delete`,
