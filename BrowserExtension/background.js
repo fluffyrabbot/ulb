@@ -234,6 +234,30 @@ scheduleReactionsCheck().catch((error) => console.warn("The check for changed re
 api.runtime.onInstalled.addListener(rebuildMenus);
 api.runtime.onStartup.addListener(rebuildMenus);
 
+/**
+ * Puts the manifest's site scripts into the tabs already open on their sites. The
+ * browser adds them only to pages opened later: those open when the extension is
+ * added have none, and those open when it is updated or reloaded keep a copy that can
+ * no longer reach it, and so would record nothing until reloaded. Each script runs
+ * whole inside a function of its own, so a second copy in a page is harmless, and the
+ * reaction bar keeps the first copy that can still reach the extension.
+ */
+async function addSiteScriptsToOpenTabs() {
+  for (const script of api.runtime.getManifest().content_scripts ?? []) {
+    const tabs = await api.tabs.query({ url: script.matches });
+    await Promise.all(
+      tabs
+        .filter((tab) => !tab.discarded)
+        .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
+    );
+  }
+}
+
+api.runtime.onInstalled.addListener((details) => {
+  if (details.reason !== "install" && details.reason !== "update") return;
+  addSiteScriptsToOpenTabs().catch((error) => console.warn("The site scripts could not be added to open tabs:", error));
+});
+
 // MARK: The reaction bar on every site
 
 /** Adds the bar to the tabs already open, which a script registered now does not reach. X has its own. */

@@ -753,8 +753,8 @@ the browser tests use both, and leave a person's store and settings alone.
   application last said it records and counts, and whether the bar is wanted on every
   site; `storage.session` holds the in-memory daily seen-post deduplication list),
   plus `host_permissions` for `https://cdn.syndication.twimg.com/*` (for X video
-  lookup). Static `content_scripts` run only on the six named sites below (X/Twitter,
-  YouTube, Reddit, GitHub, Bluesky and Pinterest). Every other site is in
+  lookup) and for the sites of the static `content_scripts`, which run only on the six
+  named sites below (X/Twitter, YouTube, Reddit, GitHub, Bluesky and Pinterest). Every other site is in
   `optional_host_permissions` and is read only once the person gives the browser's
   leave, for the reaction bar. Without it the extension has no standing access there
   and injects no script: it reads a page once only on click when a reaction is chosen
@@ -780,8 +780,9 @@ the browser tests use both, and leave a person's store and settings alone.
   in the page before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com
   and their `mobile.` hosts, and nowhere else. It only listens for the right-click and
   adds the bar; it cancels and stops nothing, and a click counts only when the person made
-  it, not the page's own script. The one host the service worker may read via
-  `host_permissions` is X's embedding service, to find a video's file. Images and videos
+  it, not the page's own script. Besides the six sites, the one host the service
+  worker may read via `host_permissions` is X's embedding service, to find a video's
+  file. Images and videos
   are saved only from X's two media hosts. The record of reactions is the other standing
   access: `reactionWatcher.js` and one script to a site run on X, YouTube, Reddit,
   GitHub, Bluesky and Pinterest, each on its own site's hosts alone and none of them
@@ -789,7 +790,14 @@ the browser tests use both, and leave a person's store and settings alone.
   added to a page after the click it is to notice, so each site is named in the manifest,
   and the browser says so when the extension is installed or a site is added. The scripts
   look at nothing until the application has said that it records a reaction, nor while
-  its record is turned off. When a page is opened or shown again, it has the service
+  its record is turned off. An update or reload of the extension cuts the scripts of
+  the tabs already open off from it, and the browser adds the new ones only to pages
+  opened later, so a tab left open would record nothing until reloaded. When the
+  extension is added or updated, the service worker puts the scripts into the tabs open
+  on the six sites itself, which is why those sites are host permissions as well as
+  content-script sites; Chrome warns of them alike, so the warning at install is the
+  same. Each script runs whole inside a function of its own, so a page that holds a
+  copy cut off and a new one records once. When a page is opened or shown again, it has the service
   worker ask the application how the setting stands, and says nothing of the page in
   asking.
 - **A reaction given on a site is recorded, not saved.** A like on X is an external
