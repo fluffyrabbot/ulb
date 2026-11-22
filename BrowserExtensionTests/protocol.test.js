@@ -3,7 +3,12 @@ import test from "node:test";
 
 import {
   ALL_SITES,
+  CLIPBOARD_ORIGIN_SETTING_KEY,
+  PAGE_COPY_MESSAGE_TYPE,
   REACTION_BAR_SCRIPT,
+  isNotingClipboardOrigin,
+  noteCopyRequest,
+  pageCopyScript,
   isReactionBarWanted,
   saveRequestForSubject,
   EXTERNAL_REACTIONS,
@@ -483,6 +488,77 @@ test("every reply from the application brings the stored copy of its setting up 
   };
   assert.equal((await sendToHost(api, {})).ok, true);
   assert.equal((await sendToHost({ runtime: api.runtime }, {})).ok, true);
+});
+
+test("a copy on a page becomes a request that names the page and the time, and nothing that was copied", () => {
+  const tab = { url: "https://example.com/essay#part", title: "An Essay", incognito: false };
+  assert.deepEqual(noteCopyRequest(tab, { type: PAGE_COPY_MESSAGE_TYPE, time: 1_800_000_000_250 }), {
+    version: 1,
+    action: "note-copy",
+    pageURL: "https://example.com/essay#part",
+    pageTitle: "An Essay",
+    time: 1_800_000_000_250,
+  });
+  // Whatever else a page's message held is not passed on.
+  const request = noteCopyRequest(tab, { type: PAGE_COPY_MESSAGE_TYPE, time: 5, text: "what was copied" });
+  assert.deepEqual(Object.keys(request).sort(), ["action", "pageTitle", "pageURL", "time", "version"]);
+  for (const address of [undefined, "", "chrome://extensions", "file:///tmp/page.html", "about:blank"]) {
+    assert.equal(noteCopyRequest({ url: address, title: "A page" }, { time: 5 }), null, String(address));
+  }
+  for (const time of [undefined, null, "5", NaN, Infinity, 0, -5]) {
+    assert.equal(noteCopyRequest(tab, { time }), null, String(time));
+  }
+  assert.equal(noteCopyRequest(undefined, { time: 5 }), null);
+});
+
+test("the script that tells of copies runs on every site once allowed, and until then on the sites the extension reads anyway", () => {
+  const manifest = {
+    content_scripts: [
+      { matches: ["https://x.com/*", "https://twitter.com/*"], js: ["xReactions.js"] },
+      { matches: ["https://bsky.app/*", "https://x.com/*"], js: ["blueskyReactions.js"] },
+    ],
+  };
+  assert.deepEqual(pageCopyScript(true, manifest), {
+    id: "page-copy",
+    matches: ALL_SITES,
+    js: ["pageCopy.js"],
+    runAt: "document_start",
+  });
+  assert.deepEqual(pageCopyScript(false, manifest).matches, ["https://x.com/*", "https://twitter.com/*", "https://bsky.app/*"]);
+  assert.deepEqual(pageCopyScript(false, {}).matches, []);
+});
+
+test("whether copies are noted is the application's to say, and is not until it says so", async () => {
+  assert.equal(isNotingClipboardOrigin(true), true);
+  for (const stored of [undefined, null, false, "true", 1]) assert.equal(isNotingClipboardOrigin(stored), false, String(stored));
+
+  const stored = {};
+  let writes = 0;
+  let reply = { ok: true, notesClipboardOrigin: true };
+  const api = {
+    runtime: { sendNativeMessage: async () => reply },
+    storage: {
+      local: {
+        get: async (key) => (key in stored ? { [key]: stored[key] } : {}),
+        set: async (values) => {
+          writes += 1;
+          Object.assign(stored, values);
+        },
+      },
+    },
+  };
+  await sendToHost(api, {});
+  assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
+  await sendToHost(api, {});
+  assert.equal(writes, 1, "the same again is not written again");
+  // An application from before the note says nothing of it, and what was last heard is left.
+  reply = { ok: true };
+  await sendToHost(api, {});
+  assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
+  // A refusal says how the setting stands too.
+  reply = { ok: false, error: "turned off", notesClipboardOrigin: false };
+  await sendToHost(api, {});
+  assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: false });
 });
 
 test("the outcome of a reported reaction says whether it was recorded, already on record or withdrawn", () => {

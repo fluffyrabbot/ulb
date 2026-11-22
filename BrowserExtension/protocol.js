@@ -407,16 +407,69 @@ export const MAXIMUM_SEEN_ADDRESSES = 200;
 export const COUNT_SEND_ALARM_NAME = "count-send";
 export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
 
-/** Stores what a reply says is recorded and counted, when it says and the stored copy differs. */
-async function keepRecordedSetting(api, reply) {
-  if (typeof reply?.countsPostsSeen === "boolean" && api.storage?.local) {
-    try {
-      const stored = (await api.storage.local.get(POSTS_SEEN_SETTING_KEY))[POSTS_SEEN_SETTING_KEY];
-      if (stored !== reply.countsPostsSeen) await api.storage.local.set({ [POSTS_SEEN_SETTING_KEY]: reply.countsPostsSeen });
-    } catch (error) {
-      console.warn("Whether the application counts posts seen could not be stored:", error);
-    }
+/**
+ * Where the browser keeps whether the application last said it notes where the
+ * clipboard's contents came from: true or false, and absent until it said. As with the
+ * record, the setting is the application's, set there alone, and this is a copy for
+ * the service worker. Nothing is noted until the person turns it on.
+ */
+export const CLIPBOARD_ORIGIN_SETTING_KEY = "notesClipboardOrigin";
+
+/** Whether the stored copy says the origin of the clipboard is noted. */
+export function isNotingClipboardOrigin(stored) {
+  return stored === true;
+}
+
+/**
+ * The message a page's script sends the service worker when something was copied or
+ * cut on the page. It carries `time`, when that was, in milliseconds since 1970, and
+ * nothing of what was copied.
+ */
+export const PAGE_COPY_MESSAGE_TYPE = "page-copy";
+
+/**
+ * The request that tells the application of a copy made on a page: the page's address
+ * and title and the time, and never what was copied. Null for a page with no web
+ * address, or a message that names no time.
+ */
+export function noteCopyRequest(tab, message) {
+  if (!isWebAddress(tab?.url) || !Number.isFinite(message?.time) || message.time <= 0) return null;
+  return { version: PROTOCOL_VERSION, action: "note-copy", pageURL: tab.url, pageTitle: tab.title, time: message.time };
+}
+
+/** The identifier the script that tells of copies is registered under. */
+export const PAGE_COPY_SCRIPT_IDENTIFIER = "page-copy";
+
+/**
+ * The script that tells of copies, as it is registered while the application notes
+ * where the clipboard came from: on every site once the person has let the extension
+ * read them, and until then on the sites the manifest's own scripts run on.
+ */
+export function pageCopyScript(readsEverySite, manifest) {
+  const sites = [...new Set((manifest.content_scripts ?? []).flatMap((script) => script.matches))];
+  return {
+    id: PAGE_COPY_SCRIPT_IDENTIFIER,
+    matches: readsEverySite ? ALL_SITES : sites,
+    js: ["pageCopy.js"],
+    runAt: "document_start",
+  };
+}
+
+/** Stores what a reply says of a setting kept as true or false, when it says and the stored copy differs. */
+async function keepSwitch(api, key, value, description) {
+  if (typeof value !== "boolean" || !api.storage?.local) return;
+  try {
+    const stored = (await api.storage.local.get(key))[key];
+    if (stored !== value) await api.storage.local.set({ [key]: value });
+  } catch (error) {
+    console.warn(`${description} could not be stored:`, error);
   }
+}
+
+/** Stores what a reply says is recorded, counted and noted, when it says and the stored copy differs. */
+async function keepRecordedSetting(api, reply) {
+  await keepSwitch(api, CLIPBOARD_ORIGIN_SETTING_KEY, reply?.notesClipboardOrigin, "Whether the application notes where copies come from");
+  await keepSwitch(api, POSTS_SEEN_SETTING_KEY, reply?.countsPostsSeen, "Whether the application counts posts seen");
   const setting = recordedSetting(reply);
   if (!setting || !api.storage?.local) return;
   try {

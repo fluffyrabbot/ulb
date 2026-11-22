@@ -23,6 +23,10 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   under the first reaction, and the menu bar item's Save Clipboard As saves it under
   any. To make a click on a reaction save the clipboard under it instead, set
   Clicking the Button to Saves the Clipboard in the settings.
+- Note Where Copies Come From, in the General pane of the settings and off until
+  turned on, has a clipboard saved afterwards say which application it was copied
+  in, and, with the browser extension, which page: the item then opens its page, and
+  copied text the passage itself. What you copy is not read or kept until you save it.
 - Drag the button itself to move it; it starts there the next time. Where a screen has
   no room to the right of it, the button opens to the left instead, with its first
   reaction still where the button is. To have it open in a column, set The Button
@@ -428,7 +432,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; what the service worker keeps of that count while the browser runs; and the script that tells of a copy made on a page, while the application notes where copies come from. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
 | `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity. |
@@ -585,8 +589,8 @@ the browser tests use both, and leave a person's store and settings alone.
   one the selection, the keys and a review go by, defined once. An item's site is the
   host of the page it was on before that of its own address, without a leading `www.`:
   an image saved from a post belongs to the post's site, not to the server holding its
-  file. What was saved from the clipboard has no application on record and is gathered
-  as Clipboard. Under any heading but a day's, a cell gives the date with the time. The
+  file. What was saved from the clipboard has an application on record only where its
+  origin was noted (see below), and is otherwise gathered as Clipboard. Under any heading but a day's, a cell gives the date with the time. The
   menu is a symbol, as the Finder's is; the choice is the user default
   `HistoryGrouping`.
 - **The history's title, toolbar and search field are the window's own.** The view
@@ -719,6 +723,33 @@ the browser tests use both, and leave a person's store and settings alone.
   contents under the same reaction, such as the second click of a double-click, adds
   nothing; copying again makes the contents new. The record is kept in memory, so after
   a relaunch the same clipboard can be saved once more.
+- **Where a copy came from is noted only when asked for, and nothing of the copy is
+  kept.** A pasteboard does not say who wrote to it, and by the time a clipboard is
+  saved the application in front is the one the person is in now, so the origin of a
+  copy can only be had by noting it when the copy is made. That is a watch on what a
+  person does, and unlike a reaction given on a site a copy is incidental and often
+  private, so it is off until turned on (`NotesClipboardOrigin`), in the application
+  alone. While on, the application looks once a second at the general pasteboard's
+  change count, and again whenever another application comes to the front, so a copy
+  is noted with the application it was made in even when that one has since left the
+  front; it reads the pasteboard's types only to tell what came from another device,
+  which no application here copied, and its contents never. The browser extension,
+  which hears the setting in every reply, registers `pageCopy.js` while it is on, on
+  every site once those are allowed and else on the six it reads anyway; on a copy or
+  a cut the script sends the time alone, the service worker adds the page's address
+  and title, and the host, another process, passes them to the application in a
+  distributed notification and stores nothing. The application takes a page for the
+  change it last saw when the two are within two seconds and, where both are known, in
+  the same application. One note is kept, of the clipboard as it is now, in memory:
+  a new copy replaces it, turning the setting off drops it, and what was copied
+  before it was on, or while the application was not running, has no origin on
+  record. A saved clipboard then carries the application, the page, and for text the
+  address of its passage, a text fragment made at the save from the text being
+  saved: a short passage whole, a longer one by its first and last four words. A
+  copy made with a page's own button, which writes to the clipboard without the
+  browser's copy event, or with Copy Image, names its application and no page. Kept
+  copies, a history of the clipboard itself, were left out: that is a clipboard
+  manager, and holds what a person never chose to keep.
 - **Commands are in the menu, settings in one window.** The menu bar item's menu,
   which a right click on the button opens too, holds what is done often; what is set
   once is in a Settings window with a pane to each kind, chosen in its toolbar as in
