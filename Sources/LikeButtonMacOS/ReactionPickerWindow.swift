@@ -6,7 +6,10 @@ import SwiftUI
 /// a sheet over Getting Started: it is wider than that window, to show the registry's
 /// common entries six to a row.
 final class ReactionPickerWindow: NSWindow {
+    let picker: ReactionPicker
+
     init(picker: ReactionPicker) {
+        self.picker = picker
         super.init(
             contentRect: NSRect(origin: .zero, size: ReactionPickerView.size),
             styleMask: [.titled, .closable],
@@ -53,6 +56,8 @@ struct ReactionPickerView: View {
                 .padding(.vertical, 14)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .onChange(of: picker.chosen) { problem = nil }
+        .onChange(of: picker.stage) { problem = nil }
     }
 
     // MARK: - The button as it would be
@@ -87,6 +92,13 @@ struct ReactionPickerView: View {
                         .foregroundStyle(Color.accentColor)
                 } action: {
                     picker.chooseFreely()
+                }
+                row(title: Self.sharedButtonTitle, detail: "Take the button of a link you copied.") {
+                    Image(systemName: "link.circle")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                } action: {
+                    problem = picker.offerSet() ? nil : Self.noSharedButtonText
                 }
                 ForEach(ReactionTemplate.all) { template in
                     row(title: template.title, detail: nil) {
@@ -130,6 +142,10 @@ struct ReactionPickerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
+
+    static let sharedButtonTitle = "A Shared Button"
+    /// What is said when the clipboard tells no set.
+    static let noSharedButtonText = "The clipboard holds no link to a button. Copy the link, then try again."
 
     // MARK: - Entries
 

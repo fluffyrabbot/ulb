@@ -142,8 +142,14 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         if !preferences.hasShownGettingStarted {
             registerAtFirstLaunch()
             showGettingStarted()
-            // A person whose store is as it was made is asked for their reactions first.
-            chooseReactions(onlyIfStoreIsUntouched: true)
+            // A person whose store is as it was made is asked for their reactions
+            // first, unless the application was opened with a set to offer, whose
+            // window is then put before Getting Started again.
+            if let window = reactionPickerWindow, window.isVisible {
+                window.bringToFront()
+            } else {
+                chooseReactions(onlyIfStoreIsUntouched: true)
+            }
             preferences.hasShownGettingStarted = true
         }
         updateController.startIfConfigured()
@@ -414,11 +420,21 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         gettingStartedWindow?.bringToFront()
     }
 
+    /// An address of the application was opened, by a link on the web page or
+    /// anywhere else. The only kind answered offers a set of reactions: the choosing
+    /// opens with it chosen, and the store is given nothing until the person says so
+    /// there, since any page may hold such a link.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let set = urls.lazy.compactMap({ ReactionSet(applicationAddress: $0) }).first else { return }
+        chooseReactions(offering: set)
+    }
+
     /// Opens the choosing of the button's reactions, in a window of its own in front
-    /// of the others.
-    private func chooseReactions(onlyIfStoreIsUntouched: Bool = false) {
+    /// of the others, with a set someone else told offered in it if there is one.
+    private func chooseReactions(onlyIfStoreIsUntouched: Bool = false, offering set: ReactionSet? = nil) {
         let picker = ReactionPicker(catalog: catalog)
         guard !onlyIfStoreIsUntouched || picker.storeIsUntouched else { return }
+        if let set { picker.offer(set) }
         reactionPickerWindow?.close()
         let window = ReactionPickerWindow(picker: picker)
         reactionPickerWindow = window
