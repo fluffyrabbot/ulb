@@ -84,7 +84,9 @@ import LikeButtonCore
     @Test func theButtonOpensLeftwardOnlyWhereItsCellsFitOnTheLeftAndNotOnTheRight() {
         let side = ReactionDropView.cellSize
         let opensLeftward = { (x: CGFloat, count: Int) in
-            ReactionPanel.opensLeftward(buttonOrigin: NSPoint(x: x, y: 400), reactionCount: count, screenFrames: self.screenFrames)
+            ReactionPanel.openingDirection(
+                buttonOrigin: NSPoint(x: x, y: 400), reactionCount: count, orientation: .horizontal, screenFrames: self.screenFrames
+            ) == .leftward
         }
         #expect(!opensLeftward(700, 5))
         // The last place its five cells fit to the right of the first, and the one after.
@@ -97,10 +99,10 @@ import LikeButtonCore
         #expect(opensLeftward(-side, 5))
         // A button wider than its screen has room on neither side and opens to the right.
         let narrow = [NSRect(x: 0, y: 0, width: 4 * side, height: 982)]
-        #expect(!ReactionPanel.opensLeftward(buttonOrigin: NSPoint(x: 3 * side, y: 400), reactionCount: 9, screenFrames: narrow))
+        #expect(ReactionPanel.openingDirection(buttonOrigin: NSPoint(x: 3 * side, y: 400), reactionCount: 9, orientation: .horizontal, screenFrames: narrow) == .rightward)
         // On no screen at all.
         #expect(!opensLeftward(5000, 5))
-        #expect(!ReactionPanel.opensLeftward(buttonOrigin: NSPoint(x: 700, y: 400), reactionCount: 5, screenFrames: []))
+        #expect(ReactionPanel.openingDirection(buttonOrigin: NSPoint(x: 700, y: 400), reactionCount: 5, orientation: .horizontal, screenFrames: []) == .rightward)
     }
 
     @Test func byTheRightEdgeTheWindowLiesToTheLeftOfTheButtonAndItsCellsRunLeftward() throws {
@@ -110,7 +112,7 @@ import LikeButtonCore
         let panel = panel(preferences)
 
         // Never moved, the button is by the right edge of the main screen and opens into it.
-        #expect(panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .leftward)
         #expect(panel.frame.maxX == panel.buttonOrigin.x + side)
         #expect(panel.frame.maxX <= screenFrames[0].maxX)
         #expect(panel.dropView.cellRect(at: 0).minX == side * 4)
@@ -125,7 +127,7 @@ import LikeButtonCore
         // Dragged while open, the button is not turned under the pointer: the window
         // moves as it is, and the place of its first cell is what is kept.
         panel.setFrameOrigin(NSPoint(x: 400, y: 300))
-        #expect(panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .leftward)
         #expect(preferences.buttonOrigin == NSPoint(x: 400 + side * 4, y: 300))
     }
 
@@ -187,25 +189,158 @@ import LikeButtonCore
     @Test func aCollapsedButtonTurnsWhereItIsPutAndKeepsItsFirstCellInPlace() async throws {
         let side = ReactionDropView.cellSize
         let panel = panel()
-        #expect(panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .leftward)
         let origin = NSPoint(x: 400 + side * 4, y: 300)
 
         // Moved as a window, collapsed: the first cell is where the window put it.
         panel.setFrameOrigin(NSPoint(x: 400, y: 300))
         #expect(panel.buttonOrigin == origin)
-        #expect(!panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .rightward)
         #expect(panel.frame.origin == origin)
 
         // Left open by the right edge, it turns when it collapses.
         panel.dropView.expand()
         panel.setFrameOrigin(NSPoint(x: 1512 - side, y: 300))
-        #expect(!panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .rightward)
         panel.dropView.collapse()
         // Other tests share the main thread, so the collapse is waited out, not timed.
         for _ in 0..<200 where !panel.dropView.isCollapsed { try await Task.sleep(for: .milliseconds(50)) }
         #expect(panel.dropView.isCollapsed)
-        #expect(panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .leftward)
         #expect(panel.buttonOrigin == NSPoint(x: 1512 - side, y: 300))
         #expect(panel.frame.maxX == 1512)
+    }
+
+    // MARK: In a column
+
+    @Test func theOrientationIsKeptAndAnythingElseReadsAsARow() throws {
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        #expect(preferences.buttonOrientation == .horizontal)
+        preferences.buttonOrientation = .vertical
+        #expect(Preferences(defaults: preferences.defaults).buttonOrientation == .vertical)
+        #expect(preferences.defaults.string(forKey: Preferences.buttonOrientationKey) == "vertical")
+        for malformed in ["diagonal", "", 1] as [Any] {
+            preferences.defaults.set(malformed, forKey: Preferences.buttonOrientationKey)
+            #expect(preferences.buttonOrientation == .horizontal, "\(malformed)")
+        }
+        // A panel given the preferences opens as they say.
+        preferences.buttonOrientation = .vertical
+        #expect(panel(preferences).orientation == .vertical)
+    }
+
+    @Test func aColumnOpensUpwardOnlyWhereItsCellsFitAboveAndNotBelow() {
+        let side = ReactionDropView.cellSize
+        let direction = { (y: CGFloat, count: Int) in
+            ReactionPanel.openingDirection(
+                buttonOrigin: NSPoint(x: 700, y: y), reactionCount: count, orientation: .vertical, screenFrames: self.screenFrames
+            )
+        }
+        #expect(direction(600, 5) == .downward)
+        // The last place its five cells fit below the first, and the one after.
+        #expect(direction(4 * side, 5) == .downward)
+        #expect(direction(4 * side - 1, 5) == .upward)
+        #expect(direction(0, 5) == .upward)
+        // A column taller than its screen has room on neither side and opens downward.
+        let short = [NSRect(x: 0, y: 0, width: 1512, height: 4 * side)]
+        #expect(ReactionPanel.openingDirection(
+            buttonOrigin: NSPoint(x: 700, y: side), reactionCount: 9, orientation: .vertical, screenFrames: short
+        ) == .downward)
+        // On no screen at all.
+        #expect(ReactionPanel.openingDirection(
+            buttonOrigin: NSPoint(x: 5000, y: 400), reactionCount: 5, orientation: .vertical, screenFrames: self.screenFrames
+        ) == .downward)
+    }
+
+    @Test func aColumnLiesBelowItsFirstCellOrAboveItByTheFootOfTheScreen() {
+        let side = ReactionDropView.cellSize
+        let panel = ReactionPanel(
+            reactions: reactions, orientation: .vertical, screenFrames: screenFrames, mainVisibleFrame: screenFrames[0]
+        )
+
+        // Never moved, the button is low by the right edge of the main screen, and opens up into it.
+        #expect(panel.buttonOrigin == ReactionPanel.defaultButtonOrigin(mainVisibleFrame: screenFrames[0]))
+        #expect(panel.dropView.openingDirection == .upward)
+        #expect(panel.frame == NSRect(origin: panel.buttonOrigin, size: NSSize(width: side, height: side * 5)))
+        #expect(panel.dropView.frame.size == panel.frame.size)
+
+        // With room below, the first cell is the highest and the others run down from it.
+        panel.move(buttonTo: NSPoint(x: 700, y: 600))
+        #expect(panel.dropView.openingDirection == .downward)
+        #expect(panel.buttonOrigin == NSPoint(x: 700, y: 600))
+        #expect(panel.frame == NSRect(x: 700, y: 600 - side * 4, width: side, height: side * 5))
+        #expect(panel.dropView.cellRect(at: 0).minY == side * 4)
+        #expect(panel.dropView.cellRect(at: 4).minY == 0)
+        // Collapsed, only the first cell answers.
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: 10, y: side * 4.5)) == 0)
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: 10, y: side * 0.5)) == nil)
+        panel.dropView.expand()
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: 10, y: side * 0.5)) == 4)
+        #expect(panel.dropView.reactionIndex(at: NSPoint(x: 10, y: side * 3.5)) == 1)
+    }
+
+    @Test func turningTheButtonKeepsItsFirstCellWhereItIsAndRecordsNoMove() throws {
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let side = ReactionDropView.cellSize
+        let panel = panel(preferences)
+        panel.move(buttonTo: NSPoint(x: 700, y: 600))
+        #expect(panel.frame == NSRect(x: 700, y: 600, width: side * 5, height: side))
+
+        panel.orientation = .vertical
+        #expect(panel.buttonOrigin == NSPoint(x: 700, y: 600))
+        #expect(panel.frame == NSRect(x: 700, y: 600 - side * 4, width: side, height: side * 5))
+        #expect(panel.dropView.openingDirection == .downward)
+
+        // By the right edge a row opens leftward, and turned back the first cell stays put.
+        panel.move(buttonTo: NSPoint(x: 1512 - side, y: 600))
+        #expect(panel.dropView.openingDirection == .downward)
+        panel.orientation = .horizontal
+        #expect(panel.dropView.openingDirection == .leftward)
+        #expect(panel.buttonOrigin == NSPoint(x: 1512 - side, y: 600))
+        #expect(panel.frame == NSRect(x: 1512 - side * 5, y: 600, width: side * 5, height: side))
+        // Only the person's move was recorded, and the turns moved nothing of it.
+        #expect(preferences.buttonOrigin == NSPoint(x: 1512 - side, y: 600))
+    }
+
+    @Test func inAColumnAReactionsNameGoesBesideItsCell() {
+        let side = ReactionDropView.cellSize
+        let panel = ReactionPanel(
+            reactions: reactions, orientation: .vertical, screenFrames: screenFrames, mainVisibleFrame: screenFrames[0]
+        )
+        panel.move(buttonTo: NSPoint(x: 700, y: 600))
+        let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
+        defer { pasteboard.releaseGlobally() }
+        // The fourth reaction, the second cell from the foot of a column opening downward.
+        let drag = DragStub(pasteboard: pasteboard, location: NSPoint(x: side / 2, y: side * 1.5))
+        _ = panel.dropView.draggingEntered(drag)
+        #expect(panel.shownName == "Read Later")
+        let label = panel.nameLabelFrame
+        #expect(label.maxX == 700 - ReactionNameLabel.gap)
+        #expect(abs(label.midY - (panel.frame.minY + side * 1.5)) <= 0.5, "to the nearest whole point")
+
+        // Turned while it is shown, the name goes with its cell, above the row.
+        panel.orientation = .horizontal
+        #expect(panel.nameLabelFrame.minY == 600 + side + ReactionNameLabel.gap)
+        #expect(abs(panel.nameLabelFrame.midX - (700 + side * 3.5)) <= 0.5)
+        panel.dropView.draggingExited(drag)
+    }
+
+    @Test func inAColumnANameGoesRightOfACellByTheLeftEdgeAndStaysOnTheScreenUpAndDown() {
+        let screen = screenFrames[0]
+        let side = ReactionDropView.cellSize
+        let size = ReactionNameLabel.size(of: "Read Later")
+        let cell = { (x: CGFloat, y: CGFloat) in NSRect(x: x, y: y, width: side, height: side) }
+        let origin = { (cell: NSRect) in
+            ReactionNameLabel.origin(ofLabelSized: size, naming: cell, on: screen, orientation: .vertical)
+        }
+        #expect(origin(cell(700, 400)) == NSPoint(
+            x: 700 - ReactionNameLabel.gap - size.width, y: (400 + side / 2 - size.height / 2).rounded()
+        ))
+        // No room on the left: on the right.
+        #expect(origin(cell(0, 400)).x == side + ReactionNameLabel.gap)
+        // By the top and the foot of the screen it is moved in.
+        #expect(origin(cell(700, screen.maxY - 10)).y == screen.maxY - ReactionNameLabel.screenMargin - size.height)
+        #expect(origin(cell(700, -40)).y == ReactionNameLabel.screenMargin)
     }
 }

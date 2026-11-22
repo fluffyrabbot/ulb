@@ -6,6 +6,7 @@ import LikeButtonHost
 struct Preferences {
     static let clickActionKey = "ClickAction"
     static let buttonOriginKey = "ButtonOrigin"
+    static let buttonOrientationKey = "ButtonOrientation"
     static let symbolStyleKey = "SymbolStyle"
     static let historyGroupingKey = "HistoryGrouping"
     static let historyLayoutKey = "HistoryLayout"
@@ -28,6 +29,13 @@ struct Preferences {
     var clickAction: ClickAction {
         get { defaults.string(forKey: Self.clickActionKey).flatMap(ClickAction.init(rawValue:)) ?? .showHistory }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.clickActionKey) }
+    }
+
+    /// Whether the button opens in a row or in a column: in a row, unless the person
+    /// chose otherwise.
+    var buttonOrientation: ButtonOrientation {
+        get { defaults.string(forKey: Self.buttonOrientationKey).flatMap(ButtonOrientation.init(rawValue:)) ?? .horizontal }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.buttonOrientationKey) }
     }
 
     /// Whether reactions are drawn as their emoji or as their icons. The native

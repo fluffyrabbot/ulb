@@ -74,14 +74,28 @@ final class ReactionNameLabel: NSPanel {
     }
 
     /// Where a label of a size goes to name a cell, both in the coordinates of the
-    /// screens: centred above the cell, or below it where the screen has no room above,
-    /// and moved sideways as far as keeps it on the screen.
-    static func origin(ofLabelSized size: NSSize, naming cell: NSRect, on screen: NSRect) -> NSPoint {
-        let above = cell.maxY + gap
-        let y = above + size.height + screenMargin <= screen.maxY ? above : cell.minY - gap - size.height
-        let leftmost = screen.minX + screenMargin
-        let rightmost = max(leftmost, screen.maxX - screenMargin - size.width)
-        return NSPoint(x: min(max((cell.midX - size.width / 2).rounded(), leftmost), rightmost), y: y)
+    /// screens, clear of the cells beside it. In a row: centred above the cell, or below
+    /// it where the screen has no room above, and moved sideways as far as keeps it on
+    /// the screen. In a column: centred to the left of the cell, or to its right where
+    /// the screen has no room on the left, and moved up or down as far as keeps it on
+    /// the screen.
+    static func origin(
+        ofLabelSized size: NSSize, naming cell: NSRect, on screen: NSRect, orientation: ButtonOrientation = .horizontal
+    ) -> NSPoint {
+        switch orientation {
+        case .horizontal:
+            let above = cell.maxY + gap
+            let y = above + size.height + screenMargin <= screen.maxY ? above : cell.minY - gap - size.height
+            let leftmost = screen.minX + screenMargin
+            let rightmost = max(leftmost, screen.maxX - screenMargin - size.width)
+            return NSPoint(x: min(max((cell.midX - size.width / 2).rounded(), leftmost), rightmost), y: y)
+        case .vertical:
+            let left = cell.minX - gap - size.width
+            let x = left >= screen.minX + screenMargin ? left : cell.maxX + gap
+            let lowest = screen.minY + screenMargin
+            let highest = max(lowest, screen.maxY - screenMargin - size.height)
+            return NSPoint(x: x, y: min(max((cell.midY - size.height / 2).rounded(), lowest), highest))
+        }
     }
 
     /// The label's shape, drawn as the button's is.

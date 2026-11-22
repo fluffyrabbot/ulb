@@ -43,6 +43,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let history: History
     private let preferences = Preferences()
     private let clickController: ClickController
+    private let buttonOrientation: ButtonOrientationController
     private let recordingController: RecordingController
     private let loginItemController = LoginItemController()
     private let updateController: UpdateController
@@ -75,6 +76,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         captureController = CaptureController(store: store)
         history = History(store: store, catalog: catalog, preferences: preferences, snapshot: snapshot)
         clickController = ClickController(preferences: preferences, captureController: captureController)
+        buttonOrientation = ButtonOrientationController(preferences: preferences)
         recordingController = RecordingController(preferences: preferences)
         updateController = UpdateController(driver: updateDriver)
         storeLocation = StoreLocationController(directory: storeDirectory)
@@ -142,6 +144,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         // The button's tool tip says what a click on it does.
         panel.dropView.toolTip = clickController.clickAction.buttonToolTip
         clickController.clickActionDidChange = { [weak panel] action in panel?.dropView.toolTip = action.buttonToolTip }
+        buttonOrientation.orientationDidChange = { [weak panel] orientation in panel?.orientation = orientation }
         catalog.observe { [weak self] in self?.reactionsDidChange() }
 
         // The native messaging host is another process; it announces what it stores.
@@ -402,6 +405,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                 storeLocation: storeLocation,
                 browserConnection: browserConnection,
                 recordingController: recordingController,
+                buttonOrientation: buttonOrientation,
                 loginItemController: loginItemController,
                 updateController: updateController,
                 registrationStatus: {

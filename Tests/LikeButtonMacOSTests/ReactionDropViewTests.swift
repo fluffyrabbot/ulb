@@ -17,6 +17,7 @@ import LikeButtonCore
         let size = ReactionDropView.expandedSize(reactionCount: 5)
         #expect(size.width == ReactionDropView.cellSize * 5)
         #expect(size.height == ReactionDropView.cellSize)
+        #expect(ReactionDropView.expandedSize(reactionCount: 5, orientation: .vertical) == NSSize(width: size.height, height: size.width))
     }
 
     @Test func dragOperationIsNeverMove() {

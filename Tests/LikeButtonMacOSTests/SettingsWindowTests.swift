@@ -287,6 +287,26 @@ import LikeButtonHost
         #expect(controller.clickAction == .saveClipboard)
     }
 
+    @Test func howTheButtonOpensIsChosenInTheSettingsKeptAndToldToTheButton() throws {
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let controller = ButtonOrientationController(preferences: preferences)
+        var told: [ButtonOrientation] = []
+        controller.orientationDidChange = { told.append($0) }
+        #expect(controller.orientation == .horizontal)
+
+        nonisolated(unsafe) var changeCount = 0
+        withObservationTracking { _ = controller.orientation } onChange: { changeCount += 1 }
+        controller.orientation = .vertical
+        // Choosing what is already chosen tells nothing.
+        controller.orientation = .vertical
+
+        #expect(changeCount == 1)
+        #expect(told == [.vertical])
+        #expect(preferences.buttonOrientation == .vertical)
+        #expect(ButtonOrientation.allCases.map(\.title) == ["In a Row", "In a Column"])
+    }
+
     @Test func howReactionsAreDrawnIsTheCatalogsOwnSetting() throws {
         let fixture = try Fixture()
         fixture.catalog.symbolStyle = .icons

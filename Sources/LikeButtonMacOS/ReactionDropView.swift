@@ -6,8 +6,8 @@ import LikeButtonCore
 /// Collapsed, only the first reaction is drawn. Content dragged over the button
 /// expands it; dropping on a cell saves the content under that reaction. A click on
 /// a cell is reported to the click handler, which decides what it does. Dragging the
-/// button moves it. The cells after the first lie to its right, or to its left where
-/// the panel finds no room on the right (see `opensLeftward`).
+/// button moves it. The cells after the first lie in a row to its right or left, or in
+/// a column below or above it, as the panel finds room (see `openingDirection`).
 final class ReactionDropView: NSView {
     static let cellSize: CGFloat = 52
     /// How long the pointer rests on the collapsed button before it opens, so that a
@@ -17,8 +17,12 @@ final class ReactionDropView: NSView {
     static let expansionDuration: TimeInterval = 0.18
 
     /// The view keeps this size in both states so the panel never resizes mid-drag.
-    static func expandedSize(reactionCount: Int) -> NSSize {
-        NSSize(width: cellSize * CGFloat(max(reactionCount, 1)), height: cellSize)
+    static func expandedSize(reactionCount: Int, orientation: ButtonOrientation = .horizontal) -> NSSize {
+        let length = cellSize * CGFloat(max(reactionCount, 1))
+        switch orientation {
+        case .horizontal: return NSSize(width: length, height: cellSize)
+        case .vertical: return NSSize(width: cellSize, height: length)
+        }
     }
 
     /// The operation offered to a drag source: never a move, which would let the
@@ -45,13 +49,13 @@ final class ReactionDropView: NSView {
         didSet { needsDisplay = true }
     }
 
-    /// Whether the cells after the first lie to its left rather than its right, so
-    /// that a button near the right edge of a screen opens toward the screen's
-    /// interior. The first cell is then the rightmost, and collapsed it alone is drawn
-    /// either way.
-    var opensLeftward = false {
+    /// The way the cells after the first lie from it, so that a button near the edge
+    /// of a screen opens toward the screen's interior. Opening leftward the first cell
+    /// is the rightmost, opening upward the lowest; collapsed it alone is drawn either
+    /// way. The panel makes the view as long as its orientation needs.
+    var openingDirection = OpeningDirection.rightward {
         didSet {
-            guard opensLeftward != oldValue else { return }
+            guard openingDirection != oldValue else { return }
             needsDisplay = true
             updateTrackingAreas()
         }
@@ -110,17 +114,26 @@ final class ReactionDropView: NSView {
 
     // MARK: Geometry
 
+    /// Whether the cells are counted from the far end of the view: the first cell is
+    /// the rightmost of a row opening leftward and the highest of a column opening
+    /// downward, as the view's coordinates rise upward.
+    private var countsFromFarEnd: Bool { openingDirection == .leftward || openingDirection == .downward }
+
     func cellRect(at index: Int) -> NSRect {
-        let place = opensLeftward ? max(reactions.count, 1) - 1 - index : index
-        return NSRect(x: Self.cellSize * CGFloat(place), y: 0, width: Self.cellSize, height: Self.cellSize)
+        let place = CGFloat(countsFromFarEnd ? max(reactions.count, 1) - 1 - index : index)
+        switch openingDirection.orientation {
+        case .horizontal: return NSRect(x: Self.cellSize * place, y: 0, width: Self.cellSize, height: Self.cellSize)
+        case .vertical: return NSRect(x: 0, y: Self.cellSize * place, width: Self.cellSize, height: Self.cellSize)
+        }
     }
 
     /// The index of the visible reaction cell containing a point in view coordinates.
     func reactionIndex(at point: NSPoint) -> Int? {
         guard bounds.contains(point) else { return nil }
         guard !reactions.isEmpty else { return nil }
-        let place = min(Int(point.x / Self.cellSize), reactions.count - 1)
-        let index = opensLeftward ? reactions.count - 1 - place : place
+        let along = openingDirection.orientation == .horizontal ? point.x : point.y
+        let place = min(Int(along / Self.cellSize), reactions.count - 1)
+        let index = countsFromFarEnd ? reactions.count - 1 - place : place
         return isExpanded || index == 0 ? index : nil
     }
 
@@ -132,7 +145,9 @@ final class ReactionDropView: NSView {
         let first = cellRect(at: 0)
         let minX = first.minX + (bounds.minX - first.minX) * drawnExpansion
         let maxX = first.maxX + (bounds.maxX - first.maxX) * drawnExpansion
-        return NSRect(x: minX, y: 0, width: maxX - minX, height: Self.cellSize)
+        let minY = first.minY + (bounds.minY - first.minY) * drawnExpansion
+        let maxY = first.maxY + (bounds.maxY - first.maxY) * drawnExpansion
+        return NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     // MARK: State
