@@ -151,8 +151,9 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     }
 
     /// The application an item came from: the one it was dragged out of or the browser
-    /// that saved it. What was saved from the clipboard has none on record and is
-    /// gathered as Clipboard, which is at least how it came.
+    /// that saved it. What was saved from the clipboard has one on record only where
+    /// its origin was noted (see `ClipboardOriginController`), and is otherwise gathered
+    /// as Clipboard, which is at least how it came.
     static func application(of item: Item) -> String? {
         if let name = item.provenance.application?.name, !name.isEmpty { return name }
         return item.provenance.method == .clipboard ? "Clipboard" : nil
