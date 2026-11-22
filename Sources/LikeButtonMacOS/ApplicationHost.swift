@@ -16,8 +16,32 @@ extension NativeMessagingHost {
             isStoreMissing: isStoreMissing,
             symbolStyle: { Preferences().symbolStyle },
             recording: .ofApplication(),
+            reactionBar: .ofApplication(),
             browserDidConnect: BrowserContact.recorder(),
             picture: { ReactionArtwork.pictureData(from: $0, side: browserPictureSide) }
+        )
+    }
+}
+
+extension ReactionBarSetting {
+    /// The setting as the application keeps it, in its preferences, read and set as
+    /// the record's is (see `RecordingSetting.ofApplication`).
+    static func ofApplication(
+        defaults: @escaping @Sendable () -> UserDefaults = { .standard },
+        settingsDidChange: @escaping @Sendable () -> Void = {
+            DistributedNotificationCenter.default().postNotificationName(
+                NativeMessagingHost.settingsDidChangeNotification, object: nil, userInfo: nil, deliverImmediately: true
+            )
+        }
+    ) -> ReactionBarSetting {
+        ReactionBarSetting(
+            orientation: { Preferences(defaults: defaults()).reactionBarOrientation },
+            setOrientation: { orientation in
+                let preferences = Preferences(defaults: defaults())
+                preferences.reactionBarOrientation = orientation
+                preferences.defaults.synchronize()
+                settingsDidChange()
+            }
         )
     }
 }

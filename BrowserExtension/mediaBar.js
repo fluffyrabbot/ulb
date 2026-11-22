@@ -1,6 +1,8 @@
 // The reaction bar: on a right-click over an image, a video, a link or selected text,
 // a bar of the application's reactions beside the pointer, to the left of where the
 // browser opens its own menu; a click on a reaction saves what was under the pointer.
+// It is a row, or a column where the person chose one in the application; every reply
+// of the application says which.
 //
 // On X it runs with xDom.js on every page, since X covers each image with a link and
 // plays each video from an address only its own page can read, so the browser's menu
@@ -33,6 +35,8 @@
   const SAVED_DELAY = 700;
   /** How long a message stays shown before the bar closes, in milliseconds. */
   const MESSAGE_DELAY = 4000;
+  /** The height kept free below a column for a message, so one shown does not push the bar out of the window. */
+  const MESSAGE_ROOM = 40;
 
   const STYLE = `
     :host { all: initial; }
@@ -57,6 +61,14 @@
       box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
     }
     .reactions:empty { display: none; }
+    /* A column: as many cells high as the window has room for, then another column. */
+    .bar[data-orientation="vertical"] { align-items: center; }
+    .bar[data-orientation="vertical"] .reactions:not(:empty) {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: ${CELL_SIZE}px;
+    }
+    .bar[data-orientation="vertical"] .message { width: max-content; max-width: 220px; }
     button {
       all: unset;
       box-sizing: border-box;
@@ -112,6 +124,30 @@
    */
   let reactions = null;
   let revision = null;
+  /** How the application last said the bar is laid out: "horizontal", a row, or "vertical", a column. */
+  let orientation = "horizontal";
+
+  /** The orientation a reply says, or null when it says none, as an application from before the choice. */
+  function orientationOf(reply) {
+    const said = reply?.reactionBarOrientation;
+    return said === "vertical" || said === "horizontal" ? said : null;
+  }
+
+  /**
+   * Lays the reactions out as the orientation says. A column is as many cells high as
+   * fit in the window with room for a message, and runs on into another beside it.
+   */
+  function arrange(bar, group) {
+    bar.dataset.orientation = orientation;
+    if (orientation !== "vertical") {
+      group.style.gridTemplateRows = "";
+      return;
+    }
+    const room = document.documentElement.clientHeight - 2 * MARGIN - MESSAGE_ROOM;
+    const perColumn = Math.max(1, Math.floor(room / CELL_SIZE));
+    const rows = Math.max(1, Math.min(group.childElementCount, perColumn));
+    group.style.gridTemplateRows = `repeat(${rows}, ${CELL_SIZE}px)`;
+  }
 
   /** The element drawing a reaction: the picture the application sent, or the emoji. */
   function face(reaction) {
@@ -253,9 +289,10 @@
   };
 
   /**
-   * Where the bar goes: its right edge just left of the pointer and its middle level
-   * with it. Where that leaves too little room, it goes right of the pointer; it is
-   * always kept inside the window.
+   * Where the bar goes: its right edge just left of the pointer and its first cell
+   * level with it, so a row's middle is and a column runs down from it. Where that
+   * leaves too little room, it goes right of the pointer; it is always kept inside the
+   * window.
    */
   function place(bar, x, y) {
     // Measured at the left edge, where it has the whole window's width to lay out in.
@@ -386,6 +423,7 @@
         });
         group.append(button);
       }
+      arrange(bar, group);
       place(bar, x, y);
     };
 
@@ -394,6 +432,9 @@
     else showMessage("Loading reactions…");
     ask({ type: REACTIONS_MESSAGE_TYPE }).then((reply) => {
       if (disposed) return;
+      const said = orientationOf(reply);
+      const turned = said !== null && said !== orientation;
+      if (said !== null) orientation = said;
       if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
         if (cached) return;
         showMessage(reply.error ?? "The reactions could not be loaded.", "error");
@@ -403,7 +444,14 @@
       const changed = !cached || reply.revision !== revision;
       reactions = reply.reactions;
       revision = reply.revision ?? null;
-      if (!changed) return;
+      if (!changed) {
+        // The same reactions, laid out the other way since this page last heard.
+        if (turned) {
+          arrange(bar, group);
+          place(bar, x, y);
+        }
+        return;
+      }
       // Nothing has been clicked yet unless the buttons are disabled by a save.
       if (cached && group.querySelector("button:disabled")) return;
       group.replaceChildren();

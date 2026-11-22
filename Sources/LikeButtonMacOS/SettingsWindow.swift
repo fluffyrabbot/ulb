@@ -48,6 +48,8 @@ final class SettingsWindow: NSWindow {
     ///     over the preferences the click controller keeps its setting in.
     ///   - buttonOrientation: whether the button opens in a row or a column; nil for
     ///     one over the preferences the click controller keeps its setting in.
+    ///   - reactionBarOrientation: whether the reaction bar in the browser is laid out
+    ///     in a row or a column; nil for one over those same preferences.
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
     ///     browser's host adds to.
     ///   - loginItemController: manages Start at Login; nil for the system login item.
@@ -62,7 +64,8 @@ final class SettingsWindow: NSWindow {
         storeLocation: StoreLocationController? = nil,
         browserConnection: BrowserConnection? = nil,
         recordingController: RecordingController? = nil,
-        buttonOrientation: ButtonOrientationController? = nil,
+        buttonOrientation: OrientationController? = nil,
+        reactionBarOrientation: OrientationController? = nil,
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
@@ -70,7 +73,8 @@ final class SettingsWindow: NSWindow {
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
-        let buttonOrientation = buttonOrientation ?? ButtonOrientationController(preferences: clickController.preferences)
+        let buttonOrientation = buttonOrientation ?? OrientationController.button(clickController.preferences)
+        let reactionBarOrientation = reactionBarOrientation ?? OrientationController.reactionBar(clickController.preferences)
         let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory)
         let browserConnection = browserConnection
             ?? BrowserConnection(preferences: clickController.preferences, register: registerWithBrowsers)
@@ -100,6 +104,7 @@ final class SettingsWindow: NSWindow {
                         catalog: catalog,
                         clickController: clickController,
                         buttonOrientation: buttonOrientation,
+                        reactionBarOrientation: reactionBarOrientation,
                         storeLocation: storeLocation,
                         loginItem: loginItemController,
                         updates: updateController
@@ -199,16 +204,20 @@ final class SettingsWindow: NSWindow {
 
 // MARK: - General
 
-/// The General pane: what a click on the button does, whether it opens in a row or a
-/// column, how reactions are drawn, the keys that save the clipboard, and the folder
-/// the items are kept in.
+/// The General pane: what a click on the button does, whether it and the reaction bar
+/// in the browser open in a row or a column, how reactions are drawn, the keys that
+/// save the clipboard, and the folder the items are kept in.
 struct GeneralSettingsView: View {
     @Bindable var catalog: ReactionCatalog
     @Bindable var clickController: ClickController
-    @Bindable var buttonOrientation: ButtonOrientationController
+    @Bindable var buttonOrientation: OrientationController
+    @Bindable var reactionBarOrientation: OrientationController
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
+
+    /// What the pane says of the reaction bar in the browser.
+    static let reactionBarNote = "Beside the pointer when you right-click in the browser. The extension’s toolbar button has the same choice."
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
@@ -220,7 +229,14 @@ struct GeneralSettingsView: View {
                     ForEach(ClickAction.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Picker("The button opens", selection: $buttonOrientation.orientation) {
-                    ForEach(ButtonOrientation.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Picker(selection: $reactionBarOrientation.orientation) {
+                    ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("The reaction bar opens")
+                    Text(Self.reactionBarNote)
                 }
                 .pickerStyle(.segmented)
                 Picker(selection: $catalog.symbolStyle) {

@@ -7,6 +7,7 @@ struct Preferences {
     static let clickActionKey = "ClickAction"
     static let buttonOriginKey = "ButtonOrigin"
     static let buttonOrientationKey = "ButtonOrientation"
+    static let reactionBarOrientationKey = "ReactionBarOrientation"
     static let symbolStyleKey = "SymbolStyle"
     static let historyGroupingKey = "HistoryGrouping"
     static let historyLayoutKey = "HistoryLayout"
@@ -33,9 +34,17 @@ struct Preferences {
 
     /// Whether the button opens in a row or in a column: in a row, unless the person
     /// chose otherwise.
-    var buttonOrientation: ButtonOrientation {
-        get { defaults.string(forKey: Self.buttonOrientationKey).flatMap(ButtonOrientation.init(rawValue:)) ?? .horizontal }
+    var buttonOrientation: Orientation {
+        get { defaults.string(forKey: Self.buttonOrientationKey).flatMap(Orientation.init(rawValue:)) ?? .horizontal }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Self.buttonOrientationKey) }
+    }
+
+    /// Whether the reaction bar in the browser is laid out in a row or a column: in a
+    /// row, unless the person chose otherwise. The native messaging host, the same
+    /// executable, reads the same setting, and sets it when the choice in the browser asks.
+    var reactionBarOrientation: Orientation {
+        get { defaults.string(forKey: Self.reactionBarOrientationKey).flatMap(Orientation.init(rawValue:)) ?? .horizontal }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.reactionBarOrientationKey) }
     }
 
     /// Whether reactions are drawn as their emoji or as their icons. The native

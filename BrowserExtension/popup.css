@@ -109,6 +109,24 @@ h2 {
   flex: none;
 }
 
+/* The choice of a row or a column, side by side under the bar's switch. */
+#reaction-bar-orientation {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+#reaction-bar-orientation legend {
+  float: left;
+  width: 100%;
+  padding: 4px 0 0;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+}
+
 #reaction-bar label:has(input:disabled),
 #external-reactions label:has(input:disabled),
 #posts-seen label:has(input:disabled) {

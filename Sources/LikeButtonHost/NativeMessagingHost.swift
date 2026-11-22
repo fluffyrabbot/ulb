@@ -60,6 +60,8 @@ package struct NativeMessagingHost: Sendable {
     let symbolStyle: @Sendable () -> SymbolStyle
     /// Which external reactions are recorded, as the application keeps it.
     let recording: RecordingSetting
+    /// Whether the reaction bar is laid out in a row or a column, as the application keeps it.
+    let reactionBar: ReactionBarSetting
     let downloader: MediaDownloader
     /// Where the counts of posts seen and reactions given are kept.
     let rates: ReactionRateFile
@@ -81,6 +83,7 @@ package struct NativeMessagingHost: Sendable {
         isStoreMissing: Bool = false,
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
+        reactionBar: ReactionBarSetting = .row,
         downloader: MediaDownloader,
         rates: ReactionRateFile,
         ratesDidChange: @escaping @Sendable () -> Void = {},
@@ -96,6 +99,7 @@ package struct NativeMessagingHost: Sendable {
         self.isStoreMissing = isStoreMissing
         self.symbolStyle = symbolStyle
         self.recording = recording
+        self.reactionBar = reactionBar
         self.downloader = downloader
         self.application = application
         self.itemsDidChange = itemsDidChange
@@ -125,6 +129,7 @@ package struct NativeMessagingHost: Sendable {
         isStoreMissing: Bool = false,
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
+        reactionBar: ReactionBarSetting,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
@@ -133,6 +138,7 @@ package struct NativeMessagingHost: Sendable {
             isStoreMissing: isStoreMissing,
             symbolStyle: symbolStyle,
             recording: RecordingSetting.replaced() ?? recording,
+            reactionBar: ReactionBarSetting.replaced() ?? reactionBar,
             downloader: .live,
             rates: .located(in: BrowserIntegration.supportDirectory()),
             ratesDidChange: ratesAnnouncement(),
@@ -274,6 +280,7 @@ package struct NativeMessagingHost: Sendable {
         reply.recordsExternalReactions = choice.isRecording
         reply.includedExternalReactions = choice.included.map(\.rawValue).sorted()
         reply.countsPostsSeen = choice.countsPostsSeen
+        reply.reactionBarOrientation = reactionBar.orientation()
         if reply.reactions != nil { reply.reactions = reactions }
         return reply
     }
@@ -401,6 +408,15 @@ package struct NativeMessagingHost: Sendable {
                 return BrowserReply(ok: true)
             } catch {
                 HostLog.error("Keeping the setting of the count failed: \(String(describing: error))")
+                return .failure(.settingNotKept)
+            }
+
+        case .setReactionBarOrientation(let orientation):
+            do {
+                try reactionBar.setOrientation(orientation)
+                return BrowserReply(ok: true)
+            } catch {
+                HostLog.error("Keeping the orientation of the reaction bar failed: \(String(describing: error))")
                 return .failure(.settingNotKept)
             }
         }

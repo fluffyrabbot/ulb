@@ -376,6 +376,11 @@ export function isCounting(stored) {
   return stored === true;
 }
 
+/** The request to lay the reaction bar out in a row, "horizontal", or a column, "vertical", in the application. */
+export function setReactionBarOrientationRequest(orientation) {
+  return { version: PROTOCOL_VERSION, action: "set-reaction-bar-orientation", orientation };
+}
+
 /** The request to turn the count of posts seen on or off, in the application. */
 export function setCountingSeenRequest(counting) {
   return { version: PROTOCOL_VERSION, action: "set-counting-seen", counting };

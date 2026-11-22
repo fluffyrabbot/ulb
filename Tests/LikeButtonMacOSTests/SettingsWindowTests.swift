@@ -290,8 +290,8 @@ import LikeButtonHost
     @Test func howTheButtonOpensIsChosenInTheSettingsKeptAndToldToTheButton() throws {
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        let controller = ButtonOrientationController(preferences: preferences)
-        var told: [ButtonOrientation] = []
+        let controller = OrientationController.button(preferences)
+        var told: [Orientation] = []
         controller.orientationDidChange = { told.append($0) }
         #expect(controller.orientation == .horizontal)
 
@@ -304,7 +304,7 @@ import LikeButtonHost
         #expect(changeCount == 1)
         #expect(told == [.vertical])
         #expect(preferences.buttonOrientation == .vertical)
-        #expect(ButtonOrientation.allCases.map(\.title) == ["In a Row", "In a Column"])
+        #expect(Orientation.allCases.map(\.title) == ["In a Row", "In a Column"])
     }
 
     @Test func howReactionsAreDrawnIsTheCatalogsOwnSetting() throws {
