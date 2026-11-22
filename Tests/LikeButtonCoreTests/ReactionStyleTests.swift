@@ -61,6 +61,7 @@ import Testing
             let customCount: Int
             let style: String
             let lines: [String]
+            let applicationAddress: String
         }
 
         let sets: [Case]
@@ -80,6 +81,9 @@ import Testing
             let style = ReactionStyle(of: set)
             #expect(style.title == fixture.style, "\(fixture.code)")
             #expect(style.lines == fixture.lines, "\(fixture.code)")
+            #expect(set.applicationAddress == fixture.applicationAddress, "\(fixture.code)")
+            let offered = ReactionSet(applicationAddress: try #require(URL(string: fixture.applicationAddress)))
+            #expect(offered == set, "\(fixture.code)")
         }
         #expect(fixtures.notCodes.count >= 20)
         for text in fixtures.notCodes {
@@ -104,6 +108,48 @@ import Testing
 
         for text in ["https://example.com/button/", "https://example.com/button/#install", "https://example.com/button/#set=", "https://example.com/button/?set=1.0.1", "https://example.com/button/#set=1.0.x"] {
             #expect(ReactionSet(address: try #require(URL(string: text))) == nil, "\(text)")
+        }
+    }
+
+    @Test func aSetIsOfferedToTheApplicationByAnAddressOfItsOwnScheme() throws {
+        let set = ReactionSet(entries: ReactionSet.standard.entries, customCount: 2)
+        #expect(set.applicationAddress == "universal-like-button://set/1.2.1.2.3.4.5")
+        // A scheme is read whatever its case, as a browser may write it.
+        #expect(ReactionSet(applicationAddress: try #require(URL(string: "Universal-Like-Button://set/1.2.1.2.3.4.5"))) == set)
+        // A number no entry has is left out, as in any code.
+        let later = ReactionSet(applicationAddress: try #require(URL(string: "universal-like-button://set/1.0.1.9999")))
+        #expect(later?.entries.map(\.id) == ["thumbs-up"])
+
+        let none = [
+            "universal-like-button://set/", "universal-like-button://set", "universal-like-button://set/1.0.x",
+            "universal-like-button://set/2.0.1", "universal-like-button://set/1.0.1/2", "universal-like-button://save/1.0.1",
+            "universal-like-button://SET/1.0.1", "universal-like-button:1.0.1", "universal-like-button:///1.0.1",
+            "universal-like-button://set?1.0.1", "universal-like-button://set#set=1.0.1",
+            "https://set/1.0.1", "like-button://set/1.0.1", "file:///set/1.0.1",
+        ]
+        for text in none {
+            #expect(ReactionSet(applicationAddress: try #require(URL(string: text))) == nil, "\(text)")
+        }
+    }
+
+    @Test func textAPersonCopiedTellsASetAsACodeOrEitherAddress() {
+        let set = ReactionSet(entries: ReactionSet.standard.entries, customCount: 2)
+        let telling = [
+            "1.2.1.2.3.4.5", "  1.2.1.2.3.4.5\n", "https://example.com/button/#set=1.2.1.2.3.4.5",
+            "\thttps://example.com/#set=1.2.1.2.3.4.5 ", "universal-like-button://set/1.2.1.2.3.4.5",
+            "http://localhost:8000/index.html?from=card#set=1.2.1.2.3.4.5",
+        ]
+        for text in telling {
+            #expect(ReactionSet(text: text) == set, "\(text.debugDescription)")
+        }
+        let none = [
+            "", "   ", "Like, Love", "https://example.com/", "https://example.com/#install", "https://example.com/?set=1.0.1",
+            "see https://example.com/#set=1.0.1", "1.0.1 and more", "universal-like-button://save/1.0.1", "2.0.1",
+            "https://example.com/#set=1.0.1" + String(repeating: ".1", count: 1100),
+            String(repeating: " ", count: 10) + String(repeating: "x", count: 3000),
+        ]
+        for text in none {
+            #expect(ReactionSet(text: text) == nil, "\(text.debugDescription)")
         }
     }
 
