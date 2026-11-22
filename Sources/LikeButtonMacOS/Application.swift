@@ -393,8 +393,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                 connection: browserConnection, recording: recordingController, storeLocation: storeLocation
             )
         }
-        NSApplication.shared.activate()
-        gettingStartedWindow?.makeKeyAndOrderFront(nil)
+        gettingStartedWindow?.bringToFront()
     }
 
     /// Opens the settings at a pane, or as they were left.
@@ -420,8 +419,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             )
         }
         if let pane { settingsWindow?.pane = pane }
-        NSApplication.shared.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsWindow?.bringToFront()
     }
 
     @objc private func togglePanel() {
@@ -446,7 +444,6 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                 self?.showReactions()
             }
         }
-        NSApplication.shared.activate()
-        historyWindow?.makeKeyAndOrderFront(nil)
+        historyWindow?.bringToFront()
     }
 }

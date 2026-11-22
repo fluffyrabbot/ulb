@@ -212,7 +212,7 @@ enum StoreFolderPanel {
     /// The store's folder once the person is asked what to do about a chosen folder
     /// that is not there: look again, choose another, or quit (nil).
     static func directoryForMissingStore(_ missing: URL, setting: StoreLocationSetting) -> URL? {
-        NSApplication.shared.activate()
+        NSApplication.shared.activateRegardless()
         while true {
             let alert = NSAlert()
             alert.messageText = "The folder your items are kept in cannot be found."
