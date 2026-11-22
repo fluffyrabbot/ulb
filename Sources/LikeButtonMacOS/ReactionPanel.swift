@@ -7,10 +7,11 @@ import LikeButtonCore
 /// stays visible beside full-screen windows. Given preferences, it starts where the
 /// person last left it and records where it is moved.
 ///
-/// The window is as wide as the open button. Where the button is, to the person, is
-/// where its first cell is, the one drawn while it is collapsed: `buttonOrigin`. The
-/// other cells open to the right of it, or to the left where the screen has no room on
-/// the right, and the window lies to that side of the first cell.
+/// The window is as large as the open button. Where the button is, to the person, is
+/// where its first cell is, the one drawn while it is collapsed: `buttonOrigin`. In a
+/// row the other cells open to the right of it, or to the left where the screen has no
+/// room on the right; in a column they open below it, or above it where the screen has
+/// no room below. The window lies to that side of the first cell.
 final class ReactionPanel: NSPanel {
     let dropView: ReactionDropView
     private let nameLabel = ReactionNameLabel()
@@ -20,6 +21,16 @@ final class ReactionPanel: NSPanel {
     private var screenObserver: (any NSObjectProtocol)?
     /// Whether the panel is moving itself, which is not the person moving the button.
     private var isPlacingButton = false
+
+    /// Whether the button opens in a row or in a column. Turning it keeps the first
+    /// cell where it is.
+    var orientation: ButtonOrientation {
+        didSet {
+            guard orientation != oldValue else { return }
+            // The window and the cells still lie as the old orientation had them.
+            fit(buttonAt: buttonOrigin)
+        }
+    }
 
     /// Whether a button with this origin can be reached on the given screens: at least
     /// half of its first cell, all that is drawn while collapsed, lies on one of them.
@@ -33,20 +44,31 @@ final class ReactionPanel: NSPanel {
         }
     }
 
-    /// Whether a button with this origin opens to the left: on the screen that holds
-    /// most of its first cell, the cells do not all fit to the right of the first but
-    /// do to the left. With room on neither side, or on no screen, it opens to the right.
-    static func opensLeftward(buttonOrigin: NSPoint, reactionCount: Int, screenFrames: [NSRect]) -> Bool {
+    /// The way a button with this origin opens: the usual way of its orientation,
+    /// rightward or downward, unless on the screen that holds most of its first cell
+    /// the cells do not all fit that way but do the opposite way. With room on neither
+    /// side, or on no screen, it opens the usual way.
+    static func openingDirection(
+        buttonOrigin: NSPoint, reactionCount: Int, orientation: ButtonOrientation, screenFrames: [NSRect]
+    ) -> OpeningDirection {
         let side = ReactionDropView.cellSize
-        let width = side * CGFloat(max(reactionCount, 1))
+        let length = side * CGFloat(max(reactionCount, 1))
         let firstCell = NSRect(x: buttonOrigin.x, y: buttonOrigin.y, width: side, height: side)
+        let usual = OpeningDirection.usual(for: orientation)
+        let opposite = OpeningDirection.opposite(for: orientation)
         let shared = { (frame: NSRect) -> CGFloat in
             let visible = frame.intersection(firstCell)
             return visible.isNull ? 0 : visible.width * visible.height
         }
-        guard let screen = screenFrames.max(by: { shared($0) < shared($1) }), shared(screen) > 0 else { return false }
-        if firstCell.minX + width <= screen.maxX { return false }
-        return firstCell.maxX - width >= screen.minX
+        guard let screen = screenFrames.max(by: { shared($0) < shared($1) }), shared(screen) > 0 else { return usual }
+        switch orientation {
+        case .horizontal:
+            if firstCell.minX + length <= screen.maxX { return usual }
+            return firstCell.maxX - length >= screen.minX ? opposite : usual
+        case .vertical:
+            if firstCell.maxY - length >= screen.minY { return usual }
+            return firstCell.minY + length <= screen.maxY ? opposite : usual
+        }
     }
 
     /// Where the button starts when it has never been moved: by the right edge of the
@@ -57,7 +79,10 @@ final class ReactionPanel: NSPanel {
     }
 
     /// - Parameters:
-    ///   - preferences: where the position is kept; nil for a panel that keeps none.
+    ///   - preferences: where the position is kept, and the orientation read; nil for
+    ///     a panel that keeps none.
+    ///   - orientation: how the button opens; nil for what the preferences say, or a
+    ///     row without them.
     ///   - screenFrames: the screens' frames, to judge a position against; nil for the
     ///     screens connected at the time.
     ///   - mainVisibleFrame: the part of the main screen a window may use, where a
@@ -65,13 +90,16 @@ final class ReactionPanel: NSPanel {
     init(
         reactions: [Reaction],
         preferences: Preferences? = nil,
+        orientation: ButtonOrientation? = nil,
         screenFrames: [NSRect]? = nil,
         mainVisibleFrame: NSRect? = NSScreen.main?.visibleFrame
     ) {
         dropView = ReactionDropView(reactions: reactions)
         self.preferences = preferences
+        let orientation = orientation ?? preferences?.buttonOrientation ?? .horizontal
+        self.orientation = orientation
         self.screenFrames = { screenFrames ?? NSScreen.screens.map(\.frame) }
-        let size = ReactionDropView.expandedSize(reactionCount: reactions.count)
+        let size = ReactionDropView.expandedSize(reactionCount: reactions.count, orientation: orientation)
         super.init(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -88,6 +116,7 @@ final class ReactionPanel: NSPanel {
         hasShadow = true
         isReleasedWhenClosed = false
         contentView = dropView
+        dropView.frame = NSRect(origin: .zero, size: size)
         if let saved = preferences?.buttonOrigin, Self.isReachable(origin: saved, screenFrames: self.screenFrames()) {
             place(buttonAt: saved)
         } else if let mainVisibleFrame {
@@ -114,7 +143,8 @@ final class ReactionPanel: NSPanel {
 
     /// Where the button's first cell is on the screen, whichever way the others open.
     var buttonOrigin: NSPoint {
-        NSPoint(x: frame.minX + dropView.cellRect(at: 0).minX, y: frame.minY)
+        let first = dropView.cellRect(at: 0)
+        return NSPoint(x: frame.minX + first.minX, y: frame.minY + first.minY)
     }
 
     /// Moves the button as the person does by dragging it: its first cell goes to the
@@ -128,7 +158,12 @@ final class ReactionPanel: NSPanel {
     func show(_ reactions: [Reaction]) {
         let origin = buttonOrigin
         dropView.reactions = reactions
-        let size = ReactionDropView.expandedSize(reactionCount: reactions.count)
+        fit(buttonAt: origin)
+    }
+
+    /// Makes the window as large as the open button and puts its first cell at an origin.
+    private func fit(buttonAt origin: NSPoint) {
+        let size = ReactionDropView.expandedSize(reactionCount: dropView.reactions.count, orientation: orientation)
         if size != frame.size {
             isPlacingButton = true
             setFrame(NSRect(origin: frame.origin, size: size), display: true)
@@ -137,6 +172,8 @@ final class ReactionPanel: NSPanel {
         }
         place(buttonAt: origin)
         dropView.updateTrackingAreas()
+        // A name shown goes with its cell, wherever that now lies.
+        nameHighlightedReaction()
     }
 
     override var canBecomeKey: Bool { false }
@@ -163,7 +200,9 @@ final class ReactionPanel: NSPanel {
         let cell = dropView.cellRect(at: index).offsetBy(dx: frame.minX, dy: frame.minY)
         // On no screen, which a drag cannot reach, the name simply goes above the cell.
         let screen = screenFrames().first { $0.intersects(cell) } ?? cell.insetBy(dx: -10_000, dy: -10_000)
-        nameLabel.setFrameOrigin(ReactionNameLabel.origin(ofLabelSized: nameLabel.frame.size, naming: cell, on: screen))
+        nameLabel.setFrameOrigin(ReactionNameLabel.origin(
+            ofLabelSized: nameLabel.frame.size, naming: cell, on: screen, orientation: orientation
+        ))
         // As a child it moves with the button and is in front of it.
         if nameLabel.parent == nil { addChildWindow(nameLabel, ordered: .above) }
     }
@@ -173,10 +212,12 @@ final class ReactionPanel: NSPanel {
     private func place(buttonAt origin: NSPoint) {
         isPlacingButton = true
         defer { isPlacingButton = false }
-        dropView.opensLeftward = Self.opensLeftward(
-            buttonOrigin: origin, reactionCount: dropView.reactions.count, screenFrames: screenFrames()
+        dropView.openingDirection = Self.openingDirection(
+            buttonOrigin: origin, reactionCount: dropView.reactions.count, orientation: orientation,
+            screenFrames: screenFrames()
         )
-        setFrameOrigin(NSPoint(x: origin.x - dropView.cellRect(at: 0).minX, y: origin.y))
+        let first = dropView.cellRect(at: 0)
+        setFrameOrigin(NSPoint(x: origin.x - first.minX, y: origin.y - first.minY))
     }
 
     /// Turns the button to open toward the room the screen has where it now is,

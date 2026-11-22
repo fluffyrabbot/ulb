@@ -55,7 +55,7 @@ import LikeButtonCore
 
     @Test func openingLeftwardTheCollapsedButtonIsItsLastCellAndTheFacesRunFromTheRight() throws {
         let view = ReactionDropView(reactions: reactions)
-        view.opensLeftward = true
+        view.openingDirection = .leftward
         let collapsed = try render(view, named: "button-collapsed-leftward")
         for index in reactions.indices {
             #expect((bodyAlpha(of: collapsed, cell: index) > 0.9) == (index == reactions.count - 1))
@@ -64,6 +64,29 @@ import LikeButtonCore
         let expanded = try render(view, named: "button-expanded-leftward")
         for index in reactions.indices {
             #expect(bodyAlpha(of: expanded, cell: index) > 0.9)
+        }
+    }
+
+    @Test func inAColumnOpeningDownwardTheCollapsedButtonIsItsTopCellAndTheFacesRunDown() throws {
+        let view = ReactionDropView(reactions: reactions)
+        view.frame = NSRect(origin: .zero, size: ReactionDropView.expandedSize(reactionCount: reactions.count, orientation: .vertical))
+        view.openingDirection = .downward
+        /// The opacity just inside the left edge of a cell, at its middle, clear of the symbol.
+        func edgeAlpha(of bitmap: NSBitmapImageRep, cell index: Int) -> CGFloat {
+            let scale = CGFloat(bitmap.pixelsWide) / ReactionDropView.cellSize
+            let cell = view.cellRect(at: index)
+            // The bitmap's rows run down from the top; the view's coordinates rise.
+            return bitmap.colorAt(x: Int(4 * scale), y: bitmap.pixelsHigh - Int(cell.midY * scale))?.alphaComponent ?? -1
+        }
+        let collapsed = try render(view, named: "button-collapsed-downward")
+        #expect(view.cellRect(at: 0).maxY == view.bounds.maxY)
+        for index in reactions.indices {
+            #expect((edgeAlpha(of: collapsed, cell: index) > 0.9) == (index == 0))
+        }
+        view.expand()
+        let expanded = try render(view, named: "button-expanded-downward")
+        for index in reactions.indices {
+            #expect(edgeAlpha(of: expanded, cell: index) > 0.9)
         }
     }
 

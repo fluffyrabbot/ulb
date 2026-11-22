@@ -25,7 +25,9 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   Clicking the Button to Saves the Clipboard in the settings.
 - Drag the button itself to move it; it starts there the next time. Where a screen has
   no room to the right of it, the button opens to the left instead, with its first
-  reaction still where the button is. The menu bar item opens the history.
+  reaction still where the button is. To have it open in a column, set The Button
+  Opens to In a Column in the settings; a column opens downward, or upward where the
+  screen has no room below it. The menu bar item opens the history.
 - At the first launch the application registers itself with the browsers in use and
   opens Getting Started: what the button does, the connection to the browser, the
   switch over what is recorded on sites, and where the items are kept. Done there,
@@ -705,9 +707,11 @@ the browser tests use both, and leave a person's store and settings alone.
   less than half of the first cell is on a connected screen is ignored and the button
   starts at its default position. The position is that of the first cell, the one
   drawn while the button is collapsed, and not of the window, which lies to the side
-  the button opens to: to the left where the other cells would not fit on the screen
-  to the right. The button is turned only while collapsed, never under the pointer
-  that drags it.
+  the button opens to: in a row, to the left where the other cells would not fit on
+  the screen to the right; in a column, above where they would not fit below. The
+  button is turned only while collapsed, never under the pointer that drags it.
+  Whether it opens in a row or a column is kept under `ButtonOrientation`; changing
+  it leaves the first cell where it is.
 - **A clipboard is saved once per reaction.** A second request for the same clipboard
   contents under the same reaction, such as the second click of a double-click, adds
   nothing; copying again makes the contents new. The record is kept in memory, so after

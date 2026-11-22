@@ -140,10 +140,10 @@ import LikeButtonCore
         #expect(panel.buttonOrigin == NSPoint(x: 1512 - side, y: 300))
         // One reaction more and a button that fitted on the right no longer does.
         panel.move(buttonTo: NSPoint(x: 1512 - side * 5, y: 300))
-        #expect(!panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .rightward)
         catalog.addReaction()
         panel.show(catalog.buttonReactions)
-        #expect(panel.dropView.opensLeftward)
+        #expect(panel.dropView.openingDirection == .leftward)
         #expect(panel.buttonOrigin == NSPoint(x: 1512 - side * 5, y: 300))
     }
 }
