@@ -6,6 +6,7 @@
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
   ALL_SITES,
+  CLIPBOARD_ORIGIN_SETTING_KEY,
   COUNT_SEND_ALARM_NAME,
   COUNT_SEND_DELAY_IN_MINUTES,
   CONNECTED_MESSAGE_TYPE,
@@ -13,6 +14,8 @@ import {
   EXTERNAL_REACTION_MESSAGE_TYPE,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
+  PAGE_COPY_MESSAGE_TYPE,
+  PAGE_COPY_SCRIPT_IDENTIFIER,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
   REACTION_BAR_MENUS,
@@ -30,13 +33,16 @@ import {
   externalReactionOutcomeTitle,
   externalReactionRequest,
   isCounting,
+  isNotingClipboardOrigin,
   isReactionBarWanted,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
   menuDefinitions,
   menuItemTarget,
+  noteCopyRequest,
   outcomeTitle,
+  pageCopyScript,
   pageNotReadableReply,
   retryMenuDefinition,
   saveMenu,
@@ -313,6 +319,72 @@ api.runtime.onInstalled.addListener(async (details) => {
   await api.tabs.create({ url: api.runtime.getURL("welcome.html") });
 });
 
+// MARK: Where copies come from
+
+/** Whether the application was last heard to note where the clipboard's contents came from. */
+async function isNotingClipboardOriginNow() {
+  return isNotingClipboardOrigin((await api.storage.local.get(CLIPBOARD_ORIGIN_SETTING_KEY))[CLIPBOARD_ORIGIN_SETTING_KEY]);
+}
+
+/**
+ * Registers the script that tells of copies while the application was last heard to
+ * note where the clipboard came from, on the sites the extension may read, and removes
+ * it otherwise. A page opened before keeps its script; what such a page tells is not
+ * passed on (see `reportPageCopy`). Returns whether it is registered.
+ */
+async function applyPageCopyScript() {
+  const [readsEverySite, noting, registered] = await Promise.all([
+    api.permissions.contains({ origins: ALL_SITES }),
+    isNotingClipboardOriginNow(),
+    api.scripting.getRegisteredContentScripts({ ids: [PAGE_COPY_SCRIPT_IDENTIFIER] }),
+  ]);
+  const script = pageCopyScript(readsEverySite, api.runtime.getManifest());
+  const sites = registered[0]?.matches ?? null;
+  const isAsWanted = sites !== null && sites.length === script.matches.length && script.matches.every((each) => sites.includes(each));
+  if (noting && !isAsWanted) {
+    if (sites !== null) await api.scripting.unregisterContentScripts({ ids: [script.id] });
+    await api.scripting.registerContentScripts([script]);
+    // A script registered now does not reach the tabs already open.
+    const tabs = await api.tabs.query({ url: script.matches });
+    await Promise.all(
+      tabs
+        .filter((tab) => !tab.discarded)
+        .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
+    );
+  } else if (!noting && sites !== null) {
+    await api.scripting.unregisterContentScripts({ ids: [script.id] });
+  }
+  return noting;
+}
+
+// Each change reads and writes the registration whole, so no two may interleave.
+let pageCopyScriptChange = Promise.resolve();
+
+function syncPageCopyScript() {
+  pageCopyScriptChange = pageCopyScriptChange.then(applyPageCopyScript, applyPageCopyScript);
+  return pageCopyScriptChange.catch((error) => console.warn("The script that tells of copies could not be registered:", error));
+}
+
+// A registration may not survive an update of the extension, so every start makes sure of it.
+syncPageCopyScript();
+api.permissions.onAdded.addListener(syncPageCopyScript);
+api.permissions.onRemoved.addListener(syncPageCopyScript);
+api.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && CLIPBOARD_ORIGIN_SETTING_KEY in changes) syncPageCopyScript();
+});
+
+/**
+ * Tells the application of a copy made on a page: where and when, and never what. Only
+ * while the application was last heard to note where the clipboard came from, and
+ * never from a private window. The application has the last word: it refuses while
+ * its setting is off, and its reply, as every reply, brings the stored copy up to date.
+ */
+async function reportPageCopy(message, tab) {
+  if (tab.incognito || !(await isNotingClipboardOriginNow())) return;
+  const request = noteCopyRequest(tab, message);
+  if (request) await sendToHost(api, request);
+}
+
 // MARK: The count of posts seen
 
 // Each step on the count reads and writes the whole of it, so no two may interleave.
@@ -499,6 +571,10 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
     trackInFlight(reportExternalReaction(message, sender.tab).then(sendResponse));
     return true;
+  }
+  if (message?.type === PAGE_COPY_MESSAGE_TYPE) {
+    reportPageCopy(message, sender.tab);
+    return;
   }
   if (message?.type === POSTS_SEEN_MESSAGE_TYPE) {
     noteCounted(sender.tab, (state, day) => noteSeen(state, day, message.site, message.addresses));

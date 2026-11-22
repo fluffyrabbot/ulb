@@ -79,8 +79,9 @@ test("a save request puts one item in the store named by the environment", { ski
     // Every reply names the revision of the reactions, so a stale menu learns of changes.
     assert.match(reply.revision, /^[0-9a-f]{16}$/);
     // And what the application records, which is everything until a switch says not,
-    // whether it counts posts seen, which it does not until a switch says so, and how
-    // the reaction bar is laid out, a row until chosen otherwise.
+    // whether it counts posts seen, which it does not until a switch says so, how
+    // the reaction bar is laid out, a row until chosen otherwise, and whether it notes
+    // where copies come from, which a host with no application beside it never does.
     assert.deepEqual(
       { ...reply, revision: undefined },
       {
@@ -92,6 +93,7 @@ test("a save request puts one item in the store named by the environment", { ski
         includedExternalReactions: EVERY_EXTERNAL_REACTION,
         countsPostsSeen: false,
         reactionBarOrientation: "horizontal",
+        notesClipboardOrigin: false,
       },
     );
     const items = await storedItems(storeDirectory);
@@ -100,6 +102,22 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.equal(items[0].reactionIdentifier, "heart");
     assert.equal(items[0].provenance.method, "browser-extension");
     assert.equal(items[0].provenance.pageURL, "https://example.com/essay");
+  } finally {
+    await rm(storeDirectory, { recursive: true, force: true });
+  }
+});
+
+test("word of a copy is refused by a host with no application beside it, which stores nothing", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+  const storeDirectory = await temporaryDirectory("host");
+  try {
+    const copy = frame({ version: 1, action: "note-copy", pageURL: "https://example.com/essay", pageTitle: "An essay", time: Date.now() });
+    const result = await runHost(storeDirectory, copy);
+    assert.equal(result.status, 0);
+    const [reply] = unframe(result.output);
+    assert.equal(reply.ok, false);
+    assert.match(reply.error, /turned off in the application/);
+    assert.equal(reply.notesClipboardOrigin, false);
+    assert.deepEqual(await storedItems(storeDirectory), []);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
   }
