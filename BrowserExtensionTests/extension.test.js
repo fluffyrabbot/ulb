@@ -303,6 +303,8 @@ test("the real popup lists the application's reactions and fits 320 pixels", { s
     // Opened as a tab, the popup's active tab is itself, which has no web address.
     await page.getByRole("status").filter({ hasText: "Only pages with an http or https address" }).waitFor();
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 320);
+    // The browser's own style for an extension's pages shrinks text the page does not size on its body.
+    assert.equal(await page.locator("#status").evaluate((element) => getComputedStyle(element).fontSize), "13px");
     if (process.env.LIKE_BUTTON_RENDER_DIRECTORY) {
       await page.screenshot({ path: path.join(process.env.LIKE_BUTTON_RENDER_DIRECTORY, "popup-320.png") });
     }

@@ -1,9 +1,10 @@
 :root {
   color-scheme: light dark;
-  font: 13px/1.4 system-ui, -apple-system, sans-serif;
 }
 
+/* On the body, where the browser's own style for an extension's pages sets a smaller size. */
 body {
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
   margin: 0;
   min-width: 240px;
   max-width: 320px;
@@ -75,6 +76,7 @@ h1 {
   color: #b3261e;
 }
 
+#reaction-bar,
 #external-reactions,
 #posts-seen {
   margin-top: 12px;
@@ -88,6 +90,7 @@ h2 {
   font-weight: 600;
 }
 
+#reaction-bar label,
 #external-reactions label,
 #posts-seen label {
   display: flex;
@@ -97,6 +100,7 @@ h2 {
   cursor: pointer;
 }
 
+#reaction-bar input,
 #external-reactions input,
 #posts-seen input {
   width: 16px;
@@ -105,6 +109,7 @@ h2 {
   flex: none;
 }
 
+#reaction-bar label:has(input:disabled),
 #external-reactions label:has(input:disabled),
 #posts-seen label:has(input:disabled) {
   cursor: default;
@@ -136,6 +141,7 @@ h2 {
   color: color-mix(in srgb, currentColor 65%, transparent);
 }
 
+#reaction-bar-note,
 #external-unavailable,
 #external-note,
 #posts-seen-note {

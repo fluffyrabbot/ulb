@@ -5,6 +5,7 @@
 
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
+  ALL_SITES,
   COUNT_SEND_ALARM_NAME,
   COUNT_SEND_DELAY_IN_MINUTES,
   CONNECTED_MESSAGE_TYPE,
@@ -14,6 +15,9 @@ import {
   NO_IMAGE_BEHIND_LINK_REPLY,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
+  REACTION_BAR_MENUS,
+  REACTION_BAR_SCRIPT,
+  REACTION_BAR_SETTING_KEY,
   REACTION_COUNTED_MESSAGE_TYPE,
   REACTIONS_CHECK_ALARM_NAME,
   RECORDED_CHECK_MESSAGE_TYPE,
@@ -26,6 +30,7 @@ import {
   externalReactionOutcomeTitle,
   externalReactionRequest,
   isCounting,
+  isReactionBarWanted,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
@@ -36,6 +41,7 @@ import {
   retryMenuDefinition,
   saveMenu,
   saveRequestForMedia,
+  saveRequestForSubject,
   saveRequestFromMenuClick,
   sendToHost,
 } from "./protocol.js";
@@ -52,6 +58,7 @@ import {
 import {
   MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
   MEDIA_BAR_SAVE_MESSAGE_TYPE,
+  isXPageAddress,
   resolveMediaAddress,
   syndicationAddress,
 } from "./xMedia.js";
@@ -227,6 +234,61 @@ scheduleReactionsCheck().catch((error) => console.warn("The check for changed re
 api.runtime.onInstalled.addListener(rebuildMenus);
 api.runtime.onStartup.addListener(rebuildMenus);
 
+// MARK: The reaction bar on every site
+
+/** Adds the bar to the tabs already open, which a script registered now does not reach. X has its own. */
+async function addReactionBarToOpenTabs() {
+  const tabs = await api.tabs.query({ url: ALL_SITES });
+  await Promise.all(
+    tabs
+      .filter((tab) => !isXPageAddress(tab.url))
+      .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: REACTION_BAR_SCRIPT.js }).catch(() => {})),
+  );
+}
+
+/**
+ * Registers the bar's script on every site while the person wants it and has let the
+ * extension read them, and removes it otherwise. Returns whether it is registered.
+ */
+async function applyReactionBar() {
+  const [granted, stored, registered] = await Promise.all([
+    api.permissions.contains({ origins: ALL_SITES }),
+    api.storage.local.get(REACTION_BAR_SETTING_KEY),
+    api.scripting.getRegisteredContentScripts({ ids: [REACTION_BAR_SCRIPT.id] }),
+  ]);
+  const wanted = granted && isReactionBarWanted(stored[REACTION_BAR_SETTING_KEY]);
+  if (wanted && registered.length === 0) {
+    await api.scripting.registerContentScripts([REACTION_BAR_SCRIPT]);
+    await addReactionBarToOpenTabs();
+  } else if (!wanted && registered.length > 0) {
+    await api.scripting.unregisterContentScripts({ ids: [REACTION_BAR_SCRIPT.id] });
+  }
+  return wanted;
+}
+
+// Each change reads and writes the registration whole, so no two may interleave.
+let reactionBarChange = Promise.resolve();
+
+function syncReactionBar() {
+  reactionBarChange = reactionBarChange.then(applyReactionBar, applyReactionBar);
+  return reactionBarChange.catch((error) => console.warn("The reaction bar could not be registered:", error));
+}
+
+// A registration may not survive an update of the extension, so every start makes sure of it.
+syncReactionBar();
+api.permissions.onAdded.addListener(syncReactionBar);
+api.permissions.onRemoved.addListener(syncReactionBar);
+api.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && REACTION_BAR_SETTING_KEY in changes) syncReactionBar();
+});
+
+// At install, the welcome page asks, once, to show the bar on every site.
+api.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason !== "install") return;
+  if (await api.permissions.contains({ origins: ALL_SITES })) return;
+  await api.tabs.create({ url: api.runtime.getURL("welcome.html") });
+});
+
 // MARK: The count of posts seen
 
 // Each step on the count reads and writes the whole of it, so no two may interleave.
@@ -326,23 +388,37 @@ async function fetchPost(postIdentifier) {
 }
 
 /**
- * Saves the image or video a page's reaction bar describes, and answers the bar with
- * the reply, whether the content itself was stored (`complete`), and what to say.
+ * Saves what a page's reaction bar describes, and answers the bar with the reply,
+ * whether the content itself was stored (`complete`), and what to say. On X an image
+ * or video is found as X serves it; elsewhere each is saved by the address the page
+ * gave, as from the browser's menu.
  */
 async function saveFromMediaBar(message, tab) {
-  const menuName = message.media?.kind === "video" ? "video" : "image";
+  const subject = message.media;
+  const menuName = REACTION_BAR_MENUS[subject?.kind] ?? "image";
   if (typeof message.reaction !== "string" || !message.reaction) {
     return { ok: false, error: "No reaction was chosen, so nothing was saved." };
   }
-  const resolved = await resolveMediaAddress(message.media, fetchPost);
-  if (resolved.failure) {
-    await showOutcome(resolved.failure, menuName, tab);
-    return resolved.failure;
+  let request;
+  if (isXPageAddress(tab?.url) && (subject?.kind === "image" || subject?.kind === "video")) {
+    const resolved = await resolveMediaAddress(subject, fetchPost);
+    if (resolved.failure) {
+      await showOutcome(resolved.failure, menuName, tab);
+      return resolved.failure;
+    }
+    request = saveRequestForMedia(tab, message.reaction, subject.kind, resolved.address);
+  } else {
+    request = saveRequestForSubject(tab, message.reaction, subject);
+    if (!request) {
+      await showOutcome(NOTHING_TO_SAVE_REPLY, menuName, tab);
+      return NOTHING_TO_SAVE_REPLY;
+    }
   }
-  const reply = await sendToHostAndSyncMenus(saveRequestForMedia(tab, message.reaction, message.media.kind, resolved.address));
+  const reply = await sendToHostAndSyncMenus(request);
   await showOutcome(reply, menuName, tab);
-  const title = outcomeTitle(reply, menuName);
-  return { ...reply, complete: reply.ok && reply.saved === saveMenu(menuName).storedAs, title };
+  const storedAs = saveMenu(menuName).storedAs;
+  const complete = reply.ok && (storedAs === undefined || reply.saved === storedAs);
+  return { ...reply, complete, title: outcomeTitle(reply, menuName) };
 }
 
 /**

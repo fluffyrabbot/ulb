@@ -168,6 +168,54 @@ export function listReactionsRequest() {
 }
 
 /**
+ * The sites the reaction bar is shown on beyond X, once the person lets the extension
+ * read them: every page with a web address. They are asked for once, at install, and
+ * may be given or taken back from the toolbar popup and the browser's own settings.
+ */
+export const ALL_SITES = ["http://*/*", "https://*/*"];
+
+/** The pages of X, where the bar is always shown, by the manifest's own script for X. */
+export const X_PAGES = ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*", "https://mobile.twitter.com/*"];
+
+/**
+ * Whether the person wants the bar on every site they have let the extension read,
+ * kept in `storage.local`. It is wanted unless turned off: the browser's leave is the
+ * choice made at install, and this switch is for taking it back without revoking that.
+ */
+export const REACTION_BAR_SETTING_KEY = "showsReactionBarEverywhere";
+
+export function isReactionBarWanted(stored) {
+  return stored !== false;
+}
+
+/** The script the bar runs as on every site but X, registered while it is wanted and allowed. */
+export const REACTION_BAR_SCRIPT = {
+  id: "reaction-bar",
+  matches: ALL_SITES,
+  excludeMatches: X_PAGES,
+  js: ["mediaBar.js"],
+  runAt: "document_idle",
+};
+
+/** The save menu that names each kind of thing the reaction bar saves, for what is said of it. */
+export const REACTION_BAR_MENUS = { image: "image", video: "video", link: "link", text: "text" };
+
+/**
+ * The request for something the reaction bar described on a site other than X: an
+ * image, a video or a link by its web address, or selected text. Returns null when
+ * the description names nothing the application can be given.
+ */
+export function saveRequestForSubject(tab, reactionId, subject) {
+  if (typeof reactionId !== "string" || !reactionId) return null;
+  if (subject?.kind === "text") {
+    if (typeof subject.text !== "string" || !subject.text.trim()) return null;
+    return { version: PROTOCOL_VERSION, action: "save", reaction: reactionId, kind: "text", text: subject.text, pageURL: tab?.url, pageTitle: tab?.title };
+  }
+  if (!Object.hasOwn(REACTION_BAR_MENUS, subject?.kind) || !isWebAddress(subject.address)) return null;
+  return saveRequestForMedia(tab, reactionId, subject.kind, subject.address);
+}
+
+/**
  * The request for a click on a save menu item. The item decides what is saved: a click
  * on "Save link" over a linked image saves the link, never the image. For a menu that
  * searches the page, `foundAddress` is what the search found. Returns null when there
