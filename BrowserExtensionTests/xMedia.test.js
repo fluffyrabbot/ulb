@@ -195,9 +195,9 @@ test("the bar's script uses the message types the service worker answers", async
   assert.ok(script.includes(`"${MEDIA_BAR_SAVE_MESSAGE_TYPE}"`));
 });
 
-test("the manifest runs the bar on X's pages only, and may read only the embedding service", async () => {
+test("the manifest runs the bar on X's pages only, and reads X's embedding service besides the sites it has scripts on", async () => {
   const manifest = await readManifest();
-  assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
+  assert.equal(manifest.host_permissions[0], "https://cdn.syndication.twimg.com/*");
   // The bar, and what notices a reaction given there (see xReactions.test.js). Other
   // sites have scripts of their own for reactions, and none of them the bar.
   const withBar = manifest.content_scripts.filter((script) => script.js.includes("mediaBar.js"));

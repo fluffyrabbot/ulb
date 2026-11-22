@@ -269,8 +269,11 @@ test("the manifest's standing site access is a script on each site reactions are
   assert.deepEqual(manifest.optional_host_permissions, ALL_SITES);
   assert.deepEqual(REACTION_BAR_SCRIPT.matches, ALL_SITES);
   assert.deepEqual(REACTION_BAR_SCRIPT.excludeMatches, manifest.content_scripts[0].matches);
-  // The one host the service worker reads is X's, for a video's file; see xMedia.test.js.
-  assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
+  // The service worker reads X's embedding service, for a video's file (see
+  // xMedia.test.js), and the sites it has scripts on, to put the scripts back into
+  // tabs open on them when it is updated (see openTabs.test.js); no other site.
+  const scriptSites = [...new Set(manifest.content_scripts.flatMap((script) => script.matches))];
+  assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*", ...scriptSites]);
   // Each site has the shared watcher and its own script, X its bar besides, and
   // Bluesky what its controls say in each language.
   assert.deepEqual(manifest.content_scripts.map((script) => script.js), [
