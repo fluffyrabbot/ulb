@@ -33,10 +33,31 @@
     }
   }
 
-  /** The post element of the current layout a control is in the own tree of, or null. */
+  /** The enclosing `shreddit-post` across light DOM and nested open shadow roots, stopping at comments. */
   function currentPostOf(control) {
-    const host = control.getRootNode()?.host;
-    return host?.localName === "shreddit-post" ? host : null;
+    let node = control;
+    while (node) {
+      if (node.localName === "shreddit-comment") return null;
+      if (node.localName === "shreddit-post") return node;
+      node = node.parentElement ?? node.getRootNode()?.host ?? null;
+    }
+    return null;
+  }
+
+  /** Finds the first matching control in `root` or open shadow descendants, skipping comments. */
+  function findControlInShadowTree(root, selector) {
+    if (!root) return null;
+    if (root.shadowRoot) {
+      const match = findControlInShadowTree(root.shadowRoot, selector);
+      if (match) return match;
+    }
+    for (const child of root.children ?? []) {
+      if (child.localName === "shreddit-comment") continue;
+      if (child.matches?.(selector)) return child;
+      const match = findControlInShadowTree(child, selector);
+      if (match) return match;
+    }
+    return null;
   }
 
   /** The post of the earlier layout a control is in, or null: the nearest thing, when it is a post. */
@@ -77,7 +98,8 @@
           (element.matches("button[upvote]") && Boolean(currentPostOf(element))) ||
           (element.matches(".arrow.up, .arrow.upmod") && Boolean(earlierPostOf(element))),
         controlIn: (post) =>
-          post.shadowRoot?.querySelector("button[upvote]") ?? post.querySelector(".midcol .arrow.up, .midcol .arrow.upmod"),
+          (post.localName === "shreddit-post" ? findControlInShadowTree(post, "button[upvote]") : null) ??
+          post.querySelector(".midcol .arrow.up, .midcol .arrow.upmod"),
         isGiven(control) {
           if (currentPostOf(control)) {
             return control.hasAttribute("aria-pressed") ? control.getAttribute("aria-pressed") === "true" : null;

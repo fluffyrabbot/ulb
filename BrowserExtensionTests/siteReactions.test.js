@@ -108,6 +108,18 @@ ${STYLE}
 <shreddit-comment id="comment" permalink="/r/swift/comments/1abc2d/comment/k9zzz1/">
   <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
 </shreddit-comment>
+<shreddit-post id="nested" permalink="/r/swift/comments/4nest/nested_shadow/" post-title="Nested shadow" subreddit-prefixed-name="r/swift">
+  <template shadowrootmode="open">
+    <shreddit-action-bar>
+      <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
+    </shreddit-action-bar>
+    <slot></slot>
+  </template>
+  <shreddit-comment id="nested-comment" permalink="/r/swift/comments/4nest/comment/c1/">
+    <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
+  </shreddit-comment>
+  <a href="/r/swift/comments/4nest/nested_shadow/">Nested shadow</a>
+</shreddit-post>
 <script>
   document.addEventListener("click", (event) => {
     const control = event.composedPath()[0].closest?.("button[aria-pressed]");
@@ -496,6 +508,25 @@ test("an upvote on Reddit is read from the post's own tree, and a vote on a comm
     await page.locator("#post").getByRole("button", { name: "up" }).click();
     await reported(2);
     assert.equal((await requests())[1].action, "withdraw-external-reaction");
+
+    // Nested custom-component shadow roots under a post are found, while nested comments inside it are ignored.
+    await page.locator("#nested shreddit-action-bar").getByRole("button", { name: "up" }).click();
+    await reported(3);
+    assert.deepEqual(asked((await requests())[2]), [
+      "record-external-reaction",
+      "reddit-upvote",
+      "https://www.reddit.com/r/swift/comments/4nest/nested_shadow/",
+    ]);
+    await page.locator("#nested-comment").getByRole("button", { name: "up" }).click();
+    await settle();
+    assert.equal((await requests()).length, 3);
+    await page.locator("#nested shreddit-action-bar").getByRole("button", { name: "up" }).click();
+    await reported(4);
+    assert.deepEqual(asked((await requests())[3]), [
+      "withdraw-external-reaction",
+      "reddit-upvote",
+      "https://www.reddit.com/r/swift/comments/4nest/nested_shadow/",
+    ]);
   } finally {
     await page.close();
   }

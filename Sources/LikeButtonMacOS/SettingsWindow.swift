@@ -239,6 +239,8 @@ enum BrowserRegistrationOutcome: Equatable {
     case noBrowserFound
     /// Existing manifests point to another copy of the application.
     case registeredElsewhere([String])
+    /// Existing manifests point to this copy, but lack a newly added extension origin.
+    case outdatedOrigins([String])
     /// The reason it could not be done.
     case failed(String)
 
@@ -260,6 +262,8 @@ enum BrowserRegistrationOutcome: Equatable {
             self = .registered(registered)
         case .registeredElsewhere(let names, _, _):
             self = .registeredElsewhere(names)
+        case .outdatedOrigins(let names):
+            self = .outdatedOrigins(names)
         case .notRegistered, .noBrowserFound:
             return nil
         }
@@ -270,6 +274,7 @@ enum BrowserRegistrationOutcome: Equatable {
         case .registered(let names): "Registered with \(names.formatted(.list(type: .and)))."
         case .noBrowserFound: "No supported browser was found."
         case .registeredElsewhere: "Registered to another copy of the application. Click Register to use this copy."
+        case .outdatedOrigins: "Browser registration is out of date. Click Register to update it."
         case .failed(let reason): "The application could not be registered: \(reason)"
         }
     }
