@@ -394,6 +394,26 @@ import LikeButtonCore
         #expect(picker.chosen.map(\.id) == ["heart"])
     }
 
+    @Test func anAddressTheApplicationIsOpenedWithOffersItsSetOnlyIfThereIsSomethingToOffer() throws {
+        func addresses(_ texts: [String]) throws -> [URL] {
+            try texts.map { try #require(URL(string: $0)) }
+        }
+        let offered = ReactionPicker.setOffered(by: try addresses(["universal-like-button://set/1.2.41.42"]))
+        #expect(offered == ReactionSet(code: "1.2.41.42"))
+        // An address that tells no set, another kind of address, and a set with none of
+        // the registry's reactions offer nothing: seen live, the last of these opened
+        // the choosing afresh and put aside the one that was open.
+        let nothing = [
+            "universal-like-button://set/1.0.x", "universal-like-button://save/1.0.1", "universal-like-button://set/1.3",
+            "universal-like-button://set/1.0", "universal-like-button://set/1.0.9999", "https://example.com/#set=1.0.1",
+        ]
+        #expect(ReactionPicker.setOffered(by: try addresses(nothing)) == nil)
+        #expect(ReactionPicker.setOffered(by: []) == nil)
+        // Of several, the first with something to offer.
+        let several = try addresses(nothing + ["universal-like-button://set/1.0.2", "universal-like-button://set/1.0.1"])
+        #expect(ReactionPicker.setOffered(by: several)?.entries.map(\.id) == ["heart"])
+    }
+
     @Test func aCopiedLinkOrCodeIsTakenFromThePasteboardAndOtherTextIsNot() throws {
         let fixture = try Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)

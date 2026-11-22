@@ -156,6 +156,13 @@ final class ReactionPicker {
         return true
     }
 
+    /// The set that addresses the application was opened with offer: the first that
+    /// tells a set with an entry of the registry. Nil when none does, and then the
+    /// choosing is not opened, nor one that is open put aside.
+    static func setOffered(by addresses: [URL]) -> ReactionSet? {
+        addresses.lazy.compactMap { ReactionSet(applicationAddress: $0) }.first { !$0.entries.isEmpty }
+    }
+
     /// Offers the set that the text on a pasteboard tells: a link to a button, or its
     /// code. Returns whether it told one.
     @discardableResult

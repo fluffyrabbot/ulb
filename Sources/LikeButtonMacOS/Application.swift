@@ -425,7 +425,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     /// opens with it chosen, and the store is given nothing until the person says so
     /// there, since any page may hold such a link.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let set = urls.lazy.compactMap({ ReactionSet(applicationAddress: $0) }).first else { return }
+        guard let set = ReactionPicker.setOffered(by: urls) else { return }
         chooseReactions(offering: set)
     }
 
