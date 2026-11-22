@@ -42,7 +42,7 @@ enum AboutPanel {
 
     @MainActor
     static func show(bundle: Bundle = .main) {
-        NSApplication.shared.activate()
+        NSApplication.shared.activateRegardless()
         NSApplication.shared.orderFrontStandardAboutPanel(options: options(bundle: bundle))
     }
 }

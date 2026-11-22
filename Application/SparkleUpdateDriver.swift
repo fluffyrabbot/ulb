@@ -49,7 +49,7 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
     }
 
     func checkForUpdates() {
-        NSApplication.shared.activate()
+        NSApplication.shared.activateRegardless()
         updaterController?.checkForUpdates(nil)
     }
 
