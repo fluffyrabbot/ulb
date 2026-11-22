@@ -24,7 +24,7 @@ final class ReactionPanel: NSPanel {
 
     /// Whether the button opens in a row or in a column. Turning it keeps the first
     /// cell where it is.
-    var orientation: ButtonOrientation {
+    var orientation: Orientation {
         didSet {
             guard orientation != oldValue else { return }
             // The window and the cells still lie as the old orientation had them.
@@ -49,7 +49,7 @@ final class ReactionPanel: NSPanel {
     /// the cells do not all fit that way but do the opposite way. With room on neither
     /// side, or on no screen, it opens the usual way.
     static func openingDirection(
-        buttonOrigin: NSPoint, reactionCount: Int, orientation: ButtonOrientation, screenFrames: [NSRect]
+        buttonOrigin: NSPoint, reactionCount: Int, orientation: Orientation, screenFrames: [NSRect]
     ) -> OpeningDirection {
         let side = ReactionDropView.cellSize
         let length = side * CGFloat(max(reactionCount, 1))
@@ -90,7 +90,7 @@ final class ReactionPanel: NSPanel {
     init(
         reactions: [Reaction],
         preferences: Preferences? = nil,
-        orientation: ButtonOrientation? = nil,
+        orientation: Orientation? = nil,
         screenFrames: [NSRect]? = nil,
         mainVisibleFrame: NSRect? = NSScreen.main?.visibleFrame
     ) {

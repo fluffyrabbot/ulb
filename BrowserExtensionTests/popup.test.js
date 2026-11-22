@@ -72,19 +72,20 @@ async function openPopup(
     application = "current",
     setReply = null,
     counting = false,
+    orientation = "horizontal",
     readsEverySite = false,
     grantsEverySite = true,
   },
 ) {
   const page = await browser.newPage({ viewport: { width, height: 480 } });
   await page.addInitScript(
-    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, everyExternalReaction, readsEverySite, grantsEverySite }) => {
+    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, everyExternalReaction, readsEverySite, grantsEverySite }) => {
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
       window.permissionRequests = [];
       window.workerMessages = [];
       window.stored = stored;
-      window.setting = { recording, excluded, counting };
+      window.setting = { recording, excluded, counting, orientation };
       window.recorded = recorded;
       const included = () => everyExternalReaction.filter((identifier) => !window.setting.excluded.includes(identifier));
       const withSetting = (reply) => {
@@ -96,6 +97,7 @@ async function openPopup(
           recordsExternalReactions: window.setting.recording,
           includedExternalReactions: included(),
           countsPostsSeen: window.setting.counting,
+          reactionBarOrientation: window.setting.orientation,
         };
       };
       const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
@@ -134,6 +136,10 @@ async function openPopup(
               reply = setReply ?? { ok: true };
               if (reply.ok) window.setting.counting = request.counting;
             }
+            if (request.action === "set-reaction-bar-orientation") {
+              reply = setReply ?? { ok: true };
+              if (reply.ok) window.setting.orientation = request.orientation;
+            }
             if (request.action === "set-recording") {
               reply = setReply ?? { ok: true };
               if (reply.ok) window.setting.recording = request.recorded;
@@ -146,7 +152,7 @@ async function openPopup(
         window.closeWasRequested = true;
       };
     },
-    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, everyExternalReaction, readsEverySite, grantsEverySite },
+    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, everyExternalReaction, readsEverySite, grantsEverySite },
   );
   await page.goto(`${server.origin}/popup.html`);
   return page;
@@ -212,6 +218,63 @@ for (const width of widths) {
     } finally {
       await on.close();
       await off.close();
+    }
+  });
+
+  test(`the bar is laid out as the application says, and the choice changes it there (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, orientation: "vertical" });
+    try {
+      const row = page.getByRole("radio", { name: "In a row" });
+      const column = page.getByRole("radio", { name: "In a column" });
+      await page.waitForFunction(() => !document.getElementById("reaction-bar-orientation").disabled);
+      assert.equal(await column.isChecked(), true);
+      assert.equal(await row.isChecked(), false);
+      await assertFitsWidth(page, width);
+      for (const radio of [row, column]) {
+        const box = await radio.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width, "a choice is cut off");
+      }
+
+      await row.click();
+      await page.waitForFunction(() => window.setting.orientation === "horizontal");
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
+        version: 1,
+        action: "set-reaction-bar-orientation",
+        orientation: "horizontal",
+      });
+      await page.waitForFunction(() => !document.getElementById("reaction-bar-orientation").disabled);
+      assert.equal(await row.isChecked(), true);
+      // The bar's switch on every site is a choice apart, and stays as it was.
+      assert.equal(await page.getByRole("checkbox", { name: "On every site" }).isChecked(), false);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`a layout the application cannot change, or will not keep, stays as it stands (${width}px)`, { skip }, async () => {
+    const earlier = await openPopup(width, { tab: { url: "https://example.com/" }, application: "before-setting" });
+    try {
+      await earlier.waitForFunction(() => window.sentRequests.length > 0);
+      await earlier.getByRole("button", { name: "Like" }).waitFor();
+      // An application from before the choice says nothing of it: it cannot be used.
+      assert.equal(await earlier.getByRole("radio", { name: "In a column" }).isDisabled(), true);
+    } finally {
+      await earlier.close();
+    }
+
+    const refusing = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      setReply: { ok: false, error: "The setting could not be kept." },
+    });
+    try {
+      const column = refusing.getByRole("radio", { name: "In a column" });
+      await refusing.waitForFunction(() => !document.getElementById("reaction-bar-orientation").disabled);
+      await column.click();
+      await refusing.getByRole("status").filter({ hasText: "The setting could not be kept." }).waitFor();
+      assert.equal(await refusing.getByRole("radio", { name: "In a row" }).isChecked(), true);
+      assert.equal(await column.isChecked(), false);
+    } finally {
+      await refusing.close();
     }
   });
 

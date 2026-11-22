@@ -108,24 +108,27 @@ after(async () => {
 
 /**
  * Replaces the application and the embedding service with stand-ins. `connected` false
- * makes the application unreachable. Every request either is asked is recorded.
+ * makes the application unreachable. `orientation` is how the application says the bar
+ * is laid out; left out, it says nothing, as one from before the choice. Every request
+ * either is asked is recorded.
  */
-async function standIns({ connected = true, saved = "image", reactions = REACTIONS, revision = "first" } = {}) {
+async function standIns({ connected = true, saved = "image", reactions = REACTIONS, revision = "first", orientation } = {}) {
   await worker.evaluate(
-    ({ connected, saved, reactions, revision, record }) => {
+    ({ connected, saved, reactions, revision, orientation, record }) => {
       globalThis.recorded = { application: [], service: [] };
+      const said = orientation ? { reactionBarOrientation: orientation } : {};
       chrome.runtime.sendNativeMessage = async (host, request) => {
         globalThis.recorded.application.push(request);
         if (!connected) throw new Error("Specified native messaging host not found.");
-        if (request.action === "list-reactions") return { ok: true, reactions, revision };
-        return { ok: true, saved: request.kind === "video" ? "file" : saved, revision };
+        if (request.action === "list-reactions") return { ok: true, reactions, revision, ...said };
+        return { ok: true, saved: request.kind === "video" ? "file" : saved, revision, ...said };
       };
       globalThis.fetch = async (address) => {
         globalThis.recorded.service.push(String(address));
         return new Response(JSON.stringify(record), { headers: { "content-type": "application/json" } });
       };
     },
-    { connected, saved, reactions, revision, record: POST_RECORD },
+    { connected, saved, reactions, revision, orientation, record: POST_RECORD },
   );
 }
 
@@ -347,6 +350,106 @@ test("reactions changed in the application reach a page's next bar, drawn as the
     assert.equal(picture.width, 28);
     assert.ok(picture.loaded, "a data: picture is allowed and drawn");
     assert.equal(await reactionButton(page, "Love").count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+
+/** The boxes of the bar's reaction buttons, in order, in the page's coordinates. */
+function buttonBoxes(page) {
+  return page.evaluate(() =>
+    [...document.querySelector("universal-like-button-bar").shadowRoot.querySelectorAll(".reactions button")].map((button) => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return { left, top, width, height };
+    }),
+  );
+}
+
+/** Whether the bar shown is laid out as a column, by what it is drawn as. */
+const isColumn = (page) =>
+  page.evaluate(() => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.orientation === "vertical");
+
+test("chosen as a column, the bar runs down from the pointer's level, left of it, and saves as a row does", { skip }, async () => {
+  await standIns({ orientation: "vertical" });
+  const page = await openPost();
+  try {
+    const point = await rightClick(page, "#photo", { x: 0.5, y: 0.2 });
+    await reactionButton(page, "Funny").waitFor();
+    assert.ok(await isColumn(page));
+    const boxes = await buttonBoxes(page);
+    assert.equal(boxes.length, REACTIONS.length);
+    for (const [index, box] of boxes.entries()) {
+      assert.equal(box.left, boxes[0].left, "one column");
+      if (index > 0) assert.equal(box.top, boxes[index - 1].top + box.height, "each below the one before");
+    }
+    assert.ok(boxes[0].top <= point.y && point.y <= boxes[0].top + boxes[0].height, "the first is level with the pointer");
+    const dialog = await page.getByRole("dialog").boundingBox();
+    assert.ok(dialog.x + dialog.width <= point.x, "the bar ends left of the pointer");
+    if (process.env.LIKE_BUTTON_RENDER_DIRECTORY) {
+      await page.screenshot({ path: path.join(process.env.LIKE_BUTTON_RENDER_DIRECTORY, "media-bar-column.png") });
+    }
+
+    await reactionButton(page, "Love").click();
+    await page.getByRole("dialog").getByRole("status").filter({ hasText: "Saved under Love." }).waitFor();
+    const saved = (await recorded()).application.filter((request) => request.action === "save");
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].reaction, "heart");
+  } finally {
+    await page.close();
+  }
+});
+
+test("in a short window a column runs on into another, and at 320 pixels it stays inside the window", { skip }, async () => {
+  await standIns({ orientation: "vertical" });
+  const page = await openPost({ width: 320, height: 240 });
+  try {
+    await rightClick(page, "#photo", { x: 0.5, y: 0.3 });
+    await reactionButton(page, "Funny").waitFor();
+    const boxes = await buttonBoxes(page);
+    const columns = new Set(boxes.map((box) => box.left));
+    assert.ok(columns.size > 1, "more than one column");
+    for (const box of boxes) assert.ok(box.top >= 0 && box.top + box.height <= 240, "a reaction is outside the window");
+    const dialog = await page.getByRole("dialog").boundingBox();
+    assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= 320, "the bar is inside the window");
+    assert.ok(dialog.y >= 0 && dialog.y + dialog.height <= 240, "the bar is inside the window");
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 320);
+    if (process.env.LIKE_BUTTON_RENDER_DIRECTORY) {
+      await page.screenshot({ path: path.join(process.env.LIKE_BUTTON_RENDER_DIRECTORY, "media-bar-column-320.png") });
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("a layout chosen since the page last asked reaches its next bar, though the reactions are the same", { skip }, async () => {
+  await standIns({ orientation: "horizontal" });
+  const page = await openPost();
+  try {
+    await rightClick(page, "#photo");
+    await reactionButton(page, "Funny").waitFor();
+    assert.equal(await isColumn(page), false);
+    const row = await buttonBoxes(page);
+    assert.equal(new Set(row.map((box) => box.top)).size, 1, "one row");
+    await page.keyboard.press("Escape");
+
+    await standIns({ orientation: "vertical" });
+    await rightClick(page, "#photo");
+    // The page's copy is shown at once, then laid out again as the reply says.
+    await page.waitForFunction(() =>
+      document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.orientation === "vertical",
+    );
+    const column = await buttonBoxes(page);
+    assert.equal(new Set(column.map((box) => box.left)).size, 1, "one column");
+    await page.keyboard.press("Escape");
+
+    // An application that says nothing of it leaves the bar as the page last heard.
+    await standIns();
+    await rightClick(page, "#photo");
+    await reactionButton(page, "Funny").waitFor();
+    await waitFor(async () => (await recorded()).application.some((request) => request.action === "list-reactions"), "the reactions to be asked for");
+    // The reply is handled in the page a moment after the worker is asked.
+    await page.waitForTimeout(200);
+    assert.equal(await isColumn(page), true);
   } finally {
     await page.close();
   }

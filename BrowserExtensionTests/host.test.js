@@ -79,7 +79,8 @@ test("a save request puts one item in the store named by the environment", { ski
     // Every reply names the revision of the reactions, so a stale menu learns of changes.
     assert.match(reply.revision, /^[0-9a-f]{16}$/);
     // And what the application records, which is everything until a switch says not,
-    // and whether it counts posts seen, which it does not until a switch says so.
+    // whether it counts posts seen, which it does not until a switch says so, and how
+    // the reaction bar is laid out, a row until chosen otherwise.
     assert.deepEqual(
       { ...reply, revision: undefined },
       {
@@ -90,6 +91,7 @@ test("a save request puts one item in the store named by the environment", { ski
         recordsExternalReactions: true,
         includedExternalReactions: EVERY_EXTERNAL_REACTION,
         countsPostsSeen: false,
+        reactionBarOrientation: "horizontal",
       },
     );
     const items = await storedItems(storeDirectory);
@@ -169,5 +171,28 @@ test("nothing but the reply is written to standard output", { skip: !hostIsBuilt
     assert.notEqual(result.status, 0);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+  }
+});
+
+test("the reaction bar's layout is kept beside the record in the setting named by the environment, and every reply says it", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+  const storeDirectory = await temporaryDirectory("host");
+  try {
+    const [listed] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
+    assert.equal(listed.reactionBarOrientation, "horizontal");
+
+    await runHost(storeDirectory, frame({ version: 1, action: "set-counting-seen", counting: true }));
+    const [turned] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-reaction-bar-orientation", orientation: "vertical" }))).output);
+    assert.equal(turned.ok, true);
+    assert.equal(turned.reactionBarOrientation, "vertical");
+    assert.equal(turned.countsPostsSeen, true);
+    const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
+    assert.deepEqual([kept.reactionBarOrientation, kept.countsPostsSeen], ["vertical", true]);
+
+    // Another process, as a browser starts one for each request, reads what was kept.
+    const [again] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
+    assert.equal(again.reactionBarOrientation, "vertical");
+  } finally {
+    await rm(storeDirectory, { recursive: true, force: true });
+    await rm(settingsFile(storeDirectory), { force: true });
   }
 });

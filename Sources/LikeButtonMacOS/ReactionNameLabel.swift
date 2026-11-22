@@ -1,4 +1,5 @@
 import AppKit
+import LikeButtonCore
 
 /// A reaction's name, shown beside the button over the cell a drag is on. The faces
 /// alone do not say what a picture or an icon stands for, and a drag gets no tool tip.
@@ -80,7 +81,7 @@ final class ReactionNameLabel: NSPanel {
     /// the screen has no room on the left, and moved up or down as far as keeps it on
     /// the screen.
     static func origin(
-        ofLabelSized size: NSSize, naming cell: NSRect, on screen: NSRect, orientation: ButtonOrientation = .horizontal
+        ofLabelSized size: NSSize, naming cell: NSRect, on screen: NSRect, orientation: Orientation = .horizontal
     ) -> NSPoint {
         switch orientation {
         case .horizontal:

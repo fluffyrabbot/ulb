@@ -43,7 +43,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let history: History
     private let preferences = Preferences()
     private let clickController: ClickController
-    private let buttonOrientation: ButtonOrientationController
+    private let buttonOrientation: OrientationController
+    private let reactionBarOrientation: OrientationController
     private let recordingController: RecordingController
     private let loginItemController = LoginItemController()
     private let updateController: UpdateController
@@ -76,7 +77,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         captureController = CaptureController(store: store)
         history = History(store: store, catalog: catalog, preferences: preferences, snapshot: snapshot)
         clickController = ClickController(preferences: preferences, captureController: captureController)
-        buttonOrientation = ButtonOrientationController(preferences: preferences)
+        buttonOrientation = OrientationController.button(preferences)
+        reactionBarOrientation = OrientationController.reactionBar(preferences)
         recordingController = RecordingController(preferences: preferences)
         updateController = UpdateController(driver: updateDriver)
         storeLocation = StoreLocationController(directory: storeDirectory)
@@ -172,6 +174,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.recordingController.settingsDidChangeElsewhere()
+                self?.reactionBarOrientation.orientationDidChangeElsewhere()
             }
         }
 
@@ -406,6 +409,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                 browserConnection: browserConnection,
                 recordingController: recordingController,
                 buttonOrientation: buttonOrientation,
+                reactionBarOrientation: reactionBarOrientation,
                 loginItemController: loginItemController,
                 updateController: updateController,
                 registrationStatus: {

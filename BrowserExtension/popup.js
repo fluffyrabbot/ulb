@@ -2,8 +2,9 @@
 // the switch of the reaction bar on every site, which is the extension's own,
 // the switches of what the application records of reactions given on sites: one
 // over every record, and one for each gesture under its site; and the switch of the
-// count of posts seen. The switches are the application's setting: they show what it
-// says and ask it to change.
+// count of posts seen; and the choice of a row or a column for the reaction bar. The
+// switches but the bar's own, and the choice, are the application's setting: they show
+// what it says and ask it to change.
 
 import {
   ALL_SITES,
@@ -22,6 +23,7 @@ import {
   saveRequestForPage,
   sendToHost,
   setCountingSeenRequest,
+  setReactionBarOrientationRequest,
   setRecordedRequest,
   setRecordingRequest,
 } from "./protocol.js";
@@ -160,6 +162,31 @@ async function makeCountingSwitch() {
   });
 }
 
+/** The choice of a row or a column for the reaction bar, which an application from before the choice does not offer. */
+const orientationChoice = document.getElementById("reaction-bar-orientation");
+
+/** Shows the choice as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
+function showOrientation(reply) {
+  const said = reply?.reactionBarOrientation;
+  const says = said === "horizontal" || said === "vertical";
+  if (says) for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === said;
+  orientationChoice.disabled = !says;
+  return says;
+}
+
+function makeOrientationChoice() {
+  orientationChoice.addEventListener("change", async (event) => {
+    const wanted = event.target.value;
+    const before = wanted === "vertical" ? "horizontal" : "vertical";
+    orientationChoice.disabled = true;
+    const reply = await sendToHost(api, setReactionBarOrientationRequest(wanted));
+    if (!showOrientation(reply)) {
+      for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === before;
+    }
+    if (!reply.ok) showStatus(reply.error ?? "The bar's layout was not changed.", "error");
+  });
+}
+
 /**
  * The switch of the reaction bar on every site. It is on while the person wants the bar
  * and the browser lets the extension read the sites they visit. Turning it on asks the
@@ -193,10 +220,12 @@ async function start() {
   await makeReactionBarSwitch().catch((error) => console.warn("The reaction bar's switch could not be shown:", error));
   await makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error));
   await makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error));
+  makeOrientationChoice();
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const reply = await sendToHost(api, listReactionsRequest());
   showRecorded(reply);
   showCounting(reply);
+  showOrientation(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");

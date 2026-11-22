@@ -16,7 +16,8 @@ if NativeMessagingHost.isHostInvocation(arguments: arguments) {
     // No application here keeps a setting for how reactions are drawn, so they are
     // drawn as emoji, and as icons only where a reaction has no emoji. Which external
     // reactions are recorded is kept in a file of this program's own.
-    let host = NativeMessagingHost.live(symbolStyle: { .emoji }, recording: .file(RecordingSetting.hostCommandFile()))
+    let settingsFile = RecordingSetting.hostCommandFile()
+    let host = NativeMessagingHost.live(symbolStyle: { .emoji }, recording: .file(settingsFile), reactionBar: .file(settingsFile))
     exit(await host.run(input: .standardInput, output: .standardOutput))
 }
 

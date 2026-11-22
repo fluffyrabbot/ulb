@@ -17,7 +17,7 @@ final class ReactionDropView: NSView {
     static let expansionDuration: TimeInterval = 0.18
 
     /// The view keeps this size in both states so the panel never resizes mid-drag.
-    static func expandedSize(reactionCount: Int, orientation: ButtonOrientation = .horizontal) -> NSSize {
+    static func expandedSize(reactionCount: Int, orientation: Orientation = .horizontal) -> NSSize {
         let length = cellSize * CGFloat(max(reactionCount, 1))
         switch orientation {
         case .horizontal: return NSSize(width: length, height: cellSize)

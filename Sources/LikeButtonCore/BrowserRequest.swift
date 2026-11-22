@@ -29,6 +29,9 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         /// Asks to turn the count of posts seen on or off, as the switch in the browser
         /// does. The setting is the application's; the reply says how it stands.
         case setCountingSeen = "set-counting-seen"
+        /// Asks to lay the reaction bar out in a row or a column, as the choice in the
+        /// browser does. The setting is the application's; the reply says how it stands.
+        case setReactionBarOrientation = "set-reaction-bar-orientation"
     }
 
     /// What the person reacted to.
@@ -72,6 +75,8 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     public var given: [String: Int]?
     /// Whether posts seen are to be counted; required for `set-counting-seen`.
     public var counting: Bool?
+    /// The orientation to lay the reaction bar out in; required for `set-reaction-bar-orientation`.
+    public var orientation: Orientation?
 
     /// A picture or video named by its address.
     public struct Media: Codable, Sendable, Equatable {
@@ -102,8 +107,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         site: String? = nil,
         seen: Int? = nil,
         given: [String: Int]? = nil,
-        counting: Bool? = nil
+        counting: Bool? = nil,
+        orientation: Orientation? = nil
     ) {
+        self.orientation = orientation
         self.day = day
         self.site = site
         self.seen = seen
@@ -179,13 +186,19 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// reactions given to them. Every reply carries it; it is off until the person
     /// turns it on, and an application from before the count sends none.
     public var countsPostsSeen: Bool?
+    /// Whether the reaction bar in the browser is laid out in a row or a column. Every
+    /// reply carries it; an application from before the choice sends none, and the bar
+    /// is then a row.
+    public var reactionBarOrientation: Orientation?
 
     public init(
         ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, removed: Int? = nil, error: String? = nil,
         revision: String? = nil, recordedExternalReactions: [String]? = nil, recordsExternalReactions: Bool? = nil,
-        includedExternalReactions: [String]? = nil, countsPostsSeen: Bool? = nil
+        includedExternalReactions: [String]? = nil, countsPostsSeen: Bool? = nil,
+        reactionBarOrientation: Orientation? = nil
     ) {
         self.countsPostsSeen = countsPostsSeen
+        self.reactionBarOrientation = reactionBarOrientation
         self.ok = ok
         self.reactions = reactions
         self.saved = saved
@@ -226,6 +239,8 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case invalidCount
     case notCounted
     case missingCounting
+    /// A request to lay the reaction bar out does not say how.
+    case missingOrientation
 
     /// The text shown to the person in the browser.
     public var message: String {
@@ -250,6 +265,7 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .invalidCount: "The count could not be read."
         case .notCounted: "The count of posts seen is turned off in the application, so nothing was counted."
         case .missingCounting: "The request does not say whether to turn the count on or off."
+        case .missingOrientation: "The request does not say whether to lay the reactions out in a row or a column."
         }
     }
 }
@@ -371,6 +387,7 @@ public enum ValidatedBrowserRequest: Sendable, Equatable {
     case setRecording(Bool)
     case countSeen(SeenCount)
     case setCountingSeen(Bool)
+    case setReactionBarOrientation(Orientation)
 }
 
 /// Validates a `save` request and decides what to store.
@@ -412,6 +429,9 @@ public enum BrowserCapturePlanner {
         case .setCountingSeen:
             guard let counting = request.counting else { throw BrowserRequestError.missingCounting }
             return .setCountingSeen(counting)
+        case .setReactionBarOrientation:
+            guard let orientation = request.orientation else { throw BrowserRequestError.missingOrientation }
+            return .setReactionBarOrientation(orientation)
         }
     }
 

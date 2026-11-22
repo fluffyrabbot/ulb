@@ -88,21 +88,29 @@ import LikeButtonHost
         let recording = RecordingController(preferences: preferences)
         recording.countsPostsSeen = true
         let rates = ReactionRateModel(file: file)
-        let window = SettingsWindow(
-            catalog: ReactionCatalog(store: temporary.store, preferences: preferences),
-            clickController: ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store)),
-            recordingController: recording,
-            rates: rates
-        ) { BrowserIntegration.Installation(browserNames: []) }
-        let general = window.frame
-        window.pane = .rates
-        let content = try #require(window.contentView)
-        for _ in 0..<20 {
-            content.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(50))
+        /// A Settings window showing the Rates pane over the counts given, laid out.
+        func ratesWindow(_ rates: ReactionRateModel) async throws -> SettingsWindow {
+            let window = SettingsWindow(
+                catalog: ReactionCatalog(store: temporary.store, preferences: preferences),
+                clickController: ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store)),
+                recordingController: recording,
+                rates: rates
+            ) { BrowserIntegration.Installation(browserNames: []) }
+            window.pane = .rates
+            let content = try #require(window.contentView)
+            for _ in 0..<20 {
+                content.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return window
         }
-        // A row to each site and to each of its reactions, and the chart: taller than the General pane.
-        #expect(window.frame.height > general.height + 200)
+        let (emptyFile, removeEmptyFile) = ratesFile()
+        defer { removeEmptyFile() }
+        let nothingCounted = try await ratesWindow(ReactionRateModel(file: emptyFile)).frame
+        let window = try await ratesWindow(rates)
+        let content = try #require(window.contentView)
+        // A row to each site and to each of its reactions, and the chart: taller than the pane with nothing counted.
+        #expect(window.frame.height > nothingCounted.height + 200, "\(window.frame.height) against \(nothingCounted.height)")
         let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: bitmap)
         if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {

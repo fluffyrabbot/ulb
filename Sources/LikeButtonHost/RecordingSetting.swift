@@ -43,15 +43,16 @@ package struct RecordingSetting: Sendable {
     }
 
     /// The setting kept in a file, for a platform whose host is a program of its own
-    /// with no application beside it. The file is JSON, written whole each time.
+    /// with no application beside it. The file is JSON, written whole each time, and
+    /// holds the host's other settings too (see `HostSettingsFile`).
     package static func file(_ file: URL) -> RecordingSetting {
         RecordingSetting(
-            choice: { SettingsFile.read(file).choice },
+            choice: { HostSettingsFile.read(file).choice },
             setChoice: { choice in
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                try encoder.encode(SettingsFile(choice)).write(to: file, options: .atomic)
+                // Read first, so that the other settings in the file are kept as they are.
+                var settings = HostSettingsFile.read(file)
+                settings.choice = choice
+                try settings.write(to: file)
             }
         )
     }
@@ -75,41 +76,5 @@ package struct RecordingSetting: Sendable {
         BrowserIntegration.supportDirectory(environment: environment)
             .appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
             .appending(path: "settings.json")
-    }
-
-    /// What the file holds. A file that is missing or cannot be read holds no choice,
-    /// which is everything recorded and nothing counted, and so does what a file leaves out: one from
-    /// before everything was recorded unless turned off says nothing this reads.
-    private struct SettingsFile: Codable {
-        var version = 2
-        var recordsExternalReactions = true
-        var excludedExternalReactions: [String] = []
-        var countsPostsSeen = false
-
-        init(_ choice: RecordingChoice = .everything) {
-            recordsExternalReactions = choice.isRecording
-            excludedExternalReactions = choice.excludedIdentifiers
-            countsPostsSeen = choice.countsPostsSeen
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            recordsExternalReactions = try container.decodeIfPresent(Bool.self, forKey: .recordsExternalReactions) ?? true
-            excludedExternalReactions = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
-            countsPostsSeen = try container.decodeIfPresent(Bool.self, forKey: .countsPostsSeen) ?? false
-        }
-
-        var choice: RecordingChoice {
-            RecordingChoice(
-                isRecording: recordsExternalReactions, excludedIdentifiers: excludedExternalReactions, countsPostsSeen: countsPostsSeen
-            )
-        }
-
-        static func read(_ file: URL) -> SettingsFile {
-            guard let data = try? Data(contentsOf: file), let settings = try? JSONDecoder().decode(SettingsFile.self, from: data) else {
-                return SettingsFile()
-            }
-            return settings
-        }
     }
 }

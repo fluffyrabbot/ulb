@@ -887,7 +887,8 @@ import LikeButtonCore
 
 extension BrowserReply {
     /// The reply without what every reply carries, the revision, the external
-    /// reactions recorded and whether posts seen are counted, to compare with an expected one.
+    /// reactions recorded, whether posts seen are counted and how the reaction bar is
+    /// laid out, to compare with an expected one.
     var outcome: BrowserReply {
         var reply = self
         reply.revision = nil
@@ -895,6 +896,7 @@ extension BrowserReply {
         reply.recordsExternalReactions = nil
         reply.includedExternalReactions = nil
         reply.countsPostsSeen = nil
+        reply.reactionBarOrientation = nil
         return reply
     }
 }

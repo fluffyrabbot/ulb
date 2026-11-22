@@ -163,7 +163,9 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   pointer, beside the browser's menu, and one click on a reaction saves what was
   clicked, as the menu would. Declined, the menu is unchanged. The switch On every
   site in the toolbar popup turns the bar off and on again, asking the browser for
-  its leave if it was declined.
+  its leave if it was declined. The bar is a row unless The Reaction Bar Opens, in
+  the application's settings or under Lay Them Out in the popup, is set to a column;
+  a column runs down from the pointer's level, and in a short window on into another.
 - On X (x.com, twitter.com), the browser's own menu offers no image or video to save:
   X covers each image with a link and plays each video from an address only its page
   can read. A right-click on an image or video there also shows a bar of the reactions
@@ -408,7 +410,8 @@ swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
 environment, replaces the store location the application keeps, for that run; neither
 is kept.
 `LIKE_BUTTON_SETTINGS_FILE` in the environment names a file for the native messaging
-host to keep what is recorded in, in place of the application's preferences;
+host to keep what is recorded, and how the reaction bar is laid out, in place of the
+application's preferences;
 the browser tests use both, and leave a person's store and settings alone.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
 
@@ -780,6 +783,15 @@ the browser tests use both, and leave a person's store and settings alone.
   The popup's switch hides the bar without revoking the leave, since a leave the
   browser has given cannot be taken back in part while one host stays required;
   revoking it in the browser's settings removes the bar too.
+- **Whether the reaction bar is a row or a column is the application's setting.** It
+  is kept under `ReactionBarOrientation`, apart from the button's, since the button
+  stands at the edge of a screen and the bar opens at the pointer beside the
+  browser's own menu. As with the record, the extension keeps no copy: every reply of
+  the host says `reactionBarOrientation`, the bar lays itself out as the reply to its
+  request for the reactions says, and the popup's choice asks the host to change it
+  with `set-reaction-bar-orientation`. An application from before the choice says
+  nothing, and the bar stays a row. `like-button-host` keeps it in its `settings.json`
+  beside the record, each setting writing the file with the other's part as it was.
 - **Site scripts and X's media bar.** A bar that opens on a right-click needs a script
   in the page before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com
   and their `mobile.` hosts, and nowhere else. It only listens for the right-click and
