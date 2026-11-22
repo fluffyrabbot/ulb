@@ -220,6 +220,97 @@ import LikeButtonCore
         #expect(try fixture.store.items().map(\.id) == ["⭐️ Favorite/note.txt"])
     }
 
+    @Test func givingTheStoreTheReactionsLeadsToTheCardOfTheButton() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog)
+        #expect(!picker.canShowCard)
+        picker.chooseFreely()
+        for identifier in ["nice", "thumbs-up", "heart", "star", "meh"] { picker.toggle(try entry(identifier)) }
+        #expect(!picker.canShowCard)
+
+        #expect(picker.apply())
+        #expect(picker.stage == .card)
+        #expect(picker.buttonSet.code == "1.0.6.1.2.3.8")
+        #expect(ReactionStyle(of: picker.buttonSet).title == "The Connoisseur")
+        #expect(picker.prompt.hasPrefix("This is your button as others may see it."))
+        #expect(!picker.canShowCard)
+
+        // Change… goes back to the entries with what the button has, and the card
+        // can be gone to again while nothing is changed.
+        picker.showEntries()
+        #expect(picker.stage == .entries)
+        #expect(picker.chosen.map(\.id) == ["nice", "thumbs-up", "heart", "star", "meh"])
+        #expect(!picker.canApply)
+        #expect(picker.canShowCard)
+        picker.toggle(try entry("cat"))
+        #expect(!picker.canShowCard)
+        picker.toggle(try entry("cat"))
+        picker.showCard()
+        #expect(picker.stage == .card)
+    }
+
+    @Test func theCardTellsOfWhatAPersonMadeOnlyHowMany() throws {
+        let fixture = try Fixture()
+        try fixture.store.addReaction(emoji: "🦓", title: "Someone I Know", icon: ReactionIcon(name: "paw", tint: .gray))
+        var love = try #require(fixture.store.reactions().first { $0.id == "heart" })
+        love.title = "Private"
+        try fixture.store.updateReaction(love)
+        let page = try #require(URL(string: "https://example.com/button/"))
+        let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: page)
+
+        #expect(picker.buttonSet.entries.map(\.id) == ["thumbs-up", "star", "bookmark", "laugh"])
+        #expect(picker.buttonSet.customCount == 2)
+        let address = try #require(picker.address)
+        #expect(address.absoluteString == "https://example.com/button/#set=1.2.1.3.4.5")
+        #expect(!address.absoluteString.contains("Private") && !address.absoluteString.contains("Someone"))
+        #expect(ReactionStyle(of: picker.buttonSet).lines.last == "Plus 2 made by hand.")
+
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        #expect(picker.copyAddress(to: pasteboard))
+        #expect(pasteboard.string(forType: .string) == "https://example.com/button/#set=1.2.1.3.4.5")
+        #expect(pasteboard.string(forType: .URL) == "https://example.com/button/#set=1.2.1.3.4.5")
+    }
+
+    @Test func noLinkIsOfferedWhileNoPageIsPublished() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: nil)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("kept", forType: .string)
+        #expect(picker.address == nil)
+        #expect(!picker.copyAddress(to: pasteboard))
+        #expect(pasteboard.string(forType: .string) == "kept")
+        // As the application is built now, none is.
+        #expect(ReactionPicker(catalog: fixture.catalog).address == ReactionSet.publishedPageAddress.map { picker.buttonSet.address(onPageAt: $0) })
+    }
+
+    @Test func theCardIsCopiedAsAPictureOfTheSizeSitesShowALinksPictureAt() throws {
+        let fixture = try Fixture()
+        try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: URL(string: "https://example.com/button/"))
+        picker.take(try #require(ReactionTemplate.template(identifiedBy: "for-and-against")))
+        picker.toggle(try entry("middle-finger"))
+        picker.toggle(try entry("bait"))
+        picker.toggle(try entry("sagittarius"))
+        #expect(picker.apply())
+
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        #expect(picker.copyPicture(to: pasteboard))
+        let data = try #require(pasteboard.data(forType: .png))
+        let picture = try #require(NSBitmapImageRep(data: data))
+        #expect(picture.pixelsWide == 1200)
+        #expect(picture.pixelsHigh == 630)
+        // Its corner is the card's white, whatever appearance the tests run in.
+        let corner = try #require(picture.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB))
+        #expect(corner.redComponent > 0.98 && corner.greenComponent > 0.98 && corner.blueComponent > 0.98)
+        if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {
+            try data.write(to: URL(fileURLWithPath: directory, isDirectory: true).appending(path: "reaction-card.png"))
+        }
+    }
+
     @Test func namesAreListedAsASentenceListsThem() {
         #expect(ReactionPicker.list([]) == "")
         #expect(ReactionPicker.list(["A"]) == "A")
@@ -250,5 +341,14 @@ import LikeButtonCore
         window.appearance = NSAppearance(named: .darkAqua)
         content.layoutSubtreeIfNeeded()
         _ = try render(window, named: "reaction-picker-entries-dark")
+
+        // And at the card, once the reactions are given.
+        #expect(picker.apply())
+        content.layoutSubtreeIfNeeded()
+        #expect(content.frame.size == ReactionPickerView.size)
+        _ = try render(window, named: "reaction-picker-card-dark")
+        window.appearance = NSAppearance(named: .aqua)
+        content.layoutSubtreeIfNeeded()
+        _ = try render(window, named: "reaction-picker-card")
     }
 }
