@@ -33,10 +33,24 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   Opens to In a Column in the settings; a column opens downward, or upward where the
   screen has no room below it. The menu bar item opens the history.
 - At the first launch the application registers itself with the browsers in use and
-  opens Getting Started: what the button does, the connection to the browser, the
-  switch over what is recorded on sites, and where the items are kept. Done there,
-  with the switch left on, answers the notice the Browser pane would show. Getting
-  Started… in the menu bar item opens it again. Its second step, and the Browser pane,
+  opens Getting Started: the button's reactions, what the button does, the connection
+  to the browser, the switch over what is recorded on sites, and where the items are
+  kept. Done there, with the switch left on, answers the notice the Browser pane would
+  show. Getting Started… in the menu bar item opens it again.
+- Choose Reactions…, the first step of Getting Started, opens the choosing of the
+  button's reactions, and at the first launch it opens by itself in front. A new
+  button starts there with nothing chosen: take a set made beforehand (Standard, Like
+  and Love, Five Grades, For and Against, Feelings, Kept for Later, Verdicts, Topics,
+  Animals or Astrology) and change it afterwards, or Choose My Own and click each of
+  up to nine reactions. Like and Love are marked out to begin with, and neither has to
+  be taken. The common reactions are shown under what they mean, and the search field
+  finds the rest; Return there chooses the first found. A click on a chosen reaction,
+  below or on the button drawn above, takes it back. Use These Reactions gives the
+  button what is chosen, in the order chosen, and the line beside it says beforehand
+  what that adds and removes. Not Now leaves the button as it is. Opened later, it
+  starts from what the button has; a reaction that holds items, or that you made or
+  renamed, stays whatever is chosen, and is drawn fainter on the button above.
+- The third step of Getting Started, and the Browser pane,
   say whether the extension is connected: the host notes each time a browser reaches
   it, and the extension asks once a minute while the browser runs, so a browser heard
   from in the past two and a half minutes is connected. Until the extension is
@@ -429,7 +443,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started and the window a button's reactions are chosen in, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
 | `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
@@ -491,7 +505,7 @@ the browser tests use both, and leave a person's store and settings alone.
   a test holds every number to its identifier; a number a later version gives out is
   left out of what is read. A template (`ReactionTemplate`) is a set made beforehand,
   of at most nine entries; there are ten, Animals and Astrology among them, and
-  taking none is as much a choice. Nothing in the application offers any of this yet.
+  taking none is as much a choice.
 - **Giving a store a set loses nothing a person keeps.** `ItemStore.apply(_:)` makes
   the entries the store lacks, moves to the Trash the reactions that are entries the
   set leaves out and hold no item, and puts the set's first in the order. A reaction
@@ -502,6 +516,19 @@ the browser tests use both, and leave a person's store and settings alone.
   may start from nothing chosen: the standard five a new store is made with go as soon
   as a set without them is given, while they are empty. It is done under the lock a
   store is made ready under.
+- **A new button's reactions are asked for, starting from none.** The choosing
+  (`ReactionPicker`, in a window of its own, wider than Getting Started so the common
+  entries stand six to a row) opens by itself only where the store is as it was made:
+  the standard five and nothing in them. There it starts at the templates, with
+  choosing every reaction oneself as the first of them, so going without a template
+  is a choice made and not a default fallen into. Nothing is changed until Use These
+  Reactions, and with nothing chosen the store keeps its standard five, so the button
+  is never without a reaction while a person decides. What can still be chosen is
+  asked of the same change the store would make: an entry can be chosen only while,
+  with it, everything chosen still fits beside what stays. Use These Reactions is not
+  the window's default button, since Return belongs to the search field. A reaction
+  that is no entry is still made in the settings, not here, and the choosing is so
+  far reached only through Getting Started.
 - **A folder is listed entry by entry.** On Windows, and by the look of its code on
   Linux, Foundation's listing of a folder with its entries' properties gives up the
   whole folder when one entry goes while it is read. A store read at the moment
