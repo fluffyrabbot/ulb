@@ -1,8 +1,12 @@
-// The reaction bar on X's pages. X covers each image with a link and plays each video
-// from an address only its own page can read, so the browser's context menu offers no
-// image or video to save there. On a right-click over one, this shows a bar of the
-// application's reactions beside the pointer, to the left of where the browser opens
-// its own menu, and a click on a reaction saves that image or video.
+// The reaction bar: on a right-click over an image, a video, a link or selected text,
+// a bar of the application's reactions beside the pointer, to the left of where the
+// browser opens its own menu; a click on a reaction saves what was under the pointer.
+//
+// On X it runs with xDom.js on every page, since X covers each image with a link and
+// plays each video from an address only its own page can read, so the browser's menu
+// offers no image or video to save there; it finds X's media as X draws it. On every
+// other site it runs once the person has let the extension read the sites they visit,
+// and finds what the browser's own menu would.
 //
 // It adds to the page and changes none of it: it neither cancels the right-click nor
 // stops it, so the page and the browser handle it as they would without the extension.
@@ -12,7 +16,12 @@
 
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
-  const { isXMediaImage, postIdentifier, videoDescriptor } = globalThis.xDom;
+  /** Whether this copy of the script can still reach its extension, which a reload or removal ends. */
+  const isLive = () => Boolean(api.runtime?.id);
+  // A page given the script twice, by its site and by the grant of every site, keeps the first.
+  if (globalThis.universalLikeButtonBar?.isLive()) return;
+  globalThis.universalLikeButtonBar = { isLive };
+  const xDom = globalThis.xDom ?? null;
   const REACTIONS_MESSAGE_TYPE = "media-bar-reactions";
   const SAVE_MESSAGE_TYPE = "media-bar-save";
 
@@ -143,19 +152,105 @@
     return best;
   }
 
+  /** Whether an address is one the application can fetch: http or https. */
+  function isWebAddress(address) {
+    return typeof address === "string" && /^https?:\/\/[^/]/i.test(address);
+  }
+
   /**
-   * The image or video at a point, described for the service worker, or null. The page
-   * lays other elements over its media, so this goes by where each one is drawn and not
-   * by which element received the click. A video wins over an image under it, which is
-   * its still image.
+   * The image or video at a point on X, described for the service worker, or null. X
+   * lays other elements over its media, so this goes by where each one is drawn and
+   * not by which element received the click. A video wins over an image under it,
+   * which is its still image.
    */
-  function mediaAt(x, y) {
+  function xMediaAt(x, y) {
+    const { isXMediaImage, postIdentifier, videoDescriptor } = xDom;
     const video = smallestAt(document.querySelectorAll("video"), x, y);
     if (video) return videoDescriptor(video, postIdentifier(video));
     const images = [...document.querySelectorAll("img")].filter((image) => isXMediaImage(image.currentSrc || image.src));
     const image = smallestAt(images, x, y);
     return image ? { kind: "image", address: image.currentSrc || image.src } : null;
   }
+
+  /** An image or video element described for the service worker, or null when its file has no web address. */
+  function described(element) {
+    const address = element.currentSrc || element.src;
+    if (!isWebAddress(address)) return null;
+    return { kind: element instanceof HTMLVideoElement ? "video" : "image", address };
+  }
+
+  /**
+   * The image or video at a point on any other site, or null. The topmost one drawn
+   * there is taken, under whatever the page lays over it; failing that, the smallest
+   * visible one whose box holds the point, for a page that lets the pointer pass
+   * through its pictures. A video played from an address only the page can read
+   * offers nothing, and neither does the still image under it.
+   */
+  function mediaAt(x, y) {
+    const topmost = document.elementsFromPoint(x, y).find((element) => element instanceof HTMLImageElement || element instanceof HTMLVideoElement);
+    if (topmost) return described(topmost);
+    const visible = [...document.querySelectorAll("img, video")].filter((element) =>
+      element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+    );
+    const element = smallestAt(visible, x, y);
+    return element ? described(element) : null;
+  }
+
+  /** The selected text, when the point lies on it, or null. */
+  function selectionAt(x, y) {
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const text = selection.toString().trim();
+    if (!text) return null;
+    for (let index = 0; index < selection.rangeCount; index += 1) {
+      for (const box of selection.getRangeAt(index).getClientRects()) {
+        if (contains(box, x, y)) return { kind: "text", text };
+      }
+    }
+    return null;
+  }
+
+  /** Whether a right-click is on a field the person types in, where the browser's menu is for editing. */
+  function isEditable(path) {
+    return path.some(
+      (element) =>
+        element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || (element instanceof HTMLElement && element.isContentEditable),
+    );
+  }
+
+  /** The link a right-click is on, described for the service worker, or null. */
+  function linkOn(path) {
+    const anchor = path.find((element) => element instanceof HTMLAnchorElement || element instanceof SVGAElement);
+    const written = anchor?.href instanceof SVGAnimatedString ? anchor.href.animVal : anchor?.href;
+    if (!written) return null;
+    let address;
+    try {
+      address = new URL(written, document.baseURI).href;
+    } catch {
+      return null;
+    }
+    return isWebAddress(address) ? { kind: "link", address } : null;
+  }
+
+  /**
+   * What a right-click is on, described for the service worker, or null: the selected
+   * text under the pointer first, then an image or video, then a link, as the browser's
+   * own menu names them. A field being typed in offers nothing.
+   */
+  function subjectAt(event) {
+    const path = event.composedPath();
+    if (isEditable(path)) return null;
+    const { clientX: x, clientY: y } = event;
+    return selectionAt(x, y) ?? (xDom ? xMediaAt(x, y) : mediaAt(x, y)) ?? linkOn(path);
+  }
+
+  /** What the bar is called, after what it saves. */
+  const BAR_LABELS = {
+    image: "Save image with reaction",
+    video: "Save video with reaction",
+    link: "Save link with reaction",
+    text: "Save selected text with reaction",
+  };
 
   /**
    * Where the bar goes: its right edge just left of the pointer and its middle level
@@ -193,7 +288,7 @@
     }
   }
 
-  function open(media, x, y) {
+  function open(subject, x, y) {
     close();
     const host = document.createElement("universal-like-button-bar");
     // Open, so tests can reach the buttons; a click counts only when the person made it.
@@ -203,7 +298,7 @@
     const bar = document.createElement("div");
     bar.className = "bar";
     bar.setAttribute("role", "dialog");
-    bar.setAttribute("aria-label", media.kind === "video" ? "Save video with reaction" : "Save image with reaction");
+    bar.setAttribute("aria-label", BAR_LABELS[subject.kind]);
     const group = document.createElement("div");
     group.className = "reactions";
     group.setAttribute("role", "group");
@@ -234,7 +329,7 @@
     const onKeyDown = (event) => {
       if (event.key === "Escape") close();
     };
-    // Scrolling moves the media away from a bar fixed in the window.
+    // Scrolling moves what was clicked away from a bar fixed in the window.
     const onScroll = (event) => {
       if (!event.composedPath().includes(host)) close();
     };
@@ -260,7 +355,7 @@
     const save = async (reaction, button) => {
       for (const each of group.querySelectorAll("button")) each.disabled = true;
       showMessage("Saving…");
-      const reply = await ask({ type: SAVE_MESSAGE_TYPE, reaction: reaction.id, media });
+      const reply = await ask({ type: SAVE_MESSAGE_TYPE, reaction: reaction.id, media: subject });
       if (disposed) return;
       if (!reply.ok) {
         showMessage(reply.error ?? "Nothing was saved.", "error");
@@ -318,14 +413,16 @@
   }
 
   // Passive, and in the capture phase so a page that stops the event still lets it through.
-  window.addEventListener(
-    "contextmenu",
-    (event) => {
-      if (shown && event.composedPath().includes(shown.host)) return;
-      const media = mediaAt(event.clientX, event.clientY);
-      if (media) open(media, event.clientX, event.clientY);
-      else close();
-    },
-    { capture: true, passive: true },
-  );
+  const onContextMenu = (event) => {
+    // A copy left in the page by a reload of the extension gives way to the new one.
+    if (!isLive()) {
+      window.removeEventListener("contextmenu", onContextMenu, true);
+      return;
+    }
+    if (shown && event.composedPath().includes(shown.host)) return;
+    const subject = subjectAt(event);
+    if (subject) open(subject, event.clientX, event.clientY);
+    else close();
+  };
+  window.addEventListener("contextmenu", onContextMenu, { capture: true, passive: true });
 })();

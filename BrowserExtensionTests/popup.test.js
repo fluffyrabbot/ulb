@@ -43,6 +43,9 @@ const storedSetting = (...notRecorded) =>
 /** The browser's copy of the setting when only those named are recorded. */
 const storedOnly = (...recorded) => storedSetting(...everyExternalReaction.filter((identifier) => !recorded.includes(identifier)));
 
+/** The switches that are the application's setting; the bar's on every site is the extension's own. */
+const applicationSwitches = (page) => page.locator("#external-reactions, #posts-seen").getByRole("checkbox");
+
 /** A gesture's own switch among those under X. */
 const underX = (page, name) => page.getByRole("group", { name: "On X", exact: true }).getByRole("checkbox", { name });
 
@@ -69,12 +72,16 @@ async function openPopup(
     application = "current",
     setReply = null,
     counting = false,
+    readsEverySite = false,
+    grantsEverySite = true,
   },
 ) {
   const page = await browser.newPage({ viewport: { width, height: 480 } });
   await page.addInitScript(
-    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, everyExternalReaction }) => {
+    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, everyExternalReaction, readsEverySite, grantsEverySite }) => {
       window.sentRequests = [];
+      window.readsEverySite = readsEverySite;
+      window.permissionRequests = [];
       window.workerMessages = [];
       window.stored = stored;
       window.setting = { recording, excluded, counting };
@@ -91,8 +98,17 @@ async function openPopup(
           countsPostsSeen: window.setting.counting,
         };
       };
+      const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
       window.chrome = {
         tabs: { query: async () => [tab] },
+        permissions: {
+          contains: async ({ origins }) => everySite(origins) && window.readsEverySite,
+          request: async ({ origins }) => {
+            window.permissionRequests.push(origins);
+            if (everySite(origins) && grantsEverySite) window.readsEverySite = true;
+            return window.readsEverySite;
+          },
+        },
         storage: {
           local: {
             get: async (key) => (key in window.stored ? { [key]: window.stored[key] } : {}),
@@ -130,7 +146,7 @@ async function openPopup(
         window.closeWasRequested = true;
       };
     },
-    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, everyExternalReaction },
+    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, everyExternalReaction, readsEverySite, grantsEverySite },
   );
   await page.goto(`${server.origin}/popup.html`);
   return page;
@@ -147,6 +163,58 @@ async function assertFitsWidth(page, width) {
 }
 
 for (const width of widths) {
+  test(`the bar on every site is off until the browser gives leave, and asks for it from the switch (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+    try {
+      const everySite = page.getByRole("checkbox", { name: "On every site" });
+      await page.waitForFunction(() => !document.getElementById("reaction-bar-everywhere").disabled);
+      assert.equal(await everySite.isChecked(), false);
+      const note = await page.locator("#reaction-bar-note").boundingBox();
+      assert.ok(note.x >= 0 && note.x + note.width <= width, "the note is cut off");
+      await assertFitsWidth(page, width);
+
+      await everySite.click();
+      await page.waitForFunction(() => window.stored.showsReactionBarEverywhere === true);
+      assert.deepEqual(await page.evaluate(() => window.permissionRequests), [["http://*/*", "https://*/*"]]);
+      assert.equal(await everySite.isChecked(), true);
+
+      // Off keeps the browser's leave and hides the bar.
+      await everySite.click();
+      await page.waitForFunction(() => window.stored.showsReactionBarEverywhere === false);
+      assert.equal(await page.evaluate(() => window.readsEverySite), true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`a refused leave leaves the bar's switch off and says where the reactions are (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, grantsEverySite: false });
+    try {
+      const everySite = page.getByRole("checkbox", { name: "On every site" });
+      await page.waitForFunction(() => !document.getElementById("reaction-bar-everywhere").disabled);
+      await everySite.click();
+      await page.getByRole("status").filter({ hasText: "the reactions stay in the right-click menu" }).waitFor();
+      assert.equal(await everySite.isChecked(), false);
+      assert.equal(await page.evaluate(() => "showsReactionBarEverywhere" in window.stored), false);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`the bar's switch shows it on where leave is given and it was not turned off (${width}px)`, { skip }, async () => {
+    const on = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
+    const off = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, stored: { showsReactionBarEverywhere: false } });
+    try {
+      for (const [page, checked] of [[on, true], [off, false]]) {
+        await page.waitForFunction(() => !document.getElementById("reaction-bar-everywhere").disabled);
+        assert.equal(await page.getByRole("checkbox", { name: "On every site" }).isChecked(), checked);
+      }
+    } finally {
+      await on.close();
+      await off.close();
+    }
+  });
+
   test(`posts seen are not counted until the switch turns the count on in the application (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" } });
     try {
@@ -359,7 +427,7 @@ for (const width of widths) {
       await page.getByRole("status").filter({ hasText: "work once the application is connected" }).waitFor();
       assert.equal(await likes.isChecked(), true);
       assert.equal(await underX(page, "Bookmarks").isChecked(), false);
-      for (const box of await page.getByRole("checkbox").all()) assert.equal(await box.isDisabled(), true);
+      for (const box of await applicationSwitches(page).all()) assert.equal(await box.isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-bookmark"));
       await assertFitsWidth(page, width);
     } finally {
@@ -372,7 +440,7 @@ for (const width of widths) {
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
       await page.getByRole("status").filter({ hasText: "Update it to turn a record on or off." }).waitFor();
-      for (const box of await page.getByRole("checkbox").all()) assert.equal(await box.isDisabled(), true);
+      for (const box of await applicationSwitches(page).all()) assert.equal(await box.isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => window.stored), {});
       await assertFitsWidth(page, width);
     } finally {

@@ -162,7 +162,8 @@
         <p class="section-lede">With the extension, a right-click offers Save with reaction. The menu names what it will save: an image, a video, the selected text, a link or the page.</p>
         <ul class="points">
           <li>Right-click an image, video, selection, link or page for Save with reaction (including Save image behind link), or use the toolbar button (Option-Shift-L). The browser starts the host itself, so the floating button need not be running.</li>
-          <li>On X, where the browser's menu offers no image or video, a reaction bar appears beside the menu to save the full-size image or best MP4 within 250 MB.</li>
+          <li>Allow it once at install, and a right-click on an image, video, link or selection on any site also shows the reactions beside the menu, one click to save.</li>
+          <li>On X, where the browser's menu offers no image or video, that bar is always shown, and saves the full-size image or best MP4 within 250 MB.</li>
           <li>Targets Chromium browsers (tested in Chromium; Brave and Microsoft Edge are registered but untested; Safari is not supported yet).</li>
         </ul>
       </div>
@@ -214,8 +215,8 @@
           <p>Dragging onto the button needs no privacy permission: no Accessibility and no Screen Recording. The home folder, where it keeps what you save, is not one macOS guards, so it asks for no access to it either.</p>
         </article>
         <article class="card">
-          <h3><span data-icon="puzzle"></span>Six named sites, nothing else</h3>
-          <p>Content scripts run only on X, YouTube, Reddit, GitHub, Bluesky and Pinterest to record reactions you give there (and on X, to show the media bar and look up video files via X's embedding service). On every other site the extension has no standing access and injects no script — it reads a tab only at the moment you choose Save image behind link. One switch turns all site recording off, Count Posts Seen is off until you turn it on, and nothing runs in a private window.</p>
+          <h3><span data-icon="puzzle"></span>Six named sites, the rest if you allow</h3>
+          <p>Content scripts run on X, YouTube, Reddit, GitHub, Bluesky and Pinterest to record reactions you give there (and on X, to show the reaction bar and look up video files via X's embedding service). Every other site is read only if you allow it once, for the reaction bar: its script reads what is under the pointer when you right-click and sends nothing until you choose a reaction. Decline, and the extension has no standing access there; it reads a tab only at the moment you choose Save image behind link. One switch turns all site recording off, Count Posts Seen is off until you turn it on, and nothing runs in a private window.</p>
         </article>
         <article class="card">
           <h3><span data-icon="trash"></span>Nothing deleted for good</h3>
@@ -239,7 +240,7 @@
         </li>
         <li class="step">
           <h3>Add the extension</h3>
-          <p>For Save with reaction on a right-click, the bar on X, and automatic recording of reactions on six sites in a Chromium browser.</p>
+          <p>For Save with reaction on a right-click, the reaction bar beside it, and automatic recording of reactions on six sites in a Chromium browser.</p>
           <div class="release-control">
             <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>Add to Chrome</a>
             <p class="release-note" data-release-note="extensionAddress"></p>

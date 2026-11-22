@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ALL_SITES,
+  REACTION_BAR_SCRIPT,
+  isReactionBarWanted,
+  saveRequestForSubject,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTION_MESSAGE_TYPE,
   HOST_NAME,
@@ -227,17 +231,44 @@ test("a missing application becomes a not-connected reply instead of an exceptio
   });
 });
 
+test("what the reaction bar describes off X is saved as the browser's menu would save it", () => {
+  const tab = { url: "https://example.com/post", title: "A post" };
+  const page = { version: 1, action: "save", reaction: "heart", pageURL: tab.url, pageTitle: tab.title };
+  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "image", address: "https://example.com/a.png" }), { ...page, kind: "image", url: "https://example.com/a.png" });
+  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "video", address: "https://example.com/a.mp4" }), { ...page, kind: "video", url: "https://example.com/a.mp4" });
+  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "link", address: "https://example.com/next" }), { ...page, kind: "link", url: "https://example.com/next" });
+  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "text", text: "Some words" }), { ...page, kind: "text", text: "Some words" });
+  // Nothing the application could be given.
+  assert.equal(saveRequestForSubject(tab, "heart", { kind: "image", address: "blob:https://example.com/1" }), null);
+  assert.equal(saveRequestForSubject(tab, "heart", { kind: "image", address: "data:image/png;base64,AA" }), null);
+  assert.equal(saveRequestForSubject(tab, "heart", { kind: "text", text: "   " }), null);
+  assert.equal(saveRequestForSubject(tab, "heart", { kind: "page" }), null);
+  assert.equal(saveRequestForSubject(tab, "heart", { kind: "toString", address: "https://example.com/" }), null);
+  assert.equal(saveRequestForSubject(tab, "heart", null), null);
+  assert.equal(saveRequestForSubject(tab, "", { kind: "link", address: "https://example.com/" }), null);
+});
+
+test("the reaction bar is wanted on every site unless turned off", () => {
+  assert.equal(isReactionBarWanted(undefined), true);
+  assert.equal(isReactionBarWanted(true), true);
+  assert.equal(isReactionBarWanted(false), false);
+});
+
 test("an unusable reply becomes a failure", async () => {
   const api = { runtime: { sendNativeMessage: async () => undefined } };
   assert.equal((await sendToHost(api, listReactionsRequest())).ok, false);
 });
 
-test("the manifest's standing site access is a script on each site reactions are given on, and no more", async () => {
+test("the manifest's standing site access is a script on each site reactions are given on, and every site is only asked for", async () => {
   const manifest = await readManifest();
   // Storage keeps, for the session, which reactions the menu was built from, and for
   // good what the application last said it records.
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting", "storage"]);
-  assert.equal(manifest.optional_host_permissions, undefined);
+  // Every site, for the reaction bar, only once the person gives it; the bar's
+  // registration follows ALL_SITES, so the two must name the same sites.
+  assert.deepEqual(manifest.optional_host_permissions, ALL_SITES);
+  assert.deepEqual(REACTION_BAR_SCRIPT.matches, ALL_SITES);
+  assert.deepEqual(REACTION_BAR_SCRIPT.excludeMatches, manifest.content_scripts[0].matches);
   // The one host the service worker reads is X's, for a video's file; see xMedia.test.js.
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
   // Each site has the shared watcher and its own script, X its bar besides, and

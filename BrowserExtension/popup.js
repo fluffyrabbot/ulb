@@ -1,15 +1,19 @@
 // The toolbar popup: one button per reaction, each saving the page in the active tab,
+// the switch of the reaction bar on every site, which is the extension's own,
 // the switches of what the application records of reactions given on sites: one
 // over every record, and one for each gesture under its site; and the switch of the
 // count of posts seen. The switches are the application's setting: they show what it
 // says and ask it to change.
 
 import {
+  ALL_SITES,
   CONNECTED_MESSAGE_TYPE,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   POSTS_SEEN_SETTING_KEY,
+  REACTION_BAR_SETTING_KEY,
   isCounting,
+  isReactionBarWanted,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
@@ -156,7 +160,37 @@ async function makeCountingSwitch() {
   });
 }
 
+/**
+ * The switch of the reaction bar on every site. It is on while the person wants the bar
+ * and the browser lets the extension read the sites they visit. Turning it on asks the
+ * browser for that leave when it is not given yet; turning it off keeps the leave and
+ * only hides the bar, which the browser's own settings can revoke.
+ */
+async function makeReactionBarSwitch() {
+  const box = document.getElementById("reaction-bar-everywhere");
+  const [granted, stored] = await Promise.all([
+    api.permissions.contains({ origins: ALL_SITES }),
+    api.storage.local.get(REACTION_BAR_SETTING_KEY),
+  ]);
+  box.checked = granted && isReactionBarWanted(stored[REACTION_BAR_SETTING_KEY]);
+  box.disabled = false;
+  box.addEventListener("change", async () => {
+    if (!box.checked) {
+      await api.storage.local.set({ [REACTION_BAR_SETTING_KEY]: false });
+      return;
+    }
+    // Asked first, while the click still counts as the person's.
+    if (!(await api.permissions.request({ origins: ALL_SITES }))) {
+      box.checked = false;
+      showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
+      return;
+    }
+    await api.storage.local.set({ [REACTION_BAR_SETTING_KEY]: true });
+  });
+}
+
 async function start() {
+  await makeReactionBarSwitch().catch((error) => console.warn("The reaction bar's switch could not be shown:", error));
   await makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error));
   await makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error));
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });

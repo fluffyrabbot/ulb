@@ -11,6 +11,7 @@ import {
   VIDEO_NOT_FOUND_REPLY,
   isPostIdentifier,
   isXMediaAddress,
+  isXPageAddress,
   originalImageAddress,
   resolveMediaAddress,
   syndicationAddress,
@@ -36,6 +37,16 @@ test("only https addresses on X's two media hosts are X media", () => {
   assert.ok(!isXMediaAddress("https://example.com/media/A"));
   assert.ok(!isXMediaAddress("blob:https://x.com/1234"));
   assert.ok(!isXMediaAddress(undefined));
+});
+
+test("only https pages on X's own hosts are pages of X", () => {
+  for (const address of ["https://x.com/home", "https://twitter.com/a/status/1", "https://mobile.x.com/", "https://mobile.twitter.com/a"]) {
+    assert.ok(isXPageAddress(address), address);
+  }
+  assert.ok(!isXPageAddress("http://x.com/home"));
+  assert.ok(!isXPageAddress("https://x.com.example.com/"));
+  assert.ok(!isXPageAddress("https://example.com/x.com"));
+  assert.ok(!isXPageAddress(undefined));
 });
 
 test("an image's address names the size it was posted at, as JPEG in place of WebP", () => {

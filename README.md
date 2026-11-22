@@ -155,6 +155,13 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   link are nested menus at the bottom, each holding the reactions. Or click the toolbar
   button to react to the current page. The extension suggests Option-Shift-L for the
   toolbar button; the browser assigns it only if nothing else holds that shortcut.
+- When the extension is added, it opens a page that asks, once, to show the reactions
+  beside the pointer on every site. Given that, a right-click on an image, a video, a
+  link or selected text on any site shows a bar of the reactions just left of the
+  pointer, beside the browser's menu, and one click on a reaction saves what was
+  clicked, as the menu would. Declined, the menu is unchanged. The switch On every
+  site in the toolbar popup turns the bar off and on again, asking the browser for
+  its leave if it was declined.
 - On X (x.com, twitter.com), the browser's own menu offers no image or video to save:
   X covers each image with a link and plays each video from an address only its page
   can read. A right-click on an image or video there also shows a bar of the reactions
@@ -416,7 +423,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |
+| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
 | `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity. |
@@ -742,16 +749,33 @@ the browser tests use both, and leave a person's store and settings alone.
   `like-button-host` on Linux and Windows answer the extension from the same code. Safari needs an
   application extension, a sandbox and a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`,
-  `alarms` and `storage` (`storage.local` holds the menu revision and what the
-  application last said it records and counts; `storage.session` holds the in-memory daily
-  seen-post deduplication list), plus `host_permissions` for
-  `https://cdn.syndication.twimg.com/*` (for X video lookup). Static `content_scripts`
-  run only on the six named sites below (X/Twitter, YouTube, Reddit, GitHub, Bluesky and
-  Pinterest). Outside those six sites, the extension has no standing access and injects
-  no script: it reads a page once only on click when a reaction is chosen under Save
-  image behind link, which is the moment the browser lets it read that tab. The
-  application fetches an image by its address; when that fails, for example for an image
-  behind a sign-in, a link to the image is stored instead.
+  `alarms` and `storage` (`storage.local` holds the menu revision, what the
+  application last said it records and counts, and whether the bar is wanted on every
+  site; `storage.session` holds the in-memory daily seen-post deduplication list),
+  plus `host_permissions` for `https://cdn.syndication.twimg.com/*` (for X video
+  lookup). Static `content_scripts` run only on the six named sites below (X/Twitter,
+  YouTube, Reddit, GitHub, Bluesky and Pinterest). Every other site is in
+  `optional_host_permissions` and is read only once the person gives the browser's
+  leave, for the reaction bar. Without it the extension has no standing access there
+  and injects no script: it reads a page once only on click when a reaction is chosen
+  under Save image behind link, which is the moment the browser lets it read that tab.
+  The application fetches an image by its address; when that fails, for example for
+  an image behind a sign-in, a link to the image is stored instead.
+- **The reaction bar on every site is asked for once, at install.** A bar that opens
+  on a right-click needs a script in the page before the click, and a script on every
+  page needs the browser's leave to read every site, which Chrome words as reading and
+  changing all data on all websites. That is too much to demand at install for a
+  menu that works without it, so it is optional: the welcome page the extension opens
+  when added asks once, with a button, since the browser shows its prompt only for a
+  click in the extension's own page. The application cannot ask, as it is not the
+  browser. Given, the service worker registers `mediaBar.js` on every site but X, which
+  has its own, and adds it to the tabs already open; the script keeps the first copy a
+  page has. It finds what the browser's menu would name, the selected text under the
+  pointer first, then the topmost image or video drawn at the point, then a link, and
+  passes over a field being typed in and a video whose file only its page can read.
+  The popup's switch hides the bar without revoking the leave, since a leave the
+  browser has given cannot be taken back in part while one host stays required;
+  revoking it in the browser's settings removes the bar too.
 - **Site scripts and X's media bar.** A bar that opens on a right-click needs a script
   in the page before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com
   and their `mobile.` hosts, and nowhere else. It only listens for the right-click and

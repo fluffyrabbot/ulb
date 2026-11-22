@@ -16,6 +16,19 @@ const MEDIA_HOSTS = new Set(["pbs.twimg.com", "video.twimg.com"]);
 /** The service X's embedded posts are drawn from, which answers without a sign-in. */
 const SYNDICATION_ADDRESS = "https://cdn.syndication.twimg.com/tweet-result";
 
+/** The hosts X's own pages are served from. */
+const PAGE_HOSTS = new Set(["x.com", "twitter.com", "mobile.x.com", "mobile.twitter.com"]);
+
+/** Whether an address is a page of X, whose reaction bar describes media as X draws it. */
+export function isXPageAddress(address) {
+  try {
+    const url = new URL(address);
+    return url.protocol === "https:" && PAGE_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether an address is an https address on one of X's media hosts. */
 export function isXMediaAddress(address) {
   try {

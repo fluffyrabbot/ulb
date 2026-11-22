@@ -293,8 +293,12 @@ export async function enableDeveloperMode(context) {
  * a test can follow a click through the page search. `copy` loads a copy without
  * changing it, for a test that edits the extension's files; the directory loaded is
  * returned as `loadedDirectory`.
+ *
+ * Added to a fresh profile, the extension opens its welcome page, unless it may read
+ * every site already. That tab is closed before the test begins, so that the tab a
+ * test opens is the active one, unless `keepsWelcome` asks for it as `welcome`.
  */
-export async function launchExtension({ registerHost = true, hostPermissions = null, copy = false } = {}) {
+export async function launchExtension({ registerHost = true, hostPermissions = null, copy = false, keepsWelcome = false } = {}) {
   const manifest = await readManifest();
   const identifier = extensionIdentifier(manifest.key);
   const profileDirectory = await temporaryDirectory("profile");
@@ -361,6 +365,18 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
 
+  const welcomeAddress = `chrome-extension://${identifier}/welcome.html`;
+  let welcome = null;
+  const readsEverySite = ["http://*/*", "https://*/*"].every((origin) => hostPermissions?.includes(origin));
+  if (!readsEverySite) {
+    await waitFor(() => context.pages().some((page) => page.url() === welcomeAddress), "the welcome page to open");
+    welcome = context.pages().find((page) => page.url() === welcomeAddress);
+    if (!keepsWelcome) {
+      await welcome.close();
+      welcome = null;
+    }
+  }
+
   /** Which kind of item the context menu holds now. */
   const menuState = () =>
     worker.evaluate(async (menuNames) => {
@@ -378,6 +394,6 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
     }
   };
   return {
-    context, worker, identifier, profileDirectory, storeDirectory, settingsFile, ratesFile, loadedDirectory, register, unregister, menuState, close,
+    context, worker, identifier, profileDirectory, storeDirectory, settingsFile, ratesFile, loadedDirectory, register, unregister, menuState, close, welcome,
   };
 }

@@ -121,21 +121,21 @@ Currently `BrowserExtension/manifest.json` carries `"key"` to pin extension ID
 - **Single-purpose statement:** Save images, videos, links, text, and pages—along with
   posts you react to on supported sites—into your local Universal Like Button Finder
   folders on your own computer.
-- **Static vs. optional host permissions (v0.1 recommendation):** Keep the six static
-  `content_scripts` in `manifest.json` for v0.1 so automatic archival works immediately
-  after connecting the app. Only migrate to `optional_host_permissions` + dynamic
-  `chrome.scripting.registerContentScripts` if CWS review explicitly pushes back on
-  install-time host grants.
+- **Static and optional host permissions:** The six static `content_scripts` stay in
+  `manifest.json`, so automatic archival works as soon as the app is connected. Every
+  other site is in `optional_host_permissions`, asked once from the welcome page at
+  install, for the reaction bar; declined, the extension reads no other site.
 
 | Permission / Host | CWS Review Justification |
 | --- | --- |
 | `contextMenus` | Adds the right-click "Save with reaction" menu for images, videos, selections, links, and pages. |
 | `nativeMessaging` | Sends saved captures and user-triggered reaction records directly to the local `Universal Like Button` / `like-button-host` app on the user's computer; no remote server exists. |
 | `activeTab` | Reads the current tab's URL/title when clicking the toolbar popup, and reads DOM elements on click for "Save image behind link". |
-| `scripting` | Injects the on-demand DOM helper solely when the user clicks "Save image behind link" to find an overlapped image URL. |
+| `scripting` | Injects the on-demand DOM helper when the user clicks "Save image behind link" to find an overlapped image URL, and registers the reaction bar's script on every site once the user has allowed it. |
 | `alarms` | Schedules periodic host capability/menu sync checks and development unpacked reload checks. |
-| `storage` | Stores cached menu/recording flags in `storage.local` and in-memory daily seen-post deduplication IDs in `storage.session` (if enabled). |
+| `storage` | Stores cached menu/recording flags and whether the reaction bar is wanted on every site in `storage.local`, and in-memory daily seen-post deduplication IDs in `storage.session` (if enabled). |
 | `https://cdn.syndication.twimg.com/*` | Resolves the direct MP4 media URL when the user explicitly saves or reacts to a video on X/Twitter. |
+| `http://*/*`, `https://*/*` (optional) | Asked once, from the welcome page at install or the popup's switch, never required. Lets the reaction bar's script run on each page so a right-click on an image, video, link or selection shows the user's reactions beside the pointer; it reads only what is under the pointer, and sends it to the local app only when the user clicks a reaction. |
 | 6 static `content_scripts` sites (`x.com`/`twitter.com`, `youtube.com`, `reddit.com`, `github.com`, `bsky.app`, `pinterest.*`) | Listens for trusted user clicks/keys on each site's native Like/Bookmark/Upvote/Star/Save buttons to archive local copies (and on X, renders the right-click media reaction bar). Inactive in incognito and toggleable per gesture or globally off. |
 
 #### Manual live Reddit verification checklist (60 seconds)
