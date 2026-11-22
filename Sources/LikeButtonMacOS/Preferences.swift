@@ -118,7 +118,8 @@ struct Preferences {
 
     /// Whether the application notes where the clipboard's contents came from, so that
     /// a clipboard saved later says where it was copied: off until the person turns it
-    /// on. The native messaging host, the same executable, reads the same setting.
+    /// on. The native messaging host, the same executable, reads the same setting, and
+    /// sets it when the switch in the browser asks.
     var notesClipboardOrigin: Bool {
         get { defaults.bool(forKey: Self.notesClipboardOriginKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.notesClipboardOriginKey) }

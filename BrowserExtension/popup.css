@@ -78,7 +78,8 @@ h1 {
 
 #reaction-bar,
 #external-reactions,
-#posts-seen {
+#posts-seen,
+#clipboard-origin {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
@@ -92,7 +93,8 @@ h2 {
 
 #reaction-bar label,
 #external-reactions label,
-#posts-seen label {
+#posts-seen label,
+#clipboard-origin label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -102,7 +104,8 @@ h2 {
 
 #reaction-bar input,
 #external-reactions input,
-#posts-seen input {
+#posts-seen input,
+#clipboard-origin input {
   width: 16px;
   height: 16px;
   margin: 0;
@@ -129,7 +132,8 @@ h2 {
 
 #reaction-bar label:has(input:disabled),
 #external-reactions label:has(input:disabled),
-#posts-seen label:has(input:disabled) {
+#posts-seen label:has(input:disabled),
+#clipboard-origin label:has(input:disabled) {
   cursor: default;
 }
 
@@ -162,7 +166,8 @@ h2 {
 #reaction-bar-note,
 #external-unavailable,
 #external-note,
-#posts-seen-note {
+#posts-seen-note,
+#clipboard-origin-note {
   margin: 6px 0 0;
   font-size: 12px;
   color: color-mix(in srgb, currentColor 65%, transparent);

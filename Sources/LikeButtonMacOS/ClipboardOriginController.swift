@@ -61,6 +61,13 @@ final class ClipboardOriginController {
         }
     }
 
+    /// Reads the preferences again, after the native messaging host set them, and
+    /// begins or ends noting as they now say.
+    func settingDidChangeElsewhere() {
+        withMutation(keyPath: \.isNoting) { _ = preferences.defaults.synchronize() }
+        applySetting()
+    }
+
     /// Where the contents of a clipboard came from, or nil when that was not noted:
     /// noting is off, they were copied before it was on, or the clipboard is another.
     func origin(of pasteboard: NSPasteboard) -> ClipboardOrigin? {

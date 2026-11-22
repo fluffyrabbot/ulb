@@ -410,8 +410,9 @@ export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
 /**
  * Where the browser keeps whether the application last said it notes where the
  * clipboard's contents came from: true or false, and absent until it said. As with the
- * record, the setting is the application's, set there alone, and this is a copy for
- * the service worker. Nothing is noted until the person turns it on.
+ * record, the setting is the application's and this is a copy for the service worker.
+ * Nothing is noted until the person turns it on, and a host with no application
+ * beside it, as on Linux and Windows, never says: nothing there notes it.
  */
 export const CLIPBOARD_ORIGIN_SETTING_KEY = "notesClipboardOrigin";
 
@@ -435,6 +436,11 @@ export const PAGE_COPY_MESSAGE_TYPE = "page-copy";
 export function noteCopyRequest(tab, message) {
   if (!isWebAddress(tab?.url) || !Number.isFinite(message?.time) || message.time <= 0) return null;
   return { version: PROTOCOL_VERSION, action: "note-copy", pageURL: tab.url, pageTitle: tab.title, time: message.time };
+}
+
+/** The request to turn the noting of where the clipboard came from on or off, in the application. */
+export function setNotingClipboardOriginRequest(noting) {
+  return { version: PROTOCOL_VERSION, action: "set-noting-clipboard-origin", noting };
 }
 
 /** The identifier the script that tells of copies is registered under. */

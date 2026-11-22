@@ -45,6 +45,15 @@
         <p id="posts-seen-note">
           On X, Bluesky and Reddit, counts the posts you see and the ones you react to, for the share you react to. Only the numbers are kept, not which posts. Nothing is counted in a private window. The rates are under Rates in the application's settings.</p>
       </section>
+      <section id="clipboard-origin" aria-labelledby="clipboard-origin-heading" hidden>
+        <h2 id="clipboard-origin-heading">Clipboard</h2>
+        <label id="clipboard-origin-switch">
+          <input id="noting-clipboard-origin" type="checkbox" disabled>
+          <span>Note where copies come from</span>
+        </label>
+        <p id="clipboard-origin-note">
+          A clipboard you save in the application then says which application it was copied in, and which page for a copy made in this browser, on the sites the extension may read. The browser tells the application the page's address, its title and the time, never what you copy, and nothing from a private window. The switch is the application's own, also under General in its settings.</p>
+      </section>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

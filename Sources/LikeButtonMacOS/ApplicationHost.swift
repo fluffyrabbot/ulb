@@ -48,10 +48,25 @@ extension ReactionBarSetting {
 }
 
 extension ClipboardOriginSetting {
-    /// The setting as the application keeps it, in its preferences, which the host
-    /// only reads.
-    static func ofApplication(defaults: @escaping @Sendable () -> UserDefaults = { .standard }) -> ClipboardOriginSetting {
-        ClipboardOriginSetting(isNoting: { Preferences(defaults: defaults()).notesClipboardOrigin })
+    /// The setting as the application keeps it, in its preferences, read and set as
+    /// the record's is (see `RecordingSetting.ofApplication`).
+    static func ofApplication(
+        defaults: @escaping @Sendable () -> UserDefaults = { .standard },
+        settingsDidChange: @escaping @Sendable () -> Void = {
+            DistributedNotificationCenter.default().postNotificationName(
+                NativeMessagingHost.settingsDidChangeNotification, object: nil, userInfo: nil, deliverImmediately: true
+            )
+        }
+    ) -> ClipboardOriginSetting {
+        ClipboardOriginSetting(
+            isNoting: { Preferences(defaults: defaults()).notesClipboardOrigin },
+            setNoting: { noting in
+                let preferences = Preferences(defaults: defaults())
+                preferences.notesClipboardOrigin = noting
+                preferences.defaults.synchronize()
+                settingsDidChange()
+            }
+        )
     }
 }
 

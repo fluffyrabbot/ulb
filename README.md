@@ -23,8 +23,8 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   under the first reaction, and the menu bar item's Save Clipboard As saves it under
   any. To make a click on a reaction save the clipboard under it instead, set
   Clicking the Button to Saves the Clipboard in the settings.
-- Note Where Copies Come From, in the General pane of the settings and off until
-  turned on, has a clipboard saved afterwards say which application it was copied
+- Note Where Copies Come From, in the General pane of the settings and in the
+  extension's toolbar popup, and off until turned on, has a clipboard saved afterwards say which application it was copied
   in, and, with the browser extension, which page: the item then opens its page, and
   copied text the passage itself. What you copy is not read or kept until you save it.
 - Drag the button itself to move it; it starts there the next time. Where a screen has
@@ -728,8 +728,10 @@ the browser tests use both, and leave a person's store and settings alone.
   saved the application in front is the one the person is in now, so the origin of a
   copy can only be had by noting it when the copy is made. That is a watch on what a
   person does, and unlike a reaction given on a site a copy is incidental and often
-  private, so it is off until turned on (`NotesClipboardOrigin`), in the application
-  alone. While on, the application looks once a second at the general pasteboard's
+  private, so it is off until turned on (`NotesClipboardOrigin`). The setting is the
+  application's: the switch in the toolbar popup shows what the application says and
+  asks it to change, and is not shown where the host says nothing of it, as on Linux
+  and Windows, which have no application to save a clipboard. While on, the application looks once a second at the general pasteboard's
   change count, and again whenever another application comes to the front, so a copy
   is noted with the application it was made in even when that one has since left the
   front; it reads the pasteboard's types only to tell what came from another device,

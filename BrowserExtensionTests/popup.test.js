@@ -73,19 +73,20 @@ async function openPopup(
     setReply = null,
     counting = false,
     orientation = "horizontal",
+    noting = false,
     readsEverySite = false,
     grantsEverySite = true,
   },
 ) {
   const page = await browser.newPage({ viewport: { width, height: 480 } });
   await page.addInitScript(
-    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, everyExternalReaction, readsEverySite, grantsEverySite }) => {
+    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite }) => {
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
       window.permissionRequests = [];
       window.workerMessages = [];
       window.stored = stored;
-      window.setting = { recording, excluded, counting, orientation };
+      window.setting = { recording, excluded, counting, orientation, noting };
       window.recorded = recorded;
       const included = () => everyExternalReaction.filter((identifier) => !window.setting.excluded.includes(identifier));
       const withSetting = (reply) => {
@@ -98,6 +99,8 @@ async function openPopup(
           includedExternalReactions: included(),
           countsPostsSeen: window.setting.counting,
           reactionBarOrientation: window.setting.orientation,
+          // A host with no application beside it says nothing of the note.
+          ...(window.setting.noting === null ? {} : { notesClipboardOrigin: window.setting.noting }),
         };
       };
       const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
@@ -140,6 +143,10 @@ async function openPopup(
               reply = setReply ?? { ok: true };
               if (reply.ok) window.setting.orientation = request.orientation;
             }
+            if (request.action === "set-noting-clipboard-origin") {
+              reply = setReply ?? { ok: true };
+              if (reply.ok) window.setting.noting = request.noting;
+            }
             if (request.action === "set-recording") {
               reply = setReply ?? { ok: true };
               if (reply.ok) window.setting.recording = request.recorded;
@@ -152,7 +159,7 @@ async function openPopup(
         window.closeWasRequested = true;
       };
     },
-    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, everyExternalReaction, readsEverySite, grantsEverySite },
+    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite },
   );
   await page.goto(`${server.origin}/popup.html`);
   return page;
@@ -275,6 +282,67 @@ for (const width of widths) {
       assert.equal(await column.isChecked(), false);
     } finally {
       await refusing.close();
+    }
+  });
+
+  test(`where copies come from is not noted until the switch turns it on in the application (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+    try {
+      const noting = page.getByRole("checkbox", { name: "Note where copies come from" });
+      await page.waitForFunction(() => !document.getElementById("noting-clipboard-origin").disabled);
+      assert.equal(await noting.isChecked(), false);
+      await assertFitsWidth(page, width);
+      const note = await page.locator("#clipboard-origin-note").boundingBox();
+      assert.ok(note.x >= 0 && note.x + note.width <= width, "the note is cut off");
+
+      await noting.click();
+      await page.waitForFunction(() => window.setting.noting === true);
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
+        version: 1, action: "set-noting-clipboard-origin", noting: true,
+      });
+      await page.waitForFunction(() => window.stored.notesClipboardOrigin === true);
+      assert.equal(await noting.isChecked(), true);
+      // The count and the record are choices apart, and stay as they were.
+      assert.equal(await page.getByRole("checkbox", { name: "Count posts seen" }).isChecked(), false);
+      assert.equal(await page.getByRole("checkbox", { name: "Record reactions given on sites" }).isChecked(), true);
+
+      await noting.click();
+      await page.waitForFunction(() => window.setting.noting === false && window.stored.notesClipboardOrigin === false);
+      assert.equal(await noting.isChecked(), false);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`the switch of where copies come from shows what the application says, and goes back when it refuses (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" }, noting: true, setReply: { ok: false, error: "The setting could not be kept." },
+    });
+    try {
+      const noting = page.getByRole("checkbox", { name: "Note where copies come from" });
+      await page.waitForFunction(() => !document.getElementById("noting-clipboard-origin").disabled);
+      assert.equal(await noting.isChecked(), true);
+      await noting.click();
+      await page.getByText("The setting could not be kept.").waitFor();
+      assert.equal(await noting.isChecked(), true);
+      assert.equal(await page.evaluate(() => window.setting.noting), true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`where nothing can note where copies come from, the popup offers no switch for it (${width}px)`, { skip }, async () => {
+    // A host with no application beside it, as on Linux and Windows, and an application from before the note.
+    for (const options of [{ noting: null }, { application: "before-setting" }]) {
+      const page = await openPopup(width, { tab: { url: "https://example.com/" }, ...options });
+      try {
+        await page.getByRole("button", { name: "Love" }).waitFor();
+        assert.equal(await page.locator("#clipboard-origin").isHidden(), true);
+        assert.equal(await page.getByRole("checkbox", { name: "Note where copies come from" }).count(), 0);
+        await assertFitsWidth(page, width);
+      } finally {
+        await page.close();
+      }
     }
   });
 

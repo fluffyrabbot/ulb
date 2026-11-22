@@ -97,10 +97,46 @@ import LikeButtonCore
         let reply = await host.reply(to: message(copyMessage))
         #expect(!reply.ok)
         #expect(reply.error == BrowserRequestError.originNotNoted.message)
-        #expect(reply.notesClipboardOrigin == false)
         #expect(copies.values.isEmpty)
-        // Every reply says how the setting stands.
+        // A host with no application beside it says nothing of the setting, and keeps none.
+        #expect(reply.notesClipboardOrigin == nil)
+        #expect(await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#)).notesClipboardOrigin == nil)
+        let set = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin","noting":true}"#))
+        #expect(set.error == BrowserRequestError.settingNotKept.message)
+        #expect(set.notesClipboardOrigin == nil)
+    }
+
+    @Test func theSwitchInTheBrowserSetsTheApplicationsSettingAndEveryReplySaysHowItStands() async throws {
+        let temporary = try TemporaryStore()
+        let copies = Recorder<PageCopy>()
+        let noting = Recorder<Bool>()
+        let host = NativeMessagingHost(
+            store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
+            clipboardOrigin: ClipboardOriginSetting(isNoting: { noting.values.last ?? false }, setNoting: { noting.record($0) }),
+            pageCopyDidOccur: { copies.record($0) },
+            downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
+            itemsDidChange: { _ in }
+        )
         #expect(await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#)).notesClipboardOrigin == false)
+        // Off until turned on: word of a copy is refused, and the refusal says so.
+        let refused = await host.reply(to: message(copyMessage))
+        #expect(refused.error == BrowserRequestError.originNotNoted.message)
+        #expect(refused.notesClipboardOrigin == false)
+
+        let turnedOn = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin","noting":true}"#))
+        #expect(turnedOn.ok)
+        #expect(turnedOn.notesClipboardOrigin == true)
+        #expect(await host.reply(to: message(copyMessage)).ok)
+        #expect(copies.values.count == 1)
+
+        let turnedOff = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin","noting":false}"#))
+        #expect(turnedOff.ok)
+        #expect(turnedOff.notesClipboardOrigin == false)
+        #expect(noting.values == [true, false])
+
+        let unsaid = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin"}"#))
+        #expect(unsaid.error == BrowserRequestError.missingNoting.message)
+        #expect(noting.values == [true, false])
     }
 
     @Test func aCopyIsToldToTheApplicationWithTheBrowserItWasMadeInAndNothingIsStored() async throws {
@@ -109,7 +145,7 @@ import LikeButtonCore
         let changes = Recorder<Reaction>()
         let host = NativeMessagingHost(
             store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
-            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }), pageCopyDidOccur: { copies.record($0) },
+            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }, setNoting: { _ in }), pageCopyDidOccur: { copies.record($0) },
             downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
             itemsDidChange: { changes.record($0) }
         )
