@@ -40,6 +40,26 @@ export function reactionSetOfFragment(fragment) {
   return reactionSetOfCode(fragment.slice(FRAGMENT_PREFIX.length));
 }
 
+/**
+ * The code of a set as the application writes it: the version, the count of the
+ * reactions a person made themselves and the numbers of the entries, with dots between.
+ */
+export function codeOfReactionSet(set) {
+  return [CODE_VERSION, set.customCount, ...set.entries.map((entry) => entry.number)].join(".");
+}
+
+/** The scheme of the addresses the application answers (`ReactionSet.applicationScheme`). */
+export const APPLICATION_SCHEME = "universal-like-button";
+
+/**
+ * The address that has the application offer a set to the person. It is written from
+ * the set as it was read, never from the text of the address, so it holds only
+ * digits and dots after the scheme.
+ */
+export function applicationAddressOfReactionSet(set) {
+  return `${APPLICATION_SCHEME}://set/${codeOfReactionSet(set)}`;
+}
+
 function listed(parts) {
   if (parts.length <= 1) return parts[0] ?? "";
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;

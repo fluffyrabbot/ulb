@@ -149,6 +149,9 @@ for (const engine of engines) {
         await shared.locator("#shared-set-lines").textContent(),
         "1 way to say yes, 1 to say no. Also 1 verdict. Plus 2 made by hand.",
       );
+      // The application is offered the set as it was read.
+      const application = shared.getByRole("link", { name: "Open in the application" });
+      assert.equal(await application.getAttribute("href"), "universal-like-button://set/1.2.11.1.24");
       // It is the first thing in the page's content, above the fold.
       const box = await shared.boundingBox();
       assert.ok(box.y < 200, `the shared button starts ${box.y}px down`);
@@ -167,7 +170,24 @@ for (const engine of engines) {
       await page.waitForFunction(() => document.getElementById("shared-set-heading").textContent === "The Stargazer");
       assert.equal(await shared.locator(".shared-set-name").count(), 9);
       assert.equal(await shared.locator(".shared-set-more").count(), 0);
+      assert.equal(await application.getAttribute("href"), "universal-like-button://set/1.0.132.133.134.31.138.139.140.135.136");
       await assertFitsWidth(page, width);
+
+      // The link is written from the set read, not from the address: a number no
+      // entry has and one written twice are not in it.
+      await page.evaluate(() => {
+        location.hash = "#set=1.0.2.999.24.2.0.1";
+      });
+      await page.waitForFunction(() => document.getElementById("shared-set-heading").textContent === "The Enthusiast");
+      assert.equal(await application.getAttribute("href"), "universal-like-button://set/1.0.2.24.1");
+
+      // A set with none of the registry's reactions has nothing to offer the application.
+      await page.evaluate(() => {
+        location.hash = "#set=1.3";
+      });
+      await page.waitForFunction(() => document.getElementById("shared-set-heading").textContent === "The Original");
+      assert.equal(await shared.locator("#shared-set-application").isHidden(), true);
+      assert.equal(await shared.locator("#shared-set-application").getAttribute("href"), null);
       await closePage(page);
     });
 

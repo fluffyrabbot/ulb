@@ -14,7 +14,7 @@ import {
   originShownUnder,
   titleShownUnder,
 } from "./demonstrationStore.js";
-import { reactionSetOfFragment, reactionStyle } from "./reactionSet.js";
+import { applicationAddressOfReactionSet, reactionSetOfFragment, reactionStyle } from "./reactionSet.js";
 import { release } from "./release.js";
 import { tablerIconPaths } from "./tablerIconPaths.js";
 
@@ -652,6 +652,11 @@ function renderSharedSet() {
   }
   document.getElementById("shared-set-reactions").replaceChildren(...cells);
   document.getElementById("shared-set-lines").textContent = style.lines.join(" ");
+  // The application offers only the registry's reactions, so a set with none has no link to it.
+  const application = document.getElementById("shared-set-application");
+  application.parentElement.hidden = set.entries.length === 0;
+  if (set.entries.length > 0) application.href = applicationAddressOfReactionSet(set);
+  else application.removeAttribute("href");
   document.getElementById("shared-set").hidden = false;
 }
 window.addEventListener("hashchange", renderSharedSet);
