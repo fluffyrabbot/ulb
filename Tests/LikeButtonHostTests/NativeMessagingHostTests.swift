@@ -80,6 +80,71 @@ import LikeButtonCore
 
     private func message(_ json: String) -> Data { Data(json.utf8) }
 
+    // MARK: A copy made on a page
+
+    private let copyMessage =
+        #"{"version":1,"action":"note-copy","pageURL":"https://example.com/essay","pageTitle":"An Essay","time":1800000000250}"#
+
+    @Test func wordOfACopyIsRefusedWhileTheOriginOfTheClipboardIsNotNoted() async throws {
+        let temporary = try TemporaryStore()
+        let copies = Recorder<PageCopy>()
+        let host = NativeMessagingHost(
+            store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
+            pageCopyDidOccur: { copies.record($0) },
+            downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
+            itemsDidChange: { _ in }
+        )
+        let reply = await host.reply(to: message(copyMessage))
+        #expect(!reply.ok)
+        #expect(reply.error == BrowserRequestError.originNotNoted.message)
+        #expect(reply.notesClipboardOrigin == false)
+        #expect(copies.values.isEmpty)
+        // Every reply says how the setting stands.
+        #expect(await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#)).notesClipboardOrigin == false)
+    }
+
+    @Test func aCopyIsToldToTheApplicationWithTheBrowserItWasMadeInAndNothingIsStored() async throws {
+        let temporary = try TemporaryStore()
+        let copies = Recorder<PageCopy>()
+        let changes = Recorder<Reaction>()
+        let host = NativeMessagingHost(
+            store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
+            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }), pageCopyDidOccur: { copies.record($0) },
+            downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
+            itemsDidChange: { changes.record($0) }
+        )
+        let reply = await host.reply(to: message(copyMessage))
+        #expect(reply.ok)
+        #expect(reply.notesClipboardOrigin == true)
+        #expect(reply.saved == nil)
+        #expect(copies.values == [PageCopy(
+            pageURL: URL(string: "https://example.com/essay")!, pageTitle: "An Essay",
+            date: Date(timeIntervalSince1970: 1_800_000_000.25), application: browser
+        )])
+        #expect(changes.values.isEmpty)
+        #expect(try temporary.store.items().isEmpty)
+
+        let refused = await host.reply(to: message(#"{"version":1,"action":"note-copy","pageURL":"chrome://settings","time":1}"#))
+        #expect(refused.error == BrowserRequestError.unsupportedAddress.message)
+        #expect(copies.values.count == 1)
+    }
+
+    @Test func aCopyIsCarriedToAnotherProcessAndReadThereAsARequestIs() throws {
+        let copy = PageCopy(
+            pageURL: URL(string: "https://example.com/essay?page=2#part")!, pageTitle: "An Essay",
+            date: Date(timeIntervalSince1970: 1_800_000_000.25), application: browser
+        )
+        #expect(PageCopy(userInfo: copy.userInfo) == copy)
+
+        let bare = PageCopy(pageURL: URL(string: "https://example.com/")!, date: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(PageCopy(userInfo: bare.userInfo) == bare)
+
+        #expect(PageCopy(userInfo: nil) == nil)
+        #expect(PageCopy(userInfo: ["page": "file:///etc/passwd", "time": "1800000000000"]) == nil)
+        #expect(PageCopy(userInfo: ["page": "https://example.com/"]) == nil)
+        #expect(PageCopy(userInfo: ["page": "https://example.com/", "time": "soon"]) == nil)
+    }
+
     @Test func hostModeIsRecognisedByTheExtensionOriginArgument() {
         let executable = "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button"
         #expect(NativeMessagingHost.isHostInvocation(arguments: [executable, "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]))
@@ -887,8 +952,8 @@ import LikeButtonCore
 
 extension BrowserReply {
     /// The reply without what every reply carries, the revision, the external
-    /// reactions recorded, whether posts seen are counted and how the reaction bar is
-    /// laid out, to compare with an expected one.
+    /// reactions recorded, whether posts seen are counted, how the reaction bar is laid
+    /// out and whether the origin of the clipboard is noted, to compare with an expected one.
     var outcome: BrowserReply {
         var reply = self
         reply.revision = nil
@@ -897,6 +962,7 @@ extension BrowserReply {
         reply.includedExternalReactions = nil
         reply.countsPostsSeen = nil
         reply.reactionBarOrientation = nil
+        reply.notesClipboardOrigin = nil
         return reply
     }
 }

@@ -17,6 +17,7 @@ extension NativeMessagingHost {
             symbolStyle: { Preferences().symbolStyle },
             recording: .ofApplication(),
             reactionBar: .ofApplication(),
+            clipboardOrigin: .ofApplication(),
             browserDidConnect: BrowserContact.recorder(),
             picture: { ReactionArtwork.pictureData(from: $0, side: browserPictureSide) }
         )
@@ -43,6 +44,14 @@ extension ReactionBarSetting {
                 settingsDidChange()
             }
         )
+    }
+}
+
+extension ClipboardOriginSetting {
+    /// The setting as the application keeps it, in its preferences, which the host
+    /// only reads.
+    static func ofApplication(defaults: @escaping @Sendable () -> UserDefaults = { .standard }) -> ClipboardOriginSetting {
+        ClipboardOriginSetting(isNoting: { Preferences(defaults: defaults()).notesClipboardOrigin })
     }
 }
 

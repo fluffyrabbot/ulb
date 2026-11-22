@@ -23,6 +23,9 @@ final class CaptureController {
     let store: ItemStore
     /// Called on the main actor after items are saved.
     var itemsDidChange: () -> Void = {}
+    /// Where a clipboard's contents came from, where that was noted (see
+    /// `ClipboardOriginController`); nothing was, until this is set.
+    var clipboardOrigin: (NSPasteboard) -> ClipboardOrigin? = { _ in nil }
 
     /// The change count each pasteboard had when it was last saved under each reaction.
     /// Kept in memory only: after a relaunch the same clipboard can be saved once more.
@@ -51,7 +54,10 @@ final class CaptureController {
         let changeCount = pasteboard.changeCount
         guard savedChangeCounts[save] != changeCount else { return .alreadySaved }
         savedChangeCounts[save] = changeCount
-        let saving = self.save(contentsOf: pasteboard, reaction: reaction, method: .clipboard, application: nil)
+        let origin = clipboardOrigin(pasteboard)
+        let saving = self.save(
+            contentsOf: pasteboard, reaction: reaction, method: .clipboard, application: origin?.application, origin: origin
+        )
         Task {
             // A save that stored nothing is forgotten, so it can be tried again.
             if await saving.value.isEmpty, savedChangeCounts[save] == changeCount {
@@ -66,14 +72,18 @@ final class CaptureController {
     /// The pasteboard is read before this method returns, so it is safe to call from
     /// a drag operation whose pasteboard is only valid during the call. Promised
     /// files arrive later; the returned task finishes when everything is stored.
+    ///
+    /// - Parameter origin: where a clipboard's contents came from, which gives each
+    ///   capture the page it was copied on; nil for a drag, which says its own.
     @discardableResult
     func save(
         contentsOf pasteboard: NSPasteboard,
         reaction: Reaction,
         method: Provenance.Method,
-        application: SourceApplication?
+        application: SourceApplication?,
+        origin: ClipboardOrigin? = nil
     ) -> Task<[Item], Never> {
-        let captures = PasteboardReader.captures(from: pasteboard)
+        let captures = PasteboardReader.captures(from: pasteboard).map { origin?.applied(to: $0) ?? $0 }
         let receivers = Self.prefersPromisedFiles(to: captures)
             ? PasteboardReader.filePromiseReceivers(in: pasteboard)
             : []
@@ -97,7 +107,8 @@ final class CaptureController {
             let fileCaptures = files.enumerated().map { index, file in
                 // Address and title pair with a file only when the counts line up.
                 let companion = captures.count == files.count ? captures[index] : nil
-                return Capture(content: .file(file), sourceURL: companion?.sourceURL, title: companion?.title)
+                let capture = Capture(content: .file(file), sourceURL: companion?.sourceURL, title: companion?.title)
+                return origin?.applied(to: capture) ?? capture
             }
             return self.store(fileCaptures, reaction: reaction, method: method, application: application)
         }

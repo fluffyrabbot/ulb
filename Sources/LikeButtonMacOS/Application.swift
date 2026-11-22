@@ -46,6 +46,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let buttonOrientation: OrientationController
     private let reactionBarOrientation: OrientationController
     private let recordingController: RecordingController
+    private let clipboardOrigin: ClipboardOriginController
     private let loginItemController = LoginItemController()
     private let updateController: UpdateController
     private let storeLocation: StoreLocationController
@@ -80,6 +81,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         buttonOrientation = OrientationController.button(preferences)
         reactionBarOrientation = OrientationController.reactionBar(preferences)
         recordingController = RecordingController(preferences: preferences)
+        clipboardOrigin = ClipboardOriginController(preferences: preferences)
         updateController = UpdateController(driver: updateDriver)
         storeLocation = StoreLocationController(directory: storeDirectory)
         browserConnection = BrowserConnection(preferences: preferences, register: Self.registerWithBrowsers)
@@ -90,6 +92,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         captureController.itemsDidChange = { [weak self] in
             self?.reloadStoreSynchronously()
         }
+        captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in clipboardOrigin.origin(of: pasteboard) }
         storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] in
             MainActor.assumeIsolated {
                 self?.reloadStoreInBackground()
@@ -175,6 +178,16 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             MainActor.assumeIsolated {
                 self?.recordingController.settingsDidChangeElsewhere()
                 self?.reactionBarOrientation.orientationDidChangeElsewhere()
+            }
+        }
+
+        // And a copy made on a page, while the origin of the clipboard is noted.
+        DistributedNotificationCenter.default().addObserver(
+            forName: NativeMessagingHost.pageCopyNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let copy = PageCopy(userInfo: notification.userInfo) else { return }
+            MainActor.assumeIsolated {
+                self?.clipboardOrigin.notePageCopy(copy)
             }
         }
 
@@ -409,6 +422,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                 recordingController: recordingController,
                 buttonOrientation: buttonOrientation,
                 reactionBarOrientation: reactionBarOrientation,
+                clipboardOrigin: clipboardOrigin,
                 loginItemController: loginItemController,
                 updateController: updateController,
                 registrationStatus: {

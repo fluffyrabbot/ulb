@@ -32,6 +32,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         /// Asks to lay the reaction bar out in a row or a column, as the choice in the
         /// browser does. The setting is the application's; the reply says how it stands.
         case setReactionBarOrientation = "set-reaction-bar-orientation"
+        /// Reports that the person copied something on a page: where and when, and
+        /// never what. Only while the application notes where the clipboard came from,
+        /// which is the application's setting; the reply says how it stands.
+        case noteCopy = "note-copy"
     }
 
     /// What the person reacted to.
@@ -77,6 +81,9 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     public var counting: Bool?
     /// The orientation to lay the reaction bar out in; required for `set-reaction-bar-orientation`.
     public var orientation: Orientation?
+    /// When a copy was made, in milliseconds since 1970 on the person's own clock;
+    /// required for `note-copy`.
+    public var time: Double?
 
     /// A picture or video named by its address.
     public struct Media: Codable, Sendable, Equatable {
@@ -108,8 +115,10 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         seen: Int? = nil,
         given: [String: Int]? = nil,
         counting: Bool? = nil,
-        orientation: Orientation? = nil
+        orientation: Orientation? = nil,
+        time: Double? = nil
     ) {
+        self.time = time
         self.orientation = orientation
         self.day = day
         self.site = site
@@ -190,13 +199,18 @@ public struct BrowserReply: Codable, Sendable, Equatable {
     /// reply carries it; an application from before the choice sends none, and the bar
     /// is then a row.
     public var reactionBarOrientation: Orientation?
+    /// Whether the application notes where the clipboard's contents came from, and so
+    /// takes word of a copy made on a page. Every reply carries it; it is off until the
+    /// person turns it on, and an application from before the note sends none.
+    public var notesClipboardOrigin: Bool?
 
     public init(
         ok: Bool, reactions: [BrowserReaction]? = nil, saved: String? = nil, removed: Int? = nil, error: String? = nil,
         revision: String? = nil, recordedExternalReactions: [String]? = nil, recordsExternalReactions: Bool? = nil,
         includedExternalReactions: [String]? = nil, countsPostsSeen: Bool? = nil,
-        reactionBarOrientation: Orientation? = nil
+        reactionBarOrientation: Orientation? = nil, notesClipboardOrigin: Bool? = nil
     ) {
+        self.notesClipboardOrigin = notesClipboardOrigin
         self.countsPostsSeen = countsPostsSeen
         self.reactionBarOrientation = reactionBarOrientation
         self.ok = ok
@@ -241,6 +255,10 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case missingCounting
     /// A request to lay the reaction bar out does not say how.
     case missingOrientation
+    /// A report of a copy does not say when it was made.
+    case missingTime
+    /// The application does not note where the clipboard came from.
+    case originNotNoted
 
     /// The text shown to the person in the browser.
     public var message: String {
@@ -266,6 +284,9 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .notCounted: "The count of posts seen is turned off in the application, so nothing was counted."
         case .missingCounting: "The request does not say whether to turn the count on or off."
         case .missingOrientation: "The request does not say whether to lay the reactions out in a row or a column."
+        case .missingTime: "The request does not say when the copy was made."
+        case .originNotNoted:
+            "Noting where copies come from is turned off in the application, so nothing was noted."
         }
     }
 }
@@ -388,6 +409,8 @@ public enum ValidatedBrowserRequest: Sendable, Equatable {
     case countSeen(SeenCount)
     case setCountingSeen(Bool)
     case setReactionBarOrientation(Orientation)
+    /// A copy made on a page. The browser it was made in is the host's to say.
+    case noteCopy(PageCopy)
 }
 
 /// Validates a `save` request and decides what to store.
@@ -432,7 +455,18 @@ public enum BrowserCapturePlanner {
         case .setReactionBarOrientation:
             guard let orientation = request.orientation else { throw BrowserRequestError.missingOrientation }
             return .setReactionBarOrientation(orientation)
+        case .noteCopy:
+            return .noteCopy(try pageCopy(in: request))
         }
+    }
+
+    /// The copy a `note-copy` request reports: on a page with a web address, at a time.
+    public static func pageCopy(in request: BrowserRequest) throws -> PageCopy {
+        guard let pageURL = request.pageURL.flatMap(webAddress) else { throw BrowserRequestError.unsupportedAddress }
+        guard let time = request.time, time.isFinite, time > 0 else { throw BrowserRequestError.missingTime }
+        return PageCopy(
+            pageURL: pageURL, pageTitle: request.pageTitle.flatMap(title), date: Date(timeIntervalSince1970: time / 1000)
+        )
     }
 
     public static func validate(

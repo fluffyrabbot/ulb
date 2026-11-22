@@ -50,6 +50,8 @@ final class SettingsWindow: NSWindow {
     ///     one over the preferences the click controller keeps its setting in.
     ///   - reactionBarOrientation: whether the reaction bar in the browser is laid out
     ///     in a row or a column; nil for one over those same preferences.
+    ///   - clipboardOrigin: whether the origin of the clipboard is noted; nil for one
+    ///     over those same preferences.
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
     ///     browser's host adds to.
     ///   - loginItemController: manages Start at Login; nil for the system login item.
@@ -66,6 +68,7 @@ final class SettingsWindow: NSWindow {
         recordingController: RecordingController? = nil,
         buttonOrientation: OrientationController? = nil,
         reactionBarOrientation: OrientationController? = nil,
+        clipboardOrigin: ClipboardOriginController? = nil,
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
@@ -75,6 +78,7 @@ final class SettingsWindow: NSWindow {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
         let buttonOrientation = buttonOrientation ?? OrientationController.button(clickController.preferences)
         let reactionBarOrientation = reactionBarOrientation ?? OrientationController.reactionBar(clickController.preferences)
+        let clipboardOrigin = clipboardOrigin ?? ClipboardOriginController(preferences: clickController.preferences)
         let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory)
         let browserConnection = browserConnection
             ?? BrowserConnection(preferences: clickController.preferences, register: registerWithBrowsers)
@@ -105,6 +109,7 @@ final class SettingsWindow: NSWindow {
                         clickController: clickController,
                         buttonOrientation: buttonOrientation,
                         reactionBarOrientation: reactionBarOrientation,
+                        clipboardOrigin: clipboardOrigin,
                         storeLocation: storeLocation,
                         loginItem: loginItemController,
                         updates: updateController
@@ -206,18 +211,23 @@ final class SettingsWindow: NSWindow {
 
 /// The General pane: what a click on the button does, whether it and the reaction bar
 /// in the browser open in a row or a column, how reactions are drawn, the keys that
-/// save the clipboard, and the folder the items are kept in.
+/// save the clipboard, whether it is noted where the clipboard came from, and the
+/// folder the items are kept in.
 struct GeneralSettingsView: View {
     @Bindable var catalog: ReactionCatalog
     @Bindable var clickController: ClickController
     @Bindable var buttonOrientation: OrientationController
     @Bindable var reactionBarOrientation: OrientationController
+    @Bindable var clipboardOrigin: ClipboardOriginController
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
 
     /// What the pane says of the reaction bar in the browser.
     static let reactionBarNote = "Beside the pointer when you right-click in the browser. The extension’s toolbar button has the same choice."
+
+    /// What the pane says of noting where the clipboard came from.
+    static let clipboardOriginNote = "A clipboard you save then says which application it was copied in, and which page where the browser extension can read the site. Nothing you copy is read or kept until you save it."
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
@@ -252,6 +262,10 @@ struct GeneralSettingsView: View {
                 } label: {
                     Text("Save the clipboard")
                     Text("Under the first reaction, from any application.")
+                }
+                Toggle(isOn: $clipboardOrigin.isNoting) {
+                    Text("Note where copies come from")
+                    Text(Self.clipboardOriginNote)
                 }
             }
             Section("Items") {
