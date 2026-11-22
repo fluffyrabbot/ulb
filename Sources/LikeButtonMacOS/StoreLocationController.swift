@@ -1,0 +1,260 @@
+import AppKit
+import LikeButtonCore
+import Observation
+import OSLog
+
+/// What choosing a folder for the store would do, judged from the folder chosen and the
+/// store's folder as it is.
+enum StoreLocationChange: Equatable {
+    /// The folder chosen is the store's folder.
+    case unchanged
+    /// The folder chosen is in the store, where it would be read as a reaction.
+    case insideStore
+    /// The folder chosen holds other files, every one of which the store would read as
+    /// an item or a reaction; the store is offered a folder of its own inside it.
+    case holdsOtherFiles(proposed: URL)
+    /// The folder chosen holds a store already, which is used as it is.
+    case existingStore(URL)
+    /// The folder chosen holds nothing: the items can be moved into it, or a new
+    /// store made there.
+    case empty(URL)
+
+    static func of(chosen: URL, current: URL) -> StoreLocationChange {
+        let chosenPath = StoreLocation.comparablePath(of: chosen)
+        let currentPath = StoreLocation.comparablePath(of: current)
+        if chosenPath == currentPath { return .unchanged }
+        if chosenPath.hasPrefix(currentPath + "/") { return .insideStore }
+        switch StoreFolderContents.of(chosen) {
+        case .empty: return .empty(chosen)
+        case .store: return .existingStore(chosen)
+        case .other:
+            return .holdsOtherFiles(proposed: chosen.appending(path: StoreLocation.defaultDirectoryName, directoryHint: .isDirectory))
+        }
+    }
+}
+
+/// The store's folder as the General pane shows it, and the change of it.
+///
+/// A change is kept in the preferences and takes effect when the application opens
+/// again, which it then does: everything the application shows is read from the
+/// store it opened with. The browser's host reads the setting for each request, so it
+/// saves into the new folder at once.
+@MainActor
+@Observable
+final class StoreLocationController {
+    /// The folder the running application keeps its items in.
+    let directory: URL
+    /// Whether the items are being moved to another folder.
+    private(set) var isMoving = false
+
+    @ObservationIgnored private let setting: StoreLocationSetting
+    @ObservationIgnored private let relaunch: @MainActor () -> Void
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
+
+    init(
+        directory: URL,
+        setting: StoreLocationSetting = StoreLocationSetting(),
+        relaunch: @escaping @MainActor () -> Void = ApplicationRelaunch.relaunch
+    ) {
+        self.directory = directory
+        self.setting = setting
+        self.relaunch = relaunch
+    }
+
+    /// The folder as a person reads its path: from the home folder, with a tilde.
+    var displayedPath: String {
+        (StoreLocation.comparablePath(of: directory) as NSString).abbreviatingWithTildeInPath
+    }
+
+    /// Whether the folder is in one macOS guards, the Desktop, the Documents folder or
+    /// a synchronised one such as iCloud Drive, which a browser saving there is asked
+    /// for access to. The Downloads folder is guarded too, but a browser has that access.
+    var isInGuardedFolder: Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let guarded = ["Desktop", "Documents", "Library/Mobile Documents", "Library/CloudStorage"]
+            .map { StoreLocation.comparablePath(of: home.appending(path: $0, directoryHint: .isDirectory)) }
+        let path = StoreLocation.comparablePath(of: directory)
+        return guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    func showInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([directory])
+    }
+
+    /// Asks for a folder, then for what to do with the items, and does it.
+    func chooseFolder() {
+        guard !isMoving, let chosen = StoreFolderPanel.chosenFolder(startingAt: directory.deletingLastPathComponent()) else { return }
+        apply(chosen)
+    }
+
+    private func apply(_ chosen: URL) {
+        switch StoreLocationChange.of(chosen: chosen, current: directory) {
+        case .unchanged:
+            return
+        case .insideStore:
+            StoreFolderPanel.tell(
+                "That folder is inside the folder your items are kept in.",
+                "Choose a folder outside \(displayedPath)."
+            )
+        case .holdsOtherFiles(let proposed):
+            guard StoreFolderPanel.confirmsFolderInside(chosen, proposed: proposed) else { return }
+            do {
+                try FileManager.default.createDirectory(at: proposed, withIntermediateDirectories: true)
+            } catch {
+                StoreFolderPanel.tell("The folder could not be made.", error.localizedDescription)
+                return
+            }
+            if case .holdsOtherFiles = StoreLocationChange.of(chosen: proposed, current: directory) {
+                StoreFolderPanel.tell(
+                    "“\(proposed.lastPathComponent)” in that folder holds other files too.",
+                    "Choose an empty folder, or one that already holds your items."
+                )
+                return
+            }
+            apply(proposed)
+        case .existingStore(let store):
+            guard StoreFolderPanel.confirmsExistingStore(store, current: displayedPath) else { return }
+            setting.keep(store)
+            relaunch()
+        case .empty(let destination):
+            switch StoreFolderPanel.choiceForEmptyFolder(destination, current: displayedPath) {
+            case .move:
+                move(to: destination)
+            case .startEmpty:
+                setting.keep(destination)
+                relaunch()
+            case .cancel:
+                return
+            }
+        }
+    }
+
+    private func move(to destination: URL) {
+        isMoving = true
+        let store = ItemStore(rootDirectory: directory)
+        Task {
+            let outcome: Result<Void, any Error> = await Task.detached {
+                Result { try store.move(to: destination) }
+            }.value
+            isMoving = false
+            switch outcome {
+            case .success:
+                setting.keep(destination)
+                relaunch()
+            case .failure(let error):
+                Self.logger.error("The store could not be moved: \(String(describing: error), privacy: .public)")
+                StoreFolderPanel.tell(
+                    "Your items could not be moved.",
+                    "They are still in \(displayedPath). \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+}
+
+/// The panels by which a folder for the store is chosen.
+@MainActor
+enum StoreFolderPanel {
+    enum EmptyFolderChoice { case move, startEmpty, cancel }
+
+    /// A folder the person chooses, or nil when they cancel.
+    static func chosenFolder(startingAt directory: URL?) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder to keep your items in."
+        panel.directoryURL = directory
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    static func confirmsFolderInside(_ chosen: URL, proposed: URL) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "“\(chosen.lastPathComponent)” holds other files."
+        alert.informativeText = "Every file and folder in it would be read as an item or a reaction. Keep your items in a folder named “\(proposed.lastPathComponent)” inside it?"
+        alert.addButton(withTitle: "Use a Folder Inside It")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    static func confirmsExistingStore(_ store: URL, current: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "“\(store.lastPathComponent)” already holds reactions and items."
+        alert.informativeText = "Use them in place of those in \(current)? The items in each folder stay where they are. Universal Like Button opens again to show them."
+        alert.addButton(withTitle: "Use This Folder")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    static func choiceForEmptyFolder(_ destination: URL, current: String) -> EmptyFolderChoice {
+        let alert = NSAlert()
+        alert.messageText = "Move your items to “\(destination.lastPathComponent)”?"
+        alert.informativeText = "Every reaction and item in \(current) is moved there, and Universal Like Button opens again once they are. To leave them where they are, start with no items in the new folder."
+        alert.addButton(withTitle: "Move Items")
+        alert.addButton(withTitle: "Start with No Items")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .move
+        case .alertSecondButtonReturn: return .startEmpty
+        default: return .cancel
+        }
+    }
+
+    static func tell(_ message: String, _ information: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = information
+        alert.runModal()
+    }
+
+    /// The store's folder once the person is asked what to do about a chosen folder
+    /// that is not there: look again, choose another, or quit (nil).
+    static func directoryForMissingStore(_ missing: URL, setting: StoreLocationSetting) -> URL? {
+        NSApplication.shared.activate()
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "The folder your items are kept in cannot be found."
+            alert.informativeText = "\((StoreLocation.comparablePath(of: missing) as NSString).abbreviatingWithTildeInPath) is not there. If it is on a disk that is not connected, connect the disk and try again."
+            alert.addButton(withTitle: "Try Again")
+            alert.addButton(withTitle: "Choose Folder…")
+            alert.addButton(withTitle: "Quit")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                if case .found(let directory) = setting.resolve() { return directory }
+            case .alertSecondButtonReturn:
+                guard let chosen = chosenFolder(startingAt: nil) else { continue }
+                var directory = chosen
+                if case .holdsOtherFiles(let proposed) = StoreLocationChange.of(chosen: chosen, current: missing) {
+                    guard confirmsFolderInside(chosen, proposed: proposed) else { continue }
+                    directory = proposed
+                }
+                setting.keep(directory)
+                return directory
+            default:
+                return nil
+            }
+        }
+    }
+}
+
+/// Opens the application again once this process has ended.
+enum ApplicationRelaunch {
+    @MainActor
+    static func relaunch() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // The shell waits for this process to end, so the two never run at once.
+        process.arguments = [
+            "-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"",
+            String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundleURL.path(percentEncoded: false),
+        ]
+        do {
+            try process.run()
+        } catch {
+            NSWorkspace.shared.open(Bundle.main.bundleURL)
+        }
+        NSApplication.shared.terminate(nil)
+    }
+}

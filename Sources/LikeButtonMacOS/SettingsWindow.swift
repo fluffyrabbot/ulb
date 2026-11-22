@@ -40,6 +40,8 @@ final class SettingsWindow: NSWindow {
     private let updateController: UpdateController
 
     /// - Parameters:
+    ///   - storeLocation: the store's folder and the change of it; nil for one over the
+    ///     folder the application would open with.
     ///   - recordingController: which external reactions are recorded; nil for one
     ///     over the preferences the click controller keeps its setting in.
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
@@ -53,6 +55,7 @@ final class SettingsWindow: NSWindow {
     init(
         catalog: ReactionCatalog,
         clickController: ClickController,
+        storeLocation: StoreLocationController? = nil,
         recordingController: RecordingController? = nil,
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
@@ -61,6 +64,7 @@ final class SettingsWindow: NSWindow {
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
+        let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
@@ -86,6 +90,7 @@ final class SettingsWindow: NSWindow {
                     GeneralSettingsView(
                         catalog: catalog,
                         clickController: clickController,
+                        storeLocation: storeLocation,
                         loginItem: loginItemController,
                         updates: updateController
                     ),
@@ -184,11 +189,12 @@ final class SettingsWindow: NSWindow {
 
 // MARK: - General
 
-/// The General pane: what a click on the button does, how reactions are drawn, and the
-/// keys that save the clipboard.
+/// The General pane: what a click on the button does, how reactions are drawn, the
+/// keys that save the clipboard, and the folder the items are kept in.
 struct GeneralSettingsView: View {
     @Bindable var catalog: ReactionCatalog
     @Bindable var clickController: ClickController
+    @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
 
@@ -214,6 +220,28 @@ struct GeneralSettingsView: View {
                 } label: {
                     Text("Save the clipboard")
                     Text("Under the first reaction, from any application.")
+                }
+            }
+            Section("Items") {
+                LabeledContent {
+                    if storeLocation.isMoving {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        HStack(spacing: 8) {
+                            Button("Show in Finder") { storeLocation.showInFinder() }
+                            Button("Change…") { storeLocation.chooseFolder() }
+                        }
+                    }
+                } label: {
+                    Text("Kept in")
+                    Text(storeLocation.isMoving ? "Moving your items…" : storeLocation.displayedPath)
+                        .textSelection(.enabled)
+                }
+                if storeLocation.isInGuardedFolder {
+                    Text("macOS may ask once to let your browser use this folder, the first time it saves there.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Section("Application") {

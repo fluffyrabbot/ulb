@@ -50,6 +50,14 @@ import LikeButtonHost
         }
     }
 
+    /// The height the pane shown needs.
+    private func fittingHeight(of window: NSWindow) -> CGFloat {
+        guard let panes = window.contentViewController as? NSTabViewController,
+              let pane = panes.tabViewItems[panes.selectedTabViewItemIndex].viewController
+        else { return 0 }
+        return pane.view.fittingSize.height
+    }
+
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
         let fixture = try Fixture()
         let window = fixture.window
@@ -60,9 +68,10 @@ import LikeButtonHost
 
         window.pane = .reactions
         #expect(window.title == "Reactions")
-        // The reactions need more room than two choices do; the window grows at the
-        // bottom and keeps its title bar and its width.
-        #expect(window.frame.height > general.height)
+        // The window becomes as tall as the reactions need, at the bottom, and keeps
+        // its title bar and its width.
+        #expect(window.frame.height != general.height)
+        #expect(abs(window.contentLayoutRect.height - fittingHeight(of: window)) < 1)
         #expect(window.frame.maxY == general.maxY)
         #expect(window.frame.width == general.width)
 

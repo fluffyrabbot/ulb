@@ -3,11 +3,17 @@ import LikeButtonCore
 import LikeButtonHost
 
 extension NativeMessagingHost {
-    /// The host as a browser runs it from the application's own executable: reactions
-    /// drawn and external reactions recorded as the person set them in the application,
-    /// and each picture scaled to the size the browser draws it at.
+    /// The host as a browser runs it from the application's own executable: the store
+    /// kept where the application keeps it, reactions drawn and external reactions
+    /// recorded as the person set them in the application, and each picture scaled to
+    /// the size the browser draws it at.
     static func live() -> NativeMessagingHost {
-        .live(
+        let location = StoreLocationSetting().resolve()
+        var isStoreMissing = false
+        if case .missing = location { isStoreMissing = true }
+        return .live(
+            storeDirectory: location.directory,
+            isStoreMissing: isStoreMissing,
             symbolStyle: { Preferences().symbolStyle },
             recording: .ofApplication(),
             picture: { ReactionArtwork.pictureData(from: $0, side: browserPictureSide) }

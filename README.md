@@ -3,7 +3,8 @@
 A floating reaction button and personal reaction archive for macOS. Drag an image, a
 file, a link or text onto the button and drop on a reaction, or keep reacting as you
 already do on X, Bluesky, Reddit, YouTube, GitHub and Pinterest — everything is saved as
-ordinary files in Finder (`~/Downloads/ulb`), with no account and no lock-in.
+ordinary files in Finder (`~/Universal Like Button`, or any folder you choose), with no
+account and no lock-in.
 
 The button and the history window are for the Mac. The history itself, and the program a
 browser saves through, also build and run on Linux and Windows, where the browser
@@ -108,7 +109,7 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   or Done ends the review with its item selected. The buttons under the item do the
   same, and a line under them names each key, with what Command-Z would take back
   while there is something to. When nothing is left, Done and Undo are offered there.
-- Everything saved is an ordinary file in `~/Downloads/ulb`, in a folder named for its
+- Everything saved is an ordinary file in `~/Universal Like Button`, in a folder named for its
   reaction: `❤️ Love/2026-11-19 14.02 NASA on X.jpeg`. Links are `.webloc` files and text
   is `.txt` files; a `.url` file, as Windows and Linux keep a link, is read as a link
   too. The folder can be used directly in the Finder, and the history
@@ -118,9 +119,24 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   new reaction, and renaming a folder renames its reaction: a leading emoji and a
   space make the emoji, and the rest is the name. The Finder's Get
   Info shows where a saved item came from under "Where from".
-- On first use, macOS asks to let the application use the Downloads folder. The
-  browser's helper saves under the browser's own access to that folder. While the
-  application is signed ad hoc, macOS asks again after each new build.
+- Kept In, in the General pane of the settings, says which folder that is: Show in
+  Finder opens it, and Change… chooses another, on any disk. Into an empty folder the
+  items can be moved, all of them or none, or a new store started there with the items
+  left where they were; a folder that already holds reactions and items is used as it
+  is; a folder that holds other files is offered a `Universal Like Button` folder of its
+  own inside it, since every file and folder in it would be read as an item or a
+  reaction. The application then opens again with the new folder, and the browser saves
+  into it from the next request. A folder moved or renamed in the Finder is found
+  again when the application next opens. A chosen folder that is not there, as on a
+  disk not connected, is not made again: the application asks to try again or choose
+  another, and the browser is told its items cannot be saved until then.
+- The home folder is not one macOS guards, so neither the application nor the browser
+  is asked for access to the store there. A store an earlier version made in
+  `~/Downloads/ulb` stays where it is; macOS asked once to let the application use the
+  Downloads folder, and the browser's helper saves under the browser's own access to
+  it. A folder chosen in the Desktop, Documents or iCloud Drive is guarded: macOS asks
+  the application once, and may ask the browser once when it first saves there. While
+  the application is signed ad hoc, macOS asks again after each new build.
 - In a Chromium browser with the extension loaded: right-click and open Save with
   reaction. A greyed heading names what will be saved (Save image, Save video, Save
   selected text or Save page) and the reactions follow it. On a link, Save link and Save image behind
@@ -248,7 +264,8 @@ That command registers the program with the Chromium browsers in use, as the
 menu command does on a Mac; then load the extension as above. On Linux a browser reads
 a file in its own configuration directory; on Windows it reads a key in the registry
 of the person signed in, which names one file kept in the account's local application
-data. Items go to `ulb` in the Downloads folder the desktop names, links as `.url`
+data. Items go to `Universal Like Button` in the home folder, or to `ulb` in the
+Downloads folder the desktop names where an earlier version made it, links as `.url`
 files, and deleting in the file manager is the way to remove one. Reactions are drawn
 as emoji, and as icons where a reaction has none: nothing on these platforms keeps the
 Show Reactions As setting yet. A reaction's picture is sent as it is stored, not
@@ -366,7 +383,8 @@ swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
 ```
 
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
-environment, replaces the default store location, `~/Downloads/ulb`.
+environment, replaces the store location the application keeps, for that run; neither
+is kept.
 `LIKE_BUTTON_SETTINGS_FILE` in the environment names a file for the native messaging
 host to keep what is recorded in, in place of the application's preferences;
 the browser tests use both, and leave a person's store and settings alone.
@@ -489,6 +507,22 @@ the browser tests use both, and leave a person's store and settings alone.
   where a Mac takes them for one. The rules are defined once, in `PortableFileName`.
   A folder named by hand keeps its name, whatever it holds, while only its emoji,
   icon or picture is edited.
+- **The store is where the person keeps it.** A new store is `Universal Like Button`
+  in the home folder: Downloads, where earlier versions made it, is a folder people
+  clear out, and Documents is guarded by macOS and, with iCloud's Desktop and
+  Documents on, uploaded, videos and all. The home folder asks for no access and
+  synchronises with nothing unless chosen. The application keeps the folder in its
+  preferences under `StoreDirectory`, the launch argument's name, from the first time
+  it or its host runs, so a store already in Downloads stays there, and a store is
+  never sought in Downloads by an application that never ran: looking there asks for
+  access. A bookmark beside the path finds a folder moved in the Finder. A chosen
+  folder that is missing is not made again, since a store made in its place would
+  take the items saved while the disk is away; the two standard folders are. A change
+  of folder opens the application again rather than replacing its store while it runs:
+  the history, the button, the settings and the watcher of the folder all read the
+  store they opened with. A move onto another volume copies everything first, with the
+  attributes recording where each item came from, and removes nothing until every copy
+  is made.
 - **Saves are atomic and never overwrite.** An item is written under the hidden
   `.incoming` folder, then moved into its reaction's folder under the first free name
   (`name`, `name 2`, `name 3`…) by a rename that fails rather than replace a file. The
