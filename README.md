@@ -50,6 +50,15 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   what that adds and removes. Not Now leaves the button as it is. Opened later, it
   starts from what the button has; a reaction that holds items, or that you made or
   renamed, stays whatever is chosen, and is drawn fainter on the button above.
+- Once the button has its reactions the window shows its card: a name for the kind of
+  button it is (The Connoisseur, The Critic, The Zookeeper and others), its reactions,
+  and a sentence or two of what it holds. Copy Picture puts the card on the clipboard
+  as a picture, 1200 by 630, to paste wherever you like. The card tells the registry's
+  reactions you chose and only how many you made or renamed yourself, never their
+  names or pictures, and nothing is sent anywhere. Copy Link will copy an address
+  that draws the same button on the web page; it waits until the page is published.
+  Change… goes back to the choosing, and Show Card there returns to the card while
+  the button is as chosen.
 - The third step of Getting Started, and the Browser pane,
   say whether the extension is connected: the host notes each time a browser reaches
   it, and the extension asks once a minute while the browser runs, so a browser heard
@@ -438,19 +447,19 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by and the address that tells it, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started and the window a button's reactions are chosen in, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started, the window a button's reactions are chosen in and the card of a button, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
 | `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; what the service worker keeps of that count while the browser runs; and the script that tells of a copy made on a page, while the application notes where copies come from. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
-| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
-| `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity, and for the addresses of copied passages in a browser. |
+| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, its copy of the registry of reactions and of the rules a set is read and named by, the release it offers, the icons' outlines and the sample pictures. |
+| `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity, and for the addresses of copied passages in a browser; and `reactionSets.json`, the sets and their styles that the page's tests and the core's both read. |
 | `RELEASE.md` | Release packaging, Chrome Web Store submission, monetization and launch checklist. |
 
 ## Decisions
@@ -529,6 +538,27 @@ the browser tests use both, and leave a person's store and settings alone.
   the window's default button, since Return belongs to the search field. A reaction
   that is no entry is still made in the settings, not here, and the choosing is so
   far reached only through Getting Started.
+- **A button's style is reckoned from its set, and told by an address that is not
+  sent.** What a button is called (`ReactionStyle`) follows from the set alone, by
+  rules taken in order: a button mostly of the person's own making is The Original;
+  one more than half of whose entries share a meaning is named for it (The Zookeeper,
+  The Stargazer, The Collector, The Planner, The Skeptic, The Open Book); then The
+  Critic where there are more ways to say no than yes, The Minimalist for two
+  reactions or fewer, The Connoisseur for four grades of approval or more, The
+  Enthusiast with approval and nothing against, The Judge with both, and The
+  Generalist otherwise. Nothing is asked and nothing is kept: change the button and
+  its style changes with it. The card (`ReactionCard`) is drawn from the set too, so
+  it cannot show what a set does not tell, and it is always light, since it is seen
+  where it is pasted. A set is told to others by the page's address with the code
+  after `#set=`. A browser does not send that part of an address to the server, so
+  the page draws the button in the reader's browser and the site learns nothing of
+  it; a link within the page leaves the button drawn. The page holds its own copy of
+  the registry (`docs/reactionRegistry.js`) and of the rules (`docs/reactionSet.js`);
+  a test of the core holds the first to the registry line by line, and one file of
+  sets with their styles, `PageTests/reactionSets.json`, is read by the tests of
+  both, so the two cannot come to name a button differently. While the page is not
+  published `ReactionSet.publishedPageAddress` is nil and no link is offered, as the
+  page itself offers no download it does not have.
 - **A folder is listed entry by entry.** On Windows, and by the look of its code on
   Linux, Foundation's listing of a folder with its entries' properties gives up the
   whole folder when one entry goes while it is read. A store read at the moment
