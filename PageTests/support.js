@@ -20,11 +20,12 @@ const contentTypes = {
 };
 
 /**
- * Serves the page's files on a loopback port, as GitHub Pages serves `docs/`. A path in
- * `replacements` is answered with the given JavaScript source in place of its file.
+ * Serves a directory's files on a loopback port: the page's, as GitHub Pages serves
+ * `docs/`, unless another is given. A path in `replacements` is answered with the given
+ * JavaScript source in place of its file.
  * Returns the origin and a function that stops the server.
  */
-export async function startServer(replacements = {}) {
+export async function startServer(replacements = {}, directory = pageDirectory) {
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, "http://localhost").pathname;
     if (pathname in replacements) {
@@ -32,8 +33,8 @@ export async function startServer(replacements = {}) {
       response.end(replacements[pathname]);
       return;
     }
-    const file = path.join(pageDirectory, path.normalize(pathname === "/" ? "/index.html" : pathname));
-    if (!file.startsWith(pageDirectory) || !existsSync(file)) {
+    const file = path.join(directory, path.normalize(pathname === "/" ? "/index.html" : pathname));
+    if (!file.startsWith(directory) || !existsSync(file)) {
       response.writeHead(404).end();
       return;
     }

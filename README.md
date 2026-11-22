@@ -387,7 +387,8 @@ npm --prefix BrowserExtensionTests run record-extension-version
 
 The web page in `docs/` is plain files with no build step. Its tests drive it in the
 Chromium and WebKit builds from Playwright's cache, at 320 pixels and at a desktop
-width.
+width. The same tests open the address the application makes of a copied passage, for
+each passage of `PageTests/passages`, and see the browser go to it.
 
 ```bash
 npm --prefix PageTests install
@@ -435,7 +436,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; what the service worker keeps of that count while the browser runs; and the script that tells of a copy made on a page, while the application notes where copies come from. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
 | `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, the release it offers, the icons' outlines and the sample pictures. |
-| `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity. |
+| `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity, and for the addresses of copied passages in a browser. |
 | `RELEASE.md` | Release packaging, Chrome Web Store submission, monetization and launch checklist. |
 
 ## Decisions
@@ -748,6 +749,15 @@ the browser tests use both, and leave a person's store and settings alone.
   record. A saved clipboard then carries the application, the page, and for text the
   address of its passage, a text fragment made at the save from the text being
   saved: a short passage whole, a longer one by its first and last four words. A
+  browser finds such words within one block of a page and never across two, so each
+  end is taken from one block, which in copied text ends at a new line or, between a
+  table's cells, at a tab; and a first block of a word or two, a short heading, would
+  be found wherever the page has that word first, so it is given as what stands
+  before the passage and the passage is named from the next block. `PageTests` opens
+  the addresses of thirteen kinds of passage in Chromium and in WebKit and sees the
+  browser go to each. Some sites go to no passage whatever the address, a repository's
+  page on GitHub among them, and the same words earlier on a page are found there
+  instead: the address then opens the page, at its top or at the earlier place. A
   copy made with a page's own button, which writes to the clipboard without the
   browser's copy event, or with Copy Image, names its application and no page. Kept
   copies, a history of the clipboard itself, were left out: that is a clipboard
