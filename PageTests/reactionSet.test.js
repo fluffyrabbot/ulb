@@ -8,7 +8,14 @@ import path from "node:path";
 import test from "node:test";
 
 import { reactionRegistry } from "../docs/reactionRegistry.js";
-import { MAXIMUM_CODE_LENGTH, reactionSetOfCode, reactionSetOfFragment, reactionStyle } from "../docs/reactionSet.js";
+import {
+  MAXIMUM_CODE_LENGTH,
+  applicationAddressOfReactionSet,
+  codeOfReactionSet,
+  reactionSetOfCode,
+  reactionSetOfFragment,
+  reactionStyle,
+} from "../docs/reactionSet.js";
 import { repositoryDirectory } from "./support.js";
 
 const fixtures = JSON.parse(await readFile(path.join(repositoryDirectory, "PageTests", "reactionSets.json"), "utf8"));
@@ -40,6 +47,16 @@ test("a set is described as the application describes it", () => {
     const style = reactionStyle(reactionSetOfCode(fixture.code));
     assert.equal(style.title, fixture.style, fixture.code);
     assert.deepEqual(style.lines, fixture.lines, fixture.code);
+  }
+});
+
+test("a set is offered to the application by the address the application reads", () => {
+  for (const fixture of fixtures.sets) {
+    const set = reactionSetOfCode(fixture.code);
+    assert.equal(applicationAddressOfReactionSet(set), fixture.applicationAddress, fixture.code);
+    // The code written is read back as the same set.
+    assert.deepEqual(reactionSetOfCode(codeOfReactionSet(set)), set, fixture.code);
+    assert.match(applicationAddressOfReactionSet(set), /^universal-like-button:\/\/set\/[0-9.]+$/);
   }
 });
 
