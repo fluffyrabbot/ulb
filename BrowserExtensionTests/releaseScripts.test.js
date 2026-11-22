@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { repositoryDirectory } from "./support.js";
+import {
+  escapeXml,
+  generateAppcast,
+  isValidEdSignature,
+  parseSignUpdateOutput,
+  renderAppcastXml,
+  buildAppcastItemXml,
+} from "../Scripts/generate-appcast.mjs";
+import {
+  buildXcodebuildArgs,
+  parseProjectMetadata,
+  sparkleInnerSigningOrder,
+  validateReleaseOptions,
+} from "../Scripts/package-macos.mjs";
+
+const VALID_ED_SIGNATURE = Buffer.alloc(64, 0x3b).toString("base64");
+const VALID_PUBLIC_ED_KEY = Buffer.alloc(32, 0x19).toString("base64");
+
+test("escapeXml and signature helpers validate Sparkle Ed25519 outputs", () => {
+  assert.equal(escapeXml(`A & <B> "C" 'D'`), "A &amp; &lt;B&gt; &quot;C&quot; &apos;D&apos;");
+  assert.equal(isValidEdSignature(VALID_ED_SIGNATURE), true);
+  assert.equal(isValidEdSignature(Buffer.alloc(32, 1).toString("base64")), false);
+  assert.equal(isValidEdSignature("not-valid!"), false);
+  assert.equal(isValidEdSignature(""), false);
+
+  const parsed = parseSignUpdateOutput(
+    `sparkle:edSignature="${VALID_ED_SIGNATURE}" length="1234567"\n`,
+  );
+  assert.deepEqual(parsed, { edSignature: VALID_ED_SIGNATURE, length: 1234567 });
+  assert.throws(() => parseSignUpdateOutput("no signature here"), /sparkle:edSignature/);
+});
+
+test("generateAppcast creates a valid Sparkle 2 RSS feed and rejects insecure URLs or bad signatures", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ulb-appcast-test-"));
+  try {
+    const archivePath = path.join(dir, "UniversalLikeButton-0.1.0.dmg");
+    const outputPath = path.join(dir, "appcast.xml");
+    await writeFile(archivePath, Buffer.alloc(2048, 0x41));
+
+    const result = await generateAppcast({
+      archivePath,
+      url: "https://github.com/fluffyrabbot/ulb/releases/download/v0.1.0/UniversalLikeButton-0.1.0.dmg",
+      version: "0.1.0",
+      build: "1",
+      minimumSystemVersion: "14.0",
+      edSignature: VALID_ED_SIGNATURE,
+      pubDate: "Sat, 21 Nov 2026 18:30:00 GMT",
+      releaseNotesHtml: "<p>Initial <strong>free</strong> release &amp; notes.</p>",
+      outputPath,
+    });
+
+    assert.equal(result.length, 2048);
+    assert.equal(result.edSignature, VALID_ED_SIGNATURE);
+    const xml = await readFile(outputPath, "utf8");
+    assert.match(xml, /<rss version="2\.0" xmlns:sparkle=/);
+    assert.match(xml, /<sparkle:version>1<\/sparkle:version>/);
+    assert.match(xml, /<sparkle:shortVersionString>0\.1\.0<\/sparkle:shortVersionString>/);
+    assert.match(xml, /<sparkle:minimumSystemVersion>14\.0<\/sparkle:minimumSystemVersion>/);
+    assert.match(xml, /length="2048"/);
+    assert.match(xml, new RegExp(`sparkle:edSignature="${VALID_ED_SIGNATURE.replace(/[+/=]/g, "\\$&")}"`));
+    assert.match(xml, /<!\[CDATA\[<p>Initial <strong>free<\/strong> release &amp; notes\.<\/p>\]\]>/);
+
+    await assert.rejects(
+      () =>
+        generateAppcast({
+          archivePath,
+          url: "http://example.com/UniversalLikeButton-0.1.0.dmg",
+          version: "0.1.0",
+          build: "1",
+          minimumSystemVersion: "14.0",
+          edSignature: VALID_ED_SIGNATURE,
+          outputPath,
+        }),
+      /https:\/\//,
+    );
+
+    assert.throws(
+      () =>
+        renderAppcastXml({
+          items: [
+            buildAppcastItemXml({
+              version: "0.1.0",
+              build: "1",
+              minimumSystemVersion: "14.0",
+              downloadUrl: "https://example.com/app.dmg",
+              length: 100,
+              edSignature: "invalid",
+            }),
+          ],
+        }),
+      /64-byte base64/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("package-macos helpers parse project.yml, validate options, build xcodebuild args, and order Sparkle signing inside-out", async () => {
+  const projectYaml = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
+  const metadata = parseProjectMetadata(projectYaml);
+  assert.deepEqual(metadata, {
+    version: "0.1.0",
+    build: "1",
+    minimumSystemVersion: "14.0",
+    productName: "Universal Like Button",
+    bundleIdentifier: "io.github.fluffyrabbot.universal-like-button",
+  });
+
+  validateReleaseOptions({});
+  validateReleaseOptions({
+    signIdentity: "Developer ID Application: Example LLC (TEAM123456)",
+    notaryProfile: "ulb-notary",
+    feedUrl: "https://example.com/ulb/appcast.xml",
+    publicEdKey: VALID_PUBLIC_ED_KEY,
+  });
+
+  assert.throws(() => validateReleaseOptions({ signIdentity: "-", notaryProfile: "ulb-notary" }), /notaryProfile/);
+  assert.throws(() => validateReleaseOptions({ feedUrl: "https://example.com/appcast.xml" }), /both/);
+  assert.throws(
+    () => validateReleaseOptions({ feedUrl: "http://example.com/appcast.xml", publicEdKey: VALID_PUBLIC_ED_KEY }),
+    /https:\/\//,
+  );
+  assert.throws(
+    () => validateReleaseOptions({ feedUrl: "https://example.com/appcast.xml", publicEdKey: "bad-key" }),
+    /32-byte/,
+  );
+
+  const adHocArgs = buildXcodebuildArgs();
+  assert.ok(adHocArgs.includes("CODE_SIGN_IDENTITY=-"));
+  assert.ok(adHocArgs.includes("ENABLE_HARDENED_RUNTIME=NO"));
+  assert.ok(!adHocArgs.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+
+  const devIdArgs = buildXcodebuildArgs({
+    signIdentity: "Developer ID Application: Example LLC (TEAM123456)",
+    developmentTeam: "TEAM123456",
+    copyright: "© 2026 Example LLC",
+    feedUrl: "https://example.com/ulb/appcast.xml",
+    publicEdKey: VALID_PUBLIC_ED_KEY,
+  });
+  assert.ok(devIdArgs.includes("CODE_SIGN_IDENTITY=Developer ID Application: Example LLC (TEAM123456)"));
+  assert.ok(devIdArgs.includes("ENABLE_HARDENED_RUNTIME=YES"));
+  assert.ok(devIdArgs.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  assert.ok(devIdArgs.includes("DEVELOPMENT_TEAM=TEAM123456"));
+  assert.ok(devIdArgs.includes("APP_COPYRIGHT=© 2026 Example LLC"));
+  assert.ok(devIdArgs.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
+  assert.ok(devIdArgs.includes(`SPARKLE_PUBLIC_ED_KEY=${VALID_PUBLIC_ED_KEY}`));
+
+  const order = sparkleInnerSigningOrder("/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/");
+  assert.deepEqual(order, [
+    "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc",
+    "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc",
+    "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate",
+    "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app",
+    "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework",
+  ]);
+});
