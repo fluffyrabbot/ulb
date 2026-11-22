@@ -243,10 +243,12 @@ struct ExternalReactionRows: View {
             .lineLimit(1)
             .help(reaction.title)
             .badge(history.count(in: .reaction(reaction.id)))
-            // The whole row is dragged and takes the drop, not only its words.
+            // The whole row is dragged and takes the drop, not only its words. The list
+            // itself drags the row: `onDrag` would take the mouse-down from the list, so a
+            // click would no longer choose the row.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onDrag { dragProvider(of: [reaction.id]) }
+            .itemProvider { dragProvider(of: [reaction.id]) }
             .onDrop(
                 of: [History.draggedReactionsType],
                 isTargeted: isDropTarget(reaction.id, standingFor: group?.members ?? [reaction.id])
@@ -277,7 +279,7 @@ struct ExternalReactionRows: View {
             .badge(history.count(in: .group(group.id)))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onDrag { dragProvider(of: group.members) }
+            .itemProvider { dragProvider(of: group.members) }
             .onDrop(of: [History.draggedReactionsType], isTargeted: isDropTarget(group.id, standingFor: group.members)) { providers in
                 HistoryActions.groupReactions(draggedIn: providers, with: group.members[0], in: history)
             }
