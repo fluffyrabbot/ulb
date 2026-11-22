@@ -46,11 +46,14 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let recordingController: RecordingController
     private let loginItemController = LoginItemController()
     private let updateController: UpdateController
+    private let storeLocation: StoreLocationController
+    private let browserConnection: BrowserConnection
 
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
     private var historyWindow: NSWindow?
     private var settingsWindow: SettingsWindow?
+    private var gettingStartedWindow: GettingStartedWindow?
     private let clipboardMenu = NSMenu()
     private var buttonVisibilityItem: NSMenuItem?
     private var recordingItem: RecordingMenuItem?
@@ -74,6 +77,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         clickController = ClickController(preferences: preferences, captureController: captureController)
         recordingController = RecordingController(preferences: preferences)
         updateController = UpdateController(driver: updateDriver)
+        storeLocation = StoreLocationController(directory: storeDirectory)
+        browserConnection = BrowserConnection(preferences: preferences, register: Self.registerWithBrowsers)
         super.init()
         updateController.onReminderChange = { [weak self] in
             self?.updateStatusItemToolTip()
@@ -126,6 +131,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         self.panel = panel
 
         installStatusItem()
+        if !preferences.hasShownGettingStarted {
+            registerAtFirstLaunch()
+            showGettingStarted()
+            preferences.hasShownGettingStarted = true
+        }
         updateController.startIfConfigured()
         updateStatusItemToolTip()
         panel.dropView.menu = statusItem?.menu
@@ -141,6 +151,15 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             guard let announcement = NativeMessagingHost.Announcement(userInfo: notification.userInfo) else { return }
             MainActor.assumeIsolated {
                 self?.itemsDidChangeElsewhere(announcement)
+            }
+        }
+
+        // And that a browser reached it, which says the extension is connected.
+        DistributedNotificationCenter.default().addObserver(
+            forName: NativeMessagingHost.browserDidConnectNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.browserConnection.contactDidChangeElsewhere()
             }
         }
 
@@ -268,6 +287,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         menu.addItem(recordingItem)
         self.recordingItem = recordingItem
         menu.addItem(withTitle: "Settings…", action: #selector(showSettingsFromMenu), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Getting Started…", action: #selector(showGettingStarted), keyEquivalent: "").target = self
         let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
@@ -339,6 +359,38 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         showSettings(at: nil)
     }
 
+    /// Registers the application with the browsers in use, from where it is now.
+    private static func registerWithBrowsers() throws -> BrowserIntegration.Installation {
+        guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
+        return try BrowserIntegration.install(executablePath: executablePath)
+    }
+
+    /// At the first launch the application registers itself with the browsers in use,
+    /// so the extension, once added, saves through it with no step of the person's: a
+    /// registration is a file in each browser's own folder naming this executable.
+    private func registerAtFirstLaunch() {
+        guard let executablePath = Bundle.main.executablePath else { return }
+        switch BrowserIntegration.registrationStatus(executablePath: executablePath) {
+        case .notRegistered, .partiallyRegistered:
+            browserConnection.registerWithBrowsers()
+        case .noBrowserFound:
+            browserConnection.registration = .noBrowserFound
+        case let status:
+            browserConnection.registration = BrowserRegistrationOutcome(status: status)
+        }
+    }
+
+    @objc private func showGettingStarted() {
+        browserConnection.contactDidChangeElsewhere()
+        if gettingStartedWindow == nil {
+            gettingStartedWindow = GettingStartedWindow(
+                connection: browserConnection, recording: recordingController, storeLocation: storeLocation
+            )
+        }
+        NSApplication.shared.activate()
+        gettingStartedWindow?.makeKeyAndOrderFront(nil)
+    }
+
     /// Opens the settings at a pane, or as they were left.
     private func showSettings(at pane: SettingsPane?) {
         catalog.reload()
@@ -347,18 +399,17 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             settingsWindow = SettingsWindow(
                 catalog: catalog,
                 clickController: clickController,
-                storeLocation: StoreLocationController(directory: history.store.rootDirectory),
+                storeLocation: storeLocation,
+                browserConnection: browserConnection,
                 recordingController: recordingController,
                 loginItemController: loginItemController,
                 updateController: updateController,
                 registrationStatus: {
                     guard let executablePath = Bundle.main.executablePath else { return .noBrowserFound }
                     return BrowserIntegration.registrationStatus(executablePath: executablePath)
-                }
-            ) {
-                guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
-                return try BrowserIntegration.install(executablePath: executablePath)
-            }
+                },
+                registerWithBrowsers: Self.registerWithBrowsers
+            )
         }
         if let pane { settingsWindow?.pane = pane }
         NSApplication.shared.activate()

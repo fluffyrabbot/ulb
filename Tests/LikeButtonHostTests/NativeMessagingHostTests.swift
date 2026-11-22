@@ -533,6 +533,25 @@ import LikeButtonCore
         #expect(bookmark.outcome == .failure(.notRecorded))
     }
 
+    @Test func everyRequestSaysWhichBrowserReachedTheHost() async throws {
+        let temporary = try TemporaryStore()
+        let contacts = Recorder<SourceApplication?>()
+        let host = NativeMessagingHost(
+            store: temporary.store,
+            symbolStyle: { .emoji },
+            recording: recording(temporary),
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _ in },
+            browserDidConnect: { contacts.record($0) }
+        )
+        _ = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        // A request refused is a contact all the same: the extension is there.
+        _ = await host.reply(to: message("not json"))
+        #expect(contacts.values == [browser, browser])
+    }
+
     @Test func aChosenFolderThatIsNotThereMakesNoStoreAndStoresNothing() async throws {
         let temporary = try TemporaryStore()
         let missing = ItemStore(rootDirectory: temporary.directory.appending(path: "Unplugged/Likes", directoryHint: .isDirectory))
