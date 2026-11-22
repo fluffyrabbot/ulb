@@ -94,4 +94,47 @@ extension ReactionSet {
         else { return nil }
         self.init(code: String(fragment.dropFirst(Self.addressFragmentPrefix.count)))
     }
+
+    // MARK: - Offering a set to the application
+
+    /// The scheme of the addresses the application answers. A page offers a set to
+    /// the application by a link to such an address.
+    public static let applicationScheme = "universal-like-button"
+    /// What an address of the application that offers a set has for its host.
+    static let applicationAddressHost = "set"
+
+    /// The address that has the application offer this set to the person:
+    /// `universal-like-button://set/1.0.1.2.3.4.5` for the standard set.
+    public var applicationAddress: String {
+        "\(Self.applicationScheme)://\(Self.applicationAddressHost)/\(code)"
+    }
+
+    /// The set an address of the application offers, or nil when it offers none.
+    public init?(applicationAddress: URL) {
+        guard let components = URLComponents(url: applicationAddress, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == Self.applicationScheme,
+              components.host == Self.applicationAddressHost,
+              components.path.hasPrefix("/")
+        else { return nil }
+        self.init(code: String(components.path.dropFirst()))
+    }
+
+    /// The longest text a set is looked for in, in characters: a code at its longest
+    /// and an address before it.
+    static let maximumTextLength = maximumCodeLength + 1024
+
+    /// The set that text a person copied tells: a code by itself, the page's address
+    /// with a code after `#`, or an address of the application. The space around it
+    /// is left out. Nil when the text tells no set.
+    public init?(text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= Self.maximumTextLength else { return nil }
+        if let set = ReactionSet(code: text) {
+            self = set
+        } else if let address = URL(string: text), let set = ReactionSet(applicationAddress: address) ?? ReactionSet(address: address) {
+            self = set
+        } else {
+            return nil
+        }
+    }
 }
