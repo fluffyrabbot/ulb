@@ -9,7 +9,8 @@ import Observation
 /// templates; taking one, or choosing every reaction themselves, leads to the
 /// entries. Anyone else starts at the entries with what their button has. Nothing is
 /// changed in the store until `apply()`, which leads to the card: the button as a
-/// person may show it to others.
+/// person may show it to others. A set someone else told, by a link or by text a
+/// person copied, is offered the same way: chosen, and given only by `apply()`.
 @MainActor
 @Observable
 final class ReactionPicker {
@@ -35,6 +36,9 @@ final class ReactionPicker {
     private(set) var stage: Stage = .entries
     /// The entries chosen, in the order they were, which is the button's.
     private(set) var chosen: [ReactionRegistry.Entry] = []
+    /// The set someone else told that is offered, while what is chosen is still what
+    /// was taken from it.
+    private(set) var offered: ReactionSet?
     var searchText = ""
 
     init(catalog: ReactionCatalog, pageAddress: URL? = ReactionSet.publishedPageAddress) {
@@ -47,6 +51,7 @@ final class ReactionPicker {
     func begin() {
         catalog.reload()
         searchText = ""
+        offered = nil
         if storeIsUntouched {
             chosen = []
             stage = .templates
@@ -91,6 +96,7 @@ final class ReactionPicker {
 
     /// Chooses an entry, or takes it back if it is chosen.
     func toggle(_ entry: ReactionRegistry.Entry) {
+        offered = nil
         if let index = chosen.firstIndex(of: entry) {
             chosen.remove(at: index)
         } else if canChoose(entry) {
@@ -102,6 +108,7 @@ final class ReactionPicker {
     /// search: what Return does in the search field.
     func chooseFirstFound() {
         guard let first = found?.first, canChoose(first) else { return }
+        offered = nil
         chosen.append(first)
         searchText = ""
     }
@@ -109,11 +116,17 @@ final class ReactionPicker {
     /// Takes a template: its entries are chosen in place of whatever was, as many as
     /// the button has room for, and the choosing goes on at the entries.
     func take(_ template: ReactionTemplate) {
+        choose(template.set.entries)
+        offered = nil
+        stage = .entries
+    }
+
+    /// Chooses these entries in place of whatever was, as many as the button has room for.
+    private func choose(_ entries: [ReactionRegistry.Entry]) {
         chosen = []
-        for entry in template.set.entries where canChoose(entry) {
+        for entry in entries where canChoose(entry) {
             chosen.append(entry)
         }
-        stage = .entries
     }
 
     /// Leaves the templates to choose every reaction oneself.
@@ -123,7 +136,50 @@ final class ReactionPicker {
 
     func showTemplates() {
         searchText = ""
+        offered = nil
         stage = .templates
+    }
+
+    // MARK: - A set someone else told
+
+    /// Offers a set someone else told: its entries are chosen in place of whatever
+    /// was, as many as the button has room for, and the choosing goes on at the
+    /// entries. The store is given nothing. Returns whether there was anything to
+    /// offer: not a set with no entry of the registry.
+    @discardableResult
+    func offer(_ set: ReactionSet) -> Bool {
+        guard !set.entries.isEmpty else { return false }
+        searchText = ""
+        choose(set.entries)
+        offered = set
+        stage = .entries
+        return true
+    }
+
+    /// Offers the set that the text on a pasteboard tells: a link to a button, or its
+    /// code. Returns whether it told one.
+    @discardableResult
+    func offerSet(from pasteboard: NSPasteboard = .general) -> Bool {
+        guard let text = pasteboard.string(forType: .string), let set = ReactionSet(text: text) else { return false }
+        return offer(set)
+    }
+
+    /// What is said of the set offered: what kind of button it is, that nothing is
+    /// changed yet, and what of it is not here.
+    private func prompt(offering set: ReactionSet) -> String {
+        var sentences = ["\(ReactionStyle(of: set).title), a button shared with you. Nothing changes until you use it."]
+        let missing = set.entries.count - chosen.count
+        if missing > 0 {
+            sentences.append(missing == 1 ? "One of its reactions has no room on yours." : "\(missing) of its reactions have no room on yours.")
+        }
+        if set.customCount > 0 {
+            sentences.append(
+                set.customCount == 1
+                    ? "One more was made by hand, and a link does not tell those."
+                    : "\(set.customCount) more were made by hand, and a link does not tell those."
+            )
+        }
+        return sentences.joined(separator: " ")
     }
 
     /// Whether an entry is one a person is encouraged to begin with: Like or Love,
@@ -181,6 +237,7 @@ final class ReactionPicker {
         if stage == .card {
             return "This is your button as others may see it. It tells which reactions you chose and how many you made yourself, and names none of those."
         }
+        if let offered { return prompt(offering: offered) }
         if isFull { return "The button is full. Take one off to put another on." }
         if chosen.isEmpty { return "Start with how you say yes: Like, Love, or both." }
         let remaining = remainingCount == 1 ? "One more fits." : "\(remainingCount) more fit."
@@ -238,6 +295,7 @@ final class ReactionPicker {
     @discardableResult
     func apply() -> Bool {
         guard canApply, catalog.apply(ReactionSet(entries: chosen)) != nil else { return false }
+        offered = nil
         chosen = buttonSet.entries
         stage = .card
         return true
@@ -259,6 +317,7 @@ final class ReactionPicker {
 
     func showCard() {
         guard canShowCard else { return }
+        offered = nil
         stage = .card
     }
 

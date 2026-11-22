@@ -311,6 +311,153 @@ import LikeButtonCore
         }
     }
 
+    // MARK: - A set someone else told
+
+    @Test func aSharedSetIsOfferedChosenAndTheStoreIsGivenNothingUntilItIsUsed() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog)
+        #expect(picker.stage == .templates)
+        let set = try #require(ReactionSet(code: "1.0.11.1.24"))
+
+        #expect(picker.offer(set))
+        #expect(picker.stage == .entries)
+        #expect(picker.offered == set)
+        #expect(picker.chosen.map(\.id) == ["middle-finger", "thumbs-up", "bait"])
+        #expect(picker.prompt == "The Judge, a button shared with you. Nothing changes until you use it.")
+        #expect(picker.summary == "Adds 2 reactions. Removes 4 that hold nothing.")
+        // An entry beyond the common ones is shown while it is chosen, so it can be taken back.
+        #expect(picker.sections.flatMap(\.entries).contains(try entry("middle-finger")))
+        #expect(fixture.store.reactions() == Reaction.standard)
+
+        #expect(picker.apply())
+        #expect(picker.stage == .card)
+        #expect(picker.offered == nil)
+        #expect(fixture.store.reactions().map(\.id) == ["middle-finger", "thumbs-up", "bait"])
+    }
+
+    @Test func aChangeToWhatWasOfferedMakesItThePersonsOwnChoosing() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog)
+        #expect(picker.offer(try #require(ReactionSet(code: "1.0.2.9"))))
+        #expect(picker.prompt.hasPrefix("The Minimalist, a button shared with you."))
+
+        picker.toggle(try entry("cat"))
+        #expect(picker.offered == nil)
+        #expect(picker.chosen.map(\.id) == ["heart", "dislike", "cat"])
+        #expect(picker.prompt == "The first is where the clipboard shortcut saves. 6 more fit.")
+
+        // Going back to the templates, or beginning again, ends an offer too.
+        #expect(picker.offer(try #require(ReactionSet(code: "1.0.2.9"))))
+        picker.showTemplates()
+        #expect(picker.offered == nil)
+        #expect(picker.offer(try #require(ReactionSet(code: "1.0.2.9"))))
+        picker.begin()
+        #expect(picker.offered == nil)
+        #expect(picker.chosen.isEmpty)
+    }
+
+    @Test func whatOfASharedSetIsNotHereIsSaid() throws {
+        let fixture = try Fixture()
+        try fixture.keepSomething(in: "star")
+        try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        let picker = ReactionPicker(catalog: fixture.catalog)
+
+        // Nine animals and two the other person made: seven fit beside Favorite, which
+        // holds an item, and Zebra, which is this person's own.
+        let animals = try #require(ReactionTemplate.template(identifiedBy: "animals"))
+        let set = ReactionSet(entries: animals.set.entries, customCount: 2)
+        #expect(picker.offer(set))
+        #expect(picker.chosen == Array(animals.set.entries.prefix(7)))
+        #expect(picker.cells.map(\.reaction.id) == ["cat", "dog", "rabbit", "fox", "bear", "panda", "frog", "star", "zebra"])
+        #expect(picker.prompt == "The Zookeeper, a button shared with you. Nothing changes until you use it. "
+            + "2 of its reactions have no room on yours. 2 more were made by hand, and a link does not tell those.")
+        #expect(picker.summary == "Adds 7 reactions. Removes 4 that hold nothing. Favorite and Zebra stay.")
+
+        #expect(picker.offer(ReactionSet(entries: Array(animals.set.entries.prefix(8)), customCount: 1)))
+        #expect(picker.prompt == "The Zookeeper, a button shared with you. Nothing changes until you use it. "
+            + "One of its reactions has no room on yours. One more was made by hand, and a link does not tell those.")
+
+        #expect(picker.apply())
+        #expect(fixture.store.reactions().map(\.id) == ["cat", "dog", "rabbit", "fox", "bear", "panda", "frog", "star", "zebra"])
+        #expect(try fixture.store.items().map(\.id) == ["⭐️ Favorite/note.txt"])
+    }
+
+    @Test func aSetWithNoEntryOfTheRegistryIsNotOffered() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog)
+        picker.chooseFreely()
+        picker.toggle(try entry("heart"))
+        for code in ["1.0", "1.3", "1.0.9999"] {
+            #expect(!picker.offer(try #require(ReactionSet(code: code))), "\(code)")
+        }
+        #expect(picker.offered == nil)
+        #expect(picker.chosen.map(\.id) == ["heart"])
+    }
+
+    @Test func aCopiedLinkOrCodeIsTakenFromThePasteboardAndOtherTextIsNot() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        // Nothing on it, and text that tells no set.
+        #expect(!picker.offerSet(from: pasteboard))
+        for text in ["Like, Love", "https://example.com/#install", "https://example.com/#set=1.0", ""] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            #expect(!picker.offerSet(from: pasteboard), "\(text)")
+        }
+        #expect(picker.stage == .templates)
+        #expect(picker.chosen.isEmpty)
+
+        let telling = [
+            "https://example.com/button/#set=1.0.41.42", " 1.0.41.42\n", "universal-like-button://set/1.0.41.42",
+        ]
+        for text in telling {
+            picker.begin()
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            #expect(picker.offerSet(from: pasteboard), "\(text)")
+            #expect(picker.chosen.map(\.id) == ["cat", "dog"], "\(text)")
+            #expect(picker.stage == .entries)
+        }
+        #expect(fixture.store.reactions() == Reaction.standard)
+    }
+
+    @Test func theApplicationDeclaresTheSchemeOfTheAddressesItAnswers() throws {
+        // `Application/Info.plist` is written from `project.yml` when the application is built.
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "project.yml")
+        let lines = try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isNewline).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        let schemes = try #require(lines.firstIndex(of: "CFBundleURLSchemes:"))
+        #expect(lines[schemes + 1] == "- \(ReactionSet.applicationScheme)")
+        // A scheme is letters, digits, "+", "-" and ".", and begins with a letter (RFC 3986).
+        #expect(ReactionSet.applicationScheme.wholeMatch(of: /[a-z][a-z0-9+.-]*/) != nil)
+    }
+
+    @Test func theWindowOffersASharedButtonAmongTheTemplatesAndShowsOneOffered() throws {
+        let fixture = try Fixture()
+        let picker = ReactionPicker(catalog: fixture.catalog)
+        let window = ReactionPickerWindow(picker: picker)
+        defer { window.close() }
+        #expect(window.picker === picker)
+        let content = try #require(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        _ = try render(window, named: "reaction-picker-templates")
+
+        let animals = try #require(ReactionTemplate.template(identifiedBy: "animals"))
+        #expect(picker.offer(ReactionSet(entries: [try entry("middle-finger")] + animals.set.entries, customCount: 2)))
+        content.layoutSubtreeIfNeeded()
+        #expect(content.frame.size == ReactionPickerView.size)
+        _ = try render(window, named: "reaction-picker-offered")
+        window.appearance = NSAppearance(named: .darkAqua)
+        content.layoutSubtreeIfNeeded()
+        _ = try render(window, named: "reaction-picker-offered-dark")
+    }
+
     @Test func namesAreListedAsASentenceListsThem() {
         #expect(ReactionPicker.list([]) == "")
         #expect(ReactionPicker.list(["A"]) == "A")

@@ -27,6 +27,13 @@ targets:
         CFBundleDisplayName: Universal Like Button
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
+        # The addresses the application answers: a link offers it a set of reactions
+        # (`ReactionSet.applicationScheme`).
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes:
+              - universal-like-button
         LSUIElement: true
         NSHumanReadableCopyright: $(APP_COPYRIGHT)
         SUFeedURL: $(SPARKLE_FEED_URL)
