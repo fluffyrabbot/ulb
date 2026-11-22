@@ -1,3 +1,3 @@
 import LikeButtonMacOS
 
-runApplication()
+runApplication(makeUpdateDriver: { SparkleUpdateDriver() })

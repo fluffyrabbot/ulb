@@ -37,6 +37,7 @@ enum SettingsPane: String, CaseIterable {
 final class SettingsWindow: NSWindow {
     private let panes = PaneController()
     private let loginItemController: LoginItemController
+    private let updateController: UpdateController
 
     /// - Parameters:
     ///   - recordingController: which external reactions are recorded; nil for one
@@ -44,6 +45,7 @@ final class SettingsWindow: NSWindow {
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
     ///     browser's host adds to.
     ///   - loginItemController: manages Start at Login; nil for the system login item.
+    ///   - updateController: manages app updates; nil for an unconfigured controller.
     ///   - registrationStatus: inspects existing browser host manifests when the
     ///     Browser pane appears; nil to leave registration status unread until clicked.
     ///   - registerWithBrowsers: registers the application with the browsers in use
@@ -54,13 +56,16 @@ final class SettingsWindow: NSWindow {
         recordingController: RecordingController? = nil,
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
+        updateController: UpdateController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
+        let updateController = updateController ?? UpdateController()
         self.loginItemController = loginItemController
+        self.updateController = updateController
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 300),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -78,7 +83,12 @@ final class SettingsWindow: NSWindow {
             switch pane {
             case .general:
                 controller = hosting(
-                    GeneralSettingsView(catalog: catalog, clickController: clickController, loginItem: loginItemController),
+                    GeneralSettingsView(
+                        catalog: catalog,
+                        clickController: clickController,
+                        loginItem: loginItemController,
+                        updates: updateController
+                    ),
                     as: pane
                 )
             case .reactions:
@@ -180,6 +190,7 @@ struct GeneralSettingsView: View {
     @Bindable var catalog: ReactionCatalog
     @Bindable var clickController: ClickController
     @Bindable var loginItem: LoginItemController
+    @Bindable var updates: UpdateController
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
@@ -197,8 +208,6 @@ struct GeneralSettingsView: View {
                     Text("On the button, in the menus, in the history and in the browser.")
                 }
                 .pickerStyle(.segmented)
-            }
-            Section("Clipboard") {
                 LabeledContent {
                     Text(Self.clipboardShortcutTitle)
                         .accessibilityLabel("Control-Option-Command-L")
@@ -207,7 +216,7 @@ struct GeneralSettingsView: View {
                     Text("Under the first reaction, from any application.")
                 }
             }
-            Section("Startup") {
+            Section("Application") {
                 Toggle(isOn: $loginItem.isEnabled) {
                     Text("Start at login")
                     Text("Opens the floating button when you sign in.")
@@ -220,6 +229,18 @@ struct GeneralSettingsView: View {
                 }
                 if loginItem.needsSystemSettingsApproval {
                     Button("Open Login Items…") { loginItem.openSystemSettings() }
+                }
+                LabeledContent {
+                    HStack(spacing: 12) {
+                        Toggle("Automatic", isOn: $updates.automaticallyChecksForUpdates)
+                            .toggleStyle(.checkbox)
+                            .disabled(!updates.isConfigured || !updates.isStarted)
+                        Button(updates.settingsActionTitle) { updates.checkForUpdates() }
+                            .disabled(!updates.canCheckForUpdates)
+                    }
+                } label: {
+                    Text(updates.settingsRowTitle)
+                    Text(updates.statusNote)
                 }
             }
         }

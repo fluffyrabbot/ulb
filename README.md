@@ -27,10 +27,13 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   reaction still where the button is. The menu bar item opens the history.
 - Settings… in the menu bar item, or Command-Comma in any of the application's
   windows, opens the settings: a General pane for what a click on the button does,
-  how reactions are drawn, and whether Universal Like Button starts at login (`SMAppService`), a Reactions pane, a Browser pane that registers the
+  how reactions are drawn, whether Universal Like Button starts at login (`SMAppService`),
+  and automatic app updates, a Reactions pane, a Browser pane that registers the
   application with the browsers and says what is recorded of what is done in them, and a
   Rates pane for how often you react to what you see. The menu bar item keeps what is done often: Show
-  History, Save Clipboard As, Hide Button or Show Button, Settings…, and About Universal Like Button (which shows the version and Tabler attribution). Command-W closes a
+  History, Save Clipboard As, Hide Button or Show Button, Settings…, Check for Updates…
+  (powered by Sparkle 2 when configured with an HTTPS appcast feed and EdDSA public key),
+  and About Universal Like Button (which shows the version and Tabler attribution). Command-W closes a
   window, and in a text being edited, such as a reaction's name or the history's
   search, Command-X, C, V, A, Z and Shift-Command-Z cut, copy, paste, select all, take
   back and make again.
@@ -280,6 +283,12 @@ open "build/Build/Products/Debug/Universal Like Button.app"
 ```
 
 ```bash
+node Scripts/package-macos.mjs
+```
+
+`Scripts/package-macos.mjs` builds the `.app`, verifies embedded Sparkle frameworks, optionally runs inside-out Developer ID signing and `notarytool` stapling, and writes `build/release/UniversalLikeButton-<version>.dmg`; `Scripts/generate-appcast.mjs` creates the Ed25519-signed Sparkle 2 `appcast.xml`.
+
+```bash
 swift test
 ```
 
@@ -373,7 +382,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
-| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
+| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |

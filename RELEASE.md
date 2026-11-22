@@ -52,21 +52,39 @@ an optional paid upgrade or subscription (while keeping the local Finder-folder 
 - [x] **About Universal Like Button** in the menu bar menu (version, build, Tabler MIT
   attribution).
 
-### 1. macOS code signing, notarization, and DMG release
+### 1. macOS code signing, notarization, Sparkle updates, and DMG release
 
 Currently `project.yml` sets `CODE_SIGN_IDENTITY: "-"` and `ENABLE_HARDENED_RUNTIME: false`,
 and the local keychain only has an `Apple Development` certificate (`SR2RFBB8D6`). Because
 builds are signed ad hoc, macOS re-prompts for Downloads folder access on every rebuild.
 
-- [ ] Provision a `Developer ID Application` certificate in Apple Developer.
-- [ ] Update release build configuration for `Developer ID Application` signing with
-  `ENABLE_HARDENED_RUNTIME: true` (verify AppKit/Finder/URL-fetching and native messaging
-  still pass under Hardened Runtime).
-- [ ] Archive, sign, package into a `.dmg`, submit via `xcrun notarytool submit --wait`,
-  and staple the notarization ticket (`xcrun stapler staple`).
-- [ ] Smoke-test first-launch Downloads permission prompt and browser native-messaging
-  launch on a clean macOS user account.
-- [ ] Host the notarized `.dmg` and populate `diskImageAddress` in `docs/release.js`.
+- [x] **Sparkle 2 updater & gentle menu-bar reminders:** `SparkleUpdateDriver` + `UpdateController`
+  wire **Check for Updates…** in the menu bar menu and the **Updates** controls in Settings →
+  General, deferring scheduled update popups while inactive and leaving the updater inactive
+  on unconfigured ad-hoc builds (`SUFeedURL`/`SUPublicEDKey` empty) and browser native-messaging
+  invocations (`Package.swift` remains dependency-free).
+- [x] **Automated DMG & appcast tooling:** `Scripts/package-macos.mjs` builds `.app`, verifies
+  `Sparkle.framework` embedding, supports inside-out Sparkle signing + `notarytool`/`stapler`,
+  and packages `.dmg` via `ditto` + `hdiutil`; `Scripts/generate-appcast.mjs` emits Ed25519-signed
+  `appcast.xml`.
+- [ ] Provision a `Developer ID Application` certificate in Apple Developer (once entity/tax check settles).
+- [ ] Generate Sparkle EdDSA signing keypair (`build/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys`)
+  once and keep the private key in the macOS Keychain (or export safely for CI).
+- [ ] Run release build, inside-out Hardened Runtime signing, DMG notarization, and appcast generation:
+  ```bash
+  node Scripts/package-macos.mjs \
+    --sign-identity "Developer ID Application: <Entity> (<TeamID>)" \
+    --team-id "<TeamID>" \
+    --copyright "© 2026 <Entity>" \
+    --notary-profile "<notarytool-profile>" \
+    --feed-url "https://<host>/appcast.xml" \
+    --public-ed-key "<base64-ed25519-public-key>" \
+    --download-url "https://<host>/UniversalLikeButton-0.1.0.dmg"
+  ```
+  (Or generate `appcast.xml` separately via `node Scripts/generate-appcast.mjs --archive <dmg> --url <https-url>`.)
+- [ ] Smoke-test first-launch Downloads permission prompt, Sparkle update check, and browser
+  native-messaging launch on a clean macOS user account.
+- [ ] Host the notarized `.dmg` and `appcast.xml`, then populate `diskImageAddress` in `docs/release.js`.
 
 ### 2. Chrome Web Store (CWS) submission & native-messaging ID fix
 

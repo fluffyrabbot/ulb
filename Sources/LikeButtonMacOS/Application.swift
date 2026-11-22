@@ -8,7 +8,7 @@ import SwiftUI
 /// Starts the menu bar application, or the native messaging host when a browser
 /// started the executable. Does not return.
 @MainActor
-public func runApplication() -> Never {
+public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil) -> Never {
     if NativeMessagingHost.isHostInvocation(arguments: CommandLine.arguments) {
         // Host mode: no application object, and standard output carries only replies.
         let host = NativeMessagingHost.live()
@@ -18,7 +18,7 @@ public func runApplication() -> Never {
         dispatchMain()
     }
     let application = NSApplication.shared
-    let controller = ApplicationController()
+    let controller = ApplicationController(updateDriver: makeUpdateDriver?())
     application.delegate = controller
     application.setActivationPolicy(.accessory)
     application.run()
@@ -26,7 +26,7 @@ public func runApplication() -> Never {
 }
 
 @MainActor
-final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let catalog: ReactionCatalog
     private let captureController: CaptureController
     private let history: History
@@ -34,6 +34,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let clickController: ClickController
     private let recordingController: RecordingController
     private let loginItemController = LoginItemController()
+    private let updateController: UpdateController
 
     private var panel: ReactionPanel?
     private var statusItem: NSStatusItem?
@@ -42,6 +43,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private let clipboardMenu = NSMenu()
     private var buttonVisibilityItem: NSMenuItem?
     private var recordingItem: RecordingMenuItem?
+    private var checkForUpdatesItem: NSMenuItem?
     private var clipboardHotkey: GlobalHotkey?
     private var shortcutMonitor: Any?
 
@@ -51,7 +53,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private var reloadTask: Task<Void, Never>?
     private var pendingConfirmationReactionID: String?
 
-    override init() {
+    init(updateDriver: (any UpdateDriver)? = nil) {
         let store = ItemStore(rootDirectory: StoreLocation.directory())
         Self.prepare(store)
         let snapshot = store.snapshot(preparing: false)
@@ -60,7 +62,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         history = History(store: store, catalog: catalog, preferences: preferences, snapshot: snapshot)
         clickController = ClickController(preferences: preferences, captureController: captureController)
         recordingController = RecordingController(preferences: preferences)
+        updateController = UpdateController(driver: updateDriver)
         super.init()
+        updateController.onReminderChange = { [weak self] in
+            self?.updateStatusItemToolTip()
+        }
         captureController.itemsDidChange = { [weak self] in
             self?.reloadStoreSynchronously()
         }
@@ -109,6 +115,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         self.panel = panel
 
         installStatusItem()
+        updateController.startIfConfigured()
+        updateStatusItemToolTip()
         panel.dropView.menu = statusItem?.menu
         // The button's tool tip says what a click on it does.
         panel.dropView.toolTip = clickController.clickAction.buttonToolTip
@@ -249,6 +257,10 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         menu.addItem(recordingItem)
         self.recordingItem = recordingItem
         menu.addItem(withTitle: "Settings…", action: #selector(showSettingsFromMenu), keyEquivalent: ",").target = self
+        let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+        checkForUpdatesItem = updateItem
         menu.addItem(withTitle: "About Universal Like Button", action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -261,6 +273,14 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     func menuNeedsUpdate(_ menu: NSMenu) {
         buttonVisibilityItem?.title = panel?.isVisible == true ? "Hide Button" : "Show Button"
         recordingItem?.showSetting()
+        checkForUpdatesItem?.title = updateController.menuItemTitle
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem === checkForUpdatesItem {
+            return updateController.canCheckForUpdates
+        }
+        return true
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
@@ -296,6 +316,14 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         AboutPanel.show()
     }
 
+    @objc private func checkForUpdates() {
+        updateController.checkForUpdates()
+    }
+
+    private func updateStatusItemToolTip() {
+        statusItem?.button?.toolTip = updateController.statusItemToolTip
+    }
+
     @objc private func showSettingsFromMenu() {
         showSettings(at: nil)
     }
@@ -310,6 +338,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                 clickController: clickController,
                 recordingController: recordingController,
                 loginItemController: loginItemController,
+                updateController: updateController,
                 registrationStatus: {
                     guard let executablePath = Bundle.main.executablePath else { return .noBrowserFound }
                     return BrowserIntegration.registrationStatus(executablePath: executablePath)
