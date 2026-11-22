@@ -31,6 +31,8 @@ struct ReactionPickerView: View {
     let done: () -> Void
     /// What went wrong giving the store the reactions, until the next try.
     @State private var problem: String?
+    /// What was last copied from the card, said for people.
+    @State private var copied: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,6 +43,7 @@ struct ReactionPickerView: View {
                 switch picker.stage {
                 case .templates: templates
                 case .entries: entries
+                case .card: card
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -57,16 +60,18 @@ struct ReactionPickerView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Choose Your Reactions").font(.title2.weight(.semibold))
+                Text(picker.stage == .card ? "Your Button" : "Choose Your Reactions").font(.title2.weight(.semibold))
                 Text(picker.prompt)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 12) {
-                ChosenButtonView(picker: picker)
-                Text(picker.cells.isEmpty ? "Nothing chosen yet" : "\(picker.cells.count) of \(Reaction.maximumCount)")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+            if picker.stage != .card {
+                HStack(spacing: 12) {
+                    ChosenButtonView(picker: picker)
+                    Text(picker.cells.isEmpty ? "Nothing chosen yet" : "\(picker.cells.count) of \(Reaction.maximumCount)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
         }
     }
@@ -211,9 +216,61 @@ struct ReactionPickerView: View {
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
+    // MARK: - The card
+
+    private var card: some View {
+        VStack(spacing: 16) {
+            ReactionCardView(set: picker.buttonSet, symbolStyle: picker.catalog.symbolStyle, pageAddress: picker.pageAddress)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                .accessibilityElement(children: .combine)
+            HStack(spacing: 10) {
+                Button("Copy Picture") {
+                    copied = picker.copyPicture() ? "The picture is copied." : "The picture could not be drawn."
+                }
+                Button("Copy Link") {
+                    copied = picker.copyAddress() ? "The link is copied." : nil
+                }
+                .disabled(picker.address == nil)
+            }
+            if picker.address == nil {
+                Text(Self.unpublishedText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 30)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// What the card says of its link while no page is published.
+    static let unpublishedText = "A link to this button will be offered once the page that draws it is published."
+
     // MARK: - Giving
 
-    private var footer: some View {
+    @ViewBuilder private var footer: some View {
+        if picker.stage == .card {
+            HStack(spacing: 12) {
+                Text(copied ?? "")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Button("Change…") {
+                    copied = nil
+                    picker.showEntries()
+                }
+                Button("Done") { done() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        } else {
+            choosingFooter
+        }
+    }
+
+    private var choosingFooter: some View {
         HStack(spacing: 12) {
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
@@ -229,15 +286,16 @@ struct ReactionPickerView: View {
             Button("Not Now") { done() }
                 .keyboardShortcut(.cancelAction)
             // Not the default button: Return in the search field chooses what was found.
-            Button("Use These Reactions") {
-                if picker.apply() {
-                    done()
-                } else {
-                    problem = picker.catalog.lastProblem ?? "The reactions could not be changed."
+            if picker.canShowCard {
+                Button("Show Card") { picker.showCard() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("Use These Reactions") {
+                    problem = picker.apply() ? nil : picker.catalog.lastProblem ?? "The reactions could not be changed."
                 }
+                .buttonStyle(.borderedProminent)
+                .disabled(!picker.canApply)
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(!picker.canApply)
         }
     }
 }

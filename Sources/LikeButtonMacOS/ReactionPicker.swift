@@ -8,13 +8,15 @@ import Observation
 /// A person whose store is as it was made starts with nothing chosen, at the
 /// templates; taking one, or choosing every reaction themselves, leads to the
 /// entries. Anyone else starts at the entries with what their button has. Nothing is
-/// changed in the store until `apply()`.
+/// changed in the store until `apply()`, which leads to the card: the button as a
+/// person may show it to others.
 @MainActor
 @Observable
 final class ReactionPicker {
-    /// Where the choosing is: at the sets made beforehand, or at the registry's entries.
+    /// Where the choosing is: at the sets made beforehand, at the registry's entries,
+    /// or done, at the card of the button as it now is.
     enum Stage: Equatable {
-        case templates, entries
+        case templates, entries, card
     }
 
     /// A cell of the button as it would be.
@@ -28,13 +30,16 @@ final class ReactionPicker {
     }
 
     let catalog: ReactionCatalog
+    /// The page a set's address is on, or nil while none is published.
+    let pageAddress: URL?
     private(set) var stage: Stage = .entries
     /// The entries chosen, in the order they were, which is the button's.
     private(set) var chosen: [ReactionRegistry.Entry] = []
     var searchText = ""
 
-    init(catalog: ReactionCatalog) {
+    init(catalog: ReactionCatalog, pageAddress: URL? = ReactionSet.publishedPageAddress) {
         self.catalog = catalog
+        self.pageAddress = pageAddress
         begin()
     }
 
@@ -173,6 +178,9 @@ final class ReactionPicker {
         if stage == .templates {
             return "Take a set as it is, change it afterwards, or choose every reaction yourself."
         }
+        if stage == .card {
+            return "This is your button as others may see it. It tells which reactions you chose and how many you made yourself, and names none of those."
+        }
         if isFull { return "The button is full. Take one off to put another on." }
         if chosen.isEmpty { return "Start with how you say yes: Like, Love, or both." }
         let remaining = remainingCount == 1 ? "One more fits." : "\(remainingCount) more fit."
@@ -225,11 +233,63 @@ final class ReactionPicker {
         !chosen.isEmpty && !change.isEmpty
     }
 
-    /// Gives the store the chosen reactions. Returns whether it was done; if not, the
-    /// catalog's `lastProblem` says why.
+    /// Gives the store the chosen reactions and goes on to the card. Returns whether
+    /// it was done; if not, the catalog's `lastProblem` says why.
     @discardableResult
     func apply() -> Bool {
-        guard canApply else { return false }
-        return catalog.apply(ReactionSet(entries: chosen)) != nil
+        guard canApply, catalog.apply(ReactionSet(entries: chosen)) != nil else { return false }
+        chosen = buttonSet.entries
+        stage = .card
+        return true
+    }
+
+    // MARK: - The card
+
+    /// The button's reactions as they are told: the registry's entries among them and
+    /// a count of the rest. What the card draws.
+    var buttonSet: ReactionSet {
+        ReactionSet(of: catalog.reactions)
+    }
+
+    /// Whether the card can be gone to without giving the store anything: what is
+    /// chosen is what the button has.
+    var canShowCard: Bool {
+        stage != .card && !chosen.isEmpty && change.isEmpty
+    }
+
+    func showCard() {
+        guard canShowCard else { return }
+        stage = .card
+    }
+
+    /// Leaves the card to choose again, from what the button has.
+    func showEntries() {
+        chosen = buttonSet.entries
+        searchText = ""
+        stage = .entries
+    }
+
+    /// The address the button's set is told by, or nil while no page is published.
+    var address: URL? {
+        pageAddress.map { buttonSet.address(onPageAt: $0) }
+    }
+
+    /// Puts the card on a pasteboard as a picture. Returns whether it was done.
+    @discardableResult
+    func copyPicture(to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let data = ReactionCard.pngData(of: buttonSet, symbolStyle: catalog.symbolStyle, pageAddress: pageAddress) else {
+            return false
+        }
+        pasteboard.clearContents()
+        return pasteboard.setData(data, forType: .png)
+    }
+
+    /// Puts the set's address on a pasteboard, as an address and as text. Returns
+    /// whether it was done: not while no page is published.
+    @discardableResult
+    func copyAddress(to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let address else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([address as NSURL, address.absoluteString as NSString])
     }
 }
