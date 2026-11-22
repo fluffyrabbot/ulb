@@ -235,7 +235,10 @@ const BLUESKY_SCRIPT = `<script>
   const says = {
     likeBtn: ["Like (63,827 likes)", "Unlike (63,828 likes)"],
     postBookmarkBtn: ["Add to saved posts", "Remove from saved posts"],
-    otherLanguage: ["Gefällt mir (3)", "Gefällt mir nicht mehr (4)"],
+    // As Bluesky's German catalog has it, where the label of a like given begins as the other's does.
+    german: ["Gefällt mir (3 Gefällt mir)", "Gefällt mir nicht mehr (4 Gefällt mir)"],
+    // A language Bluesky does not ship.
+    unknown: ["Qapla' (3)", "Qapla' ghobe' (4)"],
   };
   document.addEventListener("click", (event) => {
     const control = event.target.closest("button[data-testid]");
@@ -246,12 +249,12 @@ const BLUESKY_SCRIPT = `<script>
 </script>`;
 
 /** A post's controls as seen on 20 November 2026: every button carries \`aria-pressed\`, which says nothing of its state. */
-const blueskyControls = ({ refuses = false, otherLanguage = false } = {}) => `
+const blueskyControls = ({ refuses = false, language = null } = {}) => `
   <button data-testid="replyBtn" aria-pressed="false" aria-label="Reply (8,776 replies)">reply</button>
-  <button data-testid="likeBtn" aria-pressed="false" ${otherLanguage ? `data-says="otherLanguage" aria-label="Gefällt mir (3)"` : `aria-label="Like (63,827 likes)"`}${refuses ? " data-refuses" : ""}><div><div data-testid="likeCount">63K</div></div></button>
+  <button data-testid="likeBtn" aria-pressed="false" ${language ? `data-says="${language}" aria-label="${{ german: "Gefällt mir (3 Gefällt mir)", unknown: "Qapla' (3)" }[language]}"` : `aria-label="Like (63,827 likes)"`}${refuses ? " data-refuses" : ""}><div><div data-testid="likeCount">63K</div></div></button>
   <button data-testid="postBookmarkBtn" aria-pressed="false" aria-label="Add to saved posts">save</button>`;
 
-/** A list of posts: one by Bluesky that quotes another of its own, one a person not signed in is refused, one in German. */
+/** A list of posts: one by Bluesky that quotes another of its own, one a person not signed in is refused, one in German and one in a language Bluesky does not ship. */
 const BLUESKY_LIST_PAGE = `<!doctype html>
 <title>Bluesky (@bsky.app) — Bluesky</title>
 ${STYLE}
@@ -283,7 +286,11 @@ in a post</div>
 </div>
 <div id="german" data-testid="feedItem-by-jemand.bsky.social">
   <a href="/profile/jemand.bsky.social/post/3german" aria-label="18. Oktober 2024 um 01:00">· 18. Okt. 2024</a>
-  ${blueskyControls({ otherLanguage: true })}
+  ${blueskyControls({ language: "german" })}
+</div>
+<div id="unknown" data-testid="feedItem-by-qeylis.bsky.social">
+  <a href="/profile/qeylis.bsky.social/post/3unknown" aria-label="2024">· 2024</a>
+  ${blueskyControls({ language: "unknown" })}
 </div>
 ${BLUESKY_SCRIPT}`;
 
@@ -425,7 +432,11 @@ test("every external reaction the extension knows is watched for by the script o
   const manifest = await readManifest();
   const watched = new Map();
   for (const entry of manifest.content_scripts) {
-    assert.equal(entry.js.at(-2), "reactionWatcher.js", "the shared watcher is loaded just before the site's own script");
+    // The shared watcher is loaded before the site's own script, with nothing between
+    // them but what the site's controls say, as Bluesky's labels are.
+    const watcher = entry.js.indexOf("reactionWatcher.js");
+    assert.ok(watcher >= 0 && watcher < entry.js.length - 1, "the shared watcher is loaded before the site's own script");
+    for (const between of entry.js.slice(watcher + 1, -1)) assert.match(between, /Labels\.js$/);
     const script = await readFile(path.join(extensionDirectory, entry.js.at(-1)), "utf8");
     for (const [, identifier] of script.matchAll(/"([a-z]+-[a-z]+)"/g)) {
       if (!EVERY_EXTERNAL_REACTION.includes(identifier)) continue;
@@ -644,14 +655,19 @@ test("a like and a save on Bluesky are read from what each control says, for the
       ["withdraw-external-reaction", "bluesky-like", "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"],
     ]);
 
+    // A like given in German is read as one, in any language Bluesky ships.
+    await page.locator("#german [data-testid='likeBtn']").click();
+    await reported(4);
+    assert.deepEqual(asked((await requests())[3]), ["record-external-reaction", "bluesky-like", "https://bsky.app/profile/jemand.bsky.social/post/3german"]);
+
     // Another control of the post; a control that does not change over, as for someone
-    // not signed in; and one that says what it does in a language this cannot read.
+    // not signed in; and one that says what it does in a language Bluesky does not ship.
     await page.locator("#listed [data-testid='replyBtn']").click();
     await page.locator("#refusing [data-testid='likeBtn']").click();
-    await page.locator("#german [data-testid='likeBtn']").click();
-    assert.equal(await page.locator("#german [data-testid='likeBtn']").getAttribute("aria-label"), "Gefällt mir nicht mehr (4)");
+    await page.locator("#unknown [data-testid='likeBtn']").click();
+    assert.equal(await page.locator("#unknown [data-testid='likeBtn']").getAttribute("aria-label"), "Qapla' ghobe' (4)");
     await settle();
-    assert.equal((await requests()).length, 3);
+    assert.equal((await requests()).length, 4);
   } finally {
     await page.close();
   }

@@ -240,13 +240,14 @@ test("the manifest's standing site access is a script on each site reactions are
   assert.equal(manifest.optional_host_permissions, undefined);
   // The one host the service worker reads is X's, for a video's file; see xMedia.test.js.
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*"]);
-  // Each site has the shared watcher and its own script, and X its bar besides.
+  // Each site has the shared watcher and its own script, X its bar besides, and
+  // Bluesky what its controls say in each language.
   assert.deepEqual(manifest.content_scripts.map((script) => script.js), [
     ["xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"],
     ["reactionWatcher.js", "youtubeReactions.js"],
     ["reactionWatcher.js", "redditReactions.js"],
     ["reactionWatcher.js", "githubReactions.js"],
-    ["reactionWatcher.js", "blueskyReactions.js"],
+    ["reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js"],
     ["reactionWatcher.js", "pinterestReactions.js"],
   ]);
   // And each script runs on its own site's hosts alone: a host named whole, or with

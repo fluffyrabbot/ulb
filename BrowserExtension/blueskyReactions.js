@@ -5,10 +5,14 @@
 // `postBookmarkBtn`, inside an element named for the post's author (`feedItem-by-…` in
 // a list, `postThreadItem-by-…` on a post's page). Every button there carries
 // `aria-pressed`, which says only whether it is being pressed, so a control's state is
-// read from what it says, in English: "Like" or "Unlike", "Add to saved posts" or
-// "Remove from saved posts". In another language nothing is reported. A post saved and
-// unsaved that day was recorded and withdrawn; no like was given, and "Unlike" was read
-// on posts already liked.
+// read from what it says: in English "Like (3 likes)" or "Unlike (4 likes)", "Add to
+// saved posts" or "Remove from saved posts". What it says in each other language
+// Bluesky ships is in blueskyLabels.js, written from Bluesky's own translations by
+// Scripts/write-bluesky-labels.mjs. A label is taken to say a state only when it
+// matches that state's patterns and none of the other's; in a language Bluesky does not
+// ship, nothing is reported. A post saved and unsaved that day was recorded and
+// withdrawn; no like was given, and "Unlike" was read on posts already liked. A label
+// in another language has not been seen on the site, only in the translations.
 //
 // The record keeps copies of the post. Seen without a sign-in on 21 November 2026, a
 // post's pictures are images from cdn.bsky.app under `/img/feed_thumbnail/`, which the
@@ -26,18 +30,27 @@
   const POST = "[data-testid^='feedItem-by-'], [data-testid^='postThreadItem-by-']";
   const POST_PATH = /^\/profile\/([^/]+)\/post\/([A-Za-z0-9]{1,64})(\/[a-z-]+)?\/?$/;
 
-  /** A gesture: the name of its control, and what the control says when the reaction is not given and when it is. */
-  function gesture(externalReaction, name, notGiven, given) {
+  /** Patterns from the sources of blueskyLabels.js, which reads the whole of a label. */
+  const patterns = (sources) => (sources ?? []).map((source) => new RegExp(source, "su"));
+
+  /**
+   * A gesture: the name of its control, and what the control says when the reaction is
+   * not given and when it is, in English and in each language of blueskyLabels.js.
+   */
+  function gesture(externalReaction, name, labels, notGiven, given) {
     const selector = `[data-testid='${name}']`;
+    const givenPatterns = [given, ...patterns(labels?.given)];
+    const notGivenPatterns = [notGiven, ...patterns(labels?.notGiven)];
     return {
       externalReaction,
       isControl: (element) => element.matches(selector),
       controlIn: (post) => post.querySelector(selector),
       isGiven(control) {
-        const label = control.getAttribute("aria-label") ?? "";
-        if (given.test(label)) return true;
-        if (notGiven.test(label)) return false;
-        return null;
+        const label = collapsed(control.getAttribute("aria-label"));
+        const saysGiven = givenPatterns.some((pattern) => pattern.test(label));
+        const saysNotGiven = notGivenPatterns.some((pattern) => pattern.test(label));
+        // A label both could read says neither.
+        return saysGiven === saysNotGiven ? null : saysGiven;
       },
     };
   }
@@ -109,8 +122,8 @@
       },
     },
     gestures: [
-      gesture("bluesky-like", "likeBtn", /^Like\b/, /^Unlike\b/),
-      gesture("bluesky-save", "postBookmarkBtn", /^Add to saved\b/, /^Remove from saved\b/),
+      gesture("bluesky-like", "likeBtn", globalThis.blueskyLabels?.like, /^Like\b/, /^Unlike\b/),
+      gesture("bluesky-save", "postBookmarkBtn", globalThis.blueskyLabels?.save, /^Add to saved\b/, /^Remove from saved\b/),
     ],
     subjectOf(control) {
       const post = control.closest(POST);
