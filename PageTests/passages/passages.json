@@ -1,0 +1,67 @@
+[
+  {
+    "name": "paragraph",
+    "text": "Every evening the keeper climbs the tower half an hour before sunset, trims the wick, fills the reservoir and wipes the inner chimney, so that the flame burns white and steady until the morning watch.",
+    "fragment": ":~:text=Every%20evening%20the%20keeper,until%20the%20morning%20watch."
+  },
+  {
+    "name": "phrase",
+    "text": "a gust through an open pane",
+    "fragment": ":~:text=a%20gust%20through%20an%20open%20pane"
+  },
+  {
+    "name": "heading-and-paragraph",
+    "text": "Cleaning the Lens\nDust settles on the prisms overnight and salt follows it by noon. Wash them with spirits of wine and a linen cloth, never with anything that has touched sand.",
+    "fragment": ":~:text=Cleaning%20the%20Lens,that%20has%20touched%20sand."
+  },
+  {
+    "name": "one-word-heading",
+    "text": "Use\nBurn only the refined colza supplied by the board. Whale and seal are kept for the store lamps and are measured out weekly.",
+    "fragment": ":~:text=Use-,Burn%20only%20the%20refined,are%20measured%20out%20weekly."
+  },
+  {
+    "name": "list",
+    "text": "Spare wicks, cut square\nChimney glasses in straw\nTwo gallons of spirits",
+    "fragment": ":~:text=Spare%20wicks%2C%20cut%20square,Two%20gallons%20of%20spirits"
+  },
+  {
+    "name": "table",
+    "text": "Month\tGallons burned\nJanuary\tForty one\nFebruary\tThirty six",
+    "fragment": ":~:text=Month-,Gallons%20burned,Thirty%20six"
+  },
+  {
+    "name": "linked-words",
+    "text": "The daily log records visibility, barometer and the hour of lighting, and is countersigned by the relief when the supply boat calls.",
+    "fragment": ":~:text=The%20daily%20log%20records,the%20supply%20boat%20calls."
+  },
+  {
+    "name": "punctuation",
+    "text": "“Well-kept” means: glass & brass polished — naïve keepers (and some old ones) stop at 90% done; café-keepers need not apply.",
+    "fragment": ":~:text=%E2%80%9CWell%2Dkept%E2%80%9D%20means%3A%20glass%20%26,caf%C3%A9%2Dkeepers%20need%20not%20apply."
+  },
+  {
+    "name": "line-breaks",
+    "text": "The Principal Keeper\nSkerry Rock Station\nby the Outer Sound",
+    "fragment": ":~:text=The%20Principal%20Keeper,by%20the%20Outer%20Sound"
+  },
+  {
+    "name": "code",
+    "text": "    if fog_is_seen:\n        sound_the_horn(every=90)\n    return watch_ends",
+    "fragment": ":~:text=if%20fog_is_seen%3A-,sound_the_horn%28every%3D90%29,return%20watch_ends"
+  },
+  {
+    "name": "uppercase-heading",
+    "text": "SIGNALS IN THICK WEATHER\nOne blast of seven seconds in each minute and a half, kept up for as long as the far beacon cannot be made out.",
+    "fragment": ":~:text=SIGNALS%20IN%20THICK%20WEATHER,cannot%20be%20made%20out."
+  },
+  {
+    "name": "non-breaking-spaces",
+    "text": "Twelve miles seaward the beam shows clearly on most nights, and at 9 miles it never fails.",
+    "fragment": ":~:text=Twelve%20miles%20seaward%20the,miles%20it%20never%20fails."
+  },
+  {
+    "name": "across-paragraphs",
+    "text": "Until it lands, nobody leaves the rock for any reason.\n\nStores are checked against the manifest before the boat casts off again.",
+    "fragment": ":~:text=Until%20it%20lands%2C%20nobody,boat%20casts%20off%20again."
+  }
+]
