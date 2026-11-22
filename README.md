@@ -424,7 +424,7 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
@@ -475,6 +475,33 @@ the browser tests use both, and leave a person's store and settings alone.
   hidden `.preparing` folder, since making a folder is atomic everywhere. A store
   already ready is read without it. A lock left by a process that died is removed
   after ten seconds, and a process that waits five goes on without it.
+- **A button's reactions are chosen from a registry, and told by its numbers.** How
+  many grades there are between like and love, and whether there is a way to say no
+  at all, is a person's choice, so the core holds a registry of reactions to choose
+  from (`ReactionRegistry`): 142 entries under eight meanings (approval and
+  disapproval, each graded, feelings, purposes, verdicts, topics, animals and
+  astrology). The 63 common ones are what is shown before any search, the twelve signs
+  of the zodiac and a dozen animals among them; the rest are found by searching, by
+  the beginning of a word of a title or keyword, by a meaning or by the emoji itself.
+  The one rude entry is found only so. A set (`ReactionSet`) is the entries of a
+  button in order and a count of the reactions the person made themselves, and its
+  code is those numbers with dots between, `1.0.1.2.3.4.5` for the standard set: short
+  enough for a web address, and with nothing in it a person wrote, since a reaction
+  renamed or made by hand is only counted. An entry's number is its own for good, and
+  a test holds every number to its identifier; a number a later version gives out is
+  left out of what is read. A template (`ReactionTemplate`) is a set made beforehand,
+  of at most nine entries; there are ten, Animals and Astrology among them, and
+  taking none is as much a choice. Nothing in the application offers any of this yet.
+- **Giving a store a set loses nothing a person keeps.** `ItemStore.apply(_:)` makes
+  the entries the store lacks, moves to the Trash the reactions that are entries the
+  set leaves out and hold no item, and puts the set's first in the order. A reaction
+  that holds something stays, after the set's, and so does one the person made or
+  renamed; one renamed still stands for its entry, by its identifier, and one with an
+  entry's title stands for it whatever its identifier. The button gains only what it
+  has room for, in the set's order, and is never left without a reaction. So a person
+  may start from nothing chosen: the standard five a new store is made with go as soon
+  as a set without them is given, while they are empty. It is done under the lock a
+  store is made ready under.
 - **A folder is listed entry by entry.** On Windows, and by the look of its code on
   Linux, Foundation's listing of a folder with its entries' properties gives up the
   whole folder when one entry goes while it is read. A store read at the moment
