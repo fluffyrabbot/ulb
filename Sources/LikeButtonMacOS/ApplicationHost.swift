@@ -16,6 +16,7 @@ extension NativeMessagingHost {
             isStoreMissing: isStoreMissing,
             symbolStyle: { Preferences().symbolStyle },
             recording: .ofApplication(),
+            browserDidConnect: BrowserContact.recorder(),
             picture: { ReactionArtwork.pictureData(from: $0, side: browserPictureSide) }
         )
     }

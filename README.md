@@ -26,13 +26,25 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
 - Drag the button itself to move it; it starts there the next time. Where a screen has
   no room to the right of it, the button opens to the left instead, with its first
   reaction still where the button is. The menu bar item opens the history.
+- At the first launch the application registers itself with the browsers in use and
+  opens Getting Started: what the button does, the connection to the browser, the
+  switch over what is recorded on sites, and where the items are kept. Done there,
+  with the switch left on, answers the notice the Browser pane would show. Getting
+  Started… in the menu bar item opens it again. Its second step, and the Browser pane,
+  say whether the extension is connected: the host notes each time a browser reaches
+  it, and the extension asks once a minute while the browser runs, so a browser heard
+  from in the past two and a half minutes is connected. Until the extension is
+  connected they say how to get it: from the Chrome Web Store once
+  `BrowserIntegration.storeExtensionIdentifier` names its listing, else loaded
+  unpacked from the source.
 - Settings… in the menu bar item, or Command-Comma in any of the application's
   windows, opens the settings: a General pane for what a click on the button does,
   how reactions are drawn, whether Universal Like Button starts at login (`SMAppService`),
   and automatic app updates, a Reactions pane, a Browser pane that registers the
   application with the browsers and says what is recorded of what is done in them, and a
   Rates pane for how often you react to what you see. The menu bar item keeps what is done often: Show
-  History, Save Clipboard As, Hide Button or Show Button, Settings…, Check for Updates…
+  History, Save Clipboard As, Hide Button or Show Button, Settings…, Getting Started…,
+  Check for Updates…
   (powered by Sparkle 2 when configured with an HTTPS appcast feed and EdDSA public key),
   and About Universal Like Button (which shows the version and Tabler attribution). Command-W closes a
   window, and in a text being edited, such as a reaction's name or the history's
@@ -212,10 +224,11 @@ Microsoft Edge are registered by the install command but untested, and Brave's
 directory is taken from its source code, not its documentation. Helium is not covered.
 To connect it:
 
-1. In the Browser pane of the application's settings, click Register. This writes a
-   native messaging host manifest, naming the application's executable, into each
-   browser's support directory. If the application is moved later and the previous binary
-   is gone, it updates existing registrations automatically on launch.
+1. The application registers itself at its first launch; Register in the Browser pane
+   of its settings does it again. This writes a native messaging host manifest, naming
+   the application's executable, into each browser's support directory. If the
+   application is moved later and the previous binary is gone, it updates existing
+   registrations automatically on launch.
 2. Open the browser's extensions page, turn on Developer mode, choose Load unpacked and
    select `BrowserExtension/`.
 

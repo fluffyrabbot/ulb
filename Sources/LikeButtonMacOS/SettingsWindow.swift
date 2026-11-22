@@ -42,6 +42,8 @@ final class SettingsWindow: NSWindow {
     /// - Parameters:
     ///   - storeLocation: the store's folder and the change of it; nil for one over the
     ///     folder the application would open with.
+    ///   - browserConnection: the registration with the browsers and the extension's
+    ///     connection; nil for one that registers with `registerWithBrowsers`.
     ///   - recordingController: which external reactions are recorded; nil for one
     ///     over the preferences the click controller keeps its setting in.
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
@@ -56,6 +58,7 @@ final class SettingsWindow: NSWindow {
         catalog: ReactionCatalog,
         clickController: ClickController,
         storeLocation: StoreLocationController? = nil,
+        browserConnection: BrowserConnection? = nil,
         recordingController: RecordingController? = nil,
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
@@ -65,6 +68,8 @@ final class SettingsWindow: NSWindow {
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
         let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory)
+        let browserConnection = browserConnection
+            ?? BrowserConnection(preferences: clickController.preferences, register: registerWithBrowsers)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
@@ -102,8 +107,8 @@ final class SettingsWindow: NSWindow {
                 controller = hosting(
                     BrowserSettingsView(
                         recording: recordingController,
-                        registrationStatus: registrationStatus,
-                        register: registerWithBrowsers
+                        connection: browserConnection,
+                        registrationStatus: registrationStatus
                     ),
                     as: pane
                 )
@@ -338,9 +343,8 @@ enum BrowserRegistrationOutcome: Equatable {
 /// do in the browser itself, and what is recorded of the reactions given on sites.
 struct BrowserSettingsView: View {
     @Bindable var recording: RecordingController
+    @Bindable var connection: BrowserConnection
     let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
-    let register: () throws -> BrowserIntegration.Installation
-    @State private var outcome: BrowserRegistrationOutcome?
 
     /// What the pane says of the records it has switches for.
     static let recordNote = "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
@@ -360,18 +364,14 @@ struct BrowserSettingsView: View {
         return "The \(gestures) you give on \(sites) are filed in the history as you give them. Turn that off here or in the menu bar at any time."
     }
 
-    /// - Parameter outcome: what the pane says a registration came to before any is
-    ///   made here; nil, as in the application, to say nothing.
     init(
         recording: RecordingController,
-        registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
-        register: @escaping () throws -> BrowserIntegration.Installation,
-        outcome: BrowserRegistrationOutcome? = nil
+        connection: BrowserConnection,
+        registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil
     ) {
         self.recording = recording
+        self.connection = connection
         self.registrationStatus = registrationStatus
-        self.register = register
-        _outcome = State(initialValue: outcome)
     }
 
     /// An external reaction's own switch, as a toggle reads and sets it.
@@ -401,24 +401,16 @@ struct BrowserSettingsView: View {
         Form {
             Section {
                 LabeledContent {
-                    Button("Register") { outcome = BrowserRegistrationOutcome(registering: register) }
+                    Button("Register") { connection.registerWithBrowsers() }
                 } label: {
                     Text("Register with browsers")
                     Text("Lets the browser extension save through this application. Google Chrome, Brave, Chromium and Microsoft Edge are supported. Registration updates automatically if the application is moved.")
                 }
-                if let outcome {
-                    Label {
-                        Text(outcome.message)
-                    } icon: {
-                        Image(systemName: outcome.isRegistered ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(outcome.isRegistered ? Color.green : Color.yellow)
-                    }
+                if let registration = connection.registration {
+                    RegistrationLabel(registration: registration)
                 }
-            }
-            Section("Then, in the browser") {
-                Text("Open the extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Then, in the browser: the extension, and word of it once it is there.
+                ExtensionInstallationView(connection: connection)
             }
             Section {
                 if recording.showsNotice { notice }
@@ -453,8 +445,50 @@ struct BrowserSettingsView: View {
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
-            if let registrationStatus {
-                outcome = BrowserRegistrationOutcome(status: registrationStatus())
+            if let registrationStatus, let status = BrowserRegistrationOutcome(status: registrationStatus()) {
+                connection.registration = status
+            }
+            connection.contactDidChangeElsewhere()
+        }
+    }
+}
+
+/// What a registration with the browsers came to, with a mark of whether it is done.
+struct RegistrationLabel: View {
+    let registration: BrowserRegistrationOutcome
+
+    var body: some View {
+        Label {
+            Text(registration.message)
+        } icon: {
+            Image(systemName: registration.isRegistered ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(registration.isRegistered ? Color.green : Color.yellow)
+        }
+    }
+}
+
+/// How the extension is got, until it has reached the application, and whether it has.
+struct ExtensionInstallationView: View {
+    @Bindable var connection: BrowserConnection
+
+    var body: some View {
+        // Read again every half minute, so "connected" lapses as the contact ages.
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            VStack(alignment: .leading, spacing: 10) {
+                if !connection.isConnected {
+                    Text(connection.installationMessage)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if BrowserConnection.storeListingAddress != nil {
+                        Button("Open the Chrome Web Store") { connection.openStoreListing() }
+                    }
+                }
+                Label {
+                    Text(connection.connectionMessage)
+                } icon: {
+                    Image(systemName: connection.isConnected ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(connection.isConnected ? Color.green : Color.secondary)
+                }
             }
         }
     }

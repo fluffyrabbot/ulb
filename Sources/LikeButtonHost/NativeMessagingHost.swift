@@ -15,6 +15,10 @@ package struct NativeMessagingHost: Sendable {
     package static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
     /// Posted to other processes when the host changes a setting the application keeps.
     package static let settingsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.settings-did-change")
+    /// Posted to other processes when a browser has reached the host.
+    package static let browserDidConnectNotification = Notification.Name(
+        "io.github.fluffyrabbot.universal-like-button.browser-did-connect"
+    )
     /// Posted to other processes when the host adds to the counts of reaction rates.
     package static let reactionRatesDidChangeNotification = Notification.Name(
         "io.github.fluffyrabbot.universal-like-button.reaction-rates-did-change"
@@ -64,6 +68,10 @@ package struct NativeMessagingHost: Sendable {
     /// The browser that started the host.
     let application: SourceApplication?
     let itemsDidChange: @Sendable (Reaction) -> Void
+    /// Says that a browser reached the host, with the browser, for every request: the
+    /// extension asks once a minute while the browser runs, so this tells the
+    /// application that the extension is there and connected.
+    let browserDidConnect: @Sendable (SourceApplication?) -> Void
     /// A reaction's picture, from its file, as PNG data to send to the browser; nil
     /// when there is none to send.
     let picture: @Sendable (URL) -> Data?
@@ -78,8 +86,10 @@ package struct NativeMessagingHost: Sendable {
         ratesDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (Reaction) -> Void,
+        browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) {
+        self.browserDidConnect = browserDidConnect
         self.rates = rates
         self.ratesDidChange = ratesDidChange
         self.store = store
@@ -108,11 +118,14 @@ package struct NativeMessagingHost: Sendable {
     /// - Parameters:
     ///   - storeDirectory: the store's folder, as the platform's application keeps it.
     ///   - isStoreMissing: whether that folder is one the person chose that is not there.
+    ///   - browserDidConnect: keeps word that a browser reached the host, where the
+    ///     platform's application shows it.
     package static func live(
         storeDirectory: URL = StoreLocation.directory(),
         isStoreMissing: Bool = false,
         symbolStyle: @escaping @Sendable () -> SymbolStyle,
         recording: RecordingSetting,
+        browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
         NativeMessagingHost(
@@ -125,6 +138,7 @@ package struct NativeMessagingHost: Sendable {
             ratesDidChange: ratesAnnouncement(),
             application: parentApplication(),
             itemsDidChange: announcement(of: storeDirectory),
+            browserDidConnect: browserDidConnect,
             picture: picture
         )
     }
@@ -243,6 +257,7 @@ package struct NativeMessagingHost: Sendable {
     /// The answer to a message, with the revision of the reactions and the external
     /// reactions recorded, both as they are after it.
     func reply(to message: Data) async -> BrowserReply {
+        browserDidConnect(application)
         var reply: BrowserReply
         if isStoreMissing {
             reply = .failure(.storeMissing)
