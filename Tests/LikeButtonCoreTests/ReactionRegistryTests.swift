@@ -47,6 +47,24 @@ import Testing
         #expect(ReactionRegistry.entry(identifiedBy: "zebra") == nil)
     }
 
+    @Test func thePagesCopyOfTheRegistryIsTheRegistry() throws {
+        // The web page draws a set from its code, so it holds each entry's number,
+        // emoji, title and meaning (`docs/reactionRegistry.js`).
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "docs/reactionRegistry.js")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        var held: [String] = []
+        for line in source.split(whereSeparator: \.isNewline) {
+            guard let match = line.wholeMatch(of: /\s*\[(\d+), "([^"]+)", "([^"]+)", "([a-z]+)"\],/) else { continue }
+            held.append("\(match.1) \(match.2) \(match.3) \(match.4)")
+        }
+        let registry = entries.sorted { $0.number < $1.number }.map {
+            "\($0.number) \($0.reaction.emoji ?? "") \($0.reaction.title) \($0.meaning.rawValue)"
+        }
+        #expect(held == registry)
+    }
+
     @Test func theFirstFiveNumbersAreTheStandardReactions() {
         #expect((1...5).map { ReactionRegistry.entry(numbered: $0)?.reaction } == Reaction.standard)
     }

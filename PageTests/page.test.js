@@ -44,7 +44,7 @@ for (const engine of engines) {
   });
 
   /** Opens the page and waits for its script; what the page logs as an error fails the journey. */
-  async function openPage(width, origin = server.origin) {
+  async function openPage(width, origin = server.origin, fragment = "") {
     // Reduced motion makes scrolling immediate, so a position read after it is the final one.
     const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
     page.problems = [];
@@ -52,7 +52,7 @@ for (const engine of engines) {
     page.on("console", (message) => {
       if (message.type() === "error") page.problems.push(message.text());
     });
-    await page.goto(origin);
+    await page.goto(origin + fragment);
     await page.waitForSelector("html[data-ready=true]");
     return page;
   }
@@ -136,6 +136,47 @@ for (const engine of engines) {
       const box = await page.locator("#reaction-button").boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width, "the button is cut off");
       await closePage(page);
+    });
+
+    test(`an address that tells a set of reactions draws the button shared (${label})`, { skip }, async () => {
+      const page = await openPage(width, server.origin, "/#set=1.2.11.1.24");
+      const shared = page.locator("#shared-set");
+      await shared.waitFor({ state: "visible" });
+      assert.equal(await shared.getByRole("heading").textContent(), "The Judge");
+      assert.deepEqual(await shared.locator(".shared-set-name").allTextContents(), ["Middle Finger", "Like", "Bait", "by hand"]);
+      assert.equal(await shared.locator(".shared-set-more .shared-set-symbol").textContent(), "+2");
+      assert.equal(
+        await shared.locator("#shared-set-lines").textContent(),
+        "1 way to say yes, 1 to say no. Also 1 verdict. Plus 2 made by hand.",
+      );
+      // It is the first thing in the page's content, above the fold.
+      const box = await shared.boundingBox();
+      assert.ok(box.y < 200, `the shared button starts ${box.y}px down`);
+      await assertFitsWidth(page, width);
+
+      // A link within the page changes what follows the hash, and the button stays.
+      await shared.getByRole("link", { name: "choose a button of your own" }).click();
+      await page.waitForFunction(() => location.hash === "#install");
+      assert.ok(await shared.isVisible());
+      assert.equal(await shared.getByRole("heading").textContent(), "The Judge");
+
+      // Another set in the address is drawn in its place: nine reactions, which still fit.
+      await page.evaluate(() => {
+        location.hash = "#set=1.0.132.133.134.31.138.139.140.135.136";
+      });
+      await page.waitForFunction(() => document.getElementById("shared-set-heading").textContent === "The Stargazer");
+      assert.equal(await shared.locator(".shared-set-name").count(), 9);
+      assert.equal(await shared.locator(".shared-set-more").count(), 0);
+      await assertFitsWidth(page, width);
+      await closePage(page);
+    });
+
+    test(`an address that tells no set shows no shared button (${label})`, { skip }, async () => {
+      for (const fragment of ["/", "/#install", "/#set=1.0.x", "/#set=2.0.1"]) {
+        const page = await openPage(width, server.origin, fragment);
+        assert.ok(await page.locator("#shared-set").isHidden(), fragment);
+        await closePage(page);
+      }
     });
 
     test(`dragging a picture onto a reaction files it under that reaction (${label})`, { skip }, async () => {

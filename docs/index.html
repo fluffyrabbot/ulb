@@ -30,6 +30,16 @@
   <div id="reaction-button" class="reaction-button" role="toolbar" aria-label="Reaction button"></div>
 
   <main id="main">
+    <!-- A button someone shared, drawn by page.js from the part of the address after
+         the hash when that tells a set of reactions; hidden otherwise. -->
+    <section id="shared-set" class="shared-set" aria-labelledby="shared-set-heading" hidden>
+      <p class="shared-set-label">A like button shared with you</p>
+      <h2 id="shared-set-heading"></h2>
+      <ul class="shared-set-reactions" id="shared-set-reactions"></ul>
+      <p class="shared-set-lines" id="shared-set-lines"></p>
+      <p class="shared-set-note">Your browser drew this from the address alone: the part after the # is not sent to this site. With the application you <a href="#install">choose a button of your own</a>.</p>
+    </section>
+
     <section class="hero" aria-labelledby="hero-heading">
       <div class="hero-words">
         <h1 id="hero-heading">Own every like you give</h1>
