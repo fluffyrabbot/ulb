@@ -166,13 +166,52 @@ import Testing
     // MARK: The address of a passage
 
     @Test func aShortPassageIsNamedWholeAndALongerOneByItsEnds() {
-        #expect(PassageAddress.address(of: "  one two\tthree ", on: page)?.absoluteString
+        #expect(PassageAddress.address(of: "  one two\u{A0}three ", on: page)?.absoluteString
             == "https://example.com/essay#:~:text=one%20two%20three")
         #expect(PassageAddress.address(of: "one two three four five six seven eight nine ten", on: page)?.absoluteString
             == "https://example.com/essay#:~:text=one%20two%20three%20four,seven%20eight%20nine%20ten")
         // Paragraphs: the first words of the first and the last words of the last.
         #expect(PassageAddress.address(of: "First paragraph here.\n\nAnd the very last one ends.\n", on: page)?.absoluteString
             == "https://example.com/essay#:~:text=First%20paragraph%20here.,very%20last%20one%20ends.")
+    }
+
+    @Test func theEndsOfALongerPassageAreEachTakenFromOneBlock() {
+        // A table's cells come apart by tabs, and a browser finds no words across two.
+        #expect(PassageAddress.address(of: "First cell here\tSecond cell\nThird cell\tThe last cell", on: page)?.absoluteString
+            == "https://example.com/essay#:~:text=First%20cell%20here,The%20last%20cell")
+    }
+
+    @Test func aFirstBlockOfAWordOrTwoIsGivenAsWhatStandsBeforeThePassage() {
+        #expect(PassageAddress.address(of: "Use\n\nBurn only the refined oil supplied.\nMeasure it weekly.", on: page)?.absoluteString
+            == "https://example.com/essay#:~:text=Use-,Burn%20only%20the%20refined,Measure%20it%20weekly.")
+        #expect(PassageAddress.address(of: "Month\tGallons burned", on: page)?.absoluteString
+            == "https://example.com/essay#:~:text=Month-,Gallons%20burned")
+        #expect(PassageAddress.address(of: "Apples\nPears\nPlums", on: page)?.absoluteString
+            == "https://example.com/essay#:~:text=Apples-,Pears,Plums")
+        // Alone, it is all there is to name.
+        #expect(PassageAddress.address(of: "Use", on: page)?.absoluteString == "https://example.com/essay#:~:text=Use")
+    }
+
+    /// The passages `PageTests/passage.test.js` copies in a browser, and opens the
+    /// addresses of: what is made here of each text is what the browser is seen to go to.
+    @Test func eachPassageABrowserIsSeenToGoToHasTheAddressMadeHere() throws {
+        struct Passage: Decodable {
+            var name: String
+            var text: String
+            var fragment: String
+        }
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("PageTests/passages/passages.json")
+        let passages = try JSONDecoder().decode([Passage].self, from: Data(contentsOf: file))
+        #expect(passages.count >= 13)
+        let essay = URL(string: "https://example.com/essay.html")!
+        for passage in passages {
+            #expect(
+                PassageAddress.address(of: passage.text, on: essay)?.absoluteString == "https://example.com/essay.html#\(passage.fragment)",
+                "\(passage.name)"
+            )
+        }
     }
 
     @Test func whatPartsTheTermsOfAFragmentIsEncodedInAWord() {

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keeping a Light</title>
+<!--
+  A page of passages for `passage.test.js`. Each passage in `passages.json` runs from
+  the start of the element marked `data-begin` with its name to the end of the one
+  marked `data-end` with it. The sections stand more than a screen apart, so that a
+  browser that has gone to a passage shows that passage and no other.
+-->
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 0 auto; max-width: 40rem; padding: 1rem; }
+  section { margin-bottom: 200vh; }
+  header { margin-bottom: 200vh; }
+  h3.shouted { text-transform: uppercase; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid; padding: 0.25rem 0.5rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Keeping a Light</h1>
+  <p>These notes are of use to anyone who must use a lamp on a rock for a winter. The
+  keeper will find the weather, the oil and the glass each wanting attention daily.</p>
+</header>
+
+<section>
+  <p data-begin="paragraph" data-end="paragraph">Every evening the keeper climbs the
+  tower half an hour before sunset, trims the wick, fills the reservoir and wipes the
+  inner chimney, so that the flame burns white and steady until the morning watch.</p>
+</section>
+
+<section>
+  <p>Storm shutters are closed from the seaward side first, because
+  <span data-begin="phrase" data-end="phrase">a gust through an open pane</span> can
+  put the lamp out in a moment.</p>
+</section>
+
+<section>
+  <h2 data-begin="heading-and-paragraph">Cleaning the Lens</h2>
+  <p data-end="heading-and-paragraph">Dust settles on the prisms overnight and salt
+  follows it by noon. Wash them with spirits of wine and a linen cloth, never with
+  anything that has touched sand.</p>
+</section>
+
+<section>
+  <h2 data-begin="one-word-heading">Use</h2>
+  <p data-end="one-word-heading">Burn only the refined colza supplied by the board.
+  Whale and seal are kept for the store lamps and are measured out weekly.</p>
+</section>
+
+<section>
+  <ul>
+    <li data-begin="list">Spare wicks, cut square</li>
+    <li>Chimney glasses in straw</li>
+    <li data-end="list">Two gallons of spirits</li>
+  </ul>
+</section>
+
+<section>
+  <table>
+    <tr><th data-begin="table">Month</th><th>Gallons burned</th></tr>
+    <tr><td>January</td><td>Forty one</td></tr>
+    <tr><td>February</td><td data-end="table">Thirty six</td></tr>
+  </table>
+</section>
+
+<section>
+  <p data-begin="linked-words" data-end="linked-words">The <a href="#log">daily
+  log</a> records <em>visibility</em>, barometer and the hour of lighting, and is
+  countersigned by the relief when the <a href="#boat">supply boat</a> calls.</p>
+</section>
+
+<section>
+  <p data-begin="punctuation" data-end="punctuation">“Well-kept” means: glass &amp;
+  brass polished — naïve keepers (and some old ones) stop at 90% done; café-keepers
+  need not apply.</p>
+</section>
+
+<section>
+  <p data-begin="line-breaks" data-end="line-breaks">The Principal Keeper<br>
+  Skerry Rock Station<br>
+  by the Outer Sound</p>
+</section>
+
+<section>
+<pre data-begin="code" data-end="code">    if fog_is_seen:
+        sound_the_horn(every=90)
+    return watch_ends</pre>
+</section>
+
+<section>
+  <h3 class="shouted" data-begin="uppercase-heading">Signals in thick weather</h3>
+  <p data-end="uppercase-heading">One blast of seven seconds in each minute and a
+  half, kept up for as long as the far beacon cannot be made out.</p>
+</section>
+
+<section>
+  <p data-begin="non-breaking-spaces" data-end="non-breaking-spaces">Twelve&nbsp;miles
+  seaward the beam&nbsp;shows clearly on most nights, and at 9&nbsp;miles it never
+  fails.</p>
+</section>
+
+<section>
+  <p>The relief is due on the first calm day after the new moon.
+  <span data-begin="across-paragraphs">Until it lands, nobody leaves the rock for any
+  reason.</span></p>
+  <p><span data-end="across-paragraphs">Stores are checked against the manifest
+  before the boat casts off again.</span> Shortages are written in the margin.</p>
+</section>
+
+</body>
+</html>
