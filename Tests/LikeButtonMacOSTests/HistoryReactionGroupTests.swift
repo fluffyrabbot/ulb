@@ -125,6 +125,42 @@ import LikeButtonCore
         #expect(titles(history.visibleItems) == ["Given 3"])
     }
 
+    /// Whether the list drags each of its rows, from the top, as reactions of the sidebar.
+    private func listDragsReactions(in window: NSWindow) throws -> [Bool] {
+        var outlines: [NSOutlineView] = []
+        func collect(_ view: NSView) {
+            if let outline = view as? NSOutlineView { outlines.append(outline) }
+            view.subviews.forEach(collect)
+        }
+        collect(try #require(window.contentView))
+        let outline = try #require(outlines.first)
+        let source = try #require(outline.dataSource)
+        let type = NSPasteboard.PasteboardType(History.draggedReactionsType.identifier)
+        return (0..<outline.numberOfRows).map { row in
+            guard let item = outline.item(atRow: row),
+                  let writer = source.outlineView?(outline, pasteboardWriterForItem: item)
+            else { return false }
+            return writer.writableTypes(for: NSPasteboard(name: .drag)).contains(type)
+        }
+    }
+
+    /// The list itself drags a row given elsewhere, so that a click on one still chooses
+    /// it: a drag of SwiftUI's own over a row of a list takes the click from the list.
+    @Test func theListDragsEachRowGivenElsewhereAndNoOther() async throws {
+        let temporary = try storeOfReactions()
+        let history = History(store: temporary.store)
+        try history.groupReactions(["bluesky-like"], with: "x-like")
+        let (window, _) = try await sidebar(of: history)
+        let dragged = try listDragsReactions(in: window)
+        // A row for the group and one for each of the other two given elsewhere, one after
+        // another below the button's reactions; nothing else.
+        #expect(dragged.filter { $0 }.count == history.externalReactionEntries.count)
+        #expect(history.externalReactionEntries.count == 3)
+        let first = try #require(dragged.firstIndex(of: true))
+        #expect(dragged[first..<(first + 3)].allSatisfy { $0 })
+        #expect(first > history.reactions.count)
+    }
+
     @Test func aRowDroppedOnAnotherShowsTheTwoTogetherAndTheMenuPartsThem() async throws {
         let temporary = try storeOfReactions()
         let history = History(store: temporary.store)
