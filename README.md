@@ -413,7 +413,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
-| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
+| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |
@@ -842,8 +842,17 @@ the browser tests use both, and leave a person's store and settings alone.
     back.
   - **Bluesky**: controls named `likeBtn` and `postBookmarkBtn` inside an element
     named for the post's author. Every button there carries `aria-pressed`, which says
-    only whether it is being pressed, so the state is read from what the control says,
-    in English; in another language nothing is reported. A post is told from one it
+    only whether it is being pressed, so the state is read from what the control says.
+    What it says in each of the 53 languages Bluesky ships is in `blueskyLabels.js`,
+    written by `node Scripts/write-bluesky-labels.mjs` from the translation catalogs
+    of Bluesky's own source, with the commit they were read at; run it again when
+    Bluesky's translations change. Each translation is a pattern matched against the
+    whole label, its words as they are and anything in place of the count of likes,
+    since a label of one state may begin as the other's does ("Gefällt mir" and
+    "Gefällt mir nicht mehr"). A label is taken to say a state only when it matches
+    that state's patterns and none of the other's, so in a language Bluesky does not
+    ship, and in any whose two labels could be read alike, nothing is reported. Only
+    the English labels have been seen on the site. A post is told from one it
     quotes by its author and by which link says only a time. A post was saved and
     unsaved, and "Unlike" was read on posts already liked; no like was given, Anthropic
     having posted nothing there.
@@ -856,6 +865,8 @@ the browser tests use both, and leave a person's store and settings alone.
     from a list and recorded as its picture; a save beside the pin a page is of was
     read and not made. A pin saved by choosing a board from the list beside the
     control, and a pin taken off a board, which is done in a dialog, are not noticed.
+    The control is read in English alone: Pinterest's translations are not published,
+    and in another language nothing is reported. The page says so.
 - **A record keeps a copy of what was reacted to.** A person who records everything
   they react to means to keep it, and a link keeps nothing once a post is deleted, an
   account is suspended or a pin's page goes. So the record is the thing itself where
@@ -881,8 +892,9 @@ the browser tests use both, and leave a person's store and settings alone.
   - **Bluesky**: pictures from `cdn.bsky.app` under `/img/feed_thumbnail/`, fetched
     from the same address under `/img/feed_fullsize/`, which is the size posted. Seen
     without a sign-in on 21 November 2026, a post it quotes is drawn in an element
-    named "Post by" its author, in English, and a link's card is a link to another
-    site; neither's pictures are the post's.
+    named "Post by" its author, and a link's card is a link to another site; neither's
+    pictures are the post's. That name is written into Bluesky's source in English and
+    is not translated, so it is the same in every language.
   - **Reddit**, unseen as the rest of its script is: a post of one picture says so
     (`post-type="image"`) and gives the picture on `i.redd.it` (`content-href`, or
     `data-url` on old.reddit.com); a post's words are the `text-body` slot, or on
