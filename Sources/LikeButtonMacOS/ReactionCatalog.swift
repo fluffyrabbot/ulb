@@ -163,6 +163,13 @@ final class ReactionCatalog {
         return edit { try store.addReaction(emoji: "🙂", title: title, icon: icon) }
     }
 
+    /// Gives the store a set of reactions (see `ItemStore.apply(_:)`) and returns what
+    /// that changed, or nil if it could not be done.
+    @discardableResult
+    func apply(_ set: ReactionSet) -> ReactionSetChange? {
+        edit { try store.apply(set) }
+    }
+
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
     func problem(emoji: String?, title: String, of reaction: Reaction) -> ReactionProblem? {
         // An external reaction's title is taken too: two folders cannot have one name.
