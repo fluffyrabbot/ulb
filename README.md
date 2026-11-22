@@ -210,7 +210,11 @@ added has no such check and needs Reload pressed once on the extensions page.
 The extension's identifier is fixed by the public key in `manifest.json`. The private
 half is not in the repository; it is at
 `~/.config/universal-like-button/browser-extension-key.pem` on the machine that created it,
-and is only needed to pack the extension for distribution outside a store.
+and is only needed to pack the extension for distribution outside a store. For Chrome Web
+Store uploads, `npm --prefix BrowserExtensionTests run package-extension` (via
+`Scripts/package-extension.mjs`) writes a zip with `"key"` stripped; once the store assigns
+its extension ID, setting `BrowserIntegration.storeExtensionIdentifier` adds it to
+`allowed_origins` alongside the unpacked development identifier.
 
 ### On Linux and Windows
 
@@ -369,7 +373,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
 | `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
-| `Scripts` | Helper scripts, among them `render_app_icon.swift`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
+| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the requests it sends, the search for the image behind a link, the reaction bar on X with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; and what the service worker keeps of that count while the browser runs. |

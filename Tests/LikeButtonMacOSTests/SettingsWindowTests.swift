@@ -311,6 +311,12 @@ import LikeButtonHost
         #expect(elsewhere == .registeredElsewhere(["Google Chrome"]))
         #expect(elsewhere?.isRegistered == false)
         #expect(elsewhere?.message == "Registered to another copy of the application. Click Register to use this copy.")
+
+        let outdated = BrowserRegistrationOutcome(status: .outdatedOrigins(["Google Chrome"]))
+        #expect(outdated == .outdatedOrigins(["Google Chrome"]))
+        #expect(outdated?.isRegistered == false)
+        #expect(outdated?.message == "Browser registration is out of date. Click Register to update it.")
+
         #expect(BrowserRegistrationOutcome(status: .notRegistered(["Google Chrome"])) == nil)
         #expect(BrowserRegistrationOutcome(status: .noBrowserFound) == nil)
     }

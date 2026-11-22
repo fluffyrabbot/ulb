@@ -200,9 +200,11 @@ import LikeButtonCore
                     if isGrey && (isDark ? red < 0.3 : red > 0.9) { patch += 1 }
                 }
             }
-            // A 20-point patch at twice the scale is some 1,600 pixels; its corners and
-            // the face on it take some of them.
-            #expect(patch > 600, "\(name): \(patch) pixels of the patch")
+            // A 20-point patch is 400 square points (1,600 pixels at 2x scale); its corners
+            // and the face on it take some of them.
+            let scale = Double(bitmap.pixelsWide) / 430
+            let minimumPatch = Int(150 * scale * scale)
+            #expect(patch > minimumPatch, "\(name): \(patch) pixels of the patch (scale \(scale))")
         }
     }
 

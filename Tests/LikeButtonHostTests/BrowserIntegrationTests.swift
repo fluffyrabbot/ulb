@@ -52,6 +52,33 @@ import CryptoKit
         #expect(manifest["path"] as? String == path)
         #expect(manifest["type"] as? String == "stdio")
         #expect(manifest["allowed_origins"] as? [String] == ["chrome-extension://\(BrowserIntegration.extensionIdentifier)/"])
+
+        let storeIdentifier = String(repeating: "a", count: 32)
+        #expect(BrowserIntegration.isValidExtensionIdentifier(BrowserIntegration.extensionIdentifier))
+        #expect(BrowserIntegration.isValidExtensionIdentifier(storeIdentifier))
+        #expect(!BrowserIntegration.isValidExtensionIdentifier("too-short"))
+        #expect(!BrowserIntegration.isValidExtensionIdentifier(String(repeating: "z", count: 32)))
+        #expect(!BrowserIntegration.isValidExtensionIdentifier(String(repeating: "A", count: 32)))
+
+        #expect(
+            BrowserIntegration.allowedExtensionIdentifiers(development: BrowserIntegration.extensionIdentifier, store: storeIdentifier)
+                == [BrowserIntegration.extensionIdentifier, storeIdentifier]
+        )
+        #expect(
+            BrowserIntegration.allowedExtensionIdentifiers(
+                development: BrowserIntegration.extensionIdentifier, store: BrowserIntegration.extensionIdentifier
+            ) == [BrowserIntegration.extensionIdentifier]
+        )
+
+        let dualData = try BrowserIntegration.hostManifest(
+            executablePath: path,
+            extensionIdentifiers: [BrowserIntegration.extensionIdentifier, storeIdentifier]
+        )
+        let dualManifest = try #require(JSONSerialization.jsonObject(with: dualData) as? [String: Any])
+        #expect(dualManifest["allowed_origins"] as? [String] == [
+            "chrome-extension://\(BrowserIntegration.extensionIdentifier)/",
+            "chrome-extension://\(storeIdentifier)/",
+        ])
     }
 
     @Test func manifestIsWrittenOnlyForBrowsersInUse() throws {
@@ -299,6 +326,48 @@ import CryptoKit
                 executablePath: "/new/host",
                 supportDirectory: support,
                 browsers: BrowserIntegration.macOSBrowsers
+            ) == .registered(["Chromium"])
+        )
+    }
+
+    @Test func outdatedOriginsAreDetectedAndRefreshedWhenNewExtensionIdentifierIsAdded() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        try FileManager.default.createDirectory(
+            at: support.appending(path: "Chromium", directoryHint: .isDirectory), withIntermediateDirectories: true
+        )
+
+        let devID = BrowserIntegration.extensionIdentifier
+        let storeID = String(repeating: "b", count: 32)
+        _ = try BrowserIntegration.install(
+            executablePath: "/Applications/ULB",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers,
+            extensionIdentifiers: [devID]
+        )
+
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Applications/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers,
+                extensionIdentifiers: [devID, storeID]
+            ) == .outdatedOrigins(["Chromium"])
+        )
+
+        let upgraded = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/Applications/ULB",
+            supportDirectory: support,
+            browsers: BrowserIntegration.macOSBrowsers,
+            extensionIdentifiers: [devID, storeID]
+        )
+        #expect(upgraded?.browserNames == ["Chromium"])
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/Applications/ULB",
+                supportDirectory: support,
+                browsers: BrowserIntegration.macOSBrowsers,
+                extensionIdentifiers: [devID, storeID]
             ) == .registered(["Chromium"])
         )
     }

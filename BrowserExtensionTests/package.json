@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "record-extension-version": "node recordExtensionVersion.js"
+    "record-extension-version": "node recordExtensionVersion.js",
+    "package-extension": "node ../Scripts/package-extension.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.1"

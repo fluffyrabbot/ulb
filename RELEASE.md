@@ -71,30 +71,59 @@ builds are signed ad hoc, macOS re-prompts for Downloads folder access on every 
 ### 2. Chrome Web Store (CWS) submission & native-messaging ID fix
 
 Currently `BrowserExtension/manifest.json` carries `"key"` to pin extension ID
-`jbjfjeoghdlmejoehppmpbckijpiheoj`, which is the sole origin listed in
+`jbjfjeoghdlmejoehppmpbckijpiheoj`, which is the development origin in
 `Sources/LikeButtonHost/BrowserIntegration.swift` (`allowed_origins`).
 
-- [ ] **Strip `"key"` for CWS packaging:** Chrome Web Store rejects extension zips
-  containing `"key"` and assigns a store-generated extension ID. Add a build/zip script
-  that strips `"key"` cleanly for store uploads while preserving `"key"` in the repo for
-  local unpacked tests. (`BrowserExtension/updateCheck.js` already disables
-  self-reloading whenever `installType !== "development"`.)
-- [ ] **Dual `allowed_origins` before shipping the DMG:** Upload a CWS draft first to
-  capture the permanent CWS extension ID, then include **both** the CWS extension ID and
-  the unpacked development ID (`jbjfjeoghdlmejoehppmpbckijpiheoj`) in
-  `BrowserIntegration.swift` before building and notarizing the public `.dmg`.
-- [ ] **Live-verify Reddit:** `README.md` notes that `BrowserExtension/redditReactions.js`
-  has not yet been exercised against live Reddit in a real browser. Verify signed-in
-  upvotes/saves and `Count Posts Seen` on live `reddit.com` and `old.reddit.com` before
-  CWS submission.
-- [ ] **Permissions review:** Prepare concise CWS single-purpose and permission
-  justifications (`contextMenus`, `nativeMessaging`, `activeTab`, `scripting`, `alarms`,
-  `storage`, `https://cdn.syndication.twimg.com/*`, and the six `content_scripts` hosts),
-  or evaluate switching the six sites to `optional_host_permissions` with dynamic
-  registration if CWS reviewers request narrower install-time grants.
+- [x] **Strip `"key"` for CWS packaging:** `Scripts/package-extension.mjs` (and
+  `npm --prefix BrowserExtensionTests run package-extension`) strips `"key"`, removes
+  hidden/test/PEM files, builds `build/cws/universal-like-button-extension-<version>.zip`,
+  and validates every manifest-referenced file with `unzip`. (`BrowserExtension/updateCheck.js`
+  already disables self-reloading whenever `installType !== "development"`.)
+- [x] **Multi-origin `allowed_origins` mechanism ready:** `BrowserIntegration` accepts
+  `storeExtensionIdentifier` alongside `extensionIdentifier` and automatically upgrades
+  existing manifests on launch (`RegistrationStatus.outdatedOrigins`).
+- [ ] **Populate `storeExtensionIdentifier` before shipping the DMG:** Upload a CWS draft
+  zip first to capture the permanent CWS extension ID, set
+  `BrowserIntegration.storeExtensionIdentifier` to that 32-character ID, and rebuild
+  before notarizing the public `.dmg`.
+- [x] **Reddit nested shadow-DOM hardening:** Updated `BrowserExtension/redditReactions.js`
+  to walk nested open shadow roots while ignoring nested `shreddit-comment` subtrees
+  (covered in `BrowserExtensionTests/siteReactions.test.js`).
+- [ ] **Live-verify Reddit (manual signed-in browser check):** Run the checklist below on
+  live `reddit.com` and `old.reddit.com` before publishing to CWS.
 - [ ] Publish the CWS listing and set `extensionAddress` in `docs/release.js`.
 - [ ] Run `Scripts/verify-linux.sh` and `Scripts/verify-windows.ps1` if cross-platform host
   changes are included.
+
+#### Chrome Web Store submission & permission reference
+
+- **Single-purpose statement:** Save images, videos, links, text, and pages—along with
+  posts you react to on supported sites—into your local Universal Like Button Finder
+  folders on your own computer.
+- **Static vs. optional host permissions (v0.1 recommendation):** Keep the six static
+  `content_scripts` in `manifest.json` for v0.1 so automatic archival works immediately
+  after connecting the app. Only migrate to `optional_host_permissions` + dynamic
+  `chrome.scripting.registerContentScripts` if CWS review explicitly pushes back on
+  install-time host grants.
+
+| Permission / Host | CWS Review Justification |
+| --- | --- |
+| `contextMenus` | Adds the right-click "Save with reaction" menu for images, videos, selections, links, and pages. |
+| `nativeMessaging` | Sends saved captures and user-triggered reaction records directly to the local `Universal Like Button` / `like-button-host` app on the user's computer; no remote server exists. |
+| `activeTab` | Reads the current tab's URL/title when clicking the toolbar popup, and reads DOM elements on click for "Save image behind link". |
+| `scripting` | Injects the on-demand DOM helper solely when the user clicks "Save image behind link" to find an overlapped image URL. |
+| `alarms` | Schedules periodic host capability/menu sync checks and development unpacked reload checks. |
+| `storage` | Stores cached menu/recording flags in `storage.local` and in-memory daily seen-post deduplication IDs in `storage.session` (if enabled). |
+| `https://cdn.syndication.twimg.com/*` | Resolves the direct MP4 media URL when the user explicitly saves or reacts to a video on X/Twitter. |
+| 6 static `content_scripts` sites (`x.com`/`twitter.com`, `youtube.com`, `reddit.com`, `github.com`, `bsky.app`, `pinterest.*`) | Listens for trusted user clicks/keys on each site's native Like/Bookmark/Upvote/Star/Save buttons to archive local copies (and on X, renders the right-click media reaction bar). Inactive in incognito and toggleable per gesture or globally off. |
+
+#### Manual live Reddit verification checklist (60 seconds)
+
+Load the unpacked `BrowserExtension/` and click **Register** in Settings → Browser, then
+check signed-in:
+1. **`www.reddit.com` feed & post page:** Upvote a text post and an image post (`i.redd.it`) → verify both archive into `⬆️ Upvoted on Reddit` (text `.txt` and fetched image) and un-upvoting moves them to Trash; upvote a comment → verify nothing is recorded.
+2. **`www.reddit.com` Reaction Rates (optional):** Turn on **Count Posts Seen** → scroll feed briefly → verify the Reddit count increases in Settings → Rates.
+3. **`old.reddit.com`:** Upvote and Save a post → verify `⬆️ Upvoted on Reddit` and `📥 Saved on Reddit` each record separately and un-saving moves only the save record to Trash.
 
 ### 3. Launch assets (35-second demo video)
 

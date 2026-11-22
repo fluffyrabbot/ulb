@@ -16,6 +16,39 @@ package enum BrowserIntegration {
     package static let hostName = "io.github.fluffyrabbot.universal_like_button"
     /// The identifier Chromium derives from the public key in `BrowserExtension/manifest.json`.
     package static let extensionIdentifier = "jbjfjeoghdlmejoehppmpbckijpiheoj"
+    /// The extension identifier assigned by the Chrome Web Store once uploaded as a draft, if any.
+    package static let storeExtensionIdentifier: String? = nil
+
+    /// Whether `identifier` matches Chromium's 32-character lowercase `[a-p]` extension ID format.
+    package static func isValidExtensionIdentifier(_ identifier: String) -> Bool {
+        identifier.count == 32 && identifier.unicodeScalars.allSatisfy { $0.value >= 97 && $0.value <= 112 }
+    }
+
+    /// Ordered, deduplicated extension identifiers permitted to connect to this host.
+    package static func allowedExtensionIdentifiers(
+        development: String = extensionIdentifier,
+        store: String? = storeExtensionIdentifier
+    ) -> [String] {
+        var result: [String] = []
+        for candidate in [development, store].compactMap({ $0 }) {
+            guard isValidExtensionIdentifier(candidate), !result.contains(candidate) else { continue }
+            result.append(candidate)
+        }
+        return result
+    }
+
+    /// `allowed_origins` entries formatted for Chromium native messaging host manifests.
+    package static func allowedOrigins(
+        for extensionIdentifiers: [String] = allowedExtensionIdentifiers()
+    ) -> [String] {
+        var result: [String] = []
+        for identifier in extensionIdentifiers {
+            guard isValidExtensionIdentifier(identifier) else { continue }
+            let origin = "chrome-extension://\(identifier)/"
+            if !result.contains(origin) { result.append(origin) }
+        }
+        return result
+    }
 
     package struct Browser: Equatable, Sendable {
         package let name: String
@@ -148,19 +181,26 @@ package enum BrowserIntegration {
         case registered([String])
         case partiallyRegistered(registered: [String], unregistered: [String])
         case registeredElsewhere(browsers: [String], paths: [String], allMissingOnDisk: Bool)
+        case outdatedOrigins([String])
+    }
+
+    private struct ManifestSummary {
+        let path: String
+        let allowedOrigins: [String]
     }
 
     private static func standardizedPath(_ path: String) -> String {
         URL(fileURLWithPath: path).standardizedFileURL.path(percentEncoded: false)
     }
 
-    private static func manifestExecutablePath(at file: URL) -> String? {
+    private static func manifestSummary(at file: URL) -> ManifestSummary? {
         guard let data = try? Data(contentsOf: file),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let path = object["path"] as? String else {
             return nil
         }
-        return path
+        let allowedOrigins = object["allowed_origins"] as? [String] ?? []
+        return ManifestSummary(path: path, allowedOrigins: allowedOrigins)
     }
 
     /// Inspects existing native-messaging host manifests for every supported browser whose
@@ -169,14 +209,17 @@ package enum BrowserIntegration {
         executablePath: String,
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
+        extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     ) -> RegistrationStatus {
         let fileManager = FileManager.default
         let expectedPath = standardizedPath(executablePath)
+        let expectedOrigins = allowedOrigins(for: extensionIdentifiers)
 
         var detectedAny = false
         var registeredBrowsers: [String] = []
         var unregisteredBrowsers: [String] = []
+        var outdatedOriginBrowsers: [String] = []
         var elsewhereBrowsers: [String] = []
         var elsewherePaths: [String] = []
 
@@ -199,19 +242,26 @@ package enum BrowserIntegration {
                 manifestURLs = []
             }
 
-            let foundPaths = manifestURLs.compactMap { manifestExecutablePath(at: $0) }
-            let mismatched = foundPaths.filter { standardizedPath($0) != expectedPath }
+            let summaries = manifestURLs.compactMap { manifestSummary(at: $0) }
+            let mismatched = summaries.filter { standardizedPath($0.path) != expectedPath }
 
             if !mismatched.isEmpty {
                 elsewhereBrowsers.append(browser.name)
-                for path in mismatched {
-                    let standardized = standardizedPath(path)
+                for summary in mismatched {
+                    let standardized = standardizedPath(summary.path)
                     if !elsewherePaths.contains(standardized) {
                         elsewherePaths.append(standardized)
                     }
                 }
-            } else if !manifestURLs.isEmpty && foundPaths.count == manifestURLs.count {
-                registeredBrowsers.append(browser.name)
+            } else if !manifestURLs.isEmpty && summaries.count == manifestURLs.count {
+                let hasAllOrigins = summaries.allSatisfy { summary in
+                    expectedOrigins.allSatisfy { summary.allowedOrigins.contains($0) }
+                }
+                if hasAllOrigins {
+                    registeredBrowsers.append(browser.name)
+                } else {
+                    outdatedOriginBrowsers.append(browser.name)
+                }
             } else {
                 unregisteredBrowsers.append(browser.name)
             }
@@ -222,45 +272,54 @@ package enum BrowserIntegration {
             let allMissingOnDisk = elsewherePaths.allSatisfy { !fileExists($0) }
             return .registeredElsewhere(browsers: elsewhereBrowsers, paths: elsewherePaths, allMissingOnDisk: allMissingOnDisk)
         }
+        if !outdatedOriginBrowsers.isEmpty { return .outdatedOrigins(outdatedOriginBrowsers) }
         if unregisteredBrowsers.isEmpty { return .registered(registeredBrowsers) }
         if registeredBrowsers.isEmpty { return .notRegistered(unregisteredBrowsers) }
         return .partiallyRegistered(registered: registeredBrowsers, unregistered: unregisteredBrowsers)
     }
 
     /// Re-registers the application automatically when existing host manifests still point
-    /// to an earlier location that no longer exists on disk (e.g. moved to /Applications).
-    /// Leaves unregistered installs and multi-copy setups alone.
+    /// to an earlier location that no longer exists on disk (e.g. moved to /Applications)
+    /// or lack newly added allowed origins. Leaves unregistered installs and multi-copy setups alone.
     @discardableResult
     package static func refreshStaleRegistration(
         executablePath: String,
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
+        extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
         setRegistryValue: (_ value: String, _ key: String) throws -> Void = BrowserIntegration.setRegistryValue(_:ofKey:)
     ) throws -> Installation? {
-        guard case .registeredElsewhere(_, _, allMissingOnDisk: true) = registrationStatus(
+        switch registrationStatus(
             executablePath: executablePath,
             supportDirectory: supportDirectory,
             browsers: browsers,
+            extensionIdentifiers: extensionIdentifiers,
             fileExists: fileExists
-        ) else {
+        ) {
+        case .registeredElsewhere(_, _, allMissingOnDisk: true), .outdatedOrigins:
+            return try install(
+                executablePath: executablePath,
+                supportDirectory: supportDirectory,
+                browsers: browsers,
+                extensionIdentifiers: extensionIdentifiers,
+                setRegistryValue: setRegistryValue
+            )
+        case .noBrowserFound, .notRegistered, .registered, .partiallyRegistered, .registeredElsewhere(_, _, allMissingOnDisk: false):
             return nil
         }
-        return try install(
-            executablePath: executablePath,
-            supportDirectory: supportDirectory,
-            browsers: browsers,
-            setRegistryValue: setRegistryValue
-        )
     }
 
-    static func hostManifest(executablePath: String) throws -> Data {
+    static func hostManifest(
+        executablePath: String,
+        extensionIdentifiers: [String] = allowedExtensionIdentifiers()
+    ) throws -> Data {
         let manifest: [String: Any] = [
             "name": hostName,
             "description": "Universal Like Button",
             "path": executablePath,
             "type": "stdio",
-            "allowed_origins": ["chrome-extension://\(extensionIdentifier)/"],
+            "allowed_origins": allowedOrigins(for: extensionIdentifiers),
         ]
         return try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
     }
@@ -273,10 +332,11 @@ package enum BrowserIntegration {
         executablePath: String,
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
+        extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
         setRegistryValue: (_ value: String, _ key: String) throws -> Void = BrowserIntegration.setRegistryValue(_:ofKey:)
     ) throws -> Installation {
         let fileManager = FileManager.default
-        let manifest = try hostManifest(executablePath: executablePath)
+        let manifest = try hostManifest(executablePath: executablePath, extensionIdentifiers: extensionIdentifiers)
         var installation = Installation()
         func write(in directory: URL) throws -> URL {
             let file = directory.appending(path: "\(hostName).json")

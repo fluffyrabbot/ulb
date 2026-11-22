@@ -1,0 +1,80 @@
+// Chrome Web Store extension zip packaging checks.
+
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+
+import { shouldReload } from "../BrowserExtension/updateCheck.js";
+import {
+  packageExtension,
+  referencedManifestFiles,
+  stripKeyForStore,
+  validateArchiveEntries,
+} from "../Scripts/package-extension.mjs";
+import { extensionDirectory, readManifest } from "./support.js";
+
+const execFileAsync = promisify(execFile);
+
+test("stripKeyForStore removes only the development key and keeps manifest fields intact", async () => {
+  const rawText = await readFile(path.join(extensionDirectory, "manifest.json"), "utf8");
+  const original = JSON.parse(rawText);
+  assert.ok(typeof original.key === "string" && original.key.length > 0);
+
+  const stripped = JSON.parse(stripKeyForStore(rawText));
+  assert.equal("key" in stripped, false);
+  const { key: _omitted, ...expected } = original;
+  assert.deepEqual(stripped, expected);
+});
+
+test("packageExtension produces a clean archive at root with no key, dotfiles, or test files", async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "ulb-cws-test-"));
+  try {
+    const sourceCopy = path.join(workspace, "extension");
+    await cp(extensionDirectory, sourceCopy, { recursive: true });
+    await writeFile(path.join(sourceCopy, ".DS_Store"), "junk");
+    await writeFile(path.join(sourceCopy, "private.pem"), "secret");
+    await writeFile(path.join(sourceCopy, "extra.test.js"), "test()");
+
+    const outputFile = path.join(workspace, "out", "store.zip");
+    const result = await packageExtension({ sourceDirectory: sourceCopy, outputFile });
+    const manifest = await readManifest();
+
+    assert.equal(result.outputFile, outputFile);
+    assert.equal(result.version, manifest.version);
+    assert.ok(result.byteLength > 0);
+    assert.match(result.sha256, /^[0-9a-f]{64}$/);
+
+    const { stdout: listing } = await execFileAsync("unzip", ["-Z1", outputFile]);
+    const { stdout: packagedManifestText } = await execFileAsync("unzip", ["-p", outputFile, "manifest.json"]);
+    const packagedManifest = JSON.parse(packagedManifestText);
+    const archivedFiles = validateArchiveEntries(listing.split(/\r?\n/), packagedManifest);
+
+    assert.equal("key" in packagedManifest, false);
+    for (const file of referencedManifestFiles(packagedManifest)) {
+      assert.ok(archivedFiles.includes(file), `${file} is missing`);
+    }
+    assert.equal(archivedFiles.includes("private.pem"), false);
+    assert.equal(archivedFiles.includes("extra.test.js"), false);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("store installs never attempt unpacked self-reload", async () => {
+  const manifest = await readManifest();
+  const newerManifest = JSON.stringify({ ...manifest, version: "9.9.9" });
+  assert.equal(
+    shouldReload({
+      installType: "normal",
+      loadedVersion: manifest.version,
+      manifestText: newerManifest,
+      savesInFlight: 0,
+      popupIsOpen: false,
+    }),
+    false,
+  );
+});
