@@ -18,6 +18,7 @@ struct Preferences {
     static let excludedExternalReactionsKey = "ExcludedExternalReactions"
     static let countsPostsSeenKey = "CountsPostsSeen"
     static let hasAnsweredRecordingNoticeKey = "HasAnsweredRecordingNotice"
+    static let notesClipboardOriginKey = "NotesClipboardOrigin"
 
     let defaults: UserDefaults
 
@@ -113,6 +114,14 @@ struct Preferences {
     var hasAnsweredRecordingNotice: Bool {
         get { defaults.bool(forKey: Self.hasAnsweredRecordingNoticeKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.hasAnsweredRecordingNoticeKey) }
+    }
+
+    /// Whether the application notes where the clipboard's contents came from, so that
+    /// a clipboard saved later says where it was copied: off until the person turns it
+    /// on. The native messaging host, the same executable, reads the same setting.
+    var notesClipboardOrigin: Bool {
+        get { defaults.bool(forKey: Self.notesClipboardOriginKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.notesClipboardOriginKey) }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was
