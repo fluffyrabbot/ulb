@@ -15,7 +15,8 @@ final class GlobalHotkey {
     /// - Parameters:
     ///   - keyCode: a virtual key code such as `kVK_ANSI_L`.
     ///   - modifiers: Carbon modifier flags such as `controlKey | optionKey | cmdKey`.
-    /// - Returns: `nil` when the system refuses the shortcut, for example because another application holds it.
+    /// - Returns: `nil` when the system refuses the shortcut. Another application that
+    ///   registered the same keys is no cause of that: the system then gives a press to both.
     init?(keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
         Self.installHandler()
         identifier = Self.nextIdentifier

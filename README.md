@@ -864,7 +864,9 @@ the browser tests use both, and leave a person's store and settings alone.
   alert with its reason, as a failed change in the history is, shown once the drop has
   been answered so the application dragged from is not kept waiting, and one at a
   time. Where the system refuses Control-Option-Command-L, the General pane says the
-  keys do nothing here, where it names them.
+  keys do nothing here, where it names them. It blames no other application: with a
+  second process holding the same keys, the system refused neither and gave one press
+  to both.
 - **A click opens the history unless set otherwise.** A click that silently writes the
   clipboard to the history is too easy to make by accident, so saving by click is a
   setting, kept in user defaults under `ClickAction`. The history opens at the clicked
