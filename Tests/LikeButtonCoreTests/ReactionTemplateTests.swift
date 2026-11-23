@@ -17,12 +17,19 @@ import Testing
         #expect(Set(templates.map(\.set.code)).count == templates.count)
     }
 
-    @Test func everyTemplateIsEntriesAButtonHoldsAndNoneIsRude() {
+    @Test func everyTemplateIsEntriesAButtonHolds() {
         for template in ReactionTemplate.all {
             #expect((1...Reaction.maximumCount).contains(template.set.entries.count), "\(template.id)")
             #expect(template.set.customCount == 0, "\(template.id)")
-            #expect(template.set.entries.allSatisfy { !$0.isCoarse }, "\(template.id)")
         }
+    }
+
+    @Test func theVerdictsAreWhatIsWorthBringingUpAgain() throws {
+        let verdicts = try #require(ReactionTemplate.template(identifiedBy: "verdicts"))
+        #expect(verdicts.set.entries.map(\.reaction.title) == ["Receipts", "Clown", "Cursed", "Cap", "Red Flag", "Iconic", "F This"])
+        // Every way to be against that is shown before any search is in it.
+        let shown = ReactionRegistry.common.filter { $0.meaning == .disapproval || $0.meaning == .verdict }
+        #expect(shown.allSatisfy(verdicts.set.entries.contains))
     }
 
     @Test func theTemplatesOfAnimalsAndOfAstrologyHoldNothingElse() throws {

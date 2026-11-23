@@ -14,7 +14,7 @@ import Testing
         let numbered = entries.sorted { $0.number < $1.number }.map { "\($0.number) \($0.id)" }
         #expect(numbered == [
             "1 thumbs-up", "2 heart", "3 star", "4 bookmark", "5 laugh", "6 nice",
-            "7 treasure", "8 meh", "9 dislike", "10 awful", "11 middle-finger", "12 sad",
+            "7 treasure", "8 meh", "9 dislike", "10 awful", "11 f-this", "12 sad",
             "13 wow", "14 angry", "15 cringe", "16 cute", "17 interesting", "18 watch-later",
             "19 reference", "20 inspiration", "21 to-do", "22 to-buy", "23 to-share", "24 bait",
             "25 slop", "26 ads", "27 receipts", "28 red-flag", "29 cursed", "30 applause",
@@ -131,10 +131,21 @@ import Testing
         #expect(common.filter { $0.meaning == .animal }.count == 12)
     }
 
-    @Test func theOnlyCoarseEntryIsFoundOnlyBySearching() {
-        #expect(entries.filter(\.isCoarse).map(\.id) == ["middle-finger"])
-        #expect(ReactionRegistry.common.allSatisfy { !$0.isCoarse })
-        #expect(ReactionRegistry.search("middle finger").map(\.id) == ["middle-finger"])
+    @Test func fewWaysToBeAgainstAreShownBeforeAnySearch() {
+        // People seldom keep what they dislike. What is shown unasked is what has an
+        // appeal all the same: proof, a thing to tease a friend with, a strange thing.
+        let common = ReactionRegistry.common
+        #expect(common.filter { $0.meaning == .disapproval }.map(\.reaction.title) == ["F This"])
+        #expect(common.filter { $0.meaning == .verdict }.map(\.reaction.title) == ["Receipts", "Cursed", "Clown"])
+        // The rest are in the registry still, and found by searching.
+        for identifier in ["meh", "dislike", "awful", "bait", "slop", "ads", "red-flag"] {
+            let entry = ReactionRegistry.entry(identifiedBy: identifier)
+            #expect(entry?.isCommon == false, "\(identifier)")
+            #expect(ReactionRegistry.search(entry?.reaction.title ?? "").first == entry, "\(identifier)")
+        }
+        // Entry 11 is found by what its emoji is called as well as by its title.
+        #expect(ReactionRegistry.search("middle finger").map(\.id) == ["f-this"])
+        #expect(ReactionRegistry.search("f this").map(\.id) == ["f-this"])
     }
 
     @Test func aSearchFindsEntriesByWordsBeginningWithEachWordOfIt() {

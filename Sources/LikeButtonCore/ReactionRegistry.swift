@@ -75,9 +75,6 @@ public enum ReactionRegistry {
         public let grade: Int?
         /// Whether the entry is shown before any search.
         public let isCommon: Bool
-        /// Whether the reaction is rude. Such an entry is found only by searching, and
-        /// is in no picture made to present the application.
-        public let isCoarse: Bool
         /// The words the entry is found by, in lower case: those of its title, its own
         /// keywords, those of its meaning, and its emoji.
         let searchWords: [String]
@@ -88,7 +85,7 @@ public enum ReactionRegistry {
 
         init(
             _ number: Int, _ emoji: String, _ title: String, _ iconName: String, _ tint: ReactionTint,
-            _ meaning: ReactionMeaning, grade: Int? = nil, _ keywords: String, isCommon: Bool = true, isCoarse: Bool = false
+            _ meaning: ReactionMeaning, grade: Int? = nil, _ keywords: String, isCommon: Bool = true
         ) {
             var used = Set<String>()
             self.number = number
@@ -99,7 +96,6 @@ public enum ReactionRegistry {
             self.meaning = meaning
             self.grade = grade
             self.isCommon = isCommon
-            self.isCoarse = isCoarse
             titleWords = ReactionRegistry.words(of: title)
             searchWords = titleWords + ReactionRegistry.words(of: keywords) + ReactionRegistry.words(of: meaning.keywords)
                 + ReactionRegistry.words(of: emoji)
@@ -125,11 +121,11 @@ public enum ReactionRegistry {
         Entry(7, "💎", "Treasure", "diamond", .cyan, .approval, grade: 5, "gem rare forever all time diamond"),
 
         // Disapproval
-        Entry(8, "😐", "Meh", "mood-neutral", .gray, .disapproval, grade: 1, "indifferent whatever neutral shrug"),
+        Entry(8, "😐", "Meh", "mood-neutral", .gray, .disapproval, grade: 1, "indifferent whatever neutral shrug", isCommon: false),
         Entry(69, "😴", "Boring", "zzz", .gray, .disapproval, grade: 1, "dull sleepy snooze yawn", isCommon: false),
-        Entry(9, "👎", "Dislike", "thumb-down", .gray, .disapproval, grade: 2, "thumbs down no"),
-        Entry(10, "🤮", "Awful", "mood-sick", .green, .disapproval, grade: 3, "gross disgusting terrible hate vomit"),
-        Entry(11, "🖕", "Middle Finger", "hand-middle-finger", .red, .disapproval, grade: 4, "rude flip off", isCommon: false, isCoarse: true),
+        Entry(9, "👎", "Dislike", "thumb-down", .gray, .disapproval, grade: 2, "thumbs down no", isCommon: false),
+        Entry(10, "🤮", "Awful", "mood-sick", .green, .disapproval, grade: 3, "gross disgusting terrible hate vomit", isCommon: false),
+        Entry(11, "🖕", "F This", "hand-middle-finger", .red, .disapproval, grade: 4, "middle finger rude flip off"),
 
         // Feelings
         Entry(5, "😂", "Funny", "mood-happy", .yellow, .feeling, "laugh lol haha joke humor humour"),
@@ -163,11 +159,11 @@ public enum ReactionRegistry {
         Entry(79, "🧪", "To Try", "flask", .green, .purpose, "experiment test attempt", isCommon: false),
 
         // Verdicts
-        Entry(24, "🎣", "Bait", "fish-hook", .teal, .verdict, "engagement clickbait ragebait rage hook"),
-        Entry(25, "🤖", "Slop", "robot", .gray, .verdict, "ai generated spam bot"),
-        Entry(26, "📢", "Ads", "ad", .orange, .verdict, "ad advertisement sponsored promo"),
+        Entry(24, "🎣", "Bait", "fish-hook", .teal, .verdict, "engagement clickbait ragebait rage hook", isCommon: false),
+        Entry(25, "🤖", "Slop", "robot", .gray, .verdict, "ai generated spam bot", isCommon: false),
+        Entry(26, "📢", "Ads", "ad", .orange, .verdict, "ad advertisement sponsored promo", isCommon: false),
         Entry(27, "🧾", "Receipts", "receipt", .brown, .verdict, "evidence proof screenshot record"),
-        Entry(28, "🚩", "Red Flag", "flag", .red, .verdict, "warning suspicious problem"),
+        Entry(28, "🚩", "Red Flag", "flag", .red, .verdict, "warning suspicious problem", isCommon: false),
         Entry(29, "💀", "Cursed", "skull", .indigo, .verdict, "dead skull weird unholy"),
         Entry(36, "🤡", "Clown", "mood-crazy-happy", .orange, .verdict, "ridiculous fool circus joke"),
         Entry(80, "🧢", "Cap", "eye-question", .blue, .verdict, "lie lying false fake untrue", isCommon: false),

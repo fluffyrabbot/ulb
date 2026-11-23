@@ -43,7 +43,7 @@ import Testing
         #expect(try style("thumbs-up", "heart", "star", "bookmark", "laugh").lines == [
             "3 ways to say yes and none to say no.", "Also 1 feeling and 1 purpose.",
         ])
-        #expect(try style("middle-finger", "thumbs-up", "bait", customCount: 2).lines == [
+        #expect(try style("f-this", "thumbs-up", "bait", customCount: 2).lines == [
             "1 way to say yes, 1 to say no.", "Also 1 verdict.", "Plus 2 made by hand.",
         ])
         #expect(try style("dislike").lines == ["No way to say yes, 1 to say no."])
