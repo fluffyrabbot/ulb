@@ -72,13 +72,6 @@ struct HistoryIndex: Sendable {
     }
 
     static func searchableText(of item: Item) -> String {
-        var parts = [item.id, item.provenance.title, item.provenance.pageTitle, item.provenance.application?.name]
-        parts += [item.provenance.sourceURL?.absoluteString, item.provenance.pageURL?.absoluteString]
-        switch item.payload {
-        case .link(let url): parts.append(url.absoluteString)
-        case .text(let text): parts.append(text)
-        case .image, .file: break
-        }
-        return parts.compactMap { $0 }.joined(separator: "\n")
+        item.searchableText
     }
 }

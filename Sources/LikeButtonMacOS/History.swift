@@ -3,10 +3,8 @@ import LikeButtonCore
 import Observation
 import UniformTypeIdentifiers
 
-/// What an item is, as the history's sidebar sorts items by it.
-enum ItemKind: String, CaseIterable, Hashable, Sendable {
-    case images, videos, links, text, files
-
+/// What the history shows of each kind (see `ItemKind`).
+extension ItemKind {
     var title: String {
         switch self {
         case .images: "Images"
@@ -722,12 +720,7 @@ final class History {
     // MARK: - Describing items
 
     nonisolated static func kind(of item: Item) -> ItemKind {
-        switch item.payload {
-        case .image: .images
-        case .file(let fileName): isVideo(fileName: fileName) ? .videos : .files
-        case .link: .links
-        case .text: .text
-        }
+        ItemKind(of: item)
     }
 
     /// Whether a stored file is a video, judged by its name.
