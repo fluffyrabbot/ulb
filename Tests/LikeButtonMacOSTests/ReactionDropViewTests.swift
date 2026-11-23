@@ -210,7 +210,38 @@ import LikeButtonCore
         #expect(received.count == 1)
         #expect(received.first?.0 == "hello")
         #expect(received.first?.1 == reactions[2])
-        #expect(view.confirmedIndex == 2)
+        // A drop accepted is not yet a drop saved: nothing is marked, and nothing named.
+        #expect(view.confirmedIndex == nil)
+        #expect(view.highlightedIndex == nil)
+    }
+
+    @Test func aDropIsMarkedWhenWhoeverStoresItSaysItIsStored() {
+        let view = ReactionDropView(reactions: reactions)
+        let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
+        defer { pasteboard.releaseGlobally() }
+        view.dropHandler = { [unowned view] _, reaction, _ in
+            view.showConfirmation(for: reaction)
+            return true
+        }
+        let drag = DragStub(pasteboard: pasteboard, location: center(ofCell: 2))
+        _ = view.draggingEntered(drag)
+
+        #expect(view.performDragOperation(drag))
+        #expect(view.isExpanded && view.confirmedIndex == 2)
+    }
+
+    @Test func aMarkStillShownSaysNothingOfTheNextDrop() {
+        let view = ReactionDropView(reactions: reactions)
+        let pasteboard = temporaryPasteboard([(.string, Data("hello".utf8))])
+        defer { pasteboard.releaseGlobally() }
+        view.showConfirmation(for: reactions[1])
+        // A drop whose save fails: accepted, and never said to be stored.
+        view.dropHandler = { _, _, _ in true }
+        let drag = DragStub(pasteboard: pasteboard, location: center(ofCell: 1))
+        _ = view.draggingEntered(drag)
+
+        #expect(view.performDragOperation(drag))
+        #expect(view.confirmedIndex == nil)
     }
 
     @Test func dropIsRefusedWhenTheHandlerAcceptsNothing() {

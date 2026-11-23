@@ -69,7 +69,9 @@ final class ReactionDropView: NSView {
     /// to name the reaction it is over.
     var highlightDidChange: () -> Void = {}
 
-    /// Saves the dragged pasteboard under a reaction; returns whether anything was accepted.
+    /// Takes the dragged pasteboard to be saved under a reaction; returns whether anything
+    /// was accepted. Whoever stores the content marks the reaction once it is stored
+    /// (see `showConfirmation(for:)`): a drop accepted is not yet a drop saved.
     var dropHandler: (NSPasteboard, Reaction, SourceApplication?) -> Bool = { _, _, _ in false }
     /// Called with the reaction whose cell was clicked.
     var clickHandler: (Reaction) -> Void = { _ in }
@@ -296,11 +298,20 @@ final class ReactionDropView: NSView {
             return false
         }
         let reaction = reactions[index]
+        // A mark still shown is of an earlier save, and says nothing of this one.
+        confirmedIndex = nil
         guard dropHandler(sender.draggingPasteboard, reaction, dragSourceApplication) else {
             collapse()
             return false
         }
-        showConfirmation(for: reaction)
+        // The reaction is marked by whoever stores the content, once it is stored (see
+        // `showConfirmation(for:)`): at once for most content, later for a file the drag
+        // promises, and never for a save that fails. Until then the button closes as
+        // it does when a drag leaves it.
+        if confirmedIndex == nil {
+            highlightedIndex = nil
+            collapse(after: .milliseconds(400))
+        }
         return true
     }
 

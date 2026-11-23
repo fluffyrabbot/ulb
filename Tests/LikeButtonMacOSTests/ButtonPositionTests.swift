@@ -161,7 +161,7 @@ import LikeButtonCore
         _ = panel.dropView.draggingUpdated(drag)
         #expect(panel.shownName == "Read Later")
         #expect(abs(panel.nameLabelFrame.midX - (panel.frame.minX + side * 1.5)) <= 0.5)
-        // A drop names nothing more: the cell is marked instead.
+        // A drop names nothing more: the cell is marked instead, once the content is stored.
         panel.dropView.dropHandler = { _, _, _ in true }
         #expect(panel.dropView.performDragOperation(drag))
         #expect(panel.shownName == nil)

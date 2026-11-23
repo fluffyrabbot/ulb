@@ -307,6 +307,13 @@ import LikeButtonHost
         #expect(Orientation.allCases.map(\.title) == ["In a Row", "In a Column"])
     }
 
+    @Test func theKeysThatSaveTheClipboardAreSaidToDoNothingWhereTheSystemRefusedThem() {
+        #expect(GeneralSettingsView.clipboardShortcutNote(isAvailable: true) == "Under the first reaction, from any application.")
+        let refused = GeneralSettingsView.clipboardShortcutNote(isAvailable: false)
+        #expect(refused.contains("do nothing here"))
+        #expect(refused.contains("Save Clipboard As"))
+    }
+
     @Test func howReactionsAreDrawnIsTheCatalogsOwnSetting() throws {
         let fixture = try Fixture()
         fixture.catalog.symbolStyle = .icons

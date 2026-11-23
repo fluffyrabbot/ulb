@@ -63,6 +63,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private var recordingItem: RecordingMenuItem?
     private var checkForUpdatesItem: NSMenuItem?
     private var clipboardHotkey: GlobalHotkey?
+    private var isTellingOfFailedSave = false
     private var shortcutMonitor: Any?
 
     /// Reloads the history whenever anything under the store's folder changes.
@@ -92,6 +93,12 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         }
         captureController.itemsDidChange = { [weak self] in
             self?.reloadStoreSynchronously()
+        }
+        captureController.saveDidSucceed = { [weak self] reaction in
+            self?.panel?.dropView.showConfirmation(for: reaction)
+        }
+        captureController.saveDidFail = { [weak self] failure in
+            self?.tell(of: failure)
         }
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in clipboardOrigin.origin(of: pasteboard) }
         storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] in
@@ -206,6 +213,10 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
             guard let self, let reaction = self.catalog.reactions.first else { return }
             self.saveClipboardAndShowOutcome(under: reaction)
         }
+        // The settings say so where they name the keys (see `showSettings(at:)`).
+        if clipboardHotkey == nil {
+            Self.logger.error("The system refused the keys that save the clipboard; another application may hold them.")
+        }
 
         // The application has no main menu to carry these keys to its windows.
         shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -269,20 +280,42 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         reloadStoreInBackground(confirming: announcement.reactionIdentifier)
     }
 
-    /// Saves the clipboard under a reaction and marks the reaction on the button, or
-    /// beeps when the clipboard holds nothing to save. Clipboard contents already saved
-    /// under the reaction are marked too: they are in the history, which is what the
-    /// mark says.
+    /// Saves the clipboard under a reaction, or beeps when the clipboard holds nothing
+    /// to save. The reaction is marked on the button once the contents are stored (see
+    /// `CaptureController.saveDidSucceed`). Clipboard contents already saved under the
+    /// reaction are marked at once: they are in the history, which is what the mark says.
     private func saveClipboardAndShowOutcome(under reaction: Reaction) {
         show(captureController.saveClipboard(.general, under: reaction), for: reaction)
     }
 
     private func show(_ outcome: ClipboardSaveOutcome, for reaction: Reaction) {
         switch outcome {
-        case .saved, .alreadySaved:
+        case .saved:
+            // Marked when it is stored, and told of when it is not.
+            break
+        case .alreadySaved:
             panel?.dropView.showConfirmation(for: reaction)
         case .nothingToSave:
             NSSound.beep()
+        }
+    }
+
+    /// Tells the person that a save stored less than it was given, and why.
+    ///
+    /// The alert is shown once whatever led here has returned: a drop is answered
+    /// before it, so the application dragged from is not kept waiting on the alert.
+    /// One alert stands at a time; a save that fails while it does is in the log.
+    private func tell(of failure: SaveFailure) {
+        guard !isTellingOfFailedSave else { return }
+        isTellingOfFailedSave = true
+        Task { [weak self] in
+            defer { self?.isTellingOfFailedSave = false }
+            NSApplication.shared.activateRegardless()
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = failure.message
+            alert.informativeText = failure.explanation
+            alert.runModal()
         }
     }
 
@@ -461,6 +494,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                     guard let executablePath = Bundle.main.executablePath else { return .noBrowserFound }
                     return BrowserIntegration.registrationStatus(executablePath: executablePath)
                 },
+                isClipboardShortcutAvailable: clipboardHotkey != nil,
                 chooseReactions: { [weak self] in self?.chooseReactions() },
                 registerWithBrowsers: Self.registerWithBrowsers
             )
