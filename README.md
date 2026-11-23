@@ -16,7 +16,8 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
 
 - Drag content over the button; it expands into one cell per reaction, and the name of
   the reaction the drag is over is shown above its cell. Drop on a cell, and a check
-  mark on it says the content was saved.
+  mark on it says the content was saved: it comes once the content is in its folder.
+  A save that fails says so, and why.
   A pointer carrying nothing opens it too, once it has rested there a moment.
 - Click a reaction on the button to open the history at that reaction; the menu bar
   item's Show History opens it as it was left. Control-Option-Command-L saves the clipboard
@@ -172,8 +173,9 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
 - Kept In, in the General pane of the settings, says which folder that is: Show in
   Finder opens it, and Change… chooses another, on any disk. Into an empty folder the
   items can be moved, all of them or none, or a new store started there with the items
-  left where they were; a folder that already holds reactions and items is used as it
-  is; a folder that holds other files is offered a `Universal Like Button` folder of its
+  left where they were, and while they are moved nothing is saved, by the button or
+  from the browser, each of which says so; a folder that already holds reactions and
+  items is used as it is; a folder that holds other files is offered a `Universal Like Button` folder of its
   own inside it, since every file and folder in it would be read as an item or a
   reaction. The application then opens again with the new folder, and the browser saves
   into it from the next request. A folder moved or renamed in the Finder is found
@@ -378,10 +380,13 @@ docker run --rm -v "$PWD":/source -w /source -v ulb-linux-build:/build swift:6.4
 ```
 
 One script per platform runs every suite that runs there: the Swift suites, the
-host's release build, and the extension's tests against that build. The Linux one
-needs only a container tool and Node, since Swift runs in the official image; the
-Windows one needs the Swift toolchain and Node. Each leaves the checkout as it found
-it.
+host's release build, the extension's tests against that build, and the page's tests.
+The Linux one needs only a container tool and Node, since Swift runs in the official
+image; the Windows one needs the Swift toolchain and Node. Both need Chromium and
+WebKit in Playwright's cache, and fail without them: run by hand, a test that needs
+the host or a browser is passed over where either is missing, and the scripts set
+`LIKE_BUTTON_EVERY_TEST_REQUIRED=1`, which makes that an error. Each leaves the
+checkout as it found it.
 
 ```bash
 sh Scripts/verify-linux.sh
@@ -686,6 +691,17 @@ the browser tests use both, and leave a person's store and settings alone.
   store they opened with. A move onto another volume copies everything first, with the
   attributes recording where each item came from, and removes nothing until every copy
   is made.
+- **A store being moved takes nothing.** A move onto another volume can take minutes,
+  and a browser starts a host of its own for every request, so an item put into a
+  folder after that folder was copied went with the original and was in no copy. The
+  process that moves a store keeps a hidden `.moving` file in it, written again every
+  two seconds, and nothing is saved, moved, removed or made in a store so marked: the
+  button says so in an alert and the host in its reply. The store is still read. A
+  marker ten seconds old was left by a process that died and counts no longer, as with
+  the lock a store is made ready under: a store that takes nothing ever after is worse
+  than one half moved. Before the originals are removed, whatever reached a folder
+  after it was copied is copied too, for the save that had looked a moment before the
+  marker was there.
 - **Saves are atomic and never overwrite.** An item is written under the hidden
   `.incoming` folder, then moved into its reaction's folder under the first free name
   (`name`, `name 2`, `name 3`…) by a rename that fails rather than replace a file. The
@@ -838,6 +854,15 @@ the browser tests use both, and leave a person's store and settings alone.
   only edged with nothing, as one of a window is by its shadow, is drawn over more
   than that and left alone, as is a file's icon, which is made to be seen on anything.
 - **Move-only drags are refused**, so a source never deletes its original after a drop.
+- **The check mark says stored, and a save that fails says so.** The mark was drawn as
+  soon as a drop was accepted, and a failed save was only in the log, so the one time
+  the content was not kept looked like every time it was. Whoever stores the content
+  now marks the reaction, once the store has it: at once for most content, later for a
+  file a drag promises. A save that stores less than it was given is told of in an
+  alert with its reason, as a failed change in the history is, shown once the drop has
+  been answered so the application dragged from is not kept waiting, and one at a
+  time. Where the system refuses Control-Option-Command-L, the General pane says the
+  keys do nothing here, where it names them.
 - **A click opens the history unless set otherwise.** A click that silently writes the
   clipboard to the history is too easy to make by accident, so saving by click is a
   setting, kept in user defaults under `ClickAction`. The history opens at the clicked
@@ -1289,7 +1314,10 @@ the browser tests use both, and leave a person's store and settings alone.
   Mac cannot run either, and a container shares its kernel and file system with
   neither a Linux desktop nor Windows. Each machine checks out the commit and runs its
   script; the first run on real Linux found the half-made store above, which the
-  container never had. There is no hosted workflow.
+  container never had. There is no hosted workflow. On those machines every test is
+  required: a test passed over for want of the host or of a browser is reported apart
+  from a failure and the run ends well, so a machine that lost its browsers would have
+  verified nothing and said all was well.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
   accepted, and no request can name a file on the machine. The copy a record keeps is
   fetched by https only, and only from the host its site serves pictures or videos
