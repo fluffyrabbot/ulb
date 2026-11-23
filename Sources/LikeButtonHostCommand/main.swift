@@ -21,6 +21,11 @@ if NativeMessagingHost.isHostInvocation(arguments: arguments) {
     exit(await host.run(input: .standardInput, output: .standardOutput))
 }
 
+if StoreCommand.isNamed(in: arguments) {
+    // The store as the host keeps it: the standard folder, or the one the environment names.
+    exit(StoreCommand.run(arguments: arguments) { (StoreLocation.directory(), false) })
+}
+
 switch arguments.dropFirst().first {
 case "install":
     do {
@@ -45,6 +50,7 @@ default:
         Usage: like-button-host install
           Registers this program with the Chromium browsers in use, as the host the
           Universal Like Button extension saves through. The browser then starts it.
+        \(StoreCommand.usage)
         """)
     exit(64)
 }

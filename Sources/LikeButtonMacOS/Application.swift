@@ -5,8 +5,8 @@ import LikeButtonHost
 import OSLog
 import SwiftUI
 
-/// Starts the menu bar application, or the native messaging host when a browser
-/// started the executable. Does not return.
+/// Starts the menu bar application, the native messaging host when a browser started
+/// the executable, or a command that reads the store (see `StoreCommand`). Does not return.
 @MainActor
 public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil) -> Never {
     if NativeMessagingHost.isHostInvocation(arguments: CommandLine.arguments) {
@@ -16,6 +16,15 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
             exit(await host.run(input: .standardInput, output: .standardOutput))
         }
         dispatchMain()
+    }
+    if StoreCommand.isNamed(in: CommandLine.arguments) {
+        // A command for another program: no application object, and standard output
+        // carries only what the command writes.
+        exit(StoreCommand.run(arguments: CommandLine.arguments) {
+            let location = StoreLocationSetting().resolve()
+            if case .missing(let directory) = location { return (directory, true) }
+            return (location.directory, false)
+        })
     }
     let application = NSApplication.shared
     // A folder the person chose for the store that is not there is asked about first:
