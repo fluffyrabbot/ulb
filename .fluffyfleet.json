@@ -3,7 +3,8 @@
   "profiles": {
     "linux": {
       "environment": {
-        "LIKE_BUTTON_BUILD_DIRECTORY": "${FLEET_CACHE_ROOT}/ulb/linux"
+        "LIKE_BUTTON_BUILD_DIRECTORY": "${FLEET_CACHE_ROOT}/ulb/linux",
+        "LIKE_BUTTON_PAGE_ENGINES": "Chromium"
       },
       "writableDirectories": [
         "${FLEET_CACHE_ROOT}/ulb"

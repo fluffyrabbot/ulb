@@ -75,11 +75,28 @@ function cachedExecutable(browserType) {
   return null;
 }
 
+/**
+ * The browsers named by `LIKE_BUTTON_PAGE_ENGINES`, a list of names separated by commas,
+ * or all of `known` when it names none. Playwright builds its WebKit for a few Linux
+ * distributions, and on another the build is in the cache and cannot start, so a
+ * machine may have to leave it out. A name that is no browser's is an error: a
+ * misspelt list would otherwise run nothing and pass.
+ */
+export function chosenEngines(known, list = process.env.LIKE_BUTTON_PAGE_ENGINES ?? "") {
+  const names = list.split(",").map((name) => name.trim()).filter(Boolean);
+  if (names.length === 0) return known;
+  const unknown = names.filter((name) => !known.some((engine) => engine.name === name));
+  if (unknown.length > 0) {
+    throw new Error(`LIKE_BUTTON_PAGE_ENGINES names ${unknown.join(", ")}, which the journeys do not run in.`);
+  }
+  return known.filter((engine) => names.includes(engine.name));
+}
+
 /** The browsers the journeys run in: Chromium, and WebKit as the nearest thing to Safari. */
-export const engines = [
+export const engines = chosenEngines([
   { name: "Chromium", browserType: chromium, executablePath: cachedExecutable(chromium) },
   { name: "WebKit", browserType: webkit, executablePath: cachedExecutable(webkit) },
-];
+]);
 
 /**
  * Whether every test must run: `LIKE_BUTTON_EVERY_TEST_REQUIRED=1`, which the scripts
