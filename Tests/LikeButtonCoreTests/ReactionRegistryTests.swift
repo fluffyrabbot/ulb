@@ -82,7 +82,7 @@ import Testing
         for entry in entries {
             let reaction = entry.reaction
             #expect(ReactionProblem.of(emoji: reaction.emoji, title: reaction.title, among: []) == nil, "\(reaction.title)")
-            #expect(TablerIconSet.byName[reaction.icon.name] != nil, "\(reaction.icon.name)")
+            #expect(ReactionIconSet.contains(reaction.icon.name), "\(reaction.icon.name)")
             #expect(!reaction.isExternal)
             // Its folder's name is read back as its emoji and title.
             let parsed = Reaction.parse(folderName: reaction.folderName)

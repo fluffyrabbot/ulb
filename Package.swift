@@ -24,7 +24,7 @@ var targets: [Target] = [
             .target(name: "CLinuxFileSystem", condition: .when(platforms: [.linux, .android])),
             .target(name: "CWindowsSystem", condition: .when(platforms: [.windows])),
         ],
-        resources: [.copy("Resources/TablerIcons")]
+        resources: [.copy("Resources/TablerIcons"), .copy("Resources/FluentEmoji")]
     ),
     .target(
         name: "LikeButtonHost",

@@ -329,8 +329,8 @@ package struct NativeMessagingHost: Sendable {
             case .emoji:
                 picture = nil
             case .icon(let icon):
-                picture = (TablerIconSet.svg(named: icon.name, fill: icon.tint.hexadecimal)
-                    ?? TablerIconSet.svg(named: "mood-smile", fill: icon.tint.hexadecimal))
+                picture = (ReactionIconSet.svg(named: icon.name, fill: icon.tint.hexadecimal)
+                    ?? ReactionIconSet.svg(named: "mood-smile", fill: icon.tint.hexadecimal))
                     .map { "data:image/svg+xml;base64,\(Data($0.utf8).base64EncodedString())" }
             }
             let menuTitle = style == .emoji ? reaction.emoji.map { "\($0) \(reaction.title)" } ?? reaction.title : reaction.title

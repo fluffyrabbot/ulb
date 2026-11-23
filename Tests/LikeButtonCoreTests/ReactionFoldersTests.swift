@@ -419,6 +419,6 @@ import Testing
         #expect(ReactionIcon.suggestion(emoji: "❤️", title: "Anything") == ReactionIcon(name: "heart", tint: .red))
         #expect(ReactionIcon.suggestion(emoji: "❤", title: "Anything") == ReactionIcon(name: "heart", tint: .red))
         #expect(ReactionIcon.suggestion(emoji: nil, title: "Weekend recipes") == ReactionIcon(name: "tools-kitchen-2", tint: .orange))
-        #expect(ReactionIcon.suggestion(emoji: "🦄", title: "Zzz") == ReactionIcon(name: "mood-smile", tint: .blue))
+        #expect(ReactionIcon.suggestion(emoji: "🦓", title: "Zzz") == ReactionIcon(name: "mood-smile", tint: .blue))
     }
 }
