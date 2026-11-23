@@ -291,7 +291,7 @@ import LikeButtonCore
         try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
         let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: URL(string: "https://example.com/button/"))
         picker.take(try #require(ReactionTemplate.template(identifiedBy: "for-and-against")))
-        picker.toggle(try entry("middle-finger"))
+        picker.toggle(try entry("f-this"))
         picker.toggle(try entry("bait"))
         picker.toggle(try entry("sagittarius"))
         #expect(picker.apply())
@@ -322,17 +322,17 @@ import LikeButtonCore
         #expect(picker.offer(set))
         #expect(picker.stage == .entries)
         #expect(picker.offered == set)
-        #expect(picker.chosen.map(\.id) == ["middle-finger", "thumbs-up", "bait"])
+        #expect(picker.chosen.map(\.id) == ["f-this", "thumbs-up", "bait"])
         #expect(picker.prompt == "The Judge, a button shared with you. Nothing changes until you use it.")
         #expect(picker.summary == "Adds 2 reactions. Removes 4 that hold nothing.")
         // An entry beyond the common ones is shown while it is chosen, so it can be taken back.
-        #expect(picker.sections.flatMap(\.entries).contains(try entry("middle-finger")))
+        #expect(picker.sections.flatMap(\.entries).contains(try entry("bait")))
         #expect(fixture.store.reactions() == Reaction.standard)
 
         #expect(picker.apply())
         #expect(picker.stage == .card)
         #expect(picker.offered == nil)
-        #expect(fixture.store.reactions().map(\.id) == ["middle-finger", "thumbs-up", "bait"])
+        #expect(fixture.store.reactions().map(\.id) == ["f-this", "thumbs-up", "bait"])
     }
 
     @Test func aChangeToWhatWasOfferedMakesItThePersonsOwnChoosing() throws {
@@ -469,7 +469,7 @@ import LikeButtonCore
         _ = try render(window, named: "reaction-picker-templates")
 
         let animals = try #require(ReactionTemplate.template(identifiedBy: "animals"))
-        #expect(picker.offer(ReactionSet(entries: [try entry("middle-finger")] + animals.set.entries, customCount: 2)))
+        #expect(picker.offer(ReactionSet(entries: [try entry("f-this")] + animals.set.entries, customCount: 2)))
         content.layoutSubtreeIfNeeded()
         #expect(content.frame.size == ReactionPickerView.size)
         _ = try render(window, named: "reaction-picker-offered")

@@ -12,7 +12,7 @@ export const reactionRegistry = [
   [8, "😐", "Meh", "disapproval"],
   [9, "👎", "Dislike", "disapproval"],
   [10, "🤮", "Awful", "disapproval"],
-  [11, "🖕", "Middle Finger", "disapproval"],
+  [11, "🖕", "F This", "disapproval"],
   [12, "😢", "Sad", "feeling"],
   [13, "😮", "Wow", "feeling"],
   [14, "😡", "Angry", "feeling"],

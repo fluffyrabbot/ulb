@@ -44,7 +44,7 @@ import Testing
 
     @Test func aCodeIsTheVersionTheCountOfAPersonsOwnAndTheEntriesNumbers() throws {
         #expect(ReactionSet.standard.code == "1.0.1.2.3.4.5")
-        #expect(ReactionSet(entries: try entries("middle-finger", "thumbs-up", "bait"), customCount: 2).code == "1.2.11.1.24")
+        #expect(ReactionSet(entries: try entries("f-this", "thumbs-up", "bait"), customCount: 2).code == "1.2.11.1.24")
         #expect(ReactionSet(entries: []).code == "1.0")
     }
 
@@ -55,7 +55,7 @@ import Testing
             ReactionSet(entries: [], customCount: 7),
             ReactionSet(entries: ReactionRegistry.entries, customCount: 3),
             ReactionSet(entries: ReactionRegistry.entries.reversed()),
-            ReactionSet(entries: try entries("middle-finger", "thumbs-up", "bait"), customCount: 2),
+            ReactionSet(entries: try entries("f-this", "thumbs-up", "bait"), customCount: 2),
         ]
         for set in sets {
             #expect(ReactionSet(code: set.code) == set, "\(set.code)")

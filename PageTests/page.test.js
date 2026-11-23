@@ -143,7 +143,7 @@ for (const engine of engines) {
       const shared = page.locator("#shared-set");
       await shared.waitFor({ state: "visible" });
       assert.equal(await shared.getByRole("heading").textContent(), "The Judge");
-      assert.deepEqual(await shared.locator(".shared-set-name").allTextContents(), ["Middle Finger", "Like", "Bait", "by hand"]);
+      assert.deepEqual(await shared.locator(".shared-set-name").allTextContents(), ["F This", "Like", "Bait", "by hand"]);
       assert.equal(await shared.locator(".shared-set-more .shared-set-symbol").textContent(), "+2");
       assert.equal(
         await shared.locator("#shared-set-lines").textContent(),

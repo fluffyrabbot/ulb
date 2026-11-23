@@ -510,10 +510,14 @@ the browser tests use both, and leave a person's store and settings alone.
   at all, is a person's choice, so the core holds a registry of reactions to choose
   from (`ReactionRegistry`): 142 entries under eight meanings (approval and
   disapproval, each graded, feelings, purposes, verdicts, topics, animals and
-  astrology). The 63 common ones are what is shown before any search, the twelve signs
+  astrology). The 57 common ones are what is shown before any search, the twelve signs
   of the zodiac and a dozen animals among them; the rest are found by searching, by
   the beginning of a word of a title or keyword, by a meaning or by the emoji itself.
-  The one rude entry is found only so. A set (`ReactionSet`) is the entries of a
+  Few ways to be against are among the common ones, since people seldom keep what
+  they dislike: only those with an appeal all the same, for proof, for teasing a
+  friend or for the strange (Receipts, F This, Cursed and Clown). The graded
+  dislikes and the other verdicts are found by searching, and the Verdicts template
+  is made of what is worth bringing up again. A set (`ReactionSet`) is the entries of a
   button in order and a count of the reactions the person made themselves, and its
   code is those numbers with dots between, `1.0.1.2.3.4.5` for the standard set: short
   enough for a web address, and with nothing in it a person wrote, since a reaction
