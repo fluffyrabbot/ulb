@@ -115,6 +115,7 @@ extension ItemStore {
     /// button's are what a person files under, each in its own place.
     @discardableResult
     public func groupReactions(_ identifiers: [String], with target: String) throws -> ReactionGroup? {
+        try ensureNotBeingMoved()
         let external = Set(reactions().filter(\.isExternal).map(\.id))
         guard external.contains(target) else { throw StoreError.unknownReaction(target) }
         var groups = recordedReactionGroups()
@@ -144,6 +145,7 @@ extension ItemStore {
     /// Takes a reaction out of the group it is in, so it is shown by itself again. A
     /// group left with fewer than two members is one no longer.
     public func removeReactionFromGroup(_ identifier: String) throws {
+        try ensureNotBeingMoved()
         var groups = recordedReactionGroups()
         guard groups.contains(where: { $0.members.contains(identifier) }) else { return }
         for index in groups.indices { groups[index].members.removeAll { $0 == identifier } }
@@ -152,6 +154,7 @@ extension ItemStore {
 
     /// Parts a group: each of its reactions is shown by itself again.
     public func removeReactionGroup(_ identifier: String) throws {
+        try ensureNotBeingMoved()
         let groups = recordedReactionGroups()
         guard groups.contains(where: { $0.id == identifier }) else { return }
         try writeReactionGroups(groups.filter { $0.id != identifier })

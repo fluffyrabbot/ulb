@@ -683,6 +683,36 @@ import LikeButtonCore
         #expect(!FileManager.default.fileExists(atPath: temporary.directory.appending(path: "Unplugged").path(percentEncoded: false)))
     }
 
+    @Test func aStoreBeingMovedIsOfferedToNoOneAndStoresNothing() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        // The marker the process that moves a store keeps in it (see `ItemStore.isBeingMoved(now:)`).
+        let marker = temporary.store.rootDirectory.appending(path: ".moving")
+        try Data("elsewhere\n".utf8).write(to: marker)
+
+        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(listed.outcome == .failure(.storeBeingMoved))
+        // The browser still learns how the record stands, for its switches.
+        #expect(listed.recordsExternalReactions == true)
+        let saved = await host.reply(to: message(
+            #"{"version":1,"action":"save","reaction":"thumbs-up","kind":"text","text":"late"}"#
+        ))
+        #expect(saved.outcome == .failure(.storeBeingMoved))
+        let liked = await host.reply(to: message(
+            #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/someone/status/1"}"#
+        ))
+        #expect(liked.outcome == .failure(.storeBeingMoved))
+        #expect(try temporary.store.items().isEmpty)
+        #expect(temporary.store.reactions().allSatisfy { !$0.isExternal })
+
+        // Once the move is done with, the store takes what it is given again.
+        try FileManager.default.removeItem(at: marker)
+        let afterwards = await host.reply(to: message(
+            #"{"version":1,"action":"save","reaction":"thumbs-up","kind":"text","text":"kept"}"#
+        ))
+        #expect(afterwards.outcome == BrowserReply(ok: true, saved: "text"))
+    }
+
     @Test func aSwitchThatSaysTooLittleSetsNothing() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)

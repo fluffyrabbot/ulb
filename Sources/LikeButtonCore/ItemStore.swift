@@ -29,6 +29,9 @@ public struct ItemStore: Sendable {
         case nameTaken(String)
         /// The store's only reaction cannot be removed.
         case lastReaction
+        /// The store is being moved to another folder, and takes nothing until that is
+        /// done (see `isBeingMoved(now:)`).
+        case beingMoved
     }
 
     /// The extended attribute holding an item's record: how and when it was captured.
@@ -73,6 +76,7 @@ public struct ItemStore: Sendable {
         application: SourceApplication? = nil,
         date: Date = Date()
     ) throws -> Item {
+        try ensureNotBeingMoved()
         // The reaction as its folder is now: it may have been renamed since it was read.
         guard let reaction = reactions().first(where: { $0.id == reaction.id }) else {
             throw StoreError.unknownReaction(reaction.id)
@@ -96,6 +100,8 @@ public struct ItemStore: Sendable {
 
             let folder = folder(of: reaction)
             let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
+            // Asked again: staging a large file takes a while, and a move may have begun.
+            try ensureNotBeingMoved()
             let placed = try Self.place(file, in: folder, stem: stem, fileExtension: fileExtension)
             return try item(at: placed, reaction: reaction)
         }
@@ -349,6 +355,7 @@ public struct ItemStore: Sendable {
     /// from its new place; an item already under that reaction is returned as it is.
     @discardableResult
     public func move(_ item: Item, to reactionIdentifier: String) throws -> Item {
+        try ensureNotBeingMoved()
         let destination = try currentReaction(reactionIdentifier, among: reactions())
         guard item.reactionIdentifier != destination.id else { return item }
         let file = fileURL(of: item)
@@ -385,6 +392,7 @@ public struct ItemStore: Sendable {
     /// save is, so no reader takes a half-written file for an item.
     @discardableResult
     public func copy(_ item: Item, to reactionIdentifier: String) throws -> Item {
+        try ensureNotBeingMoved()
         let destination = try currentReaction(reactionIdentifier, among: reactions())
         let file = fileURL(of: item)
         let fileManager = FileManager.default
@@ -396,6 +404,7 @@ public struct ItemStore: Sendable {
             let record = Record(version: Self.recordVersion, captureDate: Self.milliseconds(of: item.captureDate), provenance: item.provenance)
             try Self.writeMetadata(record: record, on: copied, allowOnlyLackOfRoom: false)
             let name = file.lastPathComponent as NSString
+            try ensureNotBeingMoved()
             let placed = try Self.place(copied, in: folder(of: destination), stem: name.deletingPathExtension, fileExtension: name.pathExtension)
             return try self.item(at: placed, reaction: destination)
         }
@@ -407,7 +416,8 @@ public struct ItemStore: Sendable {
     /// the Trash keeps it, when the Trash says (see `Trash.move`).
     @discardableResult
     public func remove(_ item: Item) throws -> URL? {
-        try moveToTrash(fileURL(of: item))
+        try ensureNotBeingMoved()
+        return try moveToTrash(fileURL(of: item))
     }
 
     /// Puts a removed item back: moves its file from where the Trash kept it into its
@@ -416,6 +426,7 @@ public struct ItemStore: Sendable {
     /// with the date and provenance it had.
     @discardableResult
     public func restore(_ item: Item, from trashed: URL) throws -> Item {
+        try ensureNotBeingMoved()
         let reaction = try currentReaction(item.reactionIdentifier, among: reactions())
         guard FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) else {
             throw StoreError.fileNotFound(trashed)
@@ -469,4 +480,18 @@ public struct ItemStore: Sendable {
     }()
 
     static let decoder = JSONDecoder()
+}
+
+extension ItemStore.StoreError: LocalizedError {
+    /// What a person is told when the store refuses something.
+    public var errorDescription: String? {
+        switch self {
+        case .fileNotFound(let file): "“\(file.lastPathComponent)” is no longer there."
+        case .unknownReaction: "That reaction is no longer there."
+        case .noFreeName(let stem): "No name is free for “\(stem)” in its folder."
+        case .nameTaken(let name): "A folder named \(name) is already in the store."
+        case .lastReaction: "The button needs at least one reaction."
+        case .beingMoved: "Your items are being moved to another folder. Try again when that is done."
+        }
+    }
 }

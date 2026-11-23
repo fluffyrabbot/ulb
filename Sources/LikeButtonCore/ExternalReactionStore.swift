@@ -14,6 +14,7 @@ extension ItemStore {
     /// browser starts a host for each request and two likes may come together, so one
     /// process at a time does this, as for making a store ready.
     func makeReaction(holding external: ExternalReaction) throws -> Reaction {
+        try ensureNotBeingMoved()
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
         return try withPreparationLock {
@@ -69,6 +70,7 @@ extension ItemStore {
         application: SourceApplication? = nil,
         date: Date = Date()
     ) throws -> [Item] {
+        try ensureNotBeingMoved()
         let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
         guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
         let captures = copies.isEmpty
@@ -93,6 +95,7 @@ extension ItemStore {
     /// stays. Returns how many were moved.
     @discardableResult
     public func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
+        try ensureNotBeingMoved()
         guard let reaction = reaction(holding: external) else { return 0 }
         let files = files(under: reaction, recording: subject, of: external)
         for file in files {

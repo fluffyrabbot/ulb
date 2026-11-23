@@ -28,10 +28,10 @@ public enum StoreFolderContents: Equatable, Sendable {
 }
 
 extension ItemStore {
-    /// The entries of the root left behind when the store moves: a preparation lock and
-    /// the staging of saves are a process's own, and the Finder's record of a window is
-    /// the folder's.
-    static let entriesNotMoved: Set<String> = [preparationLockName, incomingDirectoryName, ".DS_Store"]
+    /// The entries of the root left behind when the store moves: a preparation lock, the
+    /// staging of saves and the mark of the move are a process's own, and the Finder's
+    /// record of a window is the folder's.
+    static let entriesNotMoved: Set<String> = [preparationLockName, incomingDirectoryName, moveMarkerName, ".DS_Store"]
 
     /// Moves everything the store holds into `destination`, which must hold nothing
     /// that is not hidden, and removes the store's folder once nothing is left in it.
@@ -39,8 +39,11 @@ extension ItemStore {
     /// Either everything is moved or nothing is. On one volume each entry is renamed,
     /// and those renamed are put back if one cannot be. Onto another volume every
     /// entry is copied first, with the attributes that record where its items came
-    /// from, and the originals are removed only once every copy is made; a copy that
-    /// fails removes those made.
+    /// from, and the originals are removed only once every copy is made and holds
+    /// everything its original does; a copy that fails removes those made.
+    ///
+    /// The store is marked as being moved for as long as this takes, so that no other
+    /// process puts into it what the move would leave behind (see `isBeingMoved(now:)`).
     ///
     /// - Parameter isOnSameVolume: whether `destination` is on the store's volume;
     ///   nil to ask the file system, which, where it cannot say, is taken as no.
@@ -48,9 +51,76 @@ extension ItemStore {
         guard StoreFolderContents.of(destination) == .empty else {
             throw CocoaError(.fileWriteFileExists, userInfo: [NSURLErrorKey: destination])
         }
-        try moveEntries(to: destination, isOnSameVolume: isOnSameVolume ?? Self.isOnSameVolume(rootDirectory, destination))
+        try whileMarkedAsBeingMoved(to: destination) {
+            try moveEntries(to: destination, isOnSameVolume: isOnSameVolume ?? Self.isOnSameVolume(rootDirectory, destination))
+        }
         removeRootIfLeftEmpty()
     }
+
+    // MARK: - The mark of a store being moved
+
+    /// The hidden file in the root that is there while the store is being moved, and
+    /// that names where to.
+    static let moveMarkerName = ".moving"
+    /// How often the process that moves a store writes its marker again.
+    static let moveMarkerRefreshInterval: TimeInterval = 2
+    /// The age at which a marker is taken to be left by a process that died.
+    static let staleMoveMarkerAge: TimeInterval = 10
+
+    var moveMarker: URL { rootDirectory.appending(path: Self.moveMarkerName) }
+
+    /// Whether the store is being moved to another folder (see `move(to:)`).
+    ///
+    /// A move onto another volume copies every folder and then removes the original, so
+    /// an item put into the store meanwhile would be removed with its folder and be in
+    /// no copy. Any process may put one in: a browser starts a host of its own for each
+    /// request. So the process that moves a store marks it for as long as the move takes,
+    /// and nothing is saved, moved, removed or made in a store so marked (see
+    /// `ensureNotBeingMoved()`); it is still read.
+    ///
+    /// The marker is written again every few seconds while the move runs, and one not
+    /// written for longer was left by a process that died: the store is then used again,
+    /// since one that takes nothing ever after is worse than one half moved.
+    public func isBeingMoved(now: Date = Date()) -> Bool {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: moveMarker.path(percentEncoded: false))
+        guard let written = attributes?[.modificationDate] as? Date else { return false }
+        return now.timeIntervalSince(written) <= Self.staleMoveMarkerAge
+    }
+
+    /// Throws `StoreError.beingMoved` while the store is being moved.
+    func ensureNotBeingMoved() throws {
+        if isBeingMoved() { throw StoreError.beingMoved }
+    }
+
+    /// Writes the marker, or writes it again, which makes it new.
+    func writeMoveMarker(naming destination: URL) throws {
+        try Data("\(destination.path(percentEncoded: false))\n".utf8).write(to: moveMarker)
+    }
+
+    /// Runs `body` with the store marked as being moved to `destination`, the marker
+    /// kept new for as long as `body` takes and removed when it ends.
+    func whileMarkedAsBeingMoved<Result>(
+        to destination: URL, refreshingEvery interval: TimeInterval = ItemStore.moveMarkerRefreshInterval,
+        _ body: () throws -> Result
+    ) throws -> Result {
+        try writeMoveMarker(naming: destination)
+        // The marker is written again and removed on one queue, so that it is never
+        // written once more after it was removed.
+        let queue = DispatchQueue(label: "\(StoreLocation.reverseDomainName).move-marker")
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [self] in try? writeMoveMarker(naming: destination) }
+        timer.resume()
+        defer {
+            queue.sync {
+                timer.cancel()
+                try? FileManager.default.removeItem(at: moveMarker)
+            }
+        }
+        return try body()
+    }
+
+    // MARK: - Moving the entries
 
     /// Moves every entry of the root into `destination`, all or none (see `move(to:)`).
     func moveEntries(to destination: URL, isOnSameVolume sameVolume: Bool) throws {
@@ -83,11 +153,31 @@ extension ItemStore {
                     copied.append(target)
                     try Self.copyRecords(from: entry, to: target)
                 }
+                // A save that had found the store unmarked may have put its item into a
+                // folder after that folder was copied.
+                for entry in entries {
+                    try Self.copyWhatArrivedLater(in: entry, to: destination.appending(path: entry.lastPathComponent))
+                }
             } catch {
                 for copy in copied { try? fileManager.removeItem(at: copy) }
                 throw error
             }
             for entry in entries { try? fileManager.removeItem(at: entry) }
+        }
+    }
+
+    /// Copies into `copy` whatever `original` holds that its copy does not, with the
+    /// attributes a copy must carry: what was put into a folder after it was copied.
+    /// Nothing the copy already holds is written again.
+    static func copyWhatArrivedLater(in original: URL, to copy: URL) throws {
+        let fileManager = FileManager.default
+        guard let enumerator = fileManager.enumerator(atPath: original.path(percentEncoded: false)) else { return }
+        while let relative = enumerator.nextObject() as? String {
+            let arrived = original.appending(path: relative)
+            let target = copy.appending(path: relative)
+            guard !fileManager.fileExists(atPath: target.path(percentEncoded: false)) else { continue }
+            try fileManager.copyItem(at: arrived, to: target)
+            try copyRecords(from: arrived, to: target)
         }
     }
 
