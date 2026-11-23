@@ -90,3 +90,68 @@ public struct Item: Identifiable, Sendable, Equatable {
         self.captureDate = captureDate
     }
 }
+
+/// What an item is, as the history's sidebar sorts items by it and as programs outside
+/// the application are told it.
+public enum ItemKind: String, CaseIterable, Hashable, Sendable {
+    case images, videos, links, text, files
+
+    /// The kind of an item: a file is a video when its name says it is one.
+    public init(of item: Item) {
+        switch item.payload {
+        case .image: self = .images
+        case .file(let fileName): self = VideoFormat.isVideo(fileName: fileName) ? .videos : .files
+        case .link: self = .links
+        case .text: self = .text
+        }
+    }
+
+    /// The kind named by what one item of it is called (see `name`).
+    public init?(name: String) {
+        guard let kind = Self.allCases.first(where: { $0.name == name }) else { return nil }
+        self = kind
+    }
+
+    /// What one item of the kind is called, in lower case, as an export and the
+    /// Model Context Protocol server write it: `image`, `video`, `link`, `text`, `file`.
+    public var name: String {
+        switch self {
+        case .images: "image"
+        case .videos: "video"
+        case .links: "link"
+        case .text: "text"
+        case .files: "file"
+        }
+    }
+}
+
+extension Item {
+    /// The site an item came from: the host of the page it was on, else of its own
+    /// address, else of the address a link leads to (see `site(of:)`). So an image
+    /// saved from a post is of the site of the post, not of the server that holds its file.
+    public var site: String? {
+        var link: URL?
+        if case .link(let url) = payload { link = url }
+        return [provenance.pageURL, provenance.sourceURL, link].lazy.compactMap { $0.flatMap(Item.site(of:)) }.first
+    }
+
+    /// The site an address is of: its host in lower case, without a leading `www.`.
+    public static func site(of address: URL) -> String? {
+        guard let host = address.host(), !host.isEmpty else { return nil }
+        let name = host.lowercased()
+        return name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
+    }
+
+    /// The words a search looks in: the item's path, title, page, application, web
+    /// addresses and text.
+    public var searchableText: String {
+        var parts = [id, provenance.title, provenance.pageTitle, provenance.application?.name]
+        parts += [provenance.sourceURL?.absoluteString, provenance.pageURL?.absoluteString]
+        switch payload {
+        case .link(let url): parts.append(url.absoluteString)
+        case .text(let text): parts.append(text)
+        case .image, .file: break
+        }
+        return parts.compactMap { $0 }.joined(separator: "\n")
+    }
+}

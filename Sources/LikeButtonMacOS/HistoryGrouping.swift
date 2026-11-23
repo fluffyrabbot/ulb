@@ -138,16 +138,12 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     /// image saved from a post is under the site of the post, not of the server that
     /// holds its file.
     static func site(of item: Item) -> String? {
-        var link: URL?
-        if case .link(let url) = item.payload { link = url }
-        return [item.provenance.pageURL, item.provenance.sourceURL, link].lazy.compactMap { $0.flatMap(site(of:)) }.first
+        item.site
     }
 
-    /// The site an address is of: its host in lower case, without a leading `www.`.
+    /// The site an address is of (see `Item.site(of:)`).
     static func site(of address: URL) -> String? {
-        guard let host = address.host(), !host.isEmpty else { return nil }
-        let name = host.lowercased()
-        return name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
+        Item.site(of: address)
     }
 
     /// The application an item came from: the one it was dragged out of or the browser
