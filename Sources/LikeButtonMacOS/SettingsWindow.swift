@@ -58,6 +58,8 @@ final class SettingsWindow: NSWindow {
     ///   - updateController: manages app updates; nil for an unconfigured controller.
     ///   - registrationStatus: inspects existing browser host manifests when the
     ///     Browser pane appears; nil to leave registration status unread until clicked.
+    ///   - chooseReactions: opens the choosing of the button's reactions, which the
+    ///     Reactions pane leads to.
     ///   - registerWithBrowsers: registers the application with the browsers in use
     ///     and says which, as `BrowserIntegration.install` does.
     init(
@@ -73,6 +75,7 @@ final class SettingsWindow: NSWindow {
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
+        chooseReactions: @escaping () -> Void = {},
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
@@ -117,7 +120,7 @@ final class SettingsWindow: NSWindow {
                     as: pane
                 )
             case .reactions:
-                controller = hosting(ReactionsView(catalog: catalog), as: pane)
+                controller = hosting(ReactionsView(catalog: catalog, chooseReactions: chooseReactions), as: pane)
             case .browser:
                 controller = hosting(
                     BrowserSettingsView(

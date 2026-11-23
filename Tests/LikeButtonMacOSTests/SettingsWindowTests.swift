@@ -404,4 +404,39 @@ import LikeButtonHost
             #expect(bitmap.pixelsWide >= Int(SettingsPane.width))
         }
     }
+
+    @Test func theReactionsPaneLeadsToTheChoosingOfReactions() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let clickController = ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store))
+        var openings = 0
+        let window = SettingsWindow(catalog: catalog, clickController: clickController, chooseReactions: { openings += 1 }) {
+            BrowserIntegration.Installation()
+        }
+        defer { window.close() }
+        window.pane = .reactions
+        window.orderFrontRegardless()
+        try await settle(window) { self.fittingHeight(of: window) > 200 }
+
+        // The pane tells a test process nothing of its controls, so the button is
+        // pressed where it is drawn: at the foot of the pane, the second from the
+        // left, after Add Reaction. A press that lands on neither changes nothing.
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 228, y: 32), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        #expect(openings == 0)
+        window.sendEvent(try mouse(.leftMouseDown))
+        window.sendEvent(try mouse(.leftMouseUp))
+        try await settle(window) { openings > 0 }
+        #expect(openings == 1)
+        // It was not Add Reaction that was pressed.
+        #expect(catalog.reactions == Reaction.standard)
+        _ = try render(window, named: "settings-reactions-choose")
+    }
 }
