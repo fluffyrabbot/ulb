@@ -24,10 +24,16 @@ enum ReactionArtwork {
         case .emoji(let emoji):
             return emojiImage(emoji, side: side)
         case .icon(let icon):
-            return TablerIcons.image(named: icon.name, color: icon.tint.color, side: side)
+            return image(ofIconNamed: icon.name, color: icon.tint.color, side: side)
                 ?? TablerIcons.image(named: "mood-smile", color: icon.tint.color, side: side)
                 ?? emojiImage("•", side: side)
         }
+    }
+
+    /// An icon of either set a reaction may be drawn from (`ReactionIconSet`), in a
+    /// colour and a square of `side` points; nil for a name neither has.
+    static func image(ofIconNamed name: String, color: NSColor, side: CGFloat) -> NSImage? {
+        TablerIcons.image(named: name, color: color, side: side) ?? FluentEmojiIcons.image(named: name, color: color, side: side)
     }
 
     private static func emojiImage(_ emoji: String, side: CGFloat) -> NSImage {

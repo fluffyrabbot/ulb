@@ -19,7 +19,7 @@ enum AboutPanel {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         return NSAttributedString(
-            string: "A floating reaction button and local archive in ordinary files.\nIcons from Tabler (MIT licence).",
+            string: "A floating reaction button and local archive in ordinary files.\nIcons from Tabler and animals from Fluent UI Emoji (both MIT licence).",
             attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
                 .foregroundColor: NSColor.secondaryLabelColor,

@@ -445,12 +445,12 @@ struct SymbolPicker: View {
             }
             TextField("Search icons", text: $search)
                 .textFieldStyle(.roundedBorder)
-            let icons = TablerIconSet.search(search)
+            let icons = ReactionIconSet.search(search)
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 8), spacing: 4, pinnedViews: [.sectionHeaders]) {
                     if search.trimmingCharacters(in: .whitespaces).isEmpty {
                         Section {
-                            ForEach(TablerIconSet.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
+                            ForEach(ReactionIconSet.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
                         } header: {
                             gridHeading("Suggested")
                         }
@@ -465,7 +465,7 @@ struct SymbolPicker: View {
                 }
             }
             .frame(height: 240)
-            Text(icons.count == 1 ? "1 icon" : "\(icons.count) icons from Tabler")
+            Text(icons.count == 1 ? "1 icon" : "\(icons.count) icons from Tabler and Fluent UI Emoji")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -480,14 +480,14 @@ struct SymbolPicker: View {
             .background(.background)
     }
 
-    private func iconButton(_ icon: TablerIcon, of reaction: Reaction) -> some View {
+    private func iconButton(_ icon: ReactionIconSet.Icon, of reaction: Reaction) -> some View {
         Button {
             var edited = reaction
             edited.icon.name = icon.name
             catalog.update(edited)
         } label: {
             Group {
-                if let image = TablerIcons.image(named: icon.name, color: reaction.icon.tint.color, side: 22) {
+                if let image = ReactionArtwork.image(ofIconNamed: icon.name, color: reaction.icon.tint.color, side: 22) {
                     Image(nsImage: image)
                 }
             }
