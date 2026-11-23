@@ -188,6 +188,9 @@ extension ItemStore {
     @discardableResult
     public func prepareReactions() throws -> [Reaction] {
         if let reactions = reactionsIfPrepared() { return reactions }
+        // A store being moved on one volume is for a moment a root with part of its
+        // folders, which must not be taken for a store to make ready.
+        try ensureNotBeingMoved()
         try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
         return try withPreparationLock {
             // Another process may have made the store ready while this one waited.
@@ -292,6 +295,7 @@ extension ItemStore {
     /// Makes a reaction, placed last.
     @discardableResult
     public func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
+        try ensureNotBeingMoved()
         let current = reactions()
         if let problem = ReactionProblem.of(emoji: emoji, title: title, among: current) { throw problem }
         var used = Set(current.map(\.id))
@@ -311,6 +315,7 @@ extension ItemStore {
     /// its name changes. Returns the reaction as it now is.
     @discardableResult
     public func updateReaction(_ edited: Reaction) throws -> Reaction {
+        try ensureNotBeingMoved()
         let current = reactions()
         let existing = try currentReaction(edited.id, among: current)
         if let problem = ReactionProblem.of(emoji: edited.emoji, title: edited.title, among: current, excluding: edited.id) {
@@ -337,6 +342,7 @@ extension ItemStore {
 
     /// Gives a reaction a picture, as PNG data, or takes its picture away with nil.
     public func setImage(_ data: Data?, of identifier: String) throws {
+        try ensureNotBeingMoved()
         let reaction = try currentReaction(identifier, among: reactions())
         let file = imageFile(of: reaction)
         if let data {
@@ -348,6 +354,7 @@ extension ItemStore {
 
     /// Puts the reactions in the order the identifiers are listed; any left out follow.
     public func reorderReactions(_ identifiers: [String]) throws {
+        try ensureNotBeingMoved()
         let current = reactions().map(\.id)
         let listed = identifiers.filter(current.contains)
         try writeReactionOrder(listed + current.filter { !listed.contains($0) })
@@ -357,6 +364,7 @@ extension ItemStore {
     /// moved into that reaction's folder, renamed when a name is taken there. The last
     /// reaction of the button cannot be removed.
     public func removeReaction(_ identifier: String, movingItemsTo destination: String? = nil) throws {
+        try ensureNotBeingMoved()
         let current = reactions()
         let reaction = try currentReaction(identifier, among: current)
         guard reaction.isExternal || current.filter({ !$0.isExternal }).count > 1 else { throw StoreError.lastReaction }

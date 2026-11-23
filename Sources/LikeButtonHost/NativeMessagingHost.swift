@@ -298,6 +298,10 @@ package struct NativeMessagingHost: Sendable {
         var reply: BrowserReply
         if isStoreMissing {
             reply = .failure(.storeMissing)
+        } else if store.isBeingMoved() {
+            // Nothing is put into a store on its way to another folder, and what is
+            // left of it meanwhile is not the reactions to offer.
+            reply = .failure(.storeBeingMoved)
         } else {
             // A browser may ask before the application ever ran, and of several hosts at
             // once: the store is made ready as the application would, by one of them.

@@ -251,6 +251,8 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     /// The folder the person chose to keep the store in is not there, as on a disk not
     /// connected, so nothing is stored until it is back or another is chosen.
     case storeMissing
+    /// The store is being moved to another folder, and takes nothing until that is done.
+    case storeBeingMoved
     case missingExternalReaction
     case unknownExternalReaction(String)
     /// The address names nothing the external reaction is given to.
@@ -285,6 +287,7 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
         case .storeFailed: "The item could not be stored."
         case .storeMissing:
             "The folder your items are kept in cannot be found. Open Universal Like Button to find it or choose another."
+        case .storeBeingMoved: "Your items are being moved to another folder. Try again when that is done."
         case .missingExternalReaction: "The request does not say which reaction was given."
         case .unknownExternalReaction(let identifier):
             "The reaction \"\(identifier)\" is not one this application records. Update the application."

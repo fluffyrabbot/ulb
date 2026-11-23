@@ -105,6 +105,7 @@ extension ItemStore {
     /// process that waits to make the store ready reads it half changed.
     @discardableResult
     public func apply(_ set: ReactionSet) throws -> ReactionSetChange {
+        try ensureNotBeingMoved()
         try prepareReactions()
         return try withPreparationLock {
             let change = ReactionSetChange(applying: set, to: reactions(), itemCount: itemCount(of:))

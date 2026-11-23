@@ -138,10 +138,6 @@ final class ReactionCatalog {
             return result
         } catch let problem as ReactionProblem {
             lastProblem = problem.message
-        } catch ItemStore.StoreError.nameTaken(let name) {
-            lastProblem = "A folder named \(name) is already in the store."
-        } catch ItemStore.StoreError.lastReaction {
-            lastProblem = "The button needs at least one reaction."
         } catch {
             lastProblem = error.localizedDescription
         }
