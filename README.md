@@ -82,7 +82,7 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   History, Save Clipboard As, Hide Button or Show Button, Settings…, Getting Started…,
   Check for Updates…
   (powered by Sparkle 2 when configured with an HTTPS appcast feed and EdDSA public key),
-  and About Universal Like Button (which shows the version and Tabler attribution). Command-W closes a
+  and About Universal Like Button (which shows the version and the icons' attribution). Command-W closes a
   window, and in a text being edited, such as a reaction's name or the history's
   search, Command-X, C, V, A, Z and Shift-Command-Z cut, copy, paste, select all, take
   back and make again.
@@ -94,7 +94,7 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   items offers to move them to another reaction first; either way its folder goes to
   the Trash.
 - Show Reactions As, in the General pane, switches every reaction between its emoji
-  and its icon from the Tabler set, on the button, in the menus, in the history and in
+  and its icon from the Tabler set, or for an animal its picture from Fluent UI Emoji, on the button, in the menus, in the history and in
   the browser. A reaction with a picture shows it either way; one without an emoji
   shows its icon either way.
 - The history has a sidebar of every reaction and of every kind there is anything of
@@ -454,13 +454,13 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started, the window a button's reactions are chosen in and the card of a button, the Rates pane's chart, how reactions and Tabler icons are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
-| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the import of the Tabler icons and the verification of a Linux and a Windows machine. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started, the window a button's reactions are chosen in and the card of a button, the Rates pane's chart, how reactions, Tabler icons and the pictures of Fluent UI Emoji are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
+| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the imports of the Tabler icons and of the pictures of Fluent UI Emoji, and the verification of a Linux and a Windows machine. |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
 | `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; what the service worker keeps of that count while the browser runs; and the script that tells of a copy made on a page, while the application notes where copies come from. |
@@ -604,6 +604,25 @@ the browser tests use both, and leave a person's store and settings alone.
   the system's named colours, which follow dark mode; the browser gets their
   light-appearance values. Emoji or icons is a user default, `SymbolStyle`, which the
   browser's helper reads too.
+- **The animals are pictures of Fluent UI Emoji.** Tabler, at its latest version, has
+  icons of eleven of the registry's forty-five animals, and of nine other permissive
+  sets looked at none has a fox, a monkey or a goat. Microsoft's Fluent UI Emoji
+  (github.com/microsoft/fluentui-emoji, MIT licence, notice in
+  `Sources/LikeButtonCore/Resources/FluentEmoji/LICENSE`) draws every emoji in one
+  colour in its High Contrast style, so forty-three animals take their pictures from
+  it, each the picture of the entry's own emoji and named `fluent-` and the animal;
+  the spider and the deer keep Tabler's icons, since their pictures there are stroked
+  and masked and not plainly filled. A picture is kept as the shapes it fills, each
+  as path data of absolute moves, lines, cubic curves and closes with its fill rule
+  (`fluent-emoji.json`, 154 KB, with the commit it was taken at), which
+  `python3 -I Scripts/import-fluent-emoji.py <checkout> <commit>` writes from a
+  checkout of that repository and refuses to write for anything a filled shape cannot
+  say. The core reads it with nothing of the platform (`FluentEmojiSet`), writes it as
+  SVG for the browser and gives the application its steps to draw; `ReactionIconSet`
+  finds an icon by name in either set, and the settings list both. Drawn in a square
+  half a unit larger all round than its own 32, a picture stands as large as a Tabler
+  icon beside it, with a lighter line. A reaction made by hand with an animal's emoji
+  is suggested that animal's picture.
 - **The browser learns of changed reactions from a revision.** Every reply from the
   application carries a digest of the reactions as the browser draws them: a 64-bit
   FNV-1a hash, which tells one state from another and needs no library on any
