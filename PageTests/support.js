@@ -80,3 +80,18 @@ export const engines = [
   { name: "Chromium", browserType: chromium, executablePath: cachedExecutable(chromium) },
   { name: "WebKit", browserType: webkit, executablePath: cachedExecutable(webkit) },
 ];
+
+/**
+ * Whether every test must run: `LIKE_BUTTON_EVERY_TEST_REQUIRED=1`, which the scripts
+ * that verify a machine set. A journey left out for want of a browser is reported as
+ * passed over, and a run of such journeys ends well; so where every test is required,
+ * the want of a browser is an error and the run fails.
+ */
+export const isEveryTestRequired = process.env.LIKE_BUTTON_EVERY_TEST_REQUIRED === "1";
+
+if (isEveryTestRequired) {
+  const missing = engines.filter((engine) => !engine.executablePath).map((engine) => engine.name);
+  if (missing.length > 0) {
+    throw new Error(`Every test is required, and no ${missing.join(" or ")} build is installed for Playwright.`);
+  }
+}

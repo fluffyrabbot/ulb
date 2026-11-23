@@ -38,6 +38,18 @@ export const notBuiltReason =
     ? "the application is not built; run xcodebuild first"
     : "the host is not built; run swift build --product like-button-host first";
 
+/**
+ * Whether every test must run: `LIKE_BUTTON_EVERY_TEST_REQUIRED=1`, which the scripts
+ * that verify a machine set. A test left out for want of the host or of a browser is
+ * reported as passed over, and a run of such tests ends well; so where every test is
+ * required, the want of either is an error and the run fails.
+ */
+export const isEveryTestRequired = process.env.LIKE_BUTTON_EVERY_TEST_REQUIRED === "1";
+
+if (isEveryTestRequired && !hostIsBuilt) {
+  throw new Error(`Every test is required, and ${notBuiltReason} (${hostExecutable}).`);
+}
+
 export async function readManifest() {
   return JSON.parse(await readFile(path.join(extensionDirectory, "manifest.json"), "utf8"));
 }
@@ -223,14 +235,24 @@ export async function startServer(routes = {}) {
 
 /**
  * The Chromium build to drive: the one this Playwright version expects, or failing
- * that the newest one already in Playwright's cache, so no download is needed.
+ * that the newest one already in Playwright's cache, so no download is needed. Null
+ * when the cache has none; an error then, where every test is required.
  */
 export function chromiumExecutable() {
+  const found = cachedChromiumExecutable();
+  if (!found && isEveryTestRequired) {
+    throw new Error("Every test is required, and no Chromium build is installed for Playwright.");
+  }
+  return found;
+}
+
+function cachedChromiumExecutable() {
   const expected = chromium.executablePath();
   if (existsSync(expected)) return expected;
   const match = expected.match(/^(.*[\\/])chromium-(\d+)([\\/].*)$/);
   if (!match) return null;
   const [, cache, , rest] = match;
+  if (!existsSync(cache)) return null;
   const revisions = readdirSync(cache)
     .map((name) => /^chromium-(\d+)$/.exec(name)?.[1])
     .filter(Boolean)
