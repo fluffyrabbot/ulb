@@ -7,13 +7,19 @@ import LikeButtonCore
 @MainActor
 @Suite struct StoreWatcherTests {
     /// Waits, letting the main queue run, until `condition` holds or the time is up.
+    ///
+    /// The time counted is only the time this test is given the main queue: it is
+    /// spent in pauses of 50 milliseconds, as many as `seconds` holds. The watcher
+    /// reports on the main queue, and in the whole suite other tests hold it for
+    /// seconds at a time while they lay out and draw windows; time on the clock would
+    /// pass meanwhile with neither the watcher nor this test able to run.
     private func eventually(_ condition: () -> Bool, within seconds: Double = 5) async -> Bool {
-        let deadline = Date(timeIntervalSinceNow: seconds)
-        while !condition() {
-            if Date() > deadline { return false }
-            try? await Task.sleep(for: .milliseconds(50))
+        let pause = 0.05
+        for _ in 0..<Int((seconds / pause).rounded(.up)) {
+            if condition() { return true }
+            try? await Task.sleep(for: .seconds(pause))
         }
-        return true
+        return condition()
     }
 
     @Test func aFileAddedInAReactionsFolderByAnotherProcessReachesTheHistory() async throws {
