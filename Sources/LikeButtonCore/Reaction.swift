@@ -37,10 +37,15 @@ public struct ReactionIcon: Codable, Hashable, Sendable {
         self.tint = tint
     }
 
-    /// The icon a reaction gets when none was chosen: one matching its emoji, else one
-    /// matching a word of its title, else a smiling face.
+    /// The icon a reaction gets when none was chosen: the picture of its emoji if the
+    /// application has one, else an icon matching its emoji, else one matching a word
+    /// of its title, else a smiling face.
     public static func suggestion(emoji: String?, title: String) -> ReactionIcon {
-        if let emoji, let match = byEmoji[emoji.replacingOccurrences(of: "\u{FE0F}", with: "")] { return match }
+        let plain = emoji?.replacingOccurrences(of: "\u{FE0F}", with: "")
+        if let plain, let picture = FluentEmojiSet.byEmoji[plain] {
+            return ReactionIcon(name: picture.name, tint: byEmoji[plain]?.tint ?? .brown)
+        }
+        if let plain, let match = byEmoji[plain] { return match }
         let words = title.lowercased().split(whereSeparator: { !$0.isLetter })
         for word in words {
             if let match = byWord[String(word)] { return match }

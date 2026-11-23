@@ -253,6 +253,12 @@ import LikeButtonCore
         let again = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
         let smile = "data:image/svg+xml;base64," + Data(try #require(TablerIconSet.svg(named: "mood-smile", fill: ReactionTint.green.hexadecimal)).utf8).base64EncodedString()
         #expect(again.reactions?[2].picture == smile)
+        // An animal's icon is a picture of Fluent UI Emoji, sent the same way.
+        odd.icon = ReactionIcon(name: "fluent-fox", tint: .orange)
+        try temporary.store.updateReaction(odd)
+        let animal = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let fox = "data:image/svg+xml;base64," + Data(try #require(FluentEmojiSet.svg(named: "fluent-fox", fill: ReactionTint.orange.hexadecimal)).utf8).base64EncodedString()
+        #expect(animal.reactions?[2].picture == fox)
     }
 
     @Test func aPictureIsSentInEitherStyleAndARenameChangesTheRevision() async throws {
