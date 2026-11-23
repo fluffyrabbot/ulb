@@ -4,10 +4,43 @@ import os
 
 /// What a request to save the clipboard came to.
 enum ClipboardSaveOutcome: Equatable {
+    /// The contents were taken to be stored. Whether they were is told afterwards (see
+    /// `CaptureController.saveDidSucceed` and `saveDidFail`).
     case saved
     /// These clipboard contents are already stored under the reaction, so nothing was added.
     case alreadySaved
     case nothingToSave
+}
+
+/// A save that stored less than it was given: under which reaction, how many of its
+/// captures were not stored, and why the first of them was not.
+struct SaveFailure {
+    let reaction: Reaction
+    let failedCount: Int
+    let captureCount: Int
+    let error: any Error
+
+    /// What a person is told happened.
+    var message: String {
+        if captureCount == 1 { return "The item could not be saved under \(reaction.title)." }
+        if failedCount == captureCount { return "The \(captureCount) items could not be saved under \(reaction.title)." }
+        return "\(failedCount) of the \(captureCount) items could not be saved under \(reaction.title)."
+    }
+
+    /// Why, as the first failure says it.
+    var explanation: String { error.localizedDescription }
+}
+
+/// What a save can fail of before the store is asked.
+enum CaptureError: LocalizedError {
+    /// A drag promised files and delivered none, and carried nothing else to save.
+    case promisedFilesDidNotArrive
+
+    var errorDescription: String? {
+        switch self {
+        case .promisedFilesDidNotArrive: "The application the drag came from did not hand over its files."
+        }
+    }
 }
 
 /// Saves pasteboard contents to the store under a reaction.
@@ -23,6 +56,12 @@ final class CaptureController {
     let store: ItemStore
     /// Called on the main actor after items are saved.
     var itemsDidChange: () -> Void = {}
+    /// Called on the main actor once a save has stored something, with the reaction it
+    /// was stored under: only then is the reaction marked on the button.
+    var saveDidSucceed: (Reaction) -> Void = { _ in }
+    /// Called on the main actor when a save stored less than it was given. A save that
+    /// fails is never silent: the content the person meant to keep is not kept.
+    var saveDidFail: (SaveFailure) -> Void = { _ in }
     /// Where a clipboard's contents came from, where that was noted (see
     /// `ClipboardOriginController`); nothing was, until this is set.
     var clipboardOrigin: (NSPasteboard) -> ClipboardOrigin? = { _ in nil }
@@ -102,6 +141,14 @@ final class CaptureController {
             let files = await promised.urls()
             defer { try? FileManager.default.removeItem(at: directory) }
             guard !files.isEmpty else {
+                guard !captures.isEmpty else {
+                    Self.logger.error("A drag's promised files did not arrive, and it carried nothing else.")
+                    self.saveDidFail(SaveFailure(
+                        reaction: reaction, failedCount: receivers.count, captureCount: receivers.count,
+                        error: CaptureError.promisedFilesDidNotArrive
+                    ))
+                    return []
+                }
                 return self.store(captures, reaction: reaction, method: method, application: application)
             }
             let fileCaptures = files.enumerated().map { index, file in
@@ -133,15 +180,23 @@ final class CaptureController {
         method: Provenance.Method,
         application: SourceApplication?
     ) -> [Item] {
-        let items = captures.compactMap { capture -> Item? in
+        var items: [Item] = []
+        var errors: [any Error] = []
+        for capture in captures {
             do {
-                return try store.save(capture, reaction: reaction, method: method, application: application)
+                items.append(try store.save(capture, reaction: reaction, method: method, application: application))
             } catch {
                 Self.logger.error("Saving a capture failed: \(String(describing: error), privacy: .public)")
-                return nil
+                errors.append(error)
             }
         }
-        if !items.isEmpty { itemsDidChange() }
+        if !items.isEmpty {
+            itemsDidChange()
+            saveDidSucceed(reaction)
+        }
+        if let first = errors.first {
+            saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
+        }
         return items
     }
 }

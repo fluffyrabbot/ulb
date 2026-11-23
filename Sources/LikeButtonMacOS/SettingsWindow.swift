@@ -58,6 +58,8 @@ final class SettingsWindow: NSWindow {
     ///   - updateController: manages app updates; nil for an unconfigured controller.
     ///   - registrationStatus: inspects existing browser host manifests when the
     ///     Browser pane appears; nil to leave registration status unread until clicked.
+    ///   - isClipboardShortcutAvailable: whether the system let the application have
+    ///     the keys that save the clipboard; the General pane says so where it did not.
     ///   - chooseReactions: opens the choosing of the button's reactions, which the
     ///     Reactions pane leads to.
     ///   - registerWithBrowsers: registers the application with the browsers in use
@@ -75,6 +77,7 @@ final class SettingsWindow: NSWindow {
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
+        isClipboardShortcutAvailable: Bool = true,
         chooseReactions: @escaping () -> Void = {},
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
@@ -115,7 +118,8 @@ final class SettingsWindow: NSWindow {
                         clipboardOrigin: clipboardOrigin,
                         storeLocation: storeLocation,
                         loginItem: loginItemController,
-                        updates: updateController
+                        updates: updateController,
+                        isClipboardShortcutAvailable: isClipboardShortcutAvailable
                     ),
                     as: pane
                 )
@@ -225,6 +229,8 @@ struct GeneralSettingsView: View {
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
+    /// Whether the system let the application have the keys that save the clipboard.
+    var isClipboardShortcutAvailable = true
 
     /// What the pane says of the reaction bar in the browser.
     static let reactionBarNote = "Beside the pointer when you right-click in the browser. The extension’s toolbar button has the same choice."
@@ -234,6 +240,14 @@ struct GeneralSettingsView: View {
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
+
+    /// What the pane says of those keys: what they do, or, when the system did not let
+    /// the application have them, that they do nothing here and what does it in their place.
+    static func clipboardShortcutNote(isAvailable: Bool) -> String {
+        isAvailable
+            ? "Under the first reaction, from any application."
+            : "Another application has these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same."
+    }
 
     var body: some View {
         Form {
@@ -262,9 +276,10 @@ struct GeneralSettingsView: View {
                 LabeledContent {
                     Text(Self.clipboardShortcutTitle)
                         .accessibilityLabel("Control-Option-Command-L")
+                        .foregroundStyle(isClipboardShortcutAvailable ? .primary : .secondary)
                 } label: {
                     Text("Save the clipboard")
-                    Text("Under the first reaction, from any application.")
+                    Text(Self.clipboardShortcutNote(isAvailable: isClipboardShortcutAvailable))
                 }
                 Toggle(isOn: $clipboardOrigin.isNoting) {
                     Text("Note where copies come from")
