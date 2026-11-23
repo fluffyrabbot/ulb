@@ -243,10 +243,12 @@ struct GeneralSettingsView: View {
 
     /// What the pane says of those keys: what they do, or, when the system did not let
     /// the application have them, that they do nothing here and what does it in their place.
+    /// It names no cause: the system gives no reason, and another application that has
+    /// the same keys is not one, since a press then reaches both.
     static func clipboardShortcutNote(isAvailable: Bool) -> String {
         isAvailable
             ? "Under the first reaction, from any application."
-            : "Another application has these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same."
+            : "The system refused these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same."
     }
 
     var body: some View {

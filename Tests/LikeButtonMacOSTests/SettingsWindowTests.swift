@@ -311,6 +311,8 @@ import LikeButtonHost
         #expect(GeneralSettingsView.clipboardShortcutNote(isAvailable: true) == "Under the first reaction, from any application.")
         let refused = GeneralSettingsView.clipboardShortcutNote(isAvailable: false)
         #expect(refused.contains("do nothing here"))
+        // Another application with the same keys does not take them from this one, so none is blamed.
+        #expect(!refused.localizedCaseInsensitiveContains("another application"))
         #expect(refused.contains("Save Clipboard As"))
     }
 

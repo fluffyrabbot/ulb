@@ -215,7 +215,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         }
         // The settings say so where they name the keys (see `showSettings(at:)`).
         if clipboardHotkey == nil {
-            Self.logger.error("The system refused the keys that save the clipboard; another application may hold them.")
+            Self.logger.error("The system refused the keys that save the clipboard.")
         }
 
         // The application has no main menu to carry these keys to its windows.
