@@ -1,7 +1,9 @@
 #!/bin/sh
 # Runs, on a Linux machine, every suite that runs there: the core's and the host's
 # tests, then the browser extension's tests with a real Chromium talking to the host,
-# then the page's tests in Chromium and WebKit.
+# then the page's tests in Chromium and WebKit, or in those of them that
+# LIKE_BUTTON_PAGE_ENGINES names: Playwright builds its WebKit for a few distributions,
+# and on another it cannot start.
 #
 # Every test is required (LIKE_BUTTON_EVERY_TEST_REQUIRED): a machine with no host built
 # or with a browser missing from Playwright's cache fails here, where a run by hand
@@ -14,6 +16,7 @@
 #
 # LIKE_BUTTON_BUILD_DIRECTORY   where builds are kept between runs; .build-linux here by default
 # LIKE_BUTTON_CONTAINER_TOOL    podman by default; docker serves as well
+# LIKE_BUTTON_PAGE_ENGINES      the browsers the page's tests run in, separated by commas; both by default
 set -eu
 
 repository=$(cd "$(dirname "$0")/.." && pwd)

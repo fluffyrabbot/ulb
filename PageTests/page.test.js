@@ -43,10 +43,19 @@ for (const engine of engines) {
     await browser?.close();
   });
 
-  /** Opens the page and waits for its script; what the page logs as an error fails the journey. */
-  async function openPage(width, origin = server.origin, fragment = "") {
+  /**
+   * Opens the page and waits for its script; what the page logs as an error fails the journey.
+   * With `platform`, the page takes the visitor's system for that one, whatever machine
+   * the journey runs on: the page draws emoji only where they are Apple's.
+   */
+  async function openPage(width, origin = server.origin, fragment = "", { platform } = {}) {
     // Reduced motion makes scrolling immediate, so a position read after it is the final one.
     const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
+    if (platform) {
+      await page.addInitScript((value) => {
+        Object.defineProperty(Navigator.prototype, "platform", { get: () => value, configurable: true });
+      }, platform);
+    }
     page.problems = [];
     page.on("pageerror", (error) => page.problems.push(String(error)));
     page.on("console", (message) => {
@@ -356,8 +365,21 @@ for (const engine of engines) {
       await closePage(page);
     });
 
+    test(`on a system that is not Apple's the reactions are offered as icons (${label})`, { skip }, async () => {
+      const page = await openPage(width, server.origin, "", { platform: "Win32" });
+      const picture = page.locator("#browser-picture");
+      await picture.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await picture.click({ button: "right", position: { x: 30, y: 30 } });
+      const menu = page.getByRole("menu", { name: "Save with reaction" });
+      await menu.waitFor();
+      // An icon is a drawing and has no text: the names alone are what the items say.
+      assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["Like", "Love", "Favorite", "Read Later", "Funny"]);
+      assert.equal(await menu.locator('[role="menuitem"] svg').count(), 5);
+      await closePage(page);
+    });
+
     test(`a right-click on the browser's picture offers the reactions (${label})`, { skip }, async () => {
-      const page = await openPage(width);
+      const page = await openPage(width, server.origin, "", { platform: "MacIntel" });
       const picture = page.locator("#browser-picture");
       await picture.evaluate((element) => element.scrollIntoView({ block: "center" }));
       await picture.click({ button: "right", position: { x: 30, y: 30 } });

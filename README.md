@@ -385,8 +385,10 @@ The Linux one needs only a container tool and Node, since Swift runs in the offi
 image; the Windows one needs the Swift toolchain and Node. Both need Chromium and
 WebKit in Playwright's cache, and fail without them: run by hand, a test that needs
 the host or a browser is passed over where either is missing, and the scripts set
-`LIKE_BUTTON_EVERY_TEST_REQUIRED=1`, which makes that an error. Each leaves the
-checkout as it found it.
+`LIKE_BUTTON_EVERY_TEST_REQUIRED=1`, which makes that an error. A machine whose
+distribution Playwright builds no WebKit for names the browsers it has in
+`LIKE_BUTTON_PAGE_ENGINES`, as the fleet's Linux machine does with `Chromium`. Each
+leaves the checkout as it found it.
 
 ```bash
 sh Scripts/verify-linux.sh
@@ -1317,7 +1319,10 @@ the browser tests use both, and leave a person's store and settings alone.
   container never had. There is no hosted workflow. On those machines every test is
   required: a test passed over for want of the host or of a browser is reported apart
   from a failure and the run ends well, so a machine that lost its browsers would have
-  verified nothing and said all was well.
+  verified nothing and said all was well. The page's tests run there too, and their
+  first run found what a Mac never showed: the page draws icons, not emoji, on a system
+  that is not Apple's, and a journey had Apple's emoji written into what it expected.
+  A journey that depends on the visitor's system now says which system it is.
 - **Requests from the browser are untrusted:** only `http` and `https` addresses are
   accepted, and no request can name a file on the machine. The copy a record keeps is
   fetched by https only, and only from the host its site serves pictures or videos
