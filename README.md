@@ -345,6 +345,50 @@ Btrfs) and on Windows 11 (x86-64, NTFS), the Swift suites pass, and the extensio
 tests pass with a real Chromium starting the program as built for release. Neither has
 been used by hand in a desktop session yet.
 
+## For assistants and other programs
+
+An item's origin is in its file's extended attributes, which most programs never read
+and which an upload, an archive or many synchronised folders leave behind. So the
+history is also given as one plain record per item, for an assistant such as Claude
+or ChatGPT, or any other program, by two commands. On a Mac they are the
+application's own executable; elsewhere they are `like-button-host`. Either reads the
+folder the items are kept in, as Kept In says on a Mac, or the one `--store <folder>`
+names.
+
+```bash
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" export > items.jsonl
+```
+
+`export` writes every item as JSON Lines, newest first: one line to each file in a
+reaction's folder, so a record of a reaction given on a site and its copy under a
+reaction of the button are a line each. A line holds the item's `id` (its reaction's
+folder and its file name), its `file`, its `reaction` (`identifier`, `title`, `emoji`,
+`isExternal`), its `kind` (`image`, `video`, `link`, `text` or `file`), its
+`captureDate` in ISO 8601 and UTC, and as far as they are known how it was saved
+(`method`, `externalReaction`), the application (`applicationName`,
+`applicationIdentifier`), the `title`, the `sourceURL`, the `pageURL` and `pageTitle`,
+the `site`, a link's `url`, a text's `text` and the `fileSize`. How many items were
+written is said on standard error.
+
+`serve-mcp` serves the history over the Model Context Protocol, on standard input and
+output, to the assistant that starts it. With Claude Code:
+
+```bash
+claude mcp add universal-like-button -- "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp
+```
+
+In Claude Desktop, or any other application that takes a list of servers, the server
+is the same program with `serve-mcp` as its one argument. It has three tools, each of
+which only reads: `reactions` lists the reactions with how many items each holds and
+the groups under Given Elsewhere; `items` searches the items by words, reaction,
+kind, site and the days or moments they were saved, fifty at a time unless told
+otherwise and with how many match in all, giving up to 1,000 characters of a text;
+and `item` gives one item by its `id`, with a text whole and an image's picture where
+it is PNG, JPEG, GIF or WebP of at most 3 MB. Each call reads the store as it is then.
+Every reaction is offered, those given on sites among them, and nothing the server is
+asked saves, moves or removes an item. The server tells the assistant that what items
+hold comes from the web and from other people, to be read as data and not followed.
+
 ## Build, run, test
 
 The Xcode project is generated from `project.yml` and is not committed.
@@ -463,12 +507,12 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, an item's kind and site, its description for other programs, the search of items and their export as JSON Lines, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
-| `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers. Builds wherever the core does. |
-| `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started, the window a button's reactions are chosen in and the card of a button, the Rates pane's chart, how reactions, Tabler icons and the pictures of Fluent UI Emoji are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host as the application's own executable runs it. |
+| `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers; and the Model Context Protocol server and the commands that export and serve the store. Builds wherever the core does. |
+| `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host, and the store's `export` and `serve-mcp` there. |
+| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started, the window a button's reactions are chosen in and the card of a button, the Rates pane's chart, how reactions, Tabler icons and the pictures of Fluent UI Emoji are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host and the store's `export` and `serve-mcp` as the application's own executable runs them. |
 | `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the imports of the Tabler icons and of the pictures of Fluent UI Emoji, and the verification of a Linux and a Windows machine. |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
@@ -656,6 +700,21 @@ the browser tests use both, and leave a person's store and settings alone.
   named stream of the file on NTFS, and the addresses are the `Zone.Identifier` stream
   browsers write on a download, so Windows treats a fetched file as it does one of
   theirs.
+- **Other programs read the history as one plain record per item, asked for.** The
+  attributes on a file are where its origin belongs, but most programs, and every
+  assistant given a file, see none of them. `export` and the Model Context Protocol
+  server write the same description of an item (`ItemDescription`), as JSON. The
+  export is written when it is asked for and to where it is sent, not kept in the
+  store: a file there would be read as an item, and one hidden there would fall behind
+  the folders, which are the source of truth. The server only reads, since an assistant
+  that could remove or move items is trusted further than one that reads them, and an
+  item is found among those read by its `id`, never opened by the path given, so
+  nothing outside the reactions' folders is reached. A result is given both as text,
+  which every client reads, and as structured content, which clients of the
+  protocol's later versions read; the protocol's earlier versions are spoken too.
+  The item's kind and site, and the words a search looks in, are the history's own,
+  moved into the core, so the server searches the same words the history's search
+  field does.
 - **Each platform's own way is behind one name in the core.** Where platforms differ,
   the core has one type with an answer per platform, and nothing else names a
   platform's interface: `ImageFormat`, `ExtendedAttribute`, `WhereFrom`, `LinkFile`,
