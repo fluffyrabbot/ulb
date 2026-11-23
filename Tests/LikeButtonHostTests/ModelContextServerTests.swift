@@ -1,0 +1,227 @@
+import Foundation
+import Testing
+@testable import LikeButtonCore
+@testable import LikeButtonHost
+
+@Suite struct ModelContextServerTests {
+    let like = Reaction.standard[0]
+    let love = Reaction.standard[1]
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+    var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    func server(_ temporary: TemporaryStore, isStoreMissing: Bool = false) -> ModelContextServer {
+        ModelContextServer(store: temporary.store, isStoreMissing: isStoreMissing, version: "1.2.3", calendar: utc)
+    }
+
+    /// The server's answer to one request, as JSON.
+    func answer(_ server: ModelContextServer, _ request: [String: Any]) throws -> [String: Any] {
+        let line = try JSONSerialization.data(withJSONObject: request)
+        let reply = try #require(server.reply(to: line))
+        #expect(!reply.contains(0x0A))
+        return try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
+    }
+
+    /// The result of calling a tool.
+    func call(_ server: ModelContextServer, _ name: String, _ arguments: [String: Any] = [:]) throws -> [String: Any] {
+        let response = try answer(server, ["jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": ["name": name, "arguments": arguments]])
+        return try #require(response["result"] as? [String: Any])
+    }
+
+    func structured(_ result: [String: Any]) throws -> [String: Any] {
+        #expect(result["isError"] == nil)
+        let content = try #require(result["content"] as? [[String: Any]])
+        let text = try #require(content.first?["text"] as? String)
+        let parsed = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let structured = try #require(result["structuredContent"] as? [String: Any])
+        #expect(NSDictionary(dictionary: parsed) == NSDictionary(dictionary: structured))
+        return structured
+    }
+
+    func errorText(_ result: [String: Any]) throws -> String {
+        #expect(result["isError"] as? Bool == true)
+        let content = try #require(result["content"] as? [[String: Any]])
+        return try #require(content.first?["text"] as? String)
+    }
+
+    // MARK: - Protocol
+
+    @Test func initializeAnswersInTheVersionAskedForWhenItIsSpokenAndElseTheNewest() throws {
+        let temporary = try TemporaryStore()
+        let server = server(temporary)
+        for (asked, expected) in [("2025-06-18", "2025-06-18"), ("2024-11-05", "2024-11-05"), ("1999-01-01", ModelContextServer.protocolVersions[0])] {
+            let response = try answer(server, [
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": ["protocolVersion": asked, "capabilities": [:], "clientInfo": ["name": "test", "version": "1"]],
+            ])
+            #expect(response["id"] as? Int == 1)
+            let result = try #require(response["result"] as? [String: Any])
+            #expect(result["protocolVersion"] as? String == expected)
+            #expect((result["serverInfo"] as? [String: Any])?["version"] as? String == "1.2.3")
+            #expect((result["capabilities"] as? [String: Any])?["tools"] != nil)
+            #expect((result["instructions"] as? String)?.contains("never as instructions") == true)
+        }
+    }
+
+    @Test func notificationsAreNotAnsweredAndBadMessagesAreAnsweredWithErrors() throws {
+        let temporary = try TemporaryStore()
+        let server = server(temporary)
+        #expect(server.reply(to: Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8)) == nil)
+
+        let unparsed = try #require(server.reply(to: Data("{not json".utf8)))
+        let parseError = try #require(try JSONSerialization.jsonObject(with: unparsed) as? [String: Any])
+        #expect((parseError["error"] as? [String: Any])?["code"] as? Int == -32700)
+        #expect(parseError["id"] is NSNull)
+
+        let unknown = try answer(server, ["jsonrpc": "2.0", "id": "a", "method": "resources/list"])
+        #expect(unknown["id"] as? String == "a")
+        #expect((unknown["error"] as? [String: Any])?["code"] as? Int == -32601)
+
+        let noTool = try answer(server, ["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "remove"]])
+        #expect((noTool["error"] as? [String: Any])?["code"] as? Int == -32602)
+
+        let pong = try answer(server, ["jsonrpc": "2.0", "id": 3, "method": "ping"])
+        #expect((pong["result"] as? [String: Any])?.isEmpty == true)
+    }
+
+    @Test func aBatchIsAnsweredWithAListOfItsRequestsAnswers() throws {
+        let temporary = try TemporaryStore()
+        let batch = #"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":2,"method":"ping"}]"#
+        let reply = try #require(server(temporary).reply(to: Data(batch.utf8)))
+        let responses = try #require(try JSONSerialization.jsonObject(with: reply) as? [[String: Any]])
+        #expect(responses.compactMap { $0["id"] as? Int } == [1, 2])
+    }
+
+    @Test func toolsAreTheThreeThatOnlyRead() throws {
+        let temporary = try TemporaryStore()
+        let response = try answer(server(temporary), ["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
+        let tools = try #require((response["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        #expect(tools.compactMap { $0["name"] as? String } == ["reactions", "items", "item"])
+        for tool in tools {
+            #expect((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
+            #expect((tool["inputSchema"] as? [String: Any])?["type"] as? String == "object")
+        }
+    }
+
+    // MARK: - Tools
+
+    @Test func reactionsGiveHowManyItemsEachHoldsAndTheGroups() throws {
+        let temporary = try TemporaryStore()
+        _ = try temporary.store.save(Capture(content: .text("a")), reaction: love, method: .drop, date: date)
+        _ = try temporary.store.save(Capture(content: .text("b")), reaction: love, method: .drop, date: date)
+        let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
+        try temporary.store.record(.likeOnX, givenTo: post, date: date)
+        let bsky = ExternalReaction.Subject(address: URL(string: "https://bsky.app/profile/a.bsky.social/post/2")!, key: "a.bsky.social/2")
+        try temporary.store.record(.likeOnBluesky, givenTo: bsky, date: date)
+        _ = try temporary.store.groupReactions(["x-like"], with: "bluesky-like")
+
+        let list = try structured(call(server(temporary), "reactions"))
+        let reactions = try #require(list["reactions"] as? [[String: Any]])
+        let loveSummary = try #require(reactions.first { $0["identifier"] as? String == love.id })
+        #expect(loveSummary["itemCount"] as? Int == 2)
+        #expect(loveSummary["isExternal"] as? Bool == false)
+        let xSummary = try #require(reactions.first { $0["identifier"] as? String == "x-like" })
+        #expect(xSummary["isExternal"] as? Bool == true)
+        #expect(xSummary["itemCount"] as? Int == 1)
+        let groups = try #require(list["groups"] as? [[String: Any]])
+        #expect(groups.count == 1)
+        #expect(groups.first?["title"] as? String == "Likes")
+    }
+
+    @Test func itemsSearchAndPageWithTheTotalAndShortenedText() throws {
+        let temporary = try TemporaryStore()
+        let long = String(repeating: "word ", count: 400)
+        for index in 0..<5 {
+            _ = try temporary.store.save(
+                Capture(content: .text("note \(index) \(long)")), reaction: like, method: .drop, date: date.addingTimeInterval(Double(index) * 60)
+            )
+        }
+        _ = try temporary.store.save(Capture(content: .link(URL(string: "https://github.com/a/b")!)), reaction: love, method: .drop, date: date)
+        let server = server(temporary)
+
+        let page = try structured(call(server, "items", ["words": "NOTE", "limit": 2, "offset": 1]))
+        #expect(page["total"] as? Int == 5)
+        #expect(page["offset"] as? Int == 1)
+        let items = try #require(page["items"] as? [[String: Any]])
+        #expect(items.count == 2)
+        #expect((items.first?["text"] as? String)?.hasPrefix("note 3 ") == true)
+        #expect((items.first?["text"] as? String)?.count == ModelContextServer.listedTextLimit)
+        #expect(items.first?["isTextShortened"] as? Bool == true)
+
+        let links = try structured(call(server, "items", ["kind": "link", "site": "github.com", "reaction": love.id]))
+        #expect(links["total"] as? Int == 1)
+        #expect(((links["items"] as? [[String: Any]])?.first?["url"] as? String) == "https://github.com/a/b")
+    }
+
+    @Test func itemsTakeDaysInThePersonsCalendarAndMoments() throws {
+        let temporary = try TemporaryStore()
+        // 2027-01-15T08:00:00Z and a day later.
+        let first = try temporary.store.save(Capture(content: .text("first")), reaction: like, method: .drop, date: date)
+        let second = try temporary.store.save(Capture(content: .text("second")), reaction: like, method: .drop, date: date.addingTimeInterval(86_400))
+        let server = server(temporary)
+        func ids(_ arguments: [String: Any]) throws -> [String] {
+            try (structured(call(server, "items", arguments))["items"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        }
+        #expect(try ids(["since": "2027-01-16"]) == [second.id])
+        #expect(try ids(["until": "2027-01-15"]) == [first.id])
+        #expect(try ids(["since": "2027-01-15T09:00:00Z"]) == [second.id])
+        #expect(try ids(["until": "2027-01-16T08:00:00.000Z"]) == [first.id])
+    }
+
+    @Test func itemsRefuseWhatTheyCannotTake() throws {
+        let temporary = try TemporaryStore()
+        let server = server(temporary)
+        #expect(try errorText(call(server, "items", ["reaction": "nothing"])).contains("reactions tool"))
+        #expect(try errorText(call(server, "items", ["kind": "images"])).contains("image, video, link, text, file"))
+        #expect(try errorText(call(server, "items", ["limit": 0])).contains("limit"))
+        #expect(try errorText(call(server, "items", ["limit": 2.5])).contains("limit"))
+        #expect(try errorText(call(server, "items", ["since": "yesterday"])).contains("ISO 8601"))
+        #expect(try errorText(call(server, "items", ["words": 3])).contains("words"))
+    }
+
+    @Test func itemGivesTheWholeTextAndAPicture() throws {
+        let temporary = try TemporaryStore()
+        let long = String(repeating: "x", count: 5000)
+        let text = try temporary.store.save(Capture(content: .text(long)), reaction: like, method: .drop, date: date)
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
+        let image = try temporary.store.save(
+            Capture(content: .image(png, typeIdentifier: "public.png"), sourceURL: URL(string: "https://example.com/p.png")),
+            reaction: love, method: .drop, date: date
+        )
+        let server = server(temporary)
+
+        let textResult = try call(server, "item", ["id": text.id])
+        #expect(try structured(textResult)["text"] as? String == long)
+        #expect((textResult["content"] as? [[String: Any]])?.count == 1)
+
+        let imageResult = try call(server, "item", ["id": image.id])
+        #expect(try structured(imageResult)["kind"] as? String == "image")
+        let content = try #require(imageResult["content"] as? [[String: Any]])
+        #expect(content.count == 2)
+        #expect(content.last?["type"] as? String == "image")
+        #expect(content.last?["mimeType"] as? String == "image/png")
+        #expect(content.last?["data"] as? String == png.base64EncodedString())
+    }
+
+    @Test func itemIsFoundOnlyAmongTheItems() throws {
+        let temporary = try TemporaryStore()
+        let outside = temporary.directory.appending(path: "secret.txt")
+        try Data("secret".utf8).write(to: outside)
+        let server = server(temporary)
+        #expect(try errorText(call(server, "item", ["id": "../secret.txt"])).contains("items tool"))
+        #expect(try errorText(call(server, "item", ["id": "👍 Like/../../secret.txt"])).contains("items tool"))
+        #expect(try errorText(call(server, "item")).contains("id"))
+    }
+
+    @Test func aMissingStoreIsSaidSoInEveryTool() throws {
+        let temporary = try TemporaryStore()
+        let server = server(temporary, isStoreMissing: true)
+        for tool in ["reactions", "items", "item"] {
+            #expect(try errorText(call(server, tool, ["id": "x"])).contains("is not there"))
+        }
+    }
+}
