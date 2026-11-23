@@ -4,9 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Reactions pane of the settings: making, renaming, reordering and removing
-/// reactions, with the button as they leave it.
+/// reactions, with the button as they leave it, and the way to the choosing of the
+/// button's reactions from the registry.
 struct ReactionsView: View {
     let catalog: ReactionCatalog
+    /// Opens the choosing of the button's reactions.
+    var chooseReactions: () -> Void = {}
+
+    static let chooseReactionsTitle = "Choose Reactions…"
 
     /// The height each row is drawn at, by its reaction.
     @State private var rowHeights: [Reaction.ID: CGFloat] = [:]
@@ -38,6 +43,8 @@ struct ReactionsView: View {
                     Label("Add Reaction", systemImage: "plus")
                 }
                 .disabled(catalog.reactions.count >= Reaction.maximumCount)
+                Button(Self.chooseReactionsTitle) { chooseReactions() }
+                    .help("Choose the button's reactions from those the application offers, or take a set made beforehand.")
                 Spacer()
                 Text("\(catalog.reactions.count) of \(Reaction.maximumCount)")
                     .foregroundStyle(.secondary)

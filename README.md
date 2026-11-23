@@ -37,8 +37,9 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   to the browser, the switch over what is recorded on sites, and where the items are
   kept. Done there, with the switch left on, answers the notice the Browser pane would
   show. Getting Started… in the menu bar item opens it again.
-- Choose Reactions…, the first step of Getting Started, opens the choosing of the
-  button's reactions, and at the first launch it opens by itself in front. A new
+- Choose Reactions…, the first step of Getting Started and a button at the foot of
+  the Reactions pane, opens the choosing of the button's reactions, and at the first
+  launch it opens by itself in front. A new
   button starts there with nothing chosen: take a set made beforehand (Standard, Like
   and Love, Five Grades, For and Against, Feelings, Kept for Later, Verdicts, Topics,
   Animals or Astrology) and change it afterwards, or Choose My Own and click each of
@@ -92,7 +93,8 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   saves), and click a reaction's symbol to choose its emoji, its icon and colour, or a
   picture (an image can also be dropped on the symbol). Deleting a reaction that holds
   items offers to move them to another reaction first; either way its folder goes to
-  the Trash.
+  the Trash. Choose Reactions… there opens the choosing from those the application
+  offers, for several at once or a set made beforehand.
 - Show Reactions As, in the General pane, switches every reaction between its emoji
   and its icon from the Tabler set, or for an animal its picture from Fluent UI Emoji, on the button, in the menus, in the history and in
   the browser. A reaction with a picture shows it either way; one without an emoji
@@ -547,8 +549,10 @@ the browser tests use both, and leave a person's store and settings alone.
   asked of the same change the store would make: an entry can be chosen only while,
   with it, everything chosen still fits beside what stays. Use These Reactions is not
   the window's default button, since Return belongs to the search field. A reaction
-  that is no entry is still made in the settings, not here, and the choosing is so
-  far reached only through Getting Started, or by a set offered from elsewhere.
+  that is no entry is still made in the settings, not here; each of the two leads to
+  the other, the Reactions pane by its Choose Reactions… button and the choosing by
+  what it says when a search finds nothing. The choosing is reached from Getting
+  Started and that pane, or by a set offered from elsewhere.
 - **A button's style is reckoned from its set, and told by an address that is not
   sent.** What a button is called (`ReactionStyle`) follows from the set alone, by
   rules taken in order: a button mostly of the person's own making is The Original;

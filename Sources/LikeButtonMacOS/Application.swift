@@ -461,6 +461,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
                     guard let executablePath = Bundle.main.executablePath else { return .noBrowserFound }
                     return BrowserIntegration.registrationStatus(executablePath: executablePath)
                 },
+                chooseReactions: { [weak self] in self?.chooseReactions() },
                 registerWithBrowsers: Self.registerWithBrowsers
             )
         }
