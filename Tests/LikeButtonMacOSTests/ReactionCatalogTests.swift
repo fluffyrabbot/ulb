@@ -147,3 +147,69 @@ import LikeButtonCore
         #expect(panel.buttonOrigin == NSPoint(x: 1512 - side * 5, y: 300))
     }
 }
+
+/// The pictures of Fluent UI Emoji as the application draws them.
+@MainActor
+@Suite struct FluentEmojiIconsTests {
+    @Test func everyPictureIsDrawnWithinItsSquareAndLeavesAMargin() throws {
+        for icon in FluentEmojiSet.catalog {
+            let paths = try #require(FluentEmojiIcons.paths(named: icon.name, side: 24), "\(icon.name)")
+            #expect(paths.count == icon.shapes.count)
+            let box = paths.map(\.path.boundingBoxOfPath).reduce(CGRect.null) { $0.union($1) }
+            #expect(box.minX >= 0.2 && box.minY >= 0.2 && box.maxX <= 23.8 && box.maxY <= 23.8, "\(icon.name) \(box)")
+            // No picture is a speck: each fills most of what is left.
+            #expect(max(box.width, box.height) > 15, "\(icon.name) \(box)")
+        }
+        #expect(FluentEmojiIcons.paths(named: "fox", side: 24) == nil)
+    }
+
+    @Test func aPictureIsDrawnTheRightWayUpInItsColour() throws {
+        // The panda's ears are at the top of its picture, and its face has holes for the eyes.
+        let image = try #require(FluentEmojiIcons.image(named: "fluent-panda", color: .systemRed, side: 64))
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        image.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+        NSGraphicsContext.restoreGraphicsState()
+        func inked(rows: Range<Int>) -> Int {
+            var count = 0
+            for y in rows { for x in 0..<64 where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 { count += 1 } }
+            return count
+        }
+        let whole = inked(rows: 0..<64)
+        // Neither empty nor a filled square: lines, with the eyes and the face open.
+        #expect(whole > 300 && whole < 2600, "\(whole)")
+        let pixel = try #require((0..<64).lazy.compactMap { bitmap.colorAt(x: 32, y: $0) }.first { $0.alphaComponent > 0.9 })
+        #expect(pixel.redComponent > 0.8 && pixel.blueComponent < 0.4)
+        #expect(image.accessibilityDescription == "fluent-panda")
+    }
+
+    @Test func anIconOfEitherSetIsDrawnByItsName() {
+        #expect(ReactionArtwork.image(ofIconNamed: "heart", color: .systemRed, side: 24) != nil)
+        #expect(ReactionArtwork.image(ofIconNamed: "fluent-fox", color: .systemOrange, side: 24) != nil)
+        #expect(ReactionArtwork.image(ofIconNamed: "no-such-icon", color: .systemRed, side: 24) == nil)
+    }
+
+    @Test func theAnimalsStandBesideTablersIconsInTheChoosingOfReactions() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        catalog.symbolStyle = .icons
+        let picker = ReactionPicker(catalog: catalog)
+        picker.take(try #require(ReactionTemplate.template(identifiedBy: "animals")))
+        picker.searchText = "animal"
+        let window = ReactionPickerWindow(picker: picker)
+        defer { window.close() }
+        let content = try #require(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        _ = try render(window, named: "reaction-picker-animals-icons")
+        window.appearance = NSAppearance(named: .darkAqua)
+        content.layoutSubtreeIfNeeded()
+        _ = try render(window, named: "reaction-picker-animals-icons-dark")
+    }
+}
