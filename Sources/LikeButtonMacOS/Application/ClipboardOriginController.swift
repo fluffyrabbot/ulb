@@ -59,10 +59,8 @@ final class ClipboardOriginController {
     /// Whether the origin of the clipboard is noted: off until the person turns it on.
     var isNoting: Bool {
         get { notingSetting.value }
-        set {
-            notingSetting.value = newValue
-            applySetting()
-        }
+        // The setting says when it changed, and noting begins or ends then.
+        set { notingSetting.value = newValue }
     }
 
     /// Reads the settings again, after the native messaging host set them, and
