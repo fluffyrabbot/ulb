@@ -192,10 +192,10 @@ final class History {
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
 
-    init(store: ItemStore, catalog: ReactionCatalog? = nil, preferences: Preferences? = nil, snapshot: StoreSnapshot? = nil) {
-        let initial = snapshot ?? (catalog == nil ? store.snapshot(preparing: false) : nil)
+    init(store: ItemStore, catalog: ReactionCatalog, preferences: Preferences? = nil, snapshot: StoreSnapshot? = nil) {
+        let initial = snapshot
         self.store = store
-        self.catalog = catalog ?? ReactionCatalog(store: store, snapshot: initial)
+        self.catalog = catalog
         self.preferences = preferences
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid

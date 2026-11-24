@@ -35,7 +35,7 @@ final class ReactionCatalog {
     @ObservationIgnored private var observers: [() -> Void] = []
     @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
 
-    init(store: ItemStore, settings: HostSettingsStore = .resolved(), snapshot: StoreSnapshot? = nil) {
+    init(store: ItemStore, settings: HostSettingsStore, snapshot: StoreSnapshot? = nil) {
         self.store = store
         self.settings = settings
         symbolStyle = settings.read().symbolStyle
