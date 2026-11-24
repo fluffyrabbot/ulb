@@ -1,12 +1,12 @@
 import Foundation
 
 /// HTTP referrer policy used by `MediaDownloader` when fetching media on behalf of the browser.
-public enum ReferrerPolicy: Sendable {
+package enum ReferrerPolicy: Sendable {
     /// Computes the `Referer` header for fetching `targetURL` from `pageURL`:
     /// - dropped on HTTPS-to-HTTP downgrades or when `pageURL` is missing,
     /// - full URL (without fragment or credentials) when targeting the same origin,
     /// - origin (`scheme://host[:port]/`) on cross-origin requests.
-    public static func referrer(for targetURL: URL, from pageURL: URL?) -> String? {
+    package static func referrer(for targetURL: URL, from pageURL: URL?) -> String? {
         guard let pageURL,
               let pageScheme = pageURL.scheme?.lowercased(), let pageHost = pageURL.host()?.lowercased(),
               let targetScheme = targetURL.scheme?.lowercased(), let targetHost = targetURL.host()?.lowercased()
