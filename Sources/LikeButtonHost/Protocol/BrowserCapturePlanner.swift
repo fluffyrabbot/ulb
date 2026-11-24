@@ -76,13 +76,6 @@ package enum BrowserCapturePlanner {
         }
     }
 
-    package static func validate(
-        _ request: BrowserRequest,
-        reactions: [Reaction]
-    ) throws -> ValidatedBrowserRequest {
-        try validate(request) { reactions }
-    }
-
     /// Validates a `note-copy` payload or notification fields.
     package static func pageCopy(pageURL: String?, pageTitle: String?, time: Double?) throws -> PageCopy {
         guard let parsedPageURL = pageURL.flatMap(webAddress) else { throw BrowserRequestError.unsupportedAddress }
@@ -94,24 +87,6 @@ package enum BrowserCapturePlanner {
         )
     }
 
-    /// The copy a `note-copy` request reports: on a page with a web address, at a time.
-    package static func pageCopy(in request: BrowserRequest) throws -> PageCopy {
-        guard request.version == BrowserRequest.currentVersion else {
-            throw BrowserRequestError.unsupportedVersion(request.version)
-        }
-        guard case .noteCopy(let pageURL, let pageTitle, let time) = request.payload else {
-            throw BrowserRequestError.unreadable
-        }
-        return try pageCopy(pageURL: pageURL, pageTitle: pageTitle, time: time)
-    }
-
-    package static func reaction(for request: BrowserRequest, among reactions: [Reaction]) throws -> Reaction {
-        guard case .save(let identifier, _, _, _, _, _) = request.payload else {
-            throw BrowserRequestError.missingReaction
-        }
-        return try reaction(named: identifier, among: reactions)
-    }
-
     private static func reaction(named identifier: String?, among reactions: [Reaction]) throws -> Reaction {
         guard let identifier, !identifier.isEmpty else {
             throw BrowserRequestError.missingReaction
@@ -120,16 +95,6 @@ package enum BrowserCapturePlanner {
             throw BrowserRequestError.unknownReaction(String(identifier.prefix(64)))
         }
         return reaction
-    }
-
-    package static func plan(for request: BrowserRequest) throws -> BrowserCapturePlan {
-        guard request.version == BrowserRequest.currentVersion else {
-            throw BrowserRequestError.unsupportedVersion(request.version)
-        }
-        guard case .save(_, let kind, let url, let text, let pageURL, let pageTitle) = request.payload else {
-            throw BrowserRequestError.missingKind
-        }
-        return try plan(kind: kind, url: url, text: text, pageURL: pageURL, pageTitle: pageTitle)
     }
 
     private static func plan(
@@ -242,26 +207,6 @@ package enum BrowserCapturePlanner {
     /// Of the pictures and videos sent with it, those the site serves from its own hosts
     /// for them are kept, the first few and each once; one from anywhere else is left
     /// out. The words are kept only for a reaction whose record keeps a post's words.
-    package static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
-        guard request.version == BrowserRequest.currentVersion else {
-            throw BrowserRequestError.unsupportedVersion(request.version)
-        }
-        switch request.payload {
-        case .recordExternalReaction(let identifier, let url, let title, let pageURL, let pageTitle, let media, let text):
-            return try externalReactionEvent(
-                externalReaction: identifier, url: url, title: title,
-                pageURL: pageURL, pageTitle: pageTitle, media: media, text: text
-            )
-        case .withdrawExternalReaction(let identifier, let url, let title, let pageURL, let pageTitle):
-            return try externalReactionEvent(
-                externalReaction: identifier, url: url, title: title,
-                pageURL: pageURL, pageTitle: pageTitle, media: nil, text: nil
-            )
-        default:
-            throw BrowserRequestError.missingExternalReaction
-        }
-    }
-
     private static func externalReactionEvent(
         externalReaction identifier: String?,
         url: String?,

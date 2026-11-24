@@ -13,9 +13,10 @@ import Testing
         try JSONDecoder().decode(BrowserRequest.self, from: Data(json.utf8))
     }
 
+    /// A `save` request, under a standard reaction unless the test says otherwise.
     private func saveRequest(
         version: Int = BrowserRequest.currentVersion,
-        reaction: String? = nil,
+        reaction: String? = "heart",
         kind: BrowserRequest.Kind? = nil,
         url: String? = nil,
         text: String? = nil,
@@ -53,7 +54,7 @@ import Testing
         let request = saveRequest(reaction: "heart", kind: .page, pageURL: page)
         #expect(try BrowserCapturePlanner.reaction(for: request, among: reactions).id == "heart")
         #expect(throws: BrowserRequestError.missingReaction) {
-            try BrowserCapturePlanner.reaction(for: saveRequest(), among: reactions)
+            try BrowserCapturePlanner.reaction(for: saveRequest(reaction: nil, kind: .page, pageURL: page), among: reactions)
         }
         #expect(throws: BrowserRequestError.unknownReaction("applause")) {
             try BrowserCapturePlanner.reaction(for: saveRequest(reaction: "applause"), among: reactions)

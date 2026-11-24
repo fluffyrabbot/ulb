@@ -1,5 +1,6 @@
 import Foundation
 import LikeButtonCore
+@testable import LikeButtonHost
 
 /// A store in a fresh temporary directory, removed when the test ends.
 final class TemporaryStore {
@@ -50,3 +51,43 @@ final class Recorder<Value: Sendable>: @unchecked Sendable {
 
 /// A whole PNG file: one transparent pixel.
 let smallestPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+
+/// What a test asks of one request. Each goes through `validate`, the one way the host
+/// reads a request, so what a test sees refused is what the host refuses.
+extension BrowserCapturePlanner {
+    static func validate(_ request: BrowserRequest, reactions: [Reaction]) throws -> ValidatedBrowserRequest {
+        try validate(request) { reactions }
+    }
+
+    /// What to do with a `save` request under one of the standard reactions.
+    static func plan(for request: BrowserRequest) throws -> BrowserCapturePlan {
+        guard case .save(_, let plan) = try validate(request, reactions: Reaction.standard) else {
+            throw BrowserRequestError.missingKind
+        }
+        return plan
+    }
+
+    /// The reaction a `save` request names, among those given.
+    static func reaction(for request: BrowserRequest, among reactions: [Reaction]) throws -> Reaction {
+        guard case .save(let reaction, _) = try validate(request, reactions: reactions) else {
+            throw BrowserRequestError.missingReaction
+        }
+        return reaction
+    }
+
+    /// The copy a `note-copy` request reports.
+    static func pageCopy(in request: BrowserRequest) throws -> PageCopy {
+        guard case .noteCopy(let copy) = try validate(request, reactions: []) else {
+            throw BrowserRequestError.unreadable
+        }
+        return copy
+    }
+
+    /// The external reaction a request reports given or taken back.
+    static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
+        switch try validate(request, reactions: []) {
+        case .recordExternalReaction(let event), .withdrawExternalReaction(let event): return event
+        default: throw BrowserRequestError.missingExternalReaction
+        }
+    }
+}
