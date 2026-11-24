@@ -293,7 +293,7 @@ The extension's identifier is fixed by the public key in `manifest.json`. The pr
 half is not in the repository; it is at
 `~/.config/universal-like-button/browser-extension-key.pem` on the machine that created it,
 and is only needed to pack the extension for distribution outside a store. For Chrome Web
-Store uploads, `npm --prefix BrowserExtensionTests run package-extension` (via
+Store uploads, `npm run package-extension` (via
 `Scripts/package-extension.mjs`) writes a zip with `"key"` stripped; once the store assigns
 its extension ID, setting `BrowserIntegration.storeExtensionIdentifier` adds it to
 `allowed_origins` alongside the unpacked development identifier.
@@ -469,12 +469,14 @@ elsewhere. On Windows the host is registered under a registry key of the person 
 in, so the test files run one at a time there (`node --test --test-concurrency=1`), and
 the key is put back as it was.
 
+Install the root Node workspace dependencies once (`BrowserExtensionTests` and `PageTests` share one Playwright install):
+
 ```bash
-npm --prefix BrowserExtensionTests install
+npm ci
 ```
 
 ```bash
-npm --prefix BrowserExtensionTests test
+npm --workspace=BrowserExtensionTests test
 ```
 
 After a change to anything in `BrowserExtension/`, once it is complete and its tests
@@ -482,7 +484,7 @@ pass, give the files a new version. One test fails until this is done, and the l
 copy reloads itself within half a minute of it.
 
 ```bash
-npm --prefix BrowserExtensionTests run record-extension-version
+npm --workspace=BrowserExtensionTests run record-extension-version
 ```
 
 The web page in `docs/` is plain files with no build step. Its tests drive it in the
@@ -491,11 +493,14 @@ width. The same tests open the address the application makes of a copied passage
 each passage of `PageTests/passages`, and see the browser go to it.
 
 ```bash
-npm --prefix PageTests install
+npm --workspace=PageTests test
 ```
 
+To run every macOS verification check sequentially (`swift test`, `xcodebuild`,
+`BrowserExtensionTests`, and `PageTests`) with every test required:
+
 ```bash
-npm --prefix PageTests test
+sh Scripts/verify-macos.sh
 ```
 
 To look at the page, serve the directory and open `http://127.0.0.1:4173`:
@@ -504,11 +509,11 @@ To look at the page, serve the directory and open `http://127.0.0.1:4173`:
 python3 -m http.server 4173 --bind 127.0.0.1 --directory docs
 ```
 
-After a change to the list of icons in `Scripts/write_page_icons.swift`, write their
-outlines again:
+After a change to `ReactionRegistry` or the list of icons in `PageAssetGenerator`,
+write the page's generated icon paths and registry again:
 
 ```bash
-swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
+swift run like-button-host generate-page-assets docs
 ```
 
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
@@ -526,16 +531,17 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/LikeButtonCore` | Reaction, item, provenance, an item's kind and site, its description for other programs, the search of items and their export as JSON Lines, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash, a lock two processes share and a Linux account's folders. In four parts: `Domain` (what a reaction, an item and a set are), `Storage` (the store, as repositories behind `ItemStore`), `PlatformFS` (all that differs by platform) and `Icons`. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
-| `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers; and the Model Context Protocol server and the commands that export and serve the store. Builds wherever the core does. |
-| `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host, and the store's `export` and `serve-mcp` there. |
-| `Sources/LikeButtonMacOS` | Pasteboard reading, the floating panel, the drop view, the history window and its thumbnails, the Settings window and its panes, Getting Started, the window a button's reactions are chosen in and the card of a button, the Rates pane's chart, how reactions, Tabler icons and the pictures of Fluent UI Emoji are drawn, the watcher of the store's folder, menu bar item and hotkey, and the host and the store's `export` and `serve-mcp` as the application's own executable runs them. |
-| `Scripts` | Helper scripts, among them `render_app_icon.swift`, `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the imports of the Tabler icons and of the pictures of Fluent UI Emoji, and the verification of a Linux and a Windows machine. |
+| `Sources/LikeButtonHost` | The browser's native messaging host (`Protocol/`, `Host/`, and `Commands/`): v2 request/reply framing, fetching of images and videos, answers to the extension's requests, OS-locked `settings.json` state, registration with browsers, Model Context Protocol server, store export, and the writing of the page's generated files (`generate-page-assets`). Builds wherever the core does. |
+| `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host, plus `generate-page-assets`, `export`, and `serve-mcp`. |
+| `Sources/LikeButtonMacOS` | Organized into `Application/`, `Button/`, `History/`, `Settings/`, `Picker/`, `Icons/`, and `Shared/`: pasteboard reading, floating panel and drop view, history window and thumbnails, settings panes, reaction picker and button card, reaction/Tabler/Fluent drawing, folder watcher, menu bar item, global hotkey, and the entry points of the host and the store's commands. |
+| `Scripts` | Helper scripts, among them `lib/projectMetadata.mjs` and `lib/commandLine.mjs`, `render_icons.swift` (macOS `AppIcon`, page favicon, and extension icons), `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the ESM imports of the Tabler icons and Fluent UI Emoji, and verification (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
 | `.fluffyfleet.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: context menu, toolbar popup, the welcome page that asks for every site, the requests it sends, the search for the image behind a link, the reaction bar on every site with what finds X's image and video files, and what notices a reaction given on X, YouTube, Reddit, GitHub, Bluesky or Pinterest: one watcher, and a script to each site that says how its controls are known and, on X, Bluesky and Reddit, what a post is, for the count of posts seen; what the service worker keeps of that count while the browser runs; and the script that tells of a copy made on a page, while the application notes where copies come from. |
-| `BrowserExtensionTests` | Node and Playwright tests for the extension and for the application as its host, and the record of the extension's version. |
-| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: its markup, styles and behaviour, a small copy of the store's rules, its copy of the registry of reactions and of the rules a set is read and named by, the release it offers, the icons' outlines and the sample pictures. |
-| `PageTests` | Node and Playwright tests for the page, including manifest-to-page site parity, and for the addresses of copied passages in a browser; and `reactionSets.json`, the sets and their styles that the page's tests and the core's both read. |
+| `BrowserExtension` | The Manifest V3 extension: `siteScriptCommon.js`, what every script put into a site shares, `hostClient.js` pooled `connectNative` client, context menu, toolbar popup, welcome page, request builders, image-behind-link search, reaction bar with X media resolvers, and external reaction watchers + batched counters + clipboard origin reporter across X, YouTube, Reddit, GitHub, Bluesky, and Pinterest. |
+| `TestSupport` | What the two Node suites share: a static server, the finding of Playwright's browsers and the requiring of every test; and `storeRules.json`, the rules of the store that the core's tests and the page's tests each hold their side to. |
+| `BrowserExtensionTests` | Node and Playwright tests for the extension, script helpers, Swift↔JS protocol contracts, and native messaging host, plus the extension version record. |
+| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: modular ESM `docs/ui/` components, store rules (`docs/demonstrationStore.js`), generated `docs/reactionRegistry.js` and `docs/tablerIconPaths.js`, `docs/reactionSet.js`, `docs/release.js`, and sample media. |
+| `PageTests` | Node and Playwright tests for the page, manifest-to-page site parity, and copied passage fragments, plus `reactionSets.json`, the sets the application and the page must both tell alike. |
 | `RELEASE.md` | Release packaging, Chrome Web Store submission, monetization and launch checklist. |
 
 ## Decisions
@@ -672,11 +678,11 @@ the browser tests use both, and leave a person's store and settings alone.
   1.9 MB file serves both. The paths for the browser are read from the font's own
   tables by the core, with nothing of the platform, so every platform sends the same
   picture; a test holds each of the set's outlines to what Core Text draws.
-  `python3 -I Scripts/import-tabler-icons.py` replaces the font, and
+  `node Scripts/import-tabler-icons.mjs` replaces the font, and
   the catalog of names and tags, from the unpacked npm packages. Icons are tinted with
   the system's named colours, which follow dark mode; the browser gets their
-  light-appearance values. Emoji or icons is a user default, `SymbolStyle`, which the
-  browser's helper reads too.
+  light-appearance values. Emoji or icons (`symbolStyle`) lives alongside the rest of the
+  shared settings in OS-locked `settings.json`, which the browser host reads directly.
 - **The animals are pictures of Fluent UI Emoji.** Tabler, at its latest version, has
   icons of eleven of the registry's forty-five animals, and of nine other permissive
   sets looked at none has a fox, a monkey or a goat. Microsoft's Fluent UI Emoji
@@ -688,7 +694,7 @@ the browser tests use both, and leave a person's store and settings alone.
   and masked and not plainly filled. A picture is kept as the shapes it fills, each
   as path data of absolute moves, lines, cubic curves and closes with its fill rule
   (`fluent-emoji.json`, 154 KB, with the commit it was taken at), which
-  `python3 -I Scripts/import-fluent-emoji.py <checkout> <commit>` writes from a
+  `node Scripts/import-fluent-emoji.mjs <checkout> <commit>` writes from a
   checkout of that repository and refuses to write for anything a filled shape cannot
   say. The core reads it with nothing of the platform (`FluentEmojiSet`), writes it as
   SVG for the browser and gives the application its steps to draw; `ReactionIconSet`
@@ -1236,9 +1242,7 @@ the browser tests use both, and leave a person's store and settings alone.
   only from the host the site serves that kind of thing from (`ExternalReaction.copy`);
   an address from anywhere else is left out. A copy's page is the post's own address,
   by which the record is found again when the reaction is given twice or taken back.
-  The words are the post's as its page shows them, line breaks and all. An extension
-  from before this sent a pin's picture alone, as `imageURL`, which is still read, and
-  the extension still sends the first picture there for an application from before.
+  The words are the post's as its page shows them, line breaks and all.
 - **A reaction taken back withdraws its record.** The record goes to the Trash, from
   where it can be put back, so a folder says what is liked on X, or starred on
   GitHub, as far as this browser saw. A thing is matched by what names it whatever
@@ -1390,7 +1394,7 @@ the browser tests use both, and leave a person's store and settings alone.
 - **The page is served from `docs/` on the main branch**, which GitHub Pages does
   without a workflow; it has no build step, loads nothing from another site and sets
   no cookies. Its icons are outlines taken from the application's copy of the Tabler
-  font by `Scripts/write_page_icons.swift`, about forty of them, so the page does not
+  font by `swift run like-button-host generate-page-assets docs`, thirty-six of them, so the page does not
   carry the font.
 - **The page never invents a download.** `docs/release.js` holds the version and the
   addresses of the disk image, the extension's page in the Chrome Web Store and the

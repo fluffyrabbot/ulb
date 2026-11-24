@@ -1,5 +1,5 @@
 // A set of reactions as the application tells it: read from its code, and described
-// by the application's own rules (Sources/LikeButtonCore/ReactionSet.swift and
+// by the application's own rules (Sources/LikeButtonCore/Domain/ReactionSet.swift and
 // ReactionStyle.swift). PageTests/reactionSets.json holds both to the same sets.
 
 import { reactionRegistry } from "./reactionRegistry.js";

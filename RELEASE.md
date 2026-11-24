@@ -46,7 +46,8 @@ an optional paid upgrade or subscription (while keeping the local Finder-folder 
 
 ### 0. Track 1 — Native macOS app polish
 - [x] Native macOS `AppIcon.appiconset` + `docs/icon.png` generated from bundled Tabler
-  outline (`Scripts/render_app_icon.swift`), wired via `project.yml`.
+  outline (`Scripts/render_icons.swift`, which renders the extension's icons too),
+  wired via `project.yml`.
 - [x] Opt-in **Start at login** (`SMAppService.mainApp`) in Settings → General.
 - [x] Automatic refresh on launch when existing browser registration points to a moved or
   deleted copy of the app, plus pre-populated registration status in Settings → Browser.
@@ -104,10 +105,10 @@ a full browser restart. The host reconnected and rendered a bundled Tabler icon.
 
 Currently `BrowserExtension/manifest.json` carries `"key"` to pin extension ID
 `jbjfjeoghdlmejoehppmpbckijpiheoj`, which is the development origin in
-`Sources/LikeButtonHost/BrowserIntegration.swift` (`allowed_origins`).
+`Sources/LikeButtonHost/Host/BrowserIntegration.swift` (`allowed_origins`).
 
 - [x] **Strip `"key"` for CWS packaging:** `Scripts/package-extension.mjs` (and
-  `npm --prefix BrowserExtensionTests run package-extension`) strips `"key"`, removes
+  `npm run package-extension`) strips `"key"`, removes
   hidden/test/PEM files, builds `build/cws/universal-like-button-extension-<version>.zip`,
   and validates every manifest-referenced file with `unzip`. (`BrowserExtension/updateCheck.js`
   already disables self-reloading whenever `installType !== "development"`.)
@@ -124,8 +125,8 @@ Currently `BrowserExtension/manifest.json` carries `"key"` to pin extension ID
 - [ ] **Live-verify Reddit (manual signed-in browser check):** Run the checklist below on
   live `reddit.com` and `old.reddit.com` before publishing to CWS.
 - [ ] Publish the CWS listing and set `extensionAddress` in `docs/release.js`.
-- [ ] Run `Scripts/verify-linux.sh` and `Scripts/verify-windows.ps1` if cross-platform host
-  changes are included.
+- [ ] Run `Scripts/verify-macos.sh`, and `Scripts/verify-linux.sh` and
+  `Scripts/verify-windows.ps1` if cross-platform host changes are included.
 
 #### Chrome Web Store submission & permission reference
 
