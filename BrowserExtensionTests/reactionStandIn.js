@@ -22,7 +22,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
     async ({ key, recorded, heard, everything }) => {
       globalThis.requests = [];
       globalThis.listed ??= 0;
-      globalThis.__ulbTestHostHandler = async (request) => {
+      globalThis.universalLikeButtonTestHostHandler = async (request) => {
         const common = {
           state: {
             revision: "first",

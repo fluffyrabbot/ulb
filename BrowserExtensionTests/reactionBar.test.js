@@ -85,7 +85,7 @@ after(async () => {
 async function standIn() {
   await worker.evaluate((reactions) => {
     globalThis.recorded = [];
-    globalThis.__ulbTestHostHandler = async (request) => {
+    globalThis.universalLikeButtonTestHostHandler = async (request) => {
       globalThis.recorded.push(request);
       if (request.action === "list-reactions") return { ok: true, reactions, revision: "first" };
       return { ok: true, saved: request.kind === "video" ? "file" : request.kind, revision: "first" };

@@ -132,7 +132,7 @@
   function watchExternalReactions(site) {
     if (api.extension?.inIncognitoContext) return;
     const isLive = () => Boolean(api.runtime?.id);
-    const existing = globalThis.__ulbReactionWatcher;
+    const existing = globalThis.universalLikeButtonReactionWatcher;
     if (existing?.isLive()) return;
     existing?.dispose();
     if (!isLive()) return;
@@ -188,7 +188,7 @@
       if (onClick) window.removeEventListener("click", onClick, { capture: true });
       if (onKeyDown) window.removeEventListener("keydown", onKeyDown, { capture: true });
       seenCounter.dispose();
-      if (globalThis.__ulbReactionWatcher === handle) delete globalThis.__ulbReactionWatcher;
+      if (globalThis.universalLikeButtonReactionWatcher === handle) delete globalThis.universalLikeButtonReactionWatcher;
     }
 
     function ensureLive() {
@@ -402,7 +402,7 @@
       window.addEventListener("keydown", onKeyDown, { capture: true, passive: true });
     }
 
-    globalThis.__ulbReactionWatcher = handle;
+    globalThis.universalLikeButtonReactionWatcher = handle;
   }
 
   /**
