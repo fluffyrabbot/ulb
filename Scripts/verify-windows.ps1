@@ -18,7 +18,6 @@ $repository = Split-Path -Parent $PSScriptRoot
 $build = if ($env:LIKE_BUTTON_BUILD_DIRECTORY) { $env:LIKE_BUTTON_BUILD_DIRECTORY } else { Join-Path $repository '.build-windows' }
 $scratch = Join-Path $build 'swift'
 $extensionTests = Join-Path $repository 'BrowserExtensionTests'
-$pageTests = Join-Path $repository 'PageTests'
 
 # A toolchain installed after the calling program started is not in its environment,
 # so what the toolchain needs is read as the account records it now.
@@ -30,14 +29,12 @@ foreach ($name in 'SDKROOT', 'DEVELOPER_DIR') {
 }
 
 # The checkout is left as it was found. The package manager writes the description of
-# the core's resources into the directory it is run from, and the extension's and the
-# page's tests need their packages; all are removed again unless they were already there.
+# the core's resources into the directory it is run from, and the root workspace needs
+# its packages; all are removed again unless they were already there.
 $resourceDescription = Join-Path $repository 'Info.plist'
-$packages = Join-Path $extensionTests 'node_modules'
-$pagePackages = Join-Path $pageTests 'node_modules'
+$rootPackages = Join-Path $repository 'node_modules'
 $hadResourceDescription = Test-Path -LiteralPath $resourceDescription
-$hadPackages = Test-Path -LiteralPath $packages
-$hadPagePackages = Test-Path -LiteralPath $pagePackages
+$hadPackages = Test-Path -LiteralPath $rootPackages
 
 $status = 1
 try {
@@ -54,7 +51,6 @@ try {
         $status = $LASTEXITCODE
         if ($status -ne 0) { break }
 
-        Set-Location -LiteralPath $extensionTests
         if (-not $hadPackages) {
             npm ci --no-audit --no-fund
             $status = $LASTEXITCODE
@@ -62,25 +58,24 @@ try {
         }
         # A browser on Windows finds the host through a registry key of the person signed
         # in, which every test file sets for itself, so the files run one at a time.
+        Set-Location -LiteralPath $extensionTests
         $env:LIKE_BUTTON_HOST_EXECUTABLE = Join-Path $products 'like-button-host.exe'
         $env:LIKE_BUTTON_EVERY_TEST_REQUIRED = '1'
         node --test --test-concurrency=1
         $status = $LASTEXITCODE
         if ($status -ne 0) { break }
 
-        Set-Location -LiteralPath $pageTests
-        if (-not $hadPagePackages) {
-            npm ci --no-audit --no-fund
-            $status = $LASTEXITCODE
-            if ($status -ne 0) { break }
-        }
-        node --test
+        Set-Location -LiteralPath $repository
+        npm --workspace=PageTests test
         $status = $LASTEXITCODE
     } while ($false)
 } finally {
     Set-Location -LiteralPath $repository
-    if (-not $hadPackages -and (Test-Path -LiteralPath $packages)) { Remove-Item -LiteralPath $packages -Recurse -Force }
-    if (-not $hadPagePackages -and (Test-Path -LiteralPath $pagePackages)) { Remove-Item -LiteralPath $pagePackages -Recurse -Force }
+    # The packages hold links to the two directories of tests, which the package manager
+    # makes for a workspace. Windows PowerShell follows such a link when it removes a
+    # directory and would empty the tests themselves; the command processor removes
+    # the link and leaves what it points to.
+    if (-not $hadPackages -and (Test-Path -LiteralPath $rootPackages)) { cmd /c rmdir /s /q "$rootPackages" }
     if (-not $hadResourceDescription -and (Test-Path -LiteralPath $resourceDescription)) { Remove-Item -LiteralPath $resourceDescription -Force }
 }
 exit $status

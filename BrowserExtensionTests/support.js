@@ -2,21 +2,25 @@
 // file server, the store on disk and the browser to drive.
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
 
+import {
+  cachedBrowserExecutable,
+  isEveryTestRequired,
+  repositoryDirectory,
+  startStaticServer,
+} from "../TestSupport/index.mjs";
 import { HOST_NAME, SAVE_MENUS } from "../BrowserExtension/protocol.js";
 
 const execFileAsync = promisify(execFile);
 
-export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export { isEveryTestRequired, repositoryDirectory };
 export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtension");
 
 /**
@@ -44,8 +48,6 @@ export const notBuiltReason =
  * reported as passed over, and a run of such tests ends well; so where every test is
  * required, the want of either is an error and the run fails.
  */
-export const isEveryTestRequired = process.env.LIKE_BUTTON_EVERY_TEST_REQUIRED === "1";
-
 if (isEveryTestRequired && !hostIsBuilt) {
   throw new Error(`Every test is required, and ${notBuiltReason} (${hostExecutable}).`);
 }
@@ -181,14 +183,6 @@ export async function waitForStoredItems(storeDirectory, count, timeout = 15000)
   }
 }
 
-const contentTypes = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".png": "image/png",
-};
-
 /** A 1 by 1 PNG. */
 export const pngBytes = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -201,36 +195,7 @@ export const pngBytes = Buffer.from(
  * itself. Returns the origin and a function that stops the server.
  */
 export async function startServer(routes = {}) {
-  const server = createServer(async (request, response) => {
-    const pathname = new URL(request.url, "http://localhost").pathname;
-    if (pathname in routes) {
-      const { type, body, respond } = routes[pathname];
-      if (respond) {
-        respond(response);
-        return;
-      }
-      response.writeHead(200, { "content-type": type });
-      response.end(body);
-      return;
-    }
-    const file = path.join(extensionDirectory, path.normalize(pathname));
-    if (!file.startsWith(extensionDirectory) || !existsSync(file)) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { "content-type": contentTypes[path.extname(file)] ?? "application/octet-stream" });
-    response.end(await readFile(file));
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return {
-    origin: `http://127.0.0.1:${server.address().port}`,
-    stop: () =>
-      new Promise((resolve) => {
-        server.close(resolve);
-        // A route may leave its response open; closing waits for nothing.
-        server.closeAllConnections();
-      }),
-  };
+  return startStaticServer({ rootDirectory: extensionDirectory, routes });
 }
 
 /**
@@ -239,29 +204,11 @@ export async function startServer(routes = {}) {
  * when the cache has none; an error then, where every test is required.
  */
 export function chromiumExecutable() {
-  const found = cachedChromiumExecutable();
+  const found = cachedBrowserExecutable(chromium);
   if (!found && isEveryTestRequired) {
     throw new Error("Every test is required, and no Chromium build is installed for Playwright.");
   }
   return found;
-}
-
-function cachedChromiumExecutable() {
-  const expected = chromium.executablePath();
-  if (existsSync(expected)) return expected;
-  const match = expected.match(/^(.*[\\/])chromium-(\d+)([\\/].*)$/);
-  if (!match) return null;
-  const [, cache, , rest] = match;
-  if (!existsSync(cache)) return null;
-  const revisions = readdirSync(cache)
-    .map((name) => /^chromium-(\d+)$/.exec(name)?.[1])
-    .filter(Boolean)
-    .sort((left, right) => Number(right) - Number(left));
-  for (const revision of revisions) {
-    const candidate = `${cache}chromium-${revision}${rest}`;
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
 }
 
 /** The unnamed value of a registry key on Windows, or null when there is no such key. */
