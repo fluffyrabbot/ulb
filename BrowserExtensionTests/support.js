@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -87,6 +87,42 @@ export function unframe(buffer) {
 
 export function temporaryDirectory(name) {
   return mkdtemp(path.join(os.tmpdir(), `like-button-${name}-`));
+}
+
+/** The file a run of the host keeps its setting in: beside the store, not where a person's is kept. */
+export function hostSettingsFile(storeDirectory) {
+  return path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-settings.json`);
+}
+
+/** The file a run of the host keeps its counts of reaction rates in, beside the store. */
+export function hostReactionRatesFile(storeDirectory) {
+  return path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`);
+}
+
+/**
+ * Runs the host the way a browser does: with the extension's origin as its argument and
+ * `input`, framed requests, on standard input. The store, the setting and the counts are
+ * those named for `storeDirectory`. Returns the exit status, standard output and the
+ * text of standard error.
+ */
+export async function runHost(storeDirectory, input) {
+  const origin = `chrome-extension://${extensionIdentifier((await readManifest()).key)}/`;
+  const child = spawn(hostExecutable, [origin], {
+    env: {
+      ...process.env,
+      LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
+      LIKE_BUTTON_SETTINGS_FILE: hostSettingsFile(storeDirectory),
+      LIKE_BUTTON_REACTION_RATES_FILE: hostReactionRatesFile(storeDirectory),
+      LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS: "1",
+    },
+  });
+  const output = [];
+  const errors = [];
+  child.stdout.on("data", (chunk) => output.push(chunk));
+  child.stderr.on("data", (chunk) => errors.push(chunk));
+  child.stdin.end(input);
+  const status = await new Promise((resolve) => child.on("close", resolve));
+  return { status, output: Buffer.concat(output), errors: Buffer.concat(errors).toString("utf8") };
 }
 
 const recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record";
@@ -370,16 +406,16 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
 
 /**
  * Installs a unified native messaging mock in `worker` wired through both `connectNative`
- * (`hostClient.js`) and `sendNativeMessage`. Tests assign `globalThis.__ulbTestHostHandler`
+ * (`hostClient.js`) and `sendNativeMessage`. Tests assign `globalThis.universalLikeButtonTestHostHandler`
  * before (or alongside) calling this helper.
  */
 export async function installMockNativeTransport(worker) {
   await worker.evaluate(() => {
-    globalThis.__ulbDisconnectHost?.();
-    if (globalThis.__ulbNativeTransportInstalled) return;
-    globalThis.__ulbNativeTransportInstalled = true;
+    globalThis.universalLikeButtonDisconnectHost?.();
+    if (globalThis.universalLikeButtonMockNativeTransportInstalled) return;
+    globalThis.universalLikeButtonMockNativeTransportInstalled = true;
     const invoke = (request) => {
-      const handler = globalThis.__ulbTestHostHandler;
+      const handler = globalThis.universalLikeButtonTestHostHandler;
       if (!handler) throw new Error("Specified native messaging host not found.");
       return handler(request);
     };

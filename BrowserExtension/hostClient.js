@@ -3,7 +3,7 @@
 // after an idle period, and automatically retries once on a fresh port if a reused
 // port drops during an idempotent request (or synchronous send failure).
 
-export const IDLE_DISCONNECT_MS = 15_000;
+const IDLE_DISCONNECT_MS = 15_000;
 
 const IDEMPOTENT_ACTIONS = new Set([
   "list-reactions",
@@ -173,4 +173,4 @@ export function disconnectHost(api) {
   record.client.disconnect();
 }
 
-globalThis.__ulbDisconnectHost = () => disconnectHost(globalThis.browser ?? globalThis.chrome);
+globalThis.universalLikeButtonDisconnectHost = () => disconnectHost(globalThis.browser ?? globalThis.chrome);

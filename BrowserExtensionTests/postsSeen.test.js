@@ -87,7 +87,7 @@ async function standIn({ counting = true, recorded = [] } = {}) {
     async ({ counting, recorded, everything, recordedKey, countingKey, alarm }) => {
       globalThis.requests = [];
       globalThis.listed ??= 0;
-      globalThis.__ulbTestHostHandler = async (request) => {
+      globalThis.universalLikeButtonTestHostHandler = async (request) => {
         const common = {
           state: {
             revision: "first",

@@ -2,46 +2,21 @@
 // origin as its argument and one framed request on standard input.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
-import path from "node:path";
 import test from "node:test";
 
 import {
-  extensionIdentifier,
   frame,
-  hostExecutable,
   hostIsBuilt,
+  hostReactionRatesFile,
+  hostSettingsFile,
   notBuiltReason,
-  readManifest,
+  runHost,
   storedItems,
   temporaryDirectory,
   unframe,
 } from "./support.js";
 import { EVERY_EXTERNAL_REACTION } from "./reactionStandIn.js";
-
-/** The file a run of the host keeps its setting in: beside the store, not where a person's is kept. */
-const settingsFile = (storeDirectory) => path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-settings.json`);
-
-async function runHost(storeDirectory, input) {
-  const origin = `chrome-extension://${extensionIdentifier((await readManifest()).key)}/`;
-  const child = spawn(hostExecutable, [origin], {
-    env: {
-      ...process.env,
-      LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
-      LIKE_BUTTON_SETTINGS_FILE: settingsFile(storeDirectory),
-      LIKE_BUTTON_REACTION_RATES_FILE: path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`),
-      LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS: "1",
-    },
-  });
-  const output = [];
-  const errors = [];
-  child.stdout.on("data", (chunk) => output.push(chunk));
-  child.stderr.on("data", (chunk) => errors.push(chunk));
-  child.stdin.end(input);
-  const status = await new Promise((resolve) => child.on("close", resolve));
-  return { status, output: Buffer.concat(output), errors: Buffer.concat(errors).toString("utf8") };
-}
 
 test("the executable answers one request with exactly one framed reply and exits", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
@@ -103,7 +78,7 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.equal(items[0].provenance.pageURL, "https://example.com/essay");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(settingsFile(storeDirectory), { force: true });
+    await rm(hostSettingsFile(storeDirectory), { force: true });
   }
 });
 
@@ -126,7 +101,7 @@ test("clipboard origin setting is tracked on macOS via settings.json and refused
       const [set] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-noting-clipboard-origin", noting: true }))).output);
       assert.equal(set.ok, true);
       assert.equal(set.state.notesClipboardOrigin, true);
-      const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
+      const kept = JSON.parse(await readFile(hostSettingsFile(storeDirectory), "utf8"));
       assert.equal(kept.notesClipboardOrigin, true);
 
       const [accepted] = unframe((await runHost(storeDirectory, copy)).output);
@@ -143,7 +118,7 @@ test("clipboard origin setting is tracked on macOS via settings.json and refused
     }
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(settingsFile(storeDirectory), { force: true });
+    await rm(hostSettingsFile(storeDirectory), { force: true });
   }
 });
 
@@ -164,7 +139,7 @@ test("a like is recorded from the start, and refused once the one switch is off,
     assert.equal(set.state.recordsExternalReactions, false);
     // Each reaction's own switch is as it was.
     assert.deepEqual(set.state.includedExternalReactions, EVERY_EXTERNAL_REACTION);
-    const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
+    const kept = JSON.parse(await readFile(hostSettingsFile(storeDirectory), "utf8"));
     assert.deepEqual([kept.recordsExternalReactions, kept.excludedExternalReactions], [false, []]);
 
     // Another process, as a browser starts one for each request, reads what was kept.
@@ -184,7 +159,7 @@ test("a like is recorded from the start, and refused once the one switch is off,
     assert.deepEqual(items.map((item) => item.reactionIdentifier).sort(), ["x-bookmark", "x-like"]);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(settingsFile(storeDirectory), { force: true });
+    await rm(hostSettingsFile(storeDirectory), { force: true });
   }
 });
 
@@ -227,7 +202,7 @@ test("the reaction bar's layout is kept beside the record in the setting named b
     assert.equal(turned.ok, true);
     assert.equal(turned.state.reactionBarOrientation, "vertical");
     assert.equal(turned.state.countsPostsSeen, true);
-    const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
+    const kept = JSON.parse(await readFile(hostSettingsFile(storeDirectory), "utf8"));
     assert.deepEqual([kept.reactionBarOrientation, kept.countsPostsSeen], ["vertical", true]);
 
     // Another process, as a browser starts one for each request, reads what was kept.
@@ -235,13 +210,13 @@ test("the reaction bar's layout is kept beside the record in the setting named b
     assert.equal(again.state.reactionBarOrientation, "vertical");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(settingsFile(storeDirectory), { force: true });
+    await rm(hostSettingsFile(storeDirectory), { force: true });
   }
 });
 
 test("a pooled host session answers multiple framed requests in order, honors knownRevision, and accepts batched count-seen", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
-  const ratesFile = path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`);
+  const ratesFile = hostReactionRatesFile(storeDirectory);
   try {
     const [initial] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
     assert.ok(Array.isArray(initial.reactions) && initial.reactions.length > 0);
@@ -277,7 +252,7 @@ test("a pooled host session answers multiple framed requests in order, honors kn
     assert.equal(rates.days.length, 2);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(settingsFile(storeDirectory), { force: true });
+    await rm(hostSettingsFile(storeDirectory), { force: true });
     await rm(ratesFile, { force: true });
   }
 });

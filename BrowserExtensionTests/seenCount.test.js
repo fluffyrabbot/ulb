@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { countSeenBatchRequest, countSeenRequest, isCounting, setCountingSeenRequest } from "../BrowserExtension/protocol.js";
+import { countSeenBatchRequest, isCounting, setCountingSeenRequest } from "../BrowserExtension/protocol.js";
 import {
   dayOf,
   emptySeenCount,
@@ -13,9 +13,6 @@ import {
   noteSeen,
   pendingBatchRequest,
   pendingCountEntries,
-  pendingRequests,
-  withUnsent,
-  withoutPending,
   withoutSent,
 } from "../BrowserExtension/seenCount.js";
 
@@ -32,15 +29,15 @@ test("each post seen counts once a day, and the next day counts again", () => {
   assert.equal(counted, 2);
   ({ state, counted } = noteSeen(state, today, "bluesky", [post(2), post(3)]));
   assert.equal(counted, 1);
-  assert.deepEqual(pendingRequests(state), [
-    { version: 2, action: "count-seen", counts: [{ day: today, site: "bluesky", seen: 3, given: {} }] },
-  ]);
+  assert.deepEqual(pendingBatchRequest(state), {
+    version: 2, action: "count-seen", counts: [{ day: today, site: "bluesky", seen: 3, given: {} }],
+  });
 
   ({ state, counted } = noteSeen(state, "2026-11-22", "bluesky", [post(1)]));
   assert.equal(counted, 1);
   assert.deepEqual(Object.keys(state.seen.bluesky), [post(1)], "the day before is forgotten");
   assert.deepEqual(
-    pendingRequests(state).map((request) => [request.counts[0].day, request.counts[0].seen]),
+    pendingBatchRequest(state).counts.map((count) => [count.day, count.seen]),
     [[today, 3], ["2026-11-22", 1]],
     "what was not yet sent of the day before stays to be sent",
   );
@@ -68,45 +65,47 @@ test("a reaction given counts once, and taken back the same day takes its one aw
   ({ state } = noteReaction(state, today, "bluesky-save", post(2), true));
   ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", true));
   assert.equal(noteReaction(state, today, "mastodon-favourite", post(1), true).change, 0);
-  assert.deepEqual(pendingRequests(state), [
-    { version: 2, action: "count-seen", counts: [{ day: today, site: "bluesky", seen: 0, given: { "bluesky-save": 1 } }] },
-    { version: 2, action: "count-seen", counts: [{ day: today, site: "x", seen: 0, given: { "x-like": 1 } }] },
-  ]);
+  assert.deepEqual(pendingBatchRequest(state), {
+    version: 2,
+    action: "count-seen",
+    counts: [
+      { day: today, site: "bluesky", seen: 0, given: { "bluesky-save": 1 } },
+      { day: today, site: "x", seen: 0, given: { "x-like": 1 } },
+    ],
+  });
 });
 
-test("counts taken to be sent are pending no more, and those that could not be sent are again", () => {
+test("counts confirmed sent are pending no more, and those that could not be sent stay pending", () => {
   let { state } = noteSeen(undefined, today, "reddit", ["https://www.reddit.com/r/swift/comments/1abc/"]);
   ({ state } = noteReaction(state, today, "reddit-upvote", "https://www.reddit.com/r/swift/comments/1abc/", true));
-  const requests = pendingRequests(state);
-  state = withoutPending(state);
-  assert.equal(hasPending(state), false);
-  assert.deepEqual(pendingRequests(state), []);
-  // Seen meanwhile, then the application could not be reached.
+  const confirmed = withoutSent(state, pendingCountEntries(state));
+  assert.equal(hasPending(confirmed), false);
+  assert.deepEqual(pendingCountEntries(confirmed), []);
+  assert.equal(pendingBatchRequest(confirmed), null);
+  // Seen meanwhile, then the application could not be reached: nothing is taken away.
   ({ state } = noteSeen(state, today, "reddit", ["https://www.reddit.com/r/swift/comments/2def/"]));
-  state = withUnsent(state, requests);
-  assert.deepEqual(pendingRequests(state), [
-    { version: 2, action: "count-seen", counts: [{ day: today, site: "reddit", seen: 2, given: { "reddit-upvote": 1 } }] },
-  ]);
+  assert.deepEqual(pendingBatchRequest(state), {
+    version: 2, action: "count-seen", counts: [{ day: today, site: "reddit", seen: 2, given: { "reddit-upvote": 1 } }],
+  });
   // The posts seen stay known, so a post seen again is still not counted twice.
   assert.equal(noteSeen(state, today, "reddit", ["https://www.reddit.com/r/swift/comments/1abc/"]).counted, 0);
+  assert.equal(noteSeen(confirmed, today, "reddit", ["https://www.reddit.com/r/swift/comments/1abc/"]).counted, 0);
 });
 
 test("withoutSent removes only confirmed counts while keeping newly arrived counts", () => {
   let { state } = noteSeen(undefined, today, "x", ["https://x.com/a/status/1", "https://x.com/a/status/2"]);
   ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", true));
-  const sent = pendingRequests(state);
+  const sent = pendingCountEntries(state);
 
   // Additional activity arrives while the flush is in flight.
   ({ state } = noteSeen(state, today, "x", ["https://x.com/a/status/3"]));
   ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", false));
   const after = withoutSent(state, sent);
-  assert.deepEqual(pendingRequests(after), [
-    { version: 2, action: "count-seen", counts: [{ day: today, site: "x", seen: 1, given: { "x-like": -1 } }] },
-  ]);
+  assert.deepEqual(pendingCountEntries(after), [{ day: today, site: "x", seen: 1, given: { "x-like": -1 } }]);
 });
 
 test("the requests name a day, a site and counts alone", () => {
-  assert.deepEqual(countSeenRequest(today, "x", 4, { "x-like": 1, "x-bookmark": 0 }), {
+  assert.deepEqual(countSeenBatchRequest([{ day: today, site: "x", seen: 4, given: { "x-like": 1, "x-bookmark": 0 } }]), {
     version: 2, action: "count-seen", counts: [{ day: today, site: "x", seen: 4, given: { "x-like": 1 } }],
   });
   assert.deepEqual(setCountingSeenRequest(true), { version: 2, action: "set-counting-seen", counting: true });

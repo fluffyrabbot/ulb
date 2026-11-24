@@ -48,7 +48,7 @@ export const SAVE_MENUS = [
 ];
 
 export const ROOT_MENU_ID = "save-with-reaction";
-export const ROOT_MENU_TITLE = "Save with reaction";
+const ROOT_MENU_TITLE = "Save with reaction";
 
 /** The save menu with the given name, or undefined. */
 export function saveMenu(name) {
@@ -76,7 +76,7 @@ export function headingMenuId(menuName) {
 }
 
 /** The contexts in which any save menu is shown. */
-export function saveMenuContexts() {
+function saveMenuContexts() {
   return [...new Set(SAVE_MENUS.map((menu) => menu.context))];
 }
 
@@ -180,7 +180,7 @@ export function listReactionsRequest(knownRevision = undefined) {
 export const ALL_SITES = ["http://*/*", "https://*/*"];
 
 /** The pages of X, where the bar is always shown, by the manifest's own script for X. */
-export const X_PAGES = ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*", "https://mobile.twitter.com/*"];
+const X_PAGES = ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*", "https://mobile.twitter.com/*"];
 
 /**
  * Whether the person wants the bar on every site they have let the extension read,
@@ -398,15 +398,11 @@ export function setCountingSeenRequest(counting) {
 }
 
 /**
- * The request for what was counted on a site on a day: `seen`, the posts seen there
- * for the first time that day, and `given`, the change in the count of each external
- * reaction given there, by its identifier. Changes of nothing are left out.
+ * The request for what was counted, one `{ day, site, seen, given }` entry for each site
+ * on each day: `seen`, the posts seen there for the first time that day, and `given`,
+ * the change in the count of each external reaction given there, by its identifier.
+ * Changes of nothing are left out.
  */
-export function countSeenRequest(day, site, seen, given = {}) {
-  return countSeenBatchRequest([{ day, site, seen, given }]);
-}
-
-/** A batched `count-seen` request carrying multiple `{ day, site, seen, given }` entries. */
 export function countSeenBatchRequest(entries) {
   return {
     version: PROTOCOL_VERSION,

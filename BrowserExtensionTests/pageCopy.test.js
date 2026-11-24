@@ -36,7 +36,7 @@ before(async () => {
   await worker.evaluate(() => {
     globalThis.asked = [];
     globalThis.noting = false;
-    globalThis.__ulbTestHostHandler = async (request) => {
+    globalThis.universalLikeButtonTestHostHandler = async (request) => {
       if (request.action !== "list-reactions") globalThis.asked.push(request);
       const common = {
         state: {

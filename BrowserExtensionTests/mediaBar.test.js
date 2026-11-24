@@ -117,7 +117,7 @@ async function standIns({ connected = true, saved = "image", reactions = REACTIO
     ({ connected, saved, reactions, revision, orientation, record }) => {
       globalThis.recorded = { application: [], service: [] };
       const state = { revision, ...(orientation ? { reactionBarOrientation: orientation } : {}) };
-      globalThis.__ulbTestHostHandler = async (request) => {
+      globalThis.universalLikeButtonTestHostHandler = async (request) => {
         globalThis.recorded.application.push(request);
         if (!connected) throw new Error("Specified native messaging host not found.");
         if (request.action === "list-reactions") return { ok: true, reactions, state };
