@@ -89,6 +89,17 @@ is in a guarded folder (an earlier store in `~/Downloads/ulb`; a new store in th
   native-messaging launch on a clean macOS user account.
 - [ ] Host the notarized `.dmg` and `appcast.xml`, then populate `diskImageAddress` in `docs/release.js`.
 
+### Linux host package
+
+`sh Scripts/package-linux.sh` builds the host and packages its SwiftPM icon bundle
+and the unpacked Chromium extension. Follow the [per-user installation steps](README.md#on-linux-and-windows).
+
+On November 22, 2026, the x86-64 archive passed a fresh-account install on CachyOS
+with Btrfs and native Chromium 157 on a virtual X display. Chromium loaded the
+extension through its directory picker. Saving a page and an image through its
+context menu preserved both files' contents and Linux extended attributes across
+a full browser restart. The host reconnected and rendered a bundled Tabler icon.
+
 ### 2. Chrome Web Store (CWS) submission & native-messaging ID fix
 
 Currently `BrowserExtension/manifest.json` carries `"key"` to pin extension ID
