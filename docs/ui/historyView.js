@@ -1,7 +1,7 @@
 // Demonstration history window with sidebar filtering, search, day grouping, and delegated actions.
 
 import { KINDS, emptyNotice, kindsShown, originShownUnder, titleShownUnder } from "../demonstrationStore.js";
-import { countText, elementOf, h, iconElement, kindIcon, revokePicture, symbolElement } from "./elements.js";
+import { countText, element, elementOf, iconElement, kindIcon, revokePicture, symbolElement } from "./elements.js";
 
 function dayLabel(date, now = new Date()) {
   const startOfDay = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
@@ -21,7 +21,7 @@ export function mountHistoryView({ doc, store, notice }) {
 
   function filterButton(filter, title, count, leading) {
     const pressed = filter.reactionId === historyFilter.reactionId && filter.kind === historyFilter.kind;
-    return h(
+    return element(
       doc,
       "button",
       {
@@ -32,17 +32,17 @@ export function mountHistoryView({ doc, store, notice }) {
         "data-filter-kind": filter.kind ?? "",
       },
       leading,
-      h(doc, "span", { class: "history-filter-title" }, title),
-      h(doc, "span", { class: "history-filter-count" }, String(count)),
+      element(doc, "span", { class: "history-filter-title" }, title),
+      element(doc, "span", { class: "history-filter-count" }, String(count)),
     );
   }
 
   function thumbnailElement(item) {
     const extension = item.fileName.includes(".") ? item.fileName.split(".").pop().toUpperCase() : "";
     if (item.kind === "images" && item.picture) {
-      return h(doc, "div", { class: "history-thumbnail is-picture" }, h(doc, "img", { src: item.picture, alt: "" }));
+      return element(doc, "div", { class: "history-thumbnail is-picture" }, element(doc, "img", { src: item.picture, alt: "" }));
     }
-    if (item.kind === "text") return h(doc, "div", { class: "history-thumbnail is-text" }, item.text ?? item.title);
+    if (item.kind === "text") return element(doc, "div", { class: "history-thumbnail is-text" }, item.text ?? item.title);
     if (item.kind === "links") {
       let host = item.title;
       try {
@@ -50,33 +50,33 @@ export function mountHistoryView({ doc, store, notice }) {
       } catch {
         // The title stands in for an address that cannot be read.
       }
-      return h(doc, "div", { class: "history-thumbnail" }, iconElement(doc, "link"), h(doc, "span", {}, host));
+      return element(doc, "div", { class: "history-thumbnail" }, iconElement(doc, "link"), element(doc, "span", {}, host));
     }
-    return h(doc, "div", { class: "history-thumbnail" }, iconElement(doc, kindIcon(item.kind)), h(doc, "span", {}, extension));
+    return element(doc, "div", { class: "history-thumbnail" }, iconElement(doc, kindIcon(item.kind)), element(doc, "span", {}, extension));
   }
 
   function historyItemElement(item) {
     const time = item.date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     const title = titleShownUnder(item);
-    const remove = h(
+    const remove = element(
       doc,
       "button",
       { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" },
       iconElement(doc, "trash"),
     );
-    return h(
+    return element(
       doc,
       "article",
       { class: "history-item", "data-item": item.id },
       thumbnailElement(item),
       // Nothing is said twice: no name the preview gives, no site a link's preview names.
-      title === null ? null : h(doc, "p", { class: "history-item-title", title }, title),
-      h(
+      title === null ? null : element(doc, "p", { class: "history-item-title", title }, title),
+      element(
         doc,
         "p",
         { class: "history-item-meta" },
         symbolElement(doc, store.reaction(item.reactionId), store.symbolStyle),
-        h(doc, "span", { class: "history-item-source" }, [originShownUnder(item), time].filter(Boolean).join(" · ")),
+        element(doc, "span", { class: "history-item-source" }, [originShownUnder(item), time].filter(Boolean).join(" · ")),
         remove,
       ),
     );
@@ -87,7 +87,7 @@ export function mountHistoryView({ doc, store, notice }) {
 
     historySidebarElement.replaceChildren(
       filterButton({ reactionId: null, kind: null }, "All Items", store.items.length, iconElement(doc, "layout-grid")),
-      h(doc, "h3", {}, "Reactions"),
+      element(doc, "h3", {}, "Reactions"),
       ...store.reactions.map((reaction) =>
         filterButton(
           { reactionId: reaction.id, kind: null },
@@ -100,7 +100,7 @@ export function mountHistoryView({ doc, store, notice }) {
     const kinds = kindsShown(store.items, historyFilter.kind);
     if (kinds.length > 0) {
       historySidebarElement.append(
-        h(doc, "h3", {}, "Kinds"),
+        element(doc, "h3", {}, "Kinds"),
         ...kinds.map((kind) =>
           filterButton(
             { reactionId: null, kind: kind.id },
@@ -122,8 +122,8 @@ export function mountHistoryView({ doc, store, notice }) {
       const noticeInfo = emptyNotice({ reaction: store.reaction(historyFilter.reactionId), kind: historyFilter.kind });
       historyItemsElement.replaceChildren(
         searchText
-          ? h(doc, "div", { class: "history-empty" }, h(doc, "strong", {}, `No Results for “${searchText}”`), "Check the spelling or try a new search.")
-          : h(doc, "div", { class: "history-empty" }, h(doc, "strong", {}, noticeInfo.title), noticeInfo.description),
+          ? element(doc, "div", { class: "history-empty" }, element(doc, "strong", {}, `No Results for “${searchText}”`), "Check the spelling or try a new search.")
+          : element(doc, "div", { class: "history-empty" }, element(doc, "strong", {}, noticeInfo.title), noticeInfo.description),
       );
       return;
     }
@@ -136,8 +136,8 @@ export function mountHistoryView({ doc, store, notice }) {
     }
     historyItemsElement.replaceChildren(
       ...[...days].flatMap(([label, dayItems]) => [
-        h(doc, "h3", { class: "history-day" }, label),
-        h(doc, "div", { class: "history-grid" }, ...dayItems.map(historyItemElement)),
+        element(doc, "h3", { class: "history-day" }, label),
+        element(doc, "div", { class: "history-grid" }, ...dayItems.map(historyItemElement)),
       ]),
     );
   }
@@ -169,7 +169,6 @@ export function mountHistoryView({ doc, store, notice }) {
   render();
 
   return {
-    render,
     openAt(identifier) {
       historyFilter = { reactionId: identifier, kind: null };
       render();

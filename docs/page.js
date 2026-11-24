@@ -11,7 +11,7 @@ import { mountReactionEditor } from "./ui/reactionEditor.js";
 import { renderRelease } from "./ui/releaseBanner.js";
 import { mountSharedSet } from "./ui/sharedSet.js";
 
-export function mountPage(doc = document, store = new DemonstrationStore(), win = window) {
+function mountPage(doc = document, store = new DemonstrationStore(), win = window) {
   const platformHint = win.navigator?.platform || win.navigator?.userAgent || "";
   // Emoji are drawn by the visitor's system; only Apple's match the application's.
   store.symbolStyle = /Mac|iPhone|iPad/.test(platformHint) ? "emoji" : "icons";
@@ -28,7 +28,6 @@ export function mountPage(doc = document, store = new DemonstrationStore(), win 
   const saveUnder = (identifier, capture) => {
     const item = store.save(identifier, capture);
     if (item) notice.show(`Saved under ${folderName(store.reaction(identifier))}`);
-    return item;
   };
 
   const history = mountHistoryView({ doc, store, notice });
@@ -50,7 +49,7 @@ export function mountPage(doc = document, store = new DemonstrationStore(), win 
     button.clearSelectionOnEscape();
   });
 
-  const unsubscribe = store.subscribe((change) => {
+  store.subscribe((change) => {
     button.handleStoreChange(change);
     listing.handleStoreChange(change);
     history.handleStoreChange(change);
@@ -59,8 +58,6 @@ export function mountPage(doc = document, store = new DemonstrationStore(), win 
   });
 
   doc.documentElement.dataset.ready = "true";
-
-  return { store, unsubscribe };
 }
 
 if (typeof document !== "undefined" && document.getElementById("reaction-button")) {

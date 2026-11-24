@@ -120,7 +120,7 @@ const WINDOWS_DEVICE_NAMES = new Set([
 ]);
 
 /** Whether Windows keeps a folder or file name for a device (`CON`, `nul.txt`, ...). */
-export function isWindowsDeviceName(name) {
+function isWindowsDeviceName(name) {
   const dot = name.indexOf(".");
   const stem = (dot === -1 ? name : name.slice(0, dot)).trim().toUpperCase();
   return WINDOWS_DEVICE_NAMES.has(stem);
@@ -327,10 +327,9 @@ export class DemonstrationStore {
     this.nextNumber = 1;
   }
 
-  /** Calls `listener` after every change; returns a function that stops it. */
+  /** Calls `listener` after every change. */
   subscribe(listener) {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   }
 
   announce(change) {

@@ -1,7 +1,7 @@
 // Simulated browser context menu demonstration with delegated reaction selection.
 
 import { BROWSER_CAPTURE } from "./demonstrationExamples.js";
-import { elementOf, h, iconElement, symbolElement } from "./elements.js";
+import { element, elementOf, iconElement, symbolElement } from "./elements.js";
 
 export function mountBrowserMenu({ doc, store, saveUnder }) {
   const browserPageElement = doc.querySelector(".browser-page");
@@ -10,9 +10,9 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
   const menuElement = doc.getElementById("context-menu");
 
   function render() {
-    const inert = (title) => h(doc, "div", { class: "menu-row is-inert", "aria-hidden": "true" }, title);
+    const inert = (title) => element(doc, "div", { class: "menu-row is-inert", "aria-hidden": "true" }, title);
     const reactions = store.reactions.map((reaction) =>
-      h(
+      element(
         doc,
         "button",
         { type: "button", class: "menu-row", role: "menuitem", "data-reaction": reaction.id },
@@ -21,21 +21,21 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
       ),
     );
     menuElement.replaceChildren(
-      h(
+      element(
         doc,
         "div",
         { class: "menu-panel" },
         inert("Open image in new tab"),
         inert("Save image as…"),
         inert("Copy image"),
-        h(doc, "div", { class: "menu-rule" }),
-        h(doc, "div", { class: "menu-row is-open", "aria-hidden": "true" }, "Save with reaction", iconElement(doc, "chevron-right")),
+        element(doc, "div", { class: "menu-rule" }),
+        element(doc, "div", { class: "menu-row is-open", "aria-hidden": "true" }, "Save with reaction", iconElement(doc, "chevron-right")),
       ),
-      h(
+      element(
         doc,
         "div",
         { class: "menu-panel", role: "menu", "aria-label": "Save with reaction" },
-        h(doc, "div", { class: "menu-row is-heading", role: "presentation" }, "Save image"),
+        element(doc, "div", { class: "menu-row is-heading", role: "presentation" }, "Save image"),
         ...reactions,
       ),
     );

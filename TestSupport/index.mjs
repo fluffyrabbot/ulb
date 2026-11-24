@@ -14,7 +14,7 @@ export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(impor
  */
 export const isEveryTestRequired = process.env.LIKE_BUTTON_EVERY_TEST_REQUIRED === "1";
 
-export const DEFAULT_CONTENT_TYPES = {
+const DEFAULT_CONTENT_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
