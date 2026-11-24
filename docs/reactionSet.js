@@ -5,7 +5,7 @@
 import { reactionRegistry } from "./reactionRegistry.js";
 
 /** The version of the code that is read. */
-export const CODE_VERSION = 1;
+const CODE_VERSION = 1;
 /** The longest code that is read, in characters. */
 export const MAXIMUM_CODE_LENGTH = 1024;
 /** What comes before a set's code in the part of an address after `#`. */
@@ -49,7 +49,7 @@ export function codeOfReactionSet(set) {
 }
 
 /** The scheme of the addresses the application answers (`ReactionSet.applicationScheme`). */
-export const APPLICATION_SCHEME = "universal-like-button";
+const APPLICATION_SCHEME = "universal-like-button";
 
 /**
  * The address that has the application offer a set to the person. It is written from

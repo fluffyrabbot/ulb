@@ -1,7 +1,7 @@
 // Reactions editor with fine-grained updates that keep active text fields intact.
 
 import { MAXIMUM_REACTION_COUNT, SYMBOL_CHOICES, folderName } from "../demonstrationStore.js";
-import { countText, elementOf, h, iconElement, revokePicture, symbolElement } from "./elements.js";
+import { countText, element, elementOf, iconElement, revokePicture, symbolElement } from "./elements.js";
 
 export function mountReactionEditor({ doc, store, notice }) {
   const editorRowsElement = doc.getElementById("editor-rows");
@@ -13,12 +13,12 @@ export function mountReactionEditor({ doc, store, notice }) {
   function editorRowElement(reaction, number) {
     const choosing = reactionChoosingSymbol === reaction.id;
     const choices = choosing
-      ? h(
+      ? element(
           doc,
           "div",
           { class: "editor-choices", role: "group", "aria-label": `Symbols for reaction ${number}` },
           ...SYMBOL_CHOICES.map((choice, index) =>
-            h(
+            element(
               doc,
               "button",
               { type: "button", class: "editor-choice", "data-choice": index, "aria-label": choice.icon.name.replaceAll("-", " ") },
@@ -27,17 +27,17 @@ export function mountReactionEditor({ doc, store, notice }) {
           ),
         )
       : null;
-    return h(
+    return element(
       doc,
       "li",
       { class: "editor-row", "data-reaction": reaction.id },
-      h(
+      element(
         doc,
         "button",
         { type: "button", class: "editor-symbol", "aria-label": `Symbol of reaction ${number}`, "aria-expanded": choosing ? "true" : "false" },
         symbolElement(doc, reaction, store.symbolStyle),
       ),
-      h(doc, "input", {
+      element(doc, "input", {
         class: "editor-title",
         type: "text",
         value: reaction.title,
@@ -45,11 +45,11 @@ export function mountReactionEditor({ doc, store, notice }) {
         autocomplete: "off",
         "aria-label": `Name of reaction ${number}`,
       }),
-      h(doc, "span", { class: "editor-items" }),
+      element(doc, "span", { class: "editor-items" }),
       store.reactions.length > 1
-        ? h(doc, "button", { type: "button", class: "editor-remove", "aria-label": `Remove reaction ${number}`, title: "Remove" }, iconElement(doc, "trash"))
-        : h(doc, "span", {}),
-      h(doc, "p", { class: "editor-problem", role: "alert" }),
+        ? element(doc, "button", { type: "button", class: "editor-remove", "aria-label": `Remove reaction ${number}`, title: "Remove" }, iconElement(doc, "trash"))
+        : element(doc, "span", {}),
+      element(doc, "p", { class: "editor-problem", role: "alert" }),
       choices,
     );
   }

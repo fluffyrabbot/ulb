@@ -1,7 +1,7 @@
 // Floating demonstration reaction button and draggable sample interactions.
 
 import { captureFromTransfer } from "../demonstrationStore.js";
-import { elementOf, h, symbolElement } from "./elements.js";
+import { element, elementOf, symbolElement } from "./elements.js";
 
 /** How long the button stays open after the last sign of a drag from outside the page. */
 const DRAG_SILENCE_MILLISECONDS = 600;
@@ -17,7 +17,7 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
     buttonElement.style.setProperty("--count", String(store.reactions.length));
     buttonElement.replaceChildren(
       ...store.reactions.map((reaction) =>
-        h(
+        element(
           doc,
           "button",
           { type: "button", class: "reaction-cell", "data-reaction": reaction.id, "aria-label": reaction.title, title: reaction.title },
@@ -139,7 +139,6 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
   render();
 
   return {
-    render,
     clearSelectionOnEscape() {
       if (chosenSample) chooseSample(null);
     },

@@ -2,7 +2,7 @@
 
 import { MAXIMUM_REACTION_COUNT } from "../demonstrationStore.js";
 import { applicationAddressOfReactionSet, reactionSetOfFragment, reactionStyle } from "../reactionSet.js";
-import { h } from "./elements.js";
+import { element } from "./elements.js";
 
 export function mountSharedSet({ doc, win }) {
   function render() {
@@ -11,11 +11,11 @@ export function mountSharedSet({ doc, win }) {
     const style = reactionStyle(set);
     doc.getElementById("shared-set-heading").textContent = style.title;
     const cells = set.entries.slice(0, MAXIMUM_REACTION_COUNT).map((entry) =>
-      h(doc, "li", {}, h(doc, "span", { class: "shared-set-symbol", "aria-hidden": "true" }, entry.emoji), h(doc, "span", { class: "shared-set-name" }, entry.title)),
+      element(doc, "li", {}, element(doc, "span", { class: "shared-set-symbol", "aria-hidden": "true" }, entry.emoji), element(doc, "span", { class: "shared-set-name" }, entry.title)),
     );
     if (set.customCount > 0) {
       cells.push(
-        h(doc, "li", { class: "shared-set-more" }, h(doc, "span", { class: "shared-set-symbol" }, `+${set.customCount}`), h(doc, "span", { class: "shared-set-name" }, "by hand")),
+        element(doc, "li", { class: "shared-set-more" }, element(doc, "span", { class: "shared-set-symbol" }, `+${set.customCount}`), element(doc, "span", { class: "shared-set-name" }, "by hand")),
       );
     }
     doc.getElementById("shared-set-reactions").replaceChildren(...cells);
@@ -29,5 +29,4 @@ export function mountSharedSet({ doc, win }) {
 
   win.addEventListener("hashchange", render);
   render();
-  return { render };
 }

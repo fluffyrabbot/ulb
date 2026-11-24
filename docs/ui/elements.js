@@ -6,14 +6,18 @@ import { tablerIconPaths } from "../tablerIconPaths.js";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const NOTICE_MILLISECONDS = 2600;
 
-export function h(doc, tag, attributes = {}, ...children) {
-  const element = doc.createElement(tag);
+/**
+ * A new element named `tag`, with each attribute that is not null, undefined or false
+ * (one that is true is given an empty value), and the children that are not null or undefined.
+ */
+export function element(doc, tag, attributes = {}, ...children) {
+  const created = doc.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
     if (value === null || value === undefined || value === false) continue;
-    element.setAttribute(name, value === true ? "" : String(value));
+    created.setAttribute(name, value === true ? "" : String(value));
   }
-  element.append(...children.filter((child) => child !== null && child !== undefined));
-  return element;
+  created.append(...children.filter((child) => child !== null && child !== undefined));
+  return created;
 }
 
 export function iconElement(doc, name, color = "currentColor") {
@@ -30,7 +34,7 @@ export function iconElement(doc, name, color = "currentColor") {
 
 /** A reaction's emoji or its tinted icon, as the chosen style has it. */
 export function symbolElement(doc, reaction, style) {
-  const symbol = h(doc, "span", { class: "symbol", "data-symbol-style": style });
+  const symbol = element(doc, "span", { class: "symbol", "data-symbol-style": style });
   if (style === "emoji" && reaction.emoji) symbol.textContent = reaction.emoji;
   else symbol.append(iconElement(doc, reaction.icon.name, TINT_COLORS[reaction.icon.tint]));
   return symbol;
