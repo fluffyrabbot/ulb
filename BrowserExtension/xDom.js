@@ -2,15 +2,7 @@
 // Runs as a classic content script before `mediaBar.js`, so it attaches to `globalThis.xDom`.
 
 (() => {
-  /** An address without its query, for telling whether two name the same file. */
-  function withoutQuery(address) {
-    try {
-      const url = new URL(address);
-      return url.origin + url.pathname;
-    } catch {
-      return null;
-    }
-  }
+  const { parseURL, withoutQuery } = globalThis.universalLikeButtonCommon;
 
   /** Whether `address` is an X media image URL. */
   function isXMediaImage(address) {
@@ -45,12 +37,8 @@
     if (!post) return null;
     const paths = [];
     for (const link of post.querySelectorAll("a[href*='/status/']")) {
-      let address;
-      try {
-        address = new URL(link.getAttribute("href"), location.href);
-      } catch {
-        continue;
-      }
+      const address = parseURL(link.getAttribute("href"), location.href);
+      if (!address) continue;
       const path = address.origin === location.origin ? postPath(address.pathname) : null;
       if (!path) continue;
       if (link.querySelector("time")) return path;

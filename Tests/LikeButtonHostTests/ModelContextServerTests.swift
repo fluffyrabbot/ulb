@@ -222,10 +222,18 @@ import Testing
         let temporary = try TemporaryStore()
         let outside = temporary.directory.appending(path: "secret.txt")
         try Data("secret".utf8).write(to: outside)
+        let hidden = temporary.store.folder(of: like).appending(path: ".hidden.txt")
+        try Data("hidden".utf8).write(to: hidden)
         let server = server(temporary)
         #expect(try errorText(call(server, "item", ["id": "../secret.txt"])).contains("items tool"))
         #expect(try errorText(call(server, "item", ["id": "👍 Like/../../secret.txt"])).contains("items tool"))
+        #expect(try errorText(call(server, "item", ["id": "👍 Like/.hidden.txt"])).contains("items tool"))
+        #expect(try errorText(call(server, "item", ["id": "👍 Like/."])).contains("items tool"))
         #expect(try errorText(call(server, "item")).contains("id"))
+        // O(1) targeted lookup finds saved items without needing a full store scan.
+        let saved = try temporary.store.save(Capture(content: .text("direct lookup")), reaction: like, method: .drop, date: date)
+        #expect(temporary.store.item(id: saved.id)?.item == saved)
+        #expect(try structured(call(server, "item", ["id": saved.id.rawValue]))["text"] as? String == "direct lookup")
     }
 
     @Test func aMissingStoreIsSaidSoInEveryTool() throws {

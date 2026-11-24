@@ -23,10 +23,9 @@
 // in `postText`, with its line breaks as they were written.
 
 (() => {
-  const { collapsed, shortened, wordsOf } = globalThis.externalReactionText;
+  const { MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
+  const { wordsOf } = globalThis.externalReactionText;
 
-  /** The longest text of a post carried in the title of its record, in characters. */
-  const MAXIMUM_TEXT_LENGTH = 200;
   const POST = "[data-testid^='feedItem-by-'], [data-testid^='postThreadItem-by-']";
   const POST_PATH = /^\/profile\/([^/]+)\/post\/([A-Za-z0-9]{1,64})(\/[a-z-]+)?\/?$/;
 
@@ -69,7 +68,8 @@
     if (!author) return null;
     let timeOfPosting = null;
     for (const link of post.querySelectorAll("a[href*='/post/']")) {
-      const match = POST_PATH.exec(new URL(link.getAttribute("href"), location.href).pathname);
+      const url = parseURL(link.getAttribute("href"), location.href);
+      const match = url ? POST_PATH.exec(url.pathname) : null;
       if (!match || match[1].toLowerCase() !== author) continue;
       const path = `/profile/${match[1]}/post/${match[2]}`;
       if (match[3]) return path;
@@ -105,7 +105,8 @@
     for (const image of post.querySelectorAll(`img[src^='${THUMBNAIL}']`)) {
       if (image.closest("[aria-label^='Post by ']")?.contains(post) === false) continue;
       const link = image.closest("a[href]");
-      if (link && new URL(link.href, location.href).origin !== location.origin) continue;
+      const linkURL = link ? parseURL(link.getAttribute("href"), location.href) : null;
+      if (linkURL && linkURL.origin !== location.origin) continue;
       const address = FULL_SIZE + image.src.slice(THUMBNAIL.length);
       if (!media.some((each) => each.address === address)) media.push({ kind: "image", address });
     }

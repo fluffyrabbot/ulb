@@ -238,10 +238,14 @@ const requests = () => requestsTo(worker);
 const open = (address) => openWatchedPage(browser.context, worker, address);
 
 test("the script names the message and the setting as the service worker does", async () => {
+  const shared = await readFile(path.join(extensionDirectory, "siteScriptCommon.js"), "utf8");
   const watcher = await readFile(path.join(extensionDirectory, "reactionWatcher.js"), "utf8");
-  assert.ok(watcher.includes(`"${EXTERNAL_REACTION_MESSAGE_TYPE}"`));
-  assert.ok(watcher.includes(`"${EXTERNAL_REACTIONS_SETTING_KEY}"`));
-  assert.ok(watcher.includes(`"${RECORDED_CHECK_MESSAGE_TYPE}"`));
+  assert.ok(shared.includes(`"${EXTERNAL_REACTION_MESSAGE_TYPE}"`));
+  assert.ok(shared.includes(`"${EXTERNAL_REACTIONS_SETTING_KEY}"`));
+  assert.ok(shared.includes(`"${RECORDED_CHECK_MESSAGE_TYPE}"`));
+  assert.ok(watcher.includes("EXTERNAL_REACTION_MESSAGE_TYPE"));
+  assert.ok(watcher.includes("EXTERNAL_REACTIONS_SETTING_KEY"));
+  assert.ok(watcher.includes("RECORDED_CHECK_MESSAGE_TYPE"));
   const script = await readFile(path.join(extensionDirectory, "xReactions.js"), "utf8");
   // Every external reaction given on X is one the script watches for.
   for (const identifier of EVERYTHING) {
@@ -277,7 +281,7 @@ test("a like is reported with the post's own address, what it is called and the 
     await waitFor(async () => (await requests()).length === 1, "the like to be reported");
     assert.deepEqual(await requests(), [
       {
-        version: 1,
+        version: 2,
         action: "record-external-reaction",
         externalReaction: "x-like",
         url: POST_ADDRESS,
@@ -327,7 +331,6 @@ test("a like of a post sends its pictures and video to be kept, and not its vide
       { kind: "video", url: "https://video.twimg.com/ext_tw_video/2/pu/vid/1280x720/high.mp4" },
       { kind: "image", url: "https://pbs.twimg.com/media/second?format=jpg&name=orig" },
     ]);
-    assert.equal(given.imageURL, "https://pbs.twimg.com/media/first?format=jpg&name=orig");
     assert.equal(given.text, "Two pictures 🚀 and a video\nOn two lines, for @grok ?");
     // The embedding service was asked once, for this post.
     const service = await worker.evaluate(() => globalThis.service);
@@ -339,7 +342,7 @@ test("a like of a post sends its pictures and video to be kept, and not its vide
     await waitFor(async () => (await requests()).length === 2, "the like taken back to be reported");
     const withdrawn = (await requests())[1];
     assert.equal(withdrawn.action, "withdraw-external-reaction");
-    assert.deepEqual(["media", "imageURL", "text"].filter((key) => key in withdrawn), []);
+    assert.deepEqual(["media", "text"].filter((key) => key in withdrawn), []);
   } finally {
     await worker.evaluate(() => {
       globalThis.fetch = globalThis.fetchBeforeTest;
@@ -359,7 +362,7 @@ test("a bookmark is reported apart from a like of the same post, and taken back 
     await waitFor(async () => (await requests()).length === 2, "the bookmark to be reported");
     const made = await requests();
     assert.deepEqual(made[1], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "x-bookmark",
       url: POST_ADDRESS,
@@ -653,11 +656,11 @@ test("the built application records a like and a bookmark from the start, until 
     assert.equal((await storedItems(real.storeDirectory)).length, 2);
     // The browser's menus still offer the reactions of the button alone.
     const reply = await real.worker.evaluate(() =>
-      chrome.runtime.sendNativeMessage("io.github.fluffyrabbot.universal_like_button", { version: 1, action: "list-reactions" }),
+      chrome.runtime.sendNativeMessage("io.github.fluffyrabbot.universal_like_button", { version: 2, action: "list-reactions" }),
     );
     assert.deepEqual(reply.reactions.map((reaction) => reaction.id), ["thumbs-up", "heart", "star", "bookmark", "laugh"]);
-    assert.deepEqual(reply.recordedExternalReactions, EVERY_EXTERNAL_REACTION);
-    assert.equal(reply.recordsExternalReactions, true);
+    assert.deepEqual(reply.state.recordedExternalReactions, EVERY_EXTERNAL_REACTION);
+    assert.equal(reply.state.recordsExternalReactions, true);
 
     // Turned off with the one switch in the toolbar popup: the application keeps the
     // setting, and the page already open stops reporting.

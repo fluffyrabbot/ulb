@@ -153,6 +153,11 @@ public struct ItemStore: Sendable {
         try itemRepository.items()
     }
 
+    /// The item of an identifier, found among the items its reaction's folder lists.
+    public func item(id: ItemID) -> (item: Item, reaction: Reaction, fileSize: Int?)? {
+        itemRepository.item(id: id)
+    }
+
     public func fullText(of item: Item) -> String? {
         itemRepository.fullText(of: item)
     }

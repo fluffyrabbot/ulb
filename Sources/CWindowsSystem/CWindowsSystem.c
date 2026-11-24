@@ -142,6 +142,15 @@ int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value) {
     return status_of((DWORD)status);
 }
 
+uint32_t windows_get_registry_value(const uint16_t *key, uint16_t *buffer, uint32_t capacity) {
+    if (key == NULL || buffer == NULL || capacity == 0) return 0;
+    DWORD bytes = capacity * (DWORD)sizeof(uint16_t);
+    LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, (const wchar_t *)key, NULL, RRF_RT_REG_SZ, NULL, buffer, &bytes);
+    if (status != ERROR_SUCCESS || bytes < sizeof(uint16_t)) return 0;
+    uint32_t length = (uint32_t)(bytes / sizeof(uint16_t)) - 1;
+    return length < capacity ? length : 0;
+}
+
 /// The process that started `process` within an already-captured process snapshot, or 0.
 static DWORD parent_of_in_snapshot(HANDLE snapshot, DWORD process) {
     PROCESSENTRY32W entry;

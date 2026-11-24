@@ -54,10 +54,6 @@ const underX = (page, name) => page.getByRole("group", { name: "On X", exact: tr
  * its setting in `window.setting`: `recording`, the one switch over every record, and
  * `excluded`, the external reactions whose own switch is off. It records everything
  * unless told otherwise, and says how the setting stands in every reply.
- *
- * `application` makes it an earlier one: `"before-switch-over-all"` kept a list of
- * what was turned on, here `recorded`, and said only that; `"before-setting"` said
- * nothing of what it records.
  */
 async function openPopup(
   width,
@@ -68,8 +64,6 @@ async function openPopup(
     stored = {},
     recording = true,
     excluded = [],
-    recorded = [],
-    application = "current",
     setReply = null,
     counting = false,
     orientation = "horizontal",
@@ -80,27 +74,27 @@ async function openPopup(
 ) {
   const page = await browser.newPage({ viewport: { width, height: 480 } });
   await page.addInitScript(
-    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite }) => {
+    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite }) => {
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
       window.permissionRequests = [];
       window.workerMessages = [];
       window.stored = stored;
       window.setting = { recording, excluded, counting, orientation, noting };
-      window.recorded = recorded;
       const included = () => everyExternalReaction.filter((identifier) => !window.setting.excluded.includes(identifier));
       const withSetting = (reply) => {
-        if (application === "before-setting") return reply;
-        if (application === "before-switch-over-all") return { ...reply, recordedExternalReactions: [...window.recorded] };
         return {
           ...reply,
-          recordedExternalReactions: window.setting.recording ? included() : [],
-          recordsExternalReactions: window.setting.recording,
-          includedExternalReactions: included(),
-          countsPostsSeen: window.setting.counting,
-          reactionBarOrientation: window.setting.orientation,
-          // A host with no application beside it says nothing of the note.
-          ...(window.setting.noting === null ? {} : { notesClipboardOrigin: window.setting.noting }),
+          state: {
+            revision: "first",
+            recordedExternalReactions: window.setting.recording ? included() : [],
+            recordsExternalReactions: window.setting.recording,
+            includedExternalReactions: included(),
+            countsPostsSeen: window.setting.counting,
+            reactionBarOrientation: window.setting.orientation,
+            // A host with no application beside it says nothing of the note.
+            ...(window.setting.noting === null ? {} : { notesClipboardOrigin: window.setting.noting }),
+          },
         };
       };
       const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
@@ -131,8 +125,6 @@ async function openPopup(
               if (reply.ok) {
                 window.setting.excluded = window.setting.excluded.filter((identifier) => identifier !== request.externalReaction);
                 if (!request.recorded) window.setting.excluded.push(request.externalReaction);
-                window.recorded = window.recorded.filter((identifier) => identifier !== request.externalReaction);
-                if (request.recorded) window.recorded.push(request.externalReaction);
               }
             }
             if (request.action === "set-counting-seen") {
@@ -159,7 +151,7 @@ async function openPopup(
         window.closeWasRequested = true;
       };
     },
-    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, recorded, application, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite },
+    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite },
   );
   await page.goto(`${server.origin}/popup.html`);
   return page;
@@ -245,7 +237,7 @@ for (const width of widths) {
       await row.click();
       await page.waitForFunction(() => window.setting.orientation === "horizontal");
       assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
-        version: 1,
+        version: 2,
         action: "set-reaction-bar-orientation",
         orientation: "horizontal",
       });
@@ -259,14 +251,13 @@ for (const width of widths) {
   });
 
   test(`a layout the application cannot change, or will not keep, stays as it stands (${width}px)`, { skip }, async () => {
-    const earlier = await openPopup(width, { tab: { url: "https://example.com/" }, application: "before-setting" });
+    const missing = await openPopup(width, { tab: { url: "https://example.com/" }, hostMissing: true });
     try {
-      await earlier.waitForFunction(() => window.sentRequests.length > 0);
-      await earlier.getByRole("button", { name: "Like" }).waitFor();
-      // An application from before the choice says nothing of it: it cannot be used.
-      assert.equal(await earlier.getByRole("radio", { name: "In a column" }).isDisabled(), true);
+      await missing.waitForFunction(() => window.sentRequests.length > 0);
+      await missing.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
+      assert.equal(await missing.getByRole("radio", { name: "In a column" }).isDisabled(), true);
     } finally {
-      await earlier.close();
+      await missing.close();
     }
 
     const refusing = await openPopup(width, {
@@ -298,7 +289,7 @@ for (const width of widths) {
       await noting.click();
       await page.waitForFunction(() => window.setting.noting === true);
       assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
-        version: 1, action: "set-noting-clipboard-origin", noting: true,
+        version: 2, action: "set-noting-clipboard-origin", noting: true,
       });
       await page.waitForFunction(() => window.stored.notesClipboardOrigin === true);
       assert.equal(await noting.isChecked(), true);
@@ -332,17 +323,15 @@ for (const width of widths) {
   });
 
   test(`where nothing can note where copies come from, the popup offers no switch for it (${width}px)`, { skip }, async () => {
-    // A host with no application beside it, as on Linux and Windows, and an application from before the note.
-    for (const options of [{ noting: null }, { application: "before-setting" }]) {
-      const page = await openPopup(width, { tab: { url: "https://example.com/" }, ...options });
-      try {
-        await page.getByRole("button", { name: "Love" }).waitFor();
-        assert.equal(await page.locator("#clipboard-origin").isHidden(), true);
-        assert.equal(await page.getByRole("checkbox", { name: "Note where copies come from" }).count(), 0);
-        await assertFitsWidth(page, width);
-      } finally {
-        await page.close();
-      }
+    // A host with no application beside it, as on Linux and Windows.
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, noting: null });
+    try {
+      await page.getByRole("button", { name: "Love" }).waitFor();
+      assert.equal(await page.locator("#clipboard-origin").isHidden(), true);
+      assert.equal(await page.getByRole("checkbox", { name: "Note where copies come from" }).count(), 0);
+      await assertFitsWidth(page, width);
+    } finally {
+      await page.close();
     }
   });
 
@@ -358,7 +347,7 @@ for (const width of widths) {
 
       await counting.click();
       await page.waitForFunction(() => window.setting.counting === true);
-      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 1, action: "set-counting-seen", counting: true });
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 2, action: "set-counting-seen", counting: true });
       await page.waitForFunction(() => window.stored.countsPostsSeen === true);
       assert.equal(await counting.isChecked(), true);
       // The record is a choice apart, and stays as it was.
@@ -366,18 +355,6 @@ for (const width of widths) {
 
       await counting.click();
       await page.waitForFunction(() => window.setting.counting === false && window.stored.countsPostsSeen === false);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test(`a switch of the count the application cannot change stays as it was (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, application: "before-switch-over-all", recorded: [] });
-    try {
-      await page.getByRole("checkbox", { name: "Record reactions given on sites" }).waitFor();
-      await page.waitForFunction(() => window.sentRequests.length > 0);
-      // An application from before the count says nothing of it: the switch cannot be used.
-      assert.equal(await page.getByRole("checkbox", { name: "Count posts seen" }).isDisabled(), true);
     } finally {
       await page.close();
     }
@@ -401,11 +378,11 @@ for (const width of widths) {
       const sent = await page.evaluate(() => window.sentRequests);
       assert.deepEqual(sent.map((entry) => entry.host), Array(2).fill("io.github.fluffyrabbot.universal_like_button"));
       assert.deepEqual(sent[1].request, {
-        version: 1, action: "save", reaction: "heart", kind: "page",
+        version: 2, action: "save", reaction: "heart", kind: "page",
         pageURL: "https://example.com/article", pageTitle: "An article",
       });
       // Reaching the application tells the worker, so a stale "not connected" menu is rebuilt.
-      assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "application-connected" }]);
+      assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "application-connected", state: { revision: "first" } }]);
     } finally {
       await page.close();
     }
@@ -453,7 +430,7 @@ for (const width of widths) {
       assert.equal(await likes.isChecked(), false);
       assert.equal(await bookmarks.isChecked(), true);
       const sent = await page.evaluate(() => window.sentRequests.at(-1).request);
-      assert.deepEqual(sent, { version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false });
+      assert.deepEqual(sent, { version: 2, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false });
       await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === false);
       assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-like"));
 
@@ -506,7 +483,7 @@ for (const width of widths) {
 
       await page.getByText("Record them").click();
       await page.waitForFunction(() => window.setting.recording === false);
-      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 1, action: "set-recording", recorded: false });
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 2, action: "set-recording", recorded: false });
       assert.equal(await overAll.isChecked(), false);
       assert.equal(await overAll.isEnabled(), true);
       // Each one's own switch shows how it stands, and waits for the one over all.
@@ -560,38 +537,6 @@ for (const width of widths) {
       assert.equal(await underX(page, "Bookmarks").isChecked(), false);
       for (const box of await applicationSwitches(page).all()) assert.equal(await box.isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting("x-bookmark"));
-      await assertFitsWidth(page, width);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test(`an application from before the setting was its own leaves the switches unusable (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, application: "before-setting" });
-    try {
-      await page.getByRole("button", { name: "Funny" }).waitFor();
-      await page.getByRole("status").filter({ hasText: "Update it to turn a record on or off." }).waitFor();
-      for (const box of await applicationSwitches(page).all()) assert.equal(await box.isDisabled(), true);
-      assert.deepEqual(await page.evaluate(() => window.stored), {});
-      await assertFitsWidth(page, width);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test(`an application from before the switch over all records what it had turned on, and its own switches still work (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, application: "before-switch-over-all", recorded: ["x-like"] });
-    try {
-      const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
-      const likes = underX(page, "Likes");
-      await page.getByRole("button", { name: "Funny" }).waitFor();
-      await page.getByRole("status").filter({ hasText: "Update it to use that switch." }).waitFor();
-      assert.equal(await overAll.isDisabled(), true);
-      assert.equal(await likes.isChecked(), true);
-      assert.equal(await likes.isEnabled(), true);
-      assert.equal(await underX(page, "Bookmarks").isChecked(), false);
-      await likes.uncheck();
-      await page.waitForFunction(() => window.recorded.length === 0 && window.stored.externalReactions?.["x-like"] === false);
       await assertFitsWidth(page, width);
     } finally {
       await page.close();

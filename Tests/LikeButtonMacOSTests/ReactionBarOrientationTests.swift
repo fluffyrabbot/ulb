@@ -46,19 +46,19 @@ import LikeButtonCore
             rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
             application: nil, itemsDidChange: { _ in }
         )
-        let list = Data(#"{"version":1,"action":"list-reactions"}"#.utf8)
-        #expect(await host.reply(to: list).reactionBarOrientation == .horizontal)
+        let list = Data(#"{"version":2,"action":"list-reactions"}"#.utf8)
+        #expect(await host.reply(to: list).state?.reactionBarOrientation == .horizontal)
 
         // Chosen in the Settings window: the next reply says it, and nothing is announced.
         let controller = OrientationController.reactionBar(temporary.settings)
         controller.orientation = .vertical
-        #expect(await host.reply(to: list).reactionBarOrientation == .vertical)
+        #expect(await host.reply(to: list).state?.reactionBarOrientation == .vertical)
         #expect(announcements.count == 0)
 
         // Chosen in the browser: the unified setting is what changes, and it is told.
-        let row = await host.reply(to: Data(#"{"version":1,"action":"set-reaction-bar-orientation","orientation":"horizontal"}"#.utf8))
+        let row = await host.reply(to: Data(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"horizontal"}"#.utf8))
         #expect(row.ok)
-        #expect(row.reactionBarOrientation == .horizontal)
+        #expect(row.state?.reactionBarOrientation == .horizontal)
         #expect(temporary.settings.read().reactionBarOrientation == .horizontal)
         #expect(announcements.count == 1)
     }

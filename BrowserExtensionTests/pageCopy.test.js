@@ -38,7 +38,17 @@ before(async () => {
     globalThis.noting = false;
     globalThis.__ulbTestHostHandler = async (request) => {
       if (request.action !== "list-reactions") globalThis.asked.push(request);
-      const common = { revision: "first", notesClipboardOrigin: globalThis.noting };
+      const common = {
+        state: {
+          revision: "first",
+          recordedExternalReactions: [],
+          recordsExternalReactions: true,
+          includedExternalReactions: [],
+          countsPostsSeen: false,
+          reactionBarOrientation: "horizontal",
+          notesClipboardOrigin: globalThis.noting,
+        },
+      };
       if (request.action === "note-copy" && !globalThis.noting) return { ok: false, error: "turned off", ...common };
       return { ok: true, reactions: [], ...common };
     };
@@ -116,7 +126,7 @@ test("once it is heard to, a copy tells the application the page and the time, a
     const requests = await asked();
     assert.equal(requests.length, 1);
     const [{ time, ...request }] = requests;
-    assert.deepEqual(request, { version: 1, action: "note-copy", pageURL: ARTICLE_ADDRESS, pageTitle: "An article" });
+    assert.deepEqual(request, { version: 2, action: "note-copy", pageURL: ARTICLE_ADDRESS, pageTitle: "An article" });
     assert.ok(time >= earliest - 1000 && time <= Date.now() + 1000, `the time of the copy: ${time}`);
     assert.doesNotMatch(JSON.stringify(requests), /Words|keeping|plainly/);
     // The copy itself was left to the page and the browser.
@@ -132,7 +142,7 @@ test("a page opened afterwards tells of a cut as of a copy, once each, however o
   try {
     await worker.evaluate(async (address) => {
       const [tab] = await chrome.tabs.query({ url: address });
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["pageCopy.js"] });
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["siteScriptCommon.js", "pageCopy.js"] });
     }, ARTICLE_ADDRESS);
     await forget();
     await page.locator("#field").click({ clickCount: 3 });

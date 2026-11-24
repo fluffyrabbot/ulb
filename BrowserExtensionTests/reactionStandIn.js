@@ -23,7 +23,16 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
       globalThis.requests = [];
       globalThis.listed ??= 0;
       globalThis.__ulbTestHostHandler = async (request) => {
-        const common = { revision: "first", recordedExternalReactions: recorded };
+        const common = {
+          state: {
+            revision: "first",
+            recordedExternalReactions: recorded,
+            recordsExternalReactions: true,
+            includedExternalReactions: everything,
+            countsPostsSeen: false,
+            reactionBarOrientation: "horizontal",
+          },
+        };
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
           return { ok: true, reactions: [], ...common };
@@ -32,7 +41,8 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
         if (!recorded.includes(request.externalReaction)) {
           return { ok: false, error: "The record of that reaction is turned off in the application.", ...common };
         }
-        if (request.action === "record-external-reaction") return { ok: true, saved: request.imageURL ? "image" : "link", ...common };
+        const hasImage = Array.isArray(request.media) && request.media.some((item) => item.kind === "image");
+        if (request.action === "record-external-reaction") return { ok: true, saved: hasImage ? "image" : "link", ...common };
         return { ok: true, removed: 1, ...common };
       };
       await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });

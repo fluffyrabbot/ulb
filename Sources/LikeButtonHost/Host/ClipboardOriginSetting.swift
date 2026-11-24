@@ -41,13 +41,11 @@ extension PageCopy {
     /// address or no time. Any process may post a notification, so it is read as a
     /// request is.
     package init?(userInfo: [AnyHashable: Any]?) {
-        let request = BrowserRequest(
-            action: .noteCopy,
+        guard let copy = try? BrowserCapturePlanner.pageCopy(
             pageURL: userInfo?["page"] as? String,
             pageTitle: userInfo?["title"] as? String,
             time: (userInfo?["time"] as? String).flatMap(Double.init)
-        )
-        guard let copy = try? BrowserCapturePlanner.pageCopy(in: request) else { return nil }
+        ) else { return nil }
         self = copy
         let identifier = userInfo?["applicationIdentifier"] as? String
         let name = userInfo?["applicationName"] as? String

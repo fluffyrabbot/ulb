@@ -8,7 +8,7 @@
 // given to a video of Anthropic's and taken back, that day, was recorded and withdrawn.
 
 (() => {
-  const { collapsed } = globalThis.externalReactionText;
+  const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
 
   const CONTROL = "like-button-view-model button[aria-pressed]";
   /** What has like controls of its own under a video: its comments, and a channel's posts. */
@@ -16,7 +16,8 @@
 
   /** The identifier of the video this page is of, or null on any other page. */
   function videoIdentifier() {
-    const address = new URL(location.href);
+    const address = parseURL(location.href);
+    if (!address) return null;
     const identifier =
       address.pathname === "/watch"
         ? address.searchParams.get("v")

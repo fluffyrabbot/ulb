@@ -49,6 +49,11 @@ int32_t windows_move_to_recycle_bin(const uint16_t *path);
 /// `value`, a string, making the key and those above it as needed.
 int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value);
 
+/// Reads the unnamed string value of `key` under HKEY_CURRENT_USER into `buffer`, which
+/// holds `capacity` UTF-16 code units. Returns the length in UTF-16 code units excluding
+/// the terminating NUL, or 0 if the key/value is absent, non-string, or truncated.
+uint32_t windows_get_registry_value(const uint16_t *key, uint16_t *buffer, uint32_t capacity);
+
 /// Writes into `buffer`, which holds `capacity` characters, the path of the executable
 /// of the process that started this one, and returns its length, or 0 when it cannot be
 /// found. A command interpreter between the two is passed over: a browser starts a

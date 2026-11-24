@@ -123,6 +123,20 @@ package struct ItemRepository: Sendable {
         return try itemEntry(at: file, metadata: metadata, reaction: reaction).item
     }
 
+    /// The item of an identifier (`"<folder name>/<file name>"`), found among the items
+    /// its reaction's folder lists and never opened by the path given: no file the
+    /// history does not show is reached, and only that one folder is read.
+    func item(id: ItemID) -> (item: Item, reaction: Reaction, fileSize: Int?)? {
+        let parts = id.rawValue.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2,
+              let reaction = reactions.reactions().first(where: { $0.folderName == parts[0] }),
+              let listed = visibleItems(of: reaction).first(where: { $0.url.lastPathComponent == parts[1] }),
+              let entry = try? itemEntry(at: listed.url, metadata: listed.metadata, reaction: reaction),
+              entry.item.id == id
+        else { return nil }
+        return (entry.item, reaction, entry.fileSize)
+    }
+
     func itemEntry(at file: URL, metadata: PlatformFileMetadata, reaction: Reaction) throws -> (item: Item, fileSize: Int?, modificationDate: Date?) {
         let name = file.lastPathComponent
         let record = StoreCodec.readRecord(of: file)

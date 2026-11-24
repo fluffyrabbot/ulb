@@ -405,7 +405,7 @@ private final class DownloadSession: NSObject, URLSessionDataDelegate, @unchecke
         active.redirectCount += 1
         var redirected = request
         redirected.timeoutInterval = min(10, MediaDownloader.totalTimeout)
-        if let referrer = BrowserMediaDownload.referrer(for: nextURL, from: active.download.pageURL) {
+        if let referrer = ReferrerPolicy.referrer(for: nextURL, from: active.download.pageURL) {
             redirected.setValue(referrer, forHTTPHeaderField: "Referer")
         } else {
             redirected.setValue(nil, forHTTPHeaderField: "Referer")

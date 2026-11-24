@@ -96,7 +96,7 @@ async function sendToHostAndSyncMenus(request) {
   const reply = await sendToHost(api, request);
   if (reply.notConnected) {
     await rebuildMenus(reply);
-  } else if (typeof reply?.revision === "string" && reply.revision !== (await menuRevision())) {
+  } else if (typeof reply?.state?.revision === "string" && reply.state.revision !== (await menuRevision())) {
     await rebuildMenus(Array.isArray(reply.reactions) ? reply : null);
   }
   return reply;
@@ -143,7 +143,7 @@ async function buildMenus(existingReply = null) {
   }
   await api.alarms.clear(RETRY_ALARM_NAME);
   for (const definition of menuDefinitions(reply.reactions)) await createMenuItem(definition);
-  const revision = reply.revision ?? null;
+  const revision = reply.state?.revision ?? null;
   await api.storage.session.set({
     [MENU_REVISION_KEY]: revision,
     [CACHED_REACTIONS_KEY]: { reactions: reply.reactions, revision },
@@ -167,8 +167,9 @@ function rebuildMenus(existingReply = null) {
  * menu was built from: they were added, renamed, reordered, removed or redrawn.
  */
 async function rebuildMenusIfChanged(reply) {
-  if (typeof reply?.revision !== "string") return;
-  if (reply.revision !== (await menuRevision())) {
+  const revision = reply?.state?.revision;
+  if (typeof revision !== "string") return;
+  if (revision !== (await menuRevision())) {
     await rebuildMenus(Array.isArray(reply.reactions) ? reply : null);
   }
 }
@@ -331,6 +332,11 @@ async function addReactionBarToOpenTabs() {
   );
 }
 
+/** Whether a registration names exactly the files a script now has, in their order. */
+function hasSameFiles(registered, wanted) {
+  return Array.isArray(registered) && registered.length === wanted.length && wanted.every((file, index) => registered[index] === file);
+}
+
 /**
  * Registers the bar's script on every site while the person wants it and has let the
  * extension read them, and removes it otherwise. Returns whether it is registered.
@@ -342,7 +348,11 @@ async function applyReactionBar() {
     api.scripting.getRegisteredContentScripts({ ids: [REACTION_BAR_SCRIPT.id] }),
   ]);
   const wanted = granted && isReactionBarWanted(stored[REACTION_BAR_SETTING_KEY]);
-  if (wanted && registered.length === 0) {
+  // A registration made by an earlier version names the files that version had: one
+  // that lacks a file the bar now needs would run the bar without it on every page.
+  const isAsWanted = registered.length > 0 && hasSameFiles(registered[0].js, REACTION_BAR_SCRIPT.js);
+  if (wanted && !isAsWanted) {
+    if (registered.length > 0) await api.scripting.unregisterContentScripts({ ids: [REACTION_BAR_SCRIPT.id] });
     await api.scripting.registerContentScripts([REACTION_BAR_SCRIPT]);
     await addReactionBarToOpenTabs();
   } else if (!wanted && registered.length > 0) {
@@ -386,7 +396,11 @@ async function applyPageCopyScript() {
   ]);
   const script = pageCopyScript(readsEverySite, api.runtime.getManifest());
   const sites = registered[0]?.matches ?? null;
-  const isAsWanted = sites !== null && sites.length === script.matches.length && script.matches.every((each) => sites.includes(each));
+  const isAsWanted =
+    sites !== null &&
+    sites.length === script.matches.length &&
+    script.matches.every((each) => sites.includes(each)) &&
+    hasSameFiles(registered[0].js, script.js);
   if (noting && !isAsWanted) {
     if (sites !== null) await api.scripting.unregisterContentScripts({ ids: [script.id] });
     await api.scripting.registerContentScripts([script]);
@@ -622,16 +636,16 @@ async function reactionsForMediaBar() {
   const reply = await sendToHostAndSyncMenus(listReactionsRequest(known));
   if (reply.ok && Array.isArray(reply.reactions) && reply.reactions.length > 0) {
     await api.storage.session.set({
-      [CACHED_REACTIONS_KEY]: { reactions: reply.reactions, revision: reply.revision ?? null },
+      [CACHED_REACTIONS_KEY]: { reactions: reply.reactions, revision: reply.state?.revision ?? null },
     });
     return reply;
   }
   if (!reply.ok || Array.isArray(reply.reactions)) return reply;
-  if (known && reply.revision === known) return { ...reply, reactions: cached.reactions };
+  if (known && reply.state?.revision === known) return { ...reply, reactions: cached.reactions };
   const full = await sendToHostAndSyncMenus(listReactionsRequest());
   if (full.ok && Array.isArray(full.reactions) && full.reactions.length > 0) {
     await api.storage.session.set({
-      [CACHED_REACTIONS_KEY]: { reactions: full.reactions, revision: full.revision ?? null },
+      [CACHED_REACTIONS_KEY]: { reactions: full.reactions, revision: full.state?.revision ?? null },
     });
   }
   return full;

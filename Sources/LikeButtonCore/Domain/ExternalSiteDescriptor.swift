@@ -1,5 +1,10 @@
 import Foundation
 
+/// The kinds of media fetched by web address for a capture or external reaction copy.
+public enum BrowserMedia: String, Sendable, Equatable {
+    case image, video
+}
+
 /// Declarative site specification governing subject canonicalization, copy CDN hosts, and word retention.
 public struct ExternalSiteDescriptor: Sendable {
     public struct MediaRule: Sendable, Equatable {

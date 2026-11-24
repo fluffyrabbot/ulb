@@ -19,9 +19,8 @@
 // application fetches it; without one, the record is a link.
 
 (() => {
-  const { collapsed, shortened } = globalThis.externalReactionText;
+  const { MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
 
-  const MAXIMUM_TITLE_LENGTH = 200;
   const NAMED = ":is([data-test-id='quick-save-button'], [data-test-id='PinBetterSaveButton'], [data-test-id='closeup-save-button'], [data-test-id='SaveButton'])";
   /** Where the pin a page is of is laid out. */
   const CLOSEUP = "[data-test-id='closeup-body']";
@@ -65,12 +64,8 @@
         bestSize = entry.size;
       }
     }
-    try {
-      const address = new URL(bestAddress, location.href);
-      return address.protocol === "https:" && address.hostname === "i.pinimg.com" ? address.href : null;
-    } catch {
-      return null;
-    }
+    const address = parseURL(bestAddress, location.href);
+    return address && address.protocol === "https:" && address.hostname === "i.pinimg.com" ? address.href : null;
   }
 
   /**
@@ -109,9 +104,14 @@
       let scope = listed;
       if (listed) {
         // Some pins in a list link to no page of their own, and are not recorded.
-        const link = [...listed.querySelectorAll(PIN_LINK)].find((each) => pinNumber(new URL(each.href).pathname));
+        const link = [...listed.querySelectorAll(PIN_LINK)].find((each) => {
+          const url = parseURL(each.getAttribute("href"), location.href);
+          return url && pinNumber(url.pathname);
+        });
         if (!link) return null;
-        number = pinNumber(new URL(link.href).pathname);
+        const linkURL = parseURL(link.getAttribute("href"), location.href);
+        number = linkURL ? pinNumber(linkURL.pathname) : null;
+        if (!number) return null;
         image = listed.querySelector("img");
         // The link says the pin's title and that it leads to the pin's page.
         title = collapsed(link.getAttribute("aria-label")).replace(/ pin page$/i, "") || collapsed(image?.alt);
@@ -127,7 +127,7 @@
       }
       return {
         address: `https://www.pinterest.com/pin/${number}/`,
-        title: title ? shortened(title, MAXIMUM_TITLE_LENGTH) : "Pin on Pinterest",
+        title: title ? shortened(title, MAXIMUM_TEXT_LENGTH) : "Pin on Pinterest",
         scope,
         media: [pictureAddress(image)].filter(Boolean).map((address) => ({ kind: "image", address })),
       };

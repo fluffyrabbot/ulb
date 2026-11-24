@@ -19,11 +19,9 @@
 // as an element that acts as a link, and its pictures are left to it.
 
 (() => {
-  const { collapsed, shortened, wordsOf } = globalThis.externalReactionText;
-  const { withoutQuery, isXMediaImage, pathOfPost, pagePostPath, videoDescriptor } = globalThis.xDom;
-
-  /** The longest text of a post carried in the title of its record, in characters. */
-  const MAXIMUM_TEXT_LENGTH = 200;
+  const { MAXIMUM_TEXT_LENGTH, collapsed, shortened, withoutQuery } = globalThis.universalLikeButtonCommon;
+  const { wordsOf } = globalThis.externalReactionText;
+  const { isXMediaImage, pathOfPost, pagePostPath, videoDescriptor } = globalThis.xDom;
 
   /**
    * A gesture on X: the names the earlier layout gives its control when the reaction is

@@ -17,15 +17,20 @@
 // types are those named in xMedia.js.
 
 (() => {
-  const api = globalThis.browser ?? globalThis.chrome;
+  const {
+    api,
+    MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
+    MEDIA_BAR_SAVE_MESSAGE_TYPE,
+    isWebAddress,
+    parseURL,
+    reactionFace,
+  } = globalThis.universalLikeButtonCommon;
   /** Whether this copy of the script can still reach its extension, which a reload or removal ends. */
   const isLive = () => Boolean(api.runtime?.id);
   // A page given the script twice, by its site and by the grant of every site, keeps the first.
   if (globalThis.universalLikeButtonBar?.isLive()) return;
   globalThis.universalLikeButtonBar = { isLive };
   const xDom = globalThis.xDom ?? null;
-  const REACTIONS_MESSAGE_TYPE = "media-bar-reactions";
-  const SAVE_MESSAGE_TYPE = "media-bar-save";
 
   /** The side of one reaction's cell, as in the application's own bar. */
   const CELL_SIZE = 52;
@@ -127,9 +132,9 @@
   /** How the application last said the bar is laid out: "horizontal", a row, or "vertical", a column. */
   let orientation = "horizontal";
 
-  /** The orientation a reply says, or null when it says none, as an application from before the choice. */
+  /** The orientation a reply says, or null when it says none. */
   function orientationOf(reply) {
-    const said = reply?.reactionBarOrientation;
+    const said = reply?.state?.reactionBarOrientation;
     return said === "vertical" || said === "horizontal" ? said : null;
   }
 
@@ -150,18 +155,7 @@
   }
 
   /** The element drawing a reaction: the picture the application sent, or the emoji. */
-  function face(reaction) {
-    if (typeof reaction.picture === "string" && reaction.picture.startsWith("data:image/")) {
-      const image = document.createElement("img");
-      image.src = reaction.picture;
-      image.alt = "";
-      image.className = "picture";
-      return image;
-    }
-    const symbol = document.createElement("span");
-    symbol.textContent = reaction.symbol;
-    return symbol;
-  }
+  const face = (reaction) => reactionFace(reaction, document);
   /** The bar shown now: its host element and the means to close it, or null. */
   let shown = null;
 
@@ -186,11 +180,6 @@
       }
     }
     return best;
-  }
-
-  /** Whether an address is one the application can fetch: http or https. */
-  function isWebAddress(address) {
-    return typeof address === "string" && /^https?:\/\/[^/]/i.test(address);
   }
 
   /**
@@ -271,13 +260,7 @@
   function linkOn(path) {
     const anchor = path.find((element) => element instanceof HTMLAnchorElement || element instanceof SVGAElement);
     const written = anchor?.href instanceof SVGAnimatedString ? anchor.href.animVal : anchor?.href;
-    if (!written) return null;
-    let address;
-    try {
-      address = new URL(written, document.baseURI).href;
-    } catch {
-      return null;
-    }
+    const address = parseURL(written, document.baseURI)?.href;
     return isWebAddress(address) ? { kind: "link", address } : null;
   }
 
@@ -405,7 +388,7 @@
     const save = async (reaction, button) => {
       for (const each of group.querySelectorAll("button")) each.disabled = true;
       showMessage("Saving…");
-      const reply = await ask({ type: SAVE_MESSAGE_TYPE, reaction: reaction.id, media: subject });
+      const reply = await ask({ type: MEDIA_BAR_SAVE_MESSAGE_TYPE, reaction: reaction.id, media: subject });
       if (disposed) return;
       if (!reply.ok) {
         showMessage(reply.error ?? "Nothing was saved.", "error");
@@ -443,7 +426,7 @@
     const cached = reactions;
     if (cached) fill(cached);
     else showMessage("Loading reactions…");
-    ask({ type: REACTIONS_MESSAGE_TYPE }).then((reply) => {
+    ask({ type: MEDIA_BAR_REACTIONS_MESSAGE_TYPE }).then((reply) => {
       if (disposed) return;
       const said = orientationOf(reply);
       const turned = said !== null && said !== orientation;
@@ -454,9 +437,10 @@
         closeLater(MESSAGE_DELAY);
         return;
       }
-      const changed = !cached || reply.revision !== revision;
+      const nextRevision = reply.state?.revision ?? null;
+      const changed = !cached || nextRevision !== revision;
       reactions = reply.reactions;
-      revision = reply.revision ?? null;
+      revision = nextRevision;
       if (!changed) {
         // The same reactions, laid out the other way since this page last heard.
         if (turned) {

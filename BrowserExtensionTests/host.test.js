@@ -46,13 +46,13 @@ async function runHost(storeDirectory, input) {
 test("the executable answers one request with exactly one framed reply and exits", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
   try {
-    const result = await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }));
+    const result = await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }));
     assert.equal(result.status, 0);
     const replies = unframe(result.output);
     assert.equal(replies.length, 1);
     assert.equal(replies[0].ok, true);
     assert.ok(replies[0].reactions.length > 0);
-    assert.match(replies[0].revision, /^[0-9a-f]{16}$/);
+    assert.match(replies[0].state.revision, /^[0-9a-f]{16}$/);
     for (const reaction of replies[0].reactions) {
       const keys = Object.keys(reaction).sort();
       // A picture is sent when the application draws reactions as icons or one has a picture.
@@ -70,7 +70,7 @@ test("a save request puts one item in the store named by the environment", { ski
     const result = await runHost(
       storeDirectory,
       frame({
-        version: 1, action: "save", reaction: "heart", kind: "text", text: "piped in",
+        version: 2, action: "save", reaction: "heart", kind: "text", text: "piped in",
         pageURL: "https://example.com/essay", pageTitle: "An essay",
       }),
     );
@@ -78,23 +78,21 @@ test("a save request puts one item in the store named by the environment", { ski
     const [reply, ...rest] = unframe(result.output);
     assert.deepEqual(rest, []);
     // Every reply names the revision of the reactions, so a stale menu learns of changes.
-    assert.match(reply.revision, /^[0-9a-f]{16}$/);
-    // And what the application records, which is everything until a switch says not,
-    // whether it counts posts seen, which it does not until a switch says so, and how
-    // the reaction bar is laid out, a row until chosen otherwise. Of noting where copies
-    // come from it says nothing: a host whose settings a file stands in for notes none.
+    assert.match(reply.state.revision, /^[0-9a-f]{16}$/);
     assert.deepEqual(
-      { ...reply, revision: undefined },
+      { ...reply, state: { ...reply.state, revision: undefined } },
       {
         ok: true,
         saved: "text",
-        revision: undefined,
-        recordedExternalReactions: EVERY_EXTERNAL_REACTION,
-        recordsExternalReactions: true,
-        includedExternalReactions: EVERY_EXTERNAL_REACTION,
-        countsPostsSeen: false,
-        reactionBarOrientation: "horizontal",
-        ...(process.platform === "darwin" ? { notesClipboardOrigin: false } : {}),
+        state: {
+          revision: undefined,
+          recordedExternalReactions: EVERY_EXTERNAL_REACTION,
+          recordsExternalReactions: true,
+          includedExternalReactions: EVERY_EXTERNAL_REACTION,
+          countsPostsSeen: false,
+          reactionBarOrientation: "horizontal",
+          ...(process.platform === "darwin" ? { notesClipboardOrigin: false } : {}),
+        },
       },
     );
     const items = await storedItems(storeDirectory);
@@ -112,7 +110,7 @@ test("a save request puts one item in the store named by the environment", { ski
 test("clipboard origin setting is tracked on macOS via settings.json and refused elsewhere", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
   try {
-    const copy = frame({ version: 1, action: "note-copy", pageURL: "https://example.com/essay", pageTitle: "An essay", time: Date.now() });
+    const copy = frame({ version: 2, action: "note-copy", pageURL: "https://example.com/essay", pageTitle: "An essay", time: Date.now() });
     const result = await runHost(storeDirectory, copy);
     assert.equal(result.status, 0);
     const [reply] = unframe(result.output);
@@ -121,27 +119,27 @@ test("clipboard origin setting is tracked on macOS via settings.json and refused
     assert.deepEqual(await storedItems(storeDirectory), []);
 
     if (process.platform === "darwin") {
-      assert.equal(reply.notesClipboardOrigin, false);
-      const [listed] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
-      assert.equal(listed.notesClipboardOrigin, false);
+      assert.equal(reply.state.notesClipboardOrigin, false);
+      const [listed] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
+      assert.equal(listed.state.notesClipboardOrigin, false);
 
-      const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-noting-clipboard-origin", noting: true }))).output);
+      const [set] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-noting-clipboard-origin", noting: true }))).output);
       assert.equal(set.ok, true);
-      assert.equal(set.notesClipboardOrigin, true);
+      assert.equal(set.state.notesClipboardOrigin, true);
       const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
       assert.equal(kept.notesClipboardOrigin, true);
 
       const [accepted] = unframe((await runHost(storeDirectory, copy)).output);
       assert.equal(accepted.ok, true);
-      assert.equal(accepted.notesClipboardOrigin, true);
+      assert.equal(accepted.state.notesClipboardOrigin, true);
       assert.deepEqual(await storedItems(storeDirectory), []);
     } else {
-      assert.equal("notesClipboardOrigin" in reply, false);
-      assert.equal("notesClipboardOrigin" in unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output)[0], false);
-      const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-noting-clipboard-origin", noting: true }))).output);
+      assert.equal("notesClipboardOrigin" in reply.state, false);
+      assert.equal("notesClipboardOrigin" in unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output)[0].state, false);
+      const [set] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-noting-clipboard-origin", noting: true }))).output);
       assert.equal(set.ok, false);
       assert.equal(set.error, "The setting could not be kept.");
-      assert.equal("notesClipboardOrigin" in set, false);
+      assert.equal("notesClipboardOrigin" in set.state, false);
     }
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
@@ -151,21 +149,21 @@ test("clipboard origin setting is tracked on macOS via settings.json and refused
 
 test("a like is recorded from the start, and refused once the one switch is off, which the setting named by the environment keeps", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
-  const like = frame({ version: 1, action: "record-external-reaction", externalReaction: "x-like", url: "https://x.com/NASA/status/1" });
-  const bookmark = frame({ version: 1, action: "record-external-reaction", externalReaction: "x-bookmark", url: "https://x.com/NASA/status/1" });
+  const like = frame({ version: 2, action: "record-external-reaction", externalReaction: "x-like", url: "https://x.com/NASA/status/1" });
+  const bookmark = frame({ version: 2, action: "record-external-reaction", externalReaction: "x-bookmark", url: "https://x.com/NASA/status/1" });
   try {
     const [recorded] = unframe((await runHost(storeDirectory, like)).output);
     assert.equal(recorded.ok, true);
     assert.equal(recorded.saved, "link");
-    assert.deepEqual(recorded.recordedExternalReactions, EVERY_EXTERNAL_REACTION);
+    assert.deepEqual(recorded.state.recordedExternalReactions, EVERY_EXTERNAL_REACTION);
     assert.equal((await storedItems(storeDirectory)).length, 1);
 
-    const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-recording", recorded: false }))).output);
+    const [set] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-recording", recorded: false }))).output);
     assert.equal(set.ok, true);
-    assert.deepEqual(set.recordedExternalReactions, []);
-    assert.equal(set.recordsExternalReactions, false);
+    assert.deepEqual(set.state.recordedExternalReactions, []);
+    assert.equal(set.state.recordsExternalReactions, false);
     // Each reaction's own switch is as it was.
-    assert.deepEqual(set.includedExternalReactions, EVERY_EXTERNAL_REACTION);
+    assert.deepEqual(set.state.includedExternalReactions, EVERY_EXTERNAL_REACTION);
     const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
     assert.deepEqual([kept.recordsExternalReactions, kept.excludedExternalReactions], [false, []]);
 
@@ -176,9 +174,9 @@ test("a like is recorded from the start, and refused once the one switch is off,
     assert.equal((await storedItems(storeDirectory)).length, 1);
 
     // One reaction's own switch, turned off while the one over all is turned on again.
-    await runHost(storeDirectory, frame({ version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false }));
-    const [resumed] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-recording", recorded: true }))).output);
-    assert.deepEqual(resumed.recordedExternalReactions, EVERY_EXTERNAL_REACTION.filter((identifier) => identifier !== "x-like"));
+    await runHost(storeDirectory, frame({ version: 2, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false }));
+    const [resumed] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-recording", recorded: true }))).output);
+    assert.deepEqual(resumed.state.recordedExternalReactions, EVERY_EXTERNAL_REACTION.filter((identifier) => identifier !== "x-like"));
     assert.equal(unframe((await runHost(storeDirectory, like)).output)[0].ok, false);
     const [second] = unframe((await runHost(storeDirectory, bookmark)).output);
     assert.equal(second.saved, "link");
@@ -195,7 +193,7 @@ test("a request for a local file is refused and stores nothing", { skip: !hostIs
   try {
     const result = await runHost(
       storeDirectory,
-      frame({ version: 1, action: "save", reaction: "heart", kind: "image", url: "file:///etc/passwd" }),
+      frame({ version: 2, action: "save", reaction: "heart", kind: "image", url: "file:///etc/passwd" }),
     );
     assert.equal(result.status, 0);
     const [reply] = unframe(result.output);
@@ -221,20 +219,20 @@ test("nothing but the reply is written to standard output", { skip: !hostIsBuilt
 test("the reaction bar's layout is kept beside the record in the setting named by the environment, and every reply says it", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
   try {
-    const [listed] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
-    assert.equal(listed.reactionBarOrientation, "horizontal");
+    const [listed] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
+    assert.equal(listed.state.reactionBarOrientation, "horizontal");
 
-    await runHost(storeDirectory, frame({ version: 1, action: "set-counting-seen", counting: true }));
-    const [turned] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-reaction-bar-orientation", orientation: "vertical" }))).output);
+    await runHost(storeDirectory, frame({ version: 2, action: "set-counting-seen", counting: true }));
+    const [turned] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-reaction-bar-orientation", orientation: "vertical" }))).output);
     assert.equal(turned.ok, true);
-    assert.equal(turned.reactionBarOrientation, "vertical");
-    assert.equal(turned.countsPostsSeen, true);
+    assert.equal(turned.state.reactionBarOrientation, "vertical");
+    assert.equal(turned.state.countsPostsSeen, true);
     const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
     assert.deepEqual([kept.reactionBarOrientation, kept.countsPostsSeen], ["vertical", true]);
 
     // Another process, as a browser starts one for each request, reads what was kept.
-    const [again] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
-    assert.equal(again.reactionBarOrientation, "vertical");
+    const [again] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
+    assert.equal(again.state.reactionBarOrientation, "vertical");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
     await rm(settingsFile(storeDirectory), { force: true });
@@ -245,31 +243,31 @@ test("a pooled host session answers multiple framed requests in order, honors kn
   const storeDirectory = await temporaryDirectory("host");
   const ratesFile = path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`);
   try {
-    const [initial] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
+    const [initial] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
     assert.ok(Array.isArray(initial.reactions) && initial.reactions.length > 0);
-    const rev = initial.revision;
+    const revision = initial.state.revision;
 
     const today = new Date().toISOString().slice(0, 10);
     const messages = Buffer.concat([
-      frame({ version: 1, action: "set-counting-seen", counting: true }),
-      frame({ version: 1, action: "list-reactions", knownRevision: rev }),
+      frame({ version: 2, action: "set-counting-seen", counting: true }),
+      frame({ version: 2, action: "list-reactions", knownRevision: revision }),
       frame({
-        version: 1,
+        version: 2,
         action: "count-seen",
         counts: [
           { day: today, site: "x", seen: 3, given: { "x-like": 1 } },
           { day: today, site: "bluesky", seen: 5, given: { "bluesky-like": 2 } },
         ],
       }),
-      frame({ version: 1, action: "save", reaction: "heart", kind: "text", text: "pooled save", pageURL: "https://example.com/" }),
+      frame({ version: 2, action: "save", reaction: "heart", kind: "text", text: "pooled save", pageURL: "https://example.com/" }),
     ]);
     const result = await runHost(storeDirectory, messages);
     assert.equal(result.status, 0);
     const replies = unframe(result.output);
     assert.equal(replies.length, 4);
-    assert.equal(replies[0].countsPostsSeen, true);
+    assert.equal(replies[0].state.countsPostsSeen, true);
     assert.equal(replies[1].ok, true);
-    assert.equal(replies[1].revision, rev);
+    assert.equal(replies[1].state.revision, revision);
     assert.equal("reactions" in replies[1], false);
     assert.equal(replies[2].ok, true);
     assert.equal(replies[3].ok, true);

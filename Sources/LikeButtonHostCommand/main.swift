@@ -14,17 +14,17 @@ func writeError(_ message: String) {
 
 let settings = HostSettingsStore.resolved()
 
-if NativeMessagingHost.isHostInvocation(arguments: arguments) {
-    let host = NativeMessagingHost.live(
+if let status = await HeadlessCommand.runIfRequested(
+    arguments: arguments,
+    programName: "like-button-host",
+    host: NativeMessagingHost.live(
         resolveStore: { (ItemStore(rootDirectory: settings.resolvedStoreDirectory()), false) },
         settings: settings,
         supportsClipboardOrigin: false
-    )
-    exit(await host.run(input: .standardInput, output: .standardOutput))
-}
-
-if StoreCommand.isNamed(in: arguments) {
-    exit(StoreCommand.run(arguments: arguments) { (settings.resolvedStoreDirectory(), false) })
+    ),
+    storeDirectory: { (settings.resolvedStoreDirectory(), false) }
+) {
+    exit(status)
 }
 
 switch arguments.dropFirst().first {
@@ -51,7 +51,7 @@ default:
         Usage: like-button-host install
           Registers this program with the Chromium browsers in use, as the host the
           Universal Like Button extension saves through. The browser then starts it.
-        \(StoreCommand.usage)
+        \(StoreCommand.usage(programName: "like-button-host"))
         """)
     exit(64)
 }

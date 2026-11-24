@@ -21,16 +21,15 @@
 // A gallery, and a video, which is streamed in pieces, are kept as their words or a link.
 
 (() => {
-  const { collapsed, wordsOf } = globalThis.externalReactionText;
+  const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
+  const { wordsOf } = globalThis.externalReactionText;
+
+  const REDDIT_HOSTS = new Set(["reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "np.reddit.com", "sh.reddit.com"]);
 
   /** The picture at an address on i.redd.it, as the record keeps it; else none. */
   function pictureAt(address) {
-    try {
-      const url = new URL(address ?? "", location.href);
-      return url.protocol === "https:" && url.hostname === "i.redd.it" ? [{ kind: "image", address: url.href }] : [];
-    } catch {
-      return [];
-    }
+    const url = parseURL(address, location.href);
+    return url && url.protocol === "https:" && url.hostname === "i.redd.it" ? [{ kind: "image", address: url.href }] : [];
   }
 
   /** The enclosing `shreddit-post` across light DOM and nested open shadow roots, stopping at comments. */
@@ -67,13 +66,14 @@
   }
 
   function subject(path, title, community, scope, media, words) {
-    if (!path) return null;
-    const address = new URL(path, "https://www.reddit.com");
-    if (address.origin !== "https://www.reddit.com" || !/\/comments\/[A-Za-z0-9]+/.test(address.pathname)) return null;
+    const address = parseURL(path, "https://www.reddit.com");
+    if (!address || address.protocol !== "https:" || !REDDIT_HOSTS.has(address.hostname.toLowerCase())) return null;
+    if (!/\/comments\/[A-Za-z0-9]+/.test(address.pathname)) return null;
+    const canonicalPath = address.pathname.endsWith("/") ? address.pathname : `${address.pathname}/`;
     const called = collapsed(title);
     // Reddit titles a post's page with the post's title and its community.
     return {
-      address: address.origin + address.pathname,
+      address: `https://www.reddit.com${canonicalPath}`,
       title: called && community ? `${called} : ${collapsed(community)}` : called,
       scope,
       media,

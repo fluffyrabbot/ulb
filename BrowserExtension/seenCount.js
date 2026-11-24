@@ -128,8 +128,9 @@ export function withoutPending(state) {
 
 /** The state with the counts of requests confirmed sent subtracted from pending. */
 export function withoutSent(state, requests) {
+  const entries = requests.flatMap((request) => request.counts ?? [request]);
   const pending = { ...(state?.pending ?? {}) };
-  for (const request of requests) {
+  for (const request of entries) {
     const daySites = pending[request.day];
     const current = daySites?.[request.site];
     if (!current) continue;
@@ -151,8 +152,9 @@ export function withoutSent(state, requests) {
 
 /** The state with the counts of requests that could not be sent pending again, to be sent later. */
 export function withUnsent(state, requests) {
+  const entries = requests.flatMap((request) => request.counts ?? [request]);
   const next = { ...state, pending: { ...state.pending } };
-  for (const request of requests) {
+  for (const request of entries) {
     const pending = pendingOf(next, request.day, request.site);
     pending.seen += request.seen;
     for (const [identifier, change] of Object.entries(request.given ?? {})) {

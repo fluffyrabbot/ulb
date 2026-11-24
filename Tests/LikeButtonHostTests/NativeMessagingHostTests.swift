@@ -86,7 +86,7 @@ import Network
     // MARK: A copy made on a page
 
     private let copyMessage =
-        #"{"version":1,"action":"note-copy","pageURL":"https://example.com/essay","pageTitle":"An Essay","time":1800000000250}"#
+        #"{"version":2,"action":"note-copy","pageURL":"https://example.com/essay","pageTitle":"An Essay","time":1800000000250}"#
 
     @Test func wordOfACopyIsRefusedWhileTheOriginOfTheClipboardIsNotNoted() async throws {
         let temporary = try TemporaryStore()
@@ -102,11 +102,11 @@ import Network
         #expect(reply.error == BrowserRequestError.originNotNoted.message)
         #expect(copies.values.isEmpty)
         // A host with no application beside it says nothing of the setting, and keeps none.
-        #expect(reply.notesClipboardOrigin == nil)
-        #expect(await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#)).notesClipboardOrigin == nil)
-        let set = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin","noting":true}"#))
+        #expect(reply.state?.notesClipboardOrigin == nil)
+        #expect(await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#)).state?.notesClipboardOrigin == nil)
+        let set = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin","noting":true}"#))
         #expect(set.error == BrowserRequestError.settingNotKept.message)
-        #expect(set.notesClipboardOrigin == nil)
+        #expect(set.state?.notesClipboardOrigin == nil)
     }
 
     @Test func theSwitchInTheBrowserSetsTheApplicationsSettingAndEveryReplySaysHowItStands() async throws {
@@ -120,24 +120,24 @@ import Network
             downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
             itemsDidChange: { _ in }
         )
-        #expect(await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#)).notesClipboardOrigin == false)
+        #expect(await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#)).state?.notesClipboardOrigin == false)
         // Off until turned on: word of a copy is refused, and the refusal says so.
         let refused = await host.reply(to: message(copyMessage))
         #expect(refused.error == BrowserRequestError.originNotNoted.message)
-        #expect(refused.notesClipboardOrigin == false)
+        #expect(refused.state?.notesClipboardOrigin == false)
 
-        let turnedOn = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin","noting":true}"#))
+        let turnedOn = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin","noting":true}"#))
         #expect(turnedOn.ok)
-        #expect(turnedOn.notesClipboardOrigin == true)
+        #expect(turnedOn.state?.notesClipboardOrigin == true)
         #expect(await host.reply(to: message(copyMessage)).ok)
         #expect(copies.values.count == 1)
 
-        let turnedOff = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin","noting":false}"#))
+        let turnedOff = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin","noting":false}"#))
         #expect(turnedOff.ok)
-        #expect(turnedOff.notesClipboardOrigin == false)
+        #expect(turnedOff.state?.notesClipboardOrigin == false)
         #expect(noting.values == [true, false])
 
-        let unsaid = await host.reply(to: message(#"{"version":1,"action":"set-noting-clipboard-origin"}"#))
+        let unsaid = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin"}"#))
         #expect(unsaid.error == BrowserRequestError.missingNoting.message)
         #expect(noting.values == [true, false])
     }
@@ -154,7 +154,7 @@ import Network
         )
         let reply = await host.reply(to: message(copyMessage))
         #expect(reply.ok)
-        #expect(reply.notesClipboardOrigin == true)
+        #expect(reply.state?.notesClipboardOrigin == true)
         #expect(reply.saved == nil)
         #expect(copies.values == [PageCopy(
             pageURL: URL(string: "https://example.com/essay")!, pageTitle: "An Essay",
@@ -163,7 +163,7 @@ import Network
         #expect(changes.values.isEmpty)
         #expect(try temporary.store.items().isEmpty)
 
-        let refused = await host.reply(to: message(#"{"version":1,"action":"note-copy","pageURL":"chrome://settings","time":1}"#))
+        let refused = await host.reply(to: message(#"{"version":2,"action":"note-copy","pageURL":"chrome://settings","time":1}"#))
         #expect(refused.error == BrowserRequestError.unsupportedAddress.message)
         #expect(copies.values.count == 1)
     }
@@ -219,13 +219,13 @@ import Network
 
     @Test func reactionsAreListed() async throws {
         let temporary = try TemporaryStore()
-        let reply = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let reply = await host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(reply.ok)
         #expect(reply.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
         #expect(reply.reactions?.map(\.menuTitle) == ["👍 Like", "❤️ Love", "⭐️ Favorite", "🔖 Read Later", "😂 Funny"])
         // Drawn as emoji, a reaction with an emoji needs no picture.
         #expect(reply.reactions?.allSatisfy { $0.picture == nil } == true)
-        #expect(reply.revision?.wholeMatch(of: /[0-9a-f]{16}/) != nil)
+        #expect(reply.state?.revision.wholeMatch(of: /[0-9a-f]{16}/) != nil)
     }
 
     @Test func theRevisionIsTheSameForTheSameReactionsAndPaddedToSixteenDigits() throws {
@@ -240,7 +240,7 @@ import Network
 
     @Test func drawnAsIconsEachReactionIsATintedSVGAndMenusShowTitlesAlone() async throws {
         let temporary = try TemporaryStore()
-        let reply = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let reply = await host(temporary, style: .icons).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         let love = try #require(reply.reactions?[1])
         #expect(love.menuTitle == "Love")
         #expect(love.symbol == "❤️")
@@ -254,36 +254,36 @@ import Network
         var odd = try #require(temporary.store.reactions().first { $0.id == "star" })
         odd.icon = ReactionIcon(name: "no-such-icon", tint: .green)
         try temporary.store.updateReaction(odd)
-        let again = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let again = await host(temporary, style: .icons).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         let smile = "data:image/svg+xml;base64," + Data(try #require(TablerIconSet.svg(named: "mood-smile", fill: ReactionTint.green.hexadecimal)).utf8).base64EncodedString()
         #expect(again.reactions?[2].picture == smile)
         // An animal's icon is a picture of Fluent UI Emoji, sent the same way.
         odd.icon = ReactionIcon(name: "fluent-fox", tint: .orange)
         try temporary.store.updateReaction(odd)
-        let animal = await host(temporary, style: .icons).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let animal = await host(temporary, style: .icons).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         let fox = "data:image/svg+xml;base64," + Data(try #require(FluentEmojiSet.svg(named: "fluent-fox", fill: ReactionTint.orange.hexadecimal)).utf8).base64EncodedString()
         #expect(animal.reactions?[2].picture == fox)
     }
 
     @Test func aPictureIsSentInEitherStyleAndARenameChangesTheRevision() async throws {
         let temporary = try TemporaryStore()
-        let before = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let before = await host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         try temporary.store.setImage(smallestPNG, of: "star")
         var renamed = try #require(temporary.store.reactions().first { $0.id == "heart" })
         renamed.title = "Adore"
         try temporary.store.updateReaction(renamed)
-        let after = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(after.revision != before.revision)
+        let after = await host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
+        #expect(after.state?.revision != before.state?.revision)
         #expect(after.reactions?[1].title == "Adore")
         // With nothing given to scale it, the picture is sent as it is stored.
         #expect(after.reactions?[2].picture == "data:image/png;base64,\(smallestPNG.base64EncodedString())")
         // A save's reply carries the revision too, so a stale menu learns of the change.
         let saved = await host(temporary).reply(to: message(
-            #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
+            #"{"version":2,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
         ))
         #expect(saved.ok)
         #expect(saved.reactions == nil)
-        #expect(saved.revision == after.revision)
+        #expect(saved.state?.revision == after.state?.revision)
     }
 
     // MARK: - External reactions
@@ -301,9 +301,9 @@ import Network
     @Test func aLikeGivenOnXIsRecordedAsALinkUnderAReactionTheBrowserIsNotOffered() async throws {
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
-        let before = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let before = await host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         let reply = await host(temporary, changes: changes).reply(to: message(
-            #"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#
+            #"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#
         ))
 
         #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
@@ -317,13 +317,13 @@ import Network
         #expect(changes.values.map(\.id) == ["x-like"])
 
         // The browser's reactions, and so its menus, are as they were.
-        let after = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let after = await host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(after.reactions == before.reactions)
-        #expect(after.revision == before.revision)
-        #expect(reply.revision == before.revision)
+        #expect(after.state?.revision == before.state?.revision)
+        #expect(reply.state?.revision == before.state?.revision)
         // Nor can anything be saved under it by hand.
         let saved = await host(temporary).reply(to: message(
-            #"{"version":1,"action":"save","reaction":"x-like","kind":"page","pageURL":"https://example.com/"}"#
+            #"{"version":2,"action":"save","reaction":"x-like","kind":"page","pageURL":"https://example.com/"}"#
         ))
         #expect(saved.outcome == .failure(.unknownReaction("x-like")))
     }
@@ -332,15 +332,15 @@ import Network
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
         let host = host(temporary, changes: changes)
-        _ = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
-        let again = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        _ = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
+        let again = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
         #expect(again.outcome == BrowserReply(ok: true))
         #expect(try temporary.store.items().count == 1)
 
-        let withdrawn = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        let withdrawn = await host.reply(to: message(#"{"version":2,"action":"withdraw-external-reaction",\#(likeReport)}"#))
         #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 1))
         #expect(try temporary.store.items().isEmpty)
-        let nothing = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        let nothing = await host.reply(to: message(#"{"version":2,"action":"withdraw-external-reaction",\#(likeReport)}"#))
         #expect(nothing.outcome == BrowserReply(ok: true, removed: 0))
         // The application is told of what changed, and of nothing else.
         #expect(changes.values.map(\.id) == ["x-like", "x-like"])
@@ -352,19 +352,19 @@ import Network
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
         let host = host(temporary, changes: changes)
-        #expect(await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#)).saved == "link")
-        #expect(await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(bookmarkReport)}"#)).saved == "link")
+        #expect(await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#)).saved == "link")
+        #expect(await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(bookmarkReport)}"#)).saved == "link")
         let items = try temporary.store.items()
         #expect(Set(items.map(\.reactionIdentifier)) == ["x-like", "x-bookmark"])
         #expect(Set(items.compactMap(\.provenance.externalReaction)) == ["x-like", "x-bookmark"])
         #expect(temporary.store.reaction(holding: .bookmarkOnX)?.title == "Bookmarked on X")
         #expect(changes.values.map(\.id) == ["x-like", "x-bookmark"])
 
-        let withdrawn = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        let withdrawn = await host.reply(to: message(#"{"version":2,"action":"withdraw-external-reaction",\#(likeReport)}"#))
         #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 1))
         #expect(try temporary.store.items().map(\.reactionIdentifier) == ["x-bookmark"])
         // Neither is offered to the browser to save under.
-        let list = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let list = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
     }
 
@@ -379,9 +379,9 @@ import Network
             return download.url.lastPathComponent == "missing.jpg" ? nil : .image(picture, typeIdentifier: "public.png")
         }
         func report(_ action: String, pin: String, image: String?) -> Data {
-            let imagePart = image.map { #","imageURL":"\#($0)""# } ?? ""
+            let mediaPart = image.map { #","media":[{"kind":"image","url":"\#($0)"}]"# } ?? ""
             return message(
-                #"{"version":1,"action":"\#(action)","externalReaction":"pinterest-save","url":"https://www.pinterest.com/pin/\#(pin)/","title":"A pin","pageURL":"https://www.pinterest.com/","pageTitle":"Pinterest"\#(imagePart)}"#
+                #"{"version":2,"action":"\#(action)","externalReaction":"pinterest-save","url":"https://www.pinterest.com/pin/\#(pin)/","title":"A pin","pageURL":"https://www.pinterest.com/","pageTitle":"Pinterest"\#(mediaPart)}"#
             )
         }
         let saved = await host.reply(to: report("record-external-reaction", pin: "1", image: "https://i.pinimg.com/originals/aa/bb/one.jpg"))
@@ -432,7 +432,7 @@ import Network
             return .image(Data([1]), typeIdentifier: "public.png")
         }
         let reply = await host.reply(to: message(
-            #"{"version":1,"action":"record-external-reaction","externalReaction":"github-star","url":"https://github.com/swiftlang/swift/issues","title":"swiftlang/swift","imageURL":"https://i.pinimg.com/originals/aa/bb/one.jpg"}"#
+            #"{"version":2,"action":"record-external-reaction","externalReaction":"github-star","url":"https://github.com/swiftlang/swift/issues","title":"swiftlang/swift","media":[{"kind":"image","url":"https://i.pinimg.com/originals/aa/bb/one.jpg"}]}"#
         ))
         #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
         #expect(fetched.values.isEmpty)
@@ -464,7 +464,7 @@ import Network
             #"{"kind":"image","url":"https://pbs.twimg.com/media/c?format=jpg&name=orig"}"#,
             #"{"kind":"image","url":"https://pbs.twimg.com/media/d?format=jpg&name=orig"}"#,
         ].joined(separator: ",")
-        let report = #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1858000000000000000","title":"NASA on X: \"Liftoff\"","pageURL":"https://x.com/home","pageTitle":"Home / X","text":"Liftoff","media":[\#(media)]}"#
+        let report = #"{"version":2,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1858000000000000000","title":"NASA on X: \"Liftoff\"","pageURL":"https://x.com/home","pageTitle":"Home / X","text":"Liftoff","media":[\#(media)]}"#
         let reply = await host.reply(to: message(report))
         #expect(reply.outcome == BrowserReply(ok: true, saved: "image"))
         let post = "https://x.com/NASA/status/1858000000000000000"
@@ -490,7 +490,7 @@ import Network
         let temporary = try TemporaryStore()
         let host = host(temporary)
         let unfetched = await host.reply(to: message(
-            #"{"version":1,"action":"record-external-reaction","externalReaction":"bluesky-like","url":"https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l","title":"Bluesky on Bluesky: \"Hello\"","text":"  Hello\n\nfrom the open social web ","media":[{"kind":"image","url":"https://cdn.bsky.app/img/feed_fullsize/plain/did/cid"}]}"#
+            #"{"version":2,"action":"record-external-reaction","externalReaction":"bluesky-like","url":"https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l","title":"Bluesky on Bluesky: \"Hello\"","text":"  Hello\n\nfrom the open social web ","media":[{"kind":"image","url":"https://cdn.bsky.app/img/feed_fullsize/plain/did/cid"}]}"#
         ))
         #expect(unfetched.outcome == BrowserReply(ok: true, saved: "text"))
         let words = try #require(try temporary.store.items().first)
@@ -498,11 +498,11 @@ import Network
         #expect(words.provenance.title == "Bluesky on Bluesky: \"Hello\"")
 
         let video = await host.reply(to: message(
-            #"{"version":1,"action":"record-external-reaction","externalReaction":"youtube-like","url":"https://www.youtube.com/watch?v=jNQXAC9IVRw","title":"Me at the zoo","text":"Words a page sent"}"#
+            #"{"version":2,"action":"record-external-reaction","externalReaction":"youtube-like","url":"https://www.youtube.com/watch?v=jNQXAC9IVRw","title":"Me at the zoo","text":"Words a page sent"}"#
         ))
         #expect(video.outcome == BrowserReply(ok: true, saved: "link"))
         let blank = await host.reply(to: message(
-            #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1","text":"   "}"#
+            #"{"version":2,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1","text":"   "}"#
         ))
         #expect(blank.outcome == BrowserReply(ok: true, saved: "link"))
     }
@@ -522,13 +522,13 @@ import Network
         ]
         for (external, address) in addresses {
             let reply = await host.reply(to: message(
-                #"{"version":1,"action":"record-external-reaction","externalReaction":"\#(external.rawValue)","url":"\#(address)"}"#
+                #"{"version":2,"action":"record-external-reaction","externalReaction":"\#(external.rawValue)","url":"\#(address)"}"#
             ))
             #expect(reply.outcome == BrowserReply(ok: true, saved: "link"), "\(external.rawValue)")
             // The same address is no subject of a reaction on another site.
             let other: ExternalReaction = external.site == .x ? .starOnGitHub : .likeOnX
             let refused = await host.reply(to: message(
-                #"{"version":1,"action":"record-external-reaction","externalReaction":"\#(other.rawValue)","url":"\#(address)"}"#
+                #"{"version":2,"action":"record-external-reaction","externalReaction":"\#(other.rawValue)","url":"\#(address)"}"#
             ))
             #expect(refused.outcome == .failure(.notSubject), "\(other.rawValue) at \(address)")
         }
@@ -536,14 +536,14 @@ import Network
         #expect(Set(items.map(\.reactionIdentifier.rawValue)) == Set(addresses.map(\.0.rawValue)))
         #expect(items.count == addresses.count)
         // None of them is offered to the browser to save under.
-        let list = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let list = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
     }
 
     @Test func aReportForAnAddressThatIsNoPostRecordsNothing() async throws {
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message(
-            #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://example.com/NASA/status/1"}"#
+            #"{"version":2,"action":"record-external-reaction","externalReaction":"x-like","url":"https://example.com/NASA/status/1"}"#
         ))
         #expect(reply.outcome == .failure(.notSubject))
         #expect(try temporary.store.items().isEmpty)
@@ -557,20 +557,20 @@ import Network
         let changes = Recorder<Reaction>()
         let host = host(temporary, changes: changes)
         try recording(temporary).setIncluded(.likeOnX, false)
-        let refused = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        let refused = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
         #expect(refused.outcome == .failure(.notRecorded))
         // The browser learns from the same reply that the record is off, and that
         // the record of another gesture on the same site is not.
-        #expect(refused.recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(refused.state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(try temporary.store.items().isEmpty)
         #expect(temporary.store.reaction(holding: .likeOnX) == nil)
 
         // Turned off after likes were recorded, nothing more is done with them: one
         // taken back then stays on record.
         try recording(temporary).setIncluded(.likeOnX, true)
-        _ = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        _ = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
         try recording(temporary).setIncluded(.likeOnX, false)
-        let kept = await host.reply(to: message(#"{"version":1,"action":"withdraw-external-reaction",\#(likeReport)}"#))
+        let kept = await host.reply(to: message(#"{"version":2,"action":"withdraw-external-reaction",\#(likeReport)}"#))
         #expect(kept.outcome == .failure(.notRecorded))
         #expect(try temporary.store.items().count == 1)
         #expect(changes.values.count == 1)
@@ -581,33 +581,33 @@ import Network
     @Test func everythingIsRecordedUntilTurnedOffAndEveryReplySaysHowTheSettingStands() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
-        let list = message(#"{"version":1,"action":"list-reactions"}"#)
+        let list = message(#"{"version":2,"action":"list-reactions"}"#)
         let first = await host.reply(to: list)
-        #expect(first.recordedExternalReactions == everyIdentifier())
-        #expect(first.includedExternalReactions == everyIdentifier())
-        #expect(first.recordsExternalReactions == true)
+        #expect(first.state?.recordedExternalReactions == everyIdentifier())
+        #expect(first.state?.includedExternalReactions == everyIdentifier())
+        #expect(first.state?.recordsExternalReactions == true)
 
         let off = await host.reply(to: message(
-            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
+            #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
         ))
         #expect(off.outcome == BrowserReply(ok: true))
-        #expect(off.recordedExternalReactions == everyIdentifier(but: .likeOnX))
-        #expect(off.includedExternalReactions == everyIdentifier(but: .likeOnX))
-        #expect(off.recordsExternalReactions == true)
-        #expect(off.revision == NativeMessagingHost.revision(of: temporary.store.reactions(), style: .emoji, in: temporary.store))
+        #expect(off.state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(off.state?.includedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(off.state?.recordsExternalReactions == true)
+        #expect(off.state?.revision == NativeMessagingHost.revision(of: temporary.store.reactions(), style: .emoji, in: temporary.store))
         // It is kept: a host started for the next request reads it.
-        #expect(await self.host(temporary).reply(to: list).recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(await self.host(temporary).reply(to: list).state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         let save = await host.reply(to: message(
-            #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
+            #"{"version":2,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#
         ))
-        #expect(save.recordedExternalReactions == everyIdentifier(but: .likeOnX))
-        #expect(await host.reply(to: message("not JSON")).recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(save.state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(await host.reply(to: message("not JSON")).state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
 
         let on = await host.reply(to: message(
-            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#
+            #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#
         ))
         #expect(on.outcome == BrowserReply(ok: true))
-        #expect(on.recordedExternalReactions == everyIdentifier())
+        #expect(on.state?.recordedExternalReactions == everyIdentifier())
         // The setting makes no reaction's folder: that is made at the first like.
         #expect(temporary.store.reaction(holding: .likeOnX) == nil)
     }
@@ -617,30 +617,30 @@ import Network
         let host = host(temporary)
         try recording(temporary).setIncluded(.bookmarkOnX, false)
 
-        let stopped = await host.reply(to: message(#"{"version":1,"action":"set-recording","recorded":false}"#))
+        let stopped = await host.reply(to: message(#"{"version":2,"action":"set-recording","recorded":false}"#))
         #expect(stopped.outcome == BrowserReply(ok: true))
-        #expect(stopped.recordsExternalReactions == false)
-        #expect(stopped.recordedExternalReactions == [])
-        #expect(stopped.includedExternalReactions == everyIdentifier(but: .bookmarkOnX))
-        let refused = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#))
+        #expect(stopped.state?.recordsExternalReactions == false)
+        #expect(stopped.state?.recordedExternalReactions == [])
+        #expect(stopped.state?.includedExternalReactions == everyIdentifier(but: .bookmarkOnX))
+        let refused = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
         #expect(refused.outcome == .failure(.notRecorded))
         #expect(try temporary.store.items().isEmpty)
         // A switch of its own can still be set while nothing is recorded.
         let included = await host.reply(to: message(
-            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-bookmark","recorded":true}"#
+            #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-bookmark","recorded":true}"#
         ))
-        #expect(included.recordedExternalReactions == [])
-        #expect(included.includedExternalReactions == everyIdentifier())
+        #expect(included.state?.recordedExternalReactions == [])
+        #expect(included.state?.includedExternalReactions == everyIdentifier())
         _ = await host.reply(to: message(
-            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-bookmark","recorded":false}"#
+            #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-bookmark","recorded":false}"#
         ))
 
         // On again, what was chosen is back: the like recorded, the bookmark not.
-        let resumed = await host.reply(to: message(#"{"version":1,"action":"set-recording","recorded":true}"#))
-        #expect(resumed.recordsExternalReactions == true)
-        #expect(resumed.recordedExternalReactions == everyIdentifier(but: .bookmarkOnX))
-        #expect(await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(likeReport)}"#)).saved == "link")
-        let bookmark = await host.reply(to: message(#"{"version":1,"action":"record-external-reaction",\#(bookmarkReport)}"#))
+        let resumed = await host.reply(to: message(#"{"version":2,"action":"set-recording","recorded":true}"#))
+        #expect(resumed.state?.recordsExternalReactions == true)
+        #expect(resumed.state?.recordedExternalReactions == everyIdentifier(but: .bookmarkOnX))
+        #expect(await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#)).saved == "link")
+        let bookmark = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(bookmarkReport)}"#))
         #expect(bookmark.outcome == .failure(.notRecorded))
     }
 
@@ -657,7 +657,7 @@ import Network
             itemsDidChange: { _ in },
             browserDidConnect: { contacts.record($0) }
         )
-        _ = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        _ = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         // A request refused is a contact all the same: the extension is there.
         _ = await host.reply(to: message("not json"))
         #expect(contacts.values == [browser, browser])
@@ -676,12 +676,12 @@ import Network
             application: browser,
             itemsDidChange: { _ in }
         )
-        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(listed.outcome == .failure(.storeMissing))
         // The browser still learns how the record stands, for its switches.
-        #expect(listed.recordsExternalReactions == true)
+        #expect(listed.state?.recordsExternalReactions == true)
         let saved = await host.reply(to: message(
-            #"{"version":1,"action":"save","reaction":"like","kind":"text","text":"kept"}"#
+            #"{"version":2,"action":"save","reaction":"like","kind":"text","text":"kept"}"#
         ))
         #expect(saved.outcome == .failure(.storeMissing))
         #expect(!FileManager.default.fileExists(atPath: temporary.directory.appending(path: "Unplugged").path(percentEncoded: false)))
@@ -694,16 +694,16 @@ import Network
         let marker = temporary.store.rootDirectory.appending(path: ".moving")
         try Data("elsewhere\n".utf8).write(to: marker)
 
-        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(listed.outcome == .failure(.storeBeingMoved))
         // The browser still learns how the record stands, for its switches.
-        #expect(listed.recordsExternalReactions == true)
+        #expect(listed.state?.recordsExternalReactions == true)
         let saved = await host.reply(to: message(
-            #"{"version":1,"action":"save","reaction":"thumbs-up","kind":"text","text":"late"}"#
+            #"{"version":2,"action":"save","reaction":"thumbs-up","kind":"text","text":"late"}"#
         ))
         #expect(saved.outcome == .failure(.storeBeingMoved))
         let liked = await host.reply(to: message(
-            #"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/someone/status/1"}"#
+            #"{"version":2,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/someone/status/1"}"#
         ))
         #expect(liked.outcome == .failure(.storeBeingMoved))
         #expect(try temporary.store.items().isEmpty)
@@ -712,7 +712,7 @@ import Network
         // Once the move is done with, the store takes what it is given again.
         try FileManager.default.removeItem(at: marker)
         let afterwards = await host.reply(to: message(
-            #"{"version":1,"action":"save","reaction":"thumbs-up","kind":"text","text":"kept"}"#
+            #"{"version":2,"action":"save","reaction":"thumbs-up","kind":"text","text":"kept"}"#
         ))
         #expect(afterwards.outcome == BrowserReply(ok: true, saved: "text"))
     }
@@ -721,15 +721,15 @@ import Network
         let temporary = try TemporaryStore()
         let host = host(temporary)
         func reply(_ fields: String) async -> BrowserReply {
-            await host.reply(to: message(#"{"version":1,"action":"set-external-reaction-recorded"\#(fields)}"#))
+            await host.reply(to: message(#"{"version":2,"action":"set-external-reaction-recorded"\#(fields)}"#))
         }
         #expect(await reply(#","recorded":false"#).outcome == .failure(.missingExternalReaction))
         #expect(await reply(#","externalReaction":"mastodon-favourite","recorded":false"#).outcome == .failure(.unknownExternalReaction("mastodon-favourite")))
         #expect(await reply(#","externalReaction":"x-like""#).outcome == .failure(.missingRecorded))
         // Anything but true or false is no request this version reads.
         #expect(await reply(#","externalReaction":"x-like","recorded":"no""#).outcome == .failure(.unreadable))
-        #expect(await host.reply(to: message(#"{"version":1,"action":"set-recording"}"#)).outcome == .failure(.missingRecorded))
-        #expect(await host.reply(to: message(#"{"version":1,"action":"set-recording","recorded":0}"#)).outcome == .failure(.unreadable))
+        #expect(await host.reply(to: message(#"{"version":2,"action":"set-recording"}"#)).outcome == .failure(.missingRecorded))
+        #expect(await host.reply(to: message(#"{"version":2,"action":"set-recording","recorded":0}"#)).outcome == .failure(.unreadable))
         #expect(recording(temporary).choice() == .everything)
     }
 
@@ -738,13 +738,13 @@ import Network
         // A file where the settings' directory would be: nothing can be written in it.
         try Data().write(to: settingsFile(temporary).deletingLastPathComponent())
         let reply = await host(temporary).reply(to: message(
-            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
+            #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
         ))
         #expect(reply.outcome == .failure(.settingNotKept))
-        #expect(reply.recordedExternalReactions == everyIdentifier())
-        let stopped = await host(temporary).reply(to: message(#"{"version":1,"action":"set-recording","recorded":false}"#))
+        #expect(reply.state?.recordedExternalReactions == everyIdentifier())
+        let stopped = await host(temporary).reply(to: message(#"{"version":2,"action":"set-recording","recorded":false}"#))
         #expect(stopped.outcome == .failure(.settingNotKept))
-        #expect(stopped.recordsExternalReactions == true)
+        #expect(stopped.state?.recordsExternalReactions == true)
     }
 
     @Test func theSettingsFileKeepsWhatALaterVersionWroteAndAnUnreadableOneIsEverythingRecorded() throws {
@@ -805,7 +805,7 @@ import Network
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
         let reply = await host(temporary, changes: changes).reply(to: message("""
-            {"version":1,"action":"save","reaction":"star","kind":"text","text":"A sentence.",
+            {"version":2,"action":"save","reaction":"star","kind":"text","text":"A sentence.",
              "pageURL":"https://example.com/essay","pageTitle":"An essay"}
             """))
 
@@ -828,7 +828,7 @@ import Network
             requested.record(download)
             return .image(bytes, typeIdentifier: "public.png")
         }).reply(to: message("""
-            {"version":1,"action":"save","reaction":"heart","kind":"image",
+            {"version":2,"action":"save","reaction":"heart","kind":"image",
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery","pageTitle":"Cats"}
             """))
 
@@ -848,7 +848,7 @@ import Network
     @Test func imageThatCannotBeFetchedIsStoredAsLink() async throws {
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message("""
-            {"version":1,"action":"save","reaction":"heart","kind":"image",
+            {"version":2,"action":"save","reaction":"heart","kind":"image",
              "url":"https://cdn.example.com/cat.png","pageURL":"https://example.com/gallery"}
             """))
         #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
@@ -857,12 +857,13 @@ import Network
 
     @Test(arguments: [
         (#"not json"#, BrowserRequestError.unreadable),
-        (#"{"version":1,"action":"format-disk"}"#, .unreadable),
+        (#"{"version":2,"action":"format-disk"}"#, .unreadable),
+        (#"{"version":1,"action":"list-reactions"}"#, .unsupportedVersion(1)),
         (#"{"version":7,"action":"list-reactions"}"#, .unsupportedVersion(7)),
-        (#"{"version":1,"action":"save","kind":"page","pageURL":"https://example.com/"}"#, .missingReaction),
-        (#"{"version":1,"action":"save","reaction":"applause","kind":"page","pageURL":"https://example.com/"}"#, .unknownReaction("applause")),
-        (#"{"version":1,"action":"save","reaction":"heart","kind":"link","url":"file:///etc/passwd"}"#, .unsupportedAddress),
-        (#"{"version":1,"action":"save","reaction":"heart","kind":"image","url":"file:///etc/passwd"}"#, .unsupportedAddress),
+        (#"{"version":2,"action":"save","kind":"page","pageURL":"https://example.com/"}"#, .missingReaction),
+        (#"{"version":2,"action":"save","reaction":"applause","kind":"page","pageURL":"https://example.com/"}"#, .unknownReaction("applause")),
+        (#"{"version":2,"action":"save","reaction":"heart","kind":"link","url":"file:///etc/passwd"}"#, .unsupportedAddress),
+        (#"{"version":2,"action":"save","reaction":"heart","kind":"image","url":"file:///etc/passwd"}"#, .unsupportedAddress),
     ])
     func refusedRequestsStoreNothing(json: String, error: BrowserRequestError) async throws {
         let temporary = try TemporaryStore()
@@ -878,9 +879,9 @@ import Network
         let input = Pipe()
         let output = Pipe()
         try input.fileHandleForWriting.write(contentsOf:
-            NativeMessageFraming.frame(message(#"{"version":1,"action":"list-reactions"}"#))
+            NativeMessageFraming.frame(message(#"{"version":2,"action":"list-reactions"}"#))
                 + NativeMessageFraming.frame(message(
-                    #"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/","pageTitle":"Example"}"#
+                    #"{"version":2,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/","pageTitle":"Example"}"#
                 ))
         )
         try input.fileHandleForWriting.close()
@@ -1086,7 +1087,7 @@ import Network
             requested.record(download)
             return .video(file: downloaded)
         }).reply(to: message("""
-            {"version":1,"action":"save","reaction":"laugh","kind":"video",
+            {"version":2,"action":"save","reaction":"laugh","kind":"video",
              "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip","pageTitle":"A clip"}
             """))
 
@@ -1115,7 +1116,7 @@ import Network
     @Test func aVideoThatCannotBeFetchedIsStoredAsALinkToIt() async throws {
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message("""
-            {"version":1,"action":"save","reaction":"heart","kind":"video",
+            {"version":2,"action":"save","reaction":"heart","kind":"video",
              "url":"https://i.example.com/clip.mp4","pageURL":"https://example.com/gallery/clip"}
             """))
         #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
@@ -1129,7 +1130,7 @@ import Network
             requested.record(download)
             return nil
         }).reply(to: message("""
-            {"version":1,"action":"save","reaction":"heart","kind":"video",
+            {"version":2,"action":"save","reaction":"heart","kind":"video",
              "url":"blob:https://video.example.com/0a1b","pageURL":"https://video.example.com/watch","pageTitle":"A stream"}
             """))
         #expect(reply.outcome == BrowserReply(ok: true, saved: "link"))
@@ -1143,7 +1144,7 @@ import Network
         let temporary = try TemporaryStore()
         for address in ["file:///etc/passwd", "/etc/passwd", "blob:https://example.com/0a1b"] {
             let reply = await host(temporary).reply(to: message("""
-                {"version":1,"action":"save","reaction":"heart","kind":"video","url":"\(address)"}
+                {"version":2,"action":"save","reaction":"heart","kind":"video","url":"\(address)"}
                 """))
             #expect(reply.outcome == .failure(.unsupportedAddress), "\(address)")
         }
@@ -1152,18 +1153,10 @@ import Network
 }
 
 extension BrowserReply {
-    /// The reply without what every reply carries, the revision, the external
-    /// reactions recorded, whether posts seen are counted, how the reaction bar is laid
-    /// out and whether the origin of the clipboard is noted, to compare with an expected one.
+    /// The reply without its `state` metadata, to compare outcomes cleanly.
     var outcome: BrowserReply {
         var reply = self
-        reply.revision = nil
-        reply.recordedExternalReactions = nil
-        reply.recordsExternalReactions = nil
-        reply.includedExternalReactions = nil
-        reply.countsPostsSeen = nil
-        reply.reactionBarOrientation = nil
-        reply.notesClipboardOrigin = nil
+        reply.state = nil
         return reply
     }
 }
@@ -1183,7 +1176,7 @@ private func everyIdentifier(but excluded: ExternalReaction...) -> [String] {
 extension NativeMessagingHostTests {
     /// A count of posts seen on X today, with a like given there.
     private func countReport(day: CalendarDay = CalendarDay(Date()), seen: Int = 3, given: String = #"{"x-like":1}"#) -> String {
-        #"{"version":1,"action":"count-seen","day":"\#(day)","site":"x","seen":\#(seen),"given":\#(given)}"#
+        #"{"version":2,"action":"count-seen","counts":[{"day":"\#(day)","site":"x","seen":\#(seen),"given":\#(given)}]}"#
     }
 
     @Test func postsSeenAreCountedOnlyOnceThePersonTurnsTheCountOn() async throws {
@@ -1191,16 +1184,16 @@ extension NativeMessagingHostTests {
         let rateChanges = Recorder<Void>()
         let host = host(temporary, rateChanges: rateChanges)
 
-        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(listed.countsPostsSeen == false)
+        let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
+        #expect(listed.state?.countsPostsSeen == false)
         #expect(await host.reply(to: message(countReport())).outcome == .failure(.notCounted))
         #expect(ratesFile(temporary).tally() == ReactionRateTally())
 
-        let turnedOn = await host.reply(to: message(#"{"version":1,"action":"set-counting-seen","counting":true}"#))
+        let turnedOn = await host.reply(to: message(#"{"version":2,"action":"set-counting-seen","counting":true}"#))
         #expect(turnedOn.outcome == BrowserReply(ok: true))
-        #expect(turnedOn.countsPostsSeen == true)
+        #expect(turnedOn.state?.countsPostsSeen == true)
         // The count is apart from the record: turning it on leaves what is recorded as it was.
-        #expect(turnedOn.recordedExternalReactions == everyIdentifier())
+        #expect(turnedOn.state?.recordedExternalReactions == everyIdentifier())
 
         #expect(await host.reply(to: message(countReport())).outcome == BrowserReply(ok: true))
         #expect(await host.reply(to: message(countReport(seen: 5, given: #"{"x-like":-1,"x-bookmark":1}"#))).ok)
@@ -1210,8 +1203,8 @@ extension NativeMessagingHostTests {
         ])
         #expect(rateChanges.values.count == 2)
 
-        let turnedOff = await host.reply(to: message(#"{"version":1,"action":"set-counting-seen","counting":false}"#))
-        #expect(turnedOff.countsPostsSeen == false)
+        let turnedOff = await host.reply(to: message(#"{"version":2,"action":"set-counting-seen","counting":false}"#))
+        #expect(turnedOff.state?.countsPostsSeen == false)
         #expect(await host.reply(to: message(countReport())).outcome == .failure(.notCounted))
         #expect(ratesFile(temporary).tally().entries.first?.seen == 8)
     }
@@ -1229,13 +1222,13 @@ extension NativeMessagingHostTests {
             // A reaction of another site is not counted on this one.
             countReport(given: #"{"reddit-upvote":1}"#),
             countReport(given: #"{"mastodon-favourite":1}"#),
-            #"{"version":1,"action":"count-seen","day":"2026-02-30","site":"x","seen":1}"#,
-            #"{"version":1,"action":"count-seen","day":"\#(today)","site":"mastodon","seen":1}"#,
-            #"{"version":1,"action":"count-seen","day":"\#(today)","site":"x"}"#,
+            #"{"version":2,"action":"count-seen","counts":[{"day":"2026-02-30","site":"x","seen":1}]}"#,
+            #"{"version":2,"action":"count-seen","counts":[{"day":"\#(today)","site":"mastodon","seen":1}]}"#,
+            #"{"version":2,"action":"count-seen"}"#,
         ] {
             #expect(await host.reply(to: message(refused)).outcome == .failure(.invalidCount), "\(refused)")
         }
-        #expect(await host.reply(to: message(#"{"version":1,"action":"set-counting-seen"}"#)).outcome == .failure(.missingCounting))
+        #expect(await host.reply(to: message(#"{"version":2,"action":"set-counting-seen"}"#)).outcome == .failure(.missingCounting))
         #expect(ratesFile(temporary).tally() == ReactionRateTally())
         // A day of the week before is still counted: a browser asleep sends what it counted on waking.
         #expect(await host.reply(to: message(countReport(day: today.adding(days: -7)))).ok)
@@ -1270,8 +1263,8 @@ extension NativeMessagingHostTests {
                 return smallestPNG
             }
         )
-        #expect(await unpreparedHost.reply(to: message(#"{"version":1,"action":"set-recording","recorded":true}"#)).ok)
-        #expect(await unpreparedHost.reply(to: message(#"{"version":1,"action":"set-counting-seen","counting":true}"#)).ok)
+        #expect(await unpreparedHost.reply(to: message(#"{"version":2,"action":"set-recording","recorded":true}"#)).ok)
+        #expect(await unpreparedHost.reply(to: message(#"{"version":2,"action":"set-counting-seen","counting":true}"#)).ok)
         #expect(await unpreparedHost.reply(to: message(countReport())).ok)
         #expect(await unpreparedHost.reply(to: message(copyMessage)).ok)
         let entries = try FileManager.default.contentsOfDirectory(atPath: unpreparedRoot.path(percentEncoded: false))
@@ -1294,24 +1287,24 @@ extension NativeMessagingHostTests {
                 return smallestPNG
             }
         )
-        #expect(await hostWithImage.reply(to: message(#"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#)).ok)
-        #expect(await hostWithImage.reply(to: message(#"{"version":1,"action":"set-recording","recorded":true}"#)).ok)
+        #expect(await hostWithImage.reply(to: message(#"{"version":2,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#)).ok)
+        #expect(await hostWithImage.reply(to: message(#"{"version":2,"action":"set-recording","recorded":true}"#)).ok)
         #expect(await hostWithImage.reply(to: message(countReport())).ok)
         #expect(await hostWithImage.reply(to: message(copyMessage)).ok)
         #expect(pictureCalls.values.isEmpty)
 
-        let full = await hostWithImage.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let full = await hostWithImage.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(full.reactions?.count == Reaction.standard.count)
         #expect(pictureCalls.values.count == 1)
-        let revision = try #require(full.revision)
+        let revision = try #require(full.state?.revision)
 
-        let cached = await hostWithImage.reply(to: message(#"{"version":1,"action":"list-reactions","knownRevision":"\#(revision)"}"#))
+        let cached = await hostWithImage.reply(to: message(#"{"version":2,"action":"list-reactions","knownRevision":"\#(revision)"}"#))
         #expect(cached.ok)
         #expect(cached.reactions == nil)
-        #expect(cached.revision == revision)
+        #expect(cached.state?.revision == revision)
         #expect(pictureCalls.values.count == 1)
 
-        let stale = await hostWithImage.reply(to: message(#"{"version":1,"action":"list-reactions","knownRevision":"0000000000000000"}"#))
+        let stale = await hostWithImage.reply(to: message(#"{"version":2,"action":"list-reactions","knownRevision":"0000000000000000"}"#))
         #expect(stale.ok)
         #expect(stale.reactions?.count == Reaction.standard.count)
         #expect(pictureCalls.values.count == 2)
@@ -1340,7 +1333,7 @@ extension NativeMessagingHostTests {
         let yesterday = today.adding(days: -1)
 
         let batch = await host.reply(to: message("""
-            {"version":1,"action":"count-seen","counts":[
+            {"version":2,"action":"count-seen","counts":[
               {"day":"\(yesterday)","site":"bluesky","seen":4,"given":{"bluesky-like":1}},
               {"day":"\(today)","site":"x","seen":6,"given":{"x-like":2,"x-bookmark":1}}
             ]}
@@ -1351,17 +1344,17 @@ extension NativeMessagingHostTests {
             ReactionRateTally.Entry(day: today, site: .x, seen: 6, given: [.likeOnX: 2, .bookmarkOnX: 1]),
         ])
 
-        let emptyBatch = await host.reply(to: message(#"{"version":1,"action":"count-seen","counts":[]}"#))
+        let emptyBatch = await host.reply(to: message(#"{"version":2,"action":"count-seen","counts":[]}"#))
         #expect(emptyBatch.outcome == .failure(.invalidCount))
 
         let oversizedEntries = (0...BrowserCapturePlanner.maximumSeenCountBatch)
             .map { _ in #"{"day":"\#(today)","site":"x","seen":1}"# }
             .joined(separator: ",")
-        let overLimitBatch = await host.reply(to: message(#"{"version":1,"action":"count-seen","counts":[\#(oversizedEntries)]}"#))
+        let overLimitBatch = await host.reply(to: message(#"{"version":2,"action":"count-seen","counts":[\#(oversizedEntries)]}"#))
         #expect(overLimitBatch.outcome == .failure(.invalidCount))
 
         let badEntryBatch = await host.reply(to: message("""
-            {"version":1,"action":"count-seen","counts":[
+            {"version":2,"action":"count-seen","counts":[
               {"day":"\(today)","site":"x","seen":1},
               {"day":"\(today)","site":"x","seen":1,"given":{"reddit-upvote":1}}
             ]}
@@ -1392,13 +1385,13 @@ extension NativeMessagingHostTests {
             application: browser,
             itemsDidChange: { _, _ in }
         )
-        let fromFirst = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        let fromFirst = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
         #expect(fromFirst.reactions?.first { $0.id == "heart" }?.title == "First Store Love")
 
         active.store = second.store
-        let fromSecond = await host.reply(to: message(#"{"version":1,"action":"list-reactions","knownRevision":"\#(fromFirst.revision ?? "")"}"#))
+        let fromSecond = await host.reply(to: message(#"{"version":2,"action":"list-reactions","knownRevision":"\#(fromFirst.state?.revision ?? "")"}"#))
         #expect(fromSecond.reactions?.first { $0.id == "heart" }?.title == "Love")
-        #expect(await host.reply(to: message(#"{"version":1,"action":"save","reaction":"heart","kind":"text","text":"in second"}"#)).ok)
+        #expect(await host.reply(to: message(#"{"version":2,"action":"save","reaction":"heart","kind":"text","text":"in second"}"#)).ok)
         #expect(try first.store.items().isEmpty)
         #expect(try second.store.items().count == 1)
     }
