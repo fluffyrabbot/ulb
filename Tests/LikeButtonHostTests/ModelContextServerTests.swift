@@ -33,9 +33,10 @@ import Testing
     }
 
     func structured(_ result: [String: Any]) throws -> [String: Any] {
-        #expect(result["isError"] == nil)
         let content = try #require(result["content"] as? [[String: Any]])
         let text = try #require(content.first?["text"] as? String)
+        // A tool that refuses says why in its text, which is then no JSON.
+        #expect(result["isError"] == nil, "the tool refused: \(text)")
         let parsed = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         let structured = try #require(result["structuredContent"] as? [String: Any])
         #expect(NSDictionary(dictionary: parsed) == NSDictionary(dictionary: structured))

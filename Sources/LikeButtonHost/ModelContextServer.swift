@@ -364,11 +364,12 @@ package struct ModelContextServer: Sendable {
         #if canImport(CoreFoundation)
         return CFGetTypeID(value as AnyObject) == CFBooleanGetTypeID()
         #else
-        if value is Bool { return true }
+        // A cast to Bool takes the numbers 0 and 1 for truth values, so a number is
+        // known for one by its class, which Foundation keeps apart for the two.
         if let number = value as? NSNumber {
             return type(of: number) == type(of: NSNumber(value: true))
         }
-        return false
+        return value is Bool
         #endif
     }
 
