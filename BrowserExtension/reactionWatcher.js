@@ -35,14 +35,19 @@
 // and the setting's key are those named in protocol.js.
 
 (() => {
-  const api = globalThis.browser ?? globalThis.chrome;
-
-  const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
-  const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
-  const RECORDED_CHECK_MESSAGE_TYPE = "external-reactions-recorded-check";
-  const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
-  const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
-  const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
+  const {
+    api,
+    EXTERNAL_REACTION_MESSAGE_TYPE,
+    EXTERNAL_REACTIONS_SETTING_KEY,
+    RECORDED_CHECK_MESSAGE_TYPE,
+    POSTS_SEEN_SETTING_KEY,
+    POSTS_SEEN_MESSAGE_TYPE,
+    REACTION_COUNTED_MESSAGE_TYPE,
+    MAXIMUM_SEEN_ADDRESSES,
+    MAXIMUM_COPY_COUNT,
+    collapsed,
+    shortened,
+  } = globalThis.universalLikeButtonCommon;
 
   /** How long a post must stay on the screen to count as seen, in milliseconds. */
   const SEEN_DWELL = 1000;
@@ -50,8 +55,6 @@
   const SEEN_GATHERING = 2000;
   /** Minimum interval between visibility-triggered recording checks, in milliseconds. */
   const VISIBILITY_CHECK_INTERVAL_MS = 30_000;
-  /** The most addresses of posts one message carries, as protocol.js names it. */
-  const MAXIMUM_SEEN_ADDRESSES = 200;
 
   /** How long after the person's click or key press the control is read again, in milliseconds, unless a site says. */
   const SETTLE_DELAY = 1000;
@@ -65,14 +68,6 @@
     "BUTTON", "INPUT", "TEXTAREA", "SELECT", "OPTION", "LABEL", "STYLE", "SCRIPT", "LINK", "META",
     "BR", "HR", "CANVAS", "IFRAME", "STRONG", "EM", "SMALL", "CODE", "PRE",
   ]);
-
-  /** Text with every run of blank space made one space, and none at its ends. */
-  function collapsed(text) {
-    return (text ?? "").replace(/\s+/g, " ").trim();
-  }
-
-  /** The most pictures and videos one record keeps, as protocol.js names it. */
-  const MAXIMUM_COPY_COUNT = 4;
 
   /**
    * The words an element shows, as its text and line breaks say them, with an emoji a
@@ -108,11 +103,6 @@
       .replace(/[ \t\u00a0]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
       .trim();
-  }
-
-  /** Text cut to a length, with a mark that more followed. */
-  function shortened(text, length) {
-    return text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
   }
 
   /**

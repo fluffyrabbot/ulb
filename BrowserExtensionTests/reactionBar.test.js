@@ -129,7 +129,7 @@ async function saveWithLove(page, selector, name) {
 }
 
 const expectedRequest = (kind, fields) => ({
-  version: 1,
+  version: 2,
   action: "save",
   reaction: "heart",
   kind,
@@ -142,7 +142,7 @@ test("with every site allowed, the bar's script is registered on every site but 
   await waitFor(isRegistered, "the bar's script to be registered");
   const [script] = await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ["reaction-bar"] }));
   assert.deepEqual(script.matches, ["http://*/*", "https://*/*"]);
-  assert.deepEqual(script.js, ["mediaBar.js"]);
+  assert.deepEqual(script.js, ["siteScriptCommon.js", "mediaBar.js"]);
   assert.ok(script.excludeMatches.includes("https://x.com/*"));
 });
 

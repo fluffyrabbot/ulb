@@ -61,10 +61,8 @@ const recordingSwitch = document.getElementById("recording");
 const externalSwitches = new Map();
 const unavailableElement = document.getElementById("external-unavailable");
 
-/** Why the switches cannot be used when the application is not connected, and when it is an earlier one. */
+/** Why the switches cannot be used when the application is not connected. */
 const SWITCH_NEEDS_APPLICATION = "The switches are the application's setting, so they work once the application is connected.";
-const SWITCH_NEEDS_UPDATE = "This application is from before the switches were its setting. Update it to turn a record on or off.";
-const SWITCH_OVER_ALL_NEEDS_UPDATE = "This application is from before there was one switch over every record. Update it to use that switch.";
 
 /**
  * Shows the switches as a reply from the application says the setting stands, and lets
@@ -74,21 +72,14 @@ const SWITCH_OVER_ALL_NEEDS_UPDATE = "This application is from before there was 
  */
 function showRecorded(reply) {
   const switches = recordingSwitches(reply);
-  // An application from before the switch over all records whatever its own switches say.
-  const isRecording = switches ? switches.recording ?? true : false;
+  const isRecording = switches ? switches.recording : false;
   if (switches) recordingSwitch.checked = isRecording;
-  recordingSwitch.disabled = !switches || switches.recording === null;
+  recordingSwitch.disabled = !switches;
   for (const [identifier, box] of externalSwitches) {
     if (switches) box.checked = switches.included[identifier];
     box.disabled = !switches || !isRecording;
   }
-  const reason = !switches
-    ? reply?.ok
-      ? SWITCH_NEEDS_UPDATE
-      : SWITCH_NEEDS_APPLICATION
-    : switches.recording === null
-      ? SWITCH_OVER_ALL_NEEDS_UPDATE
-      : null;
+  const reason = switches ? null : SWITCH_NEEDS_APPLICATION;
   unavailableElement.hidden = reason === null;
   unavailableElement.textContent = reason ?? "";
   return Boolean(switches);
@@ -156,8 +147,9 @@ const countingSwitch = document.getElementById("counting");
 
 /** Shows the count's switch as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
 function showCounting(reply) {
-  const says = typeof reply?.countsPostsSeen === "boolean";
-  if (says) countingSwitch.checked = reply.countsPostsSeen;
+  const value = reply?.state?.countsPostsSeen;
+  const says = typeof value === "boolean";
+  if (says) countingSwitch.checked = value;
   countingSwitch.disabled = !says;
   return says;
 }
@@ -184,9 +176,10 @@ const clipboardOriginSwitch = document.getElementById("noting-clipboard-origin")
 
 /** Shows the switch as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
 function showClipboardOrigin(reply) {
-  const says = typeof reply?.notesClipboardOrigin === "boolean";
+  const value = reply?.state?.notesClipboardOrigin;
+  const says = typeof value === "boolean";
   if (says) {
-    clipboardOriginSwitch.checked = reply.notesClipboardOrigin;
+    clipboardOriginSwitch.checked = value;
     clipboardOriginSection.hidden = false;
   }
   clipboardOriginSwitch.disabled = !says;
@@ -208,7 +201,7 @@ const orientationChoice = document.getElementById("reaction-bar-orientation");
 
 /** Shows the choice as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
 function showOrientation(reply) {
-  const said = reply?.reactionBarOrientation;
+  const said = reply?.state?.reactionBarOrientation;
   const says = said === "horizontal" || said === "vertical";
   if (says) for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === said;
   orientationChoice.disabled = !says;
@@ -275,7 +268,8 @@ async function start() {
   }
   // The context menu may still say the application is missing; let the worker rebuild it.
   // The reactions may have changed since the menu was built; the revision tells the worker.
-  const connected = typeof reply.revision === "string" ? { type: CONNECTED_MESSAGE_TYPE, revision: reply.revision } : { type: CONNECTED_MESSAGE_TYPE };
+  const revision = reply.state?.revision;
+  const connected = typeof revision === "string" ? { type: CONNECTED_MESSAGE_TYPE, state: { revision } } : { type: CONNECTED_MESSAGE_TYPE };
   api.runtime.sendMessage(connected).catch(() => {});
   const canSave = isWebAddress(tab?.url);
   for (const reaction of reply.reactions) {

@@ -88,7 +88,16 @@ async function standIn({ counting = true, recorded = [] } = {}) {
       globalThis.requests = [];
       globalThis.listed ??= 0;
       globalThis.__ulbTestHostHandler = async (request) => {
-        const common = { revision: "first", recordedExternalReactions: recorded, countsPostsSeen: counting };
+        const common = {
+          state: {
+            revision: "first",
+            recordedExternalReactions: recorded,
+            recordsExternalReactions: true,
+            includedExternalReactions: everything,
+            countsPostsSeen: counting,
+            reactionBarOrientation: "horizontal",
+          },
+        };
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
           return { ok: true, reactions: [], ...common };
@@ -160,7 +169,7 @@ test("each post on the screen for a second is counted once a day, and only the c
     await sendNow();
     await waitFor(async () => (await requestsTo(worker)).length === 1, "the count to be sent");
     assert.deepEqual(await requestsTo(worker), [
-      { version: 1, action: "count-seen", counts: [{ day: today(), site: "bluesky", seen: 12, given: {} }] },
+      { version: 2, action: "count-seen", counts: [{ day: today(), site: "bluesky", seen: 12, given: {} }] },
     ]);
     assert.deepEqual((await kept()).pending, {}, "what was sent is no longer pending");
   } finally {

@@ -150,7 +150,7 @@ test("a menu item identifier carries its menu and reaction, and nothing else doe
 
 test("the clicked menu decides what is saved, whatever else is under the pointer", () => {
   const request = (menuName) => saveRequestFromMenuClick(everything, tab, { menuName, reactionId: "heart" });
-  const common = { version: 1, action: "save", reaction: "heart", ...page };
+  const common = { version: 2, action: "save", reaction: "heart", ...page };
   assert.deepEqual(request("image"), { ...common, kind: "image", url: "https://cdn.example.com/cat.jpg" });
   assert.deepEqual(request("link"), { ...common, kind: "link", url: "https://example.com/big" });
   assert.deepEqual(request("text"), { ...common, kind: "text", text: "a sentence" });
@@ -172,7 +172,7 @@ test("a video is saved by its address, and only where the browser reports a vide
   const target = { menuName: "video", reactionId: "laugh" };
   const click = { mediaType: "video", srcUrl: "https://i.example.com/clip.mp4", pageUrl: tab.url };
   assert.deepEqual(saveRequestFromMenuClick(click, tab, target), {
-    version: 1, action: "save", reaction: "laugh", kind: "video", url: "https://i.example.com/clip.mp4", ...page,
+    version: 2, action: "save", reaction: "laugh", kind: "video", url: "https://i.example.com/clip.mp4", ...page,
   });
   // A streamed video's address is passed on as it is; the application decides what it can keep.
   assert.equal(saveRequestFromMenuClick({ ...click, srcUrl: "blob:https://example.com/0a1b" }, tab, target).url, "blob:https://example.com/0a1b");
@@ -187,7 +187,7 @@ test("the image behind a link is saved as an image, from the address the page se
   const target = { menuName: "image-behind-link", reactionId: "heart" };
   const linkOnly = { linkUrl: "https://example.com/big", pageUrl: tab.url };
   assert.deepEqual(saveRequestFromMenuClick(linkOnly, tab, target, "https://cdn.example.com/hidden.jpg"), {
-    version: 1, action: "save", reaction: "heart", kind: "image", url: "https://cdn.example.com/hidden.jpg", ...page,
+    version: 2, action: "save", reaction: "heart", kind: "image", url: "https://cdn.example.com/hidden.jpg", ...page,
   });
   // Without a found image nothing is saved: the link is never stored in its place.
   assert.equal(saveRequestFromMenuClick(linkOnly, tab, target), null);
@@ -210,7 +210,7 @@ test("the page address comes from the click when the tab does not give one", () 
 
 test("the toolbar asks for the page in the tab", () => {
   assert.deepEqual(saveRequestForPage(tab, "laugh"), {
-    version: 1, action: "save", reaction: "laugh", kind: "page", ...page,
+    version: 2, action: "save", reaction: "laugh", kind: "page", ...page,
   });
 });
 
@@ -226,7 +226,7 @@ test("a reply from the application is passed through", async () => {
   const calls = [];
   const api = { runtime: { sendNativeMessage: async (...parameters) => (calls.push(parameters), { ok: true, saved: "link" }) } };
   assert.deepEqual(await sendToHost(api, listReactionsRequest()), { ok: true, saved: "link" });
-  assert.deepEqual(calls, [[HOST_NAME, { version: 1, action: "list-reactions" }]]);
+  assert.deepEqual(calls, [[HOST_NAME, { version: 2, action: "list-reactions" }]]);
 });
 
 test("a missing application becomes a not-connected reply instead of an exception", async () => {
@@ -239,7 +239,7 @@ test("a missing application becomes a not-connected reply instead of an exceptio
 
 test("what the reaction bar describes off X is saved as the browser's menu would save it", () => {
   const tab = { url: "https://example.com/post", title: "A post" };
-  const page = { version: 1, action: "save", reaction: "heart", pageURL: tab.url, pageTitle: tab.title };
+  const page = { version: 2, action: "save", reaction: "heart", pageURL: tab.url, pageTitle: tab.title };
   assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "image", address: "https://example.com/a.png" }), { ...page, kind: "image", url: "https://example.com/a.png" });
   assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "video", address: "https://example.com/a.mp4" }), { ...page, kind: "video", url: "https://example.com/a.mp4" });
   assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "link", address: "https://example.com/next" }), { ...page, kind: "link", url: "https://example.com/next" });
@@ -283,12 +283,12 @@ test("the manifest's standing site access is a script on each site reactions are
   // Each site has the shared watcher and its own script, X its bar besides, and
   // Bluesky what its controls say in each language.
   assert.deepEqual(manifest.content_scripts.map((script) => script.js), [
-    ["xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"],
-    ["reactionWatcher.js", "youtubeReactions.js"],
-    ["reactionWatcher.js", "redditReactions.js"],
-    ["reactionWatcher.js", "githubReactions.js"],
-    ["reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js"],
-    ["reactionWatcher.js", "pinterestReactions.js"],
+    ["siteScriptCommon.js", "xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js"],
   ]);
   // And each script runs on its own site's hosts alone: a host named whole, or with
   // any name before it, never a pattern open to other sites.
@@ -312,7 +312,7 @@ test("a like a page reports becomes a request to record it, and one taken back a
   const xTab = { id: 7, url: "https://x.com/home", title: "Home / X", incognito: false };
   const message = { type: EXTERNAL_REACTION_MESSAGE_TYPE, externalReaction: "x-like", given: true, address: "https://x.com/NASA/status/1", title: "NASA on X" };
   assert.deepEqual(externalReactionRequest(xTab, message), {
-    version: 1,
+    version: 2,
     action: "record-external-reaction",
     externalReaction: "x-like",
     url: "https://x.com/NASA/status/1",
@@ -381,7 +381,7 @@ test("the copies of what a reaction was given to go with the report that it was 
   const picture = { kind: "image", url: "https://pbs.twimg.com/media/a?format=jpg&name=orig" };
   const video = { kind: "video", url: "https://video.twimg.com/ext_tw_video/1/pu/vid/a.mp4" };
   assert.deepEqual(externalReactionRequest(tab, message, [video, picture]), {
-    version: 1,
+    version: 2,
     action: "record-external-reaction",
     externalReaction: "x-like",
     url: "https://x.com/NASA/status/1858000000000000000",
@@ -389,13 +389,11 @@ test("the copies of what a reaction was given to go with the report that it was 
     pageTitle: "Home / X",
     title: "NASA on X: \"Liftoff\"",
     media: [video, picture],
-    // What an application from before the media reads, for a pin.
-    imageURL: picture.url,
     text: "Liftoff\n\nfrom the pad",
   });
   // Taken back, there is nothing to keep.
   const withdrawn = externalReactionRequest(tab, { ...message, given: false }, [picture]);
-  assert.deepEqual(["media", "imageURL", "text"].filter((key) => key in withdrawn), []);
+  assert.deepEqual(["media", "text"].filter((key) => key in withdrawn), []);
   // An address that is none, a kind that is no picture or video, and any past the fourth are left out.
   const many = [
     { kind: "image", url: "data:image/png;base64,AAAA" },
@@ -404,8 +402,7 @@ test("the copies of what a reaction was given to go with the report that it was 
   ];
   assert.deepEqual(externalReactionRequest(tab, message, many).media.map((each) => each.url.split("/").at(-1)), ["c", "d", "e", "f"]);
   assert.equal("extra" in externalReactionRequest(tab, message, many).media[0], false);
-  // A video alone sends no picture for an earlier application; blank words are none.
-  assert.equal("imageURL" in externalReactionRequest(tab, message, [video]), false);
+  // Blank words are omitted; empty media list is omitted.
   assert.equal("text" in externalReactionRequest(tab, { ...message, words: "  \n " }), false);
   assert.equal("media" in externalReactionRequest(tab, message), false);
   // Words past the longest the application keeps are cut there.
@@ -413,45 +410,42 @@ test("the copies of what a reaction was given to go with the report that it was 
 });
 
 test("what a reply says is recorded is read for each reaction the extension knows", () => {
-  assert.deepEqual(recordedSetting({ ok: true, recordedExternalReactions: ["x-like", "mastodon-favourite"] }), storedOnly("x-like"));
-  assert.deepEqual(recordedSetting({ ok: false, error: "refused", recordedExternalReactions: [] }), storedOnly());
-  // No reply, and a reply from an application that keeps no such setting, say nothing.
+  assert.deepEqual(recordedSetting({ ok: true, state: { recordedExternalReactions: ["x-like", "mastodon-favourite"] } }), storedOnly("x-like"));
+  assert.deepEqual(recordedSetting({ ok: false, error: "refused", state: { recordedExternalReactions: [] } }), storedOnly());
+  // No reply, and a reply without state, say nothing.
   assert.equal(recordedSetting({ ok: true, reactions: [] }), null);
-  assert.equal(recordedSetting({ ok: true, recordedExternalReactions: "x-like" }), null);
+  assert.equal(recordedSetting({ ok: true, state: { recordedExternalReactions: "x-like" } }), null);
   assert.equal(recordedSetting(undefined), null);
   assert.deepEqual(setRecordedRequest("x-like", false), {
-    version: 1, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
+    version: 2, action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
   });
 });
 
 test("the switches are read apart from what is recorded: the one over all, and each reaction's own", () => {
   // The one over all is off: nothing is recorded, and each one's own switch stands as it was.
-  const paused = { ok: true, recordedExternalReactions: [], recordsExternalReactions: false, includedExternalReactions: ["x-like"] };
+  const paused = { ok: true, state: { recordedExternalReactions: [], recordsExternalReactions: false, includedExternalReactions: ["x-like"] } };
   assert.deepEqual(recordingSwitches(paused), { recording: false, included: storedOnly("x-like") });
   assert.deepEqual(recordedSetting(paused), storedOnly());
   const everything = {
     ok: true,
-    recordedExternalReactions: ["x-bookmark", "x-like"],
-    recordsExternalReactions: true,
-    includedExternalReactions: ["x-bookmark", "x-like", "one-of-a-later-version"],
+    state: {
+      recordedExternalReactions: ["x-bookmark", "x-like"],
+      recordsExternalReactions: true,
+      includedExternalReactions: ["x-bookmark", "x-like", "one-of-a-later-version"],
+    },
   };
   assert.deepEqual(recordingSwitches(everything), { recording: true, included: storedOnly("x-like", "x-bookmark") });
-  // An application from before the switch over all says only what it records.
-  assert.deepEqual(recordingSwitches({ ok: true, recordedExternalReactions: ["x-like"] }), {
-    recording: null,
-    included: storedOnly("x-like"),
-  });
   // One that says nothing of its setting, and no reply, have no switches to show.
   assert.equal(recordingSwitches({ ok: true }), null);
   assert.equal(recordingSwitches(undefined), null);
-  assert.deepEqual(setRecordingRequest(false), { version: 1, action: "set-recording", recorded: false });
-  assert.deepEqual(setRecordingRequest(true), { version: 1, action: "set-recording", recorded: true });
+  assert.deepEqual(setRecordingRequest(false), { version: 2, action: "set-recording", recorded: false });
+  assert.deepEqual(setRecordingRequest(true), { version: 2, action: "set-recording", recorded: true });
 });
 
 test("every reply from the application brings the stored copy of its setting up to date", async () => {
   const stored = {};
   let writes = 0;
-  let reply = { ok: true, recordedExternalReactions: ["x-like"] };
+  let reply = { ok: true, state: { recordedExternalReactions: ["x-like"] } };
   const api = {
     runtime: { sendNativeMessage: async () => reply },
     storage: {
@@ -470,7 +464,7 @@ test("every reply from the application brings the stored copy of its setting up 
   await sendToHost(api, {});
   assert.equal(writes, 1);
   // A refusal says how the setting stands too.
-  reply = { ok: false, error: "turned off", recordedExternalReactions: [] };
+  reply = { ok: false, error: "turned off", state: { recordedExternalReactions: [] } };
   await sendToHost(api, {});
   assert.deepEqual(stored, { externalReactions: storedOnly() });
   // A reply that does not say, and no reply at all, leave what was last heard.
@@ -483,7 +477,7 @@ test("every reply from the application brings the stored copy of its setting up 
   assert.deepEqual(stored, { externalReactions: storedOnly() });
   assert.equal(writes, 2);
   // Storage that fails, or is not there, costs no reply.
-  api.runtime.sendNativeMessage = async () => ({ ok: true, recordedExternalReactions: ["x-like"] });
+  api.runtime.sendNativeMessage = async () => ({ ok: true, state: { recordedExternalReactions: ["x-like"] } });
   api.storage.local.set = async () => {
     throw new Error("The storage is full.");
   };
@@ -494,7 +488,7 @@ test("every reply from the application brings the stored copy of its setting up 
 test("a copy on a page becomes a request that names the page and the time, and nothing that was copied", () => {
   const tab = { url: "https://example.com/essay#part", title: "An Essay", incognito: false };
   assert.deepEqual(noteCopyRequest(tab, { type: PAGE_COPY_MESSAGE_TYPE, time: 1_800_000_000_250 }), {
-    version: 1,
+    version: 2,
     action: "note-copy",
     pageURL: "https://example.com/essay#part",
     pageTitle: "An Essay",
@@ -522,7 +516,7 @@ test("the script that tells of copies runs on every site once allowed, and until
   assert.deepEqual(pageCopyScript(true, manifest), {
     id: "page-copy",
     matches: ALL_SITES,
-    js: ["pageCopy.js"],
+    js: ["siteScriptCommon.js", "pageCopy.js"],
     runAt: "document_start",
   });
   assert.deepEqual(pageCopyScript(false, manifest).matches, ["https://x.com/*", "https://twitter.com/*", "https://bsky.app/*"]);
@@ -531,12 +525,12 @@ test("the script that tells of copies runs on every site once allowed, and until
 
 test("whether copies are noted is the application's to say, and is not until it says so", async () => {
   assert.equal(isNotingClipboardOrigin(true), true);
-  assert.deepEqual(setNotingClipboardOriginRequest(true), { version: 1, action: "set-noting-clipboard-origin", noting: true });
+  assert.deepEqual(setNotingClipboardOriginRequest(true), { version: 2, action: "set-noting-clipboard-origin", noting: true });
   for (const stored of [undefined, null, false, "true", 1]) assert.equal(isNotingClipboardOrigin(stored), false, String(stored));
 
   const stored = {};
   let writes = 0;
-  let reply = { ok: true, notesClipboardOrigin: true };
+  let reply = { ok: true, state: { notesClipboardOrigin: true } };
   const api = {
     runtime: { sendNativeMessage: async () => reply },
     storage: {
@@ -553,12 +547,12 @@ test("whether copies are noted is the application's to say, and is not until it 
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
   await sendToHost(api, {});
   assert.equal(writes, 1, "the same again is not written again");
-  // An application from before the note says nothing of it, and what was last heard is left.
+  // An application reply that omits notesClipboardOrigin leaves what was last heard.
   reply = { ok: true };
   await sendToHost(api, {});
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
   // A refusal says how the setting stands too.
-  reply = { ok: false, error: "turned off", notesClipboardOrigin: false };
+  reply = { ok: false, error: "turned off", state: { notesClipboardOrigin: false } };
   await sendToHost(api, {});
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: false });
 });

@@ -86,46 +86,6 @@ import Testing
         #expect(note.origin(ofChangeCount: 9)?.pageURL == page)
     }
 
-    // MARK: A copy as a request reports it
-
-    @Test func aRequestReportsACopyByItsPageAndItsTime() throws {
-        let request = BrowserRequest(
-            action: .noteCopy, pageURL: "https://example.com/essay", pageTitle: "  An Essay ", time: 1_800_000_000_250
-        )
-        let copy = PageCopy(pageURL: page, pageTitle: "An Essay", date: start.addingTimeInterval(0.25))
-        #expect(try BrowserCapturePlanner.validate(request, reactions: []) == .noteCopy(copy))
-
-        let decoded = try JSONDecoder().decode(BrowserRequest.self, from: Data(
-            #"{"version":1,"action":"note-copy","pageURL":"https://example.com/essay","pageTitle":"An Essay","time":1800000000250}"#.utf8
-        ))
-        #expect(try BrowserCapturePlanner.pageCopy(in: decoded) == copy)
-    }
-
-    @Test func aCopyOnNoWebPageOrAtNoTimeIsRefused() {
-        for address in [nil, "", "file:///etc/passwd", "chrome://settings", "javascript:alert(1)"] {
-            let request = BrowserRequest(action: .noteCopy, pageURL: address, time: 1_800_000_000_000)
-            #expect(throws: BrowserRequestError.unsupportedAddress, "\(address ?? "nil")") {
-                try BrowserCapturePlanner.pageCopy(in: request)
-            }
-        }
-        for time in [nil, 0, -5, Double.infinity, Double.nan] {
-            let request = BrowserRequest(action: .noteCopy, pageURL: "https://example.com/", time: time)
-            #expect(throws: BrowserRequestError.missingTime) { try BrowserCapturePlanner.pageCopy(in: request) }
-        }
-    }
-
-    @Test func aRequestToTurnTheNoteOnOrOffSaysWhich() throws {
-        let on = BrowserRequest(action: .setNotingClipboardOrigin, noting: true)
-        #expect(try BrowserCapturePlanner.validate(on, reactions: []) == .setNotingClipboardOrigin(true))
-        let decoded = try JSONDecoder().decode(
-            BrowserRequest.self, from: Data(#"{"version":1,"action":"set-noting-clipboard-origin","noting":false}"#.utf8)
-        )
-        #expect(try BrowserCapturePlanner.validate(decoded, reactions: []) == .setNotingClipboardOrigin(false))
-        #expect(throws: BrowserRequestError.missingNoting) {
-            try BrowserCapturePlanner.validate(BrowserRequest(action: .setNotingClipboardOrigin), reactions: [])
-        }
-    }
-
     // MARK: A capture with its origin
 
     @Test func copiedTextIsGivenItsPageAndTheAddressOfItsPassage() {

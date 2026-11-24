@@ -1,56 +1,75 @@
 import Foundation
 import Testing
 @testable import LikeButtonCore
+@testable import LikeButtonHost
 
 @Suite struct BrowserRequestTests {
     private let page = "https://example.com/gallery"
     private let pageURL = URL(string: "https://example.com/gallery")!
+    private let essayURL = URL(string: "https://example.com/essay")!
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func decode(_ json: String) throws -> BrowserRequest {
         try JSONDecoder().decode(BrowserRequest.self, from: Data(json.utf8))
     }
 
-    @Test func requestIsDecodedFromTheExtensionsJSON() throws {
-        let request = try decode("""
-            {"version": 1, "action": "save", "reaction": "heart", "kind": "image",
-             "url": "https://cdn.example.com/cat.jpg", "pageURL": "https://example.com/gallery", "pageTitle": "Cats"}
-            """)
-        #expect(request == BrowserRequest(
-            action: .save, reaction: "heart", kind: .image,
-            url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats"
-        ))
-        #expect(try decode(#"{"version": 1, "action": "list-reactions"}"#).action == .listReactions)
-        #expect(throws: (any Error).self) { try decode(#"{"version": 1, "action": "delete-everything"}"#) }
+    private func saveRequest(
+        version: Int = BrowserRequest.currentVersion,
+        reaction: String? = nil,
+        kind: BrowserRequest.Kind? = nil,
+        url: String? = nil,
+        text: String? = nil,
+        pageURL: String? = nil,
+        pageTitle: String? = nil
+    ) -> BrowserRequest {
+        BrowserRequest(
+            version: version,
+            payload: .save(reaction: reaction, kind: kind, url: url, text: text, pageURL: pageURL, pageTitle: pageTitle)
+        )
     }
 
-    @Test func replyOmitsAbsentFields() throws {
-        let data = try JSONEncoder().encode(BrowserReply(ok: true, saved: "image"))
+    @Test func requestIsDecodedFromTheExtensionsJSON() throws {
+        let request = try decode("""
+            {"version": 2, "action": "save", "reaction": "heart", "kind": "image",
+             "url": "https://cdn.example.com/cat.jpg", "pageURL": "https://example.com/gallery", "pageTitle": "Cats"}
+            """)
+        #expect(request == saveRequest(
+            reaction: "heart", kind: .image, url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats"
+        ))
+        #expect(try decode(#"{"version": 2, "action": "list-reactions"}"#).action == .listReactions)
+        #expect(throws: (any Error).self) { try decode(#"{"version": 2, "action": "delete-everything"}"#) }
+    }
+
+    @Test func replyOmitsAbsentFieldsAndEncodesHostState() throws {
+        let data = try JSONEncoder().encode(BrowserReply(ok: true, saved: "image", state: HostState(revision: "0123456789abcdef")))
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(Set(object.keys) == ["ok", "saved"])
+        #expect(Set(object.keys) == ["ok", "saved", "state"])
+        let state = try #require(object["state"] as? [String: Any])
+        #expect(state["revision"] as? String == "0123456789abcdef")
     }
 
     @Test func reactionMustBeOneOfTheOffered() throws {
         let reactions = Reaction.standard
-        let request = BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page)
+        let request = saveRequest(reaction: "heart", kind: .page, pageURL: page)
         #expect(try BrowserCapturePlanner.reaction(for: request, among: reactions).id == "heart")
         #expect(throws: BrowserRequestError.missingReaction) {
-            try BrowserCapturePlanner.reaction(for: BrowserRequest(action: .save), among: reactions)
+            try BrowserCapturePlanner.reaction(for: saveRequest(), among: reactions)
         }
         #expect(throws: BrowserRequestError.unknownReaction("applause")) {
-            try BrowserCapturePlanner.reaction(for: BrowserRequest(action: .save, reaction: "applause"), among: reactions)
+            try BrowserCapturePlanner.reaction(for: saveRequest(reaction: "applause"), among: reactions)
         }
     }
 
-    @Test func pageBecomesTitledLink() throws {
+    @Test func pageBecomesTitledLinkWithSourceURL() throws {
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page, pageTitle: "  Cats ")
+            for: saveRequest(reaction: "heart", kind: .page, pageURL: page, pageTitle: "  Cats ")
         )
         #expect(plan == .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: "Cats")))
     }
 
     @Test func linkKeepsThePageItWasOn() throws {
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .link, url: "https://other.example/a", pageURL: page, pageTitle: "Cats")
+            for: saveRequest(kind: .link, url: "https://other.example/a", pageURL: page, pageTitle: "Cats")
         )
         #expect(plan == .capture(
             Capture(content: .link(URL(string: "https://other.example/a")!), pageURL: pageURL, pageTitle: "Cats")
@@ -60,7 +79,7 @@ import Testing
     @Test func selectedTextIsTrimmedAndCapped() throws {
         let long = String(repeating: "a", count: BrowserCapturePlanner.maximumTextLength + 50)
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .text, text: "  \(long)\n", pageURL: page)
+            for: saveRequest(kind: .text, text: "  \(long)\n", pageURL: page)
         )
         guard case .capture(let capture) = plan, case .text(let text) = capture.content else {
             Issue.record("expected text, got \(plan)")
@@ -69,13 +88,13 @@ import Testing
         #expect(text.count == BrowserCapturePlanner.maximumTextLength)
         #expect(capture.pageURL == pageURL)
         #expect(throws: BrowserRequestError.missingContent) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .text, text: " \n"))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .text, text: " \n"))
         }
     }
 
     @Test func webImageIsDownloadedWithALinkAsFallback() throws {
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .image, url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats")
+            for: saveRequest(kind: .image, url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats")
         )
         let imageURL = URL(string: "https://cdn.example.com/cat.jpg")!
         let download = BrowserMediaDownload(media: .image, url: imageURL, pageURL: pageURL, pageTitle: "Cats")
@@ -112,7 +131,7 @@ import Testing
     @Test func inlineImageIsDecodedWithoutAnyDownload() throws {
         let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A])
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .image, url: "data:image/png;base64,\(bytes.base64EncodedString())", pageURL: page)
+            for: saveRequest(kind: .image, url: "data:image/png;base64,\(bytes.base64EncodedString())", pageURL: page)
         )
         #expect(plan == .capture(Capture(content: .image(bytes, typeIdentifier: "public.png"), pageURL: pageURL)))
     }
@@ -120,11 +139,11 @@ import Testing
     @Test(arguments: ["blob:https://example.com/0a1b", "data:text/html;base64,PGI+", "data:image/png,notbase64", "about:blank"])
     func unreachableImageFallsBackToThePage(address: String) throws {
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .image, url: address, pageURL: page, pageTitle: "Cats")
+            for: saveRequest(kind: .image, url: address, pageURL: page, pageTitle: "Cats")
         )
         #expect(plan == .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: "Cats")))
         #expect(throws: BrowserRequestError.unsupportedAddress) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .image, url: address))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .image, url: address))
         }
     }
 
@@ -135,26 +154,25 @@ import Testing
     ])
     func addressesOtherThanWebAddressesAreRefused(address: String) throws {
         #expect(throws: BrowserRequestError.unsupportedAddress) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .link, url: address, pageURL: address))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .link, url: address, pageURL: address))
         }
         #expect(throws: BrowserRequestError.unsupportedAddress) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .page, pageURL: address))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .page, pageURL: address))
         }
         #expect(throws: BrowserRequestError.unsupportedAddress) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .image, url: address, pageURL: address))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .image, url: address, pageURL: address))
         }
-        // A page address that is not a web address is dropped, not stored.
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .text, text: "note", pageURL: address)
+            for: saveRequest(kind: .text, text: "note", pageURL: address)
         )
         #expect(plan == .capture(Capture(content: .text("note"))))
     }
 
     @Test func noPlanEverNamesAFile() throws {
         let requests = [
-            BrowserRequest(action: .save, kind: .image, url: "file:///tmp/a.png", pageURL: page),
-            BrowserRequest(action: .save, kind: .link, url: "https://example.com/a.png", pageURL: "file:///tmp/"),
-            BrowserRequest(action: .save, kind: .text, text: "file:///tmp/a.png"),
+            saveRequest(kind: .image, url: "file:///tmp/a.png", pageURL: page),
+            saveRequest(kind: .link, url: "https://example.com/a.png", pageURL: "file:///tmp/"),
+            saveRequest(kind: .text, text: "file:///tmp/a.png"),
         ]
         for request in requests {
             guard case .capture(let capture) = try BrowserCapturePlanner.plan(for: request) else { continue }
@@ -163,18 +181,21 @@ import Testing
     }
 
     @Test func otherVersionsAndMissingKindsAreRefused() {
-        #expect(throws: BrowserRequestError.unsupportedVersion(2)) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(version: 2, action: .save, kind: .page, pageURL: page))
+        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
+            try BrowserCapturePlanner.plan(for: saveRequest(version: 1, kind: .page, pageURL: page))
+        }
+        #expect(throws: BrowserRequestError.unsupportedVersion(99)) {
+            try BrowserCapturePlanner.plan(for: saveRequest(version: 99, kind: .page, pageURL: page))
         }
         #expect(throws: BrowserRequestError.missingKind) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, pageURL: page))
+            try BrowserCapturePlanner.plan(for: saveRequest(pageURL: page))
         }
     }
 
     @Test func aVideoIsFetchedByItsAddressAndKeptAsAFileTheApplicationWrote() throws {
         let page = "https://example.com/gallery/clip"
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .video, url: "https://i.example.com/clip.mp4", pageURL: page, pageTitle: "A clip")
+            for: saveRequest(kind: .video, url: "https://i.example.com/clip.mp4", pageURL: page, pageTitle: "A clip")
         )
         let videoURL = URL(string: "https://i.example.com/clip.mp4")!
         let download = BrowserMediaDownload(media: .video, url: videoURL, pageURL: URL(string: page), pageTitle: "A clip")
@@ -191,14 +212,14 @@ import Testing
     func aVideoTheApplicationCannotReachBecomesItsPage(address: String) throws {
         let page = "https://example.com/watch"
         let plan = try BrowserCapturePlanner.plan(
-            for: BrowserRequest(action: .save, kind: .video, url: address, pageURL: page, pageTitle: "A stream")
+            for: saveRequest(kind: .video, url: address, pageURL: page, pageTitle: "A stream")
         )
         #expect(plan == .capture(Capture(content: .link(URL(string: page)!), sourceURL: URL(string: page), title: "A stream")))
         #expect(throws: BrowserRequestError.unsupportedAddress) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .video, url: address))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .video, url: address))
         }
         #expect(throws: BrowserRequestError.missingContent) {
-            try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .video, pageURL: page))
+            try BrowserCapturePlanner.plan(for: saveRequest(kind: .video, pageURL: page))
         }
     }
 
@@ -208,24 +229,29 @@ import Testing
 
     @Test func aReportOfAnExternalReactionIsDecodedFromTheExtensionsJSON() throws {
         let request = try decode("""
-            {"version": 1, "action": "record-external-reaction", "externalReaction": "x-like",
+            {"version": 2, "action": "record-external-reaction", "externalReaction": "x-like",
              "url": "https://x.com/NASA/status/2123520987698270687", "title": "NASA on X",
              "pageURL": "https://x.com/home", "pageTitle": "Home / X"}
             """)
-        #expect(request == BrowserRequest(
-            action: .recordExternalReaction, url: post, pageURL: "https://x.com/home", pageTitle: "Home / X",
-            externalReaction: "x-like", title: "NASA on X"
-        ))
-        #expect(try decode(#"{"version": 1, "action": "withdraw-external-reaction"}"#).action == .withdrawExternalReaction)
-        #expect(try decode(#"{"version": 1, "action": "set-external-reaction-recorded", "externalReaction": "x-like", "recorded": false}"#)
-            == BrowserRequest(action: .setExternalReactionRecorded, externalReaction: "x-like", recorded: false))
+        #expect(request == BrowserRequest(payload: .recordExternalReaction(
+            externalReaction: "x-like", url: post, title: "NASA on X", pageURL: "https://x.com/home", pageTitle: "Home / X",
+            media: nil, text: nil
+        )))
+        #expect(try decode(#"{"version": 2, "action": "withdraw-external-reaction"}"#).action == .withdrawExternalReaction)
+        #expect(try decode(#"{"version": 2, "action": "set-external-reaction-recorded", "externalReaction": "x-like", "recorded": false}"#)
+            == BrowserRequest(payload: .setExternalReactionRecorded(externalReaction: "x-like", recorded: false)))
     }
 
     @Test func anExternalReactionIsRecordedForItsSubjectWithThePageItWasGivenOn() throws {
-        let event = try BrowserCapturePlanner.externalReactionEvent(in: BrowserRequest(
-            action: .recordExternalReaction, url: "https://twitter.com/NASA/status/2123520987698270687/photo/1",
-            pageURL: "https://x.com/home", pageTitle: " Home / X ", externalReaction: "x-like", title: " NASA on X "
-        ))
+        let event = try BrowserCapturePlanner.externalReactionEvent(in: BrowserRequest(payload: .recordExternalReaction(
+            externalReaction: "x-like",
+            url: "https://twitter.com/NASA/status/2123520987698270687/photo/1",
+            title: " NASA on X ",
+            pageURL: "https://x.com/home",
+            pageTitle: " Home / X ",
+            media: nil,
+            text: nil
+        )))
         #expect(event == ExternalReactionEvent(
             externalReaction: .likeOnX,
             subject: ExternalReaction.Subject(address: URL(string: post)!, key: "2123520987698270687"),
@@ -234,9 +260,10 @@ import Testing
     }
 
     @Test func thePageIsLeftOutWhenItIsTheSubjectsOwn() throws {
-        let event = try BrowserCapturePlanner.externalReactionEvent(in: BrowserRequest(
-            action: .recordExternalReaction, url: post, pageURL: post + "/photo/1", pageTitle: "NASA on X", externalReaction: "x-like"
-        ))
+        let event = try BrowserCapturePlanner.externalReactionEvent(in: BrowserRequest(payload: .recordExternalReaction(
+            externalReaction: "x-like", url: post, title: nil, pageURL: post + "/photo/1", pageTitle: "NASA on X",
+            media: nil, text: nil
+        )))
         #expect(event.pageURL == nil)
         #expect(event.pageTitle == nil)
         #expect(event.title == nil)
@@ -247,24 +274,76 @@ import Testing
             try BrowserCapturePlanner.externalReactionEvent(in: request)
         }
         #expect(throws: BrowserRequestError.missingExternalReaction) {
-            try event(BrowserRequest(action: .recordExternalReaction, url: post))
+            try event(BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: nil, url: post, title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
+            )))
         }
         #expect(throws: BrowserRequestError.unknownExternalReaction("applause")) {
-            try event(BrowserRequest(action: .recordExternalReaction, url: post, externalReaction: "applause"))
+            try event(BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: "applause", url: post, title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
+            )))
         }
         #expect(throws: BrowserRequestError.missingContent) {
-            try event(BrowserRequest(action: .recordExternalReaction, externalReaction: "x-like"))
+            try event(BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: "x-like", url: nil, title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
+            )))
         }
         #expect(throws: BrowserRequestError.unsupportedAddress) {
-            try event(BrowserRequest(action: .recordExternalReaction, url: "file:///NASA/status/1", externalReaction: "x-like"))
+            try event(BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: "x-like", url: "file:///NASA/status/1", title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
+            )))
         }
         #expect(throws: BrowserRequestError.notSubject) {
-            try event(BrowserRequest(action: .recordExternalReaction, url: "https://example.com/NASA/status/1", externalReaction: "x-like"))
+            try event(BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: "x-like", url: "https://example.com/NASA/status/1", title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
+            )))
         }
-        #expect(throws: BrowserRequestError.unsupportedVersion(2)) {
-            try event(BrowserRequest(version: 2, action: .withdrawExternalReaction, url: post, externalReaction: "x-like"))
+        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
+            try event(BrowserRequest(version: 1, payload: .withdrawExternalReaction(
+                externalReaction: "x-like", url: post, title: nil, pageURL: nil, pageTitle: nil
+            )))
         }
     }
+
+    // MARK: - Clipboard origin requests
+
+    @Test func aRequestReportsACopyByItsPageAndItsTime() throws {
+        let request = BrowserRequest(
+            payload: .noteCopy(pageURL: "https://example.com/essay", pageTitle: "  An Essay ", time: 1_800_000_000_250)
+        )
+        let copy = PageCopy(pageURL: essayURL, pageTitle: "An Essay", date: start.addingTimeInterval(0.25))
+        #expect(try BrowserCapturePlanner.validate(request, reactions: []) == .noteCopy(copy))
+
+        let decoded = try decode(
+            #"{"version":2,"action":"note-copy","pageURL":"https://example.com/essay","pageTitle":"An Essay","time":1800000000250}"#
+        )
+        #expect(try BrowserCapturePlanner.pageCopy(in: decoded) == copy)
+    }
+
+    @Test func aCopyOnNoWebPageOrAtNoTimeIsRefused() {
+        for address in [nil, "", "file:///etc/passwd", "chrome://settings", "javascript:alert(1)"] {
+            let request = BrowserRequest(payload: .noteCopy(pageURL: address, pageTitle: nil, time: 1_800_000_000_000))
+            #expect(throws: BrowserRequestError.unsupportedAddress, "\(address ?? "nil")") {
+                try BrowserCapturePlanner.pageCopy(in: request)
+            }
+        }
+        for time in [nil, 0, -5, Double.infinity, Double.nan] {
+            let request = BrowserRequest(payload: .noteCopy(pageURL: "https://example.com/", pageTitle: nil, time: time))
+            #expect(throws: BrowserRequestError.missingTime) { try BrowserCapturePlanner.pageCopy(in: request) }
+        }
+    }
+
+    @Test func aRequestToTurnTheNoteOnOrOffSaysWhich() throws {
+        let on = BrowserRequest(payload: .setNotingClipboardOrigin(noting: true))
+        #expect(try BrowserCapturePlanner.validate(on, reactions: []) == .setNotingClipboardOrigin(true))
+        let decoded = try decode(#"{"version":2,"action":"set-noting-clipboard-origin","noting":false}"#)
+        #expect(try BrowserCapturePlanner.validate(decoded, reactions: []) == .setNotingClipboardOrigin(false))
+        #expect(throws: BrowserRequestError.missingNoting) {
+            try BrowserCapturePlanner.validate(BrowserRequest(payload: .setNotingClipboardOrigin(noting: nil)), reactions: [])
+        }
+    }
+
+    // MARK: - Tagged Validation
 
     @Test func validateFunnelsEveryRequestThroughTypedValidation() throws {
         let externalFolder = Reaction(
@@ -276,23 +355,20 @@ import Testing
         )
         let reactions = Reaction.standard + [externalFolder]
 
-        #expect(try BrowserCapturePlanner.validate(BrowserRequest(action: .listReactions), reactions: reactions) == .listReactions(knownRevision: nil))
+        #expect(try BrowserCapturePlanner.validate(BrowserRequest(payload: .listReactions(knownRevision: nil)), reactions: reactions) == .listReactions(knownRevision: nil))
         #expect(
             try BrowserCapturePlanner.validate(
-                BrowserRequest(action: .listReactions, knownRevision: "abc123"),
+                BrowserRequest(payload: .listReactions(knownRevision: "abc123")),
                 reactions: reactions
             ) == .listReactions(knownRevision: "abc123")
         )
 
         let today = CalendarDay("2026-11-21")!
         let batched = try BrowserCapturePlanner.validate(
-            BrowserRequest(
-                action: .countSeen,
-                counts: [
-                    .init(day: "2026-11-21", site: "x", seen: 3, given: ["x-like": 1]),
-                    .init(day: "2026-11-20", site: "bluesky", seen: 2, given: nil),
-                ]
-            ),
+            BrowserRequest(payload: .countSeen(counts: [
+                .init(day: "2026-11-21", site: "x", seen: 3, given: ["x-like": 1]),
+                .init(day: "2026-11-20", site: "bluesky", seen: 2, given: nil),
+            ])),
             today: today,
             reactions: { reactions }
         )
@@ -302,7 +378,7 @@ import Testing
         ]))
 
         let save = try BrowserCapturePlanner.validate(
-            BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page, pageTitle: "Home"),
+            saveRequest(reaction: "heart", kind: .page, pageURL: page, pageTitle: "Home"),
             reactions: reactions
         )
         #expect(save == .save(
@@ -313,13 +389,15 @@ import Testing
         // External reactions cannot be chosen for manual `.save`.
         #expect(throws: BrowserRequestError.unknownReaction("x-like")) {
             try BrowserCapturePlanner.validate(
-                BrowserRequest(action: .save, reaction: "x-like", kind: .page, pageURL: page),
+                saveRequest(reaction: "x-like", kind: .page, pageURL: page),
                 reactions: reactions
             )
         }
 
         let recorded = try BrowserCapturePlanner.validate(
-            BrowserRequest(action: .recordExternalReaction, url: post, externalReaction: "x-like"),
+            BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: "x-like", url: post, title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
+            )),
             reactions: reactions
         )
         #expect(recorded == .recordExternalReaction(
@@ -330,7 +408,9 @@ import Testing
         ))
 
         let withdrawn = try BrowserCapturePlanner.validate(
-            BrowserRequest(action: .withdrawExternalReaction, url: post, externalReaction: "x-like"),
+            BrowserRequest(payload: .withdrawExternalReaction(
+                externalReaction: "x-like", url: post, title: nil, pageURL: nil, pageTitle: nil
+            )),
             reactions: reactions
         )
         #expect(withdrawn == .withdrawExternalReaction(
@@ -342,28 +422,31 @@ import Testing
 
         #expect(
             try BrowserCapturePlanner.validate(
-                BrowserRequest(action: .setExternalReactionRecorded, externalReaction: "x-like", recorded: true),
+                BrowserRequest(payload: .setExternalReactionRecorded(externalReaction: "x-like", recorded: true)),
                 reactions: reactions
             ) == .setExternalReactionRecorded(.likeOnX, true)
         )
         #expect(throws: BrowserRequestError.missingRecorded) {
             try BrowserCapturePlanner.validate(
-                BrowserRequest(action: .setExternalReactionRecorded, externalReaction: "x-like"),
+                BrowserRequest(payload: .setExternalReactionRecorded(externalReaction: "x-like", recorded: nil)),
                 reactions: reactions
             )
         }
 
         #expect(
             try BrowserCapturePlanner.validate(
-                BrowserRequest(action: .setRecording, recorded: false),
+                BrowserRequest(payload: .setRecording(recorded: false)),
                 reactions: reactions
             ) == .setRecording(false)
         )
         #expect(throws: BrowserRequestError.missingRecorded) {
-            try BrowserCapturePlanner.validate(BrowserRequest(action: .setRecording), reactions: reactions)
+            try BrowserCapturePlanner.validate(BrowserRequest(payload: .setRecording(recorded: nil)), reactions: reactions)
         }
-        #expect(throws: BrowserRequestError.unsupportedVersion(2)) {
-            try BrowserCapturePlanner.validate(BrowserRequest(version: 2, action: .listReactions), reactions: reactions)
+        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
+            try BrowserCapturePlanner.validate(
+                BrowserRequest(version: 1, payload: .listReactions(knownRevision: nil)),
+                reactions: reactions
+            )
         }
     }
 }

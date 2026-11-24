@@ -159,6 +159,20 @@ package enum BrowserIntegration {
         #endif
     }
 
+    /// Reads the unnamed string value of a key under `HKEY_CURRENT_USER`, or `nil` when absent or unsupported.
+    package static func registryValue(ofKey key: String) -> String? {
+        #if os(Windows)
+        var buffer = [UInt16](repeating: 0, count: 4096)
+        let length = key.withCString(encodedAs: UTF16.self) { keyPointer in
+            windows_get_registry_value(keyPointer, &buffer, UInt32(buffer.count))
+        }
+        guard length > 0, Int(length) < buffer.count else { return nil }
+        return String(decoding: buffer[..<Int(length)], as: UTF16.self)
+        #else
+        return nil
+        #endif
+    }
+
     package struct Installation: Equatable, Sendable {
         /// The browsers the executable is now registered with.
         package var browserNames: [String] = []
@@ -184,23 +198,49 @@ package enum BrowserIntegration {
         case outdatedOrigins([String])
     }
 
-    private struct ManifestSummary {
-        let path: String
-        let allowedOrigins: [String]
+    private struct HostManifest: Codable, Equatable, Sendable {
+        var name: String
+        var description: String
+        var path: String
+        var type: String
+        var allowedOrigins: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case description
+            case path
+            case type
+            case allowedOrigins = "allowed_origins"
+        }
+
+        init(name: String, description: String, path: String, type: String, allowedOrigins: [String]) {
+            self.name = name
+            self.description = description
+            self.path = path
+            self.type = type
+            self.allowedOrigins = allowedOrigins
+        }
+
+        /// A manifest found on disk is read by its path alone. One that lacks anything
+        /// else, as one written by hand may, is still a registration, and its missing
+        /// origins make it one to be written again.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            path = try container.decode(String.self, forKey: .path)
+            name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+            description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+            type = try container.decodeIfPresent(String.self, forKey: .type) ?? ""
+            allowedOrigins = try container.decodeIfPresent([String].self, forKey: .allowedOrigins) ?? []
+        }
     }
 
     private static func standardizedPath(_ path: String) -> String {
         URL(fileURLWithPath: path).standardizedFileURL.path(percentEncoded: false)
     }
 
-    private static func manifestSummary(at file: URL) -> ManifestSummary? {
-        guard let data = try? Data(contentsOf: file),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let path = object["path"] as? String else {
-            return nil
-        }
-        let allowedOrigins = object["allowed_origins"] as? [String] ?? []
-        return ManifestSummary(path: path, allowedOrigins: allowedOrigins)
+    private static func manifest(at file: URL) -> HostManifest? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(HostManifest.self, from: data)
     }
 
     /// Inspects existing native-messaging host manifests for every supported browser whose
@@ -210,7 +250,8 @@ package enum BrowserIntegration {
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
         extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
-        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+        readRegistryValue: (_ key: String) -> String? = BrowserIntegration.registryValue(ofKey:)
     ) -> RegistrationStatus {
         let fileManager = FileManager.default
         let expectedPath = standardizedPath(executablePath)
@@ -228,34 +269,39 @@ package enum BrowserIntegration {
             guard fileManager.fileExists(atPath: profile.path(percentEncoded: false)) else { continue }
             detectedAny = true
 
+            let expectedTargets: Int
             let manifestURLs: [URL]
             if !browser.hostDirectories.isEmpty {
+                expectedTargets = browser.hostDirectories.count
                 manifestURLs = browser.hostDirectories.map {
                     supportDirectory.appending(path: $0, directoryHint: .isDirectory).appending(path: "\(hostName).json")
                 }
             } else if !browser.registryKeys.isEmpty {
-                manifestURLs = [
-                    supportDirectory.appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
-                        .appending(path: "\(hostName).json")
-                ]
+                expectedTargets = browser.registryKeys.count
+                manifestURLs = browser.registryKeys.compactMap { registryKey in
+                    let key = "\(registryKey)\\\(hostName)"
+                    guard let path = readRegistryValue(key), !path.isEmpty else { return nil }
+                    return URL(fileURLWithPath: path)
+                }
             } else {
+                expectedTargets = 0
                 manifestURLs = []
             }
 
-            let summaries = manifestURLs.compactMap { manifestSummary(at: $0) }
-            let mismatched = summaries.filter { standardizedPath($0.path) != expectedPath }
+            let manifests = manifestURLs.compactMap { manifest(at: $0) }
+            let mismatched = manifests.filter { standardizedPath($0.path) != expectedPath }
 
             if !mismatched.isEmpty {
                 elsewhereBrowsers.append(browser.name)
-                for summary in mismatched {
-                    let standardized = standardizedPath(summary.path)
+                for manifest in mismatched {
+                    let standardized = standardizedPath(manifest.path)
                     if !elsewherePaths.contains(standardized) {
                         elsewherePaths.append(standardized)
                     }
                 }
-            } else if !manifestURLs.isEmpty && summaries.count == manifestURLs.count {
-                let hasAllOrigins = summaries.allSatisfy { summary in
-                    expectedOrigins.allSatisfy { summary.allowedOrigins.contains($0) }
+            } else if expectedTargets > 0 && manifests.count == expectedTargets {
+                let hasAllOrigins = manifests.allSatisfy { manifest in
+                    expectedOrigins.allSatisfy { manifest.allowedOrigins.contains($0) }
                 }
                 if hasAllOrigins {
                     registeredBrowsers.append(browser.name)
@@ -288,6 +334,7 @@ package enum BrowserIntegration {
         browsers: [Browser] = BrowserIntegration.browsers,
         extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+        readRegistryValue: (_ key: String) -> String? = BrowserIntegration.registryValue(ofKey:),
         setRegistryValue: (_ value: String, _ key: String) throws -> Void = BrowserIntegration.setRegistryValue(_:ofKey:)
     ) throws -> Installation? {
         switch registrationStatus(
@@ -295,7 +342,8 @@ package enum BrowserIntegration {
             supportDirectory: supportDirectory,
             browsers: browsers,
             extensionIdentifiers: extensionIdentifiers,
-            fileExists: fileExists
+            fileExists: fileExists,
+            readRegistryValue: readRegistryValue
         ) {
         case .registeredElsewhere(_, _, allMissingOnDisk: true), .outdatedOrigins:
             return try install(
@@ -314,14 +362,16 @@ package enum BrowserIntegration {
         executablePath: String,
         extensionIdentifiers: [String] = allowedExtensionIdentifiers()
     ) throws -> Data {
-        let manifest: [String: Any] = [
-            "name": hostName,
-            "description": "Universal Like Button",
-            "path": executablePath,
-            "type": "stdio",
-            "allowed_origins": allowedOrigins(for: extensionIdentifiers),
-        ]
-        return try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+        let manifest = HostManifest(
+            name: hostName,
+            description: "Universal Like Button",
+            path: executablePath,
+            type: "stdio",
+            allowedOrigins: allowedOrigins(for: extensionIdentifiers)
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(manifest)
     }
 
     /// Registers the executable with every listed browser that has a profile directory:

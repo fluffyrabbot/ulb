@@ -179,7 +179,7 @@ test("a streamed video with no post, or a post the service will not give, resolv
 test("the request for media saved from the bar names the content and the page it was on", () => {
   const tab = { url: "https://x.com/NASA/status/1", title: "NASA on X" };
   assert.deepEqual(saveRequestForMedia(tab, "heart", "video", "https://video.twimg.com/a.mp4"), {
-    version: 1,
+    version: 2,
     action: "save",
     reaction: "heart",
     kind: "video",
@@ -190,9 +190,12 @@ test("the request for media saved from the bar names the content and the page it
 });
 
 test("the bar's script uses the message types the service worker answers", async () => {
+  const shared = await readFile(path.join(extensionDirectory, "siteScriptCommon.js"), "utf8");
   const script = await readFile(path.join(extensionDirectory, "mediaBar.js"), "utf8");
-  assert.ok(script.includes(`"${MEDIA_BAR_REACTIONS_MESSAGE_TYPE}"`));
-  assert.ok(script.includes(`"${MEDIA_BAR_SAVE_MESSAGE_TYPE}"`));
+  assert.ok(shared.includes(`"${MEDIA_BAR_REACTIONS_MESSAGE_TYPE}"`));
+  assert.ok(shared.includes(`"${MEDIA_BAR_SAVE_MESSAGE_TYPE}"`));
+  assert.ok(script.includes("MEDIA_BAR_REACTIONS_MESSAGE_TYPE"));
+  assert.ok(script.includes("MEDIA_BAR_SAVE_MESSAGE_TYPE"));
 });
 
 test("the manifest runs the bar on X's pages only, and reads X's embedding service besides the sites it has scripts on", async () => {
@@ -202,7 +205,7 @@ test("the manifest runs the bar on X's pages only, and reads X's embedding servi
   // sites have scripts of their own for reactions, and none of them the bar.
   const withBar = manifest.content_scripts.filter((script) => script.js.includes("mediaBar.js"));
   assert.equal(withBar.length, 1);
-  assert.deepEqual(withBar[0].js, ["xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"]);
+  assert.deepEqual(withBar[0].js, ["siteScriptCommon.js", "xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"]);
   for (const pattern of withBar[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }

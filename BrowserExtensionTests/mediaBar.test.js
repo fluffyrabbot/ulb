@@ -116,12 +116,12 @@ async function standIns({ connected = true, saved = "image", reactions = REACTIO
   await worker.evaluate(
     ({ connected, saved, reactions, revision, orientation, record }) => {
       globalThis.recorded = { application: [], service: [] };
-      const said = orientation ? { reactionBarOrientation: orientation } : {};
+      const state = { revision, ...(orientation ? { reactionBarOrientation: orientation } : {}) };
       globalThis.__ulbTestHostHandler = async (request) => {
         globalThis.recorded.application.push(request);
         if (!connected) throw new Error("Specified native messaging host not found.");
-        if (request.action === "list-reactions") return { ok: true, reactions, revision, ...said };
-        return { ok: true, saved: request.kind === "video" ? "file" : saved, revision, ...said };
+        if (request.action === "list-reactions") return { ok: true, reactions, state };
+        return { ok: true, saved: request.kind === "video" ? "file" : saved, state };
       };
       globalThis.fetch = async (address) => {
         globalThis.recorded.service.push(String(address));
@@ -188,7 +188,7 @@ test("one click on a reaction saves the image at its posted size, and the bar cl
     const saves = (await recorded()).application.filter((request) => request.action === "save");
     assert.deepEqual(saves, [
       {
-        version: 1,
+        version: 2,
         action: "save",
         reaction: "heart",
         kind: "image",

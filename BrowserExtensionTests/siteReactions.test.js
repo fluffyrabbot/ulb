@@ -463,7 +463,7 @@ test("a like given to a video on YouTube is reported by the video's address, and
     await page.locator("#under").click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "youtube-like",
       url: `https://www.youtube.com/watch?v=${VIDEO}`,
@@ -510,7 +510,7 @@ test("an upvote on Reddit is read from the post's own tree, and a vote on a comm
     await page.locator("#post").getByRole("button", { name: "up" }).click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "reddit-upvote",
       url: "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/",
@@ -592,7 +592,7 @@ test("a star on GitHub is reported for the repository the page is of, and the li
     await page.locator("#star").click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "github-star",
       url: "https://github.com/swiftlang/swift",
@@ -620,7 +620,7 @@ test("in a list of repositories a star is reported for the repository its form n
     await page.getByRole("button", { name: "Star this repository" }).click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "github-star",
       url: "https://github.com/apple/swift-nio",
@@ -643,7 +643,7 @@ test("a like and a save on Bluesky are read from what each control says, for the
     await page.locator("#listed [data-testid='likeCount']").click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "bluesky-like",
       url: "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l",
@@ -756,7 +756,7 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
     await page.locator("#save").click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
-      version: 1,
+      version: 2,
       action: "record-external-reaction",
       externalReaction: "pinterest-save",
       url: `https://www.pinterest.com/pin/${PIN}/`,
@@ -764,7 +764,6 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
       pageTitle: "(12) Goodbye Live Tweeting, Hello Live Pinning | Share button ideas",
       title: "Goodbye Live Tweeting, Hello Live Pinning",
       media: [{ kind: "image", url: `https://i.pinimg.com/1200x/${PICTURE}` }],
-      imageURL: `https://i.pinimg.com/1200x/${PICTURE}`,
     });
 
     // A pin in a list under it: its own number, name and picture, from a country's own host too.
@@ -773,20 +772,20 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
     const listed = (await requests())[1];
     assert.deepEqual(asked(listed), ["record-external-reaction", "pinterest-save", "https://www.pinterest.com/pin/485825878526052520/"]);
     assert.equal(listed.title, "What a cute animal");
-    assert.equal(listed.imageURL, "https://i.pinimg.com/originals/df/09/e9/listed.jpg");
+    assert.deepEqual(listed.media, [{ kind: "image", url: "https://i.pinimg.com/originals/df/09/e9/listed.jpg" }]);
 
     // A picture served from elsewhere is not sent, and the record is then a link.
     await page.locator("#elsewhere button").click();
     await reported(3);
     const elsewhere = (await requests())[2];
-    assert.deepEqual(["media", "imageURL"].filter((key) => key in elsewhere), []);
+    assert.equal("media" in elsewhere, false);
 
     // A pin whose save control uses role="button" and mixes w/x descriptors in srcset.
     await page.locator("#role-button [role='button']").click();
     await reported(4);
     const rolePin = (await requests())[3];
     assert.deepEqual(asked(rolePin), ["record-external-reaction", "pinterest-save", "https://www.pinterest.com/pin/9/"]);
-    assert.equal(rolePin.imageURL, "https://i.pinimg.com/736x/aa/bb/role.jpg");
+    assert.deepEqual(rolePin.media, [{ kind: "image", url: "https://i.pinimg.com/736x/aa/bb/role.jpg" }]);
 
     // Another control of the pin, a pin that links to no page of its own, and a Save
     // control in a language this cannot read.

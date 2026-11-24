@@ -144,29 +144,29 @@ import LikeButtonCore
             rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
             application: nil, itemsDidChange: { _ in }
         )
-        let list = Data(#"{"version":1,"action":"list-reactions"}"#.utf8)
-        let like = Data(#"{"version":1,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1"}"#.utf8)
-        #expect(await host.reply(to: list).recordedExternalReactions == everyIdentifier())
+        let list = Data(#"{"version":2,"action":"list-reactions"}"#.utf8)
+        let like = Data(#"{"version":2,"action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/NASA/status/1"}"#.utf8)
+        #expect(await host.reply(to: list).state?.recordedExternalReactions == everyIdentifier())
 
         // Turned off in the Settings window: the host started for the next like refuses it.
         RecordingController(settings: temporary.settings, preferences: preferences).setIncluded(.likeOnX, false)
-        #expect(await host.reply(to: list).recordedExternalReactions == everyIdentifier(but: .likeOnX))
+        #expect(await host.reply(to: list).state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(await host.reply(to: like).error == BrowserRequestError.notRecorded.message)
         #expect(announcements.count == 0)
 
         // Turned on with the switch in the browser: the unified setting is what changes.
         let on = await host.reply(to: Data(
-            #"{"version":1,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#.utf8
+            #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":true}"#.utf8
         ))
         #expect(on.ok)
-        #expect(on.recordedExternalReactions == everyIdentifier())
+        #expect(on.state?.recordedExternalReactions == everyIdentifier())
         #expect(temporary.settings.read().recordingChoice == .everything)
         #expect(announcements.count == 1)
         #expect(await host.reply(to: like).saved == "link")
 
         // And so with the one switch over all of them.
-        let stopped = await host.reply(to: Data(#"{"version":1,"action":"set-recording","recorded":false}"#.utf8))
-        #expect(stopped.recordsExternalReactions == false)
+        let stopped = await host.reply(to: Data(#"{"version":2,"action":"set-recording","recorded":false}"#.utf8))
+        #expect(stopped.state?.recordsExternalReactions == false)
         #expect(!temporary.settings.read().recordingChoice.isRecording)
         #expect(announcements.count == 2)
     }

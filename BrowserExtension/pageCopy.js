@@ -12,14 +12,13 @@
 // the one named in protocol.js.
 
 (() => {
-  const api = globalThis.browser ?? globalThis.chrome;
+  const { api, PAGE_COPY_MESSAGE_TYPE } = globalThis.universalLikeButtonCommon;
   if (api.extension?.inIncognitoContext) return;
   /** Whether this copy of the script can still reach its extension, which a reload or removal ends. */
   const isLive = () => Boolean(api.runtime?.id);
   // A page given the script twice, when it is registered and again as an open tab, keeps the first.
   if (globalThis.universalLikeButtonPageCopy?.isLive()) return;
   globalThis.universalLikeButtonPageCopy = { isLive };
-  const MESSAGE_TYPE = "page-copy";
 
   function tellOfCopy() {
     if (!isLive()) {
@@ -29,7 +28,7 @@
     }
     try {
       // No answer is waited for; a worker that cannot be reached is told nothing.
-      Promise.resolve(api.runtime.sendMessage({ type: MESSAGE_TYPE, time: Date.now() })).catch(() => {});
+      Promise.resolve(api.runtime.sendMessage({ type: PAGE_COPY_MESSAGE_TYPE, time: Date.now() })).catch(() => {});
     } catch {
       // The extension went away between the check and the message.
     }

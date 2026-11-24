@@ -13,7 +13,7 @@
 // and withdrawn.
 
 (() => {
-  const { collapsed } = globalThis.externalReactionText;
+  const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
 
   const NAMED = "button[data-testid='star-button'], button[data-testid='unstar-button']";
   const FORMS = "form[action$='/star'], form[action$='/unstar']";
@@ -23,8 +23,9 @@
   function repositoryOf(control) {
     // The earlier layout's forms post to the repository's address with what to do after it.
     const action = control.closest(FORMS)?.getAttribute("action");
+    const actionPath = action ? parseURL(action, location.href)?.pathname ?? "" : "";
     const named = action
-      ? /^\/([^/]+\/[^/]+)\/(?:un)?star$/.exec(new URL(action, location.href).pathname)?.[1]
+      ? /^\/([^/]+\/[^/]+)\/(?:un)?star$/.exec(actionPath)?.[1]
       : (document.querySelector("meta[name='octolytics-dimension-repository_nwo']")?.content ??
         location.pathname.split("/").slice(1, 3).join("/"));
     return REPOSITORY.test(named ?? "") ? named : null;

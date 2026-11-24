@@ -28,33 +28,33 @@ import LikeButtonCore
 
     @Test func aRequestNamesTheOrientationAndOneThatDoesNotIsRefused() throws {
         let decoded = try JSONDecoder().decode(
-            BrowserRequest.self, from: message(#"{"version":1,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#)
+            BrowserRequest.self, from: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#)
         )
         #expect(try BrowserCapturePlanner.validate(decoded, reactions: []) == .setReactionBarOrientation(.vertical))
-        let unsaid = try JSONDecoder().decode(BrowserRequest.self, from: message(#"{"version":1,"action":"set-reaction-bar-orientation"}"#))
+        let unsaid = try JSONDecoder().decode(BrowserRequest.self, from: message(#"{"version":2,"action":"set-reaction-bar-orientation"}"#))
         #expect(throws: BrowserRequestError.missingOrientation) { try BrowserCapturePlanner.validate(unsaid, reactions: []) }
         // An orientation no version knows is not a request this one can read.
         #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(BrowserRequest.self, from: message(#"{"version":1,"action":"set-reaction-bar-orientation","orientation":"diagonal"}"#))
+            try JSONDecoder().decode(BrowserRequest.self, from: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"diagonal"}"#))
         }
     }
 
     @Test func everyReplySaysTheOrientationAndTheBrowserCanChangeIt() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
-        let listed = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(listed.reactionBarOrientation == .horizontal)
+        let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
+        #expect(listed.state?.reactionBarOrientation == .horizontal)
 
-        let turned = await host.reply(to: message(#"{"version":1,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#))
+        let turned = await host.reply(to: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#))
         #expect(turned.ok)
-        #expect(turned.reactionBarOrientation == .vertical)
+        #expect(turned.state?.reactionBarOrientation == .vertical)
         // Another host, as a browser starts one for each request, reads what was kept.
-        let again = await self.host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(again.reactionBarOrientation == .vertical)
+        let again = await self.host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
+        #expect(again.state?.reactionBarOrientation == .vertical)
         // A refusal says it too.
-        let refused = await host.reply(to: message(#"{"version":1,"action":"set-reaction-bar-orientation"}"#))
+        let refused = await host.reply(to: message(#"{"version":2,"action":"set-reaction-bar-orientation"}"#))
         #expect(refused.error == BrowserRequestError.missingOrientation.message)
-        #expect(refused.reactionBarOrientation == .vertical)
+        #expect(refused.state?.reactionBarOrientation == .vertical)
         let encoded = try #require(String(data: JSONEncoder().encode(turned), encoding: .utf8))
         #expect(encoded.contains(#""reactionBarOrientation":"vertical""#))
     }
@@ -62,9 +62,9 @@ import LikeButtonCore
     @Test func aHostWithNowhereToKeepItSaysARowAndThatTheSettingWasNotKept() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary, reactionBar: .row)
-        let reply = await host.reply(to: message(#"{"version":1,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#))
+        let reply = await host.reply(to: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#))
         #expect(reply.error == BrowserRequestError.settingNotKept.message)
-        #expect(reply.reactionBarOrientation == .horizontal)
+        #expect(reply.state?.reactionBarOrientation == .horizontal)
     }
 
     @Test func theOrientationAndTheRecordShareTheSettingsFileAndEachKeepsTheOther() throws {

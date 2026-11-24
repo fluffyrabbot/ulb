@@ -5,7 +5,7 @@ import { sendViaHostClient } from "./hostClient.js";
 
 /** The native messaging host the application registers with the browser. */
 export const HOST_NAME = "io.github.fluffyrabbot.universal_like_button";
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const RETRY_MENU_ID = "retry-connection";
 
@@ -198,7 +198,7 @@ export const REACTION_BAR_SCRIPT = {
   id: "reaction-bar",
   matches: ALL_SITES,
   excludeMatches: X_PAGES,
-  js: ["mediaBar.js"],
+  js: ["siteScriptCommon.js", "mediaBar.js"],
   runAt: "document_idle",
 };
 
@@ -331,13 +331,13 @@ export const RECORDED_CHECK_MESSAGE_TYPE = "external-reactions-recorded-check";
 /**
  * What a reply from the application says is recorded, in the form it is stored in: an
  * object giving true or false for each external reaction the extension knows. Null for
- * a reply that does not say: none came, or the application is from before the setting
- * was its own.
+ * a reply that does not say.
  */
 export function recordedSetting(reply) {
-  if (!Array.isArray(reply?.recordedExternalReactions)) return null;
+  const recorded = reply?.state?.recordedExternalReactions;
+  if (!Array.isArray(recorded)) return null;
   return Object.fromEntries(
-    EXTERNAL_REACTIONS.map((each) => [each.identifier, reply.recordedExternalReactions.includes(each.identifier)]),
+    EXTERNAL_REACTIONS.map((each) => [each.identifier, recorded.includes(each.identifier)]),
   );
 }
 
@@ -345,16 +345,22 @@ export function recordedSetting(reply) {
  * How a reply from the application says its switches stand, for the toolbar popup to
  * show: `recording`, the one switch over every record, and `included`, each external
  * reaction's own switch, whatever the one over all says. Null for a reply that does
- * not say. An application from before there was a switch over all says only what is
- * recorded: `recording` is null then, and what is recorded is each one's own switch.
+ * not say.
  */
 export function recordingSwitches(reply) {
-  if (!Array.isArray(reply?.recordedExternalReactions)) return null;
-  const hasSwitchOverAll = typeof reply.recordsExternalReactions === "boolean" && Array.isArray(reply.includedExternalReactions);
-  const included = hasSwitchOverAll ? reply.includedExternalReactions : reply.recordedExternalReactions;
+  const state = reply?.state;
+  if (
+    !Array.isArray(state?.recordedExternalReactions) ||
+    typeof state.recordsExternalReactions !== "boolean" ||
+    !Array.isArray(state.includedExternalReactions)
+  ) {
+    return null;
+  }
   return {
-    recording: hasSwitchOverAll ? reply.recordsExternalReactions : null,
-    included: Object.fromEntries(EXTERNAL_REACTIONS.map((each) => [each.identifier, included.includes(each.identifier)])),
+    recording: state.recordsExternalReactions,
+    included: Object.fromEntries(
+      EXTERNAL_REACTIONS.map((each) => [each.identifier, state.includedExternalReactions.includes(each.identifier)]),
+    ),
   };
 }
 
@@ -397,8 +403,7 @@ export function setCountingSeenRequest(counting) {
  * reaction given there, by its identifier. Changes of nothing are left out.
  */
 export function countSeenRequest(day, site, seen, given = {}) {
-  const changes = Object.fromEntries(Object.entries(given).filter(([, change]) => change !== 0));
-  return { version: PROTOCOL_VERSION, action: "count-seen", day, site, seen, given: changes };
+  return countSeenBatchRequest([{ day, site, seen, given }]);
 }
 
 /** A batched `count-seen` request carrying multiple `{ day, site, seen, given }` entries. */
@@ -475,7 +480,7 @@ export function pageCopyScript(readsEverySite, manifest) {
   return {
     id: PAGE_COPY_SCRIPT_IDENTIFIER,
     matches: readsEverySite ? ALL_SITES : sites,
-    js: ["pageCopy.js"],
+    js: ["siteScriptCommon.js", "pageCopy.js"],
     runAt: "document_start",
   };
 }
@@ -493,8 +498,9 @@ async function keepSwitch(api, key, value, description) {
 
 /** Stores what a reply says is recorded, counted and noted, when it says and the stored copy differs. */
 async function keepRecordedSetting(api, reply) {
-  await keepSwitch(api, CLIPBOARD_ORIGIN_SETTING_KEY, reply?.notesClipboardOrigin, "Whether the application notes where copies come from");
-  await keepSwitch(api, POSTS_SEEN_SETTING_KEY, reply?.countsPostsSeen, "Whether the application counts posts seen");
+  const state = reply?.state;
+  await keepSwitch(api, CLIPBOARD_ORIGIN_SETTING_KEY, state?.notesClipboardOrigin, "Whether the application notes where copies come from");
+  await keepSwitch(api, POSTS_SEEN_SETTING_KEY, state?.countsPostsSeen, "Whether the application counts posts seen");
   const setting = recordedSetting(reply);
   if (!setting || !api.storage?.local) return;
   try {
@@ -524,8 +530,7 @@ export const MAXIMUM_WORDS_LENGTH = 100_000;
  * videos of what it was given to as addresses the application can fetch, each
  * `{ kind, url }`, which the service worker found from what the page's script
  * described; and the words of a post. The application fetches only from the site's own
- * hosts, and keeps words only of a post. The first picture also goes as `imageURL`,
- * which is all an application from before `media` reads, for a pin.
+ * hosts, and keeps words only of a post.
  */
 export function externalReactionRequest(tab, message, media = []) {
   if (!externalReaction(message?.externalReaction) || !isWebAddress(message.address)) return null;
@@ -545,11 +550,7 @@ export function externalReactionRequest(tab, message, media = []) {
     .filter((each) => (each?.kind === "image" || each?.kind === "video") && isWebAddress(each.url))
     .slice(0, MAXIMUM_COPY_COUNT)
     .map(({ kind, url }) => ({ kind, url }));
-  if (copies.length > 0) {
-    request.media = copies;
-    const picture = copies.find((each) => each.kind === "image");
-    if (picture) request.imageURL = picture.url;
-  }
+  if (copies.length > 0) request.media = copies;
   if (typeof message.words === "string" && message.words.trim()) {
     request.text = message.words.slice(0, MAXIMUM_WORDS_LENGTH);
   }

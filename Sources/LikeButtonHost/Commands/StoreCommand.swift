@@ -14,15 +14,17 @@ package enum StoreCommand {
     package static let modelContextServerName = "serve-mcp"
     static let storeOption = "--store"
 
-    package static let usage = """
-          like-button-host export [--store <folder>]
+    package static func usage(programName: String = "like-button-host") -> String {
+        """
+          \(programName) export [--store <folder>]
             Writes every saved item as JSON Lines on standard output: one item to a
             line, with its reaction, kind, date, origin, a link's address and a text's
             words, for a language model or any other program to read.
-          like-button-host serve-mcp [--store <folder>]
+          \(programName) serve-mcp [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
             output, for an assistant such as Claude or ChatGPT to search. It only reads.
         """
+    }
 
     /// Whether the arguments name one of these commands.
     package static func isNamed(in arguments: [String]) -> Bool {
@@ -34,7 +36,12 @@ package enum StoreCommand {
     ///
     /// - Parameter storeDirectory: the store the application uses, and whether it is a
     ///   folder the person chose that is not there; asked only when no store is given.
-    package static func run(arguments: [String], storeDirectory: () -> (directory: URL, isMissing: Bool)) -> Int32 {
+    package static func run(
+        arguments: [String],
+        programName: String = "like-button-host",
+        version: String = BuildVersion.stated,
+        storeDirectory: () -> (directory: URL, isMissing: Bool)
+    ) -> Int32 {
         let words = Array(arguments.dropFirst())
         guard let name = words.first, name == exportName || name == modelContextServerName else { return 64 }
         let options = Array(words.dropFirst())
@@ -48,7 +55,7 @@ package enum StoreCommand {
             let exists = FileManager.default.fileExists(atPath: directory.path(percentEncoded: false), isDirectory: &isDirectory)
             store = (directory, !(exists && isDirectory.boolValue))
         default:
-            writeError("Usage:\n\(usage)")
+            writeError("Usage:\n\(usage(programName: programName))")
             return 64
         }
         let itemStore = ItemStore(rootDirectory: store.directory)
@@ -71,11 +78,6 @@ package enum StoreCommand {
             writeError("The items could not be exported: \(error.localizedDescription)")
             return 1
         }
-    }
-
-    /// The version of the program, as its bundle names it, where it has one.
-    static var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development"
     }
 
     static func writeError(_ message: String) {

@@ -361,7 +361,7 @@ package struct NativeMessagingHost: Sendable {
 
         if let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
             let needsStore: Bool
-            switch request.action {
+            switch request.payload {
             case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction:
                 needsStore = true
             case .setExternalReactionRecorded, .setRecording, .countSeen, .setCountingSeen,
@@ -405,14 +405,16 @@ package struct NativeMessagingHost: Sendable {
             currentRevision = Self.revision(of: storeReactions, style: style, in: store)
         }
 
-        reply.revision = currentRevision
         let choice = recording.choice()
-        reply.recordedExternalReactions = choice.recorded.map(\.rawValue).sorted()
-        reply.recordsExternalReactions = choice.isRecording
-        reply.includedExternalReactions = choice.included.map(\.rawValue).sorted()
-        reply.countsPostsSeen = choice.countsPostsSeen
-        reply.reactionBarOrientation = reactionBar.orientation()
-        reply.notesClipboardOrigin = clipboardOrigin?.isNoting()
+        reply.state = HostState(
+            revision: currentRevision,
+            recordedExternalReactions: choice.recorded.map(\.rawValue).sorted(),
+            recordsExternalReactions: choice.isRecording,
+            includedExternalReactions: choice.included.map(\.rawValue).sorted(),
+            countsPostsSeen: choice.countsPostsSeen,
+            reactionBarOrientation: reactionBar.orientation(),
+            notesClipboardOrigin: clipboardOrigin?.isNoting()
+        )
         return reply
     }
 

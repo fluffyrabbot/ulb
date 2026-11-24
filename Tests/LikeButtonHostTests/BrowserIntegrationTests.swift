@@ -198,6 +198,22 @@ import CryptoKit
         ])
         #expect(Set(registry.keys) == Set(installation.registryKeys))
         #expect(registry.values.allSatisfy { $0 == file.nativePath })
+
+        // Registry-backed status verification reads each registry key instead of trusting disk files alone.
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: #"C:\Programs\like-button-host.exe"#, supportDirectory: support,
+                browsers: BrowserIntegration.windowsBrowsers, readRegistryValue: { registry[$0] }
+            ) == .registered(["Google Chrome", "Brave", "Microsoft Edge"])
+        )
+        // Missing one browser's registry key marks only that browser unregistered.
+        registry.removeValue(forKey: #"Software\Microsoft\Edge\NativeMessagingHosts\"# + host)
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: #"C:\Programs\like-button-host.exe"#, supportDirectory: support,
+                browsers: BrowserIntegration.windowsBrowsers, readRegistryValue: { registry[$0] }
+            ) == .partiallyRegistered(registered: ["Google Chrome", "Brave"], unregistered: ["Microsoft Edge"])
+        )
     }
 
     @Test func nothingIsWrittenWhenNoBrowserIsInUse() throws {

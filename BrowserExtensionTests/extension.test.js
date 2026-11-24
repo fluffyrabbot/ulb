@@ -67,7 +67,7 @@ test("the browser derives the identifier the host manifest allows", { skip }, ()
 
 test("the extension reaches the application through native messaging", { skip }, async () => {
   const reply = await worker.evaluate(
-    (host) => chrome.runtime.sendNativeMessage(host, { version: 1, action: "list-reactions" }),
+    (host) => chrome.runtime.sendNativeMessage(host, { version: 2, action: "list-reactions" }),
     HOST_NAME,
   );
   assert.equal(reply.ok, true);
@@ -116,7 +116,7 @@ test("the context menu holds every reaction under each kind of content and no re
 test("the browser holds every item of the menu, headings and nested menus included", { skip }, async () => {
   await waitFor(async () => (await browser.menuState()).reactions, "the reaction menu items");
   const reply = await worker.evaluate(
-    (host) => chrome.runtime.sendNativeMessage(host, { version: 1, action: "list-reactions" }),
+    (host) => chrome.runtime.sendNativeMessage(host, { version: 2, action: "list-reactions" }),
     HOST_NAME,
   );
   const expected = menuDefinitions(reply.reactions).map((definition) => definition.id);
