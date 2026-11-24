@@ -448,4 +448,40 @@ import LikeButtonHost
         #expect(catalog.reactions == Reaction.standard)
         _ = try render(window, named: "settings-reactions-choose")
     }
+
+    @Test func theReactionsPaneShowsTheStoreThroughTheDesktopTheWindowWasGiven() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let clickController = ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store))
+        var revealed: [[URL]] = []
+        let window = SettingsWindow(
+            catalog: catalog,
+            clickController: clickController,
+            desktop: Desktop(revealInFinder: { revealed.append($0) })
+        ) {
+            BrowserIntegration.Installation()
+        }
+        defer { window.close() }
+        window.pane = .reactions
+        window.orderFrontRegardless()
+        try await settle(window) { self.fittingHeight(of: window) > 200 }
+
+        // Show in Finder is the last button at the foot of the pane, pressed where it
+        // is drawn, as Choose Reactions is above.
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: SettingsPane.width - 70, y: 32), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        window.sendEvent(try mouse(.leftMouseDown))
+        window.sendEvent(try mouse(.leftMouseUp))
+        try await settle(window) { !revealed.isEmpty }
+        #expect(revealed == [[temporary.store.rootDirectory]])
+        #expect(catalog.reactions == Reaction.standard)
+    }
 }
