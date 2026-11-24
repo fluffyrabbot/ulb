@@ -183,10 +183,11 @@ release packaging, Chrome Web Store submission, monetization and launch plan.
   disk not connected, is not made again: the application asks to try again or choose
   another, and the browser is told its items cannot be saved until then.
 - The home folder is not one macOS guards, so neither the application nor the browser
-  is asked for access to the store there. A store an earlier version made in
-  `~/Downloads/ulb` stays where it is; macOS asked once to let the application use the
-  Downloads folder, and the browser's helper saves under the browser's own access to
-  it. A folder chosen in the Desktop, Documents or iCloud Drive is guarded: macOS asks
+  is asked for access to the store there. A store chosen in the Downloads folder is
+  used under the access macOS gave the application once, and the browser's helper
+  saves under the browser's own access to it; a store an earlier version made in
+  `~/Downloads/ulb` is no longer looked for, and is chosen as any other folder is. A
+  folder chosen in the Desktop, Documents or iCloud Drive is guarded: macOS asks
   the application once, and may ask the browser once when it first saves there. While
   the application is signed ad hoc, macOS asks again after each new build.
 - In a Chromium browser with the extension loaded: right-click and open Save with
@@ -513,9 +514,8 @@ swift Scripts/write_page_icons.swift docs/tablerIconPaths.js
 `-StoreDirectory <path>` as a launch argument, or `LIKE_BUTTON_STORE_DIRECTORY` in the
 environment, replaces the store location the application keeps, for that run; neither
 is kept.
-`LIKE_BUTTON_SETTINGS_FILE` in the environment names a file for the native messaging
-host to keep what is recorded, and how the reaction bar is laid out, in place of the
-application's preferences;
+`LIKE_BUTTON_SETTINGS_FILE` in the environment names a file to keep the settings the
+application and the host share, in place of their `settings.json`;
 the browser tests use both, and leave a person's store and settings alone.
 `swift Scripts/list_panel_windows.swift` reports whether the panel is on screen.
 
@@ -523,7 +523,7 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, an item's kind and site, its description for other programs, the search of items and their export as JSON Lines, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash and a Linux account's folders. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, an item's kind and site, its description for other programs, the search of items and their export as JSON Lines, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash, a lock two processes share and a Linux account's folders. In four parts: `Domain` (what a reaction, an item and a set are), `Storage` (the store, as repositories behind `ItemStore`), `PlatformFS` (all that differs by platform) and `Icons`. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host: the framing, the fetching of images and videos, the answers to the extension's requests, the setting of which external reactions are recorded as a host reads and sets it, and the registration with browsers; and the Model Context Protocol server and the commands that export and serve the store. Builds wherever the core does. |
@@ -566,14 +566,16 @@ the browser tests use both, and leave a person's store and settings alone.
   line; folders it does not list follow by name. A picture is the hidden
   `.reaction.png` in the folder, 128 pixels square, and is also set as the folder's
   icon in the Finder. A new store starts with Like, Love, Favorite, Read Later and
-  Funny, and folders named by those titles alone, as before emoji, are renamed to carry
-  their emoji. The button holds at most nine.
+  Funny. The button holds at most nine.
 - **One process at a time makes a store ready.** A browser starts a host for each
   request, so two can meet on a new store; the second once read it half-made and
-  answered with three of five reactions. Making ready is now done under a lock, the
-  hidden `.preparing` folder, since making a folder is atomic everywhere. A store
-  already ready is read without it. A lock left by a process that died is removed
-  after ten seconds, and a process that waits five goes on without it.
+  answered with three of five reactions. Making ready is done under a lock: the
+  hidden `.store.lock` file, locked through the operating system (`flock`, and
+  `LockFileEx` on Windows), which every change to the reactions, their order and their
+  groups is made under as well. A store already ready is read without it. The system
+  lets go the lock of a process that died, so none is left behind to be removed. The
+  lock was first a hidden `.preparing` folder, made and removed, which a process that
+  died left for ten seconds.
 - **A button's reactions are chosen from a registry, and told by its numbers.** How
   many grades there are between like and love, and whether there is a way to say no
   at all, is a person's choice, so the core holds a registry of reactions to choose
@@ -774,8 +776,8 @@ the browser tests use both, and leave a person's store and settings alone.
   process that moves a store keeps a hidden `.moving` file in it, written again every
   two seconds, and nothing is saved, moved, removed or made in a store so marked: the
   button says so in an alert and the host in its reply. The store is still read. A
-  marker ten seconds old was left by a process that died and counts no longer, as with
-  the lock a store is made ready under: a store that takes nothing ever after is worse
+  marker ten seconds old was left by a process that died and counts no longer: a
+  store that takes nothing ever after is worse
   than one half moved. Before the originals are removed, whatever reached a folder
   after it was copied is copied too, for the save that had looked a moment before the
   marker was there.
@@ -1070,8 +1072,9 @@ the browser tests use both, and leave a person's store and settings alone.
   the host says `reactionBarOrientation`, the bar lays itself out as the reply to its
   request for the reactions says, and the popup's choice asks the host to change it
   with `set-reaction-bar-orientation`. An application from before the choice says
-  nothing, and the bar stays a row. `like-button-host` keeps it in its `settings.json`
-  beside the record, each setting writing the file with the other's part as it was.
+  nothing, and the bar stays a row. It is kept in `settings.json` beside the record,
+  by the application and by `like-button-host` alike, each setting written under the
+  file's lock with the others as they were.
 - **Site scripts and X's media bar.** A bar that opens on a right-click needs a script
   in the page before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com
   and their `mobile.` hosts, and nowhere else. It only listens for the right-click and
@@ -1256,8 +1259,13 @@ the browser tests use both, and leave a person's store and settings alone.
   read: whoever had turned likes on has them on still, and whoever had not is told by
   the notice.
 - **What is recorded is the application's setting, and the browser's switches only
-  set it.** The switches are in the Browser pane of the settings and are kept in the
-  application's preferences. The host, the same executable, reads them for each
+  set it.** The switches are in the Browser pane of the settings and are kept in
+  `settings.json`, the one file the application and the host share on every system,
+  with the store's folder, the symbol style, the reaction bar's layout and whether a
+  copy's origin is noted. The application's own preferences keep only what is the
+  application's: where the button stands, what a click does, how the history is laid
+  out. Settings an earlier version kept in those preferences are not read. The host,
+  the same executable on a Mac, reads the file for each
   request: it refuses to record or withdraw what is turned off, says in every reply
   how the setting stands (what is recorded, the one switch, and each gesture's own),
   and sets the setting when a switch in the toolbar popup asks, telling a running
@@ -1272,8 +1280,8 @@ the browser tests use both, and leave a person's store and settings alone.
   the application says and cannot be used while the application is not connected.
   The setting was first the browser's own, one to each profile, and the application
   knew nothing of it: a person looked for it in the application, and it was not
-  there. `like-button-host`, which has no application beside it, keeps the setting in
-  `settings.json` in a directory of its own where programs keep their settings. The
+  there. The file is in a directory of its own where programs keep their settings,
+  and `like-button-host`, which has no application beside it, keeps it there too. The
   script on X's pages looks at no click while the record is off, and the service
   worker refuses whatever comes from a private window. The toolbar button shows a
   mark for a moment when a like is recorded or withdrawn; nothing is drawn on X's own

@@ -58,7 +58,7 @@ an optional paid upgrade or subscription (while keeping the local Finder-folder 
 Currently `project.yml` sets `CODE_SIGN_IDENTITY: "-"` and `ENABLE_HARDENED_RUNTIME: false`,
 and the local keychain only has an `Apple Development` certificate (`SR2RFBB8D6`). Because
 builds are signed ad hoc, macOS re-prompts for folder access on every rebuild where the store
-is in a guarded folder (an earlier store in `~/Downloads/ulb`; a new store in the home folder asks nothing).
+is in a guarded folder (a store in the Downloads folder, say; a new store in the home folder asks nothing).
 
 - [x] **Sparkle 2 updater & gentle menu-bar reminders:** `SparkleUpdateDriver` + `UpdateController`
   wire **Check for Updates…** in the menu bar menu and the **Updates** controls in Settings →
