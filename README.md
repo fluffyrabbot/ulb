@@ -299,8 +299,24 @@ its extension ID, setting `BrowserIntegration.storeExtensionIdentifier` adds it 
 
 ### On Linux and Windows
 
-There is no application on Linux or Windows yet, so a program of its own,
-`like-button-host`, is what the browser starts. It needs a Swift toolchain to build.
+On Linux the browser starts `like-button-host`. The Linux archive contains that
+program, its icon resources and the unpacked extension. Start your native Chromium
+browser once to create its profile, then extract the archive to a permanent directory
+in your account and register the host. For the x86-64 build:
+
+```sh
+mkdir -p "$HOME/.local/lib"
+tar -xzf universal-like-button-0.1.0-linux-x86_64.tar.gz -C "$HOME/.local/lib"
+"$HOME/.local/lib/universal-like-button/like-button-host" install
+```
+
+In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and
+select `~/.local/lib/universal-like-button/BrowserExtension`. Keep the extracted
+directory in place. The browser starts the host on demand. No Swift installation
+is needed to use the archive. To build one from source on Linux with Swift and GNU
+binutils, run `sh Scripts/package-linux.sh`; the archive is written to `build/linux/`.
+
+For a source build on Linux or Windows, the host needs a Swift toolchain to build.
 On Linux, built this way, with Swift's runtime linked in, it needs none to run. On
 Windows leave `--static-swift-stdlib` out: the toolchain there has no static form of
 what its networking library depends on, so the program needs the Swift runtime the
