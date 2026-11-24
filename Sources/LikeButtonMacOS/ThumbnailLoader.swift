@@ -15,23 +15,97 @@ final class ThumbnailLoader {
         let ink: PictureInk?
     }
 
-    private final class CacheEntry {
-        let image: NSImage
-        let ink: PictureInk?
+    enum CachedState {
+        case hit(LoadedThumbnail)
+        case unavailable
+        case miss
+    }
 
-        init(image: NSImage, ink: PictureInk?) {
-            self.image = image
-            self.ink = ink
+    typealias Generator = @MainActor (_ file: URL, _ side: CGFloat, _ scale: CGFloat) async -> LoadedThumbnail?
+
+    private struct UncheckedSendable<Value>: @unchecked Sendable {
+        let value: Value
+    }
+
+    private final class CacheEntry {
+        let loaded: LoadedThumbnail?
+
+        init(loaded: LoadedThumbnail?) {
+            self.loaded = loaded
+        }
+    }
+
+    @MainActor
+    private final class InFlightLoad {
+        var waiters: [UUID: CheckedContinuation<LoadedThumbnail?, Never>] = [:]
+        var task: Task<Void, Never>?
+        var isCancelled = false
+    }
+
+    private actor ConcurrencyGate {
+        private let limit: Int
+        private var running = 0
+        private var waiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
+
+        init(limit: Int) {
+            self.limit = max(1, limit)
+        }
+
+        func acquire() async -> Bool {
+            if Task.isCancelled { return false }
+            if running < limit {
+                running += 1
+                return true
+            }
+            let id = UUID()
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled {
+                        continuation.resume(returning: false)
+                    } else {
+                        waiters.append((id, continuation))
+                    }
+                }
+            } onCancel: {
+                Task { await cancelWaiter(id: id) }
+            }
+        }
+
+        func release() {
+            if !waiters.isEmpty {
+                let next = waiters.removeFirst()
+                next.continuation.resume(returning: true)
+            } else if running > 0 {
+                running -= 1
+            }
+        }
+
+        private func cancelWaiter(id: UUID) {
+            guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+            let waiter = waiters.remove(at: index)
+            waiter.continuation.resume(returning: false)
         }
     }
 
     private let cache = NSCache<NSString, CacheEntry>()
+    private let gate: ConcurrencyGate
+    private let generate: Generator
+    private var inFlight: [String: InFlightLoad] = [:]
 
-    init() {
+    var totalCostLimit: Int { cache.totalCostLimit }
+
+    init(maxConcurrentLoads: Int = 5, generate: Generator? = nil) {
+        self.gate = ConcurrencyGate(limit: maxConcurrentLoads)
+        self.generate = generate ?? { file, side, scale in
+            await Self.defaultGenerate(of: file, side: side, scale: scale)
+        }
         cache.countLimit = 500
-        // A review's thumbnails are some twenty times a cell's, so the cache is also
-        // held to the memory its pictures take.
-        cache.totalCostLimit = 512 * 1024 * 1024
+        // Cap cached bitmaps around 128 MB so scrolling large libraries stays bounded.
+        cache.totalCostLimit = 128 * 1024 * 1024
+    }
+
+    func clearCache() {
+        cache.removeAllObjects()
     }
 
     nonisolated static func isPictureFile(_ file: URL) -> Bool {
@@ -41,25 +115,33 @@ final class ThumbnailLoader {
     /// The memory a thumbnail takes, in bytes: four for each of its pixels.
     private static func cost(of image: NSImage) -> Int {
         let pixels = image.representations.map { $0.pixelsWide * $0.pixelsHigh }.max() ?? 0
-        return pixels * 4
+        return max(1, pixels * 4)
     }
 
     /// The cache key: the file, when it last changed, and the size asked for. A file
     /// replaced or edited in the Finder gets a new thumbnail.
-    private func key(of file: URL, side: CGFloat, modified: Date?) -> NSString {
+    private func cacheKeyString(of file: URL, side: CGFloat, modified: Date?) -> String {
         let timestamp = (modified ?? (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)?.timeIntervalSince1970 ?? 0
-        return "\(file.path(percentEncoded: false))|\(timestamp)|\(side)" as NSString
+        return "\(file.path(percentEncoded: false))|\(timestamp)|\(side)"
+    }
+
+    func cachedState(of file: URL, side: CGFloat, modified: Date? = nil) -> CachedState {
+        let key = cacheKeyString(of: file, side: side, modified: modified) as NSString
+        guard let entry = cache.object(forKey: key) else { return .miss }
+        return entry.loaded.map(CachedState.hit) ?? .unavailable
     }
 
     /// The thumbnail already made for a file at a size, without waiting for one.
     func cachedThumbnail(of file: URL, side: CGFloat, modified: Date? = nil) -> NSImage? {
-        cache.object(forKey: key(of: file, side: side, modified: modified))?.image
+        cachedEntry(of: file, side: side, modified: modified)?.image
     }
 
     /// The thumbnail and measured picture ink already cached for a file at a size.
     func cachedEntry(of file: URL, side: CGFloat, modified: Date? = nil) -> LoadedThumbnail? {
-        guard let entry = cache.object(forKey: key(of: file, side: side, modified: modified)) else { return nil }
-        return LoadedThumbnail(image: entry.image, ink: entry.ink)
+        if case .hit(let loaded) = cachedState(of: file, side: side, modified: modified) {
+            return loaded
+        }
+        return nil
     }
 
     /// A thumbnail of a file fitting a square of `side` points, or nil when Quick Look
@@ -70,27 +152,113 @@ final class ThumbnailLoader {
 
     /// Loads a thumbnail together with its precomputed picture ink (off the main actor).
     func load(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) async -> LoadedThumbnail? {
-        let key = key(of: file, side: side, modified: modified)
-        if let cached = cache.object(forKey: key) {
-            return LoadedThumbnail(image: cached.image, ink: cached.ink)
+        let keyString = cacheKeyString(of: file, side: side, modified: modified)
+        let cacheKey = keyString as NSString
+        if let entry = cache.object(forKey: cacheKey) {
+            return entry.loaded
         }
+        guard !Task.isCancelled else { return nil }
+
+        let entry: InFlightLoad
+        if let existing = inFlight[keyString] {
+            entry = existing
+        } else {
+            let created = InFlightLoad()
+            inFlight[keyString] = created
+            created.task = Task<Void, Never> { @MainActor [weak self, created] in
+                guard let self else {
+                    let pending = created.waiters
+                    created.waiters.removeAll()
+                    pending.values.forEach { $0.resume(returning: nil) }
+                    return
+                }
+                guard await self.gate.acquire() else {
+                    self.completeLoad(key: keyString, entry: created, result: nil, cancelled: true)
+                    return
+                }
+                let loaded: LoadedThumbnail? = (Task.isCancelled || created.isCancelled)
+                    ? nil
+                    : await self.generate(file, side, scale)
+                await self.gate.release()
+                let cancelled = Task.isCancelled || created.isCancelled
+                self.completeLoad(key: keyString, entry: created, result: cancelled ? nil : loaded, cancelled: cancelled)
+            }
+            entry = created
+        }
+
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || entry.isCancelled {
+                    continuation.resume(returning: nil)
+                    if entry.waiters.isEmpty {
+                        cancelWaiter(waiterID, key: keyString, entry: entry)
+                    }
+                    return
+                }
+                entry.waiters[waiterID] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelWaiter(waiterID, key: keyString, entry: entry)
+            }
+        }
+    }
+
+    private func cancelWaiter(_ waiterID: UUID, key: String, entry: InFlightLoad) {
+        if let continuation = entry.waiters.removeValue(forKey: waiterID) {
+            continuation.resume(returning: nil)
+        }
+        if entry.waiters.isEmpty {
+            entry.isCancelled = true
+            entry.task?.cancel()
+            if inFlight[key] === entry {
+                inFlight[key] = nil
+            }
+        }
+    }
+
+    private func completeLoad(key: String, entry: InFlightLoad, result: LoadedThumbnail?, cancelled: Bool) {
+        if inFlight[key] === entry {
+            inFlight[key] = nil
+        }
+        if !cancelled {
+            cache.setObject(
+                CacheEntry(loaded: result),
+                forKey: key as NSString,
+                cost: result.map { Self.cost(of: $0.image) } ?? 1
+            )
+        }
+        let pending = entry.waiters
+        entry.waiters.removeAll()
+        let delivered = cancelled ? nil : result
+        for continuation in pending.values {
+            continuation.resume(returning: delivered)
+        }
+    }
+
+    private static func defaultGenerate(of file: URL, side: CGFloat, scale: CGFloat) async -> LoadedThumbnail? {
         let request = QLThumbnailGenerator.Request(
             fileAt: file, size: CGSize(width: side, height: side), scale: scale, representationTypes: .thumbnail
         )
-        let isPicture = Self.isPictureFile(file)
-        let loaded: LoadedThumbnail
-        if let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) {
+        let boxedRequest = UncheckedSendable(value: request)
+        let isPicture = isPictureFile(file)
+        let representation = await withTaskCancellationHandler {
+            try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
+        } onCancel: {
+            QLThumbnailGenerator.shared.cancel(boxedRequest.value)
+        }
+        guard !Task.isCancelled else { return nil }
+        if let representation {
             let image = representation.nsImage
             let cgImage = representation.cgImage
             let ink = isPicture ? await Task.detached(priority: .utility) { PictureInk(cgImage) }.value : nil
-            loaded = LoadedThumbnail(image: image, ink: ink)
-        } else if let scaled = await Self.scaledCGImage(of: file, pixels: Int(side * scale)) {
-            loaded = LoadedThumbnail(image: NSImage(cgImage: scaled.cgImage, size: .zero), ink: scaled.ink)
-        } else {
+            return Task.isCancelled ? nil : LoadedThumbnail(image: image, ink: ink)
+        }
+        guard !Task.isCancelled, let scaled = await scaledCGImage(of: file, pixels: Int(side * scale)) else {
             return nil
         }
-        cache.setObject(CacheEntry(image: loaded.image, ink: loaded.ink), forKey: key, cost: Self.cost(of: loaded.image))
-        return loaded
+        return LoadedThumbnail(image: NSImage(cgImage: scaled.cgImage, size: .zero), ink: scaled.ink)
     }
 
     /// An image file scaled down so its longer side is at most `pixels`, read away from
@@ -98,7 +266,7 @@ final class ThumbnailLoader {
     private nonisolated static func scaledCGImage(of file: URL, pixels: Int) async -> (cgImage: CGImage, ink: PictureInk?)? {
         guard isPictureFile(file) else { return nil }
         return await Task.detached(priority: .utility) { () -> (cgImage: CGImage, ink: PictureInk?)? in
-            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+            guard !Task.isCancelled, let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,

@@ -7,31 +7,42 @@ struct HistoryIndex: Sendable {
     let items: [Item]
     /// Every item except external reaction records that were filed under a button reaction.
     let listedItems: [Item]
-    let countsByReaction: [String: Int]
+    let countsByReaction: [ReactionID: Int]
     let countsByKind: [ItemKind: Int]
     let sites: [HistorySite]
     let siteCounts: [String: Int]
     let sessionsByID: [Item.ID: DateInterval]
     let searchableTextByID: [Item.ID: String]
+    let foldedSearchableTextByID: [Item.ID: String]
+    let titlesByID: [Item.ID: String]
 
     static let empty = HistoryIndex(items: [], externalReactionIDs: [])
 
-    init(items: [Item], externalReactionIDs: Set<String>) {
+    init(items: [Item], externalReactionIDs: Set<ReactionID>) {
         self.items = items
         let listed = ExternalReaction.withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
         self.listedItems = listed
 
-        var reactionCounts: [String: Int] = [:]
+        var reactionCounts: [ReactionID: Int] = [:]
         var searchable: [Item.ID: String] = [:]
+        var foldedSearchable: [Item.ID: String] = [:]
+        var titles: [Item.ID: String] = [:]
         searchable.reserveCapacity(items.count)
+        foldedSearchable.reserveCapacity(items.count)
+        titles.reserveCapacity(items.count)
         for item in items {
             reactionCounts[item.reactionIdentifier, default: 0] += 1
             if searchable[item.id] == nil {
-                searchable[item.id] = Self.searchableText(of: item)
+                let raw = Self.searchableText(of: item)
+                searchable[item.id] = raw
+                foldedSearchable[item.id] = Self.foldForSearch(raw)
+                titles[item.id] = History.title(of: item)
             }
         }
         self.countsByReaction = reactionCounts
         self.searchableTextByID = searchable
+        self.foldedSearchableTextByID = foldedSearchable
+        self.titlesByID = titles
 
         var kindCounts: [ItemKind: Int] = [:]
         var siteCounts: [String: Int] = [:]
@@ -73,5 +84,9 @@ struct HistoryIndex: Sendable {
 
     static func searchableText(of item: Item) -> String {
         item.searchableText
+    }
+
+    static func foldForSearch(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
     }
 }

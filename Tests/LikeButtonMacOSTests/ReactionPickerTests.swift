@@ -7,10 +7,9 @@ import LikeButtonCore
 /// it says, and what it gives the store.
 @MainActor
 @Suite struct ReactionPickerTests {
-    /// A picker over a temporary store and temporary preferences.
+    /// A picker over a temporary store.
     private final class Fixture {
         let temporaryStore: TemporaryStore
-        let removePreferences: () -> Void
         let catalog: ReactionCatalog
         var store: ItemStore { temporaryStore.store }
 
@@ -18,23 +17,17 @@ import LikeButtonCore
         init() throws {
             temporaryStore = try TemporaryStore()
             try temporaryStore.store.prepareReactions()
-            let (preferences, remove) = try temporaryPreferences()
-            removePreferences = remove
-            catalog = ReactionCatalog(store: temporaryStore.store, preferences: preferences)
-        }
-
-        deinit {
-            removePreferences()
+            catalog = ReactionCatalog(store: temporaryStore.store, settings: temporaryStore.settings)
         }
 
         /// Puts a file in a reaction's folder, so the reaction holds an item.
-        func keepSomething(in identifier: String) throws {
+        func keepSomething(in identifier: ReactionID) throws {
             let reaction = try #require(store.reactions().first { $0.id == identifier })
             try Data("kept".utf8).write(to: store.folder(of: reaction).appending(path: "note.txt"))
         }
     }
 
-    private func entry(_ identifier: String) throws -> ReactionRegistry.Entry {
+    private func entry(_ identifier: ReactionID) throws -> ReactionRegistry.Entry {
         try #require(ReactionRegistry.entry(identifiedBy: identifier))
     }
 
@@ -87,7 +80,7 @@ import LikeButtonCore
         let fixture = try Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         picker.chooseFreely()
-        for identifier in ["dislike", "thumbs-up", "bait"] { picker.toggle(try entry(identifier)) }
+        for identifier: ReactionID in ["dislike", "thumbs-up", "bait"] { picker.toggle(try entry(identifier)) }
         #expect(picker.summary == "Adds 2 reactions. Removes 4 that hold nothing.")
         #expect(picker.canApply)
 
@@ -143,7 +136,7 @@ import LikeButtonCore
     @Test func anEntryBeyondTheCommonOnesIsShownWhileItIsChosen() throws {
         let fixture = try Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
-        func shown(_ meaning: ReactionMeaning) -> [String] {
+        func shown(_ meaning: ReactionMeaning) -> [ReactionID] {
             picker.sections.first { $0.meaning == meaning }?.entries.map(\.id) ?? []
         }
         #expect(picker.sections.map(\.meaning) == ReactionMeaning.allCases)
@@ -210,7 +203,7 @@ import LikeButtonCore
         #expect(picker.remainingCount == 3)
 
         // Three more fit beside the six, and no fourth.
-        for identifier in ["meh", "dislike", "awful"] { picker.toggle(try entry(identifier)) }
+        for identifier: ReactionID in ["meh", "dislike", "awful"] { picker.toggle(try entry(identifier)) }
         #expect(picker.isFull)
         #expect(!picker.canChoose(try entry("bait")))
         #expect(picker.summary == "Adds 3 reactions. Favorite and Zebra stay.")
@@ -225,7 +218,7 @@ import LikeButtonCore
         let picker = ReactionPicker(catalog: fixture.catalog)
         #expect(!picker.canShowCard)
         picker.chooseFreely()
-        for identifier in ["nice", "thumbs-up", "heart", "star", "meh"] { picker.toggle(try entry(identifier)) }
+        for identifier: ReactionID in ["nice", "thumbs-up", "heart", "star", "meh"] { picker.toggle(try entry(identifier)) }
         #expect(!picker.canShowCard)
 
         #expect(picker.apply())

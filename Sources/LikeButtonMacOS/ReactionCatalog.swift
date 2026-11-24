@@ -1,5 +1,6 @@
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 
 /// The store's reactions as the application shows them, how they are drawn, and the
@@ -11,7 +12,7 @@ import Observation
 @Observable
 final class ReactionCatalog {
     let store: ItemStore
-    @ObservationIgnored private let preferences: Preferences
+    @ObservationIgnored let settings: HostSettingsStore
     /// The reactions of the button, in its order.
     private(set) var reactions: [Reaction] = []
     /// The reactions that hold the record of an external reaction, such as a like given
@@ -20,24 +21,24 @@ final class ReactionCatalog {
     /// The groups of those reactions that the history shows as one each.
     private(set) var groups: [ReactionGroup] = []
     /// How many items each reaction holds, by identifier.
-    private(set) var itemCounts: [String: Int] = [:]
+    private(set) var itemCounts: [ReactionID: Int] = [:]
     /// What went wrong with the last edit, said for people; nil when it succeeded.
     var lastProblem: String?
     var symbolStyle: SymbolStyle {
         didSet {
             guard symbolStyle != oldValue else { return }
-            preferences.symbolStyle = symbolStyle
+            try? settings.mutate { $0.symbolStyle = symbolStyle }
             notifyObservers()
         }
     }
     /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
     @ObservationIgnored private var observers: [() -> Void] = []
-    @ObservationIgnored private var reactionsByID: [String: Reaction] = [:]
+    @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
 
-    init(store: ItemStore, preferences: Preferences = Preferences(), snapshot: StoreSnapshot? = nil) {
+    init(store: ItemStore, settings: HostSettingsStore = .resolved(), snapshot: StoreSnapshot? = nil) {
         self.store = store
-        self.preferences = preferences
-        symbolStyle = preferences.symbolStyle
+        self.settings = settings
+        symbolStyle = settings.read().symbolStyle
         if let snapshot {
             reactions = snapshot.reactions.filter { !$0.isExternal }
             externalReactions = snapshot.reactions.filter(\.isExternal)
@@ -70,6 +71,7 @@ final class ReactionCatalog {
 
     /// Applies an already-read store snapshot without performing extra disk scans.
     func apply(_ snapshot: StoreSnapshot) {
+        ReactionArtwork.invalidatePictures()
         let counts = Self.counts(of: snapshot.reactions, among: snapshot.items)
         if counts != itemCounts { itemCounts = counts }
         if snapshot.groups != groups { groups = snapshot.groups }
@@ -84,6 +86,7 @@ final class ReactionCatalog {
 
     /// Records any reaction made in the Finder, then reads the reactions again.
     func reload() {
+        ReactionArtwork.invalidatePictures()
         let read = (try? store.prepareReactions()) ?? store.reactions()
         let counts = Self.counts(of: read, in: store)
         if counts != itemCounts { itemCounts = counts }
@@ -96,18 +99,18 @@ final class ReactionCatalog {
         notifyObservers()
     }
 
-    private static func counts(of reactions: [Reaction], in store: ItemStore) -> [String: Int] {
+    private static func counts(of reactions: [Reaction], in store: ItemStore) -> [ReactionID: Int] {
         Dictionary(reactions.map { ($0.id, store.itemCount(of: $0)) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private static func counts(of reactions: [Reaction], among items: [Item]) -> [String: Int] {
+    private static func counts(of reactions: [Reaction], among items: [Item]) -> [ReactionID: Int] {
         var counts = Dictionary(reactions.map { ($0.id, 0) }, uniquingKeysWith: { first, _ in first })
         for item in items { counts[item.reactionIdentifier, default: 0] += 1 }
         return counts
     }
 
     /// The reaction with an identifier, of the button or external.
-    func reaction(_ identifier: String) -> Reaction? {
+    func reaction(_ identifier: ReactionID) -> Reaction? {
         reactionsByID[identifier]
     }
 
@@ -198,12 +201,14 @@ final class ReactionCatalog {
 
     private func setPicture(of reaction: Reaction, data: Data) throws {
         try store.setImage(data, of: reaction.id)
+        ReactionArtwork.invalidatePictures()
         NSWorkspace.shared.setIcon(NSImage(data: data), forFile: store.folder(of: reaction).path(percentEncoded: false), options: [])
     }
 
     func removePicture(of reaction: Reaction) {
         edit {
             try store.setImage(nil, of: reaction.id)
+            ReactionArtwork.invalidatePictures()
             NSWorkspace.shared.setIcon(nil, forFile: store.folder(of: reaction).path(percentEncoded: false), options: [])
         }
     }

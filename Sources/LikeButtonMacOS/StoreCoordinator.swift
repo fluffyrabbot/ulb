@@ -1,0 +1,96 @@
+import Foundation
+import LikeButtonCore
+
+/// The snapshot and precomputed history index produced by one off-main scan pass.
+struct StoreLoadResult: Sendable {
+    let snapshot: StoreSnapshot
+    let index: HistoryIndex
+    let confirmedReactionIDs: [ReactionID]
+}
+
+/// Serializes background store scans so at most one scan runs at a time and bursty
+/// changes coalesce into at most one queued follow-up pass.
+actor StoreCoordinator {
+    typealias Scanner = @Sendable (_ preparing: Bool) async -> (StoreSnapshot, HistoryIndex)
+
+    private let store: ItemStore
+    private let scan: Scanner
+    private let onLoad: @MainActor @Sendable (StoreLoadResult) -> Void
+
+    private var isScanning = false
+    private var isStopped = false
+    private var hasPendingScan = false
+    private var pendingPreparing = false
+    private var pendingConfirmedReactionIDs: [ReactionID] = []
+    private var idleContinuations: [CheckedContinuation<Void, Never>] = []
+
+    init(
+        store: ItemStore,
+        scan: Scanner? = nil,
+        onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void
+    ) {
+        self.store = store
+        self.scan = scan ?? { preparing in
+            await Task.detached(priority: .userInitiated) {
+                let snapshot = store.snapshot(preparing: preparing)
+                let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
+                let index = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+                return (snapshot, index)
+            }.value
+        }
+        self.onLoad = onLoad
+    }
+
+    func requestReload(preparing: Bool = false, confirming reactionID: ReactionID? = nil) {
+        guard !isStopped else { return }
+        hasPendingScan = true
+        pendingPreparing = pendingPreparing || preparing
+        if let reactionID, !pendingConfirmedReactionIDs.contains(reactionID) {
+            pendingConfirmedReactionIDs.append(reactionID)
+        }
+        guard !isScanning else { return }
+        isScanning = true
+        Task { await self.drainLoop() }
+    }
+
+    private func drainLoop() async {
+        while hasPendingScan, !isStopped {
+            let preparing = pendingPreparing
+            let confirmedIDs = pendingConfirmedReactionIDs
+            hasPendingScan = false
+            pendingPreparing = false
+            pendingConfirmedReactionIDs.removeAll()
+
+            let (snapshot, index) = await scan(preparing)
+            if isStopped { break }
+            let result = StoreLoadResult(snapshot: snapshot, index: index, confirmedReactionIDs: confirmedIDs)
+            await onLoad(result)
+        }
+        isScanning = false
+        let continuations = idleContinuations
+        idleContinuations.removeAll()
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+
+    func waitUntilIdle() async {
+        guard isScanning || hasPendingScan else { return }
+        await withCheckedContinuation { continuation in
+            idleContinuations.append(continuation)
+        }
+    }
+
+    func stop() {
+        isStopped = true
+        hasPendingScan = false
+        pendingConfirmedReactionIDs.removeAll()
+        if !isScanning {
+            let continuations = idleContinuations
+            idleContinuations.removeAll()
+            for continuation in continuations {
+                continuation.resume()
+            }
+        }
+    }
+}

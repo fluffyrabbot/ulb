@@ -19,7 +19,7 @@ struct EmptySectionNotice: Equatable {
     )
 
     /// - Parameter reaction: gives the reaction of an identifier, as a catalog does.
-    init(of section: HistorySection, reaction: (String) -> Reaction?) {
+    init(of section: HistorySection, reaction: (ReactionID) -> Reaction?) {
         switch section {
         case .all:
             self = .ofEverything

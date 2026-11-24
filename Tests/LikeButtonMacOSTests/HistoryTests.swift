@@ -46,7 +46,7 @@ import LikeButtonCore
             #expect(history.count(in: .kind(kind)) == 1, "\(kind)")
         }
         history.section = .kind(.videos)
-        #expect(history.visibleItems.first?.id.hasSuffix(" clip.mp4") == true)
+        #expect(history.visibleItems.first?.id.rawValue.hasSuffix(" clip.mp4") == true)
     }
 
     @Test func aSearchNeedsEveryWordSomewhereInTheItem() throws {
@@ -595,7 +595,7 @@ import LikeButtonCore
 
     /// An item of the grid with the given name on disk, as the store would read it.
     private func item(named name: String, _ payload: Item.Payload, _ provenance: Provenance = Provenance(method: .drop)) -> Item {
-        Item(id: "like/2027-01-15 00.00 \(name)", reactionIdentifier: "like", payload: payload, provenance: provenance, captureDate: start)
+        Item(id: ItemID("like/2027-01-15 00.00 \(name)"), reactionIdentifier: "like", payload: payload, provenance: provenance, captureDate: start)
     }
 
     @Test func aCellNamesAnItemOnlyWhereItsPreviewDoesNot() {

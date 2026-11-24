@@ -15,7 +15,7 @@ import Testing
         return temporary
     }
 
-    private func members(_ store: ItemStore) -> [[String]] {
+    private func members(_ store: ItemStore) -> [[ReactionID]] {
         store.reactionGroups().map(\.members)
     }
 
@@ -154,7 +154,7 @@ import Testing
     @Test func aGroupIsNamedForWhatItsReactionsShare() throws {
         let temporary = try store(recording: [.likeOnX, .likeOnBluesky, .likeOnYouTube, .bookmarkOnX, .starOnGitHub, .saveOnPinterest])
         let reactions = temporary.store.reactions()
-        func title(_ identifiers: String...) -> String {
+        func title(_ identifiers: ReactionID...) -> String {
             ReactionGroup.title(of: identifiers.compactMap { identifier in reactions.first { $0.id == identifier } })
         }
         // One gesture on several sites, and several gestures on one site.
@@ -167,7 +167,7 @@ import Testing
         #expect(title() == "")
 
         // Under the group's name a reaction is called by what sets it apart there.
-        func titles(_ identifiers: String...) -> [String] {
+        func titles(_ identifiers: ReactionID...) -> [String] {
             let members = identifiers.compactMap { identifier in reactions.first { $0.id == identifier } }
             return members.map { ReactionGroup.title(of: $0, among: members) }
         }

@@ -41,6 +41,11 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
         setFrameAutosaveName("History")
     }
 
+    override func close() {
+        super.close()
+        history.thumbnails.clearCache()
+    }
+
     // MARK: - Search
 
     /// The search field of the toolbar.

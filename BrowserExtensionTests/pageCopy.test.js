@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
 import { CLIPBOARD_ORIGIN_SETTING_KEY, PAGE_COPY_SCRIPT_IDENTIFIER } from "../BrowserExtension/protocol.js";
-import { chromiumExecutable, launchExtension, waitFor } from "./support.js";
+import { chromiumExecutable, installMockNativeTransport, launchExtension, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -36,13 +36,14 @@ before(async () => {
   await worker.evaluate(() => {
     globalThis.asked = [];
     globalThis.noting = false;
-    chrome.runtime.sendNativeMessage = async (host, request) => {
+    globalThis.__ulbTestHostHandler = async (request) => {
       if (request.action !== "list-reactions") globalThis.asked.push(request);
       const common = { revision: "first", notesClipboardOrigin: globalThis.noting };
       if (request.action === "note-copy" && !globalThis.noting) return { ok: false, error: "turned off", ...common };
       return { ok: true, reactions: [], ...common };
     };
   });
+  await installMockNativeTransport(worker);
 });
 
 after(async () => {

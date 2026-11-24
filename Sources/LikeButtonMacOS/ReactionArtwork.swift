@@ -6,19 +6,54 @@ import UniformTypeIdentifiers
 /// Images of reactions' faces, for the button, the menus, the history and the editor.
 @MainActor
 enum ReactionArtwork {
-    private static let pictures = NSCache<NSString, NSImage>()
+    private static let pictures: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    private static let roundedPictures: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    private static let emojiImages: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    nonisolated static func colorCacheKey(for color: NSColor) -> String {
+        if color.type == .catalog {
+            return "catalog:\(color.catalogNameComponent):\(color.colorNameComponent)"
+        }
+        if let rgb = color.usingColorSpace(.sRGB) {
+            return "srgb:\(rgb.redComponent):\(rgb.greenComponent):\(rgb.blueComponent):\(rgb.alphaComponent)"
+        }
+        return "desc:\(color.description)"
+    }
+
+    static func invalidatePictures() {
+        pictures.removeAllObjects()
+        roundedPictures.removeAllObjects()
+    }
 
     /// A face drawn in a square of `side` points.
     static func image(of face: ReactionFace, side: CGFloat) -> NSImage {
         switch face {
         case .picture(let file):
+            let roundedKey = "\(file.path(percentEncoded: false))|\(Double(side))" as NSString
+            if let cached = roundedPictures.object(forKey: roundedKey) { return cached }
             if let picture = picture(at: file) {
-                return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+                let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
                     let path = NSBezierPath(roundedRect: rect, xRadius: side * 0.2, yRadius: side * 0.2)
                     path.addClip()
                     picture.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
                     return true
                 }
+                roundedPictures.setObject(image, forKey: roundedKey)
+                return image
             }
             return emojiImage("•", side: side)
         case .emoji(let emoji):
@@ -37,6 +72,8 @@ enum ReactionArtwork {
     }
 
     private static func emojiImage(_ emoji: String, side: CGFloat) -> NSImage {
+        let key = "\(emoji)|\(Double(side))" as NSString
+        if let cached = emojiImages.object(forKey: key) { return cached }
         let text = NSAttributedString(string: emoji, attributes: [.font: NSFont.systemFont(ofSize: side * 0.82)])
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             let size = text.size()
@@ -44,13 +81,13 @@ enum ReactionArtwork {
             return true
         }
         image.accessibilityDescription = emoji
+        emojiImages.setObject(image, forKey: key)
         return image
     }
 
-    /// A reaction's picture, read again whenever its file changes.
+    /// A reaction's picture, cached until `invalidatePictures()` is called.
     private static func picture(at file: URL) -> NSImage? {
-        let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let key = "\(file.path(percentEncoded: false))|\(modified?.timeIntervalSince1970 ?? 0)" as NSString
+        let key = file.path(percentEncoded: false) as NSString
         if let cached = pictures.object(forKey: key) { return cached }
         guard let image = NSImage(contentsOf: file) else { return nil }
         pictures.setObject(image, forKey: key)

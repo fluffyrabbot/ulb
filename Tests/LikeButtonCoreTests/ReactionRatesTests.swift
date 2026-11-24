@@ -97,4 +97,37 @@ import Testing
         #expect(ReactionRateFile.located(in: directory, environment: [ReactionRateFile.environmentKey: "/tmp/counts.json"]).url.path(percentEncoded: false)
             == "/tmp/counts.json")
     }
+
+    @Test func corruptFileThrowsOnAddWithoutOverwritingExistingBytes() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ReactionRatesTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = ReactionRateFile(url: directory.appending(path: "reaction-rates.json"))
+        let corrupt = Data("not json".utf8)
+        try corrupt.write(to: file.url)
+
+        #expect(throws: (any Error).self) {
+            try file.add(SeenCount(day: day, site: .x, seen: 5, given: [.likeOnX: 1]))
+        }
+        #expect(try Data(contentsOf: file.url) == corrupt)
+    }
+
+    @Test func batchAdditionAddsAllEntriesUnderOneWrite() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ReactionRatesTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = ReactionRateFile(url: directory.appending(path: "reaction-rates.json"))
+
+        try file.add([])
+        #expect(!FileManager.default.fileExists(atPath: file.url.path(percentEncoded: false)))
+
+        try file.add([
+            SeenCount(day: day.adding(days: -1), site: .x, seen: 4, given: [.likeOnX: 1]),
+            SeenCount(day: day, site: .bluesky, seen: 7, given: [.likeOnBluesky: 2]),
+            SeenCount(day: day, site: .bluesky, seen: 3, given: [.likeOnBluesky: -1]),
+        ])
+        #expect(file.tally().entries == [
+            .init(day: day.adding(days: -1), site: .x, seen: 4, given: [.likeOnX: 1]),
+            .init(day: day, site: .bluesky, seen: 10, given: [.likeOnBluesky: 1]),
+        ])
+    }
 }

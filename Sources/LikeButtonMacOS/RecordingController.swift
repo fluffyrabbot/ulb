@@ -1,25 +1,29 @@
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 
 /// What is recorded of the reactions given on sites, as the Settings window and the
 /// menu show and set it.
 ///
-/// The setting is kept in the preferences and read from them each time, so nothing
-/// here can disagree with them. The native messaging host, another process, reads the
-/// same preferences for each request, and sets them when a switch in the browser asks.
+/// The choice is kept in unified `HostSettingsStore` (`settings.json`) and mutated
+/// atomically so the Settings window, the menu, and the native messaging host never
+/// disagree or clobber each other. Whether the recording notice has been answered stays
+/// in `Preferences`.
 @MainActor
 @Observable
 final class RecordingController {
+    let settings: HostSettingsStore
     let preferences: Preferences
 
-    init(preferences: Preferences) {
+    init(settings: HostSettingsStore = .resolved(), preferences: Preferences = Preferences()) {
+        self.settings = settings
         self.preferences = preferences
     }
 
     /// What the person has chosen: everything recorded, until they choose otherwise.
     var choice: RecordingChoice {
         access(keyPath: \.choice)
-        return preferences.recordingChoice
+        return settings.read().recordingChoice
     }
 
     /// Whether anything is recorded: the one switch over all the others. Setting it
@@ -28,9 +32,7 @@ final class RecordingController {
         get { choice.isRecording }
         set {
             withMutation(keyPath: \.choice) {
-                var changed = preferences.recordingChoice
-                changed.isRecording = newValue
-                preferences.recordingChoice = changed
+                try? settings.mutate { $0.recordsExternalReactions = newValue }
                 preferences.hasAnsweredRecordingNotice = true
             }
         }
@@ -42,9 +44,7 @@ final class RecordingController {
         get { choice.countsPostsSeen }
         set {
             withMutation(keyPath: \.choice) {
-                var changed = preferences.recordingChoice
-                changed.countsPostsSeen = newValue
-                preferences.recordingChoice = changed
+                try? settings.mutate { $0.countsPostsSeen = newValue }
             }
         }
     }
@@ -57,9 +57,11 @@ final class RecordingController {
     /// Turns an external reaction's own switch on or off.
     func setIncluded(_ external: ExternalReaction, _ isIncluded: Bool) {
         withMutation(keyPath: \.choice) {
-            var changed = preferences.recordingChoice
-            changed.setIncluded(external, isIncluded)
-            preferences.recordingChoice = changed
+            try? settings.mutate {
+                var changed = $0.recordingChoice
+                changed.setIncluded(external, isIncluded)
+                $0.recordingChoice = changed
+            }
         }
     }
 
@@ -75,8 +77,8 @@ final class RecordingController {
         withMutation(keyPath: \.choice) { preferences.hasAnsweredRecordingNotice = true }
     }
 
-    /// Reads the preferences again, after the native messaging host set them.
+    /// Reads the settings again, after the native messaging host set them.
     func settingsDidChangeElsewhere() {
-        withMutation(keyPath: \.choice) { _ = preferences.defaults.synchronize() }
+        withMutation(keyPath: \.choice) {}
     }
 }

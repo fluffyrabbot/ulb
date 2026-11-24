@@ -75,7 +75,7 @@ import Testing
             application: nil, itemsDidChange: { _ in },
             picture: { ReactionArtwork.pictureData(from: $0, side: NativeMessagingHost.browserPictureSide) }
         )
-        let picture = try #require(host.browserReactions().first { $0.id == star.id }?.picture)
+        let picture = try #require(host.browserReactions().first { $0.id == star.id.rawValue }?.picture)
         let prefix = "data:image/png;base64,"
         #expect(picture.hasPrefix(prefix))
         let data = try #require(Data(base64Encoded: String(picture.dropFirst(prefix.count))))

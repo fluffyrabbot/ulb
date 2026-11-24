@@ -82,10 +82,10 @@ import LikeButtonCore
         #expect(!recording.choice().included.contains(.likeOnX))
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         #expect(written?["reactionBarOrientation"] as? String == "vertical")
-        #expect(written?["version"] as? Int == 2)
+        #expect(written?["version"] as? Int == HostSettings.currentVersion)
 
         // An orientation this version does not know is a row, and the rest of the file still reads.
-        try Data(#"{"version":2,"countsPostsSeen":true,"reactionBarOrientation":"diagonal"}"#.utf8).write(to: file)
+        try Data(#"{"version":3,"countsPostsSeen":true,"reactionBarOrientation":"diagonal"}"#.utf8).write(to: file)
         #expect(bar.orientation() == .horizontal)
         #expect(recording.choice().countsPostsSeen)
         // A file from before the choice says a row.
@@ -96,11 +96,77 @@ import LikeButtonCore
 
     @Test func theEnvironmentNamesTheFileTheRecordIsKeptIn() throws {
         let temporary = try TemporaryStore()
-        #expect(ReactionBarSetting.replaced(environment: [:]) == nil)
-        #expect(ReactionBarSetting.replaced(environment: [RecordingSetting.environmentKey: ""]) == nil)
         let file = settingsFile(temporary)
-        let replaced = try #require(ReactionBarSetting.replaced(environment: [RecordingSetting.environmentKey: file.path(percentEncoded: false)]))
-        try replaced.setOrientation(.vertical)
+        let store = HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: file.path(percentEncoded: false)])
+        try store.reactionBarSetting().setOrientation(.vertical)
         #expect(ReactionBarSetting.file(file).orientation() == .vertical)
+    }
+
+    @Test func concurrentSettingsUpdatesSerializeWithoutClobberingOtherKeys() async throws {
+        let temporary = try TemporaryStore()
+        let store = HostSettingsStore(file: settingsFile(temporary))
+        let recording = store.recordingSetting()
+        let bar = store.reactionBarSetting()
+        let clipboard = store.clipboardOriginSetting()
+        let chrome = SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome")
+        let contactDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for iteration in 0..<30 {
+                group.addTask {
+                    switch iteration % 6 {
+                    case 0: try recording.setIncluded(.likeOnX, false)
+                    case 1: try recording.setIncluded(.likeOnBluesky, false)
+                    case 2: try recording.setCountingPostsSeen(true)
+                    case 3: try bar.setOrientation(.vertical)
+                    case 4: try clipboard.setNoting(true)
+                    default: _ = try store.recordBrowserContact(chrome, at: contactDate)
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        let final = store.read()
+        #expect(!final.recordingChoice.includes(.likeOnX))
+        #expect(!final.recordingChoice.includes(.likeOnBluesky))
+        #expect(final.countsPostsSeen)
+        #expect(final.reactionBarOrientation == .vertical)
+        #expect(final.notesClipboardOrigin)
+        #expect(final.browserContacts["Google Chrome"] == contactDate)
+    }
+
+    @Test func browserContactsKeepSeparateEntriesPerBrowserWithoutPingPongWrites() throws {
+        let temporary = try TemporaryStore()
+        let store = HostSettingsStore(file: settingsFile(temporary))
+        let chrome = SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome")
+        let brave = SourceApplication(identifier: "com.brave.Browser", name: "Brave Browser")
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        #expect(try store.recordBrowserContact(chrome, at: t0) == true)
+        let t1 = t0.addingTimeInterval(5)
+        #expect(try store.recordBrowserContact(brave, at: t1) == true)
+        #expect(try store.recordBrowserContact(chrome, at: t0.addingTimeInterval(10)) == false)
+        #expect(try store.recordBrowserContact(brave, at: t1.addingTimeInterval(10)) == false)
+        #expect(store.read().browserContacts == ["Google Chrome": t0, "Brave Browser": t1])
+
+        let t2 = t0.addingTimeInterval(HostSettingsStore.browserContactRecordingInterval)
+        #expect(try store.recordBrowserContact(chrome, at: t2) == true)
+        #expect(store.read().browserContacts == ["Google Chrome": t2, "Brave Browser": t1])
+    }
+
+    @Test func corruptSettingsFileReadsDefaultsAndThrowsOnMutateWithoutOverwriting() throws {
+        let temporary = try TemporaryStore()
+        let file = settingsFile(temporary)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let corrupt = Data("{not valid json".utf8)
+        try corrupt.write(to: file)
+
+        let store = HostSettingsStore(file: file)
+        #expect(store.read() == HostSettings())
+        #expect(throws: (any Error).self) {
+            try store.mutate { $0.notesClipboardOrigin = true }
+        }
+        #expect(try Data(contentsOf: file) == corrupt)
     }
 }

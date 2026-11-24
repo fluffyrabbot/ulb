@@ -12,7 +12,7 @@ const repoRoot = path.resolve(import.meta.dirname, "..");
 const readRepoFile = (...segments) => readFile(path.join(repoRoot, ...segments), "utf8");
 
 test("ExternalReaction cases and maximumCopyCount match protocol.js", async () => {
-  const swift = await readRepoFile("Sources/LikeButtonCore/ExternalReaction.swift");
+  const swift = await readRepoFile("Sources/LikeButtonCore/Domain/ExternalReaction.swift");
   const casesSection = swift.split("public enum Site")[0];
   const swiftIdentifiers = [...casesSection.matchAll(/case\s+\w+\s*=\s*"([^"]+)"/g)].map((match) => match[1]).sort();
   const jsIdentifiers = EXTERNAL_REACTIONS.map((reaction) => reaction.identifier).sort();
@@ -25,10 +25,10 @@ test("ExternalReaction cases and maximumCopyCount match protocol.js", async () =
   assert.equal(Number(maxCopyMatch[1]), MAXIMUM_COPY_COUNT);
 });
 
-test("Pinterest domain endings match between ExternalReactionParsers.swift and manifest.json", async () => {
-  const parsersSwift = await readRepoFile("Sources/LikeButtonCore/ExternalReactionParsers.swift");
+test("Pinterest domain endings match between ExternalSiteDescriptor.swift and manifest.json", async () => {
+  const parsersSwift = await readRepoFile("Sources/LikeButtonCore/Domain/ExternalSiteDescriptor.swift");
   const endingsBlock = /endingsOfPinterest:\s*Set<String>\s*=\s*\[([\s\S]*?)\]/.exec(parsersSwift);
-  assert.ok(endingsBlock, "endingsOfPinterest must be declared in ExternalReactionParsers.swift");
+  assert.ok(endingsBlock, "endingsOfPinterest must be declared in ExternalSiteDescriptor.swift");
   const swiftEndings = [...endingsBlock[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
 
   const manifest = JSON.parse(await readRepoFile("BrowserExtension/manifest.json"));

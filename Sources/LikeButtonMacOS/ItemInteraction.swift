@@ -139,8 +139,11 @@ struct ItemInteraction: ViewModifier {
         switch item.payload {
         case .link(let url):
             provider = NSItemProvider(object: url as NSURL)
-        case .text(let text):
-            provider = NSItemProvider(object: text as NSString)
+        case .text(let preview):
+            let full = (history.byteCount(of: item) ?? Int.max) > preview.utf8.count
+                ? (history.store.fullText(of: item) ?? preview)
+                : preview
+            provider = NSItemProvider(object: full as NSString)
         case .image, .file:
             provider = NSItemProvider(contentsOf: history.store.fileURL(of: item)) ?? NSItemProvider()
         }

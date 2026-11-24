@@ -232,6 +232,7 @@ test("a streamed video is stored as the page it plays on", { skip }, async () =>
   const { items, title, pageURL } = await saveVideo(`blob:${server.origin}/0a1b2c3d`, "heart");
   assert.deepEqual(items.map((item) => item.payload), [{ link: { _0: pageURL } }]);
   assert.equal(items[0].provenance.title, "A test page");
+  assert.equal(items[0].provenance.sourceURL, pageURL);
   assert.equal(title, "Saved as a link: the video itself could not be fetched");
 });
 

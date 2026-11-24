@@ -15,7 +15,7 @@ import Testing
             reaction: like, method: .clipboard, application: application, date: date
         )
         let description = ItemDescription(item: item, reaction: like, store: temporary.store, fileSize: 23)
-        #expect(description.id == item.id)
+        #expect(description.id == item.id.rawValue)
         #expect(description.file == temporary.store.fileURL(of: item).nativePath)
         #expect(description.reaction == .init(like))
         #expect(description.kind == "text")
@@ -125,7 +125,7 @@ import Testing
         #expect(lines.allSatisfy { $0.last == 0x0A && $0.dropLast().contains(0x0A) == false })
         let descriptions = try lines.map { try JSONDecoder().decode(ItemDescription.self, from: $0) }
         // Every file is a line, the record and its copy too.
-        #expect(Set(descriptions.map(\.id)) == [first.id, second.id, record.id, copy.id])
+        #expect(Set(descriptions.map(\.id)) == Set([first, second, record, copy].map(\.id.rawValue)))
         #expect(descriptions.map(\.captureDate).sorted(by: >) == descriptions.map(\.captureDate))
         let text = String(decoding: lines.joined(), as: UTF8.self)
         #expect(text.contains(#""url":"https://example.com/x/y""#))

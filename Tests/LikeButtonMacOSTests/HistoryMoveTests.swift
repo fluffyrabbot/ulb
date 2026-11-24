@@ -61,7 +61,7 @@ import LikeButtonCore
         return taken
     }
 
-    private func reactionIdentifiers(of history: History) -> [String] {
+    private func reactionIdentifiers(of history: History) -> [ReactionID] {
         history.visibleItems.map(\.reactionIdentifier)
     }
 

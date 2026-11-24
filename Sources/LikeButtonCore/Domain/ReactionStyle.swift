@@ -1,0 +1,71 @@
+import Foundation
+
+/// What a set of reactions says of the person who chose it: a name for the kind of
+/// button it is, and a few sentences of what it holds. It is made from the set alone,
+/// so it is the same wherever the set is told, and changes when the button does.
+public struct ReactionStyle: Equatable, Sendable {
+    /// The name of the kind of button, for example "The Connoisseur".
+    public let title: String
+    /// What the button holds, a sentence to a line.
+    public let lines: [String]
+
+    public init(of set: ReactionSet) {
+        var counts: [ReactionMeaning: Int] = [:]
+        for entry in set.entries { counts[entry.meaning, default: 0] += 1 }
+        func count(_ meaning: ReactionMeaning) -> Int { counts[meaning] ?? 0 }
+        title = Self.title(entryCount: set.entries.count, customCount: set.customCount, count: count)
+        lines = Self.lines(entryCount: set.entries.count, customCount: set.customCount, count: count)
+    }
+
+    /// The first of these that holds names the button. A meaning names it when more
+    /// than half of the registry's entries on it have that meaning.
+    private static func title(entryCount: Int, customCount: Int, count: (ReactionMeaning) -> Int) -> String {
+        if entryCount == 0 { return customCount == 0 ? "The Blank Slate" : "The Original" }
+        if customCount > entryCount { return "The Original" }
+        let named: [(ReactionMeaning, String)] = [
+            (.animal, "The Zookeeper"), (.astrology, "The Stargazer"), (.topic, "The Collector"),
+            (.purpose, "The Planner"), (.verdict, "The Skeptic"), (.feeling, "The Open Book"),
+        ]
+        for (meaning, title) in named where count(meaning) * 2 > entryCount { return title }
+        let approval = count(.approval)
+        let disapproval = count(.disapproval)
+        if disapproval > approval { return "The Critic" }
+        if entryCount + customCount <= 2 { return "The Minimalist" }
+        if approval >= 4 { return "The Connoisseur" }
+        if approval >= 1, disapproval == 0 { return "The Enthusiast" }
+        if approval >= 1 { return "The Judge" }
+        return "The Generalist"
+    }
+
+    private static func lines(entryCount: Int, customCount: Int, count: (ReactionMeaning) -> Int) -> [String] {
+        var lines: [String] = []
+        if entryCount > 0 {
+            let approval = count(.approval)
+            let disapproval = count(.disapproval)
+            let ways = approval == 1 ? "1 way" : "\(approval) ways"
+            switch (approval > 0, disapproval > 0) {
+            case (true, true): lines.append("\(ways) to say yes, \(disapproval) to say no.")
+            case (true, false): lines.append("\(ways) to say yes and none to say no.")
+            case (false, true): lines.append("No way to say yes, \(disapproval) to say no.")
+            case (false, false): lines.append("No way to say yes or no.")
+            }
+            let others: [(ReactionMeaning, String, String)] = [
+                (.feeling, "feeling", "feelings"), (.purpose, "purpose", "purposes"), (.verdict, "verdict", "verdicts"),
+                (.topic, "topic", "topics"), (.animal, "animal", "animals"), (.astrology, "from astrology", "from astrology"),
+            ]
+            let parts = others.compactMap { meaning, one, many -> String? in
+                let number = count(meaning)
+                return number == 0 ? nil : "\(number) \(number == 1 ? one : many)"
+            }
+            if !parts.isEmpty { lines.append("Also \(list(parts)).") }
+        }
+        if customCount > 0 { lines.append("Plus \(customCount) made by hand.") }
+        return lines
+    }
+
+    /// Parts as a sentence lists them: "A", "A and B", "A, B and C".
+    private static func list(_ parts: [String]) -> String {
+        guard parts.count > 1 else { return parts.first ?? "" }
+        return parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+    }
+}

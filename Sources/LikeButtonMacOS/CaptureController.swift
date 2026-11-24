@@ -50,7 +50,7 @@ final class CaptureController {
 
     private struct ClipboardSave: Hashable {
         let pasteboardName: NSPasteboard.Name
-        let reactionIdentifier: String
+        let reactionIdentifier: ReactionID
     }
 
     let store: ItemStore

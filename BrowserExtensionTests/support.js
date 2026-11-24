@@ -383,6 +383,7 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
       LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
       LIKE_BUTTON_SETTINGS_FILE: settingsFile,
       LIKE_BUTTON_REACTION_RATES_FILE: ratesFile,
+      LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS: "1",
     },
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
@@ -418,4 +419,66 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
   return {
     context, worker, identifier, profileDirectory, storeDirectory, settingsFile, ratesFile, loadedDirectory, register, unregister, menuState, close, welcome,
   };
+}
+
+/**
+ * Installs a unified native messaging mock in `worker` wired through both `connectNative`
+ * (`hostClient.js`) and `sendNativeMessage`. Tests assign `globalThis.__ulbTestHostHandler`
+ * before (or alongside) calling this helper.
+ */
+export async function installMockNativeTransport(worker) {
+  await worker.evaluate(() => {
+    globalThis.__ulbDisconnectHost?.();
+    if (globalThis.__ulbNativeTransportInstalled) return;
+    globalThis.__ulbNativeTransportInstalled = true;
+    const invoke = (request) => {
+      const handler = globalThis.__ulbTestHostHandler;
+      if (!handler) throw new Error("Specified native messaging host not found.");
+      return handler(request);
+    };
+    chrome.runtime.sendNativeMessage = async (_host, request) => invoke(request);
+    chrome.runtime.connectNative = () => {
+      let disconnected = false;
+      const messageListeners = [];
+      const disconnectListeners = [];
+      const port = {
+        error: null,
+        onMessage: {
+          addListener: (fn) => messageListeners.push(fn),
+          removeListener: (fn) => {
+            const idx = messageListeners.indexOf(fn);
+            if (idx >= 0) messageListeners.splice(idx, 1);
+          },
+        },
+        onDisconnect: {
+          addListener: (fn) => disconnectListeners.push(fn),
+          removeListener: (fn) => {
+            const idx = disconnectListeners.indexOf(fn);
+            if (idx >= 0) disconnectListeners.splice(idx, 1);
+          },
+        },
+        postMessage: (request) => {
+          if (disconnected) throw new Error("Attempting to use a disconnected port object");
+          Promise.resolve()
+            .then(() => invoke(request))
+            .then(
+              (reply) => {
+                if (disconnected) return;
+                for (const fn of [...messageListeners]) fn(reply);
+              },
+              (error) => {
+                if (disconnected) return;
+                disconnected = true;
+                port.error = { message: String(error?.message ?? error) };
+                for (const fn of [...disconnectListeners]) fn(port);
+              },
+            );
+        },
+        disconnect: () => {
+          disconnected = true;
+        },
+      };
+      return port;
+    };
+  });
 }

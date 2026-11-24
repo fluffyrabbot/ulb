@@ -233,7 +233,7 @@ import Testing
             .saveOnPinterest, givenTo: pin, title: "A cute animal", pageURL: URL(string: "https://www.pinterest.com/")!,
             copies: [picture], date: date
         ).first)
-        #expect(item.id.hasPrefix("📍 Saved on Pinterest/"))
+        #expect(item.id.rawValue.hasPrefix("📍 Saved on Pinterest/"))
         guard case .image = item.payload else {
             Issue.record("The record of a pin with its picture is not an image: \(item.payload)")
             return
@@ -277,7 +277,7 @@ import Testing
         #expect(items.map(\.provenance.sourceURL) == addresses)
         #expect(items.allSatisfy { $0.provenance.pageURL == post.address && $0.provenance.title == "NASA on X: \"Two pictures\"" })
         let stem = "\(ItemStore.datePrefix(of: date)) NASA on X- 'Two pictures'"
-        #expect(items.map { ($0.id as NSString).lastPathComponent } == ["\(stem).png", "\(stem) 2.png"])
+        #expect(items.map { ($0.id.rawValue as NSString).lastPathComponent } == ["\(stem).png", "\(stem) 2.png"])
         #expect(temporary.store.isOnRecord(post, of: .likeOnX))
         #expect(try temporary.store.record(.likeOnX, givenTo: post, date: date).isEmpty)
         #expect(try temporary.store.withdraw(.likeOnX, from: post) == 2)
@@ -293,7 +293,7 @@ import Testing
             copies: [.words("Hello\n\nfrom the open social web")], date: date
         ).first)
         #expect(item.payload == .text("Hello\n\nfrom the open social web"))
-        #expect((item.id as NSString).lastPathComponent == "\(ItemStore.datePrefix(of: date)) Bluesky on Bluesky- 'Hello'.txt")
+        #expect((item.id.rawValue as NSString).lastPathComponent == "\(ItemStore.datePrefix(of: date)) Bluesky on Bluesky- 'Hello'.txt")
         #expect(item.provenance.pageURL == post.address)
         #expect(temporary.store.isOnRecord(post, of: .likeOnBluesky))
         #expect(try temporary.store.withdraw(.likeOnBluesky, from: post) == 1)

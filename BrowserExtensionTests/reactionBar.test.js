@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
-import { chromiumExecutable, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -85,12 +85,13 @@ after(async () => {
 async function standIn() {
   await worker.evaluate((reactions) => {
     globalThis.recorded = [];
-    chrome.runtime.sendNativeMessage = async (host, request) => {
+    globalThis.__ulbTestHostHandler = async (request) => {
       globalThis.recorded.push(request);
       if (request.action === "list-reactions") return { ok: true, reactions, revision: "first" };
       return { ok: true, saved: request.kind === "video" ? "file" : request.kind, revision: "first" };
     };
   }, REACTIONS);
+  await installMockNativeTransport(worker);
 }
 
 const saves = () => worker.evaluate(() => globalThis.recorded.filter((request) => request.action === "save"));

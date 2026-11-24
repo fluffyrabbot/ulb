@@ -186,9 +186,7 @@ import LikeButtonCore
 
     @Test func drawnAsIconsTheButtonShowsEachTintedIcon() throws {
         let temporary = try TemporaryStore()
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let view = ReactionDropView(reactions: catalog.buttonReactions)
         view.expand()
         view.face = { catalog.face(of: $0) }
@@ -203,9 +201,7 @@ import LikeButtonCore
 
     @Test func theReactionsPaneRendersInEitherStyleAtThePanesWidth() async throws {
         let temporary = try storeWithAnImageAndAText()
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         for style in SymbolStyle.allCases {
             catalog.symbolStyle = style
             let hosting = NSHostingView(rootView: ReactionsView(catalog: catalog))
@@ -223,9 +219,7 @@ import LikeButtonCore
 
     @Test func theSymbolPickerFitsItsPopoverOnEveryPage() async throws {
         let temporary = try TemporaryStore()
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         // The picker opens on the emoji page when reactions are drawn as emoji, else on icons.
         for style in SymbolStyle.allCases {
             catalog.symbolStyle = style
@@ -321,7 +315,7 @@ import LikeButtonCore
         let images = History(store: temporary.store)
         images.section = .reaction(reactions[1].id)
         #expect(images.visibleItems.count == 1)
-        #expect(images.visibleItems.first?.id.hasSuffix(" photo.png") == true)
+        #expect(images.visibleItems.first?.id.rawValue.hasSuffix(" photo.png") == true)
         #expect(redPixelCount(in: try await renderHistory(images, named: "history-chosen-reaction")) > 100)
 
         let text = History(store: temporary.store)

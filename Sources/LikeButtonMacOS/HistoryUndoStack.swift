@@ -7,7 +7,7 @@ struct HistoryUndoStack: Equatable, Sendable {
     struct Move: Equatable, Sendable {
         /// The item where it is now.
         let item: Item
-        let previousReactionIdentifier: String
+        let previousReactionIdentifier: ReactionID
     }
 
     /// One item's removal, as putting it back needs it.
@@ -66,7 +66,7 @@ struct HistoryUndoStack: Equatable, Sendable {
     }
 
     /// What Undo would take back, as a menu would name the command; nil when empty.
-    func undoTitle(reactionTitle: (String) -> String?) -> String? {
+    func undoTitle(reactionTitle: (ReactionID) -> String?) -> String? {
         guard let latest = undoableChanges.last else { return nil }
         func counted(_ count: Int) -> String { count == 1 ? "" : " of \(count) Items" }
         func filed(_ verb: String, _ items: [Item]) -> String {

@@ -16,7 +16,7 @@ import {
   EXTERNAL_REACTION_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
 } from "../BrowserExtension/protocol.js";
-import { EVERY_EXTERNAL_REACTION, heardOf, openWatchedPage, requestsTo, settle, standIn as standInFor } from "./reactionStandIn.js";
+import { EVERY_EXTERNAL_REACTION, heardOf, openWatchedPage, requestsTo, settle, standIn as standInFor, timesListed } from "./reactionStandIn.js";
 import {
   chromiumExecutable,
   extensionDirectory,
@@ -699,5 +699,26 @@ test("the built application records a like and a bookmark from the start, until 
     assert.deepEqual(all.map((each) => each.reactionIdentifier).sort(), ["x-bookmark", "x-bookmark", "x-like"]);
   } finally {
     await real.close();
+  }
+});
+
+test("rapid visibility changes within the cooldown window do not re-ask the host", { skip }, async () => {
+  await standIn();
+  const page = await open(TIMELINE_ADDRESS);
+  try {
+    await standIn({ recorded: false, heard: true });
+    const before = await timesListed(worker);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(async () => (await heard()) === false, "the first visibility change checks what is recorded");
+    assert.equal(await timesListed(worker), before + 1);
+
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settle();
+    assert.equal(await timesListed(worker), before + 1);
+  } finally {
+    await page.close();
   }
 });

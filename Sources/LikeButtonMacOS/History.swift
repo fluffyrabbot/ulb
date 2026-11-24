@@ -44,9 +44,9 @@ extension ItemKind {
 /// reaction besides.
 enum HistorySection: Hashable, Sendable {
     case all
-    case reaction(String)
+    case reaction(ReactionID)
     /// The reactions of a group, by the group's identifier (see `ReactionGroup`).
-    case group(String)
+    case group(ReactionGroupID)
     case kind(ItemKind)
     case site(String)
 }
@@ -75,7 +75,7 @@ final class History {
             let layout: HistoryLayout
             let grouping: HistoryGrouping
             let sort: HistorySort
-            let reactionIDs: [String]
+            let reactionIDs: [ReactionID]
             let groups: [ReactionGroup]
         }
 
@@ -97,9 +97,52 @@ final class History {
         var visibleGroups: [HistoryGroup] = []
     }
 
+    private struct DateTextCache {
+        struct ContextKey: Equatable {
+            let dayStart: Date
+            let calendarIdentifier: Calendar.Identifier
+            let timeZoneIdentifier: String
+            let localeIdentifier: String?
+            let firstWeekday: Int
+            let minimumDaysInFirstWeek: Int
+        }
+
+        struct EntryKey: Hashable {
+            let kind: Kind
+            let timestamp: TimeInterval
+
+            enum Kind: Hashable {
+                case savedText
+                case captionTimeOnly
+                case captionWithDate
+            }
+        }
+
+        var contextKey: ContextKey?
+        var values: [EntryKey: String] = [:]
+
+        mutating func resetIfNeeded(now: Date = Date(), calendar: Calendar = .current) {
+            let current = ContextKey(
+                dayStart: calendar.startOfDay(for: now),
+                calendarIdentifier: calendar.identifier,
+                timeZoneIdentifier: calendar.timeZone.identifier,
+                localeIdentifier: calendar.locale?.identifier,
+                firstWeekday: calendar.firstWeekday,
+                minimumDaysInFirstWeek: calendar.minimumDaysInFirstWeek
+            )
+            if contextKey != current {
+                contextKey = current
+                values.removeAll(keepingCapacity: true)
+            }
+        }
+    }
+
+    private nonisolated static let datePrefixRegex = try! NSRegularExpression(pattern: #"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} "#)
+
     private(set) var index: HistoryIndex = .empty
     private var snapshotGeneration = 0
     @ObservationIgnored private var queryCache = QueryCache()
+    @ObservationIgnored private var dateCache = DateTextCache()
 
     /// The part of the history the window shows.
     var section: HistorySection = .all {
@@ -175,9 +218,16 @@ final class History {
         let externalIDs = Set(
             (snapshot.reactions.filter(\.isExternal) + catalog.externalReactions).map(\.id)
         )
-        index = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+        let builtIndex = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+        apply(snapshot, index: builtIndex)
+    }
+
+    /// Applies an already-read store snapshot and off-main precomputed index.
+    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex) {
+        index = precomputedIndex
         snapshotGeneration &+= 1
         queryCache = QueryCache()
+        dateCache.values.removeAll(keepingCapacity: true)
         fileSizes = snapshot.fileSizes
         modificationDates = snapshot.modificationDates
         let existing = Set(snapshot.items.map(\.id))
@@ -225,14 +275,26 @@ final class History {
         guard queryCache.key != key else { return key }
 
         let words = key.searchText.split(whereSeparator: \.isWhitespace)
+        let foldedWords = words.map { HistoryIndex.foldForSearch(String($0)) }
         let inSection = index.items(in: key.section, groups: key.groups)
         let matching: [Item]
-        if words.isEmpty {
+        if foldedWords.isEmpty {
             matching = inSection
         } else {
             matching = inSection.filter { item in
-                let text = index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)
-                return words.allSatisfy { text.localizedStandardContains($0) }
+                let foldedText = index.foldedSearchableTextByID[item.id]
+                    ?? HistoryIndex.foldForSearch(index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item))
+                if foldedWords.allSatisfy({ foldedText.contains($0) }) {
+                    return true
+                }
+                if case .text(let preview) = item.payload,
+                   (fileSizes[item.id] ?? 0) > preview.utf8.count,
+                   let fullText = store.fullText(of: item) {
+                    let combined = (index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)) + "\n" + fullText
+                    let fullFolded = HistoryIndex.foldForSearch(combined)
+                    return foldedWords.allSatisfy { fullFolded.contains($0) }
+                }
+                return false
             }
         }
 
@@ -288,14 +350,35 @@ final class History {
     /// What a column of the list says of an item; nil where it has nothing to say.
     func text(in column: HistoryColumn, of item: Item) -> String? {
         switch column {
-        case .title: Self.title(of: item)
+        case .title: index.titlesByID[item.id] ?? Self.title(of: item)
         case .reaction: reaction(of: item)?.title
         case .kind: Self.kind(of: item).singularTitle
         case .site: HistoryGrouping.site(of: item)
         case .application: HistoryGrouping.application(of: item)
-        case .date: Self.savedText(of: item.captureDate)
+        case .date: cachedSavedText(of: item.captureDate)
         case .size: byteCount(of: item).map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
         }
+    }
+
+    private func cachedSavedText(of date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let key = DateTextCache.EntryKey(kind: .savedText, timestamp: date.timeIntervalSince1970)
+        dateCache.resetIfNeeded(now: now, calendar: calendar)
+        if let cached = dateCache.values[key] { return cached }
+        let formatted = Self.savedText(of: date, now: now, calendar: calendar)
+        dateCache.values[key] = formatted
+        return formatted
+    }
+
+    func formattedCaptionDate(of date: Date, includeDate: Bool, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let key = DateTextCache.EntryKey(
+            kind: includeDate ? .captionWithDate : .captionTimeOnly,
+            timestamp: date.timeIntervalSince1970
+        )
+        dateCache.resetIfNeeded(now: now, calendar: calendar)
+        if let cached = dateCache.values[key] { return cached }
+        let formatted = date.formatted(date: includeDate ? .abbreviated : .omitted, time: .shortened)
+        dateCache.values[key] = formatted
+        return formatted
     }
 
     /// When an item was saved, as the list and the line under the grid say it: today
@@ -326,15 +409,28 @@ final class History {
     /// whichever way the column is sorted.
     private func sorted(_ items: [Item]) -> [Item] {
         switch sort.column {
-        case .title: ordered(items, by: Self.compareText) { History.title(of: $0) }
+        case .title:
+            return ordered(items, by: Self.compareText) { index.titlesByID[$0.id] ?? History.title(of: $0) }
         case .reaction:
             // In the order of the button, which is the order the sidebar lists them in.
-            ordered(items, by: Self.compare) { item in reactions.firstIndex { $0.id == item.reactionIdentifier } }
-        case .kind: ordered(items, by: Self.compare) { ItemKind.allCases.firstIndex(of: Self.kind(of: $0)) }
-        case .site: ordered(items, by: Self.compareText) { HistoryGrouping.site(of: $0) }
-        case .application: ordered(items, by: Self.compareText) { HistoryGrouping.application(of: $0) }
-        case .date: sort.isAscending ? items.reversed() : items
-        case .size: ordered(items, by: Self.compare) { byteCount(of: $0) }
+            let orderByReaction = Dictionary(
+                reactions.enumerated().map { ($0.element.id, $0.offset) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            return ordered(items, by: Self.compare) { orderByReaction[$0.reactionIdentifier] }
+        case .kind:
+            let orderByKind = Dictionary(
+                uniqueKeysWithValues: ItemKind.allCases.enumerated().map { ($0.element, $0.offset) }
+            )
+            return ordered(items, by: Self.compare) { orderByKind[Self.kind(of: $0)] }
+        case .site:
+            return ordered(items, by: Self.compareText) { HistoryGrouping.site(of: $0) }
+        case .application:
+            return ordered(items, by: Self.compareText) { HistoryGrouping.application(of: $0) }
+        case .date:
+            return sort.isAscending ? items.reversed() : items
+        case .size:
+            return ordered(items, by: Self.compare) { byteCount(of: $0) }
         }
     }
 
@@ -475,7 +571,7 @@ final class History {
     /// them, or failing that the records copied; where it shows neither, as under the
     /// reaction moved items left, the item that followed them is selected, as after a
     /// removal. Items already under the reaction are left alone.
-    func move(_ moved: [Item], to reactionIdentifier: String) throws {
+    func move(_ moved: [Item], to reactionIdentifier: ReactionID) throws {
         let leaving = moved.filter { $0.reactionIdentifier != reactionIdentifier }
         guard !leaving.isEmpty else { return }
         let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
@@ -597,7 +693,7 @@ final class History {
 
     /// Makes the moves, reads the store again and sets the selection. Returns the moves
     /// made; when one fails, those before it stay made and the error is thrown.
-    private func make(_ moves: [(item: Item, reactionIdentifier: String)]) throws -> [Move] {
+    private func make(_ moves: [(item: Item, reactionIdentifier: ReactionID)]) throws -> [Move] {
         let leaving = moves.filter { $0.item.reactionIdentifier != $0.reactionIdentifier }
         guard !leaving.isEmpty else { return [] }
         let order = visibleItems.map(\.id)
@@ -678,7 +774,7 @@ final class History {
     /// Moves the reviewed item to a reaction and shows the item that followed it. The
     /// reaction it is under already keeps it there and goes on the same way, so each
     /// item is answered with one key.
-    func moveReviewedItem(to reactionIdentifier: String) throws {
+    func moveReviewedItem(to reactionIdentifier: ReactionID) throws {
         guard let item = reviewedItem else { return }
         selectReviewedItem()
         let count = visibleItems.count
@@ -732,7 +828,7 @@ final class History {
     /// the date it starts with and without its extension. A link is called by its own
     /// title before its page's, as its file is named: its title is of what it links to,
     /// and its page only where the link was found.
-    static func title(of item: Item) -> String {
+    nonisolated static func title(of item: Item) -> String {
         let titles: [String?]
         if case .link = item.payload {
             titles = [item.provenance.title, item.provenance.pageTitle]
@@ -740,9 +836,11 @@ final class History {
             titles = [item.provenance.pageTitle, item.provenance.title]
         }
         if let title = titles.compactMap({ $0 }).first(where: { !$0.isEmpty }) { return title }
-        var name = ((item.id as NSString).lastPathComponent as NSString).deletingPathExtension
-        if let range = name.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} "#, options: .regularExpression) {
-            name.removeSubrange(range)
+        let name = ((item.id.rawValue as NSString).lastPathComponent as NSString).deletingPathExtension
+        let nsName = name as NSString
+        let match = datePrefixRegex.rangeOfFirstMatch(in: name, range: NSRange(location: 0, length: nsName.length))
+        if match.location != NSNotFound, match.length <= nsName.length {
+            return nsName.replacingCharacters(in: match, with: "")
         }
         return name
     }
@@ -764,7 +862,8 @@ final class History {
     /// reaction, where it came from, and when it was saved.
     func details(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
         let origin = HistoryGrouping.site(of: item) ?? HistoryGrouping.application(of: item)
-        return [Self.title(of: item), reaction(of: item)?.title, origin, Self.savedText(of: item.captureDate, now: now, calendar: calendar)]
+        let title = index.titlesByID[item.id] ?? Self.title(of: item)
+        return [title, reaction(of: item)?.title, origin, Self.savedText(of: item.captureDate, now: now, calendar: calendar)]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")

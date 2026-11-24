@@ -56,7 +56,7 @@ final class TemporaryStore {
 
     @Test func everyReactionHasAFolderNamedByItsTitle() throws {
         let temporary = try TemporaryStore()
-        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order"] + Reaction.standard.map(\.folderName).sorted())
+        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order", ItemStore.storeLockFileName] + Reaction.standard.map(\.folderName).sorted())
     }
 
     @Test func aNewItemIsOneFileInItsReactionsFolderNamedByDateAndTitle() throws {
@@ -66,7 +66,7 @@ final class TemporaryStore {
             reaction: love, method: .browserExtension, date: date
         )
         #expect(prefix.count == "2027-01-15 08.00".count)
-        #expect(saved.id == "❤️ Love/\(prefix) NASA on X.png")
+        #expect(saved.id.rawValue == "❤️ Love/\(prefix) NASA on X.png")
         #expect(saved.payload == .image(fileName: "\(prefix) NASA on X.png"))
         #expect(temporary.names(in: temporary.store.folder(of: love)) == [".reaction.json", "\(prefix) NASA on X.png"])
         #expect(try Data(contentsOf: temporary.store.fileURL(of: saved)) == Data([0x89, 0x50]))
@@ -81,7 +81,7 @@ final class TemporaryStore {
             reaction: love, method: .drop, application: application, date: date
         )
         #expect(try temporary.store.items() == [saved])
-        #expect(saved.id == "❤️ Love/\(prefix) An article.\(LinkFile.filenameExtension)")
+        #expect(saved.id.rawValue == "❤️ Love/\(prefix) An article.\(LinkFile.filenameExtension)")
         #expect(saved.payload == .link(address))
         #expect(saved.provenance == Provenance(method: .drop, application: application, title: "An article"))
         #expect(saved.captureDate == date)
@@ -124,7 +124,7 @@ final class TemporaryStore {
         let saved = try temporary.store.save(
             Capture(content: .text("A first line\nand more")), reaction: like, method: .clipboard, date: date
         )
-        #expect(saved.id == "👍 Like/\(prefix) A first line.txt")
+        #expect(saved.id.rawValue == "👍 Like/\(prefix) A first line.txt")
         #expect(saved.payload == .text("A first line\nand more"))
         #expect(try String(contentsOf: temporary.store.fileURL(of: saved), encoding: .utf8) == "A first line\nand more")
     }
@@ -250,7 +250,7 @@ final class TemporaryStore {
         let first = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
         let second = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
         let third = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .drop, date: date)
-        #expect([first.id, second.id, third.id] == [
+        #expect([first.id.rawValue, second.id.rawValue, third.id.rawValue] == [
             "❤️ Love/\(prefix) same.txt", "❤️ Love/\(prefix) same 2.txt", "❤️ Love/\(prefix) same 3.txt",
         ])
         #expect(try temporary.store.items().count == 3)
@@ -261,7 +261,7 @@ final class TemporaryStore {
         let store = temporary.store
         let reaction = love
         let date = date
-        let identifiers = try await withThrowingTaskGroup(of: String.self) { group in
+        let identifiers = try await withThrowingTaskGroup(of: ItemID.self) { group in
             for _ in 0..<24 {
                 group.addTask {
                     try store.save(Capture(content: .text("race")), reaction: reaction, method: .drop, date: date).id
@@ -279,7 +279,7 @@ final class TemporaryStore {
             Capture(content: .file(temporary.directory)), reaction: love, method: .drop, date: date
         )
         #expect(saved.payload == .link(temporary.directory))
-        #expect(saved.id.hasSuffix(".\(LinkFile.filenameExtension)"))
+        #expect(saved.id.rawValue.hasSuffix(".\(LinkFile.filenameExtension)"))
     }
 
     @Test func missingFileFailsAndLeavesNothingBehind() throws {
@@ -343,7 +343,7 @@ final class TemporaryStore {
         )
         let moved = try #require(try temporary.store.items().first)
         #expect(moved.reactionIdentifier == like.id)
-        #expect(moved.id == "👍 Like/\(name)")
+        #expect(moved.id.rawValue == "👍 Like/\(name)")
         #expect(moved.provenance == saved.provenance)
         #expect(moved.captureDate == saved.captureDate)
     }
@@ -354,7 +354,7 @@ final class TemporaryStore {
             Capture(content: .text("moving"), pageURL: URL(string: "https://example.com")), reaction: love, method: .clipboard, date: date
         )
         let moved = try temporary.store.move(saved, to: like.id)
-        #expect(moved.id == "👍 Like/\(prefix) moving.txt")
+        #expect(moved.id.rawValue == "👍 Like/\(prefix) moving.txt")
         #expect(moved.reactionIdentifier == like.id)
         #expect(moved.payload == saved.payload)
         #expect(moved.provenance == saved.provenance)
@@ -368,11 +368,11 @@ final class TemporaryStore {
         let kept = try temporary.store.save(Capture(content: .text("same")), reaction: like, method: .drop, date: date)
         let other = try temporary.store.save(Capture(content: .text("same")), reaction: love, method: .clipboard, date: date)
         let moved = try temporary.store.move(other, to: like.id)
-        #expect(moved.id == "👍 Like/\(prefix) same 2.txt")
+        #expect(moved.id.rawValue == "👍 Like/\(prefix) same 2.txt")
         #expect(moved.provenance.method == .clipboard)
         #expect(try temporary.store.items().first { $0.id == kept.id }?.provenance.method == .drop)
         // Moved back, it keeps the name it was given: the number is part of its name now.
-        #expect(try temporary.store.move(moved, to: love.id).id == "❤️ Love/\(prefix) same 2.txt")
+        #expect(try temporary.store.move(moved, to: love.id).id.rawValue == "❤️ Love/\(prefix) same 2.txt")
     }
 
     /// A file with no record is dated by when it came into its folder, which a move
@@ -531,7 +531,7 @@ final class TemporaryStore {
 
         // Whatever the Trash called it, it comes back under the name it had.
         let restored = try temporary.store.restore(second, from: secondTrashed)
-        #expect(restored.id == "❤️ Love/\(prefix) same 2.txt")
+        #expect(restored.id.rawValue == "❤️ Love/\(prefix) same 2.txt")
         #expect(restored.provenance.method == .clipboard)
         #expect(try temporary.store.items().contains(third))
 
@@ -539,7 +539,7 @@ final class TemporaryStore {
         var renamed = try #require(temporary.store.reactions().first { $0.id == love.id })
         renamed.title = "Adore"
         _ = try temporary.store.updateReaction(renamed)
-        #expect(try temporary.store.restore(first, from: firstTrashed).id == "❤️ Adore/\(prefix) same 3.txt")
+        #expect(try temporary.store.restore(first, from: firstTrashed).id.rawValue == "❤️ Adore/\(prefix) same 3.txt")
         // The reaction gone: there is nowhere to put it, and it stays in the Trash.
         let other = try temporary.store.save(Capture(content: .text("other")), reaction: like, method: .drop, date: date)
         let otherTrashed = try #require(try temporary.store.remove(other))
@@ -574,5 +574,57 @@ final class TemporaryStore {
 
         #expect(temporary.store.removeAbandonedStaging(olderThan: 3600, now: now) == 1)
         #expect(temporary.names(in: incoming) == ["recent"])
+    }
+
+    @Test func linkFileUrlIgnoresNonLinkExtensionsWithoutReading() throws {
+        let temporary = try TemporaryStore()
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["URL": "https://example.com/"], format: .xml, options: 0)
+        let video = temporary.directory.appending(path: "clip.mp4")
+        try plist.write(to: video)
+        #expect(LinkFile.url(in: video) == nil)
+    }
+
+    @Test func emptyTextFileIsTextAndInvalidUtf8TextFileIsAFile() throws {
+        let temporary = try TemporaryStore()
+        let folder = temporary.store.folder(of: love)
+        try Data().write(to: folder.appending(path: "empty.txt"))
+        try Data([0xFF, 0xFE, 0x00, 0x41]).write(to: folder.appending(path: "binary.txt"))
+
+        let payloads = Dictionary(uniqueKeysWithValues: try temporary.store.items().map { ($0.id, $0.payload) })
+        #expect(payloads["❤️ Love/empty.txt"] == .text(""))
+        #expect(payloads["❤️ Love/binary.txt"] == .file(fileName: "binary.txt"))
+    }
+
+    @Test func longTextFileLoadsBoundedPreviewAndSupportsOnDemandFullReadAndSearch() throws {
+        let temporary = try TemporaryStore()
+        // Split a 4-byte emoji right across `textPreviewByteLimit` (4096 bytes).
+        let leading = String(repeating: "a", count: ItemStore.textPreviewByteLimit - 2)
+        let trailing = "🎉 tail-needle beyond-preview"
+        let full = leading + trailing
+        let saved = try temporary.store.save(Capture(content: .text(full)), reaction: love, method: .clipboard, date: date)
+
+        guard case .text(let preview) = saved.payload else {
+            Issue.record("Expected bounded text payload")
+            return
+        }
+        #expect(preview == leading)
+        #expect(preview.utf8.count <= ItemStore.textPreviewByteLimit)
+        #expect(temporary.store.fullText(of: saved) == full)
+
+        let fullDescription = ItemDescription(
+            item: saved, reaction: love, store: temporary.store, fileSize: Data(full.utf8).count
+        )
+        #expect(fullDescription.text == full)
+        #expect(fullDescription.isTextShortened == nil)
+
+        let limitedDescription = ItemDescription(
+            item: saved, reaction: love, store: temporary.store, fileSize: Data(full.utf8).count, textLimit: 10
+        )
+        #expect(limitedDescription.text == String(full.prefix(10)))
+        #expect(limitedDescription.isTextShortened == true)
+
+        let snapshot = temporary.store.snapshot()
+        #expect(ItemQuery(words: ["tail-needle"]).items(of: snapshot).isEmpty)
+        #expect(ItemQuery(words: ["tail-needle"]).items(of: snapshot, store: temporary.store).map(\.id) == [saved.id])
     }
 }

@@ -28,23 +28,8 @@ package struct ReactionBarSetting: Sendable {
         setOrientation: { _ in throw CocoaError(.featureUnsupported) }
     )
 
-    /// The setting kept in the file of the host's settings, beside the record's (see
-    /// `HostSettingsFile`).
+    /// The setting kept in `settings.json` beside the record's (see `HostSettingsStore`).
     package static func file(_ file: URL) -> ReactionBarSetting {
-        ReactionBarSetting(
-            orientation: { HostSettingsFile.read(file).reactionBarOrientation },
-            setOrientation: { orientation in
-                var settings = HostSettingsFile.read(file)
-                settings.reactionBarOrientation = orientation
-                try settings.write(to: file)
-            }
-        )
-    }
-
-    /// The setting kept in the file the environment names for the record's setting
-    /// (see `RecordingSetting.environmentKey`), or nil when it names none.
-    package static func replaced(environment: [String: String] = ProcessInfo.processInfo.environment) -> ReactionBarSetting? {
-        guard let path = environment[RecordingSetting.environmentKey], !path.isEmpty else { return nil }
-        return .file(URL(fileURLWithPath: path))
+        HostSettingsStore(file: file).reactionBarSetting()
     }
 }

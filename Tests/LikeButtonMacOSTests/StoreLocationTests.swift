@@ -1,87 +1,94 @@
 import Foundation
 import Testing
 @testable import LikeButtonCore
+import LikeButtonHost
 @testable import LikeButtonMacOS
 
-/// Preferences of their own, in a suite removed when the test ends.
-final class TemporaryPreferences {
-    let suiteName = "LikeButtonTests-\(UUID().uuidString)"
-    let defaults: UserDefaults
+/// Settings of their own in a temporary directory, removed when the test ends.
+final class TemporarySettings {
+    let directory: URL
+    let settings: HostSettingsStore
 
     init() throws {
-        defaults = try #require(UserDefaults(suiteName: suiteName))
+        directory = FileManager.default.temporaryDirectory
+            .appending(path: "LikeButtonLocationTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        settings = HostSettingsStore(file: directory.appending(path: "settings.json"))
     }
 
-    func setting(environment: [String: String] = [:]) -> StoreLocationSetting {
-        StoreLocationSetting(defaults: defaults, domainName: suiteName, environment: environment)
+    func setting(arguments: [String] = [], environment: [String: String] = [:]) -> StoreLocationSetting {
+        StoreLocationSetting(settings: settings, arguments: arguments, environment: environment)
     }
 
     deinit {
-        defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: directory)
     }
 }
 
 @Suite struct StoreLocationTests {
     @Test func theEnvironmentThenTheLaunchArgumentComeBeforeWhatIsKept() throws {
-        let preferences = try TemporaryPreferences()
-        preferences.defaults.set("/tmp/kept", forKey: StoreLocation.launchArgumentKey)
-        #expect(StoreLocation.directory(environment: [:], defaults: preferences.defaults).path(percentEncoded: false) == "/tmp/kept/")
+        let temporary = try TemporarySettings()
+        try temporary.settings.mutate { $0.storeDirectory = "/tmp/kept" }
+        let launchArguments = ["ulb", "-\(StoreLocation.launchArgumentKey)", "/tmp/from-argument"]
+        #expect(StoreLocation.directory(environment: [:], arguments: launchArguments).path(percentEncoded: false) == "/tmp/from-argument/")
+        #expect(temporary.setting(arguments: launchArguments, environment: [:]).resolve() == .found(URL(fileURLWithPath: "/tmp/from-argument", isDirectory: true)))
 
         let environment = [StoreLocation.environmentKey: "/tmp/from-environment"]
-        #expect(preferences.setting(environment: environment).resolve() == .found(URL(fileURLWithPath: "/tmp/from-environment", isDirectory: true)))
-        #expect(StoreLocation.directory(environment: environment, defaults: preferences.defaults).path(percentEncoded: false) == "/tmp/from-environment/")
+        #expect(temporary.setting(arguments: launchArguments, environment: environment).resolve() == .found(URL(fileURLWithPath: "/tmp/from-environment", isDirectory: true)))
+        #expect(StoreLocation.directory(environment: environment, arguments: launchArguments).path(percentEncoded: false) == "/tmp/from-environment/")
+        #expect(temporary.settings.resolvedStoreDirectory(environment: [:], arguments: []).path(percentEncoded: false) == "/tmp/kept/")
     }
 
     @Test func aFirstRunKeepsANewStoreInTheHomeFolderWithoutLookingInDownloads() throws {
-        let preferences = try TemporaryPreferences()
-        let setting = preferences.setting()
+        let temporary = try TemporarySettings()
+        let setting = temporary.setting()
 
         #expect(setting.resolve() == .found(StoreLocation.defaultDirectory))
-        #expect(preferences.defaults.string(forKey: StoreLocation.launchArgumentKey) == StoreLocation.comparablePath(of: StoreLocation.defaultDirectory))
+        #expect(temporary.settings.read().storeDirectory == StoreLocation.comparablePath(of: StoreLocation.defaultDirectory))
         // Once kept, the folder stays where it is whatever the standard place becomes.
         #expect(setting.resolve() == .found(StoreLocation.defaultDirectory))
     }
 
     @Test func aKeptFolderIsUsedAndBookmarked() throws {
         let temporary = try TemporaryStore()
-        let preferences = try TemporaryPreferences()
-        let setting = preferences.setting()
+        let settings = try TemporarySettings()
+        let setting = settings.setting()
         setting.keep(temporary.store.rootDirectory)
 
         #expect(setting.resolve().directory.standardizedFileURL == temporary.store.rootDirectory.standardizedFileURL)
-        #expect(preferences.defaults.data(forKey: StoreLocationSetting.bookmarkKey) != nil)
+        #expect(settings.settings.read().storeDirectoryBookmark != nil)
     }
 
     @Test func aKeptFolderMovedInTheFinderIsFoundByItsBookmark() throws {
         let temporary = try TemporaryStore()
-        let preferences = try TemporaryPreferences()
-        let setting = preferences.setting()
+        let settings = try TemporarySettings()
+        let setting = settings.setting()
         setting.keep(temporary.store.rootDirectory)
         let renamed = temporary.directory.appending(path: "renamed", directoryHint: .isDirectory)
         try FileManager.default.moveItem(at: temporary.store.rootDirectory, to: renamed)
 
         let found = setting.resolve()
         #expect(StoreLocation.comparablePath(of: found.directory) == StoreLocation.comparablePath(of: renamed.resolvingSymlinksInPath()))
-        #expect(preferences.defaults.string(forKey: StoreLocation.launchArgumentKey) == StoreLocation.comparablePath(of: found.directory))
+        #expect(settings.settings.read().storeDirectory == StoreLocation.comparablePath(of: found.directory))
     }
 
     @Test func aKeptFolderThatIsNotThereIsMissingAndNotMadeAgain() throws {
         let temporary = try TemporaryStore()
-        let preferences = try TemporaryPreferences()
+        let settings = try TemporarySettings()
         let unplugged = temporary.directory.appending(path: "Unplugged/Likes", directoryHint: .isDirectory)
-        preferences.defaults.set(unplugged.path(percentEncoded: false), forKey: StoreLocation.launchArgumentKey)
+        try settings.settings.mutate { $0.storeDirectory = unplugged.path(percentEncoded: false) }
 
-        #expect(preferences.setting().resolve() == .missing(unplugged))
+        #expect(settings.setting().resolve() == .missing(unplugged))
         #expect(!FileManager.default.fileExists(atPath: unplugged.path(percentEncoded: false)))
     }
 
     @Test func aStandardFolderThatIsNotThereIsMadeAgain() throws {
-        let preferences = try TemporaryPreferences()
-        preferences.defaults.set(StoreLocation.comparablePath(of: StoreLocation.earlierDirectory), forKey: StoreLocation.launchArgumentKey)
-        if !FileManager.default.fileExists(atPath: StoreLocation.earlierDirectory.path(percentEncoded: false)) {
-            #expect(preferences.setting().resolve() == .found(URL(fileURLWithPath: StoreLocation.comparablePath(of: StoreLocation.earlierDirectory), isDirectory: true)))
+        let settings = try TemporarySettings()
+        try settings.settings.mutate { $0.storeDirectory = StoreLocation.comparablePath(of: StoreLocation.defaultDirectory) }
+        if !FileManager.default.fileExists(atPath: StoreLocation.defaultDirectory.path(percentEncoded: false)) {
+            #expect(settings.setting().resolve() == .found(URL(fileURLWithPath: StoreLocation.comparablePath(of: StoreLocation.defaultDirectory), isDirectory: true)))
         }
-        #expect(StoreLocation.isStandard(StoreLocation.earlierDirectory))
+        #expect(StoreLocation.isStandard(StoreLocation.defaultDirectory))
     }
 
     @Test func aFolderInTheTrashIsNotFollowed() {

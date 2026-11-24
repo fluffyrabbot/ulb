@@ -48,11 +48,23 @@
   const SEEN_DWELL = 1000;
   /** How long the addresses of posts seen are gathered before they go to the service worker, in milliseconds. */
   const SEEN_GATHERING = 2000;
+  /** Minimum interval between visibility-triggered recording checks, in milliseconds. */
+  const VISIBILITY_CHECK_INTERVAL_MS = 30_000;
   /** The most addresses of posts one message carries, as protocol.js names it. */
   const MAXIMUM_SEEN_ADDRESSES = 200;
 
   /** How long after the person's click or key press the control is read again, in milliseconds, unless a site says. */
   const SETTLE_DELAY = 1000;
+  /** Quiet window after a qualifying DOM mutation before reporting an observed change, in milliseconds. */
+  const SETTLE_QUIET_MS = 120;
+  /** Cap per-page counted post addresses so infinite-scroll feeds keep bounded memory. */
+  const MAXIMUM_COUNTED_ADDRESSES = 5000;
+  /** Leaf tags that cannot contain post containers in subtree scans. */
+  const LEAF_TAGS = new Set([
+    "SVG", "PATH", "USE", "IMG", "PICTURE", "VIDEO", "AUDIO", "SOURCE", "SPAN", "P", "TIME", "A",
+    "BUTTON", "INPUT", "TEXTAREA", "SELECT", "OPTION", "LABEL", "STYLE", "SCRIPT", "LINK", "META",
+    "BR", "HR", "CANVAS", "IFRAME", "STRONG", "EM", "SMALL", "CODE", "PRE",
+  ]);
 
   /** Text with every run of blank space made one space, and none at its ends. */
   function collapsed(text) {
@@ -129,6 +141,13 @@
    */
   function watchExternalReactions(site) {
     if (api.extension?.inIncognitoContext) return;
+    const isLive = () => Boolean(api.runtime?.id);
+    const existing = globalThis.__ulbReactionWatcher;
+    if (existing?.isLive()) return;
+    existing?.dispose();
+    if (!isLive()) return;
+
+    let disposed = false;
 
     /** The external reactions the application was last heard to record. Nothing is looked at until it was heard. */
     let recorded = new Set();
@@ -143,7 +162,7 @@
 
     function readCounting(stored) {
       counting = stored === true && Boolean(site.identifier);
-      if (counting) seenCounter.start();
+      if (counting && !disposed) seenCounter.start();
       else seenCounter.stop();
     }
 
@@ -153,50 +172,100 @@
 
     /** Whether anything is looked at: a record, or the count. */
     function isWatching() {
-      return recorded.size > 0 || counting;
+      return !disposed && (recorded.size > 0 || counting);
     }
 
-    const seenCounter = countsPostsSeen(site, report);
+    let onStorageChanged = null;
+    let onVisibilityChange = null;
+    let onClick = null;
+    let onKeyDown = null;
+    const activeFollowCleanups = new Set();
+    const handle = { isLive, dispose };
+
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const cleanup of [...activeFollowCleanups]) cleanup();
+      activeFollowCleanups.clear();
+      if (onStorageChanged) {
+        try {
+          api.storage.onChanged.removeListener(onStorageChanged);
+        } catch {
+          // The extension context is already gone.
+        }
+      }
+      if (onVisibilityChange) document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (onClick) window.removeEventListener("click", onClick, { capture: true });
+      if (onKeyDown) window.removeEventListener("keydown", onKeyDown, { capture: true });
+      seenCounter.dispose();
+      if (globalThis.__ulbReactionWatcher === handle) delete globalThis.__ulbReactionWatcher;
+    }
+
+    function ensureLive() {
+      if (disposed || !isLive()) {
+        dispose();
+        return false;
+      }
+      return true;
+    }
+
+    const seenCounter = countsPostsSeen(site, report, ensureLive);
+
+    onStorageChanged = (changes, area) => {
+      if (!ensureLive() || area !== "local") return;
+      if (EXTERNAL_REACTIONS_SETTING_KEY in changes) readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
+      if (POSTS_SEEN_SETTING_KEY in changes) readCounting(changes[POSTS_SEEN_SETTING_KEY].newValue);
+    };
 
     try {
       api.storage.local.get([EXTERNAL_REACTIONS_SETTING_KEY, POSTS_SEEN_SETTING_KEY]).then(
         (stored) => {
+          if (!ensureLive()) return;
           readSetting(stored[EXTERNAL_REACTIONS_SETTING_KEY]);
           readCounting(stored[POSTS_SEEN_SETTING_KEY]);
         },
         () => {},
       );
-      api.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local") return;
-        if (EXTERNAL_REACTIONS_SETTING_KEY in changes) readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
-        if (POSTS_SEEN_SETTING_KEY in changes) readCounting(changes[POSTS_SEEN_SETTING_KEY].newValue);
-      });
+      api.storage.onChanged.addListener(onStorageChanged);
     } catch {
       // The extension was reloaded or removed since this page was opened.
+      dispose();
       return;
     }
 
     /** Has the service worker ask the application what is recorded. It says nothing of the page. */
     function askWhatIsRecorded() {
+      if (!ensureLive()) return;
       try {
         api.runtime.sendMessage({ type: RECORDED_CHECK_MESSAGE_TYPE }).catch(() => {});
       } catch {
         // The extension was reloaded or removed since this page was opened.
+        dispose();
       }
     }
 
     function report(message) {
+      if (!ensureLive()) return;
       try {
         api.runtime.sendMessage(message).catch(() => {});
       } catch {
         // The extension was reloaded or removed since this page was opened.
+        dispose();
       }
     }
 
     askWhatIsRecorded();
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") askWhatIsRecorded();
-    });
+    let lastVisibilityCheckAt = 0;
+    onVisibilityChange = () => {
+      if (!ensureLive()) return;
+      if (document.visibilityState === "visible") {
+        const now = Date.now();
+        if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_INTERVAL_MS) return;
+        lastVisibilityCheckAt = now;
+        askWhatIsRecorded();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     /** What a site's own reading gives, or null when the page is not laid out as the reading expects. */
     function read(reading) {
@@ -208,10 +277,9 @@
     }
 
     /**
-     * Follows a click or key press the person made on a gesture's control: reads the
-     * control again once the site has had time to change it, and reports the reaction
-     * when the control has changed over. What it is given to is read now, while the
-     * page still shows it as it was acted on.
+     * Follows a click or key press the person made on a gesture's control: watches the
+     * surrounding scope for DOM transitions (debounced quietly once flipped) with a fallback
+     * deadline, verifies post identity on SPAs, and reports when the control changed over.
      */
     function follow(control, gesture) {
       const subject = read(() => site.subjectOf(control, gesture));
@@ -226,59 +294,125 @@
       };
       if (Array.isArray(subject.media) && subject.media.length > 0) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
       if (subject.words) message.words = subject.words;
-      setTimeout(() => {
-        if (!isRecorded(gesture) && !counting) return;
-        // A site may put another element in the control's place when it changes over.
-        const now = control.isConnected
-          ? control
-          : subject.scope?.isConnected
-            ? read(() => gesture.controlIn?.(subject.scope))
-            : null;
-        if (!now) return;
+
+      const maxWait = site.settleDelay ?? SETTLE_DELAY;
+      let done = false;
+      let quietTimer = null;
+      let fallbackTimer = null;
+      let observer = null;
+
+      function resolveControl() {
+        if (control.isConnected) return control;
+        if (subject.scope?.isConnected) return read(() => gesture.controlIn?.(subject.scope));
+        return null;
+      }
+
+      function cleanup() {
+        if (done) return;
+        done = true;
+        clearTimeout(quietTimer);
+        clearTimeout(fallbackTimer);
+        quietTimer = null;
+        fallbackTimer = null;
+        observer?.disconnect();
+        observer = null;
+        activeFollowCleanups.delete(cleanup);
+      }
+
+      function verify(isFinal) {
+        if (done || !ensureLive()) {
+          cleanup();
+          return;
+        }
+        if (!isRecorded(gesture) && !counting) {
+          cleanup();
+          return;
+        }
+        const now = resolveControl();
+        if (!now) {
+          if (isFinal) cleanup();
+          return;
+        }
+        // Guard against SPA navigation or virtual-list node recycling to a different post.
+        const currentSubject = read(() => site.subjectOf(now, gesture));
+        if (currentSubject?.address !== subject.address) {
+          cleanup();
+          return;
+        }
         const isGiven = read(() => gesture.isGiven(now));
-        if (isGiven === null || isGiven === wasGiven) return;
+        if (isGiven === null || isGiven === wasGiven) {
+          if (isFinal) cleanup();
+          return;
+        }
+        cleanup();
         if (counting) {
           report({ type: REACTION_COUNTED_MESSAGE_TYPE, externalReaction: gesture.externalReaction, address: subject.address, given: isGiven });
         }
         if (isRecorded(gesture)) report({ ...message, given: isGiven });
-      }, site.settleDelay ?? SETTLE_DELAY);
+      }
+
+      function checkTransition() {
+        if (done || !ensureLive()) {
+          cleanup();
+          return;
+        }
+        const now = resolveControl();
+        const isGiven = now ? read(() => gesture.isGiven(now)) : null;
+        if (isGiven !== null && isGiven !== wasGiven) {
+          clearTimeout(quietTimer);
+          quietTimer = setTimeout(() => verify(false), SETTLE_QUIET_MS);
+        } else {
+          clearTimeout(quietTimer);
+          quietTimer = null;
+        }
+      }
+
+      const roots = new Set();
+      if (subject.scope instanceof Node) roots.add(subject.scope);
+      if (control.getRootNode() !== document) roots.add(control.parentNode ?? control);
+      if (!subject.scope) roots.add(control.closest?.(".starring-container") ?? control.parentElement ?? control);
+      if (roots.size > 0 && typeof MutationObserver === "function") {
+        observer = new MutationObserver(checkTransition);
+        for (const root of roots) {
+          observer.observe(root, { attributes: true, childList: true, subtree: true, characterData: true });
+        }
+      }
+
+      activeFollowCleanups.add(cleanup);
+      fallbackTimer = setTimeout(() => verify(true), maxWait);
     }
 
     // Passive, and in the capture phase so the control is read before the site changes it.
-    window.addEventListener(
-      "click",
-      (event) => {
-        if (!isWatching() || !event.isTrusted) return;
-        // The path runs through every tree the click passed, a component's own included.
-        for (const element of event.composedPath()) {
-          if (!(element instanceof Element)) continue;
-          const gesture = site.gestures.find((each) => (counting || isRecorded(each)) && read(() => each.isControl(element)));
-          if (!gesture) continue;
-          follow(element, gesture);
-          return;
-        }
-      },
-      { capture: true, passive: true },
-    );
+    onClick = (event) => {
+      if (!ensureLive() || !isWatching() || !event.isTrusted) return;
+      // The path runs through every tree the click passed, a component's own included.
+      for (const element of event.composedPath()) {
+        if (!(element instanceof Element)) continue;
+        const gesture = site.gestures.find((each) => (counting || isRecorded(each)) && read(() => each.isControl(element)));
+        if (!gesture) continue;
+        follow(element, gesture);
+        return;
+      }
+    };
+    window.addEventListener("click", onClick, { capture: true, passive: true });
 
     // A site may give a gesture a key, which acts on the thing that has the keyboard's attention.
     if (site.gestures.some((gesture) => gesture.key)) {
-      window.addEventListener(
-        "keydown",
-        (event) => {
-          if (!isWatching() || !event.isTrusted || event.repeat) return;
-          if (event.ctrlKey || event.metaKey || event.altKey) return;
-          const gesture = site.gestures.find((each) => each.key === event.key && (counting || isRecorded(each)));
-          if (!gesture) return;
-          const target = event.target;
-          if (!(target instanceof Element) || target.closest("input, textarea, select") || target.isContentEditable) return;
-          const scope = read(() => site.keyScope?.());
-          const control = scope ? read(() => gesture.controlIn?.(scope)) : null;
-          if (control) follow(control, gesture);
-        },
-        { capture: true, passive: true },
-      );
+      onKeyDown = (event) => {
+        if (!ensureLive() || !isWatching() || !event.isTrusted || event.repeat) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const gesture = site.gestures.find((each) => each.key === event.key && (counting || isRecorded(each)));
+        if (!gesture) return;
+        const target = event.target;
+        if (!(target instanceof Element) || target.closest("input, textarea, select") || target.isContentEditable) return;
+        const scope = read(() => site.keyScope?.());
+        const control = scope ? read(() => gesture.controlIn?.(scope)) : null;
+        if (control) follow(control, gesture);
+      };
+      window.addEventListener("keydown", onKeyDown, { capture: true, passive: true });
     }
+
+    globalThis.__ulbReactionWatcher = handle;
   }
 
   /**
@@ -287,9 +421,9 @@
    * one has been seen gathers its address for the service worker, once for the page.
    * A site with no `posts` has nothing counted.
    */
-  function countsPostsSeen(site, report) {
+  function countsPostsSeen(site, report, ensureLive) {
     const posts = site.posts;
-    if (!posts || typeof IntersectionObserver !== "function") return { start() {}, stop() {} };
+    if (!posts || typeof IntersectionObserver !== "function") return { start() {}, stop() {}, dispose() {} };
     /** The posts on the screen enough to be seen, each with the timer that counts it. */
     const onScreen = new Map();
     /** The addresses this page has gathered, and those not yet sent. */
@@ -298,10 +432,23 @@
     let gatheringTimer = null;
     let intersections = null;
     let additions = null;
+    const pendingAdded = new Set();
+    const pendingRemoved = new Set();
+    let flushHandle = null;
+    let usesIdleCallback = false;
+
+    function cancelScheduledFlush() {
+      if (flushHandle === null) return;
+      if (usesIdleCallback && typeof cancelIdleCallback === "function") cancelIdleCallback(flushHandle);
+      else if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(flushHandle);
+      else clearTimeout(flushHandle);
+      flushHandle = null;
+    }
 
     function send() {
       clearTimeout(gatheringTimer);
       gatheringTimer = null;
+      if (!ensureLive()) return;
       while (gathered.length > 0) {
         report({ type: POSTS_SEEN_MESSAGE_TYPE, site: site.identifier, addresses: gathered.slice(0, MAXIMUM_SEEN_ADDRESSES) });
         gathered = gathered.slice(MAXIMUM_SEEN_ADDRESSES);
@@ -309,9 +456,9 @@
     }
 
     function gather(post) {
-      // It stays observed: a page may later show another post in the same element.
       onScreen.delete(post);
-      if (!post.isConnected) return;
+      intersections?.unobserve(post);
+      if (!ensureLive() || !post.isConnected) return;
       let address = null;
       try {
         address = posts.addressOf(post) ?? null;
@@ -319,6 +466,9 @@
         address = null;
       }
       if (!address || counted.has(address)) return;
+      if (counted.size >= MAXIMUM_COUNTED_ADDRESSES) {
+        counted.delete(counted.values().next().value);
+      }
       counted.add(address);
       gathered.push(address);
       gatheringTimer ??= setTimeout(send, SEEN_GATHERING);
@@ -339,7 +489,12 @@
     /** The posts an added or removed node is or holds. */
     function postsIn(node) {
       if (!(node instanceof Element)) return [];
-      return node.matches(posts.selector) ? [node, ...node.querySelectorAll(posts.selector)] : [...node.querySelectorAll(posts.selector)];
+      const selfMatches = node.matches(posts.selector);
+      if (node.childElementCount === 0 || LEAF_TAGS.has(node.tagName.toUpperCase())) {
+        return selfMatches ? [node] : [];
+      }
+      const inside = node.querySelectorAll(posts.selector);
+      return selfMatches ? [node, ...inside] : [...inside];
     }
 
     function observe(node) {
@@ -356,8 +511,37 @@
       }
     }
 
+    function flushMutations() {
+      flushHandle = null;
+      if (!ensureLive() || !intersections) {
+        pendingAdded.clear();
+        pendingRemoved.clear();
+        return;
+      }
+      for (const node of pendingRemoved) forget(node);
+      pendingRemoved.clear();
+      for (const node of pendingAdded) {
+        if (node.isConnected) observe(node);
+      }
+      pendingAdded.clear();
+    }
+
+    function scheduleFlush() {
+      if (flushHandle !== null) return;
+      if (typeof requestIdleCallback === "function") {
+        usesIdleCallback = true;
+        flushHandle = requestIdleCallback(flushMutations, { timeout: 100 });
+      } else if (typeof requestAnimationFrame === "function") {
+        usesIdleCallback = false;
+        flushHandle = requestAnimationFrame(flushMutations);
+      } else {
+        usesIdleCallback = false;
+        flushHandle = setTimeout(flushMutations, 16);
+      }
+    }
+
     function shownAgain() {
-      if (!intersections) return;
+      if (!ensureLive() || !intersections) return;
       if (document.visibilityState === "visible") {
         for (const [post, timer] of onScreen) if (timer === null) onScreen.set(post, startTimer(post));
       } else {
@@ -370,14 +554,35 @@
       }
     }
 
+    function onPageHide() {
+      send();
+    }
+
     document.addEventListener("visibilitychange", shownAgain);
-    window.addEventListener("pagehide", () => send());
+    window.addEventListener("pagehide", onPageHide);
+
+    function stop() {
+      if (!intersections) return;
+      cancelScheduledFlush();
+      pendingAdded.clear();
+      pendingRemoved.clear();
+      intersections.disconnect();
+      additions.disconnect();
+      intersections = null;
+      additions = null;
+      for (const timer of onScreen.values()) clearTimeout(timer);
+      onScreen.clear();
+      gathered = [];
+      clearTimeout(gatheringTimer);
+      gatheringTimer = null;
+    }
 
     return {
       start() {
-        if (intersections) return;
+        if (intersections || !ensureLive()) return;
         intersections = new IntersectionObserver(
           (entries) => {
+            if (!ensureLive()) return;
             for (const entry of entries) {
               const post = entry.target;
               if (isSeen(entry)) {
@@ -388,33 +593,39 @@
               }
             }
           },
-          { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] },
+          { threshold: [0, 0.5] },
         );
         additions = new MutationObserver((records) => {
+          if (!ensureLive()) return;
           for (const record of records) {
-            for (const node of record.removedNodes) forget(node);
-            for (const node of record.addedNodes) observe(node);
+            for (const node of record.removedNodes) {
+              if (node instanceof Element) {
+                pendingAdded.delete(node);
+                pendingRemoved.add(node);
+              }
+            }
+            for (const node of record.addedNodes) {
+              if (node instanceof Element) {
+                pendingRemoved.delete(node);
+                pendingAdded.add(node);
+              }
+            }
           }
+          if (pendingAdded.size > 0 || pendingRemoved.size > 0) scheduleFlush();
         });
         const begin = () => {
-          if (!intersections) return;
+          if (!intersections || !ensureLive()) return;
           observe(document.documentElement);
           additions.observe(document.documentElement, { childList: true, subtree: true });
         };
         if (document.documentElement) begin();
         else document.addEventListener("DOMContentLoaded", begin, { once: true });
       },
-      stop() {
-        if (!intersections) return;
-        intersections.disconnect();
-        additions.disconnect();
-        intersections = null;
-        additions = null;
-        for (const timer of onScreen.values()) clearTimeout(timer);
-        onScreen.clear();
-        gathered = [];
-        clearTimeout(gatheringTimer);
-        gatheringTimer = null;
+      stop,
+      dispose() {
+        stop();
+        document.removeEventListener("visibilitychange", shownAgain);
+        window.removeEventListener("pagehide", onPageHide);
       },
     };
   }

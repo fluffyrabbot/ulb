@@ -24,11 +24,11 @@ import LikeButtonHost
             temporaryStore = try TemporaryStore()
             try temporaryStore.store.prepareReactions()
             (preferences, removePreferences) = try temporaryPreferences()
-            catalog = ReactionCatalog(store: temporaryStore.store, preferences: preferences)
+            catalog = ReactionCatalog(store: temporaryStore.store, settings: temporaryStore.settings)
             clickController = ClickController(
                 preferences: preferences, captureController: CaptureController(store: temporaryStore.store)
             )
-            recordingController = RecordingController(preferences: preferences)
+            recordingController = RecordingController(settings: temporaryStore.settings, preferences: preferences)
             let rates = ReactionRateModel(file: ReactionRateFile(url: temporaryStore.directory.appending(path: "reaction-rates.json")))
             window = SettingsWindow(
                 catalog: catalog, clickController: clickController, recordingController: recordingController, rates: rates
@@ -319,7 +319,7 @@ import LikeButtonHost
     @Test func howReactionsAreDrawnIsTheCatalogsOwnSetting() throws {
         let fixture = try Fixture()
         fixture.catalog.symbolStyle = .icons
-        #expect(fixture.preferences.symbolStyle == .icons)
+        #expect(fixture.temporaryStore.settings.read().symbolStyle == .icons)
     }
 
     @Test func registeringWithTheBrowsersSaysWhatCameOfIt() {
@@ -400,8 +400,8 @@ import LikeButtonHost
         try await settle(fixture.window) { fixture.window.frame.height < withNotice.height }
         #expect(fixture.window.frame.height < withNotice.height)
         #expect(!fixture.recordingController.showsNotice)
-        #expect(fixture.preferences.recordingChoice.recorded == [])
-        #expect(fixture.preferences.recordingChoice.included == ExternalReaction.allCases)
+        #expect(fixture.temporaryStore.settings.read().recordingChoice.recorded == [])
+        #expect(fixture.temporaryStore.settings.read().recordingChoice.included == ExternalReaction.allCases)
     }
 
     @Test func everyPaneIsDrawnInTheWindow() async throws {
@@ -419,7 +419,7 @@ import LikeButtonHost
         try temporary.store.prepareReactions()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let clickController = ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store))
         var openings = 0
         let window = SettingsWindow(catalog: catalog, clickController: clickController, chooseReactions: { openings += 1 }) {

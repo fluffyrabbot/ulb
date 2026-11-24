@@ -36,7 +36,7 @@ import Testing
         #expect(temporary.store.reactionOrder() == Reaction.standard.map(\.id))
     }
 
-    @Test func folderNamedByAStandardTitleAloneIsRenamedToCarryItsEmojiAndKeepsItsItems() throws {
+    @Test func userMadeFolderNamedByAStandardTitlePreservesItsNameAndItems() throws {
         let temporary = try TemporaryStore()
         let root = temporary.store.rootDirectory
         try FileManager.default.removeItem(at: root)
@@ -44,23 +44,11 @@ import Testing
         try Data("kept".utf8).write(to: folder(temporary, "Love").appending(path: "note.txt"))
 
         let reactions = try temporary.store.prepareReactions()
-        #expect(reactions.map(\.folderName) == ["❤️ Love"])
-        #expect(reactions.first?.id == "heart")
-        #expect(reactions.first?.icon == ReactionIcon(name: "heart", tint: .red))
-        #expect(try temporary.store.items().map(\.id) == ["❤️ Love/note.txt"])
-    }
-
-    @Test func aStoreFromBeforeEmojiKeepsTheStandardOrderNotTheOrderOfNames() throws {
-        let temporary = try TemporaryStore()
-        let root = temporary.store.rootDirectory
-        try FileManager.default.removeItem(at: root)
-        for name in ["Zebra", "Funny", "Read Later", "Favorite", "Love", "Like"] {
-            try FileManager.default.createDirectory(at: folder(temporary, name), withIntermediateDirectories: true)
-        }
-        // Sorted by name, "❤️ Love" would come before "👍 Like".
-        let reactions = try temporary.store.prepareReactions()
-        #expect(reactions.map(\.id) == Reaction.standard.map(\.id) + ["zebra"])
+        #expect(reactions.map(\.folderName) == ["Love"])
+        #expect(temporary.names(in: folder(temporary, "Love")).contains(".reaction.json"))
+        #expect(temporary.names(in: root).contains(".reaction-order"))
         #expect(temporary.store.reactionOrder() == reactions.map(\.id))
+        #expect(try temporary.store.items().map(\.id) == ["Love/note.txt"])
     }
 
     @Test func aFolderMadeInTheFinderIsAReactionWhoseIdentifierSurvivesARename() throws {
@@ -148,7 +136,7 @@ import Testing
         #expect(updated.folderName == "😍 Adore")
         #expect(temporary.store.reactions().first { $0.id == "heart" } == updated)
         #expect(try temporary.store.items().map(\.reactionIdentifier) == ["heart"])
-        #expect(try temporary.store.items().first?.id.hasPrefix("😍 Adore/") == true)
+        #expect(try temporary.store.items().first?.id.rawValue.hasPrefix("😍 Adore/") == true)
         // A change of case alone is a rename too.
         var lower = updated
         lower.title = "adore"
@@ -200,7 +188,7 @@ import Testing
         let temporary = try TemporaryStore()
         try temporary.store.removeReaction("bookmark")
         let added = try temporary.store.addReaction(emoji: nil, title: "Cafe\u{301}", icon: icon)
-        #expect(Array(added.id.unicodeScalars) == Array("caf\u{E9}".unicodeScalars))
+        #expect(Array(added.id.rawValue.unicodeScalars) == Array("caf\u{E9}".unicodeScalars))
         #expect(Array(added.folderName.unicodeScalars) == Array("Caf\u{E9}".unicodeScalars))
     }
 
@@ -257,37 +245,40 @@ import Testing
             try FileManager.default.removeItem(at: temporary.store.rootDirectory)
             try FileManager.default.createDirectory(at: temporary.store.rootDirectory, withIntermediateDirectories: true)
             let root = temporary.store.rootDirectory
-            let read = await withTaskGroup(of: [String].self) { group in
+            let read = await withTaskGroup(of: [ReactionID].self) { group in
                 for _ in 1...8 {
                     group.addTask {
                         let store = ItemStore(rootDirectory: root)
                         return ((try? store.prepareReactions()) ?? store.reactions()).map(\.id)
                     }
                 }
-                var all: [[String]] = []
+                var all: [[ReactionID]] = []
                 for await identifiers in group { all.append(identifiers) }
                 return all
             }
             #expect(read.allSatisfy { $0 == Reaction.standard.map(\.id) }, "\(read)")
             #expect(temporary.store.reactionOrder() == Reaction.standard.map(\.id))
-            #expect(!temporary.names(in: root).contains(ItemStore.preparationLockName))
         }
     }
 
-    @Test func aPreparationLockLeftByAProcessThatDiedIsRemoved() throws {
+    @Test func existingStoreLockFileDoesNotBlockPreparationAndReEntrancySucceeds() throws {
         let temporary = try TemporaryStore()
         let root = temporary.store.rootDirectory
         try FileManager.default.removeItem(at: root)
-        let lock = root.appending(path: ItemStore.preparationLockName, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let lock = root.appending(path: ItemStore.storeLockFileName)
+        try Data("stale".utf8).write(to: lock)
         try FileManager.default.setAttributes(
-            [.modificationDate: Date().addingTimeInterval(-2 * ItemStore.stalePreparationLockAge)],
+            [.modificationDate: Date.distantPast],
             ofItemAtPath: lock.path(percentEncoded: false)
         )
-        let started = Date()
         #expect(try temporary.store.prepareReactions() == Reaction.standard)
-        #expect(Date().timeIntervalSince(started) < ItemStore.preparationLockWait / 2)
-        #expect(!temporary.names(in: root).contains(ItemStore.preparationLockName))
+        let reentrant = try temporary.store.withStoreLock {
+            try temporary.store.withStoreLock {
+                try temporary.store.prepareReactions()
+            }
+        }
+        #expect(reentrant == Reaction.standard)
     }
 
     @Test func aStoreIsReadWholeWhileAnotherProcessTakesAndLeavesItsLock() async throws {
@@ -297,19 +288,19 @@ import Testing
         let temporary = try TemporaryStore()
         let store = temporary.store
         let expected = try store.prepareReactions().map(\.id)
-        let read = await withTaskGroup(of: Set<[String]>.self) { group in
+        let read = await withTaskGroup(of: Set<[ReactionID]>.self) { group in
             group.addTask {
-                for _ in 1...300 { try? store.withPreparationLock {} }
+                for _ in 1...300 { try? store.withStoreLock {} }
                 return []
             }
             for _ in 1...4 {
                 group.addTask {
-                    var read = Set<[String]>()
+                    var read = Set<[ReactionID]>()
                     for _ in 1...150 { read.insert(store.reactions().map(\.id)) }
                     return read
                 }
             }
-            var all = Set<[String]>()
+            var all = Set<[ReactionID]>()
             for await some in group { all.formUnion(some) }
             return all
         }
@@ -385,7 +376,7 @@ import Testing
         #expect(!temporary.store.reactions().contains { $0.id == love.id })
         let prefix = ItemStore.datePrefix(of: date)
         let items = try temporary.store.items()
-        #expect(items.map(\.id).sorted() == ["👍 Like/\(prefix) same 2.txt", "👍 Like/\(prefix) same.txt", "👍 Like/put in by hand.pdf"])
+        #expect(items.map(\.id.rawValue).sorted() == ["👍 Like/\(prefix) same 2.txt", "👍 Like/\(prefix) same.txt", "👍 Like/put in by hand.pdf"])
         // Moved items keep their record.
         #expect(items.filter { $0.payload == .text("same") }.allSatisfy { $0.provenance.method == .drop })
         // One that had none is given the date it was read with, where a move would make it today's.

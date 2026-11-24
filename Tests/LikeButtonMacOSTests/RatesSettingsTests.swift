@@ -16,20 +16,21 @@ import LikeButtonHost
     }
 
     @Test func theCountIsOffUntilTurnedOnAndTheHostReadsWhatThePaneSets() throws {
+        let (settings, removeSettings) = try temporaryHostSettings()
+        defer { removeSettings() }
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        let recording = RecordingController(preferences: preferences)
+        let recording = RecordingController(settings: settings, preferences: preferences)
         #expect(recording.countsPostsSeen == false)
-        #expect(preferences.recordingChoice == .everything)
+        #expect(settings.read().recordingChoice == .everything)
 
         recording.countsPostsSeen = true
-        #expect(preferences.recordingChoice.countsPostsSeen)
+        #expect(settings.read().recordingChoice.countsPostsSeen)
         // The record is a choice apart, and stays as it was.
-        #expect(preferences.recordingChoice.recorded == ExternalReaction.allCases)
-        nonisolated(unsafe) let defaults = preferences.defaults
-        #expect(RecordingSetting.ofApplication(defaults: { defaults }, settingsDidChange: {}).choice().countsPostsSeen)
+        #expect(settings.read().recordingChoice.recorded == ExternalReaction.allCases)
+        #expect(settings.recordingSetting().choice().countsPostsSeen)
 
-        try RecordingSetting.ofApplication(defaults: { defaults }, settingsDidChange: {}).setCountingPostsSeen(false)
+        try settings.recordingSetting().setCountingPostsSeen(false)
         recording.settingsDidChangeElsewhere()
         #expect(recording.countsPostsSeen == false)
     }
@@ -85,13 +86,13 @@ import LikeButtonHost
             try file.add(SeenCount(day: day.adding(days: offset), site: .x, seen: seen, given: [.likeOnX: likes, .bookmarkOnX: 1]))
             try file.add(SeenCount(day: day.adding(days: offset), site: .bluesky, seen: seen / 4, given: [.likeOnBluesky: likes / 2]))
         }
-        let recording = RecordingController(preferences: preferences)
+        let recording = RecordingController(settings: temporary.settings, preferences: preferences)
         recording.countsPostsSeen = true
         let rates = ReactionRateModel(file: file)
         /// A Settings window showing the Rates pane over the counts given, laid out.
         func ratesWindow(_ rates: ReactionRateModel) async throws -> SettingsWindow {
             let window = SettingsWindow(
-                catalog: ReactionCatalog(store: temporary.store, preferences: preferences),
+                catalog: ReactionCatalog(store: temporary.store, settings: temporary.settings),
                 clickController: ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store)),
                 recordingController: recording,
                 rates: rates

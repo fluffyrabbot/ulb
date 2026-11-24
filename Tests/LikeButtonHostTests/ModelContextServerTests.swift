@@ -84,6 +84,14 @@ import Testing
         let noTool = try answer(server, ["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "remove"]])
         #expect((noTool["error"] as? [String: Any])?["code"] as? Int == -32602)
 
+        let emptyBatch = try #require(server.reply(to: Data("[]".utf8)))
+        let emptyBatchError = try #require(try JSONSerialization.jsonObject(with: emptyBatch) as? [String: Any])
+        #expect((emptyBatchError["error"] as? [String: Any])?["code"] as? Int == -32600)
+
+        let nullId = try answer(server, ["jsonrpc": "2.0", "id": NSNull(), "method": "ping"])
+        #expect((nullId["error"] as? [String: Any])?["code"] as? Int == -32600)
+        #expect(nullId["id"] is NSNull)
+
         let pong = try answer(server, ["jsonrpc": "2.0", "id": 3, "method": "ping"])
         #expect((pong["result"] as? [String: Any])?.isEmpty == true)
     }
@@ -121,7 +129,7 @@ import Testing
 
         let list = try structured(call(server(temporary), "reactions"))
         let reactions = try #require(list["reactions"] as? [[String: Any]])
-        let loveSummary = try #require(reactions.first { $0["identifier"] as? String == love.id })
+        let loveSummary = try #require(reactions.first { ($0["identifier"] as? String) == love.id.rawValue })
         #expect(loveSummary["itemCount"] as? Int == 2)
         #expect(loveSummary["isExternal"] as? Bool == false)
         let xSummary = try #require(reactions.first { $0["identifier"] as? String == "x-like" })
@@ -152,7 +160,7 @@ import Testing
         #expect((items.first?["text"] as? String)?.count == ModelContextServer.listedTextLimit)
         #expect(items.first?["isTextShortened"] as? Bool == true)
 
-        let links = try structured(call(server, "items", ["kind": "link", "site": "github.com", "reaction": love.id]))
+        let links = try structured(call(server, "items", ["kind": "link", "site": "github.com", "reaction": love.id.rawValue]))
         #expect(links["total"] as? Int == 1)
         #expect(((links["items"] as? [[String: Any]])?.first?["url"] as? String) == "https://github.com/a/b")
     }
@@ -163,8 +171,8 @@ import Testing
         let first = try temporary.store.save(Capture(content: .text("first")), reaction: like, method: .drop, date: date)
         let second = try temporary.store.save(Capture(content: .text("second")), reaction: like, method: .drop, date: date.addingTimeInterval(86_400))
         let server = server(temporary)
-        func ids(_ arguments: [String: Any]) throws -> [String] {
-            try (structured(call(server, "items", arguments))["items"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        func ids(_ arguments: [String: Any]) throws -> [ItemID] {
+            try (structured(call(server, "items", arguments))["items"] as? [[String: Any]] ?? []).compactMap { ($0["id"] as? String).map(ItemID.init(rawValue:)) }
         }
         #expect(try ids(["since": "2027-01-16"]) == [second.id])
         #expect(try ids(["until": "2027-01-15"]) == [first.id])
@@ -178,6 +186,8 @@ import Testing
         #expect(try errorText(call(server, "items", ["reaction": "nothing"])).contains("reactions tool"))
         #expect(try errorText(call(server, "items", ["kind": "images"])).contains("image, video, link, text, file"))
         #expect(try errorText(call(server, "items", ["limit": 0])).contains("limit"))
+        #expect(try errorText(call(server, "items", ["limit": true])).contains("limit"))
+        #expect(try errorText(call(server, "items", ["offset": false])).contains("offset"))
         #expect(try errorText(call(server, "items", ["limit": 2.5])).contains("limit"))
         #expect(try errorText(call(server, "items", ["since": "yesterday"])).contains("ISO 8601"))
         #expect(try errorText(call(server, "items", ["words": 3])).contains("words"))
@@ -194,11 +204,11 @@ import Testing
         )
         let server = server(temporary)
 
-        let textResult = try call(server, "item", ["id": text.id])
+        let textResult = try call(server, "item", ["id": text.id.rawValue])
         #expect(try structured(textResult)["text"] as? String == long)
         #expect((textResult["content"] as? [[String: Any]])?.count == 1)
 
-        let imageResult = try call(server, "item", ["id": image.id])
+        let imageResult = try call(server, "item", ["id": image.id.rawValue])
         #expect(try structured(imageResult)["kind"] as? String == "image")
         let content = try #require(imageResult["content"] as? [[String: Any]])
         #expect(content.count == 2)

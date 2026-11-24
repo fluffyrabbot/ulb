@@ -6,13 +6,18 @@ import UniformTypeIdentifiers
 /// What the sidebar lists under Given Elsewhere: a reaction by itself, or a group with
 /// the reactions shown together in it.
 enum ExternalReactionEntry: Identifiable, Equatable {
+    enum EntryID: Hashable, Sendable {
+        case reaction(ReactionID)
+        case group(ReactionGroupID)
+    }
+
     case reaction(Reaction)
     case group(ReactionGroup, members: [Reaction])
 
-    var id: String {
+    var id: EntryID {
         switch self {
-        case .reaction(let reaction): reaction.id
-        case .group(let group, _): group.id
+        case .reaction(let reaction): .reaction(reaction.id)
+        case .group(let group, _): .group(group.id)
         }
     }
 
@@ -24,7 +29,7 @@ enum ExternalReactionEntry: Identifiable, Equatable {
     }
 
     /// The reactions the entry stands for.
-    var reactionIdentifiers: [String] {
+    var reactionIdentifiers: [ReactionID] {
         switch self {
         case .reaction(let reaction): [reaction.id]
         case .group(_, let members): members.map(\.id)
@@ -42,7 +47,7 @@ extension History {
     /// in the catalog's order, with a group where the first of its reactions would be.
     var externalReactionEntries: [ExternalReactionEntry] {
         let groups = catalog.groups
-        var listed = Set<String>()
+        var listed = Set<ReactionGroupID>()
         var entries: [ExternalReactionEntry] = []
         for reaction in catalog.externalReactions {
             guard let group = groups.first(where: { $0.members.contains(reaction.id) }) else {
@@ -56,21 +61,21 @@ extension History {
     }
 
     /// The entry a group is listed as, or nil when there is no such group.
-    func entry(ofGroup identifier: String) -> ExternalReactionEntry? {
+    func entry(ofGroup identifier: ReactionGroupID) -> ExternalReactionEntry? {
         externalReactionEntries.first { entry in
             if case .group(let group, _) = entry { group.id == identifier } else { false }
         }
     }
 
     /// The group a reaction is shown in, if any.
-    func group(holding reactionIdentifier: String) -> ReactionGroup? {
+    func group(holding reactionIdentifier: ReactionID) -> ReactionGroup? {
         catalog.groups.first { $0.members.contains(reactionIdentifier) }
     }
 
     /// Shows reactions together with another, as a drag of their row onto its row does.
     /// The window goes on showing what it showed: a group that was dropped and is one
     /// no longer gives way to the group it joined.
-    func groupReactions(_ identifiers: [String], with target: String) throws {
+    func groupReactions(_ identifiers: [ReactionID], with target: ReactionID) throws {
         let shown = section
         let grouped = try store.groupReactions(identifiers, with: target)
         catalog.reload()
@@ -79,7 +84,7 @@ extension History {
 
     /// Takes a reaction out of its group. When that leaves the group shown with one
     /// reaction, which is no group, the window shows that reaction.
-    func removeReactionFromGroup(_ reactionIdentifier: String) throws {
+    func removeReactionFromGroup(_ reactionIdentifier: ReactionID) throws {
         let group = group(holding: reactionIdentifier)
         try store.removeReactionFromGroup(reactionIdentifier)
         catalog.reload()
@@ -87,7 +92,7 @@ extension History {
     }
 
     /// Parts a group. The window, when it showed the group, shows the first of its reactions.
-    func removeReactionGroup(_ identifier: String) throws {
+    func removeReactionGroup(_ identifier: ReactionGroupID) throws {
         let group = catalog.groups.first { $0.id == identifier }
         try store.removeReactionGroup(identifier)
         catalog.reload()
@@ -95,24 +100,24 @@ extension History {
     }
 
     /// Has the window show a reaction of a group it showed, when the group is gone.
-    private func showReaction(of group: ReactionGroup?, otherThan removed: String?) {
+    private func showReaction(of group: ReactionGroup?, otherThan removed: ReactionID?) {
         guard let group, section == .group(group.id), entry(ofGroup: group.id) == nil else { return }
         section = group.members.first { $0 != removed }.map(HistorySection.reaction) ?? .all
     }
 
-    func draggedReactionsData(_ identifiers: [String]) -> Data {
+    func draggedReactionsData(_ identifiers: [ReactionID]) -> Data {
         (try? JSONEncoder().encode(identifiers)) ?? Data()
     }
 
     /// The reactions a drag's data names, of those that hold records of external reactions.
-    func reactionIdentifiers(inDraggedReactionsData data: Data) -> [String] {
+    func reactionIdentifiers(inDraggedReactionsData data: Data) -> [ReactionID] {
         let external = Set(catalog.externalReactions.map(\.id))
-        return ((try? JSONDecoder().decode([String].self, from: data)) ?? []).filter(external.contains)
+        return ((try? JSONDecoder().decode([ReactionID].self, from: data)) ?? []).filter(external.contains)
     }
 }
 
 extension HistoryActions {
-    static func groupReactions(_ identifiers: [String], with target: String, in history: History) {
+    static func groupReactions(_ identifiers: [ReactionID], with target: ReactionID, in history: History) {
         guard !identifiers.isEmpty else { return }
         perform { try history.groupReactions(identifiers, with: target) }
     }
@@ -128,7 +133,7 @@ extension HistoryActions {
     /// Groups the reactions a drag within the sidebar carries with the reaction they
     /// are dropped on. Returns whether the drag carries any, which is known before they
     /// are read.
-    static func groupReactions(draggedIn providers: [NSItemProvider], with target: String, in history: History) -> Bool {
+    static func groupReactions(draggedIn providers: [NSItemProvider], with target: ReactionID, in history: History) -> Bool {
         let type = History.draggedReactionsType.identifier
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else { return false }
         _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
@@ -151,11 +156,11 @@ extension HistoryActions {
 struct ExternalReactionRows: View {
     @Bindable var history: History
     /// The reaction or group a drag of a row is over.
-    @State private var dropTarget: String?
+    @State private var dropTarget: ExternalReactionEntry.EntryID?
     /// The reactions the row being dragged stands for.
-    @State private var draggedIdentifiers: [String] = []
+    @State private var draggedIdentifiers: [ReactionID] = []
     /// The groups whose reactions are listed under them.
-    @State private var expandedGroups: Set<String> = []
+    @State private var expandedGroups: Set<ReactionGroupID> = []
 
     var body: some View {
         let entries = history.externalReactionEntries
@@ -195,7 +200,7 @@ struct ExternalReactionRows: View {
 
     /// Whether a drag is over a row, as a drop destination reports it. A row is not a
     /// destination for itself, nor for what is already shown with it.
-    private func isDropTarget(_ identifier: String, standingFor reactions: [String]) -> Binding<Bool> {
+    private func isDropTarget(_ identifier: ExternalReactionEntry.EntryID, standingFor reactions: [ReactionID]) -> Binding<Bool> {
         Binding(
             get: { dropTarget == identifier },
             set: { isOver in
@@ -208,7 +213,7 @@ struct ExternalReactionRows: View {
         )
     }
 
-    private func dragProvider(of identifiers: [String]) -> NSItemProvider {
+    private func dragProvider(of identifiers: [ReactionID]) -> NSItemProvider {
         draggedIdentifiers = identifiers
         let provider = NSItemProvider()
         let dragged = history.draggedReactionsData(identifiers)
@@ -221,7 +226,7 @@ struct ExternalReactionRows: View {
 
     /// The other rows a row can be shown together with, as its menu offers them.
     @ViewBuilder
-    private func groupingMenu(of identifiers: [String], among entries: [ExternalReactionEntry]) -> some View {
+    private func groupingMenu(of identifiers: [ReactionID], among entries: [ExternalReactionEntry]) -> some View {
         let others = entries.filter { !Set(identifiers).isSubset(of: $0.reactionIdentifiers) }
         if !others.isEmpty {
             Menu("Group With") {
@@ -251,11 +256,11 @@ struct ExternalReactionRows: View {
             .itemProvider { dragProvider(of: [reaction.id]) }
             .onDrop(
                 of: [History.draggedReactionsType],
-                isTargeted: isDropTarget(reaction.id, standingFor: group?.members ?? [reaction.id])
+                isTargeted: isDropTarget(.reaction(reaction.id), standingFor: group?.members ?? [reaction.id])
             ) { providers in
                 HistoryActions.groupReactions(draggedIn: providers, with: reaction.id, in: history)
             }
-            .listRowBackground(dropTarget == reaction.id ? HistorySidebar.dropHighlight : nil)
+            .listRowBackground(dropTarget == .reaction(reaction.id) ? HistorySidebar.dropHighlight : nil)
             .tag(HistorySection.reaction(reaction.id))
             .contextMenu {
                 Button("Review") { history.beginReview(of: .reaction(reaction.id)) }
@@ -280,10 +285,10 @@ struct ExternalReactionRows: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .itemProvider { dragProvider(of: group.members) }
-            .onDrop(of: [History.draggedReactionsType], isTargeted: isDropTarget(group.id, standingFor: group.members)) { providers in
+            .onDrop(of: [History.draggedReactionsType], isTargeted: isDropTarget(.group(group.id), standingFor: group.members)) { providers in
                 HistoryActions.groupReactions(draggedIn: providers, with: group.members[0], in: history)
             }
-            .listRowBackground(dropTarget == group.id ? HistorySidebar.dropHighlight : nil)
+            .listRowBackground(dropTarget == .group(group.id) ? HistorySidebar.dropHighlight : nil)
             .tag(HistorySection.group(group.id))
             .contextMenu {
                 Button("Review") { history.beginReview(of: .group(group.id)) }

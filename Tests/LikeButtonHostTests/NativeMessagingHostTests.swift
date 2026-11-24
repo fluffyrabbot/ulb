@@ -2,6 +2,9 @@ import Foundation
 import Testing
 import LikeButtonCore
 @testable import LikeButtonHost
+#if canImport(Network)
+import Network
+#endif
 
 @Suite struct NativeMessageFramingTests {
     private func pipe(holding data: Data) throws -> FileHandle {
@@ -218,20 +221,21 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         let reply = await host(temporary).reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
         #expect(reply.ok)
-        #expect(reply.reactions?.map(\.id) == Reaction.standard.map(\.id))
+        #expect(reply.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
         #expect(reply.reactions?.map(\.menuTitle) == ["👍 Like", "❤️ Love", "⭐️ Favorite", "🔖 Read Later", "😂 Funny"])
         // Drawn as emoji, a reaction with an emoji needs no picture.
         #expect(reply.reactions?.allSatisfy { $0.picture == nil } == true)
         #expect(reply.revision?.wholeMatch(of: /[0-9a-f]{16}/) != nil)
     }
 
-    @Test func theRevisionIsTheSameForTheSameReactionsAndPaddedToSixteenDigits() {
-        let reactions = [BrowserReaction(id: "heart", title: "Love", symbol: "❤️", menuTitle: "❤️ Love")]
-        #expect(NativeMessagingHost.revision(of: reactions) == NativeMessagingHost.revision(of: reactions))
-        #expect(NativeMessagingHost.revision(of: reactions) != NativeMessagingHost.revision(of: []))
-        // The FNV-1a hash of the two bytes of an empty list, worked out apart from this
-        // code, which every platform must agree on.
-        #expect(NativeMessagingHost.revision(of: []) == "09612b07b5ecb5a5")
+    @Test func theRevisionIsTheSameForTheSameReactionsAndPaddedToSixteenDigits() throws {
+        let temporary = try TemporaryStore()
+        let reactions = temporary.store.reactions()
+        let baseline = NativeMessagingHost.revision(of: reactions, style: .emoji, in: temporary.store)
+        #expect(baseline.wholeMatch(of: /[0-9a-f]{16}/) != nil)
+        #expect(NativeMessagingHost.revision(of: reactions, style: .emoji, in: temporary.store) == baseline)
+        #expect(NativeMessagingHost.revision(of: reactions, style: .icons, in: temporary.store) != baseline)
+        #expect(NativeMessagingHost.revision(of: [], style: .emoji, in: temporary.store).wholeMatch(of: /[0-9a-f]{16}/) != nil)
     }
 
     @Test func drawnAsIconsEachReactionIsATintedSVGAndMenusShowTitlesAlone() async throws {
@@ -361,7 +365,7 @@ import LikeButtonCore
         #expect(try temporary.store.items().map(\.reactionIdentifier) == ["x-bookmark"])
         // Neither is offered to the browser to save under.
         let list = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id))
+        #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
     }
 
     /// A pin is its picture: the application fetches it from the site's own host for
@@ -434,7 +438,7 @@ import LikeButtonCore
         #expect(fetched.values.isEmpty)
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .link(URL(string: "https://github.com/swiftlang/swift")!))
-        #expect(item.id.hasPrefix("🌟 Starred on GitHub/"))
+        #expect(item.id.rawValue.hasPrefix("🌟 Starred on GitHub/"))
     }
 
     /// A like of a post with pictures and a video keeps a copy of each, fetched together
@@ -529,11 +533,11 @@ import LikeButtonCore
             #expect(refused.outcome == .failure(.notSubject), "\(other.rawValue) at \(address)")
         }
         let items = try temporary.store.items()
-        #expect(Set(items.map(\.reactionIdentifier)) == Set(addresses.map(\.0.rawValue)))
+        #expect(Set(items.map(\.reactionIdentifier.rawValue)) == Set(addresses.map(\.0.rawValue)))
         #expect(items.count == addresses.count)
         // None of them is offered to the browser to save under.
         let list = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
-        #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id))
+        #expect(list.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
     }
 
     @Test func aReportForAnAddressThatIsNoPostRecordsNothing() async throws {
@@ -590,7 +594,7 @@ import LikeButtonCore
         #expect(off.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(off.includedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(off.recordsExternalReactions == true)
-        #expect(off.revision == NativeMessagingHost.revision(of: host.browserReactions()))
+        #expect(off.revision == NativeMessagingHost.revision(of: temporary.store.reactions(), style: .emoji, in: temporary.store))
         // It is kept: a host started for the next request reads it.
         #expect(await self.host(temporary).reply(to: list).recordedExternalReactions == everyIdentifier(but: .likeOnX))
         let save = await host.reply(to: message(
@@ -760,7 +764,7 @@ import LikeButtonCore
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         #expect(written?["excludedExternalReactions"] as? [String] == ["mastodon-favourite", "x-like"])
         #expect(written?["recordsExternalReactions"] as? Bool == true)
-        #expect(written?["version"] as? Int == 2)
+        #expect(written?["version"] as? Int == HostSettings.currentVersion)
         try setting.setIncluded(.likeOnX, true)
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["excludedExternalReactions"] as? [String] == ["mastodon-favourite"])
 
@@ -770,27 +774,28 @@ import LikeButtonCore
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["recordsExternalReactions"] as? Bool == false)
 
         // A file from before everything was recorded unless turned off says nothing
-        // this version reads, and one that cannot be read says nothing at all.
+        // this version reads, and one that cannot be read defaults on read without wiping on mutation.
         try Data(#"{"version":1,"recordedExternalReactions":[]}"#.utf8).write(to: file)
         #expect(setting.choice() == .everything)
-        try Data("not JSON".utf8).write(to: file)
+        let corrupt = Data("not JSON".utf8)
+        try corrupt.write(to: file)
         #expect(setting.choice() == .everything)
-        try setting.setIncluded(.bookmarkOnX, false)
-        #expect(setting.choice().recorded == everyExternalReaction(but: .bookmarkOnX))
+        #expect(throws: (any Error).self) { try setting.setIncluded(.bookmarkOnX, false) }
+        #expect(try Data(contentsOf: file) == corrupt)
     }
 
     @Test func theEnvironmentNamesAnotherFileToKeepTheSettingIn() throws {
         let temporary = try TemporaryStore()
-        #expect(RecordingSetting.replaced(environment: [:]) == nil)
-        #expect(RecordingSetting.replaced(environment: [RecordingSetting.environmentKey: ""]) == nil)
+        #expect(HostSettingsStore.resolved(environment: [:]).file == HostSettingsStore.defaultFile(environment: [:]))
+        #expect(HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: ""]).file == HostSettingsStore.defaultFile(environment: [HostSettingsStore.environmentKey: ""]))
         let file = settingsFile(temporary)
-        let replaced = try #require(RecordingSetting.replaced(environment: [RecordingSetting.environmentKey: file.path(percentEncoded: false)]))
-        try replaced.setIncluded(.likeOnX, false)
+        let replaced = HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: file.path(percentEncoded: false)])
+        try replaced.recordingSetting().setIncluded(.likeOnX, false)
         #expect(RecordingSetting.file(file).choice().recorded == everyExternalReaction(but: .likeOnX))
     }
 
     @Test func theHostCommandKeepsItsSettingWhereProgramsKeepSettings() {
-        let file = RecordingSetting.hostCommandFile(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"])
+        let file = HostSettingsStore.defaultFile(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"])
         #expect(Array(file.pathComponents.suffix(2)) == ["io.github.fluffyrabbot.universal-like-button", "settings.json"])
         #expect(file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
             == BrowserIntegration.supportDirectory(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"]).standardizedFileURL)
@@ -833,7 +838,7 @@ import LikeButtonCore
         let item = try #require(try temporary.store.items().first)
         // Named by when it was saved and the page it was on.
         #expect(item.payload == .image(fileName: temporary.store.fileURL(of: item).lastPathComponent))
-        #expect(item.id.hasPrefix("❤️ Love/") && item.id.hasSuffix(" Cats.png"))
+        #expect(item.id.rawValue.hasPrefix("❤️ Love/") && item.id.rawValue.hasSuffix(" Cats.png"))
         #expect(item.provenance.sourceURL == URL(string: "https://cdn.example.com/cat.png"))
         #expect(item.provenance.pageURL == URL(string: "https://example.com/gallery"))
         let file = try #require(temporary.store.payloadFileURL(of: item))
@@ -887,7 +892,7 @@ import LikeButtonCore
         let first = try #require(try NativeMessageFraming.readMessage(from: output.fileHandleForReading))
         let second = try #require(try NativeMessageFraming.readMessage(from: output.fileHandleForReading))
         #expect(try NativeMessageFraming.readMessage(from: output.fileHandleForReading) == nil)
-        #expect(try JSONDecoder().decode(BrowserReply.self, from: first).reactions?.map(\.id) == Reaction.standard.map(\.id))
+        #expect(try JSONDecoder().decode(BrowserReply.self, from: first).reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
         #expect(try JSONDecoder().decode(BrowserReply.self, from: second).outcome == BrowserReply(ok: true, saved: "link"))
         #expect(try temporary.store.items().map(\.provenance.title) == ["Example"])
     }
@@ -919,9 +924,133 @@ import LikeButtonCore
         #expect(MediaDownloader.imageType(of: smallestPNG, mimeType: "text/html") == "public.png")
         #expect(MediaDownloader.imageType(of: Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]), mimeType: nil) == "public.jpeg")
         #expect(MediaDownloader.imageType(of: Data("<html>not an image</html>".utf8), mimeType: "image/png") == nil)
+        #expect(MediaDownloader.imageType(of: Data("<html><body>hi</body></html>".utf8), mimeType: "image/svg+xml") == nil)
+        #expect(MediaDownloader.imageType(of: Data("<svg-evil/>".utf8), mimeType: "image/svg+xml") == nil)
         #expect(MediaDownloader.imageType(of: Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8), mimeType: "image/svg+xml") == "public.svg-image")
+        #expect(MediaDownloader.imageType(
+            of: Data("<?xml version=\"1.0\"?><!-- comment --><svg xmlns='http://www.w3.org/2000/svg'/>".utf8),
+            mimeType: "image/svg+xml"
+        ) == "public.svg-image")
         #expect(MediaDownloader.imageType(of: Data(), mimeType: "image/png") == nil)
     }
+
+    @Test func downloadAddressPolicyBlocksPrivateAndLocalAddresses() {
+        for blocked in [
+            "http://localhost:8080/a.png",
+            "http://sub.localhost/a.png",
+            "http://127.0.0.1:8080/a.png",
+            "http://127.1/a.png",
+            "http://0x7f000001/a.png",
+            "http://2130706433/a.png",
+            "http://[::1]/a.png",
+            "http://10.0.0.1/a.png",
+            "http://172.16.0.1/a.png",
+            "http://192.168.1.1/a.png",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::ffff:127.0.0.1]/a.png",
+            "http://[fd00::1]/a.png",
+            "http://[fe80::1]/a.png",
+            "http://printer.local/a.png",
+            "file:///tmp/a.png",
+        ] {
+            let url = URL(string: blocked)!
+            #expect(!MediaDownloader.isAllowedAddress(url, allowLoopback: false), "\(blocked)")
+        }
+
+        // Loopback opt-in allows loopback only, keeping RFC1918 and metadata IPs blocked.
+        #expect(MediaDownloader.isAllowedAddress(URL(string: "http://127.0.0.1:8080/a.png")!, allowLoopback: true))
+        #expect(MediaDownloader.isAllowedAddress(URL(string: "http://[::1]:8080/a.png")!, allowLoopback: true))
+        #expect(!MediaDownloader.isAllowedAddress(URL(string: "http://169.254.169.254/a.png")!, allowLoopback: true))
+        #expect(!MediaDownloader.isAllowedAddress(URL(string: "http://10.0.0.1/a.png")!, allowLoopback: true))
+
+        // Public hosts are allowed for general saves, while external reactions enforce their CDN allowlists.
+        #expect(MediaDownloader.isAllowedAddress(URL(string: "https://cdn.example.com/a.png")!, allowLoopback: false))
+        #expect(!MediaDownloader.isAllowedAddress(
+            URL(string: "https://evil.example.com/a.jpg")!, externalReaction: .likeOnX, media: .image, allowLoopback: true
+        ))
+        #expect(MediaDownloader.isAllowedAddress(
+            URL(string: "https://pbs.twimg.com/media/a.jpg")!, externalReaction: .likeOnX, media: .image, allowLoopback: false
+        ))
+    }
+
+    @Test func oversizedReplyDropsPicturesOrErrorsInsteadOfExceedingLimit() throws {
+        let hugePicture = "data:image/png;base64," + String(repeating: "A", count: 300_000)
+        let reactions = (0..<5).map {
+            BrowserReaction(id: "r\($0)", title: "Reaction \($0)", symbol: "❤️", menuTitle: "❤️ Reaction \($0)", picture: hugePicture)
+        }
+        let encoded = NativeMessagingHost.encode(BrowserReply(ok: true, reactions: reactions))
+        #expect(encoded.count <= NativeMessageFraming.maximumReplySize)
+        let decoded = try JSONDecoder().decode(BrowserReply.self, from: encoded)
+        #expect(decoded.ok)
+        #expect(decoded.reactions?.count == 5)
+        #expect(decoded.reactions?.allSatisfy { $0.picture == nil } == true)
+
+        let hugeError = BrowserReply(ok: false, error: String(repeating: "x", count: NativeMessageFraming.maximumReplySize + 100))
+        let errorEncoded = NativeMessagingHost.encode(hugeError)
+        #expect(errorEncoded.count <= NativeMessageFraming.maximumReplySize)
+        let errorDecoded = try JSONDecoder().decode(BrowserReply.self, from: errorEncoded)
+        #expect(!errorDecoded.ok)
+    }
+
+    #if canImport(Network)
+    @Test func liveDownloaderHandlesRedirectsAndRejectsNonSuccessEarly() async throws {
+        let png = smallestPNG
+        let listener = try NWListener(using: .tcp, on: .any)
+        let queue = DispatchQueue(label: "MediaDownloaderTestServer")
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
+                let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+                let firstLine = text.split(separator: "\r\n").first ?? ""
+                let path = firstLine.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+                let response: Data
+                switch path {
+                case "/redirect-ok":
+                    response = Data("HTTP/1.1 302 Found\r\nLocation: /ok.png\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                case "/redirect-private":
+                    response = Data("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/meta\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                case "/not-found":
+                    let body = Data(repeating: 0x41, count: 1024)
+                    response = Data("HTTP/1.1 404 Not Found\r\nContent-Type: image/png\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + body
+                default:
+                    response = Data("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: \(png.count)\r\nConnection: close\r\n\r\n".utf8) + png
+                }
+                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(returning: listener.port!.rawValue)
+                case .failed(let error):
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(throwing: error)
+                default:
+                    break
+                }
+            }
+            listener.start(queue: queue)
+        }
+        defer { listener.cancel() }
+
+        let okDownload = BrowserMediaDownload(
+            media: .image, url: URL(string: "http://127.0.0.1:\(port)/redirect-ok")!, pageURL: nil, pageTitle: nil
+        )
+        #expect(await MediaDownloader.downloadLive(okDownload, allowLoopback: true) == .image(png, typeIdentifier: "public.png"))
+
+        let blockedRedirect = BrowserMediaDownload(
+            media: .image, url: URL(string: "http://127.0.0.1:\(port)/redirect-private")!, pageURL: nil, pageTitle: nil
+        )
+        #expect(await MediaDownloader.downloadLive(blockedRedirect, allowLoopback: true) == nil)
+
+        let notFound = BrowserMediaDownload(
+            media: .image, url: URL(string: "http://127.0.0.1:\(port)/not-found")!, pageURL: nil, pageTitle: nil
+        )
+        #expect(await MediaDownloader.downloadLive(notFound, allowLoopback: true) == nil)
+    }
+    #endif
 
     /// The first bytes of an MPEG-4 file with the given brand, padded as a real one is.
     private func mpeg4Start(brand: String) -> Data {
@@ -969,7 +1098,7 @@ import LikeButtonCore
         let item = try #require(try temporary.store.items().first)
         // Named by the page it played on, not the downloader's file name.
         #expect(item.payload == .file(fileName: temporary.store.fileURL(of: item).lastPathComponent))
-        #expect(item.id.hasPrefix("😂 Funny/") && item.id.hasSuffix(" A clip.mp4"))
+        #expect(item.id.rawValue.hasPrefix("😂 Funny/") && item.id.rawValue.hasSuffix(" A clip.mp4"))
         #expect(item.reactionIdentifier == "laugh")
         #expect(item.provenance == Provenance(
             method: .browserExtension, application: browser,
@@ -1120,5 +1249,157 @@ extension NativeMessagingHostTests {
         #expect(setting.choice() == RecordingChoice(isRecording: true, excludedIdentifiers: ["x-like"], countsPostsSeen: true))
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: settingsFile(temporary))) as? [String: Any]
         #expect(written?["countsPostsSeen"] as? Bool == true)
+    }
+
+    @Test func nonStoreActionsAndMatchingKnownRevisionSkipPictureWorkAndDoNotPrepareEmptyStore() async throws {
+        let temporary = try TemporaryStore()
+        let unpreparedRoot = temporary.directory.appending(path: "unprepared-store", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: unpreparedRoot, withIntermediateDirectories: true)
+        let pictureCalls = Recorder<URL>()
+        let unpreparedHost = NativeMessagingHost(
+            store: ItemStore(rootDirectory: unpreparedRoot),
+            symbolStyle: { .emoji },
+            recording: recording(temporary),
+            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }, setNoting: { _ in }),
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _ in },
+            picture: { url in
+                pictureCalls.record(url)
+                return smallestPNG
+            }
+        )
+        #expect(await unpreparedHost.reply(to: message(#"{"version":1,"action":"set-recording","recorded":true}"#)).ok)
+        #expect(await unpreparedHost.reply(to: message(#"{"version":1,"action":"set-counting-seen","counting":true}"#)).ok)
+        #expect(await unpreparedHost.reply(to: message(countReport())).ok)
+        #expect(await unpreparedHost.reply(to: message(copyMessage)).ok)
+        let entries = try FileManager.default.contentsOfDirectory(atPath: unpreparedRoot.path(percentEncoded: false))
+        #expect(entries.isEmpty)
+        #expect(pictureCalls.values.isEmpty)
+
+        // With custom artwork stored, only uncached `list-reactions` calls encode artwork pictures.
+        try temporary.store.setImage(smallestPNG, of: "star")
+        let hostWithImage = NativeMessagingHost(
+            store: temporary.store,
+            symbolStyle: { .emoji },
+            recording: recording(temporary),
+            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }, setNoting: { _ in }),
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _ in },
+            picture: { url in
+                pictureCalls.record(url)
+                return smallestPNG
+            }
+        )
+        #expect(await hostWithImage.reply(to: message(#"{"version":1,"action":"save","reaction":"heart","kind":"page","pageURL":"https://example.com/"}"#)).ok)
+        #expect(await hostWithImage.reply(to: message(#"{"version":1,"action":"set-recording","recorded":true}"#)).ok)
+        #expect(await hostWithImage.reply(to: message(countReport())).ok)
+        #expect(await hostWithImage.reply(to: message(copyMessage)).ok)
+        #expect(pictureCalls.values.isEmpty)
+
+        let full = await hostWithImage.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(full.reactions?.count == Reaction.standard.count)
+        #expect(pictureCalls.values.count == 1)
+        let revision = try #require(full.revision)
+
+        let cached = await hostWithImage.reply(to: message(#"{"version":1,"action":"list-reactions","knownRevision":"\#(revision)"}"#))
+        #expect(cached.ok)
+        #expect(cached.reactions == nil)
+        #expect(cached.revision == revision)
+        #expect(pictureCalls.values.count == 1)
+
+        let stale = await hostWithImage.reply(to: message(#"{"version":1,"action":"list-reactions","knownRevision":"0000000000000000"}"#))
+        #expect(stale.ok)
+        #expect(stale.reactions?.count == Reaction.standard.count)
+        #expect(pictureCalls.values.count == 2)
+    }
+
+    @Test func replacingReactionImageChangesRevision() throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.setImage(smallestPNG, of: "star")
+        let before = NativeMessagingHost.revision(of: temporary.store.reactions(), style: .emoji, in: temporary.store)
+
+        let secondPNG = Data([
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+            0xDE,
+        ])
+        try temporary.store.setImage(secondPNG, of: "star")
+        let after = NativeMessagingHost.revision(of: temporary.store.reactions(), style: .emoji, in: temporary.store)
+        #expect(after != before)
+    }
+
+    @Test func batchedCountSeenAddsMultipleEntriesAndRejectsInvalidBatches() async throws {
+        let temporary = try TemporaryStore()
+        let host = host(temporary)
+        try recording(temporary).setCountingPostsSeen(true)
+        let today = CalendarDay(Date())
+        let yesterday = today.adding(days: -1)
+
+        let batch = await host.reply(to: message("""
+            {"version":1,"action":"count-seen","counts":[
+              {"day":"\(yesterday)","site":"bluesky","seen":4,"given":{"bluesky-like":1}},
+              {"day":"\(today)","site":"x","seen":6,"given":{"x-like":2,"x-bookmark":1}}
+            ]}
+            """))
+        #expect(batch.outcome == BrowserReply(ok: true))
+        #expect(ratesFile(temporary).tally().entries == [
+            ReactionRateTally.Entry(day: yesterday, site: .bluesky, seen: 4, given: [.likeOnBluesky: 1]),
+            ReactionRateTally.Entry(day: today, site: .x, seen: 6, given: [.likeOnX: 2, .bookmarkOnX: 1]),
+        ])
+
+        let emptyBatch = await host.reply(to: message(#"{"version":1,"action":"count-seen","counts":[]}"#))
+        #expect(emptyBatch.outcome == .failure(.invalidCount))
+
+        let oversizedEntries = (0...BrowserCapturePlanner.maximumSeenCountBatch)
+            .map { _ in #"{"day":"\#(today)","site":"x","seen":1}"# }
+            .joined(separator: ",")
+        let overLimitBatch = await host.reply(to: message(#"{"version":1,"action":"count-seen","counts":[\#(oversizedEntries)]}"#))
+        #expect(overLimitBatch.outcome == .failure(.invalidCount))
+
+        let badEntryBatch = await host.reply(to: message("""
+            {"version":1,"action":"count-seen","counts":[
+              {"day":"\(today)","site":"x","seen":1},
+              {"day":"\(today)","site":"x","seen":1,"given":{"reddit-upvote":1}}
+            ]}
+            """))
+        #expect(badEntryBatch.outcome == .failure(.invalidCount))
+        // None of the invalid batch was committed.
+        #expect(ratesFile(temporary).tally().entries.first { $0.day == today }?.seen == 6)
+    }
+
+    @Test func dynamicStoreResolverReflectsStoreRelocationOnSingleHostInstance() async throws {
+        let first = try TemporaryStore()
+        let second = try TemporaryStore()
+        var love = try #require(first.store.reactions().first { $0.id == "heart" })
+        love.title = "First Store Love"
+        try first.store.updateReaction(love)
+
+        final class Box: @unchecked Sendable {
+            var store: ItemStore
+            init(_ store: ItemStore) { self.store = store }
+        }
+        let active = Box(first.store)
+        let host = NativeMessagingHost(
+            resolveStore: { (active.store, false) },
+            symbolStyle: { .emoji },
+            recording: recording(first),
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(first),
+            application: browser,
+            itemsDidChange: { _, _ in }
+        )
+        let fromFirst = await host.reply(to: message(#"{"version":1,"action":"list-reactions"}"#))
+        #expect(fromFirst.reactions?.first { $0.id == "heart" }?.title == "First Store Love")
+
+        active.store = second.store
+        let fromSecond = await host.reply(to: message(#"{"version":1,"action":"list-reactions","knownRevision":"\#(fromFirst.revision ?? "")"}"#))
+        #expect(fromSecond.reactions?.first { $0.id == "heart" }?.title == "Love")
+        #expect(await host.reply(to: message(#"{"version":1,"action":"save","reaction":"heart","kind":"text","text":"in second"}"#)).ok)
+        #expect(try first.store.items().isEmpty)
+        #expect(try second.store.items().count == 1)
     }
 }

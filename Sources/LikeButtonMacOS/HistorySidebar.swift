@@ -8,7 +8,7 @@ struct HistorySidebar: View {
         NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
     }
     /// The reaction a drag of the history's items is over.
-    @State private var dropTarget: String?
+    @State private var dropTarget: ReactionID?
     /// Whether every site is listed, rather than those with the most items.
     @State private var showsEverySite = false
 

@@ -37,14 +37,36 @@
   /** The address of an image at the largest size the page offers it in, when Pinterest's host for pictures serves it. */
   function pictureAddress(image) {
     if (!image) return null;
-    let best = { address: image.currentSrc || image.src, size: 0 };
+    const widthCandidates = [];
+    const densityCandidates = [];
     for (const candidate of (image.getAttribute("srcset") ?? "").split(",")) {
-      const [address, size] = candidate.trim().split(/\s+/);
-      const number = Number.parseFloat(size ?? "");
-      if (address && number > best.size) best = { address, size: number };
+      const [address, descriptor] = candidate.trim().split(/\s+/);
+      if (!address) continue;
+      if (!descriptor) {
+        densityCandidates.push({ address, size: 1 });
+        continue;
+      }
+      const widthMatch = /^(\d+(?:\.\d+)?)w$/i.exec(descriptor);
+      if (widthMatch) {
+        widthCandidates.push({ address, size: Number.parseFloat(widthMatch[1]) });
+        continue;
+      }
+      const densityMatch = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
+      if (densityMatch) {
+        densityCandidates.push({ address, size: Number.parseFloat(densityMatch[1]) });
+      }
+    }
+    const pool = widthCandidates.length > 0 ? widthCandidates : densityCandidates;
+    let bestAddress = image.currentSrc || image.src;
+    let bestSize = 0;
+    for (const entry of pool) {
+      if (entry.size > bestSize) {
+        bestAddress = entry.address;
+        bestSize = entry.size;
+      }
     }
     try {
-      const address = new URL(best.address, location.href);
+      const address = new URL(bestAddress, location.href);
       return address.protocol === "https:" && address.hostname === "i.pinimg.com" ? address.href : null;
     } catch {
       return null;
@@ -71,7 +93,7 @@
       {
         externalReaction: "pinterest-save",
         isControl: (element) => element.matches("button, [role='button']") && Boolean(element.closest(NAMED)),
-        controlIn: (scope) => scope.querySelector(`${NAMED} button, button${NAMED}`),
+        controlIn: (scope) => scope.querySelector(`${NAMED} button, ${NAMED} [role='button'], button${NAMED}, [role='button']${NAMED}`),
         isGiven(control) {
           const says = collapsed(control.textContent);
           if (says === "Saved") return true;

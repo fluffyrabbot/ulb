@@ -63,7 +63,7 @@ import LikeButtonCore
         #expect(history.items.map(\.payload).first == .text("the note above"))
         let tallImage = try #require(history.items.last)
         #expect(tallImage.payload == .image(fileName: temporary.store.fileURL(of: tallImage).lastPathComponent))
-        #expect(tallImage.id.hasSuffix(" tall.png"))
+        #expect(tallImage.id.rawValue.hasSuffix(" tall.png"))
         _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: tallImage), side: ThumbnailView.side, scale: 2)
 
         // The window at its narrowest, where the grid beside the sidebar has two columns.

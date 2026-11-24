@@ -4,7 +4,7 @@ import Testing
 
 /// A set of reactions: what it holds of a store's reactions, and its code.
 @Suite struct ReactionSetTests {
-    private func entries(_ identifiers: String...) throws -> [ReactionRegistry.Entry] {
+    private func entries(_ identifiers: ReactionID...) throws -> [ReactionRegistry.Entry] {
         try identifiers.map { try #require(ReactionRegistry.entry(identifiedBy: $0)) }
     }
 

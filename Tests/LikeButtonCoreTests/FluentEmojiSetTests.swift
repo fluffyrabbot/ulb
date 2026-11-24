@@ -9,7 +9,8 @@ import Testing
         #expect(FluentEmojiSet.catalog.count == 43)
         #expect(FluentEmojiSet.side == 32)
         #expect(FluentEmojiSet.commit.wholeMatch(of: /[0-9a-f]{40}/) != nil)
-        let licence = try String(contentsOf: FluentEmojiSet.directory.appending(path: "LICENSE"), encoding: .utf8)
+        let directory = try #require(FluentEmojiSet.directory)
+        let licence = try String(contentsOf: directory.appending(path: "LICENSE"), encoding: .utf8)
         #expect(licence.contains("MIT License"))
         #expect(licence.contains("Copyright (c) Microsoft Corporation"))
     }
@@ -108,7 +109,7 @@ import Testing
         #expect(tabler.map(\.id) == ["spider", "deer"])
         for entry in animals where !tabler.contains(entry) {
             let picture = try #require(FluentEmojiSet.byName[entry.reaction.icon.name], "\(entry.id)")
-            #expect(picture.name == FluentEmojiSet.namePrefix + entry.id)
+            #expect(picture.name == FluentEmojiSet.namePrefix + entry.id.rawValue)
             #expect(picture.emoji == entry.reaction.emoji?.replacingOccurrences(of: "\u{FE0F}", with: ""), "\(entry.id)")
         }
         #expect(Set(animals.map(\.reaction.icon.name)).count == animals.count)

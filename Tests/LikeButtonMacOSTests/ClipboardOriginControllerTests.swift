@@ -17,8 +17,7 @@ import LikeButtonHost
     @MainActor
     private final class Fixture {
         let temporaryStore: TemporaryStore
-        let preferences: Preferences
-        let removePreferences: () -> Void
+        let settings: HostSettingsStore
         let pasteboard = NSPasteboard.withUniqueName()
         let captureController: CaptureController
         var inFront: SourceApplication? = ClipboardOriginControllerTests.notes
@@ -27,8 +26,8 @@ import LikeButtonHost
 
         init(isNoting: Bool = true) throws {
             temporaryStore = try TemporaryStore()
-            (preferences, removePreferences) = try temporaryPreferences()
-            preferences.notesClipboardOrigin = isNoting
+            settings = temporaryStore.settings
+            try settings.mutate { $0.notesClipboardOrigin = isNoting }
             captureController = CaptureController(store: temporaryStore.store)
             copy("what was there before")
             controller = makeController()
@@ -37,7 +36,7 @@ import LikeButtonHost
 
         func makeController() -> ClipboardOriginController {
             ClipboardOriginController(
-                preferences: preferences, pasteboard: pasteboard,
+                settings: settings, pasteboard: pasteboard,
                 frontmostApplication: { [unowned self] in inFront }, now: { [unowned self] in time }
             )
         }
@@ -59,9 +58,8 @@ import LikeButtonHost
             return try #require(try temporaryStore.store.items().first)
         }
 
-        /// Removes the preferences and the clipboard the test was given.
+        /// Releases the clipboard the test was given.
         func finish() {
-            removePreferences()
             pasteboard.releaseGlobally()
         }
     }
@@ -174,12 +172,12 @@ import LikeButtonHost
         withObservationTracking { _ = fixture.controller.isNoting } onChange: { changeCount += 1 }
         fixture.controller.isNoting = false
         #expect(changeCount == 1)
-        #expect(!fixture.preferences.notesClipboardOrigin)
+        #expect(!fixture.settings.read().notesClipboardOrigin)
         #expect(fixture.controller.origin(of: fixture.pasteboard) == nil)
 
         // What was copied while it was off has no origin on record once it is on again.
         fixture.controller.isNoting = true
-        #expect(fixture.preferences.notesClipboardOrigin)
+        #expect(fixture.settings.read().notesClipboardOrigin)
         #expect(fixture.controller.origin(of: fixture.pasteboard) == nil)
         fixture.copy("another note")
         #expect(fixture.controller.origin(of: fixture.pasteboard)?.application == Self.notes)
@@ -193,9 +191,8 @@ import LikeButtonHost
     @Test func theHostReadsAndSetsTheSettingAsTheApplicationKeepsItAndTheApplicationFollows() throws {
         let fixture = try Fixture(isNoting: false)
         defer { fixture.finish() }
-        nonisolated(unsafe) let defaults = fixture.preferences.defaults
         let told = Recorder()
-        let setting = ClipboardOriginSetting.ofApplication(defaults: { defaults }, settingsDidChange: { told.record() })
+        let setting = fixture.settings.clipboardOriginSetting(onChange: { told.record() })
         #expect(!setting.isNoting())
 
         // The switch in the browser turns it on, in another process.
@@ -227,8 +224,10 @@ import LikeButtonHost
     @Test func theGeneralPaneOffersTheSwitchAndSaysWhatItDoes() async throws {
         let fixture = try Fixture(isNoting: false)
         defer { fixture.finish() }
-        let catalog = ReactionCatalog(store: fixture.temporaryStore.store, preferences: fixture.preferences)
-        let clickController = ClickController(preferences: fixture.preferences, captureController: fixture.captureController)
+        let (preferences, removePreferences) = try temporaryPreferences()
+        defer { removePreferences() }
+        let catalog = ReactionCatalog(store: fixture.temporaryStore.store, settings: fixture.settings)
+        let clickController = ClickController(preferences: preferences, captureController: fixture.captureController)
         let window = SettingsWindow(
             catalog: catalog, clickController: clickController, clipboardOrigin: fixture.controller
         ) {

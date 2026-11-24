@@ -94,6 +94,16 @@ function showRecorded(reply) {
   return Boolean(switches);
 }
 
+/** Applies all host-controlled settings reflected on `reply` in one pass. */
+function applyHostReply(reply) {
+  return {
+    recorded: showRecorded(reply),
+    counting: showCounting(reply),
+    orientation: showOrientation(reply),
+    clipboardOrigin: showClipboardOrigin(reply),
+  };
+}
+
 /** Asks the application to change a switch, and shows what it then says. */
 async function setSwitch(box, request) {
   const wanted = box.checked;
@@ -101,7 +111,7 @@ async function setSwitch(box, request) {
   for (const each of externalSwitches.values()) each.disabled = true;
   const reply = await sendToHost(api, request);
   // An application that did not answer has changed nothing.
-  if (!showRecorded(reply)) box.checked = !wanted;
+  if (!applyHostReply(reply).recorded) box.checked = !wanted;
   if (!reply.ok) showStatus(reply.error ?? "The record was not turned on or off.", "error");
 }
 
@@ -159,7 +169,7 @@ async function makeCountingSwitch() {
     const wanted = countingSwitch.checked;
     countingSwitch.disabled = true;
     const reply = await sendToHost(api, setCountingSeenRequest(wanted));
-    if (!showCounting(reply)) countingSwitch.checked = !wanted;
+    if (!applyHostReply(reply).counting) countingSwitch.checked = !wanted;
     if (!reply.ok) showStatus(reply.error ?? "The count was not turned on or off.", "error");
   });
 }
@@ -188,7 +198,7 @@ function makeClipboardOriginSwitch() {
     const wanted = clipboardOriginSwitch.checked;
     clipboardOriginSwitch.disabled = true;
     const reply = await sendToHost(api, setNotingClipboardOriginRequest(wanted));
-    if (!showClipboardOrigin(reply)) clipboardOriginSwitch.checked = !wanted;
+    if (!applyHostReply(reply).clipboardOrigin) clipboardOriginSwitch.checked = !wanted;
     if (!reply.ok) showStatus(reply.error ?? "Noting where copies come from was not turned on or off.", "error");
   });
 }
@@ -211,7 +221,7 @@ function makeOrientationChoice() {
     const before = wanted === "vertical" ? "horizontal" : "vertical";
     orientationChoice.disabled = true;
     const reply = await sendToHost(api, setReactionBarOrientationRequest(wanted));
-    if (!showOrientation(reply)) {
+    if (!applyHostReply(reply).orientation) {
       for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === before;
     }
     if (!reply.ok) showStatus(reply.error ?? "The bar's layout was not changed.", "error");
@@ -248,17 +258,16 @@ async function makeReactionBarSwitch() {
 }
 
 async function start() {
-  await makeReactionBarSwitch().catch((error) => console.warn("The reaction bar's switch could not be shown:", error));
-  await makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error));
-  await makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error));
   makeOrientationChoice();
   makeClipboardOriginSwitch();
-  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  const reply = await sendToHost(api, listReactionsRequest());
-  showRecorded(reply);
-  showCounting(reply);
-  showOrientation(reply);
-  showClipboardOrigin(reply);
+  const [, , , [tab], reply] = await Promise.all([
+    makeReactionBarSwitch().catch((error) => console.warn("The reaction bar's switch could not be shown:", error)),
+    makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error)),
+    makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error)),
+    api.tabs.query({ active: true, currentWindow: true }),
+    sendToHost(api, listReactionsRequest()),
+  ]);
+  applyHostReply(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");

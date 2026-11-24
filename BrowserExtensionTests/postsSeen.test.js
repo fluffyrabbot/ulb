@@ -10,7 +10,7 @@ import test, { after, before } from "node:test";
 import { COUNT_SEND_ALARM_NAME, EXTERNAL_REACTIONS_SETTING_KEY, POSTS_SEEN_SETTING_KEY } from "../BrowserExtension/protocol.js";
 import { SEEN_COUNT_KEY, dayOf } from "../BrowserExtension/seenCount.js";
 import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle } from "./reactionStandIn.js";
-import { chromiumExecutable, hostIsBuilt, launchExtension, notBuiltReason, waitFor } from "./support.js";
+import { chromiumExecutable, hostIsBuilt, installMockNativeTransport, launchExtension, notBuiltReason, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 const skipWithoutHost = skip || (!hostIsBuilt && notBuiltReason);
@@ -82,11 +82,12 @@ after(async () => {
  * listed. Forgets what the browser counted before.
  */
 async function standIn({ counting = true, recorded = [] } = {}) {
+  await installMockNativeTransport(worker);
   await worker.evaluate(
     async ({ counting, recorded, everything, recordedKey, countingKey, alarm }) => {
       globalThis.requests = [];
       globalThis.listed ??= 0;
-      chrome.runtime.sendNativeMessage = async (host, request) => {
+      globalThis.__ulbTestHostHandler = async (request) => {
         const common = { revision: "first", recordedExternalReactions: recorded, countsPostsSeen: counting };
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
@@ -159,7 +160,7 @@ test("each post on the screen for a second is counted once a day, and only the c
     await sendNow();
     await waitFor(async () => (await requestsTo(worker)).length === 1, "the count to be sent");
     assert.deepEqual(await requestsTo(worker), [
-      { version: 1, action: "count-seen", day: today(), site: "bluesky", seen: 12, given: {} },
+      { version: 1, action: "count-seen", counts: [{ day: today(), site: "bluesky", seen: 12, given: {} }] },
     ]);
     assert.deepEqual((await kept()).pending, {}, "what was sent is no longer pending");
   } finally {
@@ -194,15 +195,20 @@ test("a reaction given counts for the rate whether or not it is recorded, and ta
     await like.click();
     await waitFor(async () => (await kept()).pending[today()].bluesky.given["bluesky-like"] === 1, "the like given again to be counted");
     await settle(1500);
+    await waitFor(
+      async () => ((await kept())?.pending?.[today()]?.bluesky?.seen ?? 0) >= 2,
+      "the posts on the screen to be counted",
+    );
 
     await sendNow();
     await waitFor(async () => (await requestsTo(worker)).some((request) => request.action === "count-seen"), "the count to be sent");
     const sent = await requestsTo(worker);
     // With the record off, nothing is recorded; the count is apart from it.
     assert.deepEqual(sent.map((request) => request.action), ["count-seen"]);
-    assert.equal(sent[0].site, "bluesky");
-    assert.deepEqual(sent[0].given, { "bluesky-like": 1 });
-    assert.ok(sent[0].seen >= 2);
+    assert.equal(sent[0].counts.length, 1);
+    assert.equal(sent[0].counts[0].site, "bluesky");
+    assert.deepEqual(sent[0].counts[0].given, { "bluesky-like": 1 });
+    assert.ok(sent[0].counts[0].seen >= 2);
   } finally {
     await tab.close();
   }
@@ -244,7 +250,7 @@ test("the built application adds what the browser counted to its file", { skip: 
   const real = await launchExtension();
   try {
     await serveSites(real.context);
-    await writeFile(real.settingsFile, JSON.stringify({ version: 2, countsPostsSeen: true }));
+    await writeFile(real.settingsFile, JSON.stringify({ version: 3, countsPostsSeen: true }));
     // A page opened has the application asked how its setting stands, and starts counting once it hears.
     const tab = await real.context.newPage();
     await tab.goto("https://x.com/home");
