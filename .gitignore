@@ -8,3 +8,4 @@ Application/Info.plist
 node_modules/
 .build-linux/
 .build-windows/
+.render/
