@@ -17,7 +17,7 @@ import Testing
         var pageCopies: [PageCopy] = []
         var ratesChangeCount = 0
 
-        let bridge = HostAnnouncements(
+        let announcements = HostAnnouncements(
             notificationCenter: center,
             settingsFilePath: activeSettingsPath,
             onItemsDidChange: { itemsAnnouncements.append($0) },
@@ -30,10 +30,7 @@ import Testing
         center.post(
             name: NativeMessagingHost.itemsDidChangeNotification,
             object: nil,
-            userInfo: [
-                "store": "/tmp/store",
-                "reaction": "like",
-            ]
+            userInfo: NativeMessagingHost.Announcement(reactionIdentifier: "like", storePath: "/tmp/store").userInfo
         )
         #expect(itemsAnnouncements.count == 1)
         #expect(itemsAnnouncements.first?.storePath == "/tmp/store")
@@ -70,11 +67,11 @@ import Testing
         center.post(
             name: NativeMessagingHost.pageCopyNotification,
             object: nil,
-            userInfo: [
-                "page": "https://example.com/article",
-                "title": "Example Article",
-                "time": "1700000000000",
-            ]
+            userInfo: PageCopy(
+                pageURL: URL(string: "https://example.com/article")!,
+                pageTitle: "Example Article",
+                date: Date(timeIntervalSince1970: 1_700_000_000)
+            ).userInfo
         )
         #expect(pageCopies.count == 1)
         #expect(pageCopies.first?.pageURL.absoluteString == "https://example.com/article")
@@ -83,8 +80,39 @@ import Testing
         center.post(name: NativeMessagingHost.reactionRatesDidChangeNotification, object: nil)
         #expect(ratesChangeCount == 1)
 
-        bridge.stop()
+        announcements.stop()
         center.post(name: NativeMessagingHost.reactionRatesDidChangeNotification, object: nil)
         #expect(ratesChangeCount == 1)
+    }
+
+    @Test func whatTheHostAnnouncesReachesTheApplicationsOwnParts() throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory, settings: temporary.settings, preferences: preferences
+        )
+        defer { parts.stop() }
+        let center = NotificationCenter()
+        let announcements = HostAnnouncements(parts: parts, notificationCenter: center)
+        defer { announcements.stop() }
+
+        // The host writes the browser's contact into the settings, then says so.
+        #expect(parts.browserConnection.contacts.isEmpty)
+        try temporary.settings.mutate { $0.browserContacts["Brave"] = Date() }
+        center.post(
+            name: NativeMessagingHost.browserDidConnectNotification,
+            object: nil,
+            userInfo: [NativeMessagingHost.settingsFileNotificationKey: "/elsewhere/settings.json"]
+        )
+        #expect(parts.browserConnection.contacts.isEmpty)
+        center.post(
+            name: NativeMessagingHost.browserDidConnectNotification,
+            object: nil,
+            userInfo: [
+                NativeMessagingHost.settingsFileNotificationKey: HostSettingsStore.comparablePath(of: temporary.settings.file),
+            ]
+        )
+        #expect(parts.browserConnection.contacts.map(\.browserName) == ["Brave"])
     }
 }

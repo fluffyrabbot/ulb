@@ -44,8 +44,8 @@ final class ApplicationParts {
 
     init(
         storeDirectory: URL,
-        settings: HostSettingsStore = .resolved(),
-        preferences: Preferences = Preferences(),
+        settings: HostSettingsStore,
+        preferences: Preferences,
         desktop: Desktop = .live,
         updateDriver: (any UpdateDriver)? = nil
     ) {
