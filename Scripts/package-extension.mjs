@@ -151,11 +151,11 @@ export async function packageExtension({
   }
 }
 
-const COMMAND_LINE_OPTIONS = {
+export const COMMAND_LINE_OPTIONS = {
   output: { type: "string", key: "outputFile" },
 };
 
-const USAGE = "Usage: node Scripts/package-extension.mjs [--output <zip-path>]";
+export const USAGE = "Usage: node Scripts/package-extension.mjs [--output <zip-path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const result = await packageExtension(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
