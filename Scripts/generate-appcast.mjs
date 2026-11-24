@@ -11,13 +11,20 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, constants, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+
+import {
+  REPOSITORY_DIRECTORY,
+  assertValidHttpsUrl,
+  isValidEdSignature,
+  readProjectMetadata,
+} from "./lib/projectMetadata.mjs";
+import { parseCommandLineOptions } from "./lib/commandLine.mjs";
 
 const execFileAsync = promisify(execFile);
 
-const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-export const REPOSITORY_DIRECTORY = path.resolve(SCRIPT_DIRECTORY, "..");
+export { REPOSITORY_DIRECTORY, isValidEdSignature };
 export const DEFAULT_APPCAST_OUTPUT = path.join(REPOSITORY_DIRECTORY, "build", "release", "appcast.xml");
 
 /** Escapes XML text and attribute special characters. */
@@ -28,15 +35,6 @@ export function escapeXml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
-}
-
-/** Returns true when `signature` is valid base64 encoding of a 64-byte Ed25519 signature. */
-export function isValidEdSignature(signature) {
-  if (typeof signature !== "string") return false;
-  const trimmed = signature.trim();
-  if (!trimmed || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return false;
-  const decoded = Buffer.from(trimmed, "base64");
-  return decoded.length === 64;
 }
 
 /** Extracts `edSignature` and optional byte `length` from Sparkle's `sign_update` stdout. */
@@ -52,18 +50,6 @@ export function parseSignUpdateOutput(output) {
   const lengthMatch = /\blength="(\d+)"/.exec(output);
   const length = lengthMatch ? Number.parseInt(lengthMatch[1], 10) : undefined;
   return { edSignature, length };
-}
-
-function assertValidHttpsUrl(rawUrl, fieldName) {
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error(`${fieldName} must be a valid https:// URL: ${rawUrl}`);
-  }
-  if (parsed.protocol !== "https:" || !parsed.hostname) {
-    throw new Error(`${fieldName} must be an https:// URL with a non-empty host: ${rawUrl}`);
-  }
 }
 
 /** Builds a single `<item>` XML element for a Sparkle 2 appcast feed. */
@@ -162,22 +148,13 @@ export async function signArchiveWithSparkle({ archivePath, signUpdatePath, edKe
         "Build the Xcode project first or pass --sign-update <path> or --ed-signature <base64>.",
     );
   }
-  const args = [];
-  if (account) args.push("--account", account);
-  if (edKeyFile) args.push("--ed-key-file", edKeyFile);
-  args.push(archivePath);
+  const signArguments = [];
+  if (account) signArguments.push("--account", account);
+  if (edKeyFile) signArguments.push("--ed-key-file", edKeyFile);
+  signArguments.push(archivePath);
 
-  const { stdout } = await execFileAsync(resolvedTool, args);
+  const { stdout } = await execFileAsync(resolvedTool, signArguments);
   return parseSignUpdateOutput(stdout);
-}
-
-async function readDefaultMetadataFromProjectYaml() {
-  const projectPath = path.join(REPOSITORY_DIRECTORY, "project.yml");
-  const text = await readFile(projectPath, "utf8");
-  const version = /CFBundleShortVersionString:\s*"([^"]+)"/.exec(text)?.[1];
-  const build = /CFBundleVersion:\s*"([^"]+)"/.exec(text)?.[1];
-  const minimumSystemVersion = /macOS:\s*"([^"]+)"/.exec(text)?.[1];
-  return { version, build, minimumSystemVersion };
 }
 
 /** Generates and writes a signed Sparkle 2 `appcast.xml` file for `archivePath`. */
@@ -208,7 +185,7 @@ export async function generateAppcast({
   const { size: length } = await stat(resolvedArchive);
   assert.ok(length > 0, `Archive file is empty: ${resolvedArchive}`);
 
-  const defaults = !version || !build || !minimumSystemVersion ? await readDefaultMetadataFromProjectYaml() : {};
+  const defaults = !version || !build || !minimumSystemVersion ? await readProjectMetadata(REPOSITORY_DIRECTORY) : {};
   const resolvedVersion = version ?? defaults.version;
   const resolvedBuild = build ?? defaults.build;
   const resolvedMinOS = minimumSystemVersion ?? defaults.minimumSystemVersion;
@@ -266,45 +243,30 @@ export async function generateAppcast({
   };
 }
 
-function parseCliArguments(argv) {
-  const options = {};
-  const takeValue = (flag, index) => {
-    const value = argv[index + 1];
-    if (!value) throw new Error(`${flag} requires a value`);
-    return value;
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--archive") options.archivePath = takeValue(arg, i++);
-    else if (arg === "--url") options.url = takeValue(arg, i++);
-    else if (arg === "--version") options.version = takeValue(arg, i++);
-    else if (arg === "--build") options.build = takeValue(arg, i++);
-    else if (arg === "--minimum-system-version") options.minimumSystemVersion = takeValue(arg, i++);
-    else if (arg === "--ed-signature") options.edSignature = takeValue(arg, i++);
-    else if (arg === "--sign-update") options.signUpdatePath = takeValue(arg, i++);
-    else if (arg === "--ed-key-file") options.edKeyFile = takeValue(arg, i++);
-    else if (arg === "--account") options.account = takeValue(arg, i++);
-    else if (arg === "--notes-html") options.releaseNotesHtml = takeValue(arg, i++);
-    else if (arg === "--notes-file") options.notesFile = takeValue(arg, i++);
-    else if (arg === "--output") options.outputPath = takeValue(arg, i++);
-    else if (arg === "--pub-date") options.pubDate = takeValue(arg, i++);
-    else if (arg === "--help" || arg === "-h") {
-      console.log(
-        "Usage: node Scripts/generate-appcast.mjs --archive <path> --url <https-url> " +
-          "[--version <v>] [--build <b>] [--minimum-system-version <os>] " +
-          "[--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] " +
-          "[--notes-html <html> | --notes-file <path>] [--output <path>]",
-      );
-      process.exit(0);
-    } else {
-      throw new Error(`Unknown argument: ${arg}`);
-    }
-  }
-  return options;
-}
+const COMMAND_LINE_OPTIONS = {
+  archive: { type: "string", key: "archivePath" },
+  url: { type: "string" },
+  version: { type: "string" },
+  build: { type: "string" },
+  "minimum-system-version": { type: "string" },
+  "ed-signature": { type: "string" },
+  "sign-update": { type: "string", key: "signUpdatePath" },
+  "ed-key-file": { type: "string" },
+  account: { type: "string" },
+  "notes-html": { type: "string", key: "releaseNotesHtml" },
+  "notes-file": { type: "string" },
+  output: { type: "string", key: "outputPath" },
+  "pub-date": { type: "string" },
+};
+
+const USAGE =
+  "Usage: node Scripts/generate-appcast.mjs --archive <path> --url <https-url> " +
+  "[--version <v>] [--build <b>] [--minimum-system-version <os>] " +
+  "[--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] " +
+  "[--notes-html <html> | --notes-file <path>] [--output <path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const result = await generateAppcast(parseCliArguments(process.argv.slice(2)));
+  const result = await generateAppcast(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
   console.log(
     `Generated appcast (${result.length} bytes enclosure)\n` +
       `  file: ${result.outputPath}\n` +

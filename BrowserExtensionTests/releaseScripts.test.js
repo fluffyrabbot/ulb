@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { parseCommandLineOptions } from "../Scripts/lib/commandLine.mjs";
+import { REPOSITORY_DIRECTORY } from "../Scripts/lib/projectMetadata.mjs";
+import { release } from "../docs/release.js";
 import { repositoryDirectory } from "./support.js";
 import {
   escapeXml,
@@ -14,7 +17,7 @@ import {
   buildAppcastItemXml,
 } from "../Scripts/generate-appcast.mjs";
 import {
-  buildXcodebuildArgs,
+  buildXcodebuildArguments,
   parseProjectMetadata,
   sparkleInnerSigningOrder,
   validateReleaseOptions,
@@ -105,13 +108,38 @@ test("generateAppcast creates a valid Sparkle 2 RSS feed and rejects insecure UR
 test("package-macos helpers parse project.yml, validate options, build xcodebuild args, and order Sparkle signing inside-out", async () => {
   const projectYaml = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
   const metadata = parseProjectMetadata(projectYaml);
-  assert.deepEqual(metadata, {
-    version: "0.1.0",
-    build: "1",
+  assert.equal(REPOSITORY_DIRECTORY, repositoryDirectory);
+  assert.equal(metadata.version, release.version);
+  assert.equal(metadata.minimumSystemVersion, release.minimumSystemVersion);
+  assert.match(metadata.build, /^\d+$/);
+  assert.equal(metadata.productName, "Universal Like Button");
+  assert.equal(metadata.bundleIdentifier, "io.github.fluffyrabbot.universal-like-button");
+
+  // A value bare or in either kind of quotes, and a comment after it, read the same.
+  const written = [
+    "options:",
+    "  deploymentTarget:",
+    "    macOS: 14.0 # the least",
+    "CFBundleShortVersionString: 0.2.0 # the next",
+    "CFBundleVersion: '7'",
+    "PRODUCT_NAME: Universal Like Button",
+    'PRODUCT_BUNDLE_IDENTIFIER: "io.example.application"   # its own',
+    "",
+  ].join("\n");
+  assert.deepEqual(parseProjectMetadata(written), {
+    version: "0.2.0",
+    build: "7",
     minimumSystemVersion: "14.0",
     productName: "Universal Like Button",
-    bundleIdentifier: "io.github.fluffyrabbot.universal-like-button",
+    bundleIdentifier: "io.example.application",
   });
+
+  const parsedOptions = parseCommandLineOptions(
+    ["--configuration", "Debug", "--skip-build"],
+    { configuration: { type: "string" }, "skip-build": { type: "boolean" } },
+    "usage",
+  );
+  assert.deepEqual(parsedOptions, { configuration: "Debug", skipBuild: true });
 
   validateReleaseOptions({});
   validateReleaseOptions({
@@ -132,25 +160,25 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
     /32-byte/,
   );
 
-  const adHocArgs = buildXcodebuildArgs();
-  assert.ok(adHocArgs.includes("CODE_SIGN_IDENTITY=-"));
-  assert.ok(adHocArgs.includes("ENABLE_HARDENED_RUNTIME=NO"));
-  assert.ok(!adHocArgs.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  const adHocArguments = buildXcodebuildArguments();
+  assert.ok(adHocArguments.includes("CODE_SIGN_IDENTITY=-"));
+  assert.ok(adHocArguments.includes("ENABLE_HARDENED_RUNTIME=NO"));
+  assert.ok(!adHocArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
 
-  const devIdArgs = buildXcodebuildArgs({
+  const developerIdentityArguments = buildXcodebuildArguments({
     signIdentity: "Developer ID Application: Example LLC (TEAM123456)",
     developmentTeam: "TEAM123456",
     copyright: "© 2026 Example LLC",
     feedUrl: "https://example.com/ulb/appcast.xml",
     publicEdKey: VALID_PUBLIC_ED_KEY,
   });
-  assert.ok(devIdArgs.includes("CODE_SIGN_IDENTITY=Developer ID Application: Example LLC (TEAM123456)"));
-  assert.ok(devIdArgs.includes("ENABLE_HARDENED_RUNTIME=YES"));
-  assert.ok(devIdArgs.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
-  assert.ok(devIdArgs.includes("DEVELOPMENT_TEAM=TEAM123456"));
-  assert.ok(devIdArgs.includes("APP_COPYRIGHT=© 2026 Example LLC"));
-  assert.ok(devIdArgs.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
-  assert.ok(devIdArgs.includes(`SPARKLE_PUBLIC_ED_KEY=${VALID_PUBLIC_ED_KEY}`));
+  assert.ok(developerIdentityArguments.includes("CODE_SIGN_IDENTITY=Developer ID Application: Example LLC (TEAM123456)"));
+  assert.ok(developerIdentityArguments.includes("ENABLE_HARDENED_RUNTIME=YES"));
+  assert.ok(developerIdentityArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  assert.ok(developerIdentityArguments.includes("DEVELOPMENT_TEAM=TEAM123456"));
+  assert.ok(developerIdentityArguments.includes("APP_COPYRIGHT=© 2026 Example LLC"));
+  assert.ok(developerIdentityArguments.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
+  assert.ok(developerIdentityArguments.includes(`SPARKLE_PUBLIC_ED_KEY=${VALID_PUBLIC_ED_KEY}`));
 
   const order = sparkleInnerSigningOrder("/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/");
   assert.deepEqual(order, [
