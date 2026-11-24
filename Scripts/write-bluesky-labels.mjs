@@ -15,7 +15,7 @@
 
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPOSITORY = "bluesky-social/social-app";
 const MESSAGES = {
@@ -178,4 +178,4 @@ globalThis.blueskyLabels = ${JSON.stringify({ revision, ...labels }, null, 2)};
   console.log(`Wrote ${destination}: ${languages.length + 1} languages; not reported: ${omitted.join(", ") || "none"}.`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main();
