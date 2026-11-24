@@ -1,0 +1,102 @@
+import Foundation
+import LikeButtonCore
+
+/// An image or video the application should fetch, and what to store when it cannot.
+package struct BrowserMediaDownload: Sendable, Equatable {
+    package let media: BrowserMedia
+    package let url: URL
+    /// The page the image or video was on.
+    package let pageURL: URL?
+    package let pageTitle: String?
+    /// The external reaction whose CDN allowlist governs redirects, if this fetch is for one.
+    package let externalReaction: ExternalReaction?
+
+    package init(
+        media: BrowserMedia, url: URL, pageURL: URL?, pageTitle: String?, externalReaction: ExternalReaction? = nil
+    ) {
+        self.media = media
+        self.url = url
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
+        self.externalReaction = externalReaction
+    }
+
+    /// The referrer to send when fetching, so the server answers as it did for
+    /// the browser. It follows a browser's default policy: the whole page address to the
+    /// page's own origin, only the origin to any other, and nothing from https to http.
+    package var referrer: String? {
+        ReferrerPolicy.referrer(for: url, from: pageURL)
+    }
+
+    /// The capture for a fetched video. `file` is one the application itself wrote:
+    /// a request never names a file.
+    package func capture(file: URL) -> Capture {
+        Capture(content: .file(file), sourceURL: url, pageURL: pageURL, pageTitle: pageTitle)
+    }
+
+    /// The capture for a fetched image's bytes.
+    package func capture(data: Data, typeIdentifier: String) -> Capture {
+        Capture(
+            content: .image(data, typeIdentifier: typeIdentifier),
+            sourceURL: url,
+            pageURL: pageURL,
+            pageTitle: pageTitle
+        )
+    }
+
+    /// The capture stored when the image or video cannot be fetched: a link to it.
+    package var fallback: Capture {
+        Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle)
+    }
+}
+
+/// An external reaction given or taken back, as a request reports it, once validated.
+package struct ExternalReactionEvent: Sendable, Equatable {
+    package let externalReaction: ExternalReaction
+    package let subject: ExternalReaction.Subject
+    /// What the subject is called.
+    package let title: String?
+    /// The page the reaction was given on, when that is not the subject's own page.
+    package let pageURL: URL?
+    package let pageTitle: String?
+    /// The pictures and videos of the subject to keep copies of, each on the host the
+    /// site serves it from, to be fetched as if from the subject's own page.
+    package let media: [BrowserMediaDownload]
+    /// The words of the subject, kept where no picture or video of it could be had.
+    package let words: String?
+
+    package init(
+        externalReaction: ExternalReaction, subject: ExternalReaction.Subject, title: String? = nil,
+        pageURL: URL? = nil, pageTitle: String? = nil, media: [BrowserMediaDownload] = [], words: String? = nil
+    ) {
+        self.externalReaction = externalReaction
+        self.subject = subject
+        self.title = title
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
+        self.media = media
+        self.words = words
+    }
+}
+
+/// What to do with a `save` request.
+package enum BrowserCapturePlan: Sendable, Equatable {
+    case capture(Capture)
+    case download(BrowserMediaDownload)
+}
+
+/// A validated browser request ready for execution by the native messaging host.
+package enum ValidatedBrowserRequest: Sendable, Equatable {
+    case listReactions(knownRevision: String?)
+    case save(reaction: Reaction, plan: BrowserCapturePlan)
+    case recordExternalReaction(ExternalReactionEvent)
+    case withdrawExternalReaction(ExternalReactionEvent)
+    case setExternalReactionRecorded(ExternalReaction, Bool)
+    case setRecording(Bool)
+    case countSeen([SeenCount])
+    case setCountingSeen(Bool)
+    case setReactionBarOrientation(Orientation)
+    /// A copy made on a page. The browser it was made in is the host's to say.
+    case noteCopy(PageCopy)
+    case setNotingClipboardOrigin(Bool)
+}
