@@ -41,8 +41,8 @@ import Testing
         #expect(TablerIconSet.search("zzzz-no-such-icon").isEmpty)
     }
 
-    /// The page's copy of some outlines was written from what a Mac draws from the
-    /// font. Read here from the font's own tables, on any platform, they are the same.
+    /// The page's copy of some outlines is generated from the font's tables by
+    /// `like-button-host generate-page-assets` so it matches `TablerIconSet` on every platform.
     @Test func outlinesReadFromTheFontAreTheOnesAMacDraws() throws {
         let file = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
