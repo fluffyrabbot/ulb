@@ -1,6 +1,7 @@
-// Renders the macOS application icon asset catalog and web page favicon from the
-// bundled Tabler "thumb-up" outline.
-// Usage: swift Scripts/render_app_icon.swift
+// Renders the macOS application icon asset catalog, web page favicon, and browser
+// extension icons from the bundled Tabler "thumb-up" outline.
+// Usage: swift Scripts/render_icons.swift
+//        swift Scripts/render_icons.swift --extension-only BrowserExtension/icons
 import AppKit
 import CoreGraphics
 import CoreText
@@ -14,6 +15,7 @@ let resources = root.appending(path: "Sources/LikeButtonCore/Resources/TablerIco
 let assetCatalog = root.appending(path: "Application/Assets.xcassets", directoryHint: .isDirectory)
 let appIconSet = assetCatalog.appending(path: "AppIcon.appiconset", directoryHint: .isDirectory)
 let pageIcon = root.appending(path: "docs/icon.png")
+let defaultExtensionIconsDirectory = root.appending(path: "BrowserExtension/icons", directoryHint: .isDirectory)
 
 let catalogData = try Data(contentsOf: resources.appending(path: "tabler-icons.json"))
 let catalogObject = try JSONSerialization.jsonObject(with: catalogData) as? [String: Any]
@@ -169,61 +171,90 @@ func renderIcon(pixels: Int) throws -> Data {
     return png
 }
 
-try FileManager.default.createDirectory(at: appIconSet, withIntermediateDirectories: true)
-
-let slots: [(size: String, scale: String, pixels: Int, filename: String)] = [
-    ("16x16", "1x", 16, "icon_16x16.png"),
-    ("16x16", "2x", 32, "icon_16x16@2x.png"),
-    ("32x32", "1x", 32, "icon_32x32.png"),
-    ("32x32", "2x", 64, "icon_32x32@2x.png"),
-    ("128x128", "1x", 128, "icon_128x128.png"),
-    ("128x128", "2x", 256, "icon_128x128@2x.png"),
-    ("256x256", "1x", 256, "icon_256x256.png"),
-    ("256x256", "2x", 512, "icon_256x256@2x.png"),
-    ("512x512", "1x", 512, "icon_512x512.png"),
-    ("512x512", "2x", 1024, "icon_512x512@2x.png"),
-]
+let arguments = Array(CommandLine.arguments.dropFirst())
+let extensionOnly: URL? = if arguments.first == "--extension-only" {
+    URL(fileURLWithPath: arguments.dropFirst().first ?? "BrowserExtension/icons", isDirectory: true)
+} else {
+    nil
+}
+// An argument that is not understood is refused: taken for none, it would render every
+// icon where only the extension's were asked for.
+guard arguments.isEmpty || (extensionOnly != nil && arguments.count <= 2) else {
+    FileHandle.standardError.write(Data("usage: render_icons.swift [--extension-only [directory]]\n".utf8))
+    exit(2)
+}
 
 var cache: [Int: Data] = [:]
-for slot in slots {
-    let data = try cache[slot.pixels] ?? {
-        let rendered = try renderIcon(pixels: slot.pixels)
-        cache[slot.pixels] = rendered
-        return rendered
-    }()
-    try data.write(to: appIconSet.appending(path: slot.filename))
+func cachedIcon(pixels: Int) throws -> Data {
+    if let existing = cache[pixels] { return existing }
+    let rendered = try renderIcon(pixels: pixels)
+    cache[pixels] = rendered
+    return rendered
 }
 
-let rootCatalog = """
-{
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
-  }
+func writeExtensionIcons(to directory: URL) throws -> [Int] {
+    let extensionSizes = [16, 32, 48, 128]
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for pixels in extensionSizes {
+        try cachedIcon(pixels: pixels).write(to: directory.appending(path: "icon-\(pixels).png"))
+    }
+    return extensionSizes
 }
-"""
-try (rootCatalog + "\n").write(to: assetCatalog.appending(path: "Contents.json"), atomically: true, encoding: .utf8)
 
-let imagesJSON = slots.map { slot in
-    [
-        "filename": slot.filename,
-        "idiom": "mac",
-        "scale": slot.scale,
-        "size": slot.size,
+if let extensionDirectory = extensionOnly {
+    let sizes = try writeExtensionIcons(to: extensionDirectory)
+    print("Wrote \(sizes.count) extension icons to \(extensionDirectory.path)")
+} else {
+    try FileManager.default.createDirectory(at: appIconSet, withIntermediateDirectories: true)
+
+    let slots: [(size: String, scale: String, pixels: Int, filename: String)] = [
+        ("16x16", "1x", 16, "icon_16x16.png"),
+        ("16x16", "2x", 32, "icon_16x16@2x.png"),
+        ("32x32", "1x", 32, "icon_32x32.png"),
+        ("32x32", "2x", 64, "icon_32x32@2x.png"),
+        ("128x128", "1x", 128, "icon_128x128.png"),
+        ("128x128", "2x", 256, "icon_128x128@2x.png"),
+        ("256x256", "1x", 256, "icon_256x256.png"),
+        ("256x256", "2x", 512, "icon_256x256@2x.png"),
+        ("512x512", "1x", 512, "icon_512x512.png"),
+        ("512x512", "2x", 1024, "icon_512x512@2x.png"),
     ]
+
+    for slot in slots {
+        try cachedIcon(pixels: slot.pixels).write(to: appIconSet.appending(path: slot.filename))
+    }
+
+    let rootCatalog = """
+    {
+      "info" : {
+        "author" : "xcode",
+        "version" : 1
+      }
+    }
+    """
+    try (rootCatalog + "\n").write(to: assetCatalog.appending(path: "Contents.json"), atomically: true, encoding: .utf8)
+
+    let imagesJSON = slots.map { slot in
+        [
+            "filename": slot.filename,
+            "idiom": "mac",
+            "scale": slot.scale,
+            "size": slot.size,
+        ]
+    }
+    let iconSetJSON: [String: Any] = [
+        "images": imagesJSON,
+        "info": [
+            "author": "xcode",
+            "version": 1,
+        ],
+    ]
+    let iconSetData = try JSONSerialization.data(withJSONObject: iconSetJSON, options: [.prettyPrinted, .sortedKeys])
+    try (iconSetData + Data("\n".utf8)).write(to: appIconSet.appending(path: "Contents.json"))
+
+    // Keep the web page favicon and browser extension icons in sync with the macOS app icon.
+    try cachedIcon(pixels: 128).write(to: pageIcon)
+    let extensionSizes = try writeExtensionIcons(to: defaultExtensionIconsDirectory)
+
+    print("Wrote \(slots.count) macOS icons to \(appIconSet.path), favicon to \(pageIcon.path), and \(extensionSizes.count) extension icons to \(defaultExtensionIconsDirectory.path)")
 }
-let iconSetJSON: [String: Any] = [
-    "images": imagesJSON,
-    "info": [
-        "author": "xcode",
-        "version": 1,
-    ],
-]
-let iconSetData = try JSONSerialization.data(withJSONObject: iconSetJSON, options: [.prettyPrinted, .sortedKeys])
-try (iconSetData + Data("\n".utf8)).write(to: appIconSet.appending(path: "Contents.json"))
-
-// Keep the web page favicon in sync at 128x128.
-let faviconData = try cache[128] ?? renderIcon(pixels: 128)
-try faviconData.write(to: pageIcon)
-
-print("Wrote \(slots.count) macOS icons to \(appIconSet.path) and favicon to \(pageIcon.path)")
