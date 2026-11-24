@@ -21,24 +21,17 @@ engineering gates for shipping Universal Like Button (`ulb`) to external users.
   - Every permission claim in `docs/index.html` and `README.md` must stay exact against
     `BrowserExtension/manifest.json` (enforced by `PageTests/release.test.js`).
 
-## Monetization plan
+## Monetization & licensing plan
 
-### v0.1: Free release + optional donations
+See [MONETIZATION_STRATEGY.md](MONETIZATION_STRATEGY.md) for the full pricing, licensing, and portfolio rationale.
 
-Ship v0.1 completely free (no paywall, no trial clock, and no license key gating) with an
-optional donation link (e.g., Ko-fi / Stripe payment link / GitHub Sponsors) for users
-who want to support ongoing development. Removing friction on day one maximizes adoption
-on Show HN, `r/macapps`, `r/DataHoarder`, and X/Bluesky while validating organic retention
-and demand.
+### Open-Core (`MIT` + `GPL-3.0-only`) + Closed `LikeButtonPro`
 
-### v0.2+: Optional Pro features (post-validation)
-
-Evaluate paid tiers only after v0.1 demonstrates clear organic pull. Likely candidates for
-an optional paid upgrade or subscription (while keeping the local Finder-folder core free):
-- Encrypted/convenient cloud backup & cross-device sync
-- Optional social sharing / curated collections
-- Safari extension and drag-button-onto-content accessibility tier
-- Setapp submission once signed, notarized, and validated with initial users
+- **Free Core (Open-Core, forever):** Everything documented on `docs/index.html` today stays free forever (floating button, unlimited Finder-folder reactions, 6-site passive capture, `Command-R` Review triage, Quick Look, JSONL `export`, keyword `serve-mcp`, and headless Linux/Windows `like-button-host`).
+- **Public Repo Licensing:** `MIT` (`LICENSE-MIT`) for `BrowserExtension/`, `LikeButtonCore`, `LikeButtonHost`, `CLinuxFileSystem`, `CWindowsSystem`, `docs/`, and tests (zero-CLA community DOM-fix PRs); unmodified `GPL-3.0-only` (root `LICENSE`) for `Sources/LikeButtonMacOS/` and `Application/` to keep 100% OSI open-source status while blocking closed-source Mac App Store subscription clones, paired with a trademark carve-out for the name and icon.
+- **Day-1 Pro (`$10` default, `$5` floor Pay-What-You-Want, `v1.x` perpetual):** Closed `LikeButtonPro` linked into official notarized builds behind a clean `ProFeatures` Swift seam (`NoOpProFeatures` in standalone open builds). Unlocks on-device Apple Vision OCR (`VNRecognizeTextRequest`) in History & `MCP Pro` plus unlimited Personal Archive Import (GitHub Stars, Bluesky Likes/Saved, Browser Bookmarks HTML, user-scrolled Bookmark Rescue, and offline `like.js` import), surfaced calmly via inline OCR match counts and a 50-item test import with zero countdown timers.
+- **Zero-Server Offline Licensing:** Merchant of Record (Polar / Paddle) checkout → stateless Cloudflare Worker signing Ed25519 `ULB1-...` keys verified 100% offline via `CryptoKit` (preserving zero outbound license calls from the Mac app).
+- **Post-v1 Expansion:** Apply to **Setapp** once signed, notarized, and validated; evaluate Obsidian Markdown export and Safari Web Extension next. Hosted cloud sync, Team vaults, paid Linux/Windows GUIs, Pocket import, and `yt-dlp` hooks are explicitly cut.
 
 ---
 

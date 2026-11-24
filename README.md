@@ -9,8 +9,20 @@ account and no lock-in.
 The button and the history window are for the Mac. The history itself, and the program a
 browser saves through, also build and run on Linux and Windows, where the browser
 extension saves into the same folders and the file manager is the history; see
-[On Linux and Windows](#on-linux-and-windows). See [RELEASE.md](RELEASE.md) for the
-release packaging, Chrome Web Store submission, monetization and launch plan.
+[On Linux and Windows](#on-linux-and-windows). See [RELEASE.md](RELEASE.md) for release
+packaging, Chrome Web Store submission, and launch gates, and
+[MONETIZATION_STRATEGY.md](MONETIZATION_STRATEGY.md) for the open-core (`MIT` +
+`GPL-3.0-only`) licensing and `$10` (`$5+` PWYW) Pro strategy.
+
+## Engineering highlights
+
+A few systems and macOS implementation details covered in [Decisions](#decisions):
+
+- **Folders as the database, zero index drift:** `Sources/LikeButtonCore` treats Finder folders and ordinary files as the sole source of truth, using OS-level locks (`flock` / `LockFileEx`), atomic non-overwriting renames, and entry-by-entry directory enumeration to avoid cross-platform races observed on Windows.
+- **OS-native provenance across three kernels:** Provenance and source URLs are written to macOS extended attributes + Finder *"Where from"*, Linux `user.*` / `xdg.origin.url` xattrs, and Windows NTFS alternate data streams + `Zone.Identifier`, with NFC-normalized Windows-safe portable filenames.
+- **Platform-independent vector icon outlines:** `TrueTypeOutlines.swift` parses the bundled Tabler `.ttf` tables directly without CoreGraphics so macOS, Linux, and Windows emit identical SVG outlines to the browser extension and landing page.
+- **Zero-dependency local MCP server & cross-language parity:** `ModelContextServer.swift` speaks stdio JSON-RPC 2.0 (`serve-mcp`) directly over the live folder store, while shared fixtures in `TestSupport/` and `PageTests/` hold Swift and JavaScript to the exact same store, site-permission, and reaction-set rules.
+- **Native AppKit/SwiftUI polish:** Perceptual ink-density backing for transparent diagrams (`ThumbnailBacking.swift`), block-aware browser text-fragment deep links (`PassageAddress.swift`), and full keyboard/Undo-from-Trash triage (`HistoryReview.swift`) in a menu-bar app with no main menu.
 
 ## Use
 
@@ -542,7 +554,8 @@ the browser tests use both, and leave a person's store and settings alone.
 | `BrowserExtensionTests` | Node and Playwright tests for the extension, script helpers, Swift↔JS protocol contracts, and native messaging host, plus the extension version record. |
 | `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: modular ESM `docs/ui/` components, store rules (`docs/demonstrationStore.js`), generated `docs/reactionRegistry.js` and `docs/tablerIconPaths.js`, `docs/reactionSet.js`, `docs/release.js`, and sample media. |
 | `PageTests` | Node and Playwright tests for the page, manifest-to-page site parity, and copied passage fragments, plus `reactionSets.json`, the sets the application and the page must both tell alike. |
-| `RELEASE.md` | Release packaging, Chrome Web Store submission, monetization and launch checklist. |
+| `RELEASE.md` | Release packaging, Chrome Web Store submission, and pre-launch checklist. |
+| `MONETIZATION_STRATEGY.md` | Open-core (`MIT` + `GPL-3.0-only`) licensing, `$10` (`$5+` PWYW) Pro wedge, offline Ed25519 keys, and portfolio strategy. |
 
 ## Decisions
 
