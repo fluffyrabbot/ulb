@@ -59,8 +59,10 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var clipboardHotkey: GlobalHotkey?
     private var shortcutMonitor: Any?
 
-    init(storeDirectory: URL, settings: HostSettingsStore = .resolved(), updateDriver: (any UpdateDriver)? = nil) {
-        parts = ApplicationParts(storeDirectory: storeDirectory, settings: settings, updateDriver: updateDriver)
+    init(storeDirectory: URL, settings: HostSettingsStore, updateDriver: (any UpdateDriver)?) {
+        parts = ApplicationParts(
+            storeDirectory: storeDirectory, settings: settings, preferences: Preferences(), updateDriver: updateDriver
+        )
         windows = ApplicationWindows(parts: parts)
         super.init()
     }
