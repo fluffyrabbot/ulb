@@ -1,0 +1,209 @@
+import AppKit
+import LikeButtonCore
+import SwiftUI
+
+/// The part of a row it is dragged by. It follows the mouse itself, in the window's
+/// coordinates: the row moves under the pointer while it is dragged, and a table, which
+/// would do this for a list, is what the rows cannot be.
+struct RowDragArea: NSViewRepresentable {
+    /// Told how far down the pointer has gone since the drag began; negative, up.
+    let onChanged: (CGFloat) -> Void
+    let onEnded: () -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        TrackingView()
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onChanged = onChanged
+        view.onEnded = onEnded
+    }
+
+    final class TrackingView: NSView {
+        var onChanged: (CGFloat) -> Void = { _ in }
+        var onEnded: () -> Void = {}
+        /// Where the mouse went down, in the window's coordinates; nil while it is up.
+        private var start: NSPoint?
+
+        // The settings need not be in front for a row to be dragged.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: start == nil ? .openHand : .closedHand)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            start = event.locationInWindow
+            window?.invalidateCursorRects(for: self)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start else { return }
+            // The window's coordinates rise upward; a row's place is counted downward.
+            onChanged(start.y - event.locationInWindow.y)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard start != nil else { return }
+            start = nil
+            window?.invalidateCursorRects(for: self)
+            onEnded()
+        }
+    }
+}
+
+/// A row of a column being dragged to another place in it.
+struct RowMove: Equatable {
+    /// The place of the row dragged, before the drag.
+    let source: Int
+    /// The heights of the column's rows, in order.
+    let rowHeights: [CGFloat]
+    /// How far the pointer has gone down since the drag began; negative, up.
+    var translation: CGFloat = 0
+
+    /// How far the row is drawn from its place: as far as the pointer has gone, but
+    /// not out of the column.
+    var sourceOffset: CGFloat {
+        let above = rowHeights[..<source].reduce(0, +)
+        let below = rowHeights[(source + 1)...].reduce(0, +)
+        return min(max(translation, -above), below)
+    }
+
+    /// The place the row would have were it let go now. It takes another row's place
+    /// once its edge on that side has passed that row's middle, so a row held at the
+    /// end of the column is the last.
+    var destination: Int {
+        var top: CGFloat = 0
+        var middles: [CGFloat] = []
+        for height in rowHeights {
+            middles.append(top + height / 2)
+            top += height
+        }
+        let upperEdge = middles[source] - rowHeights[source] / 2 + sourceOffset
+        let lowerEdge = upperEdge + rowHeights[source]
+        let passedBelow = middles.indices.filter { $0 > source && middles[$0] < lowerEdge }.count
+        let passedAbove = middles.indices.filter { $0 < source && middles[$0] > upperEdge }.count
+        return source + passedBelow - passedAbove
+    }
+
+    /// The destination as the offset a list's move is given, which counts the places
+    /// before the row is taken out.
+    var insertionOffset: Int {
+        destination > source ? destination + 1 : destination
+    }
+
+    /// How far a row is drawn from its place while the drag lasts: the row dragged
+    /// follows the pointer, and those between its place and its destination make room.
+    func offset(ofRowAt index: Int) -> CGFloat {
+        let destination = destination
+        if index == source { return sourceOffset }
+        if source < index, index <= destination { return -rowHeights[source] }
+        if destination <= index, index < source { return rowHeights[source] }
+        return 0
+    }
+}
+
+struct ReactionRow<Handle: View>: View {
+    let catalog: ReactionCatalog
+    let reaction: Reaction
+    let isFirst: Bool
+    /// What the row is dragged by, drawn at its leading end.
+    let handle: Handle
+    @State private var title: String
+    @State private var isPickingSymbol = false
+    @State private var isConfirmingRemoval = false
+    @FocusState private var isEditingTitle: Bool
+
+    init(catalog: ReactionCatalog, reaction: Reaction, isFirst: Bool, @ViewBuilder handle: () -> Handle) {
+        self.catalog = catalog
+        self.reaction = reaction
+        self.isFirst = isFirst
+        self.handle = handle()
+        _title = State(initialValue: reaction.title)
+    }
+
+    private var problem: ReactionProblem? {
+        catalog.problem(emoji: reaction.emoji, title: title, of: reaction)
+    }
+
+    private var itemCount: Int { catalog.itemCounts[reaction.id] ?? 0 }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            handle
+            Button {
+                isPickingSymbol = true
+            } label: {
+                ReactionFaceView(catalog: catalog, reaction: reaction, side: 24)
+                    .frame(width: 34, height: 34)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.35)))
+            }
+            .buttonStyle(.plain)
+            .help("Choose the emoji, icon or picture")
+            .accessibilityLabel("Symbol of \(reaction.title)")
+            .popover(isPresented: $isPickingSymbol, arrowEdge: .bottom) {
+                SymbolPicker(catalog: catalog, reactionIdentifier: reaction.id)
+            }
+            .dropDestination(for: Data.self) { items, _ in
+                guard let data = items.first else { return false }
+                catalog.setPicture(of: reaction, imageData: data)
+                return true
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Name", text: $title)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isEditingTitle)
+                    .onSubmit(commitTitle)
+                    .onChange(of: isEditingTitle) { _, editing in if !editing { commitTitle() } }
+                    .accessibilityLabel("Name")
+                if let problem, title != reaction.title {
+                    Text(problem.message).font(.caption).foregroundStyle(.red)
+                } else if isFirst {
+                    Label("Clipboard shortcut saves here", systemImage: "keyboard")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(itemCount == 1 ? "1 item" : "\(itemCount) items")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 60, alignment: .trailing)
+            Button {
+                isConfirmingRemoval = true
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .disabled(catalog.reactions.count <= 1)
+            .help("Delete \(reaction.title)")
+            .accessibilityLabel("Delete \(reaction.title)")
+            .confirmationDialog("Delete \(reaction.title)?", isPresented: $isConfirmingRemoval) {
+                if itemCount > 0 {
+                    ForEach(catalog.reactions.filter { $0.id != reaction.id }) { other in
+                        Button("Move \(itemCount == 1 ? "1 Item" : "\(itemCount) Items") to \(other.title)") {
+                            catalog.remove(reaction, movingItemsTo: other)
+                        }
+                    }
+                }
+                Button("Move Folder to the Trash", role: .destructive) { catalog.remove(reaction) }
+            } message: {
+                Text(itemCount == 0
+                    ? "Its empty folder goes to the Trash."
+                    : "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.")
+            }
+        }
+        .padding(.vertical, 8)
+        .onChange(of: reaction.title) { _, newTitle in if !isEditingTitle { title = newTitle } }
+    }
+
+    private func commitTitle() {
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        guard trimmed != reaction.title else { return }
+        guard problem == nil else { return }
+        var edited = reaction
+        edited.title = trimmed
+        catalog.update(edited)
+    }
+}

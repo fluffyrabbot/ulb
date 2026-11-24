@@ -1,0 +1,181 @@
+import AppKit
+import LikeButtonCore
+import SwiftUI
+
+/// The popover choosing what a reaction is drawn as: its emoji, its icon and tint, or a picture.
+struct SymbolPicker: View {
+    private enum Page: String, CaseIterable { case emoji = "Emoji", icon = "Icon", picture = "Picture" }
+
+    let catalog: ReactionCatalog
+    let reactionIdentifier: ReactionID
+    @State private var page: Page
+    @State private var emojiText = ""
+    @State private var search = ""
+    @Environment(\.desktop) private var desktop
+
+    init(catalog: ReactionCatalog, reactionIdentifier: ReactionID) {
+        self.catalog = catalog
+        self.reactionIdentifier = reactionIdentifier
+        let reaction = catalog.reaction(reactionIdentifier)
+        _page = State(initialValue: reaction?.hasImage == true ? .picture : catalog.symbolStyle == .icons ? .icon : .emoji)
+    }
+
+    private var reaction: Reaction? { catalog.reaction(reactionIdentifier) }
+
+    /// Emoji offered at a click.
+    private static let suggestedEmoji = ["👍", "❤️", "⭐️", "🔖", "😂", "🔥", "💡", "📌", "🎉", "👀", "✅", "🎵", "📷", "🍕", "🐱", "🚀", "🧠", "📚", "💰", "🛒"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Kind", selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if let reaction {
+                switch page {
+                case .emoji: emojiPage(reaction)
+                case .icon: iconPage(reaction)
+                case .picture: picturePage(reaction)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 360)
+    }
+
+    private func emojiPage(_ reaction: Reaction) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                TextField("Type or pick an emoji", text: $emojiText)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: emojiText) { _, text in
+                        guard let emoji = text.last(where: Reaction.isEmoji) else { return }
+                        setEmoji(String(emoji), of: reaction)
+                        emojiText = ""
+                    }
+                Button("Character Viewer") { NSApplication.shared.orderFrontCharacterPalette(nil) }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 28), spacing: 2), count: 10), spacing: 4) {
+                ForEach(Self.suggestedEmoji, id: \.self) { emoji in
+                    Button { setEmoji(emoji, of: reaction) } label: {
+                        Text(emoji).font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 30)
+                            .background(reaction.emoji == emoji ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(emoji)
+                }
+            }
+            HStack {
+                Text(reaction.emoji.map { "The folder is named “\($0) \(reaction.title)”." } ?? "The folder is named “\(reaction.title)”.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if reaction.emoji != nil {
+                    Button("No Emoji") { setEmoji(nil, of: reaction) }
+                }
+            }
+        }
+    }
+
+    private func setEmoji(_ emoji: String?, of reaction: Reaction) {
+        var edited = reaction
+        edited.emoji = emoji
+        catalog.update(edited)
+    }
+
+    private func iconPage(_ reaction: Reaction) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach(ReactionTint.allCases, id: \.self) { tint in
+                    Button {
+                        var edited = reaction
+                        edited.icon.tint = tint
+                        catalog.update(edited)
+                    } label: {
+                        Circle().fill(Color(nsColor: tint.color))
+                            .frame(width: 18, height: 18)
+                            .overlay(Circle().strokeBorder(Color.primary, lineWidth: reaction.icon.tint == tint ? 2 : 0).padding(-3))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tint.rawValue.capitalized)
+                    .accessibilityAddTraits(reaction.icon.tint == tint ? .isSelected : [])
+                }
+            }
+            TextField("Search icons", text: $search)
+                .textFieldStyle(.roundedBorder)
+            let icons = ReactionIconSet.search(search)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 8), spacing: 4, pinnedViews: [.sectionHeaders]) {
+                    if search.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Section {
+                            ForEach(ReactionIconSet.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
+                        } header: {
+                            gridHeading("Suggested")
+                        }
+                        Section {
+                            ForEach(icons) { iconButton($0, of: reaction) }
+                        } header: {
+                            gridHeading("All Icons")
+                        }
+                    } else {
+                        ForEach(icons) { iconButton($0, of: reaction) }
+                    }
+                }
+            }
+            .frame(height: 240)
+            Text(icons.count == 1 ? "1 icon" : "\(icons.count) icons from Tabler and Fluent UI Emoji")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func gridHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 2)
+            .background(.background)
+    }
+
+    private func iconButton(_ icon: ReactionIconSet.Icon, of reaction: Reaction) -> some View {
+        Button {
+            var edited = reaction
+            edited.icon.name = icon.name
+            catalog.update(edited)
+        } label: {
+            Group {
+                if let image = ReactionArtwork.image(ofIconNamed: icon.name, color: reaction.icon.tint.color, side: 22) {
+                    Image(nsImage: image)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(reaction.icon.name == icon.name ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(icon.name)
+        .accessibilityLabel(icon.name)
+    }
+
+    private func picturePage(_ reaction: Reaction) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("A picture is drawn in place of the emoji and the icon, in either style.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Choose Image…") {
+                    guard let file = desktop.choosePicture(reaction.title) else { return }
+                    catalog.setPicture(of: reaction, from: file)
+                }
+                if reaction.hasImage {
+                    Button("Remove Picture") { catalog.removePicture(of: reaction) }
+                }
+            }
+            Text("You can also drop an image onto the symbol in the list.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}

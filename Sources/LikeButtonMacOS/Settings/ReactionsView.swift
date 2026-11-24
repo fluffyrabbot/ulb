@@ -1,0 +1,124 @@
+import LikeButtonCore
+import SwiftUI
+
+/// The Reactions pane of the settings: making, renaming, reordering and removing
+/// reactions, with the button as they leave it, and the way to the choosing of the
+/// button's reactions from the registry.
+struct ReactionsView: View {
+    let catalog: ReactionCatalog
+    /// Opens the choosing of the button's reactions.
+    var chooseReactions: () -> Void = {}
+
+    static let chooseReactionsTitle = "Choose Reactions…"
+
+    /// The height each row is drawn at, by its reaction.
+    @State private var rowHeights: [Reaction.ID: CGFloat] = [:]
+    /// The row being dragged to another place, while it is.
+    @State private var move: RowMove?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.desktop) private var desktop
+
+    private static let listCornerRadius: CGFloat = 8
+    /// The height a row is taken to have until it has been measured.
+    private static let estimatedRowHeight: CGFloat = 50
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ButtonPreview(catalog: catalog)
+            Text("Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            rows
+            if let problem = catalog.lastProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .font(.callout)
+            }
+            HStack {
+                Button {
+                    catalog.addReaction()
+                } label: {
+                    Label("Add Reaction", systemImage: "plus")
+                }
+                .disabled(catalog.reactions.count >= Reaction.maximumCount)
+                Button(Self.chooseReactionsTitle) { chooseReactions() }
+                    .help("Choose the button's reactions from those the application offers, or take a set made beforehand.")
+                Spacer()
+                Text("\(catalog.reactions.count) of \(Reaction.maximumCount)")
+                    .foregroundStyle(.secondary)
+                Button("Show in Finder") {
+                    desktop.revealInFinder([catalog.store.rootDirectory])
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: SettingsPane.width)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The reactions, one to a row. The rows are not a list's: a list is a table, and a
+    /// table holds a click in a text field back for as long as a double click may
+    /// take, to see whether it is one, so a name would take half a second to answer.
+    private var rows: some View {
+        let reactions = catalog.reactions
+        return VStack(spacing: 0) {
+            ForEach(Array(reactions.enumerated()), id: \.element.id) { index, reaction in
+                ReactionRow(catalog: catalog, reaction: reaction, isFirst: index == 0) {
+                    handle(of: reaction, at: index, among: reactions)
+                }
+                .padding(.horizontal, 10)
+                .background {
+                    // The row dragged covers those it passes over, and is lifted above
+                    // them: lighter than they are, which in the dark appearance the
+                    // window's own colour is not.
+                    if move?.source == index {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color(nsColor: .windowBackgroundColor))
+                            .overlay(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(colorScheme == .dark ? 0.12 : 0)))
+                            .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.2), radius: 4, y: 1)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if index < reactions.count - 1, move?.source != index { Divider().padding(.horizontal, 10) }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[reaction.id] = $0 }
+                .offset(y: move?.offset(ofRowAt: index) ?? 0)
+                .zIndex(move?.source == index ? 1 : 0)
+                .animation(move?.source == index ? nil : .snappy(duration: 0.18), value: move?.destination)
+            }
+        }
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Self.listCornerRadius))
+    }
+
+    /// The handle a row is dragged by, which also moves it a place at a time for
+    /// those who do not drag.
+    private func handle(of reaction: Reaction, at index: Int, among reactions: [Reaction]) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .foregroundStyle(.tertiary)
+            .frame(width: 20, height: 34)
+            .overlay {
+                RowDragArea { translation in
+                    if move == nil {
+                        let heights = reactions.map { rowHeights[$0.id] ?? Self.estimatedRowHeight }
+                        move = RowMove(source: index, rowHeights: heights)
+                    }
+                    move?.translation = translation
+                } onEnded: {
+                    if let move, move.destination != move.source {
+                        catalog.move(fromOffsets: [move.source], toOffset: move.insertionOffset)
+                    }
+                    move = nil
+                }
+            }
+            .help("Drag to reorder")
+            .accessibilityLabel("Place of \(reaction.title)")
+            .accessibilityValue("\(index + 1) of \(reactions.count)")
+            .accessibilityAction(named: "Move Up") {
+                if index > 0 { catalog.move(fromOffsets: [index], toOffset: index - 1) }
+            }
+            .accessibilityAction(named: "Move Down") {
+                if index < reactions.count - 1 { catalog.move(fromOffsets: [index], toOffset: index + 2) }
+            }
+    }
+}
