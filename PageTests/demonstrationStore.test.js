@@ -2,14 +2,19 @@
 // application's rules.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 
 import {
   DemonstrationStore,
   KINDS,
+  MAXIMUM_ITEM_TITLE_LENGTH,
   MAXIMUM_REACTION_COUNT,
+  MAXIMUM_REACTION_TITLE_LENGTH,
   STANDARD_REACTIONS,
   SYMBOL_CHOICES,
+  TINT_COLORS,
   captureFromTransfer,
   datePrefix,
   emptyNotice,
@@ -24,6 +29,8 @@ import {
   titleOf,
   titleShownUnder,
 } from "../docs/demonstrationStore.js";
+
+const storeRules = JSON.parse(await readFile(path.join(import.meta.dirname, "..", "TestSupport", "storeRules.json"), "utf8"));
 
 const afternoon = new Date(2026, 10, 19, 14, 2, 30);
 
@@ -230,4 +237,39 @@ test("an empty part of the history is named in the application's words", () => {
   assert.equal(emptyNotice({ kind: "videos" }).description, "Whatever is saved of this kind is listed here, under any reaction.");
   // A reaction that is gone, or a kind there never was, has nothing to be named by.
   assert.equal(emptyNotice({ reaction: store.reaction("applause") ?? null, kind: "sounds" }).title, "Nothing here yet");
+});
+
+test("the demonstration store keeps the rules the application's store keeps", () => {
+  assert.equal(MAXIMUM_REACTION_COUNT, storeRules.limits.maximumReactionCount);
+  assert.equal(MAXIMUM_REACTION_TITLE_LENGTH, storeRules.limits.maximumReactionTitleLength);
+  assert.equal(MAXIMUM_ITEM_TITLE_LENGTH, storeRules.limits.maximumItemTitleLength);
+  assert.deepEqual(TINT_COLORS, storeRules.tintColors);
+  assert.deepEqual(STANDARD_REACTIONS, storeRules.standardReactions);
+
+  for (const { input, expected } of storeRules.fileNameSafeCases) {
+    assert.equal(fileNameSafe(input), expected, `fileNameSafe(${JSON.stringify(input)})`);
+  }
+  for (const { existing, stem, extension, expected } of storeRules.freeNameCases) {
+    assert.equal(freeName(existing, stem, extension), expected, `freeName(${stem}.${extension})`);
+  }
+  for (const { title, emoji, excluding, expected } of storeRules.reactionProblemCases) {
+    assert.equal(reactionProblem(title, STANDARD_REACTIONS, excluding, emoji), expected, `reactionProblem(${JSON.stringify(title)})`);
+  }
+
+  const store = new DemonstrationStore();
+  assert.deepEqual(emptyNotice(), storeRules.emptyNotices.all);
+  assert.deepEqual(emptyNotice({ reaction: store.reaction(storeRules.emptyNotices.reaction.reactionId) }), {
+    title: storeRules.emptyNotices.reaction.title,
+    description: storeRules.emptyNotices.reaction.description,
+  });
+  assert.equal(KINDS.length, storeRules.emptyNotices.kinds.length);
+  for (let index = 0; index < KINDS.length; index += 1) {
+    const kindSpec = storeRules.emptyNotices.kinds[index];
+    assert.equal(KINDS[index].id, kindSpec.id);
+    assert.equal(KINDS[index].title, kindSpec.title);
+    assert.deepEqual(emptyNotice({ kind: kindSpec.id }), {
+      title: kindSpec.emptyTitle,
+      description: kindSpec.description,
+    });
+  }
 });
