@@ -3,11 +3,12 @@
 //
 // Usage:
 //   node Scripts/package-macos.mjs [--configuration Debug|Release] [--skip-build] \
+//     [--derived-data <path>] [--app <app-path>] \
 //     [--sign-identity "-" | "Developer ID Application: ..."] [--team-id <id>] \
 //     [--copyright "..."] [--notary-profile <profile>] \
 //     [--feed-url <https-url>] [--public-ed-key <base64>] \
 //     [--download-url <https-url>] [--ed-signature <base64>] [--sign-update <path>] \
-//     [--ed-key-file <path>] [--appcast-output <path>] [--output <dmg-path>]
+//     [--ed-key-file <path>] [--account <name>] [--appcast-output <path>] [--output <dmg-path>]
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -237,7 +238,7 @@ export async function packageMacOS(options = {}) {
   };
 }
 
-const COMMAND_LINE_OPTIONS = {
+export const COMMAND_LINE_OPTIONS = {
   configuration: { type: "string" },
   "skip-build": { type: "boolean" },
   "derived-data": { type: "string", key: "derivedDataPath" },
@@ -257,10 +258,13 @@ const COMMAND_LINE_OPTIONS = {
   output: { type: "string" },
 };
 
-const USAGE =
+export const USAGE =
   "Usage: node Scripts/package-macos.mjs [--configuration Debug|Release] [--skip-build] " +
+  "[--derived-data <path>] [--app <app-path>] " +
   "[--sign-identity <id>] [--team-id <team>] [--copyright <text>] [--notary-profile <profile>] " +
-  "[--feed-url <https-url>] [--public-ed-key <base64>] [--output <dmg-path>]";
+  "[--feed-url <https-url>] [--public-ed-key <base64>] " +
+  "[--download-url <https-url>] [--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] " +
+  "[--appcast-output <path>] [--output <dmg-path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const result = await packageMacOS(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));

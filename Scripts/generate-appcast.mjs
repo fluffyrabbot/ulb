@@ -5,7 +5,7 @@
 //   node Scripts/generate-appcast.mjs --archive <path> --url <https-url> \
 //     [--version 0.1.0] [--build 1] [--minimum-system-version 14.0] \
 //     [--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] \
-//     [--notes-html <html> | --notes-file <path>] [--output build/release/appcast.xml]
+//     [--notes-html <html> | --notes-file <path>] [--pub-date <date>] [--output build/release/appcast.xml]
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -243,7 +243,7 @@ export async function generateAppcast({
   };
 }
 
-const COMMAND_LINE_OPTIONS = {
+export const COMMAND_LINE_OPTIONS = {
   archive: { type: "string", key: "archivePath" },
   url: { type: "string" },
   version: { type: "string" },
@@ -259,11 +259,11 @@ const COMMAND_LINE_OPTIONS = {
   "pub-date": { type: "string" },
 };
 
-const USAGE =
+export const USAGE =
   "Usage: node Scripts/generate-appcast.mjs --archive <path> --url <https-url> " +
   "[--version <v>] [--build <b>] [--minimum-system-version <os>] " +
   "[--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] " +
-  "[--notes-html <html> | --notes-file <path>] [--output <path>]";
+  "[--notes-html <html> | --notes-file <path>] [--pub-date <date>] [--output <path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const result = await generateAppcast(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));

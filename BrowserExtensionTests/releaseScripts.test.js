@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { parseCommandLineOptions } from "../Scripts/lib/commandLine.mjs";
 import { REPOSITORY_DIRECTORY } from "../Scripts/lib/projectMetadata.mjs";
@@ -189,3 +191,47 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
     "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework",
   ]);
 });
+
+/** The scripts that make a release, each of which reads its command line by its own table of options and usage text. */
+const RELEASE_SCRIPTS = ["package-macos.mjs", "generate-appcast.mjs", "package-extension.mjs"];
+
+/** Runs a script as a person does, with Node, in `directory`; gives its exit status and what it wrote. */
+function runScript(name, argumentsGiven, directory) {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [path.join(repositoryDirectory, "Scripts", name), ...argumentsGiven],
+      { cwd: directory },
+      (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }),
+    );
+  });
+}
+
+for (const name of RELEASE_SCRIPTS) {
+  test(`${name} names in its usage every option it reads, and no other`, async () => {
+    const { COMMAND_LINE_OPTIONS, USAGE } = await import(pathToFileURL(path.join(repositoryDirectory, "Scripts", name)).href);
+    assert.match(USAGE, new RegExp(`^Usage: node Scripts/${name.replace(".", "\\.")} `));
+    const named = [...new Set([...USAGE.matchAll(/--([a-z][a-z-]*)/g)].map((match) => match[1]))].sort();
+    assert.deepEqual(named, Object.keys(COMMAND_LINE_OPTIONS).sort());
+  });
+
+  test(`${name} prints its usage for --help and -h, and refuses an option it does not read, before doing any work`, async () => {
+    const { USAGE } = await import(pathToFileURL(path.join(repositoryDirectory, "Scripts", name)).href);
+    const directory = await mkdtemp(path.join(os.tmpdir(), "like-button-release-script-"));
+    // Where the script would write what it made, were it to begin its work.
+    const output = path.join(directory, "output");
+    try {
+      for (const help of ["--help", "-h"]) {
+        const result = await runScript(name, ["--output", output, help], directory);
+        assert.deepEqual(result, { status: 0, stdout: `${USAGE}\n`, stderr: "" }, help);
+      }
+      const refused = await runScript(name, ["--output", output, "--an-option-no-script-reads"], directory);
+      assert.equal(refused.status, 1);
+      assert.equal(refused.stdout, "");
+      assert.match(refused.stderr, /Unknown option '--an-option-no-script-reads'/);
+      assert.deepEqual(await readdir(directory), []);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+}
