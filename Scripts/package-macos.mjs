@@ -15,39 +15,22 @@ import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, rm, stat, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import {
+  REPOSITORY_DIRECTORY,
+  assertValidHttpsUrl,
+  isValidPublicEdKey,
+  parseProjectMetadata,
+  readProjectMetadata,
+} from "./lib/projectMetadata.mjs";
+import { parseCommandLineOptions } from "./lib/commandLine.mjs";
 import { generateAppcast } from "./generate-appcast.mjs";
 
 const execFileAsync = promisify(execFile);
 
-const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-export const REPOSITORY_DIRECTORY = path.resolve(SCRIPT_DIRECTORY, "..");
-
-/** Parses version, build, minimum macOS version, product name, and bundle ID from `project.yml`. */
-export function parseProjectMetadata(projectYamlText) {
-  const version = /CFBundleShortVersionString:\s*"?([^"\r\n]+)"?/.exec(projectYamlText)?.[1]?.trim();
-  const build = /CFBundleVersion:\s*"?([^"\r\n]+)"?/.exec(projectYamlText)?.[1]?.trim();
-  const minimumSystemVersion = /deploymentTarget:\s*\r?\n\s*macOS:\s*"?([^"\r\n]+)"?/.exec(projectYamlText)?.[1]?.trim();
-  const productName = /PRODUCT_NAME:\s*"?([^"\r\n]+)"?/.exec(projectYamlText)?.[1]?.trim();
-  const bundleIdentifier = /PRODUCT_BUNDLE_IDENTIFIER:\s*"?([^"\r\n]+)"?/.exec(projectYamlText)?.[1]?.trim();
-
-  assert.ok(version, "Could not read CFBundleShortVersionString from project.yml");
-  assert.ok(build, "Could not read CFBundleVersion from project.yml");
-  assert.ok(minimumSystemVersion, "Could not read deploymentTarget.macOS from project.yml");
-  assert.ok(productName, "Could not read PRODUCT_NAME from project.yml");
-  assert.ok(bundleIdentifier, "Could not read PRODUCT_BUNDLE_IDENTIFIER from project.yml");
-
-  return { version, build, minimumSystemVersion, productName, bundleIdentifier };
-}
-
-function isValidPublicEdKey(value) {
-  if (typeof value !== "string") return false;
-  const trimmed = value.trim();
-  if (!trimmed || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return false;
-  return Buffer.from(trimmed, "base64").length === 32;
-}
+export { REPOSITORY_DIRECTORY, parseProjectMetadata };
 
 /** Validates release signing, notarization, and Sparkle feed/key options together. */
 export function validateReleaseOptions(options = {}) {
@@ -62,15 +45,7 @@ export function validateReleaseOptions(options = {}) {
     throw new Error("feedUrl and publicEdKey must either both be provided or both be omitted");
   }
   if (hasFeedUrl) {
-    let parsed;
-    try {
-      parsed = new URL(options.feedUrl.trim());
-    } catch {
-      throw new Error(`feedUrl must be a valid https:// URL: ${options.feedUrl}`);
-    }
-    if (parsed.protocol !== "https:" || !parsed.hostname) {
-      throw new Error(`feedUrl must be an https:// URL with a non-empty host: ${options.feedUrl}`);
-    }
+    assertValidHttpsUrl(options.feedUrl, "feedUrl");
     if (!isValidPublicEdKey(options.publicEdKey)) {
       throw new Error("publicEdKey must be a base64-encoded 32-byte Ed25519 public key");
     }
@@ -78,7 +53,7 @@ export function validateReleaseOptions(options = {}) {
 }
 
 /** Builds the `xcodebuild` invocation arguments for ad-hoc or Developer ID builds. */
-export function buildXcodebuildArgs({
+export function buildXcodebuildArguments({
   project = path.join(REPOSITORY_DIRECTORY, "UniversalLikeButton.xcodeproj"),
   scheme = "UniversalLikeButton",
   configuration = "Release",
@@ -90,7 +65,7 @@ export function buildXcodebuildArgs({
   publicEdKey,
   quiet = true,
 } = {}) {
-  const args = [
+  const buildArguments = [
     "-project",
     project,
     "-scheme",
@@ -99,24 +74,24 @@ export function buildXcodebuildArgs({
     configuration,
     "-derivedDataPath",
   ];
-  args.push(derivedDataPath);
-  if (quiet) args.push("-quiet");
+  buildArguments.push(derivedDataPath);
+  if (quiet) buildArguments.push("-quiet");
 
-  args.push("CODE_SIGN_STYLE=Manual", `CODE_SIGN_IDENTITY=${signIdentity}`);
+  buildArguments.push("CODE_SIGN_STYLE=Manual", `CODE_SIGN_IDENTITY=${signIdentity}`);
   if (signIdentity === "-") {
-    args.push("ENABLE_HARDENED_RUNTIME=NO");
+    buildArguments.push("ENABLE_HARDENED_RUNTIME=NO");
   } else {
-    args.push("ENABLE_HARDENED_RUNTIME=YES", "OTHER_CODE_SIGN_FLAGS=--timestamp");
+    buildArguments.push("ENABLE_HARDENED_RUNTIME=YES", "OTHER_CODE_SIGN_FLAGS=--timestamp");
   }
 
-  if (developmentTeam) args.push(`DEVELOPMENT_TEAM=${developmentTeam}`);
-  if (copyright !== undefined && copyright !== null) args.push(`APP_COPYRIGHT=${copyright}`);
-  if (feedUrl !== undefined && feedUrl !== null && feedUrl !== "") args.push(`SPARKLE_FEED_URL=${feedUrl}`);
+  if (developmentTeam) buildArguments.push(`DEVELOPMENT_TEAM=${developmentTeam}`);
+  if (copyright !== undefined && copyright !== null) buildArguments.push(`APP_COPYRIGHT=${copyright}`);
+  if (feedUrl !== undefined && feedUrl !== null && feedUrl !== "") buildArguments.push(`SPARKLE_FEED_URL=${feedUrl}`);
   if (publicEdKey !== undefined && publicEdKey !== null && publicEdKey !== "") {
-    args.push(`SPARKLE_PUBLIC_ED_KEY=${publicEdKey}`);
+    buildArguments.push(`SPARKLE_PUBLIC_ED_KEY=${publicEdKey}`);
   }
-  args.push("build");
-  return args;
+  buildArguments.push("build");
+  return buildArguments;
 }
 
 /**
@@ -162,13 +137,12 @@ export async function packageMacOS(options = {}) {
   const signIdentity = options.signIdentity ?? "-";
   const derivedDataPath = path.resolve(options.derivedDataPath ?? path.join(REPOSITORY_DIRECTORY, "build"));
 
-  const projectYaml = await readFile(path.join(REPOSITORY_DIRECTORY, "project.yml"), "utf8");
-  const metadata = parseProjectMetadata(projectYaml);
+  const metadata = await readProjectMetadata(REPOSITORY_DIRECTORY);
   validateReleaseOptions({ ...options, signIdentity });
 
   if (!options.skipBuild) {
     await execFileAsync("xcodegen", ["generate"], { cwd: REPOSITORY_DIRECTORY });
-    const xcodeArgs = buildXcodebuildArgs({
+    const xcodebuildArguments = buildXcodebuildArguments({
       project: path.join(REPOSITORY_DIRECTORY, "UniversalLikeButton.xcodeproj"),
       configuration,
       derivedDataPath,
@@ -179,7 +153,7 @@ export async function packageMacOS(options = {}) {
       publicEdKey: options.publicEdKey,
       quiet: options.quiet ?? true,
     });
-    await execFileAsync("xcodebuild", xcodeArgs, { cwd: REPOSITORY_DIRECTORY });
+    await execFileAsync("xcodebuild", xcodebuildArguments, { cwd: REPOSITORY_DIRECTORY });
   }
 
   const appPath = path.resolve(
@@ -263,48 +237,33 @@ export async function packageMacOS(options = {}) {
   };
 }
 
-function parseCliArguments(argv) {
-  const options = {};
-  const takeValue = (flag, index) => {
-    const value = argv[index + 1];
-    if (!value) throw new Error(`${flag} requires a value`);
-    return value;
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--configuration") options.configuration = takeValue(arg, i++);
-    else if (arg === "--skip-build") options.skipBuild = true;
-    else if (arg === "--derived-data") options.derivedDataPath = takeValue(arg, i++);
-    else if (arg === "--app") options.appPath = takeValue(arg, i++);
-    else if (arg === "--sign-identity") options.signIdentity = takeValue(arg, i++);
-    else if (arg === "--team-id") options.developmentTeam = takeValue(arg, i++);
-    else if (arg === "--copyright") options.copyright = takeValue(arg, i++);
-    else if (arg === "--notary-profile") options.notaryProfile = takeValue(arg, i++);
-    else if (arg === "--feed-url") options.feedUrl = takeValue(arg, i++);
-    else if (arg === "--public-ed-key") options.publicEdKey = takeValue(arg, i++);
-    else if (arg === "--download-url") options.downloadUrl = takeValue(arg, i++);
-    else if (arg === "--ed-signature") options.edSignature = takeValue(arg, i++);
-    else if (arg === "--sign-update") options.signUpdatePath = takeValue(arg, i++);
-    else if (arg === "--ed-key-file") options.edKeyFile = takeValue(arg, i++);
-    else if (arg === "--account") options.account = takeValue(arg, i++);
-    else if (arg === "--appcast-output") options.appcastOutput = takeValue(arg, i++);
-    else if (arg === "--output") options.output = takeValue(arg, i++);
-    else if (arg === "--help" || arg === "-h") {
-      console.log(
-        "Usage: node Scripts/package-macos.mjs [--configuration Debug|Release] [--skip-build] " +
-          "[--sign-identity <id>] [--team-id <team>] [--copyright <text>] [--notary-profile <profile>] " +
-          "[--feed-url <https-url>] [--public-ed-key <base64>] [--output <dmg-path>]",
-      );
-      process.exit(0);
-    } else {
-      throw new Error(`Unknown argument: ${arg}`);
-    }
-  }
-  return options;
-}
+const COMMAND_LINE_OPTIONS = {
+  configuration: { type: "string" },
+  "skip-build": { type: "boolean" },
+  "derived-data": { type: "string", key: "derivedDataPath" },
+  app: { type: "string", key: "appPath" },
+  "sign-identity": { type: "string" },
+  "team-id": { type: "string", key: "developmentTeam" },
+  copyright: { type: "string" },
+  "notary-profile": { type: "string" },
+  "feed-url": { type: "string" },
+  "public-ed-key": { type: "string" },
+  "download-url": { type: "string" },
+  "ed-signature": { type: "string" },
+  "sign-update": { type: "string", key: "signUpdatePath" },
+  "ed-key-file": { type: "string" },
+  account: { type: "string" },
+  "appcast-output": { type: "string" },
+  output: { type: "string" },
+};
+
+const USAGE =
+  "Usage: node Scripts/package-macos.mjs [--configuration Debug|Release] [--skip-build] " +
+  "[--sign-identity <id>] [--team-id <team>] [--copyright <text>] [--notary-profile <profile>] " +
+  "[--feed-url <https-url>] [--public-ed-key <base64>] [--output <dmg-path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const result = await packageMacOS(parseCliArguments(process.argv.slice(2)));
+  const result = await packageMacOS(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
   console.log(
     `Packaged Universal Like Button v${result.version} (${result.build}) [${result.signingMode}]\n` +
       `  dmg: ${result.outputDmg} (${result.byteLength} bytes)\n` +

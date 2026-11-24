@@ -8,13 +8,15 @@ import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+
+import { parseCommandLineOptions } from "./lib/commandLine.mjs";
+import { REPOSITORY_DIRECTORY } from "./lib/projectMetadata.mjs";
 
 const execFileAsync = promisify(execFile);
 
-const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-export const REPOSITORY_DIRECTORY = path.resolve(SCRIPT_DIRECTORY, "..");
+export { REPOSITORY_DIRECTORY };
 export const DEFAULT_SOURCE_DIRECTORY = path.join(REPOSITORY_DIRECTORY, "BrowserExtension");
 
 /**
@@ -149,20 +151,14 @@ export async function packageExtension({
   }
 }
 
-function parseOutputArgument(argv) {
-  for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === "--output") {
-      const value = argv[index + 1];
-      if (!value) throw new Error("--output requires a path");
-      return value;
-    }
-    if (argv[index].startsWith("--output=")) return argv[index].slice("--output=".length);
-  }
-  return undefined;
-}
+const COMMAND_LINE_OPTIONS = {
+  output: { type: "string", key: "outputFile" },
+};
+
+const USAGE = "Usage: node Scripts/package-extension.mjs [--output <zip-path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const result = await packageExtension({ outputFile: parseOutputArgument(process.argv.slice(2)) });
+  const result = await packageExtension(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
   console.log(
     `Packaged v${result.version} (${result.fileCount} files, ${result.byteLength} bytes)\n` +
       `  file: ${result.outputFile}\n` +
