@@ -111,6 +111,22 @@ func temporaryPreferences() throws -> (Preferences, () -> Void) {
     return (Preferences(defaults: defaults), { defaults.removePersistentDomain(forName: suiteName) })
 }
 
+extension History {
+    /// A history with a catalog of its own. The catalog keeps its settings in a file
+    /// beside the store, which for a `TemporaryStore` is that store's own settings, and
+    /// never in the file the machine's application keeps.
+    convenience init(store: ItemStore, preferences: Preferences? = nil, snapshot: StoreSnapshot? = nil) {
+        let initial = snapshot ?? store.snapshot(preparing: false)
+        let settings = HostSettingsStore(file: store.rootDirectory.deletingLastPathComponent().appending(path: "settings.json"))
+        self.init(
+            store: store,
+            catalog: ReactionCatalog(store: store, settings: settings, snapshot: initial),
+            preferences: preferences,
+            snapshot: initial
+        )
+    }
+}
+
 /// Unified host settings in a temporary directory, with a cleanup closure removing that directory.
 func temporaryHostSettings() throws -> (HostSettingsStore, () -> Void) {
     let directory = FileManager.default.temporaryDirectory
