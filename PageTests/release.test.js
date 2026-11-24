@@ -2,7 +2,7 @@
 // draws is among the outlines written for it.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -26,16 +26,24 @@ test("an address is a web address or is not published", () => {
 
 test("every icon the page draws has an outline", async () => {
   const markup = await readFile(path.join(pageDirectory, "index.html"), "utf8");
-  const script = await readFile(path.join(pageDirectory, "page.js"), "utf8");
+  const uiFiles = (await readdir(path.join(pageDirectory, "ui")))
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => path.join(pageDirectory, "ui", name));
+  const scripts = await Promise.all([readFile(path.join(pageDirectory, "page.js"), "utf8"), ...uiFiles.map((file) => readFile(file, "utf8"))]);
   const drawn = new Set([
     ...STANDARD_REACTIONS.map((reaction) => reaction.icon.name),
     ...SYMBOL_CHOICES.map((choice) => choice.icon.name),
     ...KINDS.map((kind) => kind.icon),
     ...[...markup.matchAll(/data-icon="([^"]+)"/g)].map((match) => match[1]),
-    ...[...script.matchAll(/iconElement\("([^"]+)"/g)].map((match) => match[1]),
+    ...scripts.flatMap((script) => [...script.matchAll(/iconElement\(\s*(?:doc,\s*)?"([^"]+)"/g)].map((match) => match[1])),
   ]);
   assert.ok(drawn.size > 20);
   for (const name of drawn) assert.ok(tablerIconPaths[name]?.startsWith("M"), `no outline for ${name}`);
+  assert.deepEqual(
+    Object.keys(tablerIconPaths).sort(),
+    [...drawn].sort(),
+    "tablerIconPaths.js must contain exactly the icons drawn by docs/",
+  );
   for (const choice of [...STANDARD_REACTIONS, ...SYMBOL_CHOICES]) assert.ok(TINT_COLORS[choice.icon.tint], `no colour for ${choice.icon.tint}`);
 });
 

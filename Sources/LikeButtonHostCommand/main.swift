@@ -46,11 +46,16 @@ case "install":
         writeError("Browser integration could not be installed: \(error.localizedDescription)")
         exit(1)
     }
+case PageAssetGenerator.subcommand:
+    exit(PageAssetGenerator.run(arguments: arguments))
 default:
     writeError("""
         Usage: like-button-host install
           Registers this program with the Chromium browsers in use, as the host the
           Universal Like Button extension saves through. The browser then starts it.
+        Usage: like-button-host \(PageAssetGenerator.subcommand) [directory of the page]
+          Writes the outlines of the icons the page draws and its registry of reactions,
+          from the core.
         \(StoreCommand.usage(programName: "like-button-host"))
         """)
     exit(64)
