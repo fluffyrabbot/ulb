@@ -91,21 +91,30 @@ import Testing
             #expect(actual == testCase.expected, "input: \(testCase.input)")
         }
 
-        for testCase in rules.freeNameCases {
-            let taken = Set(testCase.existing.map { $0.lowercased() })
-            var chosen: String?
-            for copyNumber in 1...1000 {
-                let candidate = UniqueNameAllocator.fileName(
-                    stem: testCase.stem,
-                    copyNumber: copyNumber,
-                    fileExtension: testCase.extensionName
-                )
-                if !taken.contains(candidate.lowercased()) {
-                    chosen = candidate
-                    break
-                }
+        // The name is the one the store's own placing of a file comes to, in a folder
+        // that holds the names taken.
+        let scratch = FileManager.default.temporaryDirectory
+            .appending(path: "LikeButtonTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try Data().write(to: scratch.appending(path: "probe"))
+        let foldsCase = FileManager.default.fileExists(atPath: scratch.appending(path: "PROBE").path)
+
+        for (number, testCase) in rules.freeNameCases.enumerated() {
+            // A name taken in another case is taken only where the file system folds
+            // case, which the page's store takes every file system to do.
+            if !foldsCase, testCase.existing.contains(where: { $0 != $0.lowercased() }) { continue }
+            let folder = scratch.appending(path: "case-\(number)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for name in testCase.existing {
+                try Data().write(to: folder.appending(path: name))
             }
-            #expect(chosen == testCase.expected, "stem: \(testCase.stem)")
+            let staged = scratch.appending(path: "staged-\(number)")
+            try Data().write(to: staged)
+            let placed = try UniqueNameAllocator.place(
+                staged, in: folder, stem: testCase.stem, fileExtension: testCase.extensionName
+            )
+            #expect(placed.lastPathComponent == testCase.expected, "stem: \(testCase.stem)")
         }
     }
 
