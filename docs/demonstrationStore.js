@@ -96,9 +96,34 @@ export function emptyNotice({ reaction = null, kind = null } = {}) {
   };
 }
 
-/** The name of a reaction's folder: its emoji, a space and its title. */
+/** The name of a reaction's folder: its emoji, a space and its title, in NFC form. */
 export function folderName(reaction) {
-  return reaction.emoji ? `${reaction.emoji} ${reaction.title}` : reaction.title;
+  return (reaction.emoji ? `${reaction.emoji} ${reaction.title}` : reaction.title).normalize("NFC");
+}
+
+// A browser without a segmenter still shows the page: it counts by code point there.
+const GRAPHEME_SEGMENTER =
+  typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
+function graphemes(text) {
+  if (!GRAPHEME_SEGMENTER) return Array.from(text);
+  return Array.from(GRAPHEME_SEGMENTER.segment(text), (segment) => segment.segment);
+}
+
+const WINDOWS_DEVICE_NAMES = new Set([
+  "CON",
+  "PRN",
+  "AUX",
+  "NUL",
+  ...Array.from({ length: 10 }, (_, digit) => `COM${digit}`),
+  ...Array.from({ length: 10 }, (_, digit) => `LPT${digit}`),
+]);
+
+/** Whether Windows keeps a folder or file name for a device (`CON`, `nul.txt`, ...). */
+export function isWindowsDeviceName(name) {
+  const dot = name.indexOf(".");
+  const stem = (dot === -1 ? name : name.slice(0, dot)).trim().toUpperCase();
+  return WINDOWS_DEVICE_NAMES.has(stem);
 }
 
 /** The start of an item's file name: the minute it was saved, in local time. */
@@ -144,7 +169,7 @@ export function fileNameSafe(string) {
     }
   }
   result = result.replace(/^\.+/, "");
-  return [...result].slice(0, MAXIMUM_ITEM_TITLE_LENGTH).join("").trim();
+  return graphemes(result).slice(0, MAXIMUM_ITEM_TITLE_LENGTH).join("").replace(/ +$/, "");
 }
 
 function withoutExtension(name) {
@@ -271,16 +296,19 @@ function isSameTitle(one, other) {
  * application's words, or null. The reaction `excluding` names is the one being
  * renamed, so its own title is no duplicate.
  *
- * A title may hold nothing some platform's file systems refuse in a folder's name.
- * Every reaction here has an emoji before its title, so no folder's name is one
- * Windows keeps for a device, which the application also refuses.
+ * A title may hold nothing some platform's file systems refuse in a folder's name,
+ * including Windows reserved device names when no leading emoji separates the name.
  */
-export function reactionProblem(title, reactions, excluding = null) {
+export function reactionProblem(title, reactions, excluding = null, emoji = "🙂") {
   const trimmed = title.trim();
   if (trimmed === "") return "A reaction needs a name.";
-  if ([...trimmed].length > MAXIMUM_REACTION_TITLE_LENGTH) return `Use at most ${MAXIMUM_REACTION_TITLE_LENGTH} characters.`;
+  if (graphemes(trimmed).length > MAXIMUM_REACTION_TITLE_LENGTH) return `Use at most ${MAXIMUM_REACTION_TITLE_LENGTH} characters.`;
   if (trimmed.startsWith(".") || trimmed.endsWith(".") || /[/\\:*?"<>|\p{Cc}]/u.test(trimmed)) {
     return 'A name cannot start or end with a dot, or contain / \\ : * ? " < > |.';
+  }
+  const folder = folderName({ emoji, title: trimmed });
+  if (isWindowsDeviceName(folder)) {
+    return `A folder cannot be named ${folder} on Windows. Try another name.`;
   }
   const duplicate = reactions.find((reaction) => reaction.id !== excluding && isSameTitle(reaction.title, trimmed));
   if (duplicate) return `${duplicate.title} is already a reaction. Try another name.`;
@@ -338,7 +366,7 @@ export class DemonstrationStore {
       picture: capture.picture ?? null,
     };
     this.items.unshift(item);
-    this.announce({ saved: item });
+    this.announce({ type: "item-saved", saved: item });
     return item;
   }
 
@@ -346,13 +374,13 @@ export class DemonstrationStore {
   remove(itemIdentifier) {
     const before = this.items.length;
     this.items = this.items.filter((item) => item.id !== itemIdentifier);
-    if (this.items.length !== before) this.announce({});
+    if (this.items.length !== before) this.announce({ type: "item-removed", itemId: itemIdentifier });
   }
 
   setSymbolStyle(style) {
     if (style !== "emoji" && style !== "icons") return;
     this.symbolStyle = style;
-    this.announce({});
+    this.announce({ type: "style-changed", symbolStyle: style });
   }
 
   /** Adds a reaction with a title no other has, last; null when the button is full. */
@@ -369,7 +397,7 @@ export class DemonstrationStore {
       icon: { name: "mood-smile", tint: tints[this.reactions.length % tints.length] },
     };
     this.reactions.push(reaction);
-    this.announce({});
+    this.announce({ type: "reaction-added", reaction });
     return reaction;
   }
 
@@ -380,7 +408,7 @@ export class DemonstrationStore {
     const problem = reactionProblem(title, this.reactions, identifier);
     if (problem) return problem;
     reaction.title = title.trim();
-    this.announce({});
+    this.announce({ type: "reaction-renamed", reactionId: identifier, title: reaction.title });
     return null;
   }
 
@@ -390,7 +418,7 @@ export class DemonstrationStore {
     if (!reaction) return;
     reaction.emoji = choice.emoji;
     reaction.icon = { ...choice.icon };
-    this.announce({});
+    this.announce({ type: "reaction-symbol-changed", reactionId: identifier });
   }
 
   /** Removes a reaction and the items under it, as its folder goes to the Trash. The last one stays. */
@@ -398,7 +426,7 @@ export class DemonstrationStore {
     if (this.reactions.length <= 1 || !this.reaction(identifier)) return;
     this.reactions = this.reactions.filter((reaction) => reaction.id !== identifier);
     this.items = this.items.filter((item) => item.reactionId !== identifier);
-    this.announce({});
+    this.announce({ type: "reaction-removed", reactionId: identifier });
   }
 
   /**
