@@ -427,6 +427,10 @@ private final class DownloadSession: NSObject, URLSessionDataDelegate, @unchecke
         else {
             lookup(dataTask.taskIdentifier)?.didFail = true
             completionHandler(.cancel)
+            // Foundation outside Apple's platforms disregards that answer and goes on
+            // reading, so the task is cancelled as well: a body that never ends would
+            // otherwise hold the fetch until its time runs out.
+            dataTask.cancel()
             return
         }
         active.file = file
