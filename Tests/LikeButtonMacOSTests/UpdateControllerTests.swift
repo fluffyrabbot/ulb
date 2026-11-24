@@ -31,7 +31,7 @@ private final class StubUpdateDriver: UpdateDriver {
 }
 
 @MainActor
-@Suite struct AppUpdaterTests {
+@Suite struct UpdateControllerTests {
     private static let validPublicKey = Data(repeating: 0x2A, count: 32).base64EncodedString()
 
     @Test func configurationRejectsMissingUnexpandedNonHTTPSAndMalformedPublicKeys() {
