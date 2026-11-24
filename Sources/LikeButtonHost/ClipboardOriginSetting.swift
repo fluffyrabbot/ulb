@@ -19,6 +19,11 @@ package struct ClipboardOriginSetting: Sendable {
         self.isNoting = isNoting
         self.setNoting = setNoting
     }
+
+    /// The setting kept in `settings.json` (see `HostSettingsStore`).
+    package static func file(_ file: URL, onChange: @escaping @Sendable () -> Void = {}) -> ClipboardOriginSetting {
+        HostSettingsStore(file: file).clipboardOriginSetting(onChange: onChange)
+    }
 }
 
 extension PageCopy {

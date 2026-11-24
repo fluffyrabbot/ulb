@@ -9,21 +9,22 @@ import LikeButtonHost
 let arguments = CommandLine.arguments
 
 func writeError(_ message: String) {
-    FileHandle.standardError.write(Data("\(message)\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
 }
 
+let settings = HostSettingsStore.resolved()
+
 if NativeMessagingHost.isHostInvocation(arguments: arguments) {
-    // No application here keeps a setting for how reactions are drawn, so they are
-    // drawn as emoji, and as icons only where a reaction has no emoji. Which external
-    // reactions are recorded is kept in a file of this program's own.
-    let settingsFile = RecordingSetting.hostCommandFile()
-    let host = NativeMessagingHost.live(symbolStyle: { .emoji }, recording: .file(settingsFile), reactionBar: .file(settingsFile))
+    let host = NativeMessagingHost.live(
+        resolveStore: { (ItemStore(rootDirectory: settings.resolvedStoreDirectory()), false) },
+        settings: settings,
+        supportsClipboardOrigin: false
+    )
     exit(await host.run(input: .standardInput, output: .standardOutput))
 }
 
 if StoreCommand.isNamed(in: arguments) {
-    // The store as the host keeps it: the standard folder, or the one the environment names.
-    exit(StoreCommand.run(arguments: arguments) { (StoreLocation.directory(), false) })
+    exit(StoreCommand.run(arguments: arguments) { (settings.resolvedStoreDirectory(), false) })
 }
 
 switch arguments.dropFirst().first {

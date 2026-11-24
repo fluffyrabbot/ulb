@@ -73,14 +73,18 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     /// record keeps copies of (see `ExternalReaction.copy(of:at:)`). With these, `text`
     /// is the words of the post the reaction was given to.
     public var media: [Media]?
-    /// The day a count is of, as `yyyy-mm-dd` on the person's own clock; required for `count-seen`.
+    /// The last reaction revision already known by the browser for `list-reactions`.
+    public var knownRevision: String?
+    /// One seen/reaction-delta entry in a batched `count-seen` request.
     public var day: String?
-    /// The site a count is of (see `ExternalReaction.Site`); required for `count-seen`.
+    /// The site a count is of (see `ExternalReaction.Site`); required for single-entry `count-seen`.
     public var site: String?
-    /// How many posts were seen for the first time that day; required for `count-seen`.
+    /// How many posts were seen for the first time that day; required for single-entry `count-seen`.
     public var seen: Int?
     /// The change in the count of each external reaction given, by its identifier.
     public var given: [String: Int]?
+    /// Multiple daily/per-site counts sent together in one `count-seen` batch request.
+    public var counts: [CountEntry]?
     /// Whether posts seen are to be counted; required for `set-counting-seen`.
     public var counting: Bool?
     /// The orientation to lay the reaction bar out in; required for `set-reaction-bar-orientation`.
@@ -103,9 +107,25 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         }
     }
 
+    /// One day/site entry inside a batched `count-seen` request.
+    public struct CountEntry: Codable, Sendable, Equatable {
+        public var day: String
+        public var site: String
+        public var seen: Int
+        public var given: [String: Int]?
+
+        public init(day: String, site: String, seen: Int, given: [String: Int]? = nil) {
+            self.day = day
+            self.site = site
+            self.seen = seen
+            self.given = given
+        }
+    }
+
     public init(
         version: Int = BrowserRequest.currentVersion,
         action: Action,
+        knownRevision: String? = nil,
         reaction: String? = nil,
         kind: Kind? = nil,
         url: String? = nil,
@@ -121,11 +141,13 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         site: String? = nil,
         seen: Int? = nil,
         given: [String: Int]? = nil,
+        counts: [CountEntry]? = nil,
         counting: Bool? = nil,
         orientation: Orientation? = nil,
         time: Double? = nil,
         noting: Bool? = nil
     ) {
+        self.knownRevision = knownRevision
         self.noting = noting
         self.time = time
         self.orientation = orientation
@@ -133,6 +155,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         self.site = site
         self.seen = seen
         self.given = given
+        self.counts = counts
         self.counting = counting
         self.media = media
         self.version = version
@@ -319,31 +342,42 @@ public struct BrowserMediaDownload: Sendable, Equatable {
     /// The page the image or video was on.
     public let pageURL: URL?
     public let pageTitle: String?
+    /// The external reaction whose CDN allowlist governs redirects, if this fetch is for one.
+    public let externalReaction: ExternalReaction?
 
-    public init(media: BrowserMedia, url: URL, pageURL: URL?, pageTitle: String?) {
+    public init(
+        media: BrowserMedia, url: URL, pageURL: URL?, pageTitle: String?, externalReaction: ExternalReaction? = nil
+    ) {
         self.media = media
         self.url = url
         self.pageURL = pageURL
         self.pageTitle = pageTitle
+        self.externalReaction = externalReaction
     }
 
     /// The referrer to send when fetching, so the server answers as it did for
     /// the browser. It follows a browser's default policy: the whole page address to the
     /// page's own origin, only the origin to any other, and nothing from https to http.
     public var referrer: String? {
+        Self.referrer(for: url, from: pageURL)
+    }
+
+    /// Computes the `Referer` header for fetching `targetURL` from `pageURL`, dropping
+    /// it on HTTPS-to-HTTP downgrades and stripping path/query across origins.
+    public static func referrer(for targetURL: URL, from pageURL: URL?) -> String? {
         guard let pageURL,
               let pageScheme = pageURL.scheme?.lowercased(), let pageHost = pageURL.host()?.lowercased(),
-              let imageScheme = url.scheme?.lowercased(), let imageHost = url.host()?.lowercased()
+              let targetScheme = targetURL.scheme?.lowercased(), let targetHost = targetURL.host()?.lowercased()
         else { return nil }
-        if pageScheme == "https" && imageScheme != "https" { return nil }
+        if pageScheme == "https" && targetScheme != "https" { return nil }
 
         var origin = URLComponents()
         origin.scheme = pageScheme
         origin.host = pageHost
         origin.port = pageURL.port
         origin.path = "/"
-        let isSameOrigin = pageScheme == imageScheme && pageHost == imageHost
-            && Self.effectivePort(of: pageURL) == Self.effectivePort(of: url)
+        let isSameOrigin = pageScheme == targetScheme && pageHost == targetHost
+            && effectivePort(of: pageURL) == effectivePort(of: targetURL)
         guard isSameOrigin, var page = URLComponents(url: pageURL, resolvingAgainstBaseURL: false) else {
             return origin.string
         }
@@ -416,13 +450,13 @@ public enum BrowserCapturePlan: Sendable, Equatable {
 
 /// A validated browser request ready for execution by the native messaging host.
 public enum ValidatedBrowserRequest: Sendable, Equatable {
-    case listReactions
+    case listReactions(knownRevision: String?)
     case save(reaction: Reaction, plan: BrowserCapturePlan)
     case recordExternalReaction(ExternalReactionEvent)
     case withdrawExternalReaction(ExternalReactionEvent)
     case setExternalReactionRecorded(ExternalReaction, Bool)
     case setRecording(Bool)
-    case countSeen(SeenCount)
+    case countSeen([SeenCount])
     case setCountingSeen(Bool)
     case setReactionBarOrientation(Orientation)
     /// A copy made on a page. The browser it was made in is the host's to say.
@@ -436,6 +470,7 @@ public enum BrowserCapturePlanner {
     public static let maximumTitleLength = 1_000
     public static let maximumAddressLength = 8_192
     public static let maximumInlineImageSize = 20 * 1024 * 1024
+    public static let maximumSeenCountBatch = 100
 
     /// Validates a decoded browser request against `reactions`, returning a typed payload for dispatch.
     public static func validate(
@@ -448,7 +483,7 @@ public enum BrowserCapturePlanner {
         }
         switch request.action {
         case .listReactions:
-            return .listReactions
+            return .listReactions(knownRevision: request.knownRevision)
         case .save:
             // Nothing is saved by hand under an external reaction: it is no one's to choose.
             let reaction = try reaction(for: request, among: reactions().filter { !$0.isExternal })
@@ -465,7 +500,7 @@ public enum BrowserCapturePlanner {
             guard let recorded = request.recorded else { throw BrowserRequestError.missingRecorded }
             return .setRecording(recorded)
         case .countSeen:
-            return .countSeen(try seenCount(in: request, today: today))
+            return .countSeen(try seenCounts(in: request, today: today))
         case .setCountingSeen:
             guard let counting = request.counting else { throw BrowserRequestError.missingCounting }
             return .setCountingSeen(counting)
@@ -500,7 +535,7 @@ public enum BrowserCapturePlanner {
         guard let identifier = request.reaction, !identifier.isEmpty else {
             throw BrowserRequestError.missingReaction
         }
-        guard let reaction = reactions.first(where: { $0.id == identifier }) else {
+        guard let reaction = reactions.first(where: { $0.id == ReactionID(identifier) }) else {
             throw BrowserRequestError.unknownReaction(String(identifier.prefix(64)))
         }
         return reaction
@@ -517,7 +552,7 @@ public enum BrowserCapturePlanner {
         switch kind {
         case .page:
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), title: pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: pageTitle))
 
         case .link:
             guard let string = request.url else { throw BrowserRequestError.missingContent }
@@ -547,7 +582,7 @@ public enum BrowserCapturePlanner {
             }
             // An image the application cannot reach, such as a `blob:` address: keep the page instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), title: pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: pageTitle))
 
         case .video:
             guard let string = request.url else { throw BrowserRequestError.missingContent }
@@ -557,7 +592,7 @@ public enum BrowserCapturePlanner {
             // A streamed video has a `blob:` address, which names nothing outside the
             // browser: keep the page it plays on instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), title: pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: pageTitle))
         }
     }
 
@@ -568,19 +603,43 @@ public enum BrowserCapturePlanner {
     /// sends what it counted when it wakes.
     public static let countableDaysBefore = 7
 
-    /// The count a `count-seen` request reports. Its day is today, or a day of the week
+    /// Validates a single-entry or batched `count-seen` request.
+    public static func seenCounts(in request: BrowserRequest, today: CalendarDay = CalendarDay(Date())) throws -> [SeenCount] {
+        if let entries = request.counts {
+            guard !entries.isEmpty, entries.count <= maximumSeenCountBatch else {
+                throw BrowserRequestError.invalidCount
+            }
+            return try entries.map { entry in
+                try seenCount(day: entry.day, site: entry.site, seen: entry.seen, given: entry.given, today: today)
+            }
+        }
+        return [try seenCount(in: request, today: today)]
+    }
+
+    /// The count a single-entry `count-seen` request reports. Its day is today, or a day of the week
     /// before, or tomorrow, which is today on a clock that is ahead; its counts are
     /// within bounds, and its reactions are those of its site.
     public static func seenCount(in request: BrowserRequest, today: CalendarDay = CalendarDay(Date())) throws -> SeenCount {
-        guard let text = request.day, let day = CalendarDay(text),
+        guard let seen = request.seen else { throw BrowserRequestError.invalidCount }
+        return try seenCount(day: request.day, site: request.site, seen: seen, given: request.given, today: today)
+    }
+
+    private static func seenCount(
+        day dayText: String?,
+        site siteName: String?,
+        seen: Int,
+        given rawGiven: [String: Int]?,
+        today: CalendarDay
+    ) throws -> SeenCount {
+        guard let dayText, let day = CalendarDay(dayText),
               day >= today.adding(days: -countableDaysBefore), day <= today.adding(days: 1)
         else { throw BrowserRequestError.invalidCount }
-        guard let name = request.site, let site = ExternalReaction.Site(rawValue: name) else {
+        guard let siteName, let site = ExternalReaction.Site(rawValue: siteName) else {
             throw BrowserRequestError.invalidCount
         }
-        guard let seen = request.seen, (0...maximumSeenCount).contains(seen) else { throw BrowserRequestError.invalidCount }
+        guard (0...maximumSeenCount).contains(seen) else { throw BrowserRequestError.invalidCount }
         var given: [ExternalReaction: Int] = [:]
-        for (identifier, change) in request.given ?? [:] {
+        for (identifier, change) in rawGiven ?? [:] {
             guard let external = ExternalReaction(rawValue: identifier), external.site == site,
                   (-maximumSeenCount...maximumSeenCount).contains(change)
             else { throw BrowserRequestError.invalidCount }
@@ -630,7 +689,9 @@ public enum BrowserCapturePlanner {
             guard let url = webAddress(each.url).flatMap({ external.copy(of: kind, at: $0) }),
                   !media.contains(where: { $0.url == url })
             else { continue }
-            media.append(BrowserMediaDownload(media: kind, url: url, pageURL: subject.address, pageTitle: nil))
+            media.append(BrowserMediaDownload(
+                media: kind, url: url, pageURL: subject.address, pageTitle: nil, externalReaction: external
+            ))
         }
         let words = external.keepsWords
             ? request.text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : String($0.prefix(maximumTextLength)) }
@@ -648,12 +709,7 @@ public enum BrowserCapturePlanner {
 
     /// The string as an `http` or `https` address with a host, or `nil`.
     static func webAddress(_ string: String) -> URL? {
-        guard string.utf8.count <= maximumAddressLength,
-              let url = URL(string: string),
-              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host(), !host.isEmpty
-        else { return nil }
-        return url
+        WebURL(string: string, maximumByteLength: maximumAddressLength)?.url
     }
 
     static func title(_ string: String) -> String? {
@@ -665,14 +721,14 @@ public enum BrowserCapturePlanner {
     static func inlineImage(_ string: String) -> (data: Data, typeIdentifier: String)? {
         let prefix = "data:"
         guard string.utf8.count <= maximumInlineImageSize * 4 / 3 + 256,
-              string.lowercased().hasPrefix(prefix),
-              let comma = string.firstIndex(of: ",")
+              string.prefix(prefix.count).caseInsensitiveCompare(prefix) == .orderedSame,
+              let comma = string.prefix(256).firstIndex(of: ",")
         else { return nil }
         let header = string[string.index(string.startIndex, offsetBy: prefix.count)..<comma].lowercased()
         let parts = header.split(separator: ";").map(String.init)
         guard let mimeType = parts.first, mimeType.hasPrefix("image/"), parts.contains("base64"),
               let typeIdentifier = ImageFormat.typeIdentifier(ofMediaType: mimeType),
-              let data = Data(base64Encoded: String(string[string.index(after: comma)...])),
+              let data = Data(base64Encoded: Data(string[string.index(after: comma)...].utf8)),
               !data.isEmpty, data.count <= maximumInlineImageSize
         else { return nil }
         return (data, typeIdentifier)

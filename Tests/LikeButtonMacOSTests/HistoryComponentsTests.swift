@@ -7,8 +7,8 @@ import LikeButtonCore
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func item(
-        id: String,
-        reaction: String = "like",
+        id: ItemID,
+        reaction: ReactionID = "like",
         payload: Item.Payload = .text("note"),
         provenance: Provenance = Provenance(method: .drop),
         date: Date? = nil
@@ -87,7 +87,7 @@ import LikeButtonCore
     }
 
     @Test func historySelectionHandlesNavigationExtensionAndCleanup() {
-        let order = ["a", "b", "c", "d", "e"]
+        let order: [Item.ID] = ["a", "b", "c", "d", "e"]
         var selection = HistorySelection()
 
         selection.select("b", in: order)
@@ -104,7 +104,7 @@ import LikeButtonCore
         selection.move(by: 2, in: order, extending: true)
         #expect(selection.selectedIDs == ["b", "c", "d"])
 
-        let rows = [["a", "b", "c"], ["d", "e"]]
+        let rows: [[Item.ID]] = [["a", "b", "c"], ["d", "e"]]
         selection.select("c", in: order)
         selection.moveVertically(1, rows: rows, order: order)
         #expect(selection.selectedIDs == ["e"])
@@ -123,8 +123,8 @@ import LikeButtonCore
 
     @Test func historyUndoStackTracksUndoRedoAndFormatsTitles() {
         var stack = HistoryUndoStack()
-        let titles = ["like": "Like", "star": "Star"]
-        let titleLookup: (String) -> String? = { titles[$0] }
+        let titles: [ReactionID: String] = ["like": "Like", "star": "Star"]
+        let titleLookup: (ReactionID) -> String? = { titles[$0] }
         let a = item(id: "like/a.txt", reaction: "like")
         let b = item(id: "star/b.txt", reaction: "star")
 

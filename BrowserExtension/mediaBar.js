@@ -199,11 +199,15 @@
    * not by which element received the click. A video wins over an image under it,
    * which is its still image.
    */
-  function xMediaAt(x, y) {
+  function xMediaAt(x, y, path = []) {
     const { isXMediaImage, postIdentifier, videoDescriptor } = xDom;
-    const video = smallestAt(document.querySelectorAll("video"), x, y);
+    const isScope = (element) =>
+      element instanceof Element && (element.localName === "article" || element.matches("[role='dialog']"));
+    const scope = path.find(isScope) ?? document.elementsFromPoint(x, y).find(isScope) ?? null;
+    const root = scope ?? document;
+    const video = smallestAt(root.querySelectorAll("video"), x, y);
     if (video) return videoDescriptor(video, postIdentifier(video));
-    const images = [...document.querySelectorAll("img")].filter((image) => isXMediaImage(image.currentSrc || image.src));
+    const images = [...root.querySelectorAll("img")].filter((image) => isXMediaImage(image.currentSrc || image.src));
     const image = smallestAt(images, x, y);
     return image ? { kind: "image", address: image.currentSrc || image.src } : null;
   }
@@ -222,12 +226,21 @@
    * through its pictures. A video played from an address only the page can read
    * offers nothing, and neither does the still image under it.
    */
-  function mediaAt(x, y) {
+  function mediaAt(x, y, path = []) {
+    const direct = path.find((element) => element instanceof HTMLImageElement || element instanceof HTMLVideoElement);
+    if (direct) return described(direct);
     const topmost = document.elementsFromPoint(x, y).find((element) => element instanceof HTMLImageElement || element instanceof HTMLVideoElement);
     if (topmost) return described(topmost);
-    const visible = [...document.querySelectorAll("img, video")].filter((element) =>
-      element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
-    );
+    const isVisibleMedia = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    for (const node of path) {
+      if (!(node instanceof Element) || node === document.body || node === document.documentElement) continue;
+      const scoped = [...node.querySelectorAll("img, video")];
+      if (scoped.length > 0) {
+        const hit = smallestAt(scoped.filter(isVisibleMedia), x, y);
+        if (hit) return described(hit);
+      }
+    }
+    const visible = [...document.querySelectorAll("img, video")].filter(isVisibleMedia);
     const element = smallestAt(visible, x, y);
     return element ? described(element) : null;
   }
@@ -277,7 +290,7 @@
     const path = event.composedPath();
     if (isEditable(path)) return null;
     const { clientX: x, clientY: y } = event;
-    return selectionAt(x, y) ?? (xDom ? xMediaAt(x, y) : mediaAt(x, y)) ?? linkOn(path);
+    return selectionAt(x, y) ?? (xDom ? xMediaAt(x, y, path) : mediaAt(x, y, path)) ?? linkOn(path);
   }
 
   /** What the bar is called, after what it saves. */

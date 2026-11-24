@@ -1,6 +1,8 @@
 // The requests this extension sends to the application, and the names it shares with it.
 // Everything here is a pure function, so it runs unchanged under Node for tests.
 
+import { sendViaHostClient } from "./hostClient.js";
+
 /** The native messaging host the application registers with the browser. */
 export const HOST_NAME = "io.github.fluffyrabbot.universal_like_button";
 export const PROTOCOL_VERSION = 1;
@@ -163,7 +165,10 @@ export function isWebAddress(string) {
   return typeof string === "string" && /^https?:\/\/[^/]/i.test(string);
 }
 
-export function listReactionsRequest() {
+export function listReactionsRequest(knownRevision = undefined) {
+  if (typeof knownRevision === "string" && knownRevision.length > 0) {
+    return { version: PROTOCOL_VERSION, action: "list-reactions", knownRevision };
+  }
   return { version: PROTOCOL_VERSION, action: "list-reactions" };
 }
 
@@ -396,6 +401,20 @@ export function countSeenRequest(day, site, seen, given = {}) {
   return { version: PROTOCOL_VERSION, action: "count-seen", day, site, seen, given: changes };
 }
 
+/** A batched `count-seen` request carrying multiple `{ day, site, seen, given }` entries. */
+export function countSeenBatchRequest(entries) {
+  return {
+    version: PROTOCOL_VERSION,
+    action: "count-seen",
+    counts: entries.map(({ day, site, seen, given = {} }) => ({
+      day,
+      site,
+      seen,
+      given: Object.fromEntries(Object.entries(given).filter(([, change]) => change !== 0)),
+    })),
+  };
+}
+
 /** The message a page's script sends the service worker with the addresses of posts seen there. */
 export const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
 /** The message a page's script sends the service worker when an external reaction was given or taken back, for the count. */
@@ -552,7 +571,7 @@ export function externalReactionOutcomeTitle(reply, message) {
  */
 export async function sendToHost(api, request) {
   try {
-    const reply = await api.runtime.sendNativeMessage(HOST_NAME, request);
+    const reply = await sendViaHostClient(api, HOST_NAME, request);
     if (reply && typeof reply.ok === "boolean") {
       await keepRecordedSetting(api, reply);
       return reply;

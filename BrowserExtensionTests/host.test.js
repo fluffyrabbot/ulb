@@ -31,6 +31,7 @@ async function runHost(storeDirectory, input) {
       LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
       LIKE_BUTTON_SETTINGS_FILE: settingsFile(storeDirectory),
       LIKE_BUTTON_REACTION_RATES_FILE: path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`),
+      LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS: "1",
     },
   });
   const output = [];
@@ -93,6 +94,7 @@ test("a save request puts one item in the store named by the environment", { ski
         includedExternalReactions: EVERY_EXTERNAL_REACTION,
         countsPostsSeen: false,
         reactionBarOrientation: "horizontal",
+        ...(process.platform === "darwin" ? { notesClipboardOrigin: false } : {}),
       },
     );
     const items = await storedItems(storeDirectory);
@@ -103,10 +105,11 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.equal(items[0].provenance.pageURL, "https://example.com/essay");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+    await rm(settingsFile(storeDirectory), { force: true });
   }
 });
 
-test("word of a copy is refused by a host with no application beside it, which stores nothing and has no such setting", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+test("clipboard origin setting is tracked on macOS via settings.json and refused elsewhere", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
   try {
     const copy = frame({ version: 1, action: "note-copy", pageURL: "https://example.com/essay", pageTitle: "An essay", time: Date.now() });
@@ -115,15 +118,34 @@ test("word of a copy is refused by a host with no application beside it, which s
     const [reply] = unframe(result.output);
     assert.equal(reply.ok, false);
     assert.match(reply.error, /turned off in the application/);
-    assert.equal("notesClipboardOrigin" in reply, false);
     assert.deepEqual(await storedItems(storeDirectory), []);
 
-    const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-noting-clipboard-origin", noting: true }))).output);
-    assert.equal(set.ok, false);
-    assert.equal(set.error, "The setting could not be kept.");
-    assert.equal("notesClipboardOrigin" in set, false);
+    if (process.platform === "darwin") {
+      assert.equal(reply.notesClipboardOrigin, false);
+      const [listed] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
+      assert.equal(listed.notesClipboardOrigin, false);
+
+      const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-noting-clipboard-origin", noting: true }))).output);
+      assert.equal(set.ok, true);
+      assert.equal(set.notesClipboardOrigin, true);
+      const kept = JSON.parse(await readFile(settingsFile(storeDirectory), "utf8"));
+      assert.equal(kept.notesClipboardOrigin, true);
+
+      const [accepted] = unframe((await runHost(storeDirectory, copy)).output);
+      assert.equal(accepted.ok, true);
+      assert.equal(accepted.notesClipboardOrigin, true);
+      assert.deepEqual(await storedItems(storeDirectory), []);
+    } else {
+      assert.equal("notesClipboardOrigin" in reply, false);
+      assert.equal("notesClipboardOrigin" in unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output)[0], false);
+      const [set] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "set-noting-clipboard-origin", noting: true }))).output);
+      assert.equal(set.ok, false);
+      assert.equal(set.error, "The setting could not be kept.");
+      assert.equal("notesClipboardOrigin" in set, false);
+    }
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+    await rm(settingsFile(storeDirectory), { force: true });
   }
 });
 
@@ -216,5 +238,48 @@ test("the reaction bar's layout is kept beside the record in the setting named b
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
     await rm(settingsFile(storeDirectory), { force: true });
+  }
+});
+
+test("a pooled host session answers multiple framed requests in order, honors knownRevision, and accepts batched count-seen", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+  const storeDirectory = await temporaryDirectory("host");
+  const ratesFile = path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`);
+  try {
+    const [initial] = unframe((await runHost(storeDirectory, frame({ version: 1, action: "list-reactions" }))).output);
+    assert.ok(Array.isArray(initial.reactions) && initial.reactions.length > 0);
+    const rev = initial.revision;
+
+    const today = new Date().toISOString().slice(0, 10);
+    const messages = Buffer.concat([
+      frame({ version: 1, action: "set-counting-seen", counting: true }),
+      frame({ version: 1, action: "list-reactions", knownRevision: rev }),
+      frame({
+        version: 1,
+        action: "count-seen",
+        counts: [
+          { day: today, site: "x", seen: 3, given: { "x-like": 1 } },
+          { day: today, site: "bluesky", seen: 5, given: { "bluesky-like": 2 } },
+        ],
+      }),
+      frame({ version: 1, action: "save", reaction: "heart", kind: "text", text: "pooled save", pageURL: "https://example.com/" }),
+    ]);
+    const result = await runHost(storeDirectory, messages);
+    assert.equal(result.status, 0);
+    const replies = unframe(result.output);
+    assert.equal(replies.length, 4);
+    assert.equal(replies[0].countsPostsSeen, true);
+    assert.equal(replies[1].ok, true);
+    assert.equal(replies[1].revision, rev);
+    assert.equal("reactions" in replies[1], false);
+    assert.equal(replies[2].ok, true);
+    assert.equal(replies[3].ok, true);
+    assert.equal(replies[3].saved, "text");
+
+    const rates = JSON.parse(await readFile(ratesFile, "utf8"));
+    assert.equal(rates.days.length, 2);
+  } finally {
+    await rm(storeDirectory, { recursive: true, force: true });
+    await rm(settingsFile(storeDirectory), { force: true });
+    await rm(ratesFile, { force: true });
   }
 });

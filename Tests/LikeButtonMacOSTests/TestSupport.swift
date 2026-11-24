@@ -2,17 +2,20 @@ import AppKit
 import SwiftUI
 import Testing
 import LikeButtonCore
+import LikeButtonHost
 @testable import LikeButtonMacOS
 
 /// A store in a fresh temporary directory, removed when the test ends.
 final class TemporaryStore {
     let directory: URL
     let store: ItemStore
+    let settings: HostSettingsStore
 
     init() throws {
         directory = FileManager.default.temporaryDirectory
             .appending(path: "LikeButtonTests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        settings = HostSettingsStore(file: directory.appending(path: "settings.json"))
         let trash = directory.appending(path: "Trash", directoryHint: .isDirectory)
         store = ItemStore(
             rootDirectory: directory.appending(path: "store", directoryHint: .isDirectory),
@@ -106,6 +109,15 @@ func temporaryPreferences() throws -> (Preferences, () -> Void) {
     let suiteName = "LikeButtonTests-\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suiteName))
     return (Preferences(defaults: defaults), { defaults.removePersistentDomain(forName: suiteName) })
+}
+
+/// Unified host settings in a temporary directory, with a cleanup closure removing that directory.
+func temporaryHostSettings() throws -> (HostSettingsStore, () -> Void) {
+    let directory = FileManager.default.temporaryDirectory
+        .appending(path: "LikeButtonSettingsTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let store = HostSettingsStore(file: directory.appending(path: "settings.json"))
+    return (store, { try? FileManager.default.removeItem(at: directory) })
 }
 
 /// Presses a key in a window, as the keyboard does: the event goes to whatever in the

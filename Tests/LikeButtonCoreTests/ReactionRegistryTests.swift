@@ -75,7 +75,7 @@ import Testing
         #expect(Set(entries.compactMap(\.reaction.emoji)).count == entries.count)
         // Nor has an entry the emoji of the record of an external reaction.
         #expect(Set(entries.compactMap(\.reaction.emoji)).isDisjoint(with: ExternalReaction.allCases.map(\.emoji)))
-        #expect(Set(entries.map(\.id)).isDisjoint(with: ExternalReaction.allCases.map(\.rawValue)))
+        #expect(Set(entries.map(\.id.rawValue)).isDisjoint(with: ExternalReaction.allCases.map(\.rawValue)))
     }
 
     @Test func everyEntryIsAReactionAStoreAccepts() {
@@ -94,8 +94,8 @@ import Testing
     @Test func anEntrysIdentifierIsTheOneAStoreMakesFromItsTitle() {
         // So a folder named for an entry in the Finder is read as that entry.
         for entry in entries {
-            var used = Set<String>()
-            #expect(ItemStore.newIdentifier(title: entry.reaction.title, used: &used) == entry.id)
+            var used = Set<ReactionID>()
+            #expect(UniqueNameAllocator.reactionIdentifier(title: entry.reaction.title, used: &used) == entry.id)
         }
     }
 
@@ -138,7 +138,7 @@ import Testing
         #expect(common.filter { $0.meaning == .disapproval }.map(\.reaction.title) == ["F This"])
         #expect(common.filter { $0.meaning == .verdict }.map(\.reaction.title) == ["Receipts", "Cursed", "Clown"])
         // The rest are in the registry still, and found by searching.
-        for identifier in ["meh", "dislike", "awful", "bait", "slop", "ads", "red-flag"] {
+        for identifier: ReactionID in ["meh", "dislike", "awful", "bait", "slop", "ads", "red-flag"] {
             let entry = ReactionRegistry.entry(identifiedBy: identifier)
             #expect(entry?.isCommon == false, "\(identifier)")
             #expect(ReactionRegistry.search(entry?.reaction.title ?? "").first == entry, "\(identifier)")
@@ -149,7 +149,7 @@ import Testing
     }
 
     @Test func aSearchFindsEntriesByWordsBeginningWithEachWordOfIt() {
-        func found(_ text: String) -> [String] { ReactionRegistry.search(text).map(\.id) }
+        func found(_ text: String) -> [ReactionID] { ReactionRegistry.search(text).map(\.id) }
         #expect(found("") == entries.map(\.id))
         #expect(found("   ") == entries.map(\.id))
         // By title, whatever the case, and by the beginning of a word of it.

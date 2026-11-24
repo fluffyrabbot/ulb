@@ -84,10 +84,17 @@ struct HistorySelection: Equatable, Sendable {
     }
 
     mutating func selectNeighbour(of gone: [Item.ID], in order: [Item.ID], remaining: Set<Item.ID>) {
-        let positions = gone.compactMap { order.firstIndex(of: $0) }
-        let kept = { (identifier: Item.ID) in !gone.contains(identifier) && remaining.contains(identifier) }
-        if let last = positions.max(), let first = positions.min(),
-           let next = order[(last + 1)...].first(where: kept) ?? order[..<first].last(where: kept) {
+        let goneSet = Set(gone)
+        guard !goneSet.isEmpty else { return }
+        var firstGone: Int?
+        var lastGone: Int?
+        for (index, identifier) in order.enumerated() where goneSet.contains(identifier) {
+            if firstGone == nil { firstGone = index }
+            lastGone = index
+        }
+        guard let first = firstGone, let last = lastGone else { return }
+        let kept = { (identifier: Item.ID) in !goneSet.contains(identifier) && remaining.contains(identifier) }
+        if let next = order[(last + 1)...].first(where: kept) ?? order[..<first].last(where: kept) {
             selectedIDs = [next]
             anchor = next
             focus = next

@@ -42,7 +42,7 @@ import LikeButtonCore
 
     @Test func theCatalogKeepsAnExternalReactionApartFromTheReactionsOfTheButton() throws {
         let temporary = try storeOfNotesAndLikes()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         #expect(catalog.reactions == reactions)
         #expect(catalog.buttonReactions == reactions)
         #expect(catalog.externalReactions.map(\.id) == ["x-like"])
@@ -91,7 +91,7 @@ import LikeButtonCore
     @Test func aLikeRecordedWhileTheHistoryIsOpenIsShownWhenTheStoreIsReadAgain() throws {
         let temporary = try TemporaryStore()
         try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .drop, date: start)
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog)
         #expect(catalog.externalReactions.isEmpty)
         #expect(history.count(in: .all) == 1)
@@ -143,7 +143,7 @@ import LikeButtonCore
         #expect(copy.payload == liked.payload)
         #expect(copy.provenance == liked.provenance)
         #expect(copy.captureDate == liked.captureDate)
-        #expect((copy.id as NSString).lastPathComponent == (liked.id as NSString).lastPathComponent)
+        #expect((copy.id.rawValue as NSString).lastPathComponent == (liked.id.rawValue as NSString).lastPathComponent)
 
         // Shown once among all items, its kind and its site: as the copy.
         #expect(history.count(in: .all) == 5)
@@ -220,8 +220,8 @@ import LikeButtonCore
         let second = try temporary.store.copy(liked, to: "star")
         #expect(first.provenance == liked.provenance && second.provenance == liked.provenance)
         #expect(first.captureDate == liked.captureDate)
-        let name = (liked.id as NSString).lastPathComponent as NSString
-        #expect((second.id as NSString).lastPathComponent == "\(name.deletingPathExtension) 2.\(name.pathExtension)")
+        let name = (liked.id.rawValue as NSString).lastPathComponent as NSString
+        #expect((second.id.rawValue as NSString).lastPathComponent == "\(name.deletingPathExtension) 2.\(name.pathExtension)")
         #expect(try temporary.store.items().filter { $0.reactionIdentifier == "x-like" }.count == 3)
     }
 

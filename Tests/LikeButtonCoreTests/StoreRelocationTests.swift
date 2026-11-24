@@ -230,12 +230,10 @@ struct StoreRelocationTests {
         #expect(temporary.names(in: copy).count == temporary.names(in: folder).count)
     }
 
-    @Test func aNewStoreIsInTheHomeFolderAndTheEarlierOneIsLookedForOnlyWhenAllowed() {
+    @Test func aNewStoreIsInTheHomeFolderAndStandardFoldersAreRecognized() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         #expect(StoreLocation.defaultDirectory == home.appending(path: "Universal Like Button", directoryHint: .isDirectory))
-        #expect(StoreLocation.standardDirectory(mayLookInDownloads: false) == StoreLocation.defaultDirectory)
         #expect(StoreLocation.isStandard(StoreLocation.defaultDirectory))
-        #expect(StoreLocation.isStandard(StoreLocation.earlierDirectory))
         #expect(!StoreLocation.isStandard(URL(fileURLWithPath: "/Volumes/Archive/Likes", isDirectory: true)))
         #expect(StoreLocation.comparablePath(of: URL(fileURLWithPath: "/tmp/a/../b/", isDirectory: true)) == "/tmp/b")
     }

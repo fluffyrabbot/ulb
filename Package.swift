@@ -16,6 +16,7 @@ var targets: [Target] = [
         linkerSettings: [
             .linkedLibrary("advapi32", .when(platforms: [.windows])),
             .linkedLibrary("shell32", .when(platforms: [.windows])),
+            .linkedLibrary("ole32", .when(platforms: [.windows])),
         ]
     ),
     .target(
@@ -67,7 +68,6 @@ let package = Package(
     name: "UniversalLikeButton",
     platforms: [
         .macOS(.v14),
-        .iOS(.v17),
     ],
     products: products,
     targets: targets

@@ -6,17 +6,17 @@ import Testing
 @Suite struct ReactionSetChangeTests {
     private let icon = ReactionIcon(name: "paw", tint: .gray)
 
-    private func set(_ identifiers: String...) throws -> ReactionSet {
+    private func set(_ identifiers: ReactionID...) throws -> ReactionSet {
         ReactionSet(entries: try identifiers.map { try #require(ReactionRegistry.entry(identifiedBy: $0)) })
     }
 
     /// Puts a file in a reaction's folder, so the reaction holds an item.
-    private func keepSomething(in identifier: String, of store: ItemStore) throws {
+    private func keepSomething(in identifier: ReactionID, of store: ItemStore) throws {
         let reaction = try #require(store.reactions().first { $0.id == identifier })
         try Data("kept".utf8).write(to: store.folder(of: reaction).appending(path: "note.txt"))
     }
 
-    private func identifiers(_ store: ItemStore) -> [String] {
+    private func identifiers(_ store: ItemStore) -> [ReactionID] {
         store.reactions().map(\.id)
     }
 
@@ -46,7 +46,7 @@ import Testing
 
         #expect(store.reactions() == chosen.entries.map(\.reaction))
         #expect(store.reactionOrder() == ["dislike", "thumbs-up", "bait"])
-        #expect(temporary.names(in: store.rootDirectory) == [".reaction-order", "🎣 Bait", "👍 Like", "👎 Dislike"])
+        #expect(temporary.names(in: store.rootDirectory) == [".reaction-order", ItemStore.storeLockFileName, "🎣 Bait", "👍 Like", "👎 Dislike"])
         // Each folder made has its record, so the store needs nothing more done to it.
         #expect(store.reactionsIfPrepared() == chosen.entries.map(\.reaction))
         // What went is in the Trash, not gone.
@@ -145,7 +145,7 @@ import Testing
     // MARK: - The change alone
 
     private func custom(_ title: String) -> Reaction {
-        Reaction(id: title.lowercased(), emoji: nil, title: title, icon: icon)
+        Reaction(id: ReactionID(title.lowercased()), emoji: nil, title: title, icon: icon)
     }
 
     @Test func theButtonGainsOnlyWhatItHasRoomFor() throws {

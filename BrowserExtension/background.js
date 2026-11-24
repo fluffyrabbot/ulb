@@ -3,6 +3,7 @@
 // It may be stopped at any time, so it keeps nothing that must outlive it and registers
 // its listeners at top level.
 
+import { disconnectHost } from "./hostClient.js";
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
   ALL_SITES,
@@ -57,9 +58,9 @@ import {
   hasPending,
   noteReaction,
   noteSeen,
-  pendingRequests,
-  withUnsent,
-  withoutPending,
+  pendingBatchRequest,
+  pendingCountEntries,
+  withoutSent,
 } from "./seenCount.js";
 import {
   MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
@@ -93,14 +94,22 @@ async function trackInFlight(promise) {
 /** Sends `request` to the native host and syncs context menus/settings from its reply. */
 async function sendToHostAndSyncMenus(request) {
   const reply = await sendToHost(api, request);
-  if (reply.notConnected) await rebuildMenus();
-  else await rebuildMenusIfChanged(reply);
+  if (reply.notConnected) {
+    await rebuildMenus(reply);
+  } else if (typeof reply?.revision === "string" && reply.revision !== (await menuRevision())) {
+    await rebuildMenus(Array.isArray(reply.reactions) ? reply : null);
+  }
   return reply;
 }
 
 function createMenuItem(properties) {
   // The callback reads lastError so a duplicate identifier is not reported as unchecked.
-  api.contextMenus.create(properties, () => void api.runtime.lastError);
+  return new Promise((resolve) => {
+    api.contextMenus.create(properties, () => {
+      void api.runtime.lastError;
+      resolve();
+    });
+  });
 }
 
 /** Whether the menu currently holds the item shown while the application is not connected. */
@@ -110,35 +119,46 @@ function isShowingRetryItem() {
   });
 }
 
-/** Where the revision of the reactions the menu was built from is kept while the browser runs. */
+/** Where the revision of the reactions and cached list for `mediaBar.js` live in session storage. */
 const MENU_REVISION_KEY = "menuRevision";
+const CACHED_REACTIONS_KEY = "cachedReactions";
 
 async function menuRevision() {
   return (await api.storage.session.get(MENU_REVISION_KEY))[MENU_REVISION_KEY] ?? null;
 }
 
-async function buildMenus() {
+async function buildMenus(existingReply = null) {
+  const reply =
+    existingReply && (!existingReply.ok || Array.isArray(existingReply.reactions))
+      ? existingReply
+      : await sendToHost(api, listReactionsRequest());
   await api.contextMenus.removeAll();
-  const reply = await sendToHost(api, listReactionsRequest());
   if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
     console.warn("Universal Like Button is not connected:", reply.detail ?? reply.error);
-    await api.storage.session.remove(MENU_REVISION_KEY);
-    createMenuItem(retryMenuDefinition());
+    await api.storage.session.remove([MENU_REVISION_KEY, CACHED_REACTIONS_KEY]);
+    await createMenuItem(retryMenuDefinition());
     // The application may be registered after the extension is loaded, so keep looking.
     await api.alarms.create(RETRY_ALARM_NAME, { periodInMinutes: RETRY_PERIOD_IN_MINUTES });
     return;
   }
   await api.alarms.clear(RETRY_ALARM_NAME);
-  for (const definition of menuDefinitions(reply.reactions)) createMenuItem(definition);
-  await api.storage.session.set({ [MENU_REVISION_KEY]: reply.revision ?? null });
+  for (const definition of menuDefinitions(reply.reactions)) await createMenuItem(definition);
+  const revision = reply.revision ?? null;
+  await api.storage.session.set({
+    [MENU_REVISION_KEY]: revision,
+    [CACHED_REACTIONS_KEY]: { reactions: reply.reactions, revision },
+  });
 }
 
 // Two rebuilds must not interleave, or the menu could end with both kinds of item.
 let rebuilding = Promise.resolve();
 
 /** Replaces the context menu with the save menus, each offering the application's reactions. */
-function rebuildMenus() {
-  rebuilding = rebuilding.then(buildMenus, buildMenus);
+function rebuildMenus(existingReply = null) {
+  rebuilding = rebuilding.then(
+    () => buildMenus(existingReply),
+    () => buildMenus(existingReply),
+  );
   return rebuilding;
 }
 
@@ -148,12 +168,20 @@ function rebuildMenus() {
  */
 async function rebuildMenusIfChanged(reply) {
   if (typeof reply?.revision !== "string") return;
-  if (reply.revision !== (await menuRevision())) await rebuildMenus();
+  if (reply.revision !== (await menuRevision())) {
+    await rebuildMenus(Array.isArray(reply.reactions) ? reply : null);
+  }
+}
+
+/** Asks the host for its reactions, passing the cached revision to skip artwork work when unchanged. */
+async function listReactionsIfChanged() {
+  const known = (await isShowingRetryItem()) ? null : await menuRevision();
+  return sendToHostAndSyncMenus(listReactionsRequest(known));
 }
 
 /** Asks the application for its reactions and rebuilds the menu if they changed. */
 async function checkReactions() {
-  await rebuildMenusIfChanged(await sendToHost(api, listReactionsRequest()));
+  await listReactionsIfChanged();
 }
 
 /** Starts the minute-by-minute check for changed reactions. */
@@ -168,16 +196,27 @@ function showOutcome(reply, menuName, tab) {
   return showOutcomeTitle(reply, outcomeTitle(reply, menuName), tab);
 }
 
+const outcomeTimers = new Map();
+
 /** Shows a result on the toolbar button for a moment: a mark, and what came of it as the button's title. */
 async function showOutcomeTitle(reply, title, tab) {
   const tabId = tab?.id;
-  await api.action.setBadgeBackgroundColor({ color: reply.ok ? "#1a7f37" : "#b3261e", tabId });
-  await api.action.setBadgeText({ text: reply.ok ? "✓" : "!", tabId });
-  await api.action.setTitle({ title, tabId });
-  setTimeout(() => {
-    api.action.setBadgeText({ text: "", tabId });
-    api.action.setTitle({ title: "React to this page", tabId });
+  const key = tabId ?? "global";
+  const prior = outcomeTimers.get(key);
+  if (prior) clearTimeout(prior);
+  try {
+    await api.action.setBadgeBackgroundColor({ color: reply.ok ? "#1a7f37" : "#b3261e", tabId });
+    await api.action.setBadgeText({ text: reply.ok ? "✓" : "!", tabId });
+    await api.action.setTitle({ title, tabId });
+  } catch {
+    return;
+  }
+  const timer = setTimeout(() => {
+    outcomeTimers.delete(key);
+    Promise.resolve(api.action.setBadgeText({ text: "", tabId })).catch(() => {});
+    Promise.resolve(api.action.setTitle({ title: "React to this page", tabId })).catch(() => {});
   }, 2000);
+  outcomeTimers.set(key, timer);
 }
 
 /**
@@ -227,18 +266,14 @@ async function reloadIfNewerOnDisk() {
       savesInFlight,
       popupIsOpen: popups.length > 0,
     });
-    if (reload) api.runtime.reload();
+    if (reload) {
+      disconnectHost(api);
+      api.runtime.reload();
+    }
   } catch (error) {
     console.warn("The check for a newer copy of the extension failed:", error);
   }
 }
-
-// An alarm does not survive a reload, so every start of the worker makes sure of it.
-scheduleUpdateCheck().catch((error) => console.warn("The check for a newer copy of the extension was not started:", error));
-scheduleReactionsCheck().catch((error) => console.warn("The check for changed reactions was not started:", error));
-
-api.runtime.onInstalled.addListener(rebuildMenus);
-api.runtime.onStartup.addListener(rebuildMenus);
 
 /**
  * Puts the manifest's site scripts into the tabs already open on their sites. The
@@ -259,9 +294,29 @@ async function addSiteScriptsToOpenTabs() {
   }
 }
 
+function initializeExtension() {
+  scheduleUpdateCheck().catch((error) => console.warn("The check for a newer copy of the extension was not started:", error));
+  scheduleReactionsCheck().catch((error) => console.warn("The check for changed reactions was not started:", error));
+  syncReactionBar();
+  syncPageCopyScript();
+  rebuildMenus().catch((error) => console.warn("The context menu could not be built:", error));
+}
+
 api.runtime.onInstalled.addListener((details) => {
-  if (details.reason !== "install" && details.reason !== "update") return;
-  addSiteScriptsToOpenTabs().catch((error) => console.warn("The site scripts could not be added to open tabs:", error));
+  initializeExtension();
+  if (details.reason === "install" || details.reason === "update") {
+    addSiteScriptsToOpenTabs().catch((error) => console.warn("The site scripts could not be added to open tabs:", error));
+  }
+  if (details.reason === "install") {
+    api.permissions.contains({ origins: ALL_SITES }).then((granted) => {
+      if (!granted) return api.tabs.create({ url: api.runtime.getURL("welcome.html") });
+    }).catch(() => {});
+  }
+});
+
+api.runtime.onStartup.addListener(() => {
+  disconnectHost(api);
+  initializeExtension();
 });
 
 // MARK: The reaction bar on every site
@@ -304,19 +359,10 @@ function syncReactionBar() {
   return reactionBarChange.catch((error) => console.warn("The reaction bar could not be registered:", error));
 }
 
-// A registration may not survive an update of the extension, so every start makes sure of it.
-syncReactionBar();
 api.permissions.onAdded.addListener(syncReactionBar);
 api.permissions.onRemoved.addListener(syncReactionBar);
 api.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && REACTION_BAR_SETTING_KEY in changes) syncReactionBar();
-});
-
-// At install, the welcome page asks, once, to show the bar on every site.
-api.runtime.onInstalled.addListener(async (details) => {
-  if (details.reason !== "install") return;
-  if (await api.permissions.contains({ origins: ALL_SITES })) return;
-  await api.tabs.create({ url: api.runtime.getURL("welcome.html") });
 });
 
 // MARK: Where copies come from
@@ -365,8 +411,6 @@ function syncPageCopyScript() {
   return pageCopyScriptChange.catch((error) => console.warn("The script that tells of copies could not be registered:", error));
 }
 
-// A registration may not survive an update of the extension, so every start makes sure of it.
-syncPageCopyScript();
 api.permissions.onAdded.addListener(syncPageCopyScript);
 api.permissions.onRemoved.addListener(syncPageCopyScript);
 api.storage.onChanged.addListener((changes, area) => {
@@ -418,26 +462,29 @@ function noteCounted(tab, update) {
 }
 
 /**
- * Sends the application every count not yet sent. A count it could not be reached
- * for waits for the next time; one it refuses, its count being off, is dropped.
+ * Sends the application every count not yet sent in one batched `count-seen` message.
+ * A count it could not be reached for waits for the next time; one it refuses, its
+ * count being off, is dropped.
  */
 function sendCounts() {
-  return serially(async () => {
-    const stored = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
-    if (!stored) return;
-    const requests = pendingRequests(stored);
-    if (requests.length === 0) return;
-    await api.storage.session.set({ [SEEN_COUNT_KEY]: withoutPending(stored) });
-    const unsent = [];
-    for (const request of requests) {
-      const reply = await sendToHost(api, request);
-      if (reply.notConnected) unsent.push(request);
-    }
-    if (unsent.length === 0) return;
-    const now = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
-    await api.storage.session.set({ [SEEN_COUNT_KEY]: withUnsent(now, unsent) });
-    await api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
-  });
+  return trackInFlight(
+    serially(async () => {
+      const stored = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
+      if (!stored) return;
+      const entries = pendingCountEntries(stored);
+      const batch = pendingBatchRequest(stored);
+      if (!batch) return;
+      const reply = await sendToHost(api, batch);
+      if (reply.notConnected) {
+        await api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
+        return;
+      }
+      const current = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
+      if (current) {
+        await api.storage.session.set({ [SEEN_COUNT_KEY]: withoutSent(current, entries) });
+      }
+    }),
+  );
 }
 
 api.alarms.onAlarm.addListener((alarm) => {
@@ -565,39 +612,73 @@ async function reportExternalReaction(message, tab) {
   return reply;
 }
 
+/** Fetches reactions and live layout/settings for `mediaBar.js`, reusing session cache when unchanged. */
+async function reactionsForMediaBar() {
+  const cached = (await api.storage.session.get(CACHED_REACTIONS_KEY))[CACHED_REACTIONS_KEY];
+  const known =
+    Array.isArray(cached?.reactions) && cached.reactions.length > 0 && typeof cached.revision === "string"
+      ? cached.revision
+      : null;
+  const reply = await sendToHostAndSyncMenus(listReactionsRequest(known));
+  if (reply.ok && Array.isArray(reply.reactions) && reply.reactions.length > 0) {
+    await api.storage.session.set({
+      [CACHED_REACTIONS_KEY]: { reactions: reply.reactions, revision: reply.revision ?? null },
+    });
+    return reply;
+  }
+  if (!reply.ok || Array.isArray(reply.reactions)) return reply;
+  if (known && reply.revision === known) return { ...reply, reactions: cached.reactions };
+  const full = await sendToHostAndSyncMenus(listReactionsRequest());
+  if (full.ok && Array.isArray(full.reactions) && full.reactions.length > 0) {
+    await api.storage.session.set({
+      [CACHED_REACTIONS_KEY]: { reactions: full.reactions, revision: full.revision ?? null },
+    });
+  }
+  return full;
+}
+
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Only this extension's own scripts, running in a tab, send these.
   if (sender.id !== api.runtime.id || !sender.tab) return;
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
-    trackInFlight(reportExternalReaction(message, sender.tab).then(sendResponse));
+    trackInFlight(reportExternalReaction(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false })));
     return true;
   }
   if (message?.type === PAGE_COPY_MESSAGE_TYPE) {
-    reportPageCopy(message, sender.tab);
-    return;
+    reportPageCopy(message, sender.tab).then(
+      () => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
   }
   if (message?.type === POSTS_SEEN_MESSAGE_TYPE) {
-    noteCounted(sender.tab, (state, day) => noteSeen(state, day, message.site, message.addresses));
-    return;
+    noteCounted(sender.tab, (state, day) => noteSeen(state, day, message.site, message.addresses)).then(
+      () => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
   }
   if (message?.type === REACTION_COUNTED_MESSAGE_TYPE) {
-    noteCounted(sender.tab, (state, day) => noteReaction(state, day, message.externalReaction, message.address, message.given === true));
-    return;
+    noteCounted(sender.tab, (state, day) => noteReaction(state, day, message.externalReaction, message.address, message.given === true)).then(
+      () => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
   }
   if (message?.type === RECORDED_CHECK_MESSAGE_TYPE) {
     // The reply itself is what brings the stored copy of the setting up to date.
-    sendToHost(api, listReactionsRequest()).then(rebuildMenusIfChanged);
-    return;
+    listReactionsIfChanged().then(
+      () => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
   }
   if (message?.type === MEDIA_BAR_REACTIONS_MESSAGE_TYPE) {
-    sendToHost(api, listReactionsRequest()).then((reply) => {
-      sendResponse(reply);
-      return rebuildMenusIfChanged(reply);
-    });
+    reactionsForMediaBar().then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
   if (message?.type === MEDIA_BAR_SAVE_MESSAGE_TYPE) {
-    trackInFlight(saveFromMediaBar(message, sender.tab).then(sendResponse));
+    trackInFlight(saveFromMediaBar(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false })));
     return true;
   }
 });

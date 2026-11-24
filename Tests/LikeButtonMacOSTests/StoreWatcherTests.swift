@@ -52,4 +52,26 @@ import LikeButtonCore
         #expect(await eventually { history.items.isEmpty })
         withExtendedLifetime(watcher) {}
     }
+
+    @Test func internalTransientPathsAreIgnoredByTheWatcher() async throws {
+        let temporary = try TemporaryStore()
+        // Let fseventsd flush TemporaryStore() creation before starting a SinceNow stream.
+        try await Task.sleep(for: .milliseconds(350))
+        var reports = 0
+        let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) {
+            reports += 1
+        })
+        let incoming = temporary.store.rootDirectory.appending(path: ".incoming/staging-test", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        try Data("temp".utf8).write(to: incoming.appending(path: "part.txt"))
+        try Data().write(to: temporary.store.rootDirectory.appending(path: ".DS_Store"))
+        try Data().write(to: temporary.store.rootDirectory.appending(path: ".store.lock"))
+
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(reports == 0)
+
+        try Data("note".utf8).write(to: temporary.store.folder(of: Reaction.standard[1]).appending(path: "visible.txt"))
+        #expect(await eventually { reports >= 1 })
+        withExtendedLifetime(watcher) {}
+    }
 }

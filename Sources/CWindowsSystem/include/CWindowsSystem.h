@@ -54,6 +54,17 @@ int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value);
 /// found. A command interpreter between the two is passed over: a browser starts a
 /// host through one.
 uint32_t windows_parent_executable(uint16_t *buffer, uint32_t capacity);
+
+/// Acquires an exclusive advisory lock on `path` (creating the file if absent) and
+/// returns an opaque lock handle, or 0 on failure.
+intptr_t windows_lock_file(const uint16_t *path);
+
+/// Releases and closes a handle returned by `windows_lock_file`.
+void windows_unlock_file(intptr_t handle);
+
+/// Reads the volume serial number and unique 64-bit file index of `path` using
+/// `GetFileInformationByHandle`. Returns 0 on success.
+int32_t windows_file_identity(const uint16_t *path, uint32_t *volume_serial, uint64_t *file_index);
 #endif
 
 #endif

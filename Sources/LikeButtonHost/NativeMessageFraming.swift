@@ -16,7 +16,7 @@ enum HostLog {
         #if canImport(os)
         logger.error("\(message, privacy: .public)")
         #else
-        FileHandle.standardError.write(Data("\(message)\n".utf8))
+        try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
         #endif
     }
 }

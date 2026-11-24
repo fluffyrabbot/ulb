@@ -1,5 +1,8 @@
 import Foundation
 import LikeButtonCore
+#if canImport(CoreFoundation)
+import CoreFoundation
+#endif
 
 /// The history offered to language-model applications over the Model Context Protocol.
 ///
@@ -42,13 +45,24 @@ package struct ModelContextServer: Sendable {
         self.calendar = calendar
     }
 
+    /// The largest single JSON-RPC line accepted on standard input.
+    static let maximumLineBytes = 10 * 1024 * 1024
+
     /// Answers each line of standard input on standard output until input ends.
     /// Returns the program's exit status.
     package func run() -> Int32 {
         while let line = readLine(strippingNewline: true) {
-            guard !line.allSatisfy(\.isWhitespace), var answer = reply(to: Data(line.utf8)) else { continue }
+            guard !line.allSatisfy(\.isWhitespace) else { continue }
+            var answer: Data
+            if line.utf8.count > Self.maximumLineBytes {
+                answer = Self.serialize(Self.error(id: NSNull(), code: -32600, message: "The message is too large."))
+            } else if let reply = reply(to: Data(line.utf8)) {
+                answer = reply
+            } else {
+                continue
+            }
             answer.append(0x0A)
-            FileHandle.standardOutput.write(answer)
+            try? FileHandle.standardOutput.write(contentsOf: answer)
         }
         return 0
     }
@@ -60,6 +74,9 @@ package struct ModelContextServer: Sendable {
             return Self.serialize(Self.error(id: NSNull(), code: -32700, message: "The message is not JSON."))
         }
         if let batch = message as? [Any] {
+            if batch.isEmpty {
+                return Self.serialize(Self.error(id: NSNull(), code: -32600, message: "The batch has no requests."))
+            }
             let responses = batch.compactMap(response(to:))
             return responses.isEmpty ? nil : Self.serialize(responses)
         }
@@ -73,7 +90,10 @@ package struct ModelContextServer: Sendable {
               let method = request["method"] as? String
         else { return Self.error(id: NSNull(), code: -32600, message: "The message is not a JSON-RPC 2.0 request.") }
         // A request without an identifier is a notification, and is not answered.
-        guard let id = request["id"], !(id is NSNull) else { return nil }
+        guard let id = request["id"] else { return nil }
+        if id is NSNull {
+            return Self.error(id: NSNull(), code: -32600, message: "The request identifier cannot be null.")
+        }
         let parameters = request["params"] as? [String: Any] ?? [:]
         switch method {
         case "initialize":
@@ -235,17 +255,21 @@ package struct ModelContextServer: Sendable {
     }
 
     func reactions(of snapshot: StoreSnapshot) -> ReactionList {
-        var counts: [String: Int] = [:]
+        var counts: [ReactionID: Int] = [:]
         for item in snapshot.items { counts[item.reactionIdentifier, default: 0] += 1 }
         let reactions = snapshot.reactions.map { reaction in
             ReactionSummary(
-                identifier: reaction.id, title: reaction.title, emoji: reaction.emoji,
+                identifier: reaction.id.rawValue, title: reaction.title, emoji: reaction.emoji,
                 isExternal: reaction.isExternal, itemCount: counts[reaction.id] ?? 0
             )
         }
         let groups = snapshot.groups.map { group in
             let members = group.members.compactMap { member in snapshot.reactions.first { $0.id == member } }
-            return GroupSummary(identifier: group.id, title: ReactionGroup.title(of: members), members: group.members)
+            return GroupSummary(
+                identifier: group.id.rawValue,
+                title: ReactionGroup.title(of: members),
+                members: group.members.map(\.rawValue)
+            )
         }
         return ReactionList(reactions: reactions, groups: groups)
     }
@@ -256,10 +280,11 @@ package struct ModelContextServer: Sendable {
             query.words = words.split(whereSeparator: \.isWhitespace).map(String.init)
         }
         if let reaction = try Self.string("reaction", in: arguments) {
-            guard snapshot.reactions.contains(where: { $0.id == reaction }) else {
+            let reactionID = ReactionID(reaction)
+            guard snapshot.reactions.contains(where: { $0.id == reactionID }) else {
                 throw ToolFailure("No reaction has the identifier \(reaction); the reactions tool lists them.")
             }
-            query.reactionIdentifier = reaction
+            query.reactionIdentifier = reactionID
         }
         if let kind = try Self.string("kind", in: arguments) {
             guard let itemKind = ItemKind(name: kind) else {
@@ -277,7 +302,7 @@ package struct ModelContextServer: Sendable {
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
-        let matching = query.items(of: snapshot)
+        let matching = query.items(of: snapshot, store: store)
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let page = matching.dropFirst(offset).prefix(limit).compactMap { item in
             reactions[item.reactionIdentifier].map { reaction in
@@ -292,8 +317,9 @@ package struct ModelContextServer: Sendable {
 
     func item(of snapshot: StoreSnapshot, arguments: [String: Any]) throws -> [String: Any] {
         guard let id = try Self.string("id", in: arguments) else { throw ToolFailure("The item tool is given an item's id.") }
+        let itemID = ItemID(id)
         // Found among the items read, never opened by the path given: no other file is reached.
-        guard let item = snapshot.items.first(where: { $0.id == id }),
+        guard let item = snapshot.items.first(where: { $0.id == itemID }),
               let reaction = snapshot.reactions.first(where: { $0.id == item.reactionIdentifier })
         else { throw ToolFailure("No item has the id \(id); the items tool gives the ids.") }
         let description = ItemDescription(item: item, reaction: reaction, store: store, fileSize: snapshot.fileSizes[item.id])
@@ -334,8 +360,23 @@ package struct ModelContextServer: Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    private static func isBoolean(_ value: Any) -> Bool {
+        #if canImport(CoreFoundation)
+        return CFGetTypeID(value as AnyObject) == CFBooleanGetTypeID()
+        #else
+        if value is Bool { return true }
+        if let number = value as? NSNumber {
+            return type(of: number) == type(of: NSNumber(value: true))
+        }
+        return false
+        #endif
+    }
+
     static func integer(_ name: String, in arguments: [String: Any], within range: ClosedRange<Int>) throws -> Int? {
         guard let value = arguments[name], !(value is NSNull) else { return nil }
+        guard !isBoolean(value) else {
+            throw ToolFailure("\(name) is a whole number from \(range.lowerBound)\(range.upperBound == Int.max ? " up" : " to \(range.upperBound)").")
+        }
         let number: Int? = if let whole = value as? Int { whole }
             else if let real = value as? Double, real == real.rounded(), abs(real) < 1e15 { Int(real) }
             else { nil }

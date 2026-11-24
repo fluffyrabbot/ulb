@@ -8,7 +8,7 @@
 // when the day does or the browser closes, and are never sent: the application is
 // sent counts alone.
 
-import { EXTERNAL_REACTIONS, MAXIMUM_SEEN_ADDRESSES, countSeenRequest, isWebAddress } from "./protocol.js";
+import { EXTERNAL_REACTIONS, MAXIMUM_SEEN_ADDRESSES, countSeenBatchRequest, countSeenRequest, isWebAddress } from "./protocol.js";
 
 /** Where the state is kept while the browser runs. */
 export const SEEN_COUNT_KEY = "seenCount";
@@ -97,21 +97,56 @@ export function hasPending(state) {
   );
 }
 
-/** The requests that send every count not yet sent, one for each day and site, in order. */
-export function pendingRequests(state) {
-  const requests = [];
+/** Pending day/site count entries in chronological order. */
+export function pendingCountEntries(state) {
+  const entries = [];
   for (const day of Object.keys(state?.pending ?? {}).sort()) {
     for (const [site, count] of Object.entries(state.pending[day])) {
       if (count.seen === 0 && Object.values(count.given).every((change) => change === 0)) continue;
-      requests.push(countSeenRequest(day, site, count.seen, count.given));
+      const given = Object.fromEntries(Object.entries(count.given).filter(([, change]) => change !== 0));
+      entries.push({ day, site, seen: count.seen, given });
     }
   }
-  return requests;
+  return entries;
+}
+
+/** A single batched `count-seen` request covering every pending entry, or null if empty. */
+export function pendingBatchRequest(state) {
+  const entries = pendingCountEntries(state);
+  return entries.length > 0 ? countSeenBatchRequest(entries) : null;
+}
+
+/** The requests that send every count not yet sent, one for each day and site, in order. */
+export function pendingRequests(state) {
+  return pendingCountEntries(state).map((entry) => countSeenRequest(entry.day, entry.site, entry.seen, entry.given));
 }
 
 /** The state with nothing pending, once the counts were taken to be sent. */
 export function withoutPending(state) {
   return { ...state, pending: {} };
+}
+
+/** The state with the counts of requests confirmed sent subtracted from pending. */
+export function withoutSent(state, requests) {
+  const pending = { ...(state?.pending ?? {}) };
+  for (const request of requests) {
+    const daySites = pending[request.day];
+    const current = daySites?.[request.site];
+    if (!current) continue;
+    const seen = Math.max(0, (current.seen ?? 0) - (request.seen ?? 0));
+    const given = { ...(current.given ?? {}) };
+    for (const [identifier, change] of Object.entries(request.given ?? {})) {
+      const remaining = (given[identifier] ?? 0) - change;
+      if (remaining === 0) delete given[identifier];
+      else given[identifier] = remaining;
+    }
+    const nextDays = { ...daySites };
+    if (seen === 0 && Object.keys(given).length === 0) delete nextDays[request.site];
+    else nextDays[request.site] = { seen, given };
+    if (Object.keys(nextDays).length === 0) delete pending[request.day];
+    else pending[request.day] = nextDays;
+  }
+  return { ...state, pending };
 }
 
 /** The state with the counts of requests that could not be sent pending again, to be sent later. */

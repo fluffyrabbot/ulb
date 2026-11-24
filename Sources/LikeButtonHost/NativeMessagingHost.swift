@@ -31,14 +31,14 @@ package struct NativeMessagingHost: Sendable {
     /// What the notification carries: the reaction used and the store written to, so an
     /// application showing a different store ignores it.
     package struct Announcement: Equatable, Sendable {
-        package var reactionIdentifier: String
+        package var reactionIdentifier: ReactionID
         package var storePath: String
 
         package var userInfo: [String: String] {
-            ["reaction": reactionIdentifier, "store": storePath]
+            ["reaction": reactionIdentifier.rawValue, "store": storePath]
         }
 
-        package init(reactionIdentifier: String, storePath: String) {
+        package init(reactionIdentifier: ReactionID, storePath: String) {
             self.reactionIdentifier = reactionIdentifier
             self.storePath = storePath
         }
@@ -47,7 +47,7 @@ package struct NativeMessagingHost: Sendable {
             guard let reaction = userInfo?["reaction"] as? String, let store = userInfo?["store"] as? String else {
                 return nil
             }
-            self.init(reactionIdentifier: reaction, storePath: store)
+            self.init(reactionIdentifier: ReactionID(reaction), storePath: store)
         }
     }
 
@@ -56,10 +56,7 @@ package struct NativeMessagingHost: Sendable {
         directory.standardizedFileURL.path(percentEncoded: false)
     }
 
-    let store: ItemStore
-    /// Whether the store's folder is one the person chose that is not there. The host
-    /// then makes no store in its place and stores nothing.
-    let isStoreMissing: Bool
+    let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
     /// Whether reactions are drawn as emoji or icons, read for each request.
     let symbolStyle: @Sendable () -> SymbolStyle
     /// Which external reactions are recorded, as the application keeps it.
@@ -78,14 +75,42 @@ package struct NativeMessagingHost: Sendable {
     let ratesDidChange: @Sendable () -> Void
     /// The browser that started the host.
     let application: SourceApplication?
-    let itemsDidChange: @Sendable (Reaction) -> Void
-    /// Says that a browser reached the host, with the browser, for every request: the
-    /// extension asks once a minute while the browser runs, so this tells the
-    /// application that the extension is there and connected.
+    let itemsDidChange: @Sendable (URL, Reaction) -> Void
+    /// Says that a browser reached the host, with the browser, for every request.
     let browserDidConnect: @Sendable (SourceApplication?) -> Void
     /// A reaction's picture, from its file, as PNG data to send to the browser; nil
     /// when there is none to send.
     let picture: @Sendable (URL) -> Data?
+
+    init(
+        resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
+        symbolStyle: @escaping @Sendable () -> SymbolStyle,
+        recording: RecordingSetting,
+        reactionBar: ReactionBarSetting = .row,
+        clipboardOrigin: ClipboardOriginSetting? = nil,
+        pageCopyDidOccur: @escaping @Sendable (PageCopy) -> Void = { _ in },
+        downloader: MediaDownloader,
+        rates: ReactionRateFile,
+        ratesDidChange: @escaping @Sendable () -> Void = {},
+        application: SourceApplication?,
+        itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
+        browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
+        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
+    ) {
+        self.resolveStore = resolveStore
+        self.browserDidConnect = browserDidConnect
+        self.rates = rates
+        self.ratesDidChange = ratesDidChange
+        self.symbolStyle = symbolStyle
+        self.recording = recording
+        self.reactionBar = reactionBar
+        self.clipboardOrigin = clipboardOrigin
+        self.pageCopyDidOccur = pageCopyDidOccur
+        self.downloader = downloader
+        self.application = application
+        self.itemsDidChange = itemsDidChange
+        self.picture = picture
+    }
 
     init(
         store: ItemStore,
@@ -103,20 +128,21 @@ package struct NativeMessagingHost: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) {
-        self.browserDidConnect = browserDidConnect
-        self.rates = rates
-        self.ratesDidChange = ratesDidChange
-        self.store = store
-        self.isStoreMissing = isStoreMissing
-        self.symbolStyle = symbolStyle
-        self.recording = recording
-        self.reactionBar = reactionBar
-        self.clipboardOrigin = clipboardOrigin
-        self.pageCopyDidOccur = pageCopyDidOccur
-        self.downloader = downloader
-        self.application = application
-        self.itemsDidChange = itemsDidChange
-        self.picture = picture
+        self.init(
+            resolveStore: { (store, isStoreMissing) },
+            symbolStyle: symbolStyle,
+            recording: recording,
+            reactionBar: reactionBar,
+            clipboardOrigin: clipboardOrigin,
+            pageCopyDidOccur: pageCopyDidOccur,
+            downloader: downloader,
+            rates: rates,
+            ratesDidChange: ratesDidChange,
+            application: application,
+            itemsDidChange: { _, reaction in itemsDidChange(reaction) },
+            browserDidConnect: browserDidConnect,
+            picture: picture
+        )
     }
 
     /// Whether the process was started by a browser as a native messaging host.
@@ -124,63 +150,95 @@ package struct NativeMessagingHost: Sendable {
         arguments.dropFirst().contains { $0.hasPrefix("chrome-extension://") }
     }
 
-    /// The host as a browser runs it: the real store, real downloads, and word of
-    /// what it stores to the running application.
-    ///
-    /// How reactions are drawn and which external reactions are recorded are the
-    /// caller's to say, since the settings are kept by whatever application the
-    /// platform has. So is the scaling of a picture, which needs the platform's image
-    /// decoder; without one a picture is sent as stored.
+    /// Notification `userInfo` key naming the `settings.json` path that changed.
+    package static let settingsFileNotificationKey = "settingsFile"
+
+    /// The host as a browser runs it: the real store, real downloads, unified settings,
+    /// and word of what it stores to the running application.
     ///
     /// - Parameters:
-    ///   - storeDirectory: the store's folder, as the platform's application keeps it.
+    ///   - storeDirectory: fixed store directory when `resolveStore` is nil; defaults to resolving via `settings`.
     ///   - isStoreMissing: whether that folder is one the person chose that is not there.
-    ///   - browserDidConnect: keeps word that a browser reached the host, where the
-    ///     platform's application shows it.
+    ///   - resolveStore: optional dynamic store resolver run per request so a pooled host reflects store moves.
+    ///   - settings: the `HostSettingsStore` shared with the application on platforms that have one.
+    ///   - supportsClipboardOrigin: whether this platform tracks clipboard origin across apps (macOS).
     package static func live(
-        storeDirectory: URL = StoreLocation.directory(),
+        storeDirectory: URL? = nil,
         isStoreMissing: Bool = false,
-        symbolStyle: @escaping @Sendable () -> SymbolStyle,
-        recording: RecordingSetting,
-        reactionBar: ReactionBarSetting,
-        clipboardOrigin: ClipboardOriginSetting? = nil,
-        browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
+        resolveStore: (@Sendable () -> (store: ItemStore, isStoreMissing: Bool))? = nil,
+        settings: HostSettingsStore = .resolved(),
+        supportsClipboardOrigin: Bool = false,
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
-        NativeMessagingHost(
-            store: ItemStore(rootDirectory: storeDirectory),
-            isStoreMissing: isStoreMissing,
-            symbolStyle: symbolStyle,
-            recording: RecordingSetting.replaced() ?? recording,
-            reactionBar: ReactionBarSetting.replaced() ?? reactionBar,
-            // A host whose settings a file stands in for has no application to tell.
-            clipboardOrigin: RecordingSetting.replaced() == nil ? clipboardOrigin : nil,
+        let onSettingsChange = settingsDidChangeAnnouncement(for: settings.file)
+        let storeResolver: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
+        if let resolveStore {
+            storeResolver = resolveStore
+        } else if let storeDirectory {
+            storeResolver = { (ItemStore(rootDirectory: storeDirectory), isStoreMissing) }
+        } else {
+            storeResolver = { (ItemStore(rootDirectory: settings.resolvedStoreDirectory()), isStoreMissing) }
+        }
+        return NativeMessagingHost(
+            resolveStore: storeResolver,
+            symbolStyle: { settings.read().symbolStyle },
+            recording: settings.recordingSetting(onChange: onSettingsChange),
+            reactionBar: settings.reactionBarSetting(onChange: onSettingsChange),
+            clipboardOrigin: supportsClipboardOrigin ? settings.clipboardOriginSetting(onChange: onSettingsChange) : nil,
             pageCopyDidOccur: pageCopyAnnouncement(),
             downloader: .live,
             rates: .located(in: BrowserIntegration.supportDirectory()),
             ratesDidChange: ratesAnnouncement(),
             application: parentApplication(),
-            itemsDidChange: announcement(of: storeDirectory),
-            browserDidConnect: browserDidConnect,
+            itemsDidChange: { directory, reaction in announceItemChange(reaction, in: directory) },
+            browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
             picture: picture
         )
     }
 
-    /// What tells a running application that the host stored an item. Only the Mac has
-    /// an application to tell; elsewhere the store's folder is all there is to watch.
-    static func announcement(of storeDirectory: URL) -> @Sendable (Reaction) -> Void {
+    static func settingsDidChangeAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
         #if os(macOS)
-        let storePath = storePath(of: storeDirectory)
-        return { reaction in
+        let path = HostSettingsStore.comparablePath(of: settingsFile)
+        return {
             DistributedNotificationCenter.default().postNotificationName(
-                itemsDidChangeNotification,
+                settingsDidChangeNotification,
                 object: nil,
-                userInfo: Announcement(reactionIdentifier: reaction.id, storePath: storePath).userInfo,
+                userInfo: [settingsFileNotificationKey: path],
                 deliverImmediately: true
             )
         }
         #else
-        return { _ in }
+        return {}
+        #endif
+    }
+
+    static func browserDidConnectAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
+        #if os(macOS)
+        let path = HostSettingsStore.comparablePath(of: settingsFile)
+        return {
+            DistributedNotificationCenter.default().postNotificationName(
+                browserDidConnectNotification,
+                object: nil,
+                userInfo: [settingsFileNotificationKey: path],
+                deliverImmediately: true
+            )
+        }
+        #else
+        return {}
+        #endif
+    }
+
+    /// What tells a running application that the host stored an item. Only the Mac has
+    /// an application to tell; elsewhere the store's folder is all there is to watch.
+    static func announceItemChange(_ reaction: Reaction, in storeDirectory: URL) {
+        #if os(macOS)
+        let storePath = storePath(of: storeDirectory)
+        DistributedNotificationCenter.default().postNotificationName(
+            itemsDidChangeNotification,
+            object: nil,
+            userInfo: Announcement(reactionIdentifier: reaction.id, storePath: storePath).userInfo,
+            deliverImmediately: true
+        )
         #endif
     }
 
@@ -295,21 +353,59 @@ package struct NativeMessagingHost: Sendable {
     /// reactions recorded, both as they are after it.
     func reply(to message: Data) async -> BrowserReply {
         browserDidConnect(application)
+        let (store, isStoreMissing) = resolveStore()
+        let style = symbolStyle()
         var reply: BrowserReply
-        if isStoreMissing {
-            reply = .failure(.storeMissing)
-        } else if store.isBeingMoved() {
-            // Nothing is put into a store on its way to another folder, and what is
-            // left of it meanwhile is not the reactions to offer.
-            reply = .failure(.storeBeingMoved)
+        let storeReactions: [Reaction]
+        let currentRevision: String
+
+        if let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
+            let needsStore: Bool
+            switch request.action {
+            case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction:
+                needsStore = true
+            case .setExternalReactionRecorded, .setRecording, .countSeen, .setCountingSeen,
+                 .setReactionBarOrientation, .noteCopy, .setNotingClipboardOrigin:
+                needsStore = false
+            }
+
+            if needsStore {
+                if isStoreMissing {
+                    reply = .failure(.storeMissing)
+                    storeReactions = []
+                    currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+                } else if store.isBeingMoved() {
+                    // Nothing is put into a store on its way to another folder, and what is
+                    // left of it meanwhile is not the reactions to offer.
+                    reply = .failure(.storeBeingMoved)
+                    storeReactions = []
+                    currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+                } else {
+                    // A browser may ask before the application ever ran, and of several hosts at
+                    // once: the store is made ready as the application would, by one of them.
+                    _ = try? store.prepareReactions()
+                    storeReactions = store.reactions()
+                    currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+                    reply = await answer(to: request, in: store, reactions: storeReactions, style: style, currentRevision: currentRevision)
+                }
+            } else {
+                reply = await answer(to: request, in: store, reactions: [], style: style, currentRevision: nil)
+                storeReactions = (isStoreMissing || store.isBeingMoved()) ? [] : store.reactions()
+                currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+            }
         } else {
-            // A browser may ask before the application ever ran, and of several hosts at
-            // once: the store is made ready as the application would, by one of them.
-            _ = try? store.prepareReactions()
-            reply = await answer(to: message)
+            if isStoreMissing {
+                reply = .failure(.storeMissing)
+            } else if store.isBeingMoved() {
+                reply = .failure(.storeBeingMoved)
+            } else {
+                reply = .failure(.unreadable)
+            }
+            storeReactions = (isStoreMissing || store.isBeingMoved()) ? [] : store.reactions()
+            currentRevision = Self.revision(of: storeReactions, style: style, in: store)
         }
-        let reactions = browserReactions()
-        reply.revision = Self.revision(of: reactions)
+
+        reply.revision = currentRevision
         let choice = recording.choice()
         reply.recordedExternalReactions = choice.recorded.map(\.rawValue).sorted()
         reply.recordsExternalReactions = choice.isRecording
@@ -317,15 +413,19 @@ package struct NativeMessagingHost: Sendable {
         reply.countsPostsSeen = choice.countsPostsSeen
         reply.reactionBarOrientation = reactionBar.orientation()
         reply.notesClipboardOrigin = clipboardOrigin?.isNoting()
-        if reply.reactions != nil { reply.reactions = reactions }
         return reply
     }
 
     /// The store's reactions as the browser draws them.
     func browserReactions() -> [BrowserReaction] {
-        let style = symbolStyle()
+        let (store, isStoreMissing) = resolveStore()
+        guard !isStoreMissing, !store.isBeingMoved() else { return [] }
+        return browserReactions(from: store.reactions(), style: symbolStyle(), in: store)
+    }
+
+    private func browserReactions(from reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> [BrowserReaction] {
         // The browser offers the reactions of the button; an external one is given on its site.
-        return store.reactions().filter { !$0.isExternal }.map { reaction in
+        reactions.filter { !$0.isExternal }.map { reaction in
             let picture: String?
             switch ReactionFace.of(reaction, style: style, store: store) {
             case .picture(let file):
@@ -338,35 +438,64 @@ package struct NativeMessagingHost: Sendable {
                     .map { "data:image/svg+xml;base64,\(Data($0.utf8).base64EncodedString())" }
             }
             let menuTitle = style == .emoji ? reaction.emoji.map { "\($0) \(reaction.title)" } ?? reaction.title : reaction.title
-            return BrowserReaction(id: reaction.id, title: reaction.title, symbol: reaction.emoji ?? "•", menuTitle: menuTitle, picture: picture)
+            return BrowserReaction(id: reaction.id.rawValue, title: reaction.title, symbol: reaction.emoji ?? "•", menuTitle: menuTitle, picture: picture)
         }
     }
 
     /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
     package static let browserPictureSide = 64
 
-    /// A short digest of the reactions as the browser draws them: sixteen hexadecimal
-    /// digits. It only tells one state of the reactions from another, so it is the
-    /// 64-bit FNV-1a hash, which every platform computes alike with no library.
-    static func revision(of reactions: [BrowserReaction]) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data = (try? encoder.encode(reactions)) ?? Data()
+    /// Cheap file metadata fingerprint for custom reaction artwork so unchanged revisions
+    /// avoid image decoding, resizing, and base64 encoding.
+    private static func imageFingerprint(of url: URL) -> String {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
+        let fileID = PlatformFileIdentity.of(url)?.file ?? 0
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
+        let modifiedUs = (attributes?[.modificationDate] as? Date).map { Int64(($0.timeIntervalSince1970 * 1_000_000).rounded()) } ?? -1
+        return "\(fileID):\(size):\(modifiedUs)"
+    }
+
+    /// A short deterministic 64-bit FNV-1a digest of the button reactions and style as
+    /// metadata (without reading/encoding artwork image bytes).
+    static func revision(of reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in data {
-            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        func mix(_ bytes: some Sequence<UInt8>) {
+            for byte in bytes {
+                hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+            }
+        }
+        func mixField(_ string: String) {
+            mix(string.utf8)
+            mix([0])
+        }
+
+        mixField(style.rawValue)
+        for reaction in reactions where !reaction.isExternal {
+            mixField(reaction.id.rawValue)
+            mixField(reaction.title)
+            mixField(reaction.emoji ?? "")
+            mixField(reaction.icon.name)
+            mixField(reaction.icon.tint.rawValue)
+            mixField(reaction.hasImage ? "1" : "0")
+            if reaction.hasImage {
+                mixField(imageFingerprint(of: store.imageFile(of: reaction)))
+            }
+            mix([1])
         }
         let digits = String(hash, radix: 16)
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
-    private func answer(to message: Data) async -> BrowserReply {
-        guard let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) else {
-            return .failure(.unreadable)
-        }
+    private func answer(
+        to request: BrowserRequest,
+        in store: ItemStore,
+        reactions storeReactions: [Reaction],
+        style: SymbolStyle,
+        currentRevision: String?
+    ) async -> BrowserReply {
         let validated: ValidatedBrowserRequest
         do {
-            validated = try BrowserCapturePlanner.validate(request) { store.reactions() }
+            validated = try BrowserCapturePlanner.validate(request) { storeReactions }
         } catch let error as BrowserRequestError {
             return .failure(error)
         } catch {
@@ -374,13 +503,15 @@ package struct NativeMessagingHost: Sendable {
         }
 
         switch validated {
-        case .listReactions:
-            // The reactions themselves are filled in by `reply(to:)`.
-            return BrowserReply(ok: true, reactions: [])
+        case .listReactions(let knownRevision):
+            if let knownRevision, let currentRevision, knownRevision == currentRevision {
+                return BrowserReply(ok: true)
+            }
+            return BrowserReply(ok: true, reactions: browserReactions(from: storeReactions, style: style, in: store))
 
         case .save(let reaction, let plan):
             do {
-                return try await save(plan: plan, reaction: reaction)
+                return try await save(plan: plan, reaction: reaction, in: store)
             } catch {
                 HostLog.error("Storing a browser capture failed: \(String(describing: error))")
                 return .failure(.storeFailed)
@@ -391,7 +522,7 @@ package struct NativeMessagingHost: Sendable {
             // may have been turned off since, and it is the application's to say.
             guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
             do {
-                return try await record(event)
+                return try await record(event, in: store)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
                 return .failure(.storeFailed)
@@ -400,7 +531,7 @@ package struct NativeMessagingHost: Sendable {
         case .withdrawExternalReaction(let event):
             guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
             do {
-                return try withdraw(event)
+                return try withdraw(event, in: store)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
                 return .failure(.storeFailed)
@@ -425,12 +556,12 @@ package struct NativeMessagingHost: Sendable {
                 return .failure(.settingNotKept)
             }
 
-        case .countSeen(let count):
+        case .countSeen(let counts):
             // As with the record, the browser counts only while it last heard the count is
             // on; the setting may have been turned off since, and it is the application's.
             guard recording.choice().countsPostsSeen else { return .failure(.notCounted) }
             do {
-                try rates.add(count)
+                try rates.add(counts)
                 ratesDidChange()
                 return BrowserReply(ok: true)
             } catch {
@@ -482,7 +613,7 @@ package struct NativeMessagingHost: Sendable {
     /// The record keeps copies of what the reaction was given to: the pictures and videos
     /// the page showed of it, fetched together from the site's own hosts for them; where
     /// none can be had, the words of a post; and where there are none, a link.
-    private func record(_ event: ExternalReactionEvent) async throws -> BrowserReply {
+    private func record(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
         defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
@@ -515,7 +646,7 @@ package struct NativeMessagingHost: Sendable {
             pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
         )
         guard let first = items.first else { return BrowserReply(ok: true) }
-        if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(reaction) }
+        if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
         return BrowserReply(ok: true, saved: Self.stored(first.payload))
     }
 
@@ -530,13 +661,13 @@ package struct NativeMessagingHost: Sendable {
     }
 
     /// Withdraws the record of an external reaction that was taken back.
-    private func withdraw(_ event: ExternalReactionEvent) throws -> BrowserReply {
+    private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) throws -> BrowserReply {
         let removed = try store.withdraw(event.externalReaction, from: event.subject)
-        if removed > 0, let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(reaction) }
+        if removed > 0, let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
         return BrowserReply(ok: true, removed: removed)
     }
 
-    private func save(plan: BrowserCapturePlan, reaction: Reaction) async throws -> BrowserReply {
+    private func save(plan: BrowserCapturePlan, reaction: Reaction, in store: ItemStore) async throws -> BrowserReply {
         let capture: Capture
         var downloadDirectory: URL?
         defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }
@@ -556,12 +687,25 @@ package struct NativeMessagingHost: Sendable {
             }
         }
         let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application)
-        itemsDidChange(reaction)
+        itemsDidChange(store.rootDirectory, reaction)
         return BrowserReply(ok: true, saved: Self.stored(item.payload))
     }
 
-    private static func encode(_ reply: BrowserReply) -> Data {
-        // Compact output: a reply over the browser's limit is discarded.
-        (try? JSONEncoder().encode(reply)) ?? Data(#"{"ok":false,"error":"The reply could not be written."}"#.utf8)
+    static func encode(_ reply: BrowserReply) -> Data {
+        let encoder = JSONEncoder()
+        let encoded = (try? encoder.encode(reply)) ?? Data(#"{"ok":false,"error":"The reply could not be written."}"#.utf8)
+        if encoded.count <= NativeMessageFraming.maximumReplySize { return encoded }
+        if var trimmedReactions = reply.reactions {
+            for index in trimmedReactions.indices { trimmedReactions[index].picture = nil }
+            var trimmed = reply
+            trimmed.reactions = trimmedReactions
+            if let fallback = try? encoder.encode(trimmed), fallback.count <= NativeMessageFraming.maximumReplySize {
+                HostLog.error("Native reply exceeded \(NativeMessageFraming.maximumReplySize) bytes (\(encoded.count)); omitted reaction pictures.")
+                return fallback
+            }
+        }
+        HostLog.error("Native reply exceeded \(NativeMessageFraming.maximumReplySize) bytes (\(encoded.count)).")
+        let tooLarge = BrowserReply(ok: false, error: "The reply was too large for the browser.")
+        return (try? encoder.encode(tooLarge)) ?? Data(#"{"ok":false,"error":"The reply was too large for the browser."}"#.utf8)
     }
 }

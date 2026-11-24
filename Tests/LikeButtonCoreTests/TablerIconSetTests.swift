@@ -126,7 +126,8 @@ import Testing
     @Test func whatIsNotAFontOrIsCutShortReadsAsNoFont() throws {
         #expect(TrueTypeOutlines(Data()) == nil)
         #expect(TrueTypeOutlines(Data("not a font at all, only some text".utf8)) == nil)
-        let font = try Data(contentsOf: TablerIconSet.directory.appending(path: "tabler-icons.ttf"))
+        let directory = try #require(TablerIconSet.directory)
+        let font = try Data(contentsOf: directory.appending(path: "tabler-icons.ttf"))
         #expect(TrueTypeOutlines(font.prefix(200)) == nil)
         // A font cut off in its outlines still opens; the glyphs past the cut read as none.
         let cut = try #require(TrueTypeOutlines(font.prefix(font.count / 2)))

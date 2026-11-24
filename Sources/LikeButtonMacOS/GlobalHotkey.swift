@@ -10,7 +10,7 @@ final class GlobalHotkey {
     private static let signature: OSType = 0x554C_4254  // "ULBT"
 
     private let identifier: UInt32
-    private var reference: EventHotKeyRef?
+    private nonisolated(unsafe) var reference: EventHotKeyRef?
 
     /// - Parameters:
     ///   - keyCode: a virtual key code such as `kVK_ANSI_L`.
@@ -37,6 +37,23 @@ final class GlobalHotkey {
         if let reference { UnregisterEventHotKey(reference) }
         reference = nil
         Self.actions[identifier] = nil
+    }
+
+    deinit {
+        guard let reference else { return }
+        let id = identifier
+        nonisolated(unsafe) let ref = reference
+        if Thread.isMainThread {
+            UnregisterEventHotKey(ref)
+            MainActor.assumeIsolated {
+                Self.actions[id] = nil
+            }
+        } else {
+            DispatchQueue.main.async {
+                UnregisterEventHotKey(ref)
+                Self.actions[id] = nil
+            }
+        }
     }
 
     private static func installHandler() {

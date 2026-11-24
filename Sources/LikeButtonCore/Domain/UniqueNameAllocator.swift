@@ -1,0 +1,62 @@
+import Foundation
+
+/// Allocates collision-free file names and stable reaction identifiers.
+package enum UniqueNameAllocator {
+    /// Returns a file name for `copyNumber` (`1` -> `<stem>.<ext>`, `n` -> `<stem> <n>.<ext>`),
+    /// ensuring both `<n>` and the extension fit inside the 255-byte component limit.
+    package static func fileName(stem: String, copyNumber: Int, fileExtension: String) -> String {
+        let suffix = copyNumber == 1 ? "" : " \(copyNumber)"
+        return PortableFileName.name(stem: stem, suffix: suffix, fileExtension: fileExtension)
+    }
+
+    /// Moves a staged file into `folder` under the first free name (`stem.ext`, `stem 2.ext`, ...),
+    /// atomically without replacing any existing file.
+    package static func place(
+        _ file: URL,
+        in folder: URL,
+        stem: String,
+        fileExtension: String,
+        maximumAttempts: Int = 1000
+    ) throws -> URL {
+        for number in 1...maximumAttempts {
+            let name = fileName(stem: stem, copyNumber: number, fileExtension: fileExtension)
+            let destination = folder.appending(path: name)
+            do {
+                try FileManager.default.renameWithoutReplacing(file, to: destination)
+                return destination
+            } catch let error as POSIXError where error.code == .EEXIST {
+                continue
+            }
+        }
+        throw StoreError.noFreeName(stem)
+    }
+
+    /// The identifier a new reaction gets: a standard reaction's own for its title,
+    /// else one made from the title's letters and digits, numbered when taken. It is
+    /// in the composed Unicode form, so it is the same text on every platform.
+    package static func reactionIdentifier(title: String, used: inout Set<ReactionID>) -> ReactionID {
+        if let standard = Reaction.standard.first(where: { Reaction.isSameTitle($0.title, title) }),
+           !used.contains(standard.id) {
+            used.insert(standard.id)
+            return standard.id
+        }
+        var slug = ""
+        for character in PortableFileName.composed(title).lowercased() {
+            if character.isLetter || character.isNumber {
+                slug.append(character)
+            } else if !slug.isEmpty, slug.last != "-" {
+                slug.append("-")
+            }
+        }
+        while slug.hasSuffix("-") { slug.removeLast() }
+        if slug.isEmpty { slug = "reaction" }
+        var candidate = ReactionID(slug)
+        var number = 2
+        while used.contains(candidate) {
+            candidate = ReactionID("\(slug)-\(number)")
+            number += 1
+        }
+        used.insert(candidate)
+        return candidate
+    }
+}

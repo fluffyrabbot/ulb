@@ -46,6 +46,7 @@ struct HistoryReview: View {
 struct ReviewPreview: View {
     let item: Item
     let history: History
+    @State private var loadedFullText: String?
 
     var body: some View {
         switch item.payload {
@@ -73,12 +74,22 @@ struct ReviewPreview: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: 520)
-        case .text(let text):
+        case .text(let preview):
+            let displayText = loadedFullText ?? preview
             // In the middle when all of it can be seen at once, as a picture is; a
             // text longer than that is read from its beginning.
             ViewThatFits(in: .vertical) {
-                Self.sheet(of: text)
-                ScrollView { Self.sheet(of: text).frame(maxWidth: .infinity) }
+                Self.sheet(of: displayText)
+                ScrollView { Self.sheet(of: displayText).frame(maxWidth: .infinity) }
+            }
+            .task(id: "\(item.id)|\(preview.utf8.count)|\(history.modificationDate(of: item)?.timeIntervalSince1970 ?? 0)") {
+                loadedFullText = nil
+                guard (history.byteCount(of: item) ?? Int.max) > preview.utf8.count else { return }
+                let store = history.store
+                let currentItem = item
+                let full = await Task.detached(priority: .userInitiated) { store.fullText(of: currentItem) }.value
+                guard !Task.isCancelled else { return }
+                loadedFullText = full
             }
         }
     }

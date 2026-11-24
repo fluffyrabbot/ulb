@@ -1,5 +1,8 @@
 #if defined(_WIN32)
+#define COBJMACROS
 #include <windows.h>
+#include <objbase.h>
+#include <shobjidl.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <stdlib.h>
@@ -95,19 +98,36 @@ int32_t windows_entry_kind(const uint16_t *path) {
 }
 
 int32_t windows_move_to_recycle_bin(const uint16_t *path) {
-    // The shell takes a list of paths, each ending with a zero, and the list with another.
-    size_t length = wcslen((const wchar_t *)path);
-    wchar_t *list = calloc(length + 2, sizeof(wchar_t));
-    if (list == NULL) return WINDOWS_SYSTEM_FAILED;
-    memcpy(list, path, length * sizeof(wchar_t));
-    SHFILEOPSTRUCTW operation;
-    memset(&operation, 0, sizeof(operation));
-    operation.wFunc = FO_DELETE;
-    operation.pFrom = list;
-    operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
-    int failure = SHFileOperationW(&operation);
-    free(list);
-    return failure == 0 && !operation.fAnyOperationsAborted ? 0 : WINDOWS_SYSTEM_FAILED;
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    BOOL should_uninit = (com == S_OK || com == S_FALSE);
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE) return WINDOWS_SYSTEM_FAILED;
+
+    IFileOperation *op = NULL;
+    IShellItem *item = NULL;
+    HRESULT hr = CoCreateInstance(&CLSID_FileOperation, NULL, CLSCTX_ALL, &IID_IFileOperation, (void **)&op);
+    if (SUCCEEDED(hr) && op != NULL) {
+        hr = IFileOperation_SetOperationFlags(
+            op, FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOFX_RECYCLEONDELETE
+        );
+        if (SUCCEEDED(hr)) {
+            hr = SHCreateItemFromParsingName((const wchar_t *)path, NULL, &IID_IShellItem, (void **)&item);
+        }
+        if (SUCCEEDED(hr) && item != NULL) {
+            hr = IFileOperation_DeleteItem(op, item, NULL);
+        }
+        if (SUCCEEDED(hr)) {
+            hr = IFileOperation_PerformOperations(op);
+        }
+        BOOL aborted = FALSE;
+        if (SUCCEEDED(hr)) {
+            IFileOperation_GetAnyOperationsAborted(op, &aborted);
+            if (aborted) hr = E_ABORT;
+        }
+    }
+    if (item != NULL) IShellItem_Release(item);
+    if (op != NULL) IFileOperation_Release(op);
+    if (should_uninit) CoUninitialize();
+    return SUCCEEDED(hr) ? 0 : WINDOWS_SYSTEM_FAILED;
 }
 
 int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value) {
@@ -122,41 +142,90 @@ int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value) {
     return status_of((DWORD)status);
 }
 
-/// The process that started `process`, or 0 when it cannot be found.
-static DWORD parent_of(DWORD process) {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+/// The process that started `process` within an already-captured process snapshot, or 0.
+static DWORD parent_of_in_snapshot(HANDLE snapshot, DWORD process) {
     PROCESSENTRY32W entry;
     entry.dwSize = sizeof(entry);
-    DWORD parent = 0;
-    if (Process32FirstW(snapshot, &entry)) {
-        do {
-            if (entry.th32ProcessID == process) {
-                parent = entry.th32ParentProcessID;
-                break;
-            }
-        } while (Process32NextW(snapshot, &entry));
-    }
-    CloseHandle(snapshot);
-    return parent;
+    if (!Process32FirstW(snapshot, &entry)) return 0;
+    do {
+        if (entry.th32ProcessID == process) return entry.th32ParentProcessID;
+    } while (Process32NextW(snapshot, &entry));
+    return 0;
 }
 
 uint32_t windows_parent_executable(uint16_t *buffer, uint32_t capacity) {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
     DWORD process = GetCurrentProcessId();
+    uint32_t result = 0;
     for (int step = 0; step < 3; step++) {
-        DWORD parent = parent_of(process);
-        if (parent == 0) return 0;
+        DWORD parent = parent_of_in_snapshot(snapshot, process);
+        if (parent == 0) break;
         HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent);
-        if (handle == NULL) return 0;
+        if (handle == NULL) break;
         DWORD length = capacity;
         BOOL succeeded = QueryFullProcessImageNameW(handle, 0, (wchar_t *)buffer, &length);
         CloseHandle(handle);
-        if (!succeeded) return 0;
+        if (!succeeded) break;
         const wchar_t *name = wcsrchr((const wchar_t *)buffer, L'\\');
         name = name == NULL ? (const wchar_t *)buffer : name + 1;
-        if (_wcsicmp(name, L"cmd.exe") != 0) return length;
+        if (_wcsicmp(name, L"cmd.exe") != 0) {
+            result = length;
+            break;
+        }
         process = parent;
     }
+    CloseHandle(snapshot);
+    return result;
+}
+
+intptr_t windows_lock_file(const uint16_t *path) {
+    HANDLE handle = CreateFileW(
+        (const wchar_t *)path,
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_HIDDEN,
+        NULL
+    );
+    if (handle == INVALID_HANDLE_VALUE) return 0;
+    OVERLAPPED overlapped;
+    memset(&overlapped, 0, sizeof(overlapped));
+    if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped)) {
+        CloseHandle(handle);
+        return 0;
+    }
+    return (intptr_t)handle;
+}
+
+void windows_unlock_file(intptr_t raw_handle) {
+    HANDLE handle = (HANDLE)raw_handle;
+    if (handle == NULL || handle == INVALID_HANDLE_VALUE) return;
+    OVERLAPPED overlapped;
+    memset(&overlapped, 0, sizeof(overlapped));
+    UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &overlapped);
+    CloseHandle(handle);
+}
+
+int32_t windows_file_identity(const uint16_t *path, uint32_t *volume_serial, uint64_t *file_index) {
+    if (volume_serial == NULL || file_index == NULL) return WINDOWS_SYSTEM_FAILED;
+    HANDLE handle = CreateFileW(
+        (const wchar_t *)path,
+        0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS,
+        NULL
+    );
+    if (handle == INVALID_HANDLE_VALUE) return WINDOWS_SYSTEM_FAILED;
+    BY_HANDLE_FILE_INFORMATION info;
+    BOOL ok = GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    if (!ok) return WINDOWS_SYSTEM_FAILED;
+    *volume_serial = (uint32_t)info.dwVolumeSerialNumber;
+    *file_index = (((uint64_t)info.nFileIndexHigh) << 32) | (uint64_t)info.nFileIndexLow;
     return 0;
 }
 #else

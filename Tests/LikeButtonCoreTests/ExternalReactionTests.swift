@@ -61,7 +61,7 @@ import Testing
         #expect(temporary.store.reactionsIfPrepared()?.count == Reaction.standard.count + 1)
         #expect(temporary.names(in: temporary.store.incomingDirectory) == [])
 
-        #expect(item.id == "🤍 Liked on X/\(ItemStore.datePrefix(of: date)) NASA on X.\(LinkFile.filenameExtension)")
+        #expect(item.id.rawValue == "🤍 Liked on X/\(ItemStore.datePrefix(of: date)) NASA on X.\(LinkFile.filenameExtension)")
         #expect(item.reactionIdentifier == "x-like")
         #expect(item.payload == .link(post.address))
         #expect(item.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
@@ -163,7 +163,7 @@ import Testing
         let recorded = try #require(try temporary.store.record(.likeOnX, givenTo: post, title: "Withdrawn", date: date).first)
         #expect(try temporary.store.withdraw(.likeOnX, from: post) == 1)
         #expect(try temporary.store.items() == [kept])
-        #expect(temporary.names(in: temporary.trash) == [(recorded.id as NSString).lastPathComponent])
+        #expect(temporary.names(in: temporary.trash) == [(recorded.id.rawValue as NSString).lastPathComponent])
         #expect(try temporary.store.withdraw(.likeOnX, from: post) == 0)
 
         // A record a person moved under a reaction of the button is theirs: it stays.
@@ -240,5 +240,21 @@ import Testing
         }
         #expect(store.reactions().filter(\.isExternal).map(\.folderName) == ["🤍 Liked on X"])
         #expect(try store.items().count == 12)
+    }
+
+    @Test func recordsMadeFromManyThreadsAtOnceForTheSameSubjectProduceOneEntry() async throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let subject = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/42")!, key: "42")
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 1...12 {
+                group.addTask {
+                    try store.record(.likeOnX, givenTo: subject)
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(store.reactions().filter(\.isExternal).map(\.folderName) == ["🤍 Liked on X"])
+        #expect(try store.items().count == 1)
     }
 }

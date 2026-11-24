@@ -9,9 +9,10 @@ import SwiftUI
 /// the executable, or a command that reads the store (see `StoreCommand`). Does not return.
 @MainActor
 public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil) -> Never {
+    let settings = HostSettingsStore.resolved()
     if NativeMessagingHost.isHostInvocation(arguments: CommandLine.arguments) {
         // Host mode: no application object, and standard output carries only replies.
-        let host = NativeMessagingHost.live()
+        let host = NativeMessagingHost.live(settings: settings)
         Task.detached {
             exit(await host.run(input: .standardInput, output: .standardOutput))
         }
@@ -21,7 +22,7 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
         // A command for another program: no application object, and standard output
         // carries only what the command writes.
         exit(StoreCommand.run(arguments: CommandLine.arguments) {
-            let location = StoreLocationSetting().resolve()
+            let location = StoreLocationSetting(settings: settings).resolve()
             if case .missing(let directory) = location { return (directory, true) }
             return (location.directory, false)
         })
@@ -29,7 +30,7 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
     let application = NSApplication.shared
     // A folder the person chose for the store that is not there is asked about first:
     // nothing is made in its place.
-    let setting = StoreLocationSetting()
+    let setting = StoreLocationSetting(settings: settings)
     let storeDirectory: URL
     switch setting.resolve() {
     case .found(let directory):
@@ -38,7 +39,7 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
         guard let directory = StoreFolderPanel.directoryForMissingStore(missing, setting: setting) else { exit(0) }
         storeDirectory = directory
     }
-    let controller = ApplicationController(storeDirectory: storeDirectory, updateDriver: makeUpdateDriver?())
+    let controller = ApplicationController(storeDirectory: storeDirectory, settings: settings, updateDriver: makeUpdateDriver?())
     application.delegate = controller
     application.setActivationPolicy(.accessory)
     application.run()
@@ -47,6 +48,7 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
 
 @MainActor
 final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
+    private let settings: HostSettingsStore
     private let catalog: ReactionCatalog
     private let captureController: CaptureController
     private let history: History
@@ -74,34 +76,49 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     private var clipboardHotkey: GlobalHotkey?
     private var isTellingOfFailedSave = false
     private var shortcutMonitor: Any?
+    private var distributedObservers: [any NSObjectProtocol] = []
 
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
-    private var reloadGeneration = 0
-    private var reloadTask: Task<Void, Never>?
-    private var pendingConfirmationReactionID: String?
+    private var storeCoordinator: StoreCoordinator?
 
-    init(storeDirectory: URL, updateDriver: (any UpdateDriver)? = nil) {
+    init(storeDirectory: URL, settings: HostSettingsStore = .resolved(), updateDriver: (any UpdateDriver)? = nil) {
+        self.settings = settings
         let store = ItemStore(rootDirectory: storeDirectory)
         Self.prepare(store)
-        let snapshot = store.snapshot(preparing: false)
-        catalog = ReactionCatalog(store: store, preferences: preferences, snapshot: snapshot)
+        catalog = ReactionCatalog(store: store, settings: settings)
+        let folderSnapshot = StoreSnapshot(
+            reactions: catalog.reactions + catalog.externalReactions,
+            groups: catalog.groups,
+            items: []
+        )
         captureController = CaptureController(store: store)
-        history = History(store: store, catalog: catalog, preferences: preferences, snapshot: snapshot)
+        history = History(store: store, catalog: catalog, preferences: preferences, snapshot: folderSnapshot)
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
-        reactionBarOrientation = OrientationController.reactionBar(preferences)
-        recordingController = RecordingController(preferences: preferences)
-        clipboardOrigin = ClipboardOriginController(preferences: preferences)
+        reactionBarOrientation = OrientationController.reactionBar(settings)
+        recordingController = RecordingController(settings: settings, preferences: preferences)
+        clipboardOrigin = ClipboardOriginController(settings: settings)
         updateController = UpdateController(driver: updateDriver)
-        storeLocation = StoreLocationController(directory: storeDirectory)
-        browserConnection = BrowserConnection(preferences: preferences, register: Self.registerWithBrowsers)
+        storeLocation = StoreLocationController(directory: storeDirectory, setting: StoreLocationSetting(settings: settings))
+        browserConnection = BrowserConnection(settings: settings, register: Self.registerWithBrowsers)
         super.init()
+        storeCoordinator = StoreCoordinator(store: store) { [weak self] result in
+            guard let self else { return }
+            self.catalog.apply(result.snapshot)
+            self.history.apply(result.snapshot, index: result.index)
+            for identifier in result.confirmedReactionIDs {
+                // An external reaction has no place on the button to confirm it at.
+                if let reaction = self.catalog.reactions.first(where: { $0.id == identifier }) {
+                    self.panel?.dropView.showConfirmation(for: reaction)
+                }
+            }
+        }
         updateController.onReminderChange = { [weak self] in
             self?.updateStatusItemToolTip()
         }
         captureController.itemsDidChange = { [weak self] in
-            self?.reloadStoreSynchronously()
+            self?.requestStoreReload(preparing: false)
         }
         captureController.saveDidSucceed = { [weak self] reaction in
             self?.panel?.dropView.showConfirmation(for: reaction)
@@ -111,10 +128,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         }
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in clipboardOrigin.origin(of: pasteboard) }
         storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] in
-            MainActor.assumeIsolated {
-                self?.reloadStoreInBackground()
-            }
+            self?.requestStoreReload(preparing: true)
         }
+        requestStoreReload(preparing: false)
     }
 
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
@@ -178,44 +194,57 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
         catalog.observe { [weak self] in self?.reactionsDidChange() }
 
         // The native messaging host is another process; it announces what it stores.
-        DistributedNotificationCenter.default().addObserver(
-            forName: NativeMessagingHost.itemsDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] notification in
-            guard let announcement = NativeMessagingHost.Announcement(userInfo: notification.userInfo) else { return }
-            MainActor.assumeIsolated {
-                self?.itemsDidChangeElsewhere(announcement)
+        distributedObservers.append(
+            DistributedNotificationCenter.default().addObserver(
+                forName: NativeMessagingHost.itemsDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                guard let announcement = NativeMessagingHost.Announcement(userInfo: notification.userInfo) else { return }
+                MainActor.assumeIsolated {
+                    self?.itemsDidChangeElsewhere(announcement)
+                }
             }
-        }
+        )
 
         // And that a browser reached it, which says the extension is connected.
-        DistributedNotificationCenter.default().addObserver(
-            forName: NativeMessagingHost.browserDidConnectNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.browserConnection.contactDidChangeElsewhere()
+        let settingsPath = HostSettingsStore.comparablePath(of: settings.file)
+        distributedObservers.append(
+            DistributedNotificationCenter.default().addObserver(
+                forName: NativeMessagingHost.browserDidConnectNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
+                guard notifiedPath == nil || notifiedPath == settingsPath else { return }
+                MainActor.assumeIsolated {
+                    self?.browserConnection.contactDidChangeElsewhere()
+                }
             }
-        }
+        )
 
         // So does it announce a setting it changed, as the switch in the browser has it do.
-        DistributedNotificationCenter.default().addObserver(
-            forName: NativeMessagingHost.settingsDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.recordingController.settingsDidChangeElsewhere()
-                self?.reactionBarOrientation.orientationDidChangeElsewhere()
-                self?.clipboardOrigin.settingDidChangeElsewhere()
+        distributedObservers.append(
+            DistributedNotificationCenter.default().addObserver(
+                forName: NativeMessagingHost.settingsDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
+                guard notifiedPath == nil || notifiedPath == settingsPath else { return }
+                MainActor.assumeIsolated {
+                    self?.recordingController.settingsDidChangeElsewhere()
+                    self?.reactionBarOrientation.orientationDidChangeElsewhere()
+                    self?.clipboardOrigin.settingDidChangeElsewhere()
+                }
             }
-        }
+        )
 
         // And a copy made on a page, while the origin of the clipboard is noted.
-        DistributedNotificationCenter.default().addObserver(
-            forName: NativeMessagingHost.pageCopyNotification, object: nil, queue: .main
-        ) { [weak self] notification in
-            guard let copy = PageCopy(userInfo: notification.userInfo) else { return }
-            MainActor.assumeIsolated {
-                self?.clipboardOrigin.notePageCopy(copy)
+        distributedObservers.append(
+            DistributedNotificationCenter.default().addObserver(
+                forName: NativeMessagingHost.pageCopyNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                guard let copy = PageCopy(userInfo: notification.userInfo) else { return }
+                MainActor.assumeIsolated {
+                    self?.clipboardOrigin.notePageCopy(copy)
+                }
             }
-        }
+        )
 
         // Control-Option-Command-L saves the clipboard under the first reaction.
         clipboardHotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
@@ -254,39 +283,36 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    private func reloadStoreSynchronously() {
-        let snapshot = history.store.snapshot(preparing: false)
-        catalog.apply(snapshot)
-        history.apply(snapshot)
+    func applicationWillTerminate(_ notification: Notification) {
+        for observer in distributedObservers {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+        distributedObservers.removeAll()
+        if let shortcutMonitor {
+            NSEvent.removeMonitor(shortcutMonitor)
+            self.shortcutMonitor = nil
+        }
+        clipboardHotkey?.unregister()
+        clipboardHotkey = nil
+        clipboardOrigin.stop()
+        storeWatcher?.stop()
+        storeWatcher = nil
+        let coordinator = storeCoordinator
+        storeCoordinator = nil
+        Task { await coordinator?.stop() }
     }
 
-    private func reloadStoreInBackground(confirming reactionIdentifier: String? = nil) {
-        if let reactionIdentifier { pendingConfirmationReactionID = reactionIdentifier }
-        reloadGeneration += 1
-        let generation = reloadGeneration
-        let store = history.store
-        reloadTask?.cancel()
-        reloadTask = Task { [weak self] in
-            let snapshot = await Task.detached(priority: .userInitiated) {
-                store.snapshot(preparing: true)
-            }.value
-            guard !Task.isCancelled, let self, self.reloadGeneration == generation else { return }
-            self.catalog.apply(snapshot)
-            self.history.apply(snapshot)
-            if let identifier = self.pendingConfirmationReactionID {
-                self.pendingConfirmationReactionID = nil
-                // An external reaction has no place on the button to confirm it at.
-                if let reaction = self.catalog.reactions.first(where: { $0.id == identifier }) {
-                    self.panel?.dropView.showConfirmation(for: reaction)
-                }
-            }
+    private func requestStoreReload(preparing: Bool = false, confirming reactionIdentifier: ReactionID? = nil) {
+        let coordinator = storeCoordinator
+        Task {
+            await coordinator?.requestReload(preparing: preparing, confirming: reactionIdentifier)
         }
     }
 
     private func itemsDidChangeElsewhere(_ announcement: NativeMessagingHost.Announcement) {
         guard announcement.storePath == NativeMessagingHost.storePath(of: history.store.rootDirectory) else { return }
         // The host may have made a reaction for what it stored, as for the first like on record.
-        reloadStoreInBackground(confirming: announcement.reactionIdentifier)
+        requestStoreReload(preparing: true, confirming: announcement.reactionIdentifier)
     }
 
     /// Saves the clipboard under a reaction, or beeps when the clipboard holds nothing
@@ -386,7 +412,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
-        guard let identifier = sender.representedObject as? String, let reaction = catalog.reaction(identifier) else { return }
+        guard let identifier = sender.representedObject as? ReactionID, let reaction = catalog.reaction(identifier) else { return }
         saveClipboardAndShowOutcome(under: reaction)
     }
 
@@ -528,7 +554,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate, NSMenuDelega
     }
 
     @objc private func showHistory() {
-        reloadStoreSynchronously()
+        requestStoreReload(preparing: false)
         if historyWindow == nil {
             historyWindow = HistoryWindow(history: history) { [weak self] in
                 self?.showReactions()

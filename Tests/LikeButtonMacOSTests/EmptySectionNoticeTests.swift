@@ -16,7 +16,7 @@ import LikeButtonCore
 
     @Test func anEmptyHistorySaysHowAnythingIsSaved() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let everything = notice(of: .all, in: catalog)
         #expect(everything == .ofEverything)
         #expect(everything.title == "Nothing here yet")
@@ -28,7 +28,7 @@ import LikeButtonCore
     /// says, of the button and of some reaction's folder, and not which.
     @Test func anEmptyReactionIsNamedAndOffersItsFolder() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let funny = reactions[4]
         let empty = notice(of: .reaction(funny.id), in: catalog)
         #expect(empty.title == "Nothing under Funny yet")
@@ -52,7 +52,7 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         let subject = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
         try temporary.store.record(.likeOnX, givenTo: subject, title: "NASA on X", pageURL: nil, pageTitle: nil, date: Date())
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let liked = try #require(catalog.externalReactions.first)
         let empty = notice(of: .reaction(liked.id), in: catalog)
         #expect(empty.title == "Nothing under Liked on X yet")
@@ -64,7 +64,7 @@ import LikeButtonCore
 
     @Test func anEmptyKindAndAnEmptySiteAreNamed() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         #expect(ItemKind.allCases.map { notice(of: .kind($0), in: catalog).title } == [
             "No images yet", "No videos yet", "No links yet", "No text yet", "No other files yet",
         ])

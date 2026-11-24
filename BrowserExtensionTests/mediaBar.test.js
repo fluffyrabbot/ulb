@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
-import { chromiumExecutable, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -117,7 +117,7 @@ async function standIns({ connected = true, saved = "image", reactions = REACTIO
     ({ connected, saved, reactions, revision, orientation, record }) => {
       globalThis.recorded = { application: [], service: [] };
       const said = orientation ? { reactionBarOrientation: orientation } : {};
-      chrome.runtime.sendNativeMessage = async (host, request) => {
+      globalThis.__ulbTestHostHandler = async (request) => {
         globalThis.recorded.application.push(request);
         if (!connected) throw new Error("Specified native messaging host not found.");
         if (request.action === "list-reactions") return { ok: true, reactions, revision, ...said };
@@ -130,6 +130,7 @@ async function standIns({ connected = true, saved = "image", reactions = REACTIO
     },
     { connected, saved, reactions, revision, orientation, record: POST_RECORD },
   );
+  await installMockNativeTransport(worker);
 }
 
 const recorded = () => worker.evaluate(() => globalThis.recorded);

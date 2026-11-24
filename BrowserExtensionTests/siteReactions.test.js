@@ -362,6 +362,12 @@ ${STYLE}
   <a href="/pin/a-picture-from-elsewhere--7/" aria-label="A picture served from elsewhere"><img width="60" height="60" alt="" src="https://example.com/elsewhere.jpg"></a>
   <div data-test-id="PinBetterSaveButton"><button type="button"><div>Save</div></button></div>
 </div></div>
+<div id="role-button" data-grid-item="true"><div data-test-id="pin"><div data-test-id="pinWrapper">
+  <a href="/pin/9/" aria-label="Role button pin page"><img width="60" height="60" alt="role pin"
+    src="https://i.pinimg.com/236x/aa/bb/role.jpg"
+    srcset="https://i.pinimg.com/236x/aa/bb/role.jpg 236w, https://i.pinimg.com/736x/aa/bb/role.jpg 736w, https://i.pinimg.com/474x/aa/bb/role.jpg 4x"></a>
+  <div data-test-id="quick-save-button"><div role="button" tabindex="0"><div>Save</div></div></div>
+</div></div></div>
 <div id="german" data-grid-item="true"><div data-test-id="pin"><div data-test-id="pinWrapper">
   <a href="/pin/8/" aria-label="Ein Pin"><img width="60" height="60" alt="" src="https://i.pinimg.com/236x/aa/bb/german.jpg"></a>
   <div data-test-id="quick-save-button"><button type="button" data-given="Gemerkt"><div>Merken</div></button></div>
@@ -369,7 +375,7 @@ ${STYLE}
 <script>
   // Pinterest puts another button in the control's place once the pin is saved.
   document.addEventListener("click", (event) => {
-    const control = event.target.closest("[data-test-id='quick-save-button'] button, [data-test-id='PinBetterSaveButton'] button");
+    const control = event.target.closest("[data-test-id='quick-save-button'] button, [data-test-id='quick-save-button'] [role='button'], [data-test-id='PinBetterSaveButton'] button");
     if (!control) return;
     const [notGiven, given] = control.dataset.given ? ["Merken", control.dataset.given] : ["Save", "Saved"];
     const changed = control.cloneNode(true);
@@ -775,6 +781,13 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
     const elsewhere = (await requests())[2];
     assert.deepEqual(["media", "imageURL"].filter((key) => key in elsewhere), []);
 
+    // A pin whose save control uses role="button" and mixes w/x descriptors in srcset.
+    await page.locator("#role-button [role='button']").click();
+    await reported(4);
+    const rolePin = (await requests())[3];
+    assert.deepEqual(asked(rolePin), ["record-external-reaction", "pinterest-save", "https://www.pinterest.com/pin/9/"]);
+    assert.equal(rolePin.imageURL, "https://i.pinimg.com/736x/aa/bb/role.jpg");
+
     // Another control of the pin, a pin that links to no page of its own, and a Save
     // control in a language this cannot read.
     await page.locator("#react").click();
@@ -782,7 +795,7 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
     await page.locator("#german button").click();
     assert.equal(await page.locator("#german button").innerText(), "Gemerkt");
     await settleLong();
-    assert.equal((await requests()).length, 3);
+    assert.equal((await requests()).length, 4);
   } finally {
     await page.close();
   }

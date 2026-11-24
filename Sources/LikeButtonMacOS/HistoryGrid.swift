@@ -147,6 +147,8 @@ struct ItemCell: View {
         min(56, max(24, (size.width / 3).rounded()))
     }
 
+    @State private var isHovered = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // The preview is the cell: nothing is drawn behind it, and a selected item
@@ -186,16 +188,17 @@ struct ItemCell: View {
         // its preview, but not where it takes clicks: without this a tall image
         // answers for the cells above and below it.
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
         // What a caption says, and what it leaves out or cuts short, is shown when the
         // pointer rests on the cell: with no caption, that is the one place it is.
-        .help(history.details(of: item))
+        .help(isHovered ? history.details(of: item) : "")
         .modifier(interaction)
     }
 
     /// The name and the caption under the preview.
     private var captionLines: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let title = Self.title(under: item) {
+            if let title = Self.title(under: item, resolvedTitle: history.index.titlesByID[item.id]) {
                 Text(title)
                     .font(.callout)
                     .lineLimit(1)
@@ -217,8 +220,8 @@ struct ItemCell: View {
     /// The item's name, where its preview does not already give it. A text is named
     /// by its first line and an untitled link by its host, and the preview shows both;
     /// either has a line of its own only when the page it came from named it otherwise.
-    static func title(under item: Item) -> String? {
-        let title = History.title(of: item)
+    static func title(under item: Item, resolvedTitle: String? = nil) -> String? {
+        let title = resolvedTitle ?? History.title(of: item)
         switch item.payload {
         case .image, .file:
             return title
@@ -296,7 +299,7 @@ struct ItemCell: View {
     /// which gives the day, and the date with it under any other.
     private var caption: String {
         let origin = Self.origin(of: item, under: history.grouping)
-        let saved = item.captureDate.formatted(date: history.grouping.headingStatesDay ? .omitted : .abbreviated, time: .shortened)
+        let saved = history.formattedCaptionDate(of: item.captureDate, includeDate: !history.grouping.headingStatesDay)
         return [origin, saved].compactMap { $0 }.joined(separator: " · ")
     }
 }

@@ -3,10 +3,29 @@ import LikeButtonCore
 
 /// Draws the pictures of Fluent UI Emoji (`LikeButtonCore.FluentEmojiSet`) for macOS views.
 enum FluentEmojiIcons {
+    private final class PathsBox: @unchecked Sendable {
+        let value: [(path: CGPath, isEvenOdd: Bool)]
+        init(_ value: [(path: CGPath, isEvenOdd: Bool)]) { self.value = value }
+    }
+
+    nonisolated(unsafe) private static let pathsCache: NSCache<NSString, PathsBox> = {
+        let cache = NSCache<NSString, PathsBox>()
+        cache.countLimit = 256
+        return cache
+    }()
+
+    nonisolated(unsafe) private static let imageCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 256
+        return cache
+    }()
+
     /// The shapes of a picture in a square of `side` points with the origin at the
     /// bottom left, each with whether it is filled by the even-odd rule; nil for a
     /// name the set does not have.
     static func paths(named name: String, side: CGFloat) -> [(path: CGPath, isEvenOdd: Bool)]? {
+        let key = "\(name)|\(Double(side))" as NSString
+        if let cached = pathsCache.object(forKey: key) { return cached.value }
         guard let icon = FluentEmojiSet.byName[name] else { return nil }
         // The picture's square, with its margin, is the square drawn in; its vertical axis points down.
         let scale = side / (FluentEmojiSet.side + 2 * FluentEmojiSet.margin)
@@ -28,12 +47,15 @@ enum FluentEmojiIcons {
             }
             paths.append((path, shape.isEvenOdd))
         }
+        pathsCache.setObject(PathsBox(paths), forKey: key)
         return paths
     }
 
     /// A picture drawn in a colour, in a square of `side` points. A dynamic system
     /// colour follows the appearance, since the image is drawn whenever it is shown.
     static func image(named name: String, color: NSColor, side: CGFloat) -> NSImage? {
+        let key = "\(name)|\(Double(side))|\(ReactionArtwork.colorCacheKey(for: color))" as NSString
+        if let cached = imageCache.object(forKey: key) { return cached }
         guard let paths = paths(named: name, side: side) else { return nil }
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
@@ -45,6 +67,7 @@ enum FluentEmojiIcons {
             return true
         }
         image.accessibilityDescription = name
+        imageCache.setObject(image, forKey: key)
         return image
     }
 }

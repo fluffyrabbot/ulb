@@ -3,7 +3,7 @@
 // it is asked, and answers as the application does.
 
 import { EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY } from "../BrowserExtension/protocol.js";
-import { waitFor } from "./support.js";
+import { installMockNativeTransport, waitFor } from "./support.js";
 
 /** Every external reaction the extension knows, in the order the application lists them. */
 export const EVERY_EXTERNAL_REACTION = EXTERNAL_REACTIONS.map((each) => each.identifier).sort();
@@ -22,7 +22,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
     async ({ key, recorded, heard, everything }) => {
       globalThis.requests = [];
       globalThis.listed ??= 0;
-      chrome.runtime.sendNativeMessage = async (host, request) => {
+      globalThis.__ulbTestHostHandler = async (request) => {
         const common = { revision: "first", recordedExternalReactions: recorded };
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
@@ -39,6 +39,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
     },
     { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded: listOf(recorded), heard: listOf(heard), everything },
   );
+  await installMockNativeTransport(worker);
 }
 
 /** What the browser last heard the application records of an external reaction. */

@@ -1,20 +1,13 @@
 import Foundation
 import LikeButtonCore
+import LikeButtonHost
 
-/// Where the store is kept, as the application keeps it in its preferences.
+/// Where the store is kept, persisted in unified `HostSettingsStore` (`settings.json`).
 ///
-/// The path is kept under `StoreLocation.launchArgumentKey`, the name the launch
-/// argument has, so a path given for one launch comes before it; beside it is a
-/// bookmark of the folder, by which a folder moved or renamed in the Finder is found
-/// again. The browser's host, the same executable, reads the same setting.
-///
-/// Nothing is kept until the application or its host first runs. It then keeps the
-/// folder the store is in, so the store stays where it is when the standard place
-/// changes: a store already in the Downloads folder stays there, and a new one is made
-/// in the home folder (see `StoreLocation`).
+/// The path is kept in `settings.storeDirectory`, beside a security/Finder bookmark
+/// (`settings.storeDirectoryBookmark`) by which a folder moved or renamed in the Finder
+/// is found again. Both the application and the native messaging host read the same file.
 struct StoreLocationSetting {
-    static let bookmarkKey = "StoreDirectoryBookmark"
-
     /// Where the store is, once the setting is read.
     enum Resolution: Equatable {
         /// The store's folder, there or to be made.
@@ -30,24 +23,23 @@ struct StoreLocationSetting {
         }
     }
 
-    let defaults: UserDefaults
-    /// The name of the domain the preferences are kept in, by which the setting tells
-    /// whether the application ran before.
-    let domainName: String?
+    let settings: HostSettingsStore
+    let arguments: [String]
     let environment: [String: String]
 
     init(
-        defaults: UserDefaults = .standard,
-        domainName: String? = Bundle.main.bundleIdentifier,
+        settings: HostSettingsStore = .resolved(),
+        arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
-        self.defaults = defaults
-        self.domainName = domainName
+        self.settings = settings
+        self.arguments = arguments
         self.environment = environment
     }
 
     /// Where the store is: the folder the environment or a launch argument gives for
-    /// this run, else the one kept, else the standard one, which is then kept.
+    /// this run, else the one kept in `settings.json`, else `StoreLocation.defaultDirectory`
+    /// (which is then kept).
     ///
     /// A kept folder that is not there is looked for by its bookmark, and kept where it
     /// is found, unless that is the Trash. One of the standard places is made again;
@@ -56,22 +48,21 @@ struct StoreLocationSetting {
         if let path = environment[StoreLocation.environmentKey], !path.isEmpty {
             return .found(URL(fileURLWithPath: path, isDirectory: true))
         }
-        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        if let path = arguments[StoreLocation.launchArgumentKey] as? String, !path.isEmpty {
-            return .found(URL(fileURLWithPath: path, isDirectory: true))
+        if let argumentDirectory = StoreLocation.launchArgumentDirectory(in: arguments) {
+            return .found(argumentDirectory)
         }
-        guard let path = defaults.string(forKey: StoreLocation.launchArgumentKey), !path.isEmpty else {
-            let hasRunBefore = domainName.map { !(defaults.persistentDomain(forName: $0) ?? [:]).isEmpty } ?? false
-            let directory = StoreLocation.standardDirectory(mayLookInDownloads: hasRunBefore)
+        let stored = settings.read()
+        guard let path = stored.storeDirectory, !path.isEmpty else {
+            let directory = StoreLocation.defaultDirectory
             keep(directory)
             return .found(directory)
         }
         let directory = URL(fileURLWithPath: path, isDirectory: true)
         if Self.isDirectory(directory) {
-            if defaults.data(forKey: Self.bookmarkKey) == nil { keepBookmark(of: directory) }
+            if stored.storeDirectoryBookmark == nil { keepBookmark(of: directory) }
             return .found(directory)
         }
-        if let found = foundByBookmark() {
+        if let found = Self.foundByBookmark(stored.storeDirectoryBookmark) {
             keep(found)
             return .found(found)
         }
@@ -80,23 +71,35 @@ struct StoreLocationSetting {
 
     /// Keeps `directory` as the store's folder, with a bookmark of it once it is there.
     func keep(_ directory: URL) {
-        defaults.set(StoreLocation.comparablePath(of: directory), forKey: StoreLocation.launchArgumentKey)
-        defaults.removeObject(forKey: Self.bookmarkKey)
-        keepBookmark(of: directory)
+        let comparable = StoreLocation.comparablePath(of: directory)
+        let bookmark = Self.bookmark(of: directory)
+        try? settings.mutate {
+            $0.storeDirectory = comparable
+            $0.storeDirectoryBookmark = bookmark
+        }
     }
 
     /// Keeps a bookmark of `directory`, when it is there to be bookmarked.
     func keepBookmark(of directory: URL) {
-        guard Self.isDirectory(directory), let bookmark = try? directory.bookmarkData() else { return }
-        defaults.set(bookmark, forKey: Self.bookmarkKey)
+        guard let bookmark = Self.bookmark(of: directory) else { return }
+        try? settings.mutate { $0.storeDirectoryBookmark = bookmark }
+    }
+
+    private static func bookmark(of directory: URL) -> Data? {
+        guard isDirectory(directory) else { return nil }
+        return try? directory.bookmarkData()
     }
 
     /// The folder the kept bookmark leads to, when it is there and not in the Trash.
     func foundByBookmark() -> URL? {
-        guard let bookmark = defaults.data(forKey: Self.bookmarkKey) else { return nil }
+        Self.foundByBookmark(settings.read().storeDirectoryBookmark)
+    }
+
+    private static func foundByBookmark(_ bookmark: Data?) -> URL? {
+        guard let bookmark else { return nil }
         var isStale = false
         guard let found = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &isStale),
-              Self.isDirectory(found), !Self.isInTrash(found)
+              isDirectory(found), !isInTrash(found)
         else { return nil }
         return found
     }

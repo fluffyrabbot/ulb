@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 import LikeButtonCore
+import LikeButtonHost
 @testable import LikeButtonMacOS
 
 /// The Tabler icons bundled with the application.
@@ -28,9 +29,7 @@ import LikeButtonCore
 @Suite struct ReactionCatalogTests {
     @Test func theStyleIsAPreferenceAndDecidesEachFace() throws {
         let temporary = try TemporaryStore()
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         var changes = 0
         catalog.observe { changes += 1 }
         let love = try #require(catalog.reaction("heart"))
@@ -40,7 +39,7 @@ import LikeButtonCore
 
         catalog.symbolStyle = .icons
         #expect(changes == 1)
-        #expect(Preferences(defaults: preferences.defaults).symbolStyle == .icons)
+        #expect(HostSettingsStore(file: temporary.settings.file).read().symbolStyle == .icons)
         #expect(catalog.face(of: love) == .icon(ReactionIcon(name: "heart", tint: .red)))
         #expect(catalog.menuTitle(of: love) == "Love")
 
@@ -60,7 +59,7 @@ import LikeButtonCore
 
     @Test func addedReactionsGetTitlesNoOtherHasAndTheEditorStopsAtNine() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         #expect(catalog.addReaction()?.title == "New Reaction")
         #expect(catalog.addReaction()?.title == "New Reaction 2")
         #expect(catalog.reactions.count == 7)
@@ -73,7 +72,7 @@ import LikeButtonCore
 
     @Test func aListsDragReordersTheReactions() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         // Dragging the fourth and fifth to the top, as SwiftUI reports it.
         catalog.move(fromOffsets: IndexSet([3, 4]), toOffset: 0)
         #expect(catalog.reactions.map(\.id) == ["bookmark", "laugh", "thumbs-up", "heart", "star"])
@@ -85,7 +84,7 @@ import LikeButtonCore
 
     @Test func aFailedEditSaysWhyAndChangesNothing() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         var love = try #require(catalog.reaction("heart"))
         love.title = "like"
         catalog.update(love)
@@ -99,7 +98,7 @@ import LikeButtonCore
 
     @Test func aReactionMadeInTheFinderAppearsOnReloadWithItsCount() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         var changes = 0
         catalog.observe { changes += 1 }
         let folder = temporary.store.rootDirectory.appending(path: "🎵 Music", directoryHint: .isDirectory)
@@ -116,7 +115,7 @@ import LikeButtonCore
 
     @Test func theButtonFollowsTheReactionsAndKeepsItsFirstCellInPlace() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
         let side = ReactionDropView.cellSize
         let panel = ReactionPanel(reactions: catalog.buttonReactions, screenFrames: [screen], mainVisibleFrame: screen)
@@ -193,12 +192,29 @@ import LikeButtonCore
         #expect(ReactionArtwork.image(ofIconNamed: "no-such-icon", color: .systemRed, side: 24) == nil)
     }
 
+    @Test func iconAndPictureArtworkIsCachedAndInvalidatedWhenChanged() throws {
+        let firstIcon = try #require(ReactionArtwork.image(ofIconNamed: "heart", color: .systemRed, side: 28))
+        let secondIcon = try #require(ReactionArtwork.image(ofIconNamed: "heart", color: .systemRed, side: 28))
+        #expect(firstIcon === secondIcon)
+
+        let temporary = try TemporaryStore()
+        let file = temporary.directory.appending(path: "custom.png")
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+        try png.write(to: file)
+
+        let cachedOne = ReactionArtwork.image(of: .picture(file), side: 28)
+        let cachedTwo = ReactionArtwork.image(of: .picture(file), side: 28)
+        #expect(cachedOne === cachedTwo)
+
+        ReactionArtwork.invalidatePictures()
+        let afterInvalidation = ReactionArtwork.image(of: .picture(file), side: 28)
+        #expect(afterInvalidation !== cachedOne)
+    }
+
     @Test func theAnimalsStandBesideTablersIconsInTheChoosingOfReactions() throws {
         let temporary = try TemporaryStore()
         try temporary.store.prepareReactions()
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         catalog.symbolStyle = .icons
         let picker = ReactionPicker(catalog: catalog)
         picker.take(try #require(ReactionTemplate.template(identifiedBy: "animals")))

@@ -17,8 +17,8 @@ final class ReactionPanel: NSPanel {
     private let nameLabel = ReactionNameLabel()
     private let preferences: Preferences?
     private let screenFrames: () -> [NSRect]
-    private var moveObserver: (any NSObjectProtocol)?
-    private var screenObserver: (any NSObjectProtocol)?
+    private nonisolated(unsafe) var moveObserver: (any NSObjectProtocol)?
+    private nonisolated(unsafe) var screenObserver: (any NSObjectProtocol)?
     /// Whether the panel is moving itself, which is not the person moving the button.
     private var isPlacingButton = false
 
@@ -139,6 +139,11 @@ final class ReactionPanel: NSPanel {
                 self.orientButton()
             }
         }
+    }
+
+    deinit {
+        if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
     }
 
     /// Where the button's first cell is on the screen, whichever way the others open.

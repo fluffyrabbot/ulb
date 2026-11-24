@@ -90,7 +90,7 @@ import LikeButtonHost
         try temporary.store.prepareReactions()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let clickController = ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store))
         let window = SettingsWindow(catalog: catalog, clickController: clickController) { BrowserIntegration.Installation() }
         window.pane = .reactions

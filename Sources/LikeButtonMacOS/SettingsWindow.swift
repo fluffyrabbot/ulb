@@ -81,13 +81,14 @@ final class SettingsWindow: NSWindow {
         chooseReactions: @escaping () -> Void = {},
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
-        let recordingController = recordingController ?? RecordingController(preferences: clickController.preferences)
+        let settings = catalog.settings
+        let recordingController = recordingController ?? RecordingController(settings: settings, preferences: clickController.preferences)
         let buttonOrientation = buttonOrientation ?? OrientationController.button(clickController.preferences)
-        let reactionBarOrientation = reactionBarOrientation ?? OrientationController.reactionBar(clickController.preferences)
-        let clipboardOrigin = clipboardOrigin ?? ClipboardOriginController(preferences: clickController.preferences)
-        let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory)
+        let reactionBarOrientation = reactionBarOrientation ?? OrientationController.reactionBar(settings)
+        let clipboardOrigin = clipboardOrigin ?? ClipboardOriginController(settings: settings)
+        let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory, setting: StoreLocationSetting(settings: settings))
         let browserConnection = browserConnection
-            ?? BrowserConnection(preferences: clickController.preferences, register: registerWithBrowsers)
+            ?? BrowserConnection(settings: settings, register: registerWithBrowsers)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()

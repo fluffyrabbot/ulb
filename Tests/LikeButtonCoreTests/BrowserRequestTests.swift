@@ -45,7 +45,7 @@ import Testing
         let plan = try BrowserCapturePlanner.plan(
             for: BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page, pageTitle: "  Cats ")
         )
-        #expect(plan == .capture(Capture(content: .link(pageURL), title: "Cats")))
+        #expect(plan == .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: "Cats")))
     }
 
     @Test func linkKeepsThePageItWasOn() throws {
@@ -122,7 +122,7 @@ import Testing
         let plan = try BrowserCapturePlanner.plan(
             for: BrowserRequest(action: .save, kind: .image, url: address, pageURL: page, pageTitle: "Cats")
         )
-        #expect(plan == .capture(Capture(content: .link(pageURL), title: "Cats")))
+        #expect(plan == .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: "Cats")))
         #expect(throws: BrowserRequestError.unsupportedAddress) {
             try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .image, url: address))
         }
@@ -193,7 +193,7 @@ import Testing
         let plan = try BrowserCapturePlanner.plan(
             for: BrowserRequest(action: .save, kind: .video, url: address, pageURL: page, pageTitle: "A stream")
         )
-        #expect(plan == .capture(Capture(content: .link(URL(string: page)!), title: "A stream")))
+        #expect(plan == .capture(Capture(content: .link(URL(string: page)!), sourceURL: URL(string: page), title: "A stream")))
         #expect(throws: BrowserRequestError.unsupportedAddress) {
             try BrowserCapturePlanner.plan(for: BrowserRequest(action: .save, kind: .video, url: address))
         }
@@ -276,7 +276,30 @@ import Testing
         )
         let reactions = Reaction.standard + [externalFolder]
 
-        #expect(try BrowserCapturePlanner.validate(BrowserRequest(action: .listReactions), reactions: reactions) == .listReactions)
+        #expect(try BrowserCapturePlanner.validate(BrowserRequest(action: .listReactions), reactions: reactions) == .listReactions(knownRevision: nil))
+        #expect(
+            try BrowserCapturePlanner.validate(
+                BrowserRequest(action: .listReactions, knownRevision: "abc123"),
+                reactions: reactions
+            ) == .listReactions(knownRevision: "abc123")
+        )
+
+        let today = CalendarDay("2026-11-21")!
+        let batched = try BrowserCapturePlanner.validate(
+            BrowserRequest(
+                action: .countSeen,
+                counts: [
+                    .init(day: "2026-11-21", site: "x", seen: 3, given: ["x-like": 1]),
+                    .init(day: "2026-11-20", site: "bluesky", seen: 2, given: nil),
+                ]
+            ),
+            today: today,
+            reactions: { reactions }
+        )
+        #expect(batched == .countSeen([
+            SeenCount(day: today, site: .x, seen: 3, given: [.likeOnX: 1]),
+            SeenCount(day: today.adding(days: -1), site: .bluesky, seen: 2),
+        ]))
 
         let save = try BrowserCapturePlanner.validate(
             BrowserRequest(action: .save, reaction: "heart", kind: .page, pageURL: page, pageTitle: "Home"),
@@ -284,7 +307,7 @@ import Testing
         )
         #expect(save == .save(
             reaction: Reaction.standard[1],
-            plan: .capture(Capture(content: .link(pageURL), title: "Home"))
+            plan: .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: "Home"))
         ))
 
         // External reactions cannot be chosen for manual `.save`.

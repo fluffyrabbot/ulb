@@ -167,7 +167,7 @@ import LikeButtonCore
         #expect(saved.count == 1)
         let item = try #require(try temporary.store.items().first)
         #expect(item.payload == .image(fileName: temporary.store.fileURL(of: item).lastPathComponent))
-        #expect(item.id.hasSuffix(" photo.png"))
+        #expect(item.id.rawValue.hasSuffix(" photo.png"))
         #expect(item.reactionIdentifier == reactions[1].id)
         #expect(item.provenance.method == .drop)
         let copy = try #require(temporary.store.payloadFileURL(of: item))

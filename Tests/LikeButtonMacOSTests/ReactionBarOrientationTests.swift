@@ -19,31 +19,29 @@ import LikeButtonCore
     @Test func theBarIsARowUntilChosenAndApartFromTheButton() throws {
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        #expect(preferences.reactionBarOrientation == .horizontal)
+        let (settings, removeSettings) = try temporaryHostSettings()
+        defer { removeSettings() }
+        #expect(settings.read().reactionBarOrientation == .horizontal)
         preferences.buttonOrientation = .vertical
-        #expect(preferences.reactionBarOrientation == .horizontal)
+        #expect(settings.read().reactionBarOrientation == .horizontal)
 
-        preferences.reactionBarOrientation = .vertical
-        #expect(Preferences(defaults: preferences.defaults).reactionBarOrientation == .vertical)
-        #expect(preferences.defaults.string(forKey: Preferences.reactionBarOrientationKey) == "vertical")
+        try settings.mutate { $0.reactionBarOrientation = .vertical }
+        #expect(HostSettingsStore(file: settings.file).read().reactionBarOrientation == .vertical)
         preferences.buttonOrientation = .horizontal
-        #expect(preferences.reactionBarOrientation == .vertical)
-        for malformed in ["diagonal", "", 2] as [Any] {
-            preferences.defaults.set(malformed, forKey: Preferences.reactionBarOrientationKey)
-            #expect(preferences.reactionBarOrientation == .horizontal, "\(malformed)")
+        #expect(settings.read().reactionBarOrientation == .vertical)
+        for malformed in [#"{"reactionBarOrientation":"diagonal"}"#, #"{"reactionBarOrientation":""}"#, #"{"reactionBarOrientation":2}"#] {
+            try Data(malformed.utf8).write(to: settings.file)
+            #expect(settings.read().reactionBarOrientation == .horizontal, "\(malformed)")
         }
     }
 
     @Test func theHostReadsAndSetsTheApplicationsChoiceAndSaysWhenItSetIt() async throws {
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
         let temporary = try TemporaryStore()
-        nonisolated(unsafe) let defaults = preferences.defaults
         let announcements = Announcements()
         let host = NativeMessagingHost(
             store: temporary.store, symbolStyle: { .emoji },
-            recording: .ofApplication(defaults: { defaults }, settingsDidChange: {}),
-            reactionBar: .ofApplication(defaults: { defaults }, settingsDidChange: { announcements.add() }),
+            recording: temporary.settings.recordingSetting(),
+            reactionBar: temporary.settings.reactionBarSetting(onChange: { announcements.add() }),
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
             application: nil, itemsDidChange: { _ in }
@@ -52,32 +50,30 @@ import LikeButtonCore
         #expect(await host.reply(to: list).reactionBarOrientation == .horizontal)
 
         // Chosen in the Settings window: the next reply says it, and nothing is announced.
-        let controller = OrientationController.reactionBar(preferences)
+        let controller = OrientationController.reactionBar(temporary.settings)
         controller.orientation = .vertical
         #expect(await host.reply(to: list).reactionBarOrientation == .vertical)
         #expect(announcements.count == 0)
 
-        // Chosen in the browser: the application's setting is what changes, and it is told.
+        // Chosen in the browser: the unified setting is what changes, and it is told.
         let row = await host.reply(to: Data(#"{"version":1,"action":"set-reaction-bar-orientation","orientation":"horizontal"}"#.utf8))
         #expect(row.ok)
         #expect(row.reactionBarOrientation == .horizontal)
-        #expect(preferences.reactionBarOrientation == .horizontal)
+        #expect(temporary.settings.read().reactionBarOrientation == .horizontal)
         #expect(announcements.count == 1)
-        // The button's own is left as it was.
-        #expect(preferences.buttonOrientation == .horizontal)
     }
 
     @Test func theSettingsChoiceIsToldWhenTheHostChangedIt() throws {
-        let (preferences, remove) = try temporaryPreferences()
+        let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
-        let controller = OrientationController.reactionBar(preferences)
+        let controller = OrientationController.reactionBar(settings)
         var told: [Orientation] = []
         controller.orientationDidChange = { told.append($0) }
 
-        // The host is another process: it sets the preferences, and the application reads them again.
+        // The host is another process: it sets the file, and the application reads it again.
         nonisolated(unsafe) var changeCount = 0
         withObservationTracking { _ = controller.orientation } onChange: { changeCount += 1 }
-        Preferences(defaults: preferences.defaults).reactionBarOrientation = .vertical
+        try HostSettingsStore(file: settings.file).mutate { $0.reactionBarOrientation = .vertical }
         controller.orientationDidChangeElsewhere()
         #expect(changeCount == 1)
         #expect(controller.orientation == .vertical)

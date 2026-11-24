@@ -179,11 +179,11 @@ import LikeButtonHost
         defer { withExtendedLifetime(temporary) {} }
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        let catalog = ReactionCatalog(store: temporary.store, preferences: preferences)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let window = SettingsWindow(
             catalog: catalog,
             clickController: ClickController(preferences: preferences, captureController: CaptureController(store: temporary.store)),
-            recordingController: RecordingController(preferences: preferences)
+            recordingController: RecordingController(settings: temporary.settings, preferences: preferences)
         ) { BrowserIntegration.Installation(browserNames: []) }
         window.appearance = dark
         window.pane = .reactions

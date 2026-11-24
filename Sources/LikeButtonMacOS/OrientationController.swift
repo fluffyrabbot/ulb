@@ -1,5 +1,6 @@
 import Foundation
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 
 extension Orientation {
@@ -82,15 +83,17 @@ final class OrientationController {
     }
 
     /// The orientation of the reaction bar in the browser, which the native messaging
-    /// host reads from the same preferences and sets when the choice in the browser asks.
-    static func reactionBar(_ preferences: Preferences) -> OrientationController {
+    /// host reads from unified `HostSettingsStore` and sets when the choice in the browser asks.
+    static func reactionBar(_ settings: HostSettingsStore) -> OrientationController {
         OrientationController(
-            read: { preferences.reactionBarOrientation },
-            write: { preferences.reactionBarOrientation = $0 }
+            read: { settings.read().reactionBarOrientation },
+            write: { orientation in
+                try? settings.mutate { $0.reactionBarOrientation = orientation }
+            }
         )
     }
 
-    /// Reads the preferences again, after the native messaging host set them.
+    /// Reads the settings again, after the native messaging host set them.
     func orientationDidChangeElsewhere() {
         withMutation(keyPath: \.orientation) {}
     }

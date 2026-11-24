@@ -1,0 +1,268 @@
+import Foundation
+
+/// Thin facade coordinating the folder-backed store repositories (`ReactionRepository`,
+/// `ItemRepository`, `ReactionGroupRepository`, `ExternalReactionLedger`, `StoreRelocator`).
+///
+/// The folders are the source of truth: every reaction is a directory under `rootDirectory`,
+/// and every item is an ordinary file inside its reaction's directory.
+public struct ItemStore: Sendable {
+    public typealias StoreError = LikeButtonCore.StoreError
+
+    public static let recordAttributeName = StoreCodec.recordAttributeName
+    public static let recordVersion = StoreCodec.recordVersion
+    static let incomingDirectoryName = StoreLock.incomingDirectoryName
+    static let storeLockFileName = StoreLock.storeLockFileName
+    static let reactionRecordFileName = ReactionRepository.reactionRecordFileName
+    static let reactionRecordVersion = ReactionRepository.reactionRecordVersion
+    static let reactionImageFileName = ReactionRepository.reactionImageFileName
+    static let moveMarkerName = StoreLock.moveMarkerName
+    static let staleMoveMarkerAge = StoreLock.staleMoveMarkerAge
+    static let entriesNotMoved = StoreRelocator.entriesNotMoved
+    public static let textPreviewByteLimit = StoreCodec.textPreviewByteLimit
+    static let maximumTextSize = StoreCodec.maximumTextSize
+    static let maximumTitleLength = ItemRepository.maximumTitleLength
+
+    public let rootDirectory: URL
+    let lock: StoreLock
+    let reactionRepository: ReactionRepository
+    let itemRepository: ItemRepository
+    let groupRepository: ReactionGroupRepository
+    let externalLedger: ExternalReactionLedger
+    let relocator: StoreRelocator
+
+    public init(
+        rootDirectory: URL,
+        moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) }
+    ) {
+        self.rootDirectory = rootDirectory
+        let lock = StoreLock(rootDirectory: rootDirectory)
+        let reactions = ReactionRepository(rootDirectory: rootDirectory, lock: lock, moveToTrash: moveToTrash)
+        let items = ItemRepository(rootDirectory: rootDirectory, lock: lock, reactions: reactions, moveToTrash: moveToTrash)
+        let groups = ReactionGroupRepository(rootDirectory: rootDirectory, lock: lock, reactions: reactions)
+        let ledger = ExternalReactionLedger(
+            rootDirectory: rootDirectory, lock: lock, reactions: reactions, items: items, moveToTrash: moveToTrash
+        )
+        let relocator = StoreRelocator(rootDirectory: rootDirectory, lock: lock)
+        self.lock = lock
+        self.reactionRepository = reactions
+        self.itemRepository = items
+        self.groupRepository = groups
+        self.externalLedger = ledger
+        self.relocator = relocator
+    }
+
+    var incomingDirectory: URL { lock.incomingDirectory }
+    var reactionOrderFile: URL { reactionRepository.reactionOrderFile }
+    var reactionGroupsFile: URL { groupRepository.reactionGroupsFile }
+    var moveMarker: URL { lock.moveMarker }
+
+    public func folder(of reaction: Reaction) -> URL {
+        reactionRepository.folder(of: reaction)
+    }
+
+    public func imageFile(of reaction: Reaction) -> URL {
+        reactionRepository.imageFile(of: reaction)
+    }
+
+    // MARK: - Reactions
+
+    public func reactions() -> [Reaction] {
+        reactionRepository.reactions()
+    }
+
+    @discardableResult
+    public func prepareReactions() throws -> [Reaction] {
+        try reactionRepository.prepareReactions()
+    }
+
+    @discardableResult
+    public func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
+        try reactionRepository.addReaction(emoji: emoji, title: title, icon: icon)
+    }
+
+    @discardableResult
+    public func updateReaction(_ edited: Reaction) throws -> Reaction {
+        try reactionRepository.updateReaction(edited)
+    }
+
+    public func setImage(_ data: Data?, of identifier: ReactionID) throws {
+        try reactionRepository.setImage(data, of: identifier)
+    }
+
+    public func reorderReactions(_ identifiers: [ReactionID]) throws {
+        try reactionRepository.reorderReactions(identifiers)
+    }
+
+    public func removeReaction(_ identifier: ReactionID, movingItemsTo destination: ReactionID? = nil) throws {
+        try reactionRepository.removeReaction(identifier, movingItemsTo: destination) { source, target in
+            for file in itemRepository.itemFiles(of: source) {
+                _ = try itemRepository.move(file, of: try itemRepository.item(at: file, reaction: source), into: target)
+            }
+        }
+    }
+
+    public func itemCount(of reaction: Reaction) -> Int {
+        itemRepository.itemCount(of: reaction)
+    }
+
+    @discardableResult
+    public func apply(_ set: ReactionSet) throws -> ReactionSetChange {
+        try reactionRepository.apply(set, itemCount: itemCount(of:))
+    }
+
+    // MARK: - Reaction Groups
+
+    public func reactionGroups() -> [ReactionGroup] {
+        groupRepository.reactionGroups()
+    }
+
+    public func reactionGroups(among reactions: [Reaction]) -> [ReactionGroup] {
+        groupRepository.reactionGroups(among: reactions)
+    }
+
+    @discardableResult
+    public func groupReactions(_ identifiers: [ReactionID], with target: ReactionID) throws -> ReactionGroup? {
+        try groupRepository.groupReactions(identifiers, with: target)
+    }
+
+    public func removeReactionFromGroup(_ identifier: ReactionID) throws {
+        try groupRepository.removeReactionFromGroup(identifier)
+    }
+
+    public func removeReactionGroup(_ identifier: ReactionGroupID) throws {
+        try groupRepository.removeReactionGroup(identifier)
+    }
+
+    // MARK: - Items
+
+    @discardableResult
+    public func save(
+        _ capture: Capture,
+        reaction: Reaction,
+        method: Provenance.Method?,
+        externalReaction: ExternalReaction? = nil,
+        application: SourceApplication? = nil,
+        date: Date = Date()
+    ) throws -> Item {
+        try itemRepository.save(
+            capture, reaction: reaction, method: method, externalReaction: externalReaction, application: application, date: date
+        )
+    }
+
+    public func items() throws -> [Item] {
+        try itemRepository.items()
+    }
+
+    public func fullText(of item: Item) -> String? {
+        itemRepository.fullText(of: item)
+    }
+
+    public func fileURL(of item: Item) -> URL {
+        itemRepository.fileURL(of: item)
+    }
+
+    public func payloadFileURL(of item: Item) -> URL? {
+        itemRepository.payloadFileURL(of: item)
+    }
+
+    @discardableResult
+    public func move(_ item: Item, to reactionIdentifier: ReactionID) throws -> Item {
+        try itemRepository.move(item, to: reactionIdentifier)
+    }
+
+    @discardableResult
+    public func copy(_ item: Item, to reactionIdentifier: ReactionID) throws -> Item {
+        try itemRepository.copy(item, to: reactionIdentifier)
+    }
+
+    @discardableResult
+    public func remove(_ item: Item) throws -> URL? {
+        try itemRepository.remove(item)
+    }
+
+    @discardableResult
+    public func restore(_ item: Item, from trashed: URL) throws -> Item {
+        try itemRepository.restore(item, from: trashed)
+    }
+
+    @discardableResult
+    public func removeAbandonedStaging(olderThan age: TimeInterval, now: Date = Date()) -> Int {
+        lock.removeAbandonedStaging(olderThan: age, now: now)
+    }
+
+    // MARK: - External Reactions
+
+    public func reaction(holding external: ExternalReaction) -> Reaction? {
+        externalLedger.reaction(holding: external)
+    }
+
+    @discardableResult
+    public func record(
+        _ external: ExternalReaction,
+        givenTo subject: ExternalReaction.Subject,
+        title: String? = nil,
+        pageURL: URL? = nil,
+        pageTitle: String? = nil,
+        copies: [ExternalReaction.Copy] = [],
+        application: SourceApplication? = nil,
+        date: Date = Date()
+    ) throws -> [Item] {
+        try externalLedger.record(
+            external, givenTo: subject, title: title, pageURL: pageURL, pageTitle: pageTitle,
+            copies: copies, application: application, date: date
+        )
+    }
+
+    public func isOnRecord(_ subject: ExternalReaction.Subject, of external: ExternalReaction) -> Bool {
+        externalLedger.isOnRecord(subject, of: external)
+    }
+
+    @discardableResult
+    public func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
+        try externalLedger.withdraw(external, from: subject)
+    }
+
+    // MARK: - Relocation
+
+    public func move(to destination: URL, isOnSameVolume: Bool? = nil) throws {
+        try relocator.move(to: destination, isOnSameVolume: isOnSameVolume)
+    }
+
+    public func isBeingMoved(now: Date = Date()) -> Bool {
+        lock.isBeingMoved(now: now)
+    }
+
+    // MARK: - Test Support & Internal Helpers
+
+    func reactionsIfPrepared() -> [Reaction]? { reactionRepository.reactionsIfPrepared() }
+    func reactionOrder() -> [ReactionID] { reactionRepository.reactionOrder() }
+    func reactionRecordFile(in folder: URL) -> URL { reactionRepository.reactionRecordFile(in: folder) }
+    func reactionRecord(of folder: URL) -> StoreCodec.ReactionRecord? { reactionRepository.reactionRecord(of: folder) }
+    func writeRecord(of reaction: Reaction) throws { try reactionRepository.writeRecord(of: reaction) }
+    func recordedReactionGroups() -> [ReactionGroup] { groupRepository.recordedReactionGroups() }
+    func withStoreLock<Result>(_ body: () throws -> Result) throws -> Result { try lock.withLock(body) }
+    func itemFiles(of reaction: Reaction) -> [URL] { itemRepository.itemFiles(of: reaction) }
+    static func isOrderedBefore(_ one: String, _ other: String) -> Bool { ReactionRepository.isOrderedBefore(one, other) }
+    func writeMoveMarker(naming destination: URL) throws { try lock.writeMoveMarker(naming: destination) }
+    func moveEntries(to destination: URL, isOnSameVolume: Bool) throws {
+        try relocator.moveEntries(to: destination, isOnSameVolume: isOnSameVolume)
+    }
+    func whileMarkedAsBeingMoved<Result>(
+        to destination: URL, refreshingEvery interval: TimeInterval = StoreLock.moveMarkerRefreshInterval,
+        _ body: () throws -> Result
+    ) throws -> Result {
+        try lock.whileMarkedAsBeingMoved(to: destination, refreshingEvery: interval, body)
+    }
+    static func copyRecords(from source: URL, to copy: URL) throws { try StoreRelocator.copyRecords(from: source, to: copy) }
+    static func copyWhatArrivedLater(in original: URL, to copy: URL) throws {
+        try StoreRelocator.copyWhatArrivedLater(in: original, to: copy)
+    }
+    static func datePrefix(of date: Date) -> String { ItemRepository.datePrefix(of: date) }
+    static func title(of capture: Capture) -> String { ItemRepository.title(of: capture) }
+    static func fileNameSafe(_ string: String) -> String { ItemRepository.fileNameSafe(string) }
+    static func newIdentifier(title: String, used: inout Set<ReactionID>) -> ReactionID {
+        UniqueNameAllocator.reactionIdentifier(title: title, used: &used)
+    }
+    static func milliseconds(of date: Date) -> Int64 { date.unixMilliseconds }
+    static func date(milliseconds: Int64) -> Date { Date.fromUnixMilliseconds(milliseconds) }
+}

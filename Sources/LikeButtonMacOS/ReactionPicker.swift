@@ -27,7 +27,7 @@ final class ReactionPicker {
         /// chosen: one that holds items, or that the person made or renamed.
         let entry: ReactionRegistry.Entry?
 
-        var id: String { reaction.id }
+        var id: ReactionID { reaction.id }
     }
 
     let catalog: ReactionCatalog
@@ -195,7 +195,7 @@ final class ReactionPicker {
         Self.suggestedIdentifiers.contains(entry.id) && !chosen.contains { $0.meaning == .approval } && canChoose(entry)
     }
 
-    static let suggestedIdentifiers = ["thumbs-up", "heart"]
+    static let suggestedIdentifiers: Set<ReactionID> = ["thumbs-up", "heart"]
 
     // MARK: - What is shown
 

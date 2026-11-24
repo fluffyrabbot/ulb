@@ -1,5 +1,6 @@
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 
 /// Notes where the clipboard's contents came from, while the person has that turned
@@ -21,7 +22,7 @@ final class ClipboardOriginController {
     /// devices: no application on this Mac made that copy.
     static let fromAnotherDeviceType = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
 
-    @ObservationIgnored let preferences: Preferences
+    @ObservationIgnored let settings: HostSettingsStore
     @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored private let frontmostApplication: () -> SourceApplication?
     @ObservationIgnored private let now: () -> Date
@@ -29,20 +30,21 @@ final class ClipboardOriginController {
     @ObservationIgnored private var note: ClipboardOriginNote?
     /// The application in front as last heard, which a change seen now was made in.
     @ObservationIgnored private var applicationInFront: SourceApplication?
-    @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var activationObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var pollingTask: Task<Void, Never>?
+    @ObservationIgnored private nonisolated(unsafe) var activationObserver: (any NSObjectProtocol)?
 
     /// - Parameters:
+    ///   - settings: the unified host settings store keeping `notesClipboardOrigin`.
     ///   - pasteboard: the clipboard whose origin is noted.
     ///   - frontmostApplication: the application in front now, other than this one.
     ///   - now: the time, as a change is dated.
     init(
-        preferences: Preferences,
+        settings: HostSettingsStore = .resolved(),
         pasteboard: NSPasteboard = .general,
         frontmostApplication: @escaping () -> SourceApplication? = { ClipboardOriginController.application(NSWorkspace.shared.frontmostApplication) },
         now: @escaping () -> Date = Date.init
     ) {
-        self.preferences = preferences
+        self.settings = settings
         self.pasteboard = pasteboard
         self.frontmostApplication = frontmostApplication
         self.now = now
@@ -53,18 +55,20 @@ final class ClipboardOriginController {
     var isNoting: Bool {
         get {
             access(keyPath: \.isNoting)
-            return preferences.notesClipboardOrigin
+            return settings.read().notesClipboardOrigin
         }
         set {
-            withMutation(keyPath: \.isNoting) { preferences.notesClipboardOrigin = newValue }
+            withMutation(keyPath: \.isNoting) {
+                try? settings.mutate { $0.notesClipboardOrigin = newValue }
+            }
             applySetting()
         }
     }
 
-    /// Reads the preferences again, after the native messaging host set them, and
+    /// Reads the settings again, after the native messaging host set them, and
     /// begins or ends noting as they now say.
     func settingDidChangeElsewhere() {
-        withMutation(keyPath: \.isNoting) { _ = preferences.defaults.synchronize() }
+        withMutation(keyPath: \.isNoting) {}
         applySetting()
     }
 
@@ -107,16 +111,31 @@ final class ClipboardOriginController {
         return SourceApplication(identifier: application.bundleIdentifier, name: application.localizedName)
     }
 
+    /// Stops noting and tears down timers and workspace observers.
+    func stop() {
+        note = nil
+        teardownObservers()
+    }
+
+    deinit {
+        pollingTask?.cancel()
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+    }
+
+    private func teardownObservers() {
+        pollingTask?.cancel()
+        pollingTask = nil
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
+    }
+
     /// Begins or ends noting, as the setting says.
     private func applySetting() {
-        let isWanted = preferences.notesClipboardOrigin
+        let isWanted = settings.read().notesClipboardOrigin
         guard isWanted != (note != nil) else { return }
         guard isWanted else {
             note = nil
-            timer?.invalidate()
-            timer = nil
-            if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
-            activationObserver = nil
+            teardownObservers()
             return
         }
         note = ClipboardOriginNote(changeCount: pasteboard.changeCount)
@@ -129,13 +148,12 @@ final class ClipboardOriginController {
                 self?.applicationDidActivate(Self.application(activated))
             }
         }
-        let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.lookAtClipboard()
+        pollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.interval))
+                guard !Task.isCancelled, let self else { return }
+                self.lookAtClipboard()
             }
         }
-        timer.tolerance = Self.interval / 4
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 }

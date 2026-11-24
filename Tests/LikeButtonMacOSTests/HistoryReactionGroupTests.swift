@@ -101,15 +101,15 @@ import LikeButtonCore
         let history = History(store: temporary.store)
         let listed = history.catalog.externalReactions.map(\.id)
         #expect(Set(listed) == ["x-like", "bluesky-like", "x-bookmark", "github-star"])
-        #expect(history.externalReactionEntries.map(\.id) == listed)
+        #expect(history.externalReactionEntries.map(\.id) == listed.map { .reaction($0) })
 
         try history.groupReactions(["bluesky-like"], with: "x-like")
         let group = try #require(history.catalog.groups.first)
         let entries = history.externalReactionEntries
         // One row for the two, where the first of them in the list was, and the others as before.
         let place = try #require(listed.firstIndex { ["x-like", "bluesky-like"].contains($0) })
-        #expect(entries.count == 3 && entries[place].id == group.id)
-        #expect(entries.map(\.id).filter { $0 != group.id } == listed.filter { !["x-like", "bluesky-like"].contains($0) })
+        #expect(entries.count == 3 && entries[place].id == .group(group.id))
+        #expect(entries.map(\.id).filter { $0 != .group(group.id) } == listed.filter { !["x-like", "bluesky-like"].contains($0) }.map { .reaction($0) })
         #expect(entries[place].title == "Likes")
         #expect(entries[place].reactionIdentifiers == ["x-like", "bluesky-like"])
 
@@ -172,12 +172,12 @@ import LikeButtonCore
         // Every reaction of the button and every one given elsewhere has a row that takes a drop.
         var rows = try dropDestinations(in: window)
         #expect(rows.count == buttonCount + external.count)
-        func row(of identifier: String) throws -> NSView {
+        func row(of identifier: ExternalReactionEntry.EntryID) throws -> NSView {
             rows[buttonCount + (try #require(history.externalReactionEntries.firstIndex { $0.id == identifier }))]
         }
 
         // The likes on Bluesky dropped on the likes on X.
-        #expect(try await drop(history.draggedReactionsData(["bluesky-like"]), ofType: type, on: try row(of: "x-like"), in: window))
+        #expect(try await drop(history.draggedReactionsData(["bluesky-like"]), ofType: type, on: try row(of: .reaction("x-like")), in: window))
         try await wait { !history.catalog.groups.isEmpty }
         let likes = try #require(history.catalog.groups.first)
         #expect(likes.members == ["x-like", "bluesky-like"])
@@ -187,7 +187,7 @@ import LikeButtonCore
         #expect(rows.count == buttonCount + external.count - 1)
 
         // The bookmarks on X dropped on the group's row join it.
-        #expect(try await drop(history.draggedReactionsData(["x-bookmark"]), ofType: type, on: try row(of: likes.id), in: window))
+        #expect(try await drop(history.draggedReactionsData(["x-bookmark"]), ofType: type, on: try row(of: .group(likes.id)), in: window))
         try await wait { history.catalog.groups.first?.members.count == 3 }
         #expect(history.catalog.groups.map(\.members) == [["x-like", "bluesky-like", "x-bookmark"]])
         #expect(history.entry(ofGroup: likes.id)?.title == "Liked on X and 2 more")
@@ -198,12 +198,12 @@ import LikeButtonCore
         #expect(rows.count == buttonCount + external.count - 2)
         #expect(try await !drop(history.draggedReactionsData(["github-star"]), ofType: type, on: rows[0], in: window))
         let note = try #require(history.items.first { $0.reactionIdentifier == Reaction.standard[0].id })
-        #expect(try await !drop(history.draggedItemsData(startingAt: note), ofType: History.draggedItemsType.identifier, on: try row(of: "github-star"), in: window))
+        #expect(try await !drop(history.draggedItemsData(startingAt: note), ofType: History.draggedItemsType.identifier, on: try row(of: .reaction("github-star")), in: window))
         #expect(history.catalog.groups.map(\.members) == [["x-like", "bluesky-like", "x-bookmark"]])
         #expect(try temporary.store.items().first { $0.id == note.id }?.reactionIdentifier == Reaction.standard[0].id)
 
         // Data that names no such reaction groups nothing.
-        #expect(try await drop(Data(#"["heart","nothing"]"#.utf8), ofType: type, on: try row(of: "github-star"), in: window))
+        #expect(try await drop(Data(#"["heart","nothing"]"#.utf8), ofType: type, on: try row(of: .reaction("github-star")), in: window))
         #expect(history.catalog.groups.map(\.members) == [["x-like", "bluesky-like", "x-bookmark"]])
 
         // The menu takes one out, and parts the rest.

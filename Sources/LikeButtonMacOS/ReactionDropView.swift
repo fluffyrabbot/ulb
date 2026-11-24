@@ -1,5 +1,8 @@
 import AppKit
 import LikeButtonCore
+import QuartzCore
+
+/// Draws the reaction button and, while expanded, one cell per reaction.
 
 /// Draws the reaction button and, while expanded, one cell per reaction.
 ///
@@ -94,10 +97,28 @@ final class ReactionDropView: NSView {
     }
     private(set) var confirmedIndex: Int? { didSet { needsDisplay = true } }
 
+    @MainActor
+    private final class DisplayLinkProxy: NSObject {
+        weak var owner: ReactionDropView?
+
+        init(owner: ReactionDropView) {
+            self.owner = owner
+        }
+
+        @objc func tick(_ link: CADisplayLink) {
+            owner?.stepExpansionAnimation()
+        }
+    }
+
     private var dragSourceApplication: SourceApplication?
-    private var collapseTask: Task<Void, Never>?
-    private var hoverTask: Task<Void, Never>?
-    private var expansionTask: Task<Void, Never>?
+    private nonisolated(unsafe) var collapseTask: Task<Void, Never>?
+    private nonisolated(unsafe) var hoverTask: Task<Void, Never>?
+    private nonisolated(unsafe) var expansionTask: Task<Void, Never>?
+    private nonisolated(unsafe) var expansionDisplayLink: CADisplayLink?
+    private var expansionStart: CGFloat = 0
+    private var expansionTarget: CGFloat = 0
+    private var expansionDuration: TimeInterval = 0
+    private var expansionBegan: ContinuousClock.Instant?
     private var mouseDownLocation: NSPoint?
     /// Whether the person is dragging the button to another place.
     private(set) var isMovingWindow = false
@@ -112,6 +133,22 @@ final class ReactionDropView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("ReactionDropView is created in code")
+    }
+
+    deinit {
+        collapseTask?.cancel()
+        hoverTask?.cancel()
+        expansionTask?.cancel()
+        expansionDisplayLink?.invalidate()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            collapseTask?.cancel()
+            hoverTask?.cancel()
+            stopExpansionAnimation()
+        }
     }
 
     // MARK: Geometry
@@ -180,27 +217,55 @@ final class ReactionDropView: NSView {
         collapse(after: .milliseconds(700))
     }
 
+    private func stopExpansionAnimation() {
+        expansionDisplayLink?.invalidate()
+        expansionDisplayLink = nil
+        expansionTask?.cancel()
+        expansionTask = nil
+    }
+
     private func stateDidChange(from wasExpanded: Bool) {
         guard isExpanded != wasExpanded else { return }
         updateTrackingAreas()
-        expansionTask?.cancel()
+        stopExpansionAnimation()
         let target: CGFloat = isExpanded ? 1 : 0
         let isSeen = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         guard animatesExpansion ?? isSeen else { return draw(expansion: target) }
         // From wherever it is drawn now, so that a button turned back half way does not jump.
-        let start = drawnExpansion
-        let duration = Self.expansionDuration * abs(target - start)
-        let began = ContinuousClock.now
-        expansionTask = Task { [weak self] in
-            while let self, !Task.isCancelled {
-                let elapsed = ContinuousClock.now - began
-                let fraction = duration > 0 ? min(1, elapsed / .seconds(duration)) : 1
-                // Fast at first and settling, as a thing let go of does.
-                self.draw(expansion: start + (target - start) * (1 - pow(1 - fraction, 3)))
-                if fraction >= 1 { return }
-                try? await Task.sleep(for: .milliseconds(8))
+        expansionStart = drawnExpansion
+        expansionTarget = target
+        expansionDuration = Self.expansionDuration * abs(target - expansionStart)
+        expansionBegan = ContinuousClock.now
+        if window != nil {
+            let proxy = DisplayLinkProxy(owner: self)
+            let link = displayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            expansionDisplayLink = link
+        } else {
+            expansionTask = Task { [weak self] in
+                while let self, !Task.isCancelled {
+                    if self.stepExpansionAnimation() { return }
+                    try? await Task.sleep(for: .milliseconds(8))
+                }
             }
         }
+    }
+
+    @discardableResult
+    private func stepExpansionAnimation() -> Bool {
+        guard let began = expansionBegan else {
+            stopExpansionAnimation()
+            return true
+        }
+        let elapsed = ContinuousClock.now - began
+        let fraction = expansionDuration > 0 ? min(1, elapsed / .seconds(expansionDuration)) : 1
+        // Fast at first and settling, as a thing let go of does.
+        draw(expansion: expansionStart + (expansionTarget - expansionStart) * (1 - pow(1 - fraction, 3)))
+        if fraction >= 1 {
+            stopExpansionAnimation()
+            return true
+        }
+        return false
     }
 
     /// Draws the button open as far as given, and says so when that is collapsed.

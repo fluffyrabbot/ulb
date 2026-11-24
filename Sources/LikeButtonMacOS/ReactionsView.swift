@@ -356,12 +356,12 @@ struct SymbolPicker: View {
     private enum Page: String, CaseIterable { case emoji = "Emoji", icon = "Icon", picture = "Picture" }
 
     let catalog: ReactionCatalog
-    let reactionIdentifier: String
+    let reactionIdentifier: ReactionID
     @State private var page: Page
     @State private var emojiText = ""
     @State private var search = ""
 
-    init(catalog: ReactionCatalog, reactionIdentifier: String) {
+    init(catalog: ReactionCatalog, reactionIdentifier: ReactionID) {
         self.catalog = catalog
         self.reactionIdentifier = reactionIdentifier
         let reaction = catalog.reaction(reactionIdentifier)

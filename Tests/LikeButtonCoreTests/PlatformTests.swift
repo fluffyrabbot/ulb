@@ -190,6 +190,69 @@ final class TemporaryDirectory {
         #expect(!FileManager.default.isSameFile(first, second))
         #expect(!FileManager.default.isSameFile(first, temporary.url.appending(path: "missing")))
     }
+
+    @Test func fileLockSerializesConcurrentWritersAndAllowsSameThreadReEntrancy() async throws {
+        let temporary = try TemporaryDirectory()
+        let lockFile = temporary.url.appending(path: ".test.lock")
+        let counterFile = temporary.url.appending(path: "counter.txt")
+        try Data("0".utf8).write(to: counterFile)
+
+        // Same-thread synchronous re-entrancy succeeds without deadlocking.
+        let nestedValue = try FileLock.withLock(at: lockFile) {
+            try FileLock.withLock(at: lockFile) { 42 }
+        }
+        #expect(nestedValue == 42)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<8 {
+                group.addTask {
+                    for _ in 0..<25 {
+                        try FileLock.withLock(at: lockFile) {
+                            let current = Int(try String(contentsOf: counterFile, encoding: .utf8)) ?? 0
+                            try Data("\(current + 1)".utf8).write(to: counterFile, options: .atomic)
+                        }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(try String(contentsOf: counterFile, encoding: .utf8) == "200")
+    }
+
+    @Test func platformFileIdentityMatchesSameFileAndDistinguishesOthers() throws {
+        let temporary = try TemporaryDirectory()
+        let first = temporary.url.appending(path: "first")
+        let second = temporary.url.appending(path: "second")
+        try Data([1]).write(to: first)
+        try Data([2]).write(to: second)
+
+        let firstIdentity = try #require(PlatformFileIdentity.of(first))
+        let secondIdentity = try #require(PlatformFileIdentity.of(second))
+        #expect(firstIdentity == PlatformFileIdentity.of(first))
+        #expect(firstIdentity != secondIdentity)
+        #expect(firstIdentity.volume == secondIdentity.volume)
+        #expect(PlatformFileIdentity.of(temporary.url.appending(path: "missing")) == nil)
+    }
+
+    @Test func extendedAttributeHandlesValuesBelowAndAboveFastBufferSize() throws {
+        let temporary = try TemporaryDirectory()
+        let file = temporary.url.appending(path: "payload.bin")
+        try Data([0]).write(to: file)
+
+        let small = Data(repeating: 0x2A, count: 512)
+        try ExtendedAttribute.set("io.example.small", to: small, on: file)
+        #expect(ExtendedAttribute.value("io.example.small", of: file) == small)
+
+        let large = Data(repeating: 0x5A, count: 16_384)
+        do {
+            try ExtendedAttribute.set("io.example.large", to: large, on: file)
+            #expect(ExtendedAttribute.value("io.example.large", of: file) == large)
+        } catch ExtendedAttribute.Failure.lackOfRoom {
+            #if !os(Linux)
+            Issue.record("Expected large extended attribute to fit on non-Linux filesystem")
+            #endif
+        }
+    }
 }
 
 // Windows has its own Recycle Bin and its own folders, and writes a path another way.

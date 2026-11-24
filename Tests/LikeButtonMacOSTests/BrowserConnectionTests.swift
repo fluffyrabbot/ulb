@@ -25,81 +25,91 @@ private final class Clock: @unchecked Sendable {
     private let chrome = SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome")
     private let brave = SourceApplication(identifier: "com.brave.Browser", name: "Brave Browser")
 
-    @Test func theHostKeepsTheLastContactAndTellsTheApplicationOnceAWhile() throws {
-        let (preferences, remove) = try temporaryPreferences()
+    @Test func theHostKeepsEachBrowsersLastContactWithoutPingPongAndTellsTheApplicationOnceAWhile() throws {
+        let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
-        let defaults = preferences.defaults
-        nonisolated(unsafe) let unsafeDefaults = defaults
         let clock = Clock()
         let announcements = Announcements()
-        let record = BrowserContact.recorder(
-            defaults: { unsafeDefaults }, environment: [:], now: { clock.now }, announce: { announcements.record() }
-        )
+        let record = settings.browserContactRecorder(now: { clock.now }, onChange: { announcements.record() })
 
         record(chrome)
-        #expect(preferences.lastBrowserContact == BrowserContact(date: clock.now, browserName: "Google Chrome"))
-        let first = clock.now
-        // The extension asks once a minute; a contact a moment later is not written again.
+        #expect(settings.read().browserContacts["Google Chrome"] == clock.now)
+        let firstChrome = clock.now
+        // The extension asks periodically; a contact a moment later from the same browser is not written again.
         clock.advance(10)
         record(chrome)
-        #expect(preferences.lastBrowserContact?.date == first)
-        clock.advance(BrowserContact.recordingInterval)
+        #expect(settings.read().browserContacts["Google Chrome"] == firstChrome)
+        clock.advance(HostSettingsStore.browserContactRecordingInterval)
         record(chrome)
-        #expect(preferences.lastBrowserContact?.date == clock.now)
-        // Another browser is written at once.
+        let updatedChrome = clock.now
+        #expect(settings.read().browserContacts["Google Chrome"] == updatedChrome)
+        // Another browser gets its own slot without clobbering Chrome's contact timestamp.
         clock.advance(1)
         record(brave)
-        #expect(preferences.lastBrowserContact == BrowserContact(date: clock.now, browserName: "Brave Browser"))
-        #expect(announcements.total == 3)
-    }
-
-    @Test func aHostWhoseSettingsTheEnvironmentReplacesLeavesThePreferencesAlone() throws {
-        let (preferences, remove) = try temporaryPreferences()
-        defer { remove() }
-        nonisolated(unsafe) let defaults = preferences.defaults
-        let announcements = Announcements()
-        let record = BrowserContact.recorder(
-            defaults: { defaults }, environment: [RecordingSetting.environmentKey: "/tmp/settings.json"],
-            announce: { announcements.record() }
-        )
+        let firstBrave = clock.now
+        #expect(settings.read().browserContacts["Brave Browser"] == firstBrave)
+        #expect(settings.read().browserContacts["Google Chrome"] == updatedChrome)
+        // Alternating between Chrome and Brave within the interval does not ping-pong announcements or writes.
+        clock.advance(5)
         record(chrome)
-        #expect(preferences.lastBrowserContact == nil)
-        #expect(announcements.total == 0)
+        record(brave)
+        #expect(announcements.total == 3)
+        #expect(settings.read().browserContacts["Google Chrome"] == updatedChrome)
+        #expect(settings.read().browserContacts["Brave Browser"] == firstBrave)
     }
 
-    @Test @MainActor func theConnectionIsSaidFromTheLastContact() throws {
-        let (preferences, remove) = try temporaryPreferences()
+    @Test func aHostResolvedToAnEnvironmentFileLeavesOtherSettingsAlone() throws {
+        let (otherSettings, removeOther) = try temporaryHostSettings()
+        defer { removeOther() }
+        let (isolatedSettings, removeIsolated) = try temporaryHostSettings()
+        defer { removeIsolated() }
+        let resolved = HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: isolatedSettings.file.path(percentEncoded: false)])
+        let announcements = Announcements()
+        let record = resolved.browserContactRecorder(onChange: { announcements.record() })
+        record(chrome)
+        #expect(otherSettings.read().browserContacts.isEmpty)
+        #expect(isolatedSettings.read().browserContacts.keys.contains("Google Chrome"))
+        #expect(announcements.total == 1)
+    }
+
+    @Test @MainActor func theConnectionIsSaidFromAllRecentlyActiveBrowsers() throws {
+        let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
         let clock = Clock()
-        let connection = BrowserConnection(preferences: preferences, now: { clock.now }) { BrowserIntegration.Installation() }
+        let connection = BrowserConnection(settings: settings, now: { clock.now }) { BrowserIntegration.Installation() }
         #expect(!connection.isConnected)
         #expect(connection.connectionMessage == "The extension has not reached the application yet.")
 
-        preferences.lastBrowserContact = BrowserContact(date: clock.now, browserName: "Google Chrome")
+        try settings.recordBrowserContact(chrome, at: clock.now)
         connection.contactDidChangeElsewhere()
         #expect(connection.isConnected)
         #expect(connection.connectionMessage == "The extension is connected in Google Chrome.")
 
-        clock.advance(BrowserConnection.connectedInterval + 1)
+        try settings.recordBrowserContact(brave, at: clock.now.addingTimeInterval(1))
+        connection.contactDidChangeElsewhere()
+        #expect(connection.isConnected)
+        #expect(connection.connectionMessage == "The extension is connected in Brave Browser and Google Chrome.")
+
+        clock.advance(BrowserConnection.connectedInterval + 2)
         #expect(!connection.isConnected)
-        #expect(connection.connectionMessage.hasPrefix("The extension last reached the application from Google Chrome "))
+        #expect(connection.connectionMessage.hasPrefix("The extension last reached the application from Brave Browser "))
     }
 
     @Test @MainActor func theExtensionIsLoadedUnpackedUntilTheStoreHasIt() throws {
-        let (preferences, remove) = try temporaryPreferences()
+        let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
-        let connection = BrowserConnection(preferences: preferences) { BrowserIntegration.Installation() }
+        let connection = BrowserConnection(settings: settings) { BrowserIntegration.Installation() }
         #expect(BrowserConnection.storeListingAddress == nil)
         #expect(connection.installationMessage.contains("Load unpacked"))
     }
 
     @Test @MainActor func registeringSaysWhichBrowsers() throws {
-        let (preferences, remove) = try temporaryPreferences()
+        let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
-        let connection = BrowserConnection(preferences: preferences) { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) }
+        let connection = BrowserConnection(settings: settings) { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) }
         connection.registerWithBrowsers()
         #expect(connection.registration == .registered(["Google Chrome"]))
-        let none = BrowserConnection(preferences: preferences) { BrowserIntegration.Installation(browserNames: []) }
+        let none = BrowserConnection(settings: settings) { BrowserIntegration.Installation(browserNames: []) }
         none.registerWithBrowsers()
         #expect(none.registration == .noBrowserFound)
     }
@@ -108,14 +118,14 @@ private final class Clock: @unchecked Sendable {
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
-        let recording = RecordingController(preferences: preferences)
-        let connection = BrowserConnection(preferences: preferences, registration: .registered(["Google Chrome"])) {
+        let recording = RecordingController(settings: temporary.settings, preferences: preferences)
+        let connection = BrowserConnection(settings: temporary.settings, registration: .registered(["Google Chrome"])) {
             BrowserIntegration.Installation()
         }
         let window = GettingStartedWindow(
-            catalog: ReactionCatalog(store: temporary.store, preferences: preferences), chooseReactions: {},
+            catalog: ReactionCatalog(store: temporary.store, settings: temporary.settings), chooseReactions: {},
             connection: connection, recording: recording,
-            storeLocation: StoreLocationController(directory: temporary.store.rootDirectory) {}
+            storeLocation: StoreLocationController(directory: temporary.store.rootDirectory, setting: StoreLocationSetting(settings: temporary.settings)) {}
         )
         defer { window.close() }
         let content = try #require(window.contentView)

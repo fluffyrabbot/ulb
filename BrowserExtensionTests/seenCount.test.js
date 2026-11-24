@@ -4,16 +4,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { countSeenRequest, isCounting, setCountingSeenRequest } from "../BrowserExtension/protocol.js";
+import { countSeenBatchRequest, countSeenRequest, isCounting, setCountingSeenRequest } from "../BrowserExtension/protocol.js";
 import {
   dayOf,
   emptySeenCount,
   hasPending,
   noteReaction,
   noteSeen,
+  pendingBatchRequest,
+  pendingCountEntries,
   pendingRequests,
   withUnsent,
   withoutPending,
+  withoutSent,
 } from "../BrowserExtension/seenCount.js";
 
 const today = "2026-11-21";
@@ -88,6 +91,20 @@ test("counts taken to be sent are pending no more, and those that could not be s
   assert.equal(noteSeen(state, today, "reddit", ["https://www.reddit.com/r/swift/comments/1abc/"]).counted, 0);
 });
 
+test("withoutSent removes only confirmed counts while keeping newly arrived counts", () => {
+  let { state } = noteSeen(undefined, today, "x", ["https://x.com/a/status/1", "https://x.com/a/status/2"]);
+  ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", true));
+  const sent = pendingRequests(state);
+
+  // Additional activity arrives while the flush is in flight.
+  ({ state } = noteSeen(state, today, "x", ["https://x.com/a/status/3"]));
+  ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", false));
+  const after = withoutSent(state, sent);
+  assert.deepEqual(pendingRequests(after), [
+    { version: 1, action: "count-seen", day: today, site: "x", seen: 1, given: { "x-like": -1 } },
+  ]);
+});
+
 test("the requests name a day, a site and counts alone", () => {
   assert.deepEqual(countSeenRequest(today, "x", 4, { "x-like": 1, "x-bookmark": 0 }), {
     version: 1, action: "count-seen", day: today, site: "x", seen: 4, given: { "x-like": 1 },
@@ -96,4 +113,25 @@ test("the requests name a day, a site and counts alone", () => {
   assert.equal(isCounting(true), true);
   assert.equal(isCounting(undefined), false);
   assert.equal(isCounting("true"), false);
+});
+
+test("pendingBatchRequest packages all pending entries and withoutSent subtracts confirmed batch entries", () => {
+  assert.equal(pendingBatchRequest(emptySeenCount(today)), null);
+  let { state } = noteSeen(undefined, today, "x", ["https://x.com/a/status/1", "https://x.com/a/status/2"]);
+  ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", true));
+  ({ state } = noteSeen(state, "2026-11-22", "bluesky", [post(1)]));
+
+  const entries = pendingCountEntries(state);
+  assert.deepEqual(entries, [
+    { day: today, site: "x", seen: 2, given: { "x-like": 1 } },
+    { day: "2026-11-22", site: "bluesky", seen: 1, given: {} },
+  ]);
+  assert.deepEqual(pendingBatchRequest(state), countSeenBatchRequest(entries));
+
+  // New activity arrives during flush, then confirmed entries are removed.
+  ({ state } = noteSeen(state, "2026-11-22", "bluesky", [post(2)]));
+  state = withoutSent(state, entries);
+  assert.deepEqual(pendingCountEntries(state), [
+    { day: "2026-11-22", site: "bluesky", seen: 1, given: {} },
+  ]);
 });

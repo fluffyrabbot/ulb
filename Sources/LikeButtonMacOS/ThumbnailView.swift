@@ -29,8 +29,18 @@ struct ThumbnailView: View {
         self.fills = fills
         self.side = side
         self.modified = modified
-        // A thumbnail already made is shown at once without a frame of placeholder or bitmap work.
-        _loaded = State(initialValue: loader.cachedEntry(of: file, side: side, modified: modified))
+        // A thumbnail already made (or confirmed unavailable) is reflected without extra async work.
+        switch loader.cachedState(of: file, side: side, modified: modified) {
+        case .hit(let thumbnail):
+            _loaded = State(initialValue: thumbnail)
+            _hasNoThumbnail = State(initialValue: false)
+        case .unavailable:
+            _loaded = State(initialValue: nil)
+            _hasNoThumbnail = State(initialValue: true)
+        case .miss:
+            _loaded = State(initialValue: nil)
+            _hasNoThumbnail = State(initialValue: false)
+        }
     }
 
     /// What there is to see of a file's thumbnail, if the file is a picture.
@@ -51,7 +61,17 @@ struct ThumbnailView: View {
     }
 
     var body: some View {
-        let current = loaded ?? loader.cachedEntry(of: file, side: side, modified: modified)
+        let state = loader.cachedState(of: file, side: side, modified: modified)
+        let current: ThumbnailLoader.LoadedThumbnail? = switch state {
+        case .hit(let thumbnail): thumbnail
+        case .unavailable: nil
+        case .miss: loaded
+        }
+        let showUnavailableIcon = switch state {
+        case .unavailable: true
+        case .hit: false
+        case .miss: hasNoThumbnail
+        }
         Group {
             if let current {
                 // An overlay takes no part in layout, so an image scaled to fill a frame
@@ -62,7 +82,7 @@ struct ThumbnailView: View {
                         .background(backing(for: current.ink)?.color)
                 }
                 .clipped()
-            } else if hasNoThumbnail {
+            } else if showUnavailableIcon {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: file.path(percentEncoded: false)))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -75,7 +95,21 @@ struct ThumbnailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.secondary.opacity(fills ? 0 : 0.08))
         .task(id: version) {
+            switch loader.cachedState(of: file, side: side, modified: modified) {
+            case .hit(let thumbnail):
+                loaded = thumbnail
+                hasNoThumbnail = false
+                return
+            case .unavailable:
+                loaded = nil
+                hasNoThumbnail = true
+                return
+            case .miss:
+                loaded = nil
+                hasNoThumbnail = false
+            }
             let result = await loader.load(of: file, side: side, scale: displayScale, modified: modified)
+            guard !Task.isCancelled else { return }
             loaded = result
             hasNoThumbnail = result == nil
         }

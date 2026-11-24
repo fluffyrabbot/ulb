@@ -49,6 +49,9 @@ export function imageBehindLink(linkAddress) {
   };
 
   const everyElement = elementsIn(document);
+  const allImages = everyElement.filter(isImageElement);
+  let cachedImageBoxes = null;
+  const imageBoxes = () => (cachedImageBoxes ??= allImages.map((element) => ({ element, box: element.getBoundingClientRect() })));
   const links = everyElement.filter(
     (element) => element.localName === "a" && typeof element.href === "string" && normalized(element.href) === wanted,
   );
@@ -72,8 +75,7 @@ export function imageBehindLink(linkAddress) {
     considerByOwnArea([link, ...inside]);
     if (candidates.length > countBefore) continue;
     const linkBox = link.getBoundingClientRect();
-    for (const element of everyElement.filter(isImageElement)) {
-      const box = element.getBoundingClientRect();
+    for (const { element, box } of imageBoxes()) {
       consider(element, overlap(box, linkBox), box);
     }
   }

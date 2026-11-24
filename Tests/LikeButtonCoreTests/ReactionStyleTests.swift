@@ -4,7 +4,7 @@ import Testing
 
 /// What a set says of who chose it, and the address a set is told by.
 @Suite struct ReactionStyleTests {
-    private func style(_ identifiers: String..., customCount: Int = 0) throws -> ReactionStyle {
+    private func style(_ identifiers: ReactionID..., customCount: Int = 0) throws -> ReactionStyle {
         let entries = try identifiers.map { try #require(ReactionRegistry.entry(identifiedBy: $0)) }
         return ReactionStyle(of: ReactionSet(entries: entries, customCount: customCount))
     }

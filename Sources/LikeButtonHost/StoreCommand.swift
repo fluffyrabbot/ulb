@@ -79,6 +79,6 @@ package enum StoreCommand {
     }
 
     static func writeError(_ message: String) {
-        FileHandle.standardError.write(Data("\(message)\n".utf8))
+        try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
     }
 }

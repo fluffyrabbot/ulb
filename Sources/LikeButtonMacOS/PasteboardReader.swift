@@ -59,6 +59,7 @@ final class PromisedFiles {
     private var received: [URL] = []
     private var isFinished = false
     private var waiters: [CheckedContinuation<[URL], Never>] = []
+    private nonisolated(unsafe) var timeoutTask: Task<Void, Never>?
 
     init(receivers: [NSFilePromiseReceiver], directory: URL, timeout: Duration = .seconds(30)) {
         remaining = receivers.reduce(0) { $0 + max($1.fileTypes.count, 1) }
@@ -70,10 +71,17 @@ final class PromisedFiles {
                 }
             }
         }
-        Task { [weak self] in
-            try? await Task.sleep(for: timeout)
-            self?.finish()
+        if !isFinished {
+            timeoutTask = Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                self?.finish()
+            }
         }
+    }
+
+    deinit {
+        timeoutTask?.cancel()
     }
 
     /// The files received, once every promise is kept or the timeout passes.
@@ -92,6 +100,8 @@ final class PromisedFiles {
     private func finish() {
         guard !isFinished else { return }
         isFinished = true
+        timeoutTask?.cancel()
+        timeoutTask = nil
         for waiter in waiters { waiter.resume(returning: received) }
         waiters.removeAll()
     }
