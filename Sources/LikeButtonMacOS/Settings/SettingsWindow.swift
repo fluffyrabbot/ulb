@@ -38,6 +38,7 @@ final class SettingsWindow: NSWindow {
     private let panes = PaneController()
     private let loginItemController: LoginItemController
     private let updateController: UpdateController
+    private let desktop: Desktop
 
     /// - Parameters:
     ///   - storeLocation: the store's folder and the change of it; nil for one over the
@@ -60,6 +61,8 @@ final class SettingsWindow: NSWindow {
     ///     Browser pane appears; nil to leave registration status unread until clicked.
     ///   - isClipboardShortcutAvailable: whether the system let the application have
     ///     the keys that save the clipboard; the General pane says so where it did not.
+    ///   - desktop: what the panes ask the desktop for, as showing the store in the
+    ///     Finder; every pane's view reads it from its environment.
     ///   - chooseReactions: opens the choosing of the button's reactions, which the
     ///     Reactions pane leads to.
     ///   - registerWithBrowsers: registers the application with the browsers in use
@@ -78,9 +81,11 @@ final class SettingsWindow: NSWindow {
         updateController: UpdateController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         isClipboardShortcutAvailable: Bool = true,
+        desktop: Desktop = .live,
         chooseReactions: @escaping () -> Void = {},
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
+        self.desktop = desktop
         let settings = catalog.settings
         let recordingController = recordingController ?? RecordingController(settings: settings, preferences: clickController.preferences)
         let buttonOrientation = buttonOrientation ?? OrientationController.button(clickController.preferences)
@@ -160,7 +165,7 @@ final class SettingsWindow: NSWindow {
     /// A pane's view in a controller. A pane that comes to need another height, as the
     /// reactions do when one is added, takes the window with it.
     private func hosting(_ view: some View, as pane: SettingsPane) -> NSViewController {
-        NSHostingController(rootView: view.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak panes] height in
+        NSHostingController(rootView: view.environment(\.desktop, desktop).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak panes] height in
             panes?.fitWindow(to: pane, ofHeight: height)
         })
     }

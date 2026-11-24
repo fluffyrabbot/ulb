@@ -176,6 +176,7 @@ final class ApplicationWindows {
                 updateController: parts.updateController,
                 registrationStatus: ApplicationParts.currentRegistrationStatus,
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
+                desktop: parts.desktop,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
                 registerWithBrowsers: ApplicationParts.registerWithBrowsers
             )

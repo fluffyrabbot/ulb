@@ -43,6 +43,8 @@ struct Desktop: Sendable {
     }
 }
 
+/// A view reads the desktop from its environment, where the window that hosts it put
+/// the one the application's parts were made with (see `SettingsWindow`).
 private struct DesktopKey: EnvironmentKey {
     static let defaultValue = Desktop.live
 }
