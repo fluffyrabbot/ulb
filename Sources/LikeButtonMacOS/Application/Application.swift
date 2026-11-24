@@ -9,23 +9,25 @@ import OSLog
 @MainActor
 public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil) -> Never {
     let settings = HostSettingsStore.resolved()
-    if NativeMessagingHost.isHostInvocation(arguments: CommandLine.arguments) {
-        // Host mode: no application object, and standard output carries only replies.
-        let host = NativeMessagingHost.live(settings: settings)
+    let arguments = CommandLine.arguments
+    if HeadlessCommand.isRequested(in: arguments) {
+        // The host or a command for another program: no application object, and
+        // standard output carries only replies or what the command writes.
+        let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
         Task.detached {
-            exit(await host.run(input: .standardInput, output: .standardOutput))
+            let status = await HeadlessCommand.runIfRequested(
+                arguments: arguments,
+                programName: programName,
+                host: NativeMessagingHost.live(settings: settings),
+                storeDirectory: {
+                    let location = StoreLocationSetting(settings: settings).resolve()
+                    if case .missing(let directory) = location { return (directory, true) }
+                    return (location.directory, false)
+                }
+            )
+            exit(status ?? 0)
         }
         dispatchMain()
-    }
-    if StoreCommand.isNamed(in: CommandLine.arguments) {
-        // A command for another program: no application object, and standard output
-        // carries only what the command writes.
-        let executableName = URL(fileURLWithPath: CommandLine.arguments.first ?? "Universal Like Button").lastPathComponent
-        exit(StoreCommand.run(arguments: CommandLine.arguments, programName: executableName) {
-            let location = StoreLocationSetting(settings: settings).resolve()
-            if case .missing(let directory) = location { return (directory, true) }
-            return (location.directory, false)
-        })
     }
     let application = NSApplication.shared
     // A folder the person chose for the store that is not there is asked about first:

@@ -4,6 +4,11 @@ import LikeButtonCore
 /// What the program does when it is started to work without a window: as a browser's
 /// native messaging host, or for one of the store's commands.
 package enum HeadlessCommand {
+    /// Whether the arguments ask for the host or for one of the store's commands.
+    package static func isRequested(in arguments: [String]) -> Bool {
+        NativeMessagingHost.isHostInvocation(arguments: arguments) || StoreCommand.isNamed(in: arguments)
+    }
+
     /// Runs as the host or runs the store's command where the arguments ask for either,
     /// and returns the exit status; nil where they ask for neither, and the program
     /// goes on to whatever else it does.
