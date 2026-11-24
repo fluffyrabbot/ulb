@@ -32,29 +32,24 @@ mkdir -p "$build/swift" "$build/temporary"
     swift build --configuration release --product like-button-host --static-swift-stdlib --scratch-path /build
 '
 
-# The checkout is left as it was found: the packages the tests need are removed again
-# unless they were already there.
-removes_extension_packages=false
-removes_page_packages=false
+# The checkout is left as it was found: workspace packages are removed again unless
+# they were already present.
+removes_node_modules=false
 remove_installed_packages() {
-    if "$removes_extension_packages"; then rm -rf "$repository/BrowserExtensionTests/node_modules"; fi
-    if "$removes_page_packages"; then rm -rf "$repository/PageTests/node_modules"; fi
+    if "$removes_node_modules"; then rm -rf "$repository/node_modules"; fi
 }
 trap remove_installed_packages EXIT
 
+cd "$repository"
+if [ ! -d "$repository/node_modules" ]; then
+    removes_node_modules=true
+    npm ci --no-audit --no-fund
+fi
+
 # The extension's tests keep their stores and browser profiles beside the build, on
 # the file system a store is really kept on, not in a memory file system.
-cd "$repository/BrowserExtensionTests"
-if [ ! -d node_modules ]; then
-    removes_extension_packages=true
-    npm ci --no-audit --no-fund
-fi
 TMPDIR="$build/temporary" LIKE_BUTTON_EVERY_TEST_REQUIRED=1 \
-    LIKE_BUTTON_HOST_EXECUTABLE="$build/swift/release/like-button-host" node --test
+    LIKE_BUTTON_HOST_EXECUTABLE="$build/swift/release/like-button-host" \
+    npm --workspace=BrowserExtensionTests test
 
-cd "$repository/PageTests"
-if [ ! -d node_modules ]; then
-    removes_page_packages=true
-    npm ci --no-audit --no-fund
-fi
-LIKE_BUTTON_EVERY_TEST_REQUIRED=1 node --test
+LIKE_BUTTON_EVERY_TEST_REQUIRED=1 npm --workspace=PageTests test
