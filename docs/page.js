@@ -310,12 +310,16 @@ function thumbnailElement(item) {
   return h("div", { class: "history-thumbnail" }, iconElement(kindIcon(item.kind)), h("span", {}, extension));
 }
 
+function revokePicture(item) {
+  if (item?.picture?.startsWith("blob:")) URL.revokeObjectURL(item.picture);
+}
+
 function historyItemElement(item) {
   const time = item.date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const title = titleShownUnder(item);
   const remove = h("button", { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" }, iconElement("trash"));
   remove.addEventListener("click", () => {
-    if (item.picture?.startsWith("blob:")) URL.revokeObjectURL(item.picture);
+    revokePicture(item);
     store.remove(item.id);
     showNotice("Moved to the Trash");
   });
@@ -587,6 +591,7 @@ editorRowsElement.addEventListener("click", (event) => {
   } else if (target.closest(".editor-remove")) {
     const reaction = store.reaction(identifier);
     if (reactionChoosingSymbol === identifier) reactionChoosingSymbol = null;
+    for (const item of store.itemsOf(identifier)) revokePicture(item);
     store.removeReaction(identifier);
     showNotice(`${folderName(reaction)} moved to the Trash`);
     (addReactionElement.hidden ? editorRowsElement.querySelector(".editor-title") : addReactionElement)?.focus({ preventScroll: true });
