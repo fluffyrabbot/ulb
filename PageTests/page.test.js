@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
+import { release } from "../docs/release.js";
 import { engines, startServer } from "./support.js";
 
 const widths = [320, 1280];
@@ -48,9 +49,12 @@ for (const engine of engines) {
    * With `platform`, the page takes the visitor's system for that one, whatever machine
    * the journey runs on: the page draws emoji only where they are Apple's.
    */
-  async function openPage(width, origin = server.origin, fragment = "", { platform } = {}) {
+  async function openPage(width, origin = server.origin, fragment = "", { platform, fixedTime } = {}) {
     // Reduced motion makes scrolling immediate, so a position read after it is the final one.
     const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
+    if (fixedTime !== undefined) {
+      await page.clock.setFixedTime(fixedTime);
+    }
     if (platform) {
       await page.addInitScript((value) => {
         Object.defineProperty(Navigator.prototype, "platform", { get: () => value, configurable: true });
@@ -238,7 +242,7 @@ for (const engine of engines) {
     });
 
     test(`selecting a sample and then a reaction saves it without a drag (${label})`, { skip }, async () => {
-      const page = await openPage(width);
+      const page = await openPage(width, server.origin, "", { fixedTime: new Date(2026, 10, 19, 14, 2, 30) });
       const houseplant = sample(page, "An image");
       await houseplant.click();
       assert.equal(await page.locator(".sample.is-chosen").count(), 1);
@@ -462,9 +466,10 @@ for (const engine of engines) {
         assert.equal(await download.getAttribute("href"), null);
         assert.equal(await download.getAttribute("aria-disabled"), "true");
       }
+      const minimumSystemLabel = release.minimumSystemVersion.replace(/\.0$/, "");
       assert.equal(
         await page.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
-        "Version 0.1.0 needs macOS 14 or later. The signed build is not published yet.",
+        `Version ${release.version} needs macOS ${minimumSystemLabel} or later. The signed build is not published yet.`,
       );
       assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
       assert.equal(await page.locator('[data-release-link="sourceAddress"]').isVisible(), false);

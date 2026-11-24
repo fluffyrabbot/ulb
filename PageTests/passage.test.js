@@ -86,6 +86,7 @@ for (const engine of engines) {
       // Words the essay does not have: the page stays where it opened.
       const unmatched = await openEssay(width, ":~:text=no%20such%20words%20here");
       for (const page of [plain, unmatched]) {
+        // A scroll to a passage would come after the page opens; it is given time to.
         await page.waitForTimeout(300);
         for (const passage of passages) {
           assert.equal(await page.evaluate(beginsOnScreen, passage.name), false, passage.name);
