@@ -1,0 +1,141 @@
+import AppKit
+import LikeButtonCore
+import SwiftUI
+
+struct HistorySidebar: View {
+    @Bindable var history: History
+    var onEditReactions: () -> Void = {
+        NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
+    }
+    /// The reaction a drag of the history's items is over.
+    @State private var dropTarget: ReactionID?
+    /// Whether every site is listed, rather than those with the most items.
+    @State private var showsEverySite = false
+
+    /// How many sites are listed until a person asks for all of them.
+    static let siteLimit = 8
+
+    /// The sites the sidebar lists: all of them when asked for, else those with the
+    /// most items. The site whose items the window shows is listed whatever its
+    /// place, and stays listed when its last item is gone, so the section a person is
+    /// looking at does not leave the sidebar under them.
+    static func sites(shownOf sites: [HistorySite], everySite: Bool, section: HistorySection) -> [HistorySite] {
+        var shown = everySite ? sites : Array(sites.prefix(siteLimit))
+        if case .site(let name) = section, !shown.contains(where: { $0.name == name }) {
+            shown.append(sites.first { $0.name == name } ?? HistorySite(name: name, itemCount: 0))
+        }
+        return shown
+    }
+
+    /// The kinds the sidebar lists: those with an item, as Photos lists the kinds of
+    /// media it has. The kind whose items the window shows stays listed when its last
+    /// item is gone, for the reason a site does.
+    static func kinds(shownWith itemCount: (ItemKind) -> Int, section: HistorySection) -> [ItemKind] {
+        ItemKind.allCases.filter { itemCount($0) > 0 || section == .kind($0) }
+    }
+
+    /// What marks the reaction a drag is over, as the Finder marks a folder.
+    static var dropHighlight: some View {
+        RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 2).padding(.horizontal, 10)
+    }
+
+    /// Whether a drag is over a reaction's row, as a drop destination reports it.
+    private func isDropTarget(_ reaction: Reaction) -> Binding<Bool> {
+        Binding(
+            get: { dropTarget == reaction.id },
+            set: { isOver in
+                if isOver { dropTarget = reaction.id } else if dropTarget == reaction.id { dropTarget = nil }
+            }
+        )
+    }
+
+    /// The command, in a section's menu, that goes through its items one at a time.
+    private func reviewButton(of section: HistorySection) -> some View {
+        Button("Review") { history.beginReview(of: section) }
+            .disabled(history.count(in: section) == 0)
+    }
+
+    var body: some View {
+        List(selection: Binding<HistorySection?>(
+            get: { history.section },
+            set: { if let section = $0 { history.section = section } }
+        )) {
+            Label("All Items", systemImage: "tray.full")
+                .badge(history.count(in: .all))
+                .tag(HistorySection.all)
+                .contextMenu { reviewButton(of: .all) }
+            Section {
+                ForEach(history.reactions) { reaction in
+                    Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
+                        .badge(history.count(in: .reaction(reaction.id)))
+                        // The whole row takes the drop, not only its words.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onDrop(of: [History.draggedItemsType], isTargeted: isDropTarget(reaction)) { providers in
+                            HistoryActions.move(itemsDraggedIn: providers, to: reaction, in: history)
+                        }
+                        .listRowBackground(dropTarget == reaction.id ? Self.dropHighlight : nil)
+                        .tag(HistorySection.reaction(reaction.id))
+                        .contextMenu {
+                            reviewButton(of: .reaction(reaction.id))
+                            Divider()
+                            Button("Edit Reactions…") { onEditReactions() }
+                            Button("Show in Finder") {
+                                history.desktop.revealInFinder([history.store.folder(of: reaction)])
+                            }
+                        }
+                }
+            } header: {
+                HStack {
+                    Text("Reactions")
+                    Spacer()
+                    Button(action: onEditReactions) { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(.borderless)
+                        .help("Edit Reactions")
+                        .accessibilityLabel("Edit Reactions")
+                }
+            }
+            let externalReactions = history.catalog.externalReactions
+            if !externalReactions.isEmpty {
+                // What was reacted to on a site, with the site's own control. No item is
+                // dropped here: the site is where such a reaction is given. A row dropped
+                // on another shows the two as one group.
+                Section("Given Elsewhere") {
+                    ExternalReactionRows(history: history)
+                }
+            }
+            let kinds = Self.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section)
+            if !kinds.isEmpty {
+                Section("Kinds") {
+                    ForEach(kinds, id: \.self) { kind in
+                        Label(kind.title, systemImage: kind.symbolName)
+                            .badge(history.count(in: .kind(kind)))
+                            .tag(HistorySection.kind(kind))
+                            .contextMenu { reviewButton(of: .kind(kind)) }
+                    }
+                }
+            }
+            let sites = history.sites
+            if !sites.isEmpty {
+                Section("Sources") {
+                    ForEach(Self.sites(shownOf: sites, everySite: showsEverySite, section: history.section)) { site in
+                        Label { Text(site.name) } icon: { SiteTile(name: site.name) }
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .badge(site.itemCount)
+                            .tag(HistorySection.site(site.name))
+                            .help(site.name)
+                            .contextMenu { reviewButton(of: .site(site.name)) }
+                    }
+                    if sites.count > Self.siteLimit {
+                        Button(showsEverySite ? "Show Fewer" : "Show All \(sites.count)") { showsEverySite.toggle() }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .font(.callout)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+}

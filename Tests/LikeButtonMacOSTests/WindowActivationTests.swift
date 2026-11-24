@@ -11,10 +11,12 @@ import Testing
     @Test func nothingIsSummonedWithTheActivationTheSystemMayRefuse() throws {
         var sources: [URL] = []
         for directory in ["Sources/LikeButtonMacOS", "Application"] {
-            let contents = try FileManager.default.contentsOfDirectory(
-                at: repository.appending(path: directory), includingPropertiesForKeys: nil
-            )
-            sources += contents.filter { $0.pathExtension == "swift" }
+            let root = repository.appending(path: directory)
+            if let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) {
+                for case let url as URL in enumerator where url.pathExtension == "swift" {
+                    sources.append(url)
+                }
+            }
         }
         #expect(sources.count > 10)
         let refusable = try Regex(#"(NSApplication\.shared|NSApp)\.activate\(\)|NSRunningApplication\.current\.activate"#)

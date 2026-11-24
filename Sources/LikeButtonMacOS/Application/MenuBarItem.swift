@@ -1,0 +1,136 @@
+import AppKit
+import LikeButtonCore
+
+/// The application's item in the menu bar, with its menu and the items there that
+/// save the clipboard under a reaction.
+@MainActor
+final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
+    private let parts: ApplicationParts
+    private weak var windows: ApplicationWindows?
+
+    private var statusItem: NSStatusItem?
+    private let clipboardMenu = NSMenu()
+    private var buttonVisibilityItem: NSMenuItem?
+    private var recordingItem: RecordingMenuItem?
+    private var checkForUpdatesItem: NSMenuItem?
+
+    var menu: NSMenu? { statusItem?.menu }
+
+    init(parts: ApplicationParts, windows: ApplicationWindows) {
+        self.parts = parts
+        self.windows = windows
+        super.init()
+
+        installStatusItem()
+        updateToolTip()
+        parts.updateController.onReminderChange = { [weak self] in
+            self?.updateToolTip()
+        }
+    }
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let image = MenuBarIcon.image() {
+            item.button?.image = image
+        } else {
+            item.button?.title = "👍"
+        }
+        item.button?.toolTip = "Universal Like Button"
+
+        // What is done often is in the menu; what is set once is in the settings.
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.addItem(withTitle: "Show History", action: #selector(showHistory), keyEquivalent: "").target = self
+
+        let clipboardItem = NSMenuItem(title: "Save Clipboard As", action: nil, keyEquivalent: "")
+        clipboardItem.submenu = clipboardMenu
+        menu.addItem(clipboardItem)
+        fillClipboardMenu()
+
+        let visibilityItem = NSMenuItem(title: "Hide Button", action: #selector(togglePanel), keyEquivalent: "")
+        visibilityItem.target = self
+        menu.addItem(visibilityItem)
+        buttonVisibilityItem = visibilityItem
+        menu.addItem(.separator())
+
+        let recordingItem = RecordingMenuItem(recording: parts.recordingController)
+        menu.addItem(recordingItem)
+        self.recordingItem = recordingItem
+
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Getting Started…", action: #selector(showGettingStarted), keyEquivalent: "").target = self
+
+        let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+        checkForUpdatesItem = updateItem
+
+        menu.addItem(withTitle: "About Universal Like Button", action: #selector(showAbout), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        item.menu = menu
+        statusItem = item
+    }
+
+    /// Lists every reaction in the Save Clipboard As menu, drawn as the button draws it.
+    func fillClipboardMenu() {
+        clipboardMenu.removeAllItems()
+        for reaction in parts.catalog.reactions {
+            let item = NSMenuItem(title: reaction.title, action: #selector(saveClipboardFromMenu(_:)), keyEquivalent: "")
+            item.image = parts.catalog.image(of: reaction, side: 16)
+            item.target = self
+            item.representedObject = reaction.id
+            clipboardMenu.addItem(item)
+        }
+    }
+
+    func updateToolTip() {
+        statusItem?.button?.toolTip = parts.updateController.statusItemToolTip
+    }
+
+    /// The menu says what its command would do to the button now, and whether
+    /// reactions given on sites are recorded now.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : "Show Button"
+        recordingItem?.showSetting()
+        checkForUpdatesItem?.title = parts.updateController.menuItemTitle
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem === checkForUpdatesItem {
+            return parts.updateController.canCheckForUpdates
+        }
+        return true
+    }
+
+    @objc private func showHistory() {
+        windows?.showHistory()
+    }
+
+    @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {
+        guard let identifier = sender.representedObject as? ReactionID,
+              let reaction = parts.catalog.reaction(identifier) else { return }
+        windows?.saveClipboardAndShowOutcome(under: reaction)
+    }
+
+    @objc private func togglePanel() {
+        windows?.toggleButton()
+    }
+
+    @objc private func showSettings() {
+        windows?.showSettings()
+    }
+
+    @objc private func showGettingStarted() {
+        windows?.showGettingStarted()
+    }
+
+    @objc private func checkForUpdates() {
+        parts.updateController.checkForUpdates()
+    }
+
+    @objc private func showAbout() {
+        windows?.showAbout()
+    }
+}
