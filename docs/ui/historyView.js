@@ -1,0 +1,182 @@
+// Demonstration history window with sidebar filtering, search, day grouping, and delegated actions.
+
+import { KINDS, emptyNotice, kindsShown, originShownUnder, titleShownUnder } from "../demonstrationStore.js";
+import { countText, elementOf, h, iconElement, kindIcon, revokePicture, symbolElement } from "./elements.js";
+
+function dayLabel(date, now = new Date()) {
+  const startOfDay = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+
+export function mountHistoryView({ doc, store, notice }) {
+  const historySidebarElement = doc.getElementById("history-sidebar");
+  const historyItemsElement = doc.getElementById("history-items");
+  const historyTitleElement = doc.getElementById("history-title");
+  const historyCountElement = doc.getElementById("history-count");
+  const historySearchElement = doc.getElementById("history-search");
+  let historyFilter = { reactionId: null, kind: null };
+
+  function filterButton(filter, title, count, leading) {
+    const pressed = filter.reactionId === historyFilter.reactionId && filter.kind === historyFilter.kind;
+    return h(
+      doc,
+      "button",
+      {
+        type: "button",
+        class: "history-filter",
+        "aria-pressed": pressed ? "true" : "false",
+        "data-filter-reaction": filter.reactionId ?? "",
+        "data-filter-kind": filter.kind ?? "",
+      },
+      leading,
+      h(doc, "span", { class: "history-filter-title" }, title),
+      h(doc, "span", { class: "history-filter-count" }, String(count)),
+    );
+  }
+
+  function thumbnailElement(item) {
+    const extension = item.fileName.includes(".") ? item.fileName.split(".").pop().toUpperCase() : "";
+    if (item.kind === "images" && item.picture) {
+      return h(doc, "div", { class: "history-thumbnail is-picture" }, h(doc, "img", { src: item.picture, alt: "" }));
+    }
+    if (item.kind === "text") return h(doc, "div", { class: "history-thumbnail is-text" }, item.text ?? item.title);
+    if (item.kind === "links") {
+      let host = item.title;
+      try {
+        host = new URL(item.address).hostname;
+      } catch {
+        // The title stands in for an address that cannot be read.
+      }
+      return h(doc, "div", { class: "history-thumbnail" }, iconElement(doc, "link"), h(doc, "span", {}, host));
+    }
+    return h(doc, "div", { class: "history-thumbnail" }, iconElement(doc, kindIcon(item.kind)), h(doc, "span", {}, extension));
+  }
+
+  function historyItemElement(item) {
+    const time = item.date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    const title = titleShownUnder(item);
+    const remove = h(
+      doc,
+      "button",
+      { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" },
+      iconElement(doc, "trash"),
+    );
+    return h(
+      doc,
+      "article",
+      { class: "history-item", "data-item": item.id },
+      thumbnailElement(item),
+      // Nothing is said twice: no name the preview gives, no site a link's preview names.
+      title === null ? null : h(doc, "p", { class: "history-item-title", title }, title),
+      h(
+        doc,
+        "p",
+        { class: "history-item-meta" },
+        symbolElement(doc, store.reaction(item.reactionId), store.symbolStyle),
+        h(doc, "span", { class: "history-item-source" }, [originShownUnder(item), time].filter(Boolean).join(" · ")),
+        remove,
+      ),
+    );
+  }
+
+  function render() {
+    if (historyFilter.reactionId && !store.reaction(historyFilter.reactionId)) historyFilter = { reactionId: null, kind: null };
+
+    historySidebarElement.replaceChildren(
+      filterButton({ reactionId: null, kind: null }, "All Items", store.items.length, iconElement(doc, "layout-grid")),
+      h(doc, "h3", {}, "Reactions"),
+      ...store.reactions.map((reaction) =>
+        filterButton(
+          { reactionId: reaction.id, kind: null },
+          reaction.title,
+          store.itemsOf(reaction.id).length,
+          symbolElement(doc, reaction, store.symbolStyle),
+        ),
+      ),
+    );
+    const kinds = kindsShown(store.items, historyFilter.kind);
+    if (kinds.length > 0) {
+      historySidebarElement.append(
+        h(doc, "h3", {}, "Kinds"),
+        ...kinds.map((kind) =>
+          filterButton(
+            { reactionId: null, kind: kind.id },
+            kind.title,
+            store.items.filter((item) => item.kind === kind.id).length,
+            iconElement(doc, kind.icon),
+          ),
+        ),
+      );
+    }
+
+    const searchText = historySearchElement.value.trim();
+    const items = store.itemsMatching({ ...historyFilter, text: searchText });
+    historyTitleElement.textContent =
+      store.reaction(historyFilter.reactionId)?.title ?? KINDS.find((kind) => kind.id === historyFilter.kind)?.title ?? "All Items";
+    historyCountElement.textContent = countText(items.length);
+
+    if (items.length === 0) {
+      const noticeInfo = emptyNotice({ reaction: store.reaction(historyFilter.reactionId), kind: historyFilter.kind });
+      historyItemsElement.replaceChildren(
+        searchText
+          ? h(doc, "div", { class: "history-empty" }, h(doc, "strong", {}, `No Results for “${searchText}”`), "Check the spelling or try a new search.")
+          : h(doc, "div", { class: "history-empty" }, h(doc, "strong", {}, noticeInfo.title), noticeInfo.description),
+      );
+      return;
+    }
+
+    const days = new Map();
+    for (const item of items) {
+      const label = dayLabel(item.date);
+      if (!days.has(label)) days.set(label, []);
+      days.get(label).push(item);
+    }
+    historyItemsElement.replaceChildren(
+      ...[...days].flatMap(([label, dayItems]) => [
+        h(doc, "h3", { class: "history-day" }, label),
+        h(doc, "div", { class: "history-grid" }, ...dayItems.map(historyItemElement)),
+      ]),
+    );
+  }
+
+  historySidebarElement.addEventListener("click", (event) => {
+    const button = elementOf(event.target)?.closest(".history-filter");
+    if (!button) return;
+    historyFilter = {
+      reactionId: button.dataset.filterReaction || null,
+      kind: button.dataset.filterKind || null,
+    };
+    render();
+  });
+
+  historyItemsElement.addEventListener("click", (event) => {
+    const removeButton = elementOf(event.target)?.closest(".history-remove");
+    if (!removeButton) return;
+    const itemElement = removeButton.closest("[data-item]");
+    const itemId = itemElement?.dataset.item;
+    if (!itemId) return;
+    const item = store.items.find((each) => each.id === itemId);
+    if (item) revokePicture(item);
+    store.remove(itemId);
+    notice.show("Moved to the Trash");
+  });
+
+  historySearchElement.addEventListener("input", render);
+
+  render();
+
+  return {
+    render,
+    openAt(identifier) {
+      historyFilter = { reactionId: identifier, kind: null };
+      render();
+      doc.getElementById("history")?.scrollIntoView({ block: "start" });
+    },
+    handleStoreChange() {
+      render();
+    },
+  };
+}

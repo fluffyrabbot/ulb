@@ -1,0 +1,154 @@
+// Reactions editor with fine-grained updates that keep active text fields intact.
+
+import { MAXIMUM_REACTION_COUNT, SYMBOL_CHOICES, folderName } from "../demonstrationStore.js";
+import { countText, elementOf, h, iconElement, revokePicture, symbolElement } from "./elements.js";
+
+export function mountReactionEditor({ doc, store, notice }) {
+  const editorRowsElement = doc.getElementById("editor-rows");
+  const editorCountElement = doc.getElementById("editor-count");
+  const addReactionElement = doc.getElementById("add-reaction");
+  const styleButtons = [...doc.querySelectorAll(".editor-style button")];
+  let reactionChoosingSymbol = null;
+
+  function editorRowElement(reaction, number) {
+    const choosing = reactionChoosingSymbol === reaction.id;
+    const choices = choosing
+      ? h(
+          doc,
+          "div",
+          { class: "editor-choices", role: "group", "aria-label": `Symbols for reaction ${number}` },
+          ...SYMBOL_CHOICES.map((choice, index) =>
+            h(
+              doc,
+              "button",
+              { type: "button", class: "editor-choice", "data-choice": index, "aria-label": choice.icon.name.replaceAll("-", " ") },
+              symbolElement(doc, choice, store.symbolStyle),
+            ),
+          ),
+        )
+      : null;
+    return h(
+      doc,
+      "li",
+      { class: "editor-row", "data-reaction": reaction.id },
+      h(
+        doc,
+        "button",
+        { type: "button", class: "editor-symbol", "aria-label": `Symbol of reaction ${number}`, "aria-expanded": choosing ? "true" : "false" },
+        symbolElement(doc, reaction, store.symbolStyle),
+      ),
+      h(doc, "input", {
+        class: "editor-title",
+        type: "text",
+        value: reaction.title,
+        maxlength: 40,
+        autocomplete: "off",
+        "aria-label": `Name of reaction ${number}`,
+      }),
+      h(doc, "span", { class: "editor-items" }),
+      store.reactions.length > 1
+        ? h(doc, "button", { type: "button", class: "editor-remove", "aria-label": `Remove reaction ${number}`, title: "Remove" }, iconElement(doc, "trash"))
+        : h(doc, "span", {}),
+      h(doc, "p", { class: "editor-problem", role: "alert" }),
+      choices,
+    );
+  }
+
+  function updateCounts() {
+    for (const row of editorRowsElement.children) {
+      row.querySelector(".editor-items").textContent = countText(store.itemsOf(row.dataset.reaction).length);
+    }
+    const full = store.reactions.length >= MAXIMUM_REACTION_COUNT;
+    addReactionElement.hidden = full;
+    editorCountElement.textContent = full
+      ? `${store.reactions.length} of ${MAXIMUM_REACTION_COUNT}. The button holds at most ${MAXIMUM_REACTION_COUNT} reactions.`
+      : `${store.reactions.length} of ${MAXIMUM_REACTION_COUNT}`;
+  }
+
+  function renderStyleButtons() {
+    for (const button of styleButtons) {
+      button.setAttribute("aria-pressed", button.dataset.style === store.symbolStyle ? "true" : "false");
+    }
+  }
+
+  function renderFull() {
+    renderStyleButtons();
+    editorRowsElement.replaceChildren(...store.reactions.map((reaction, index) => editorRowElement(reaction, index + 1)));
+    updateCounts();
+  }
+
+  function editorRow(event) {
+    return elementOf(event.target)?.closest(".editor-row") ?? null;
+  }
+
+  editorRowsElement.addEventListener("input", (event) => {
+    const row = editorRow(event);
+    if (!row || !event.target.classList.contains("editor-title")) return;
+    const problem = store.renameReaction(row.dataset.reaction, event.target.value);
+    event.target.setAttribute("aria-invalid", problem ? "true" : "false");
+    row.querySelector(".editor-problem").textContent = problem ?? "";
+  });
+
+  editorRowsElement.addEventListener("focusout", (event) => {
+    const row = editorRow(event);
+    if (!row || !event.target.classList.contains("editor-title")) return;
+    // A name that was refused is put back to the one the reaction still has.
+    event.target.value = store.reaction(row.dataset.reaction)?.title ?? event.target.value;
+    event.target.setAttribute("aria-invalid", "false");
+    row.querySelector(".editor-problem").textContent = "";
+  });
+
+  editorRowsElement.addEventListener("click", (event) => {
+    const row = editorRow(event);
+    const target = elementOf(event.target);
+    if (!row || !target) return;
+    const identifier = row.dataset.reaction;
+    const refocus = (selector) => editorRowsElement.querySelector(`[data-reaction="${identifier}"] ${selector}`)?.focus({ preventScroll: true });
+
+    const choice = target.closest(".editor-choice");
+    if (choice) {
+      reactionChoosingSymbol = null;
+      store.setSymbol(identifier, SYMBOL_CHOICES[Number(choice.dataset.choice)]);
+      refocus(".editor-symbol");
+    } else if (target.closest(".editor-symbol")) {
+      reactionChoosingSymbol = reactionChoosingSymbol === identifier ? null : identifier;
+      renderFull();
+      refocus(reactionChoosingSymbol ? ".editor-choice" : ".editor-symbol");
+    } else if (target.closest(".editor-remove")) {
+      const reaction = store.reaction(identifier);
+      if (reactionChoosingSymbol === identifier) reactionChoosingSymbol = null;
+      for (const item of store.itemsOf(identifier)) revokePicture(item);
+      store.removeReaction(identifier);
+      notice.show(`${folderName(reaction)} moved to the Trash`);
+      (addReactionElement.hidden ? editorRowsElement.querySelector(".editor-title") : addReactionElement)?.focus({ preventScroll: true });
+    }
+  });
+
+  addReactionElement.addEventListener("click", () => {
+    const reaction = store.addReaction();
+    if (!reaction) return;
+    const title = editorRowsElement.querySelector(`[data-reaction="${reaction.id}"] .editor-title`);
+    title?.focus({ preventScroll: true });
+    title?.select();
+  });
+
+  for (const button of styleButtons) {
+    button.addEventListener("click", () => store.setSymbolStyle(button.dataset.style));
+  }
+
+  renderFull();
+
+  return {
+    handleStoreChange(change) {
+      if (change.type === "item-saved" || change.type === "item-removed") {
+        updateCounts();
+        return;
+      }
+      if (change.type === "reaction-renamed") {
+        // Leave row DOM intact so active typing keeps its cursor and selection.
+        return;
+      }
+      renderFull();
+    },
+  };
+}
