@@ -2,20 +2,20 @@ import Foundation
 import LikeButtonCore
 
 /// Validates untrusted `BrowserRequest` messages and plans captures or settings updates.
-public enum BrowserCapturePlanner {
-    public static let maximumTextLength = 100_000
-    public static let maximumTitleLength = 1_000
-    public static let maximumAddressLength = 8_192
-    public static let maximumInlineImageSize = 20 * 1024 * 1024
-    public static let maximumSeenCountBatch = 100
+package enum BrowserCapturePlanner {
+    package static let maximumTextLength = 100_000
+    package static let maximumTitleLength = 1_000
+    package static let maximumAddressLength = 8_192
+    package static let maximumInlineImageSize = 20 * 1024 * 1024
+    package static let maximumSeenCountBatch = 100
     /// The most posts one count may say were seen, and the most any reaction's count may change by.
-    public static let maximumSeenCount = 10_000
+    package static let maximumSeenCount = 10_000
     /// How many days before today a count may still be of: a browser that was asleep
     /// sends what it counted when it wakes.
-    public static let countableDaysBefore = 7
+    package static let countableDaysBefore = 7
 
     /// Validates a decoded browser request against `reactions`, returning a typed payload for dispatch.
-    public static func validate(
+    package static func validate(
         _ request: BrowserRequest,
         today: CalendarDay = CalendarDay(Date()),
         reactions: () -> [Reaction]
@@ -76,7 +76,7 @@ public enum BrowserCapturePlanner {
         }
     }
 
-    public static func validate(
+    package static func validate(
         _ request: BrowserRequest,
         reactions: [Reaction]
     ) throws -> ValidatedBrowserRequest {
@@ -84,7 +84,7 @@ public enum BrowserCapturePlanner {
     }
 
     /// Validates a `note-copy` payload or notification fields.
-    public static func pageCopy(pageURL: String?, pageTitle: String?, time: Double?) throws -> PageCopy {
+    package static func pageCopy(pageURL: String?, pageTitle: String?, time: Double?) throws -> PageCopy {
         guard let parsedPageURL = pageURL.flatMap(webAddress) else { throw BrowserRequestError.unsupportedAddress }
         guard let time, time.isFinite, time > 0 else { throw BrowserRequestError.missingTime }
         return PageCopy(
@@ -95,7 +95,7 @@ public enum BrowserCapturePlanner {
     }
 
     /// The copy a `note-copy` request reports: on a page with a web address, at a time.
-    public static func pageCopy(in request: BrowserRequest) throws -> PageCopy {
+    package static func pageCopy(in request: BrowserRequest) throws -> PageCopy {
         guard request.version == BrowserRequest.currentVersion else {
             throw BrowserRequestError.unsupportedVersion(request.version)
         }
@@ -105,7 +105,7 @@ public enum BrowserCapturePlanner {
         return try pageCopy(pageURL: pageURL, pageTitle: pageTitle, time: time)
     }
 
-    public static func reaction(for request: BrowserRequest, among reactions: [Reaction]) throws -> Reaction {
+    package static func reaction(for request: BrowserRequest, among reactions: [Reaction]) throws -> Reaction {
         guard case .save(let identifier, _, _, _, _, _) = request.payload else {
             throw BrowserRequestError.missingReaction
         }
@@ -122,7 +122,7 @@ public enum BrowserCapturePlanner {
         return reaction
     }
 
-    public static func plan(for request: BrowserRequest) throws -> BrowserCapturePlan {
+    package static func plan(for request: BrowserRequest) throws -> BrowserCapturePlan {
         guard request.version == BrowserRequest.currentVersion else {
             throw BrowserRequestError.unsupportedVersion(request.version)
         }
@@ -242,7 +242,7 @@ public enum BrowserCapturePlanner {
     /// Of the pictures and videos sent with it, those the site serves from its own hosts
     /// for them are kept, the first few and each once; one from anywhere else is left
     /// out. The words are kept only for a reaction whose record keeps a post's words.
-    public static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
+    package static func externalReactionEvent(in request: BrowserRequest) throws -> ExternalReactionEvent {
         guard request.version == BrowserRequest.currentVersion else {
             throw BrowserRequestError.unsupportedVersion(request.version)
         }

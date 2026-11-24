@@ -48,7 +48,7 @@ public struct UpdateConfiguration: Equatable, Sendable {
         )
     }
 
-    public init(
+    package init(
         feedURL: URL?,
         publicEDKey: String?,
         currentVersion: String = BuildVersion.fallback,

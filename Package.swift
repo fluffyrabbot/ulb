@@ -5,7 +5,6 @@ import PackageDescription
 // where AppKit is, so it is declared only when the package is built on a Mac.
 var products: [Product] = [
     .library(name: "LikeButtonCore", targets: ["LikeButtonCore"]),
-    .library(name: "LikeButtonHost", targets: ["LikeButtonHost"]),
     .executable(name: "like-button-host", targets: ["LikeButtonHostCommand"]),
 ]
 

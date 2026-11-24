@@ -5,10 +5,10 @@ import LikeButtonCore
 ///
 /// A request is untrusted input: it names content by web address or carries text, and
 /// can never name a file on this machine.
-public struct BrowserRequest: Codable, Sendable, Equatable {
-    public static let currentVersion = 2
+package struct BrowserRequest: Codable, Sendable, Equatable {
+    package static let currentVersion = 2
 
-    public enum Action: String, Codable, Sendable, CaseIterable {
+    package enum Action: String, Codable, Sendable, CaseIterable {
         /// Asks for the reactions to offer.
         case listReactions = "list-reactions"
         /// Asks to store content under a reaction.
@@ -45,29 +45,29 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     }
 
     /// What the person reacted to.
-    public enum Kind: String, Codable, Sendable, CaseIterable {
+    package enum Kind: String, Codable, Sendable, CaseIterable {
         case image, video, link, text, page
     }
 
     /// A picture or video named by its address.
-    public struct Media: Codable, Sendable, Equatable {
-        public var kind: Kind
-        public var url: String
+    package struct Media: Codable, Sendable, Equatable {
+        package var kind: Kind
+        package var url: String
 
-        public init(kind: Kind, url: String) {
+        package init(kind: Kind, url: String) {
             self.kind = kind
             self.url = url
         }
     }
 
     /// One day/site entry inside a batched `count-seen` request.
-    public struct CountEntry: Codable, Sendable, Equatable {
-        public var day: String
-        public var site: String
-        public var seen: Int
-        public var given: [String: Int]?
+    package struct CountEntry: Codable, Sendable, Equatable {
+        package var day: String
+        package var site: String
+        package var seen: Int
+        package var given: [String: Int]?
 
-        public init(day: String, site: String, seen: Int, given: [String: Int]? = nil) {
+        package init(day: String, site: String, seen: Int, given: [String: Int]? = nil) {
             self.day = day
             self.site = site
             self.seen = seen
@@ -76,7 +76,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
     }
 
     /// Tagged per-action request payload, encoding only the fields valid for that action.
-    public enum Payload: Sendable, Equatable {
+    package enum Payload: Sendable, Equatable {
         case listReactions(knownRevision: String?)
         case save(reaction: String?, kind: Kind?, url: String?, text: String?, pageURL: String?, pageTitle: String?)
         case recordExternalReaction(
@@ -94,7 +94,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         case noteCopy(pageURL: String?, pageTitle: String?, time: Double?)
         case setNotingClipboardOrigin(noting: Bool?)
 
-        public var action: Action {
+        package var action: Action {
             switch self {
             case .listReactions: .listReactions
             case .save: .save
@@ -111,11 +111,11 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         }
     }
 
-    public var version: Int
-    public var payload: Payload
-    public var action: Action { payload.action }
+    package var version: Int
+    package var payload: Payload
+    package var action: Action { payload.action }
 
-    public init(version: Int = BrowserRequest.currentVersion, payload: Payload) {
+    package init(version: Int = BrowserRequest.currentVersion, payload: Payload) {
         self.version = version
         self.payload = payload
     }
@@ -160,7 +160,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         case noting
     }
 
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let version = try container.decode(Int.self, forKey: .version)
         let action = try container.decode(Action.self, forKey: .action)
@@ -220,7 +220,7 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
         self.init(version: version, payload: payload)
     }
 
-    public func encode(to encoder: Encoder) throws {
+    package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(version, forKey: .version)
         try container.encode(payload.action, forKey: .action)
@@ -270,35 +270,35 @@ public struct BrowserRequest: Codable, Sendable, Equatable {
 }
 
 /// Host state carried on every `BrowserReply`, keeping browser switches and caches in sync.
-public struct HostState: Codable, Sendable, Equatable {
+package struct HostState: Codable, Sendable, Equatable {
     /// Names the reactions and how they are drawn as they are now. It differs from an
     /// earlier reply's when anything about them changed, so the browser knows to read
     /// them again. Every reply carries it.
-    public var revision: String
+    package var revision: String
     /// The identifiers of the external reactions the application records, in order:
     /// those whose own switch is on, while the one over all is. Every reply carries
     /// it, so the browser, which keeps no setting of its own, knows what to report.
-    public var recordedExternalReactions: [String]
+    package var recordedExternalReactions: [String]
     /// Whether the application records external reactions at all: the one switch over
     /// all the others. Every reply carries it.
-    public var recordsExternalReactions: Bool
+    package var recordsExternalReactions: Bool
     /// The identifiers of the external reactions whose own switch is on, in order,
     /// whatever the one over all says. Every reply carries it, with that switch.
-    public var includedExternalReactions: [String]
+    package var includedExternalReactions: [String]
     /// Whether the application counts the posts seen on sites, for the rate of
     /// reactions given to them. Every reply carries it; it is off until the person
     /// turns it on.
-    public var countsPostsSeen: Bool
+    package var countsPostsSeen: Bool
     /// Whether the reaction bar in the browser is laid out in a row or a column. Every
     /// reply carries it.
-    public var reactionBarOrientation: Orientation
+    package var reactionBarOrientation: Orientation
     /// Whether the application notes where the clipboard's contents came from, and so
     /// takes word of a copy made on a page. Every reply of an application that can note
     /// it carries it, and it is off until the person turns it on; a host with no
     /// application beside it sends none.
-    public var notesClipboardOrigin: Bool?
+    package var notesClipboardOrigin: Bool?
 
-    public init(
+    package init(
         revision: String = "",
         recordedExternalReactions: [String] = [],
         recordsExternalReactions: Bool = true,
@@ -318,19 +318,19 @@ public struct HostState: Codable, Sendable, Equatable {
 }
 
 /// A reaction as a browser shows it.
-public struct BrowserReaction: Codable, Sendable, Equatable {
-    public var id: String
-    public var title: String
+package struct BrowserReaction: Codable, Sendable, Equatable {
+    package var id: String
+    package var title: String
     /// The reaction's emoji, or a dot when it has none. Earlier extensions drew this.
-    public var symbol: String
+    package var symbol: String
     /// What a menu that shows text alone says for the reaction: its emoji and title when
     /// reactions are drawn as emoji, else its title.
-    public var menuTitle: String
+    package var menuTitle: String
     /// What to draw in place of `symbol`, as a `data:` address: the reaction's icon as
     /// SVG, or its picture as PNG. Nil when its emoji is what is drawn.
-    public var picture: String?
+    package var picture: String?
 
-    public init(id: String, title: String, symbol: String, menuTitle: String, picture: String? = nil) {
+    package init(id: String, title: String, symbol: String, menuTitle: String, picture: String? = nil) {
         self.id = id
         self.title = title
         self.symbol = symbol
@@ -340,21 +340,21 @@ public struct BrowserReaction: Codable, Sendable, Equatable {
 }
 
 /// The application's answer to a browser request.
-public struct BrowserReply: Codable, Sendable, Equatable {
-    public var ok: Bool
+package struct BrowserReply: Codable, Sendable, Equatable {
+    package var ok: Bool
     /// The reactions to offer, in answer to `list-reactions` when the revision changed.
-    public var reactions: [BrowserReaction]?
+    package var reactions: [BrowserReaction]?
     /// What was stored, in answer to `save`: `image`, `file` (a video), `link` or `text`.
     /// In answer to `record-external-reaction` it is what the record kept, in the same
     /// words, or absent when the record already held what the reaction was given to.
-    public var saved: String?
+    package var saved: String?
     /// How many items were moved to the Trash, in answer to `withdraw-external-reaction`.
-    public var removed: Int?
-    public var error: String?
+    package var removed: Int?
+    package var error: String?
     /// Current host revision and setting flags.
-    public var state: HostState?
+    package var state: HostState?
 
-    public init(
+    package init(
         ok: Bool,
         reactions: [BrowserReaction]? = nil,
         saved: String? = nil,
@@ -370,12 +370,12 @@ public struct BrowserReply: Codable, Sendable, Equatable {
         self.state = state
     }
 
-    public static func failure(_ error: BrowserRequestError) -> BrowserReply {
+    package static func failure(_ error: BrowserRequestError) -> BrowserReply {
         BrowserReply(ok: false, error: error.message)
     }
 }
 
-public enum BrowserRequestError: Error, Equatable, Sendable {
+package enum BrowserRequestError: Error, Equatable, Sendable {
     case unreadable
     case unsupportedVersion(Int)
     case missingReaction
@@ -411,7 +411,7 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
     case missingNoting
 
     /// The text shown to the person in the browser.
-    public var message: String {
+    package var message: String {
         switch self {
         case .unreadable: "The request could not be read."
         // The older side is the one to update: an extension still loaded from before
@@ -449,16 +449,16 @@ public enum BrowserRequestError: Error, Equatable, Sendable {
 }
 
 /// An image or video the application should fetch, and what to store when it cannot.
-public struct BrowserMediaDownload: Sendable, Equatable {
-    public let media: BrowserMedia
-    public let url: URL
+package struct BrowserMediaDownload: Sendable, Equatable {
+    package let media: BrowserMedia
+    package let url: URL
     /// The page the image or video was on.
-    public let pageURL: URL?
-    public let pageTitle: String?
+    package let pageURL: URL?
+    package let pageTitle: String?
     /// The external reaction whose CDN allowlist governs redirects, if this fetch is for one.
-    public let externalReaction: ExternalReaction?
+    package let externalReaction: ExternalReaction?
 
-    public init(
+    package init(
         media: BrowserMedia, url: URL, pageURL: URL?, pageTitle: String?, externalReaction: ExternalReaction? = nil
     ) {
         self.media = media
@@ -471,18 +471,18 @@ public struct BrowserMediaDownload: Sendable, Equatable {
     /// The referrer to send when fetching, so the server answers as it did for
     /// the browser. It follows a browser's default policy: the whole page address to the
     /// page's own origin, only the origin to any other, and nothing from https to http.
-    public var referrer: String? {
+    package var referrer: String? {
         ReferrerPolicy.referrer(for: url, from: pageURL)
     }
 
     /// The capture for a fetched video. `file` is one the application itself wrote:
     /// a request never names a file.
-    public func capture(file: URL) -> Capture {
+    package func capture(file: URL) -> Capture {
         Capture(content: .file(file), sourceURL: url, pageURL: pageURL, pageTitle: pageTitle)
     }
 
     /// The capture for a fetched image's bytes.
-    public func capture(data: Data, typeIdentifier: String) -> Capture {
+    package func capture(data: Data, typeIdentifier: String) -> Capture {
         Capture(
             content: .image(data, typeIdentifier: typeIdentifier),
             sourceURL: url,
@@ -492,27 +492,27 @@ public struct BrowserMediaDownload: Sendable, Equatable {
     }
 
     /// The capture stored when the image or video cannot be fetched: a link to it.
-    public var fallback: Capture {
+    package var fallback: Capture {
         Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle)
     }
 }
 
 /// An external reaction given or taken back, as a request reports it, once validated.
-public struct ExternalReactionEvent: Sendable, Equatable {
-    public let externalReaction: ExternalReaction
-    public let subject: ExternalReaction.Subject
+package struct ExternalReactionEvent: Sendable, Equatable {
+    package let externalReaction: ExternalReaction
+    package let subject: ExternalReaction.Subject
     /// What the subject is called.
-    public let title: String?
+    package let title: String?
     /// The page the reaction was given on, when that is not the subject's own page.
-    public let pageURL: URL?
-    public let pageTitle: String?
+    package let pageURL: URL?
+    package let pageTitle: String?
     /// The pictures and videos of the subject to keep copies of, each on the host the
     /// site serves it from, to be fetched as if from the subject's own page.
-    public let media: [BrowserMediaDownload]
+    package let media: [BrowserMediaDownload]
     /// The words of the subject, kept where no picture or video of it could be had.
-    public let words: String?
+    package let words: String?
 
-    public init(
+    package init(
         externalReaction: ExternalReaction, subject: ExternalReaction.Subject, title: String? = nil,
         pageURL: URL? = nil, pageTitle: String? = nil, media: [BrowserMediaDownload] = [], words: String? = nil
     ) {
@@ -527,13 +527,13 @@ public struct ExternalReactionEvent: Sendable, Equatable {
 }
 
 /// What to do with a `save` request.
-public enum BrowserCapturePlan: Sendable, Equatable {
+package enum BrowserCapturePlan: Sendable, Equatable {
     case capture(Capture)
     case download(BrowserMediaDownload)
 }
 
 /// A validated browser request ready for execution by the native messaging host.
-public enum ValidatedBrowserRequest: Sendable, Equatable {
+package enum ValidatedBrowserRequest: Sendable, Equatable {
     case listReactions(knownRevision: String?)
     case save(reaction: Reaction, plan: BrowserCapturePlan)
     case recordExternalReaction(ExternalReactionEvent)
