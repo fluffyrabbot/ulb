@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 
 export const REPOSITORY_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Parses version, build, minimum macOS version, product name, and bundle ID from `project.yml`. */
+/**
+ * Parses version, build, minimum macOS version, product name, bundle ID, and the Sparkle
+ * public key (`SPARKLE_PUBLIC_ED_KEY`) from `project.yml`.
+ */
 export function parseProjectMetadata(projectYamlText) {
   // A value is written in either kind of quotes or bare; a bare one ends where a comment begins.
   const value = String.raw`(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#"'][^#\r\n]*?))[ \t]*(?:#.*)?$`;
@@ -21,14 +24,19 @@ export function parseProjectMetadata(projectYamlText) {
   const minimumSystemVersion = valueOf(String.raw`deploymentTarget:[ \t]*\r?\n[ \t]*macOS`);
   const productName = valueOf("PRODUCT_NAME");
   const bundleIdentifier = valueOf("PRODUCT_BUNDLE_IDENTIFIER");
+  const sparklePublicEdKey = valueOf("SPARKLE_PUBLIC_ED_KEY");
 
   assert.ok(version, "Could not read CFBundleShortVersionString from project.yml");
   assert.ok(build, "Could not read CFBundleVersion from project.yml");
   assert.ok(minimumSystemVersion, "Could not read deploymentTarget.macOS from project.yml");
   assert.ok(productName, "Could not read PRODUCT_NAME from project.yml");
   assert.ok(bundleIdentifier, "Could not read PRODUCT_BUNDLE_IDENTIFIER from project.yml");
+  assert.ok(
+    isValidPublicEdKey(sparklePublicEdKey),
+    "Could not read SPARKLE_PUBLIC_ED_KEY from project.yml as a base64-encoded 32-byte Ed25519 public key",
+  );
 
-  return { version, build, minimumSystemVersion, productName, bundleIdentifier };
+  return { version, build, minimumSystemVersion, productName, bundleIdentifier, sparklePublicEdKey };
 }
 
 /** Reads and parses `project.yml` metadata from `repositoryDirectory`. */

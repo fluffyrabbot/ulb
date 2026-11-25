@@ -20,10 +20,17 @@ import {
 } from "../Scripts/generate-appcast.mjs";
 import {
   buildXcodebuildArguments,
+  codesignArguments,
   parseProjectMetadata,
+  releaseFeedProblems,
   sparkleInnerSigningOrder,
-  validateReleaseOptions,
 } from "../Scripts/package-macos.mjs";
+import {
+  developmentSigning,
+  parseCodeSigningIdentities,
+  releaseSigning,
+  releaseSigningProblems,
+} from "../Scripts/lib/signing.mjs";
 
 const VALID_ED_SIGNATURE = Buffer.alloc(64, 0x3b).toString("base64");
 const VALID_PUBLIC_ED_KEY = Buffer.alloc(32, 0x19).toString("base64");
@@ -107,7 +114,7 @@ test("generateAppcast creates a valid Sparkle 2 RSS feed and rejects insecure UR
   }
 });
 
-test("package-macos helpers parse project.yml, validate options, build xcodebuild args, and order Sparkle signing inside-out", async () => {
+test("package-macos helpers parse project.yml, check a release's feed, build xcodebuild args, and order Sparkle signing inside-out", async () => {
   const projectYaml = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
   const metadata = parseProjectMetadata(projectYaml);
   assert.equal(REPOSITORY_DIRECTORY, repositoryDirectory);
@@ -116,6 +123,11 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
   assert.match(metadata.build, /^\d+$/);
   assert.equal(metadata.productName, "Universal Like Button");
   assert.equal(metadata.bundleIdentifier, "com.memorysynchub.universal-like-button");
+  assert.equal(metadata.sparklePublicEdKey, "g1qgCwcmNzSlptCz1nCEgfN9/mGeg897jVnffyp3E/g=");
+  // The application is signed with the Hardened Runtime, by an identity from the environment, never ad hoc.
+  assert.match(projectYaml, /^\s*ENABLE_HARDENED_RUNTIME: true$/m);
+  assert.match(projectYaml, /^\s*CODE_SIGN_IDENTITY: "\$\(APPLE_SIGNING_IDENTITY:default=Apple Development\)"$/m);
+  assert.match(projectYaml, /^\s*DEVELOPMENT_TEAM: "\$\(APPLE_TEAM_ID\)"$/m);
 
   // A value bare or in either kind of quotes, and a comment after it, read the same.
   const written = [
@@ -126,6 +138,7 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
     "CFBundleVersion: '7'",
     "PRODUCT_NAME: Universal Like Button",
     'PRODUCT_BUNDLE_IDENTIFIER: "io.example.application"   # its own',
+    `SPARKLE_PUBLIC_ED_KEY: "${VALID_PUBLIC_ED_KEY}"`,
     "",
   ].join("\n");
   assert.deepEqual(parseProjectMetadata(written), {
@@ -134,7 +147,9 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
     minimumSystemVersion: "14.0",
     productName: "Universal Like Button",
     bundleIdentifier: "io.example.application",
+    sparklePublicEdKey: VALID_PUBLIC_ED_KEY,
   });
+  assert.throws(() => parseProjectMetadata(written.replace(VALID_PUBLIC_ED_KEY, "")), /SPARKLE_PUBLIC_ED_KEY/);
 
   const parsedOptions = parseCommandLineOptions(
     ["--configuration", "Debug", "--skip-build"],
@@ -143,44 +158,65 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
   );
   assert.deepEqual(parsedOptions, { configuration: "Debug", skipBuild: true });
 
-  validateReleaseOptions({});
-  validateReleaseOptions({
-    signIdentity: "Developer ID Application: Example LLC (TEAM123456)",
-    notaryProfile: "ulb-notary",
-    feedUrl: "https://example.com/ulb/appcast.xml",
-    publicEdKey: VALID_PUBLIC_ED_KEY,
-  });
-
-  assert.throws(() => validateReleaseOptions({ signIdentity: "-", notaryProfile: "ulb-notary" }), /notaryProfile/);
-  assert.throws(() => validateReleaseOptions({ feedUrl: "https://example.com/appcast.xml" }), /both/);
-  assert.throws(
-    () => validateReleaseOptions({ feedUrl: "http://example.com/appcast.xml", publicEdKey: VALID_PUBLIC_ED_KEY }),
+  assert.deepEqual(
+    releaseFeedProblems({
+      feedUrl: "https://example.com/ulb/appcast.xml",
+      downloadUrl: "https://example.com/ulb/UniversalLikeButton-0.1.0.dmg",
+    }),
+    [],
+  );
+  assert.deepEqual(releaseFeedProblems({}), ["--feed-url is required for a release.", "--download-url is required for a release."]);
+  assert.match(
+    releaseFeedProblems({ feedUrl: "http://example.com/appcast.xml", downloadUrl: "https://example.com/a.dmg" }).join(),
     /https:\/\//,
   );
-  assert.throws(
-    () => validateReleaseOptions({ feedUrl: "https://example.com/appcast.xml", publicEdKey: "bad-key" }),
-    /32-byte/,
-  );
 
-  const adHocArguments = buildXcodebuildArguments();
-  assert.ok(adHocArguments.includes("CODE_SIGN_IDENTITY=-"));
-  assert.ok(adHocArguments.includes("ENABLE_HARDENED_RUNTIME=NO"));
-  assert.ok(!adHocArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
-
-  const developerIdentityArguments = buildXcodebuildArguments({
-    signIdentity: "Developer ID Application: Example LLC (TEAM123456)",
-    developmentTeam: "TEAM123456",
+  const releaseSigned = {
+    identity: "0123456789ABCDEF0123456789ABCDEF01234567",
+    name: "Developer ID Application: Example LLC (TEAM123456)",
+    team: "TEAM123456",
+    timestamp: true,
+  };
+  const releaseArguments = buildXcodebuildArguments({
+    signing: releaseSigned,
     copyright: "© 2026 Example LLC",
     feedUrl: "https://example.com/ulb/appcast.xml",
-    publicEdKey: VALID_PUBLIC_ED_KEY,
   });
-  assert.ok(developerIdentityArguments.includes("CODE_SIGN_IDENTITY=Developer ID Application: Example LLC (TEAM123456)"));
-  assert.ok(developerIdentityArguments.includes("ENABLE_HARDENED_RUNTIME=YES"));
-  assert.ok(developerIdentityArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
-  assert.ok(developerIdentityArguments.includes("DEVELOPMENT_TEAM=TEAM123456"));
-  assert.ok(developerIdentityArguments.includes("APP_COPYRIGHT=© 2026 Example LLC"));
-  assert.ok(developerIdentityArguments.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
-  assert.ok(developerIdentityArguments.includes(`SPARKLE_PUBLIC_ED_KEY=${VALID_PUBLIC_ED_KEY}`));
+  assert.ok(releaseArguments.includes(`APPLE_SIGNING_IDENTITY=${releaseSigned.identity}`));
+  assert.ok(releaseArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  assert.ok(releaseArguments.includes("APPLE_TEAM_ID=TEAM123456"));
+  assert.ok(releaseArguments.includes("APP_COPYRIGHT=© 2026 Example LLC"));
+  assert.ok(releaseArguments.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
+  assert.ok(!releaseArguments.some((argument) => argument.startsWith("SPARKLE_PUBLIC_ED_KEY=")), "the key is project.yml's");
+  assert.ok(!releaseArguments.some((argument) => /^(CODE_SIGN_IDENTITY|DEVELOPMENT_TEAM)=/.test(argument)), "set for every target");
+
+  const developmentArguments = buildXcodebuildArguments({
+    signing: { identity: "FEDCBA9876543210FEDCBA9876543210FEDCBA98", timestamp: false },
+  });
+  assert.ok(developmentArguments.includes("APPLE_SIGNING_IDENTITY=FEDCBA9876543210FEDCBA9876543210FEDCBA98"));
+  assert.ok(!developmentArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  assert.ok(!developmentArguments.some((argument) => argument.startsWith("APPLE_TEAM_ID=")));
+  assert.throws(() => buildXcodebuildArguments({ signing: { identity: "" } }), /never signed ad hoc/);
+
+  assert.deepEqual(codesignArguments(releaseSigned, "/tmp/A.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate", { preserveEntitlements: true }), [
+    "--force",
+    "--options",
+    "runtime",
+    "--timestamp",
+    "--preserve-metadata=entitlements",
+    "--sign",
+    releaseSigned.identity,
+    "/tmp/A.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate",
+  ]);
+  assert.deepEqual(codesignArguments({ identity: "FEDCBA9876543210FEDCBA9876543210FEDCBA98", timestamp: false }, "/tmp/A.app"), [
+    "--force",
+    "--options",
+    "runtime",
+    "--timestamp=none",
+    "--sign",
+    "FEDCBA9876543210FEDCBA9876543210FEDCBA98",
+    "/tmp/A.app",
+  ]);
 
   const order = sparkleInnerSigningOrder("/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/");
   assert.deepEqual(order, [
@@ -190,6 +226,83 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
     "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app",
     "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework",
   ]);
+});
+
+test("signing takes the identity and team from the environment, an Apple Development identity when unset, and never signs ad hoc", () => {
+  const identities = parseCodeSigningIdentities(
+    [
+      '  1) 1111111111111111111111111111111111111111 "Apple Development: someone@example.com (PERSONAL01)"',
+      '  2) 2222222222222222222222222222222222222222 "Developer ID Application: Example LLC (TEAM123456)"',
+      "     2 valid identities found",
+      "",
+    ].join("\n"),
+  );
+  assert.deepEqual(identities, [
+    { hash: "1111111111111111111111111111111111111111", name: "Apple Development: someone@example.com (PERSONAL01)" },
+    { hash: "2222222222222222222222222222222222222222", name: "Developer ID Application: Example LLC (TEAM123456)" },
+  ]);
+
+  assert.deepEqual(developmentSigning({ environment: {}, identities }), {
+    identity: "1111111111111111111111111111111111111111",
+    name: "Apple Development: someone@example.com (PERSONAL01)",
+    team: undefined,
+    timestamp: false,
+  });
+  assert.deepEqual(
+    developmentSigning({
+      environment: { APPLE_SIGNING_IDENTITY: "Developer ID Application: Example LLC (TEAM123456)", APPLE_TEAM_ID: "TEAM123456" },
+      identities,
+    }),
+    {
+      identity: "2222222222222222222222222222222222222222",
+      name: "Developer ID Application: Example LLC (TEAM123456)",
+      team: "TEAM123456",
+      timestamp: false,
+    },
+  );
+  assert.throws(() => developmentSigning({ environment: {}, identities: identities.slice(1) }), /never signed ad hoc/);
+  assert.throws(
+    () => developmentSigning({ environment: { APPLE_SIGNING_IDENTITY: "Developer ID Application: Other (OTHER12345)" }, identities }),
+    /no valid identity/,
+  );
+
+  const releaseEnvironment = {
+    APPLE_SIGNING_IDENTITY: "Developer ID Application: Example LLC (TEAM123456)",
+    APPLE_TEAM_ID: "TEAM123456",
+    APPLE_NOTARY_PROFILE: "memorysynchub",
+  };
+  assert.deepEqual(releaseSigningProblems({ environment: releaseEnvironment, identities, notaryProfileProblem: null }), []);
+  assert.deepEqual(releaseSigning({ environment: releaseEnvironment, identities }), {
+    identity: "2222222222222222222222222222222222222222",
+    name: "Developer ID Application: Example LLC (TEAM123456)",
+    team: "TEAM123456",
+    timestamp: true,
+    notaryProfile: "memorysynchub",
+  });
+
+  const unset = releaseSigningProblems({ environment: {}, identities, notaryProfileProblem: null });
+  assert.equal(unset.length, 3);
+  assert.match(unset[0], /^APPLE_SIGNING_IDENTITY is unset/);
+  assert.match(unset[1], /^APPLE_TEAM_ID is unset/);
+  assert.match(unset[2], /^APPLE_NOTARY_PROFILE is unset/);
+
+  const development = releaseSigningProblems({
+    environment: { ...releaseEnvironment, APPLE_SIGNING_IDENTITY: "Apple Development: someone@example.com (PERSONAL01)" },
+    identities,
+    notaryProfileProblem: "No Keychain password item found for profile: memorysynchub",
+  });
+  assert.deepEqual(development, [
+    'APPLE_SIGNING_IDENTITY is "Apple Development: someone@example.com (PERSONAL01)"; a release is signed with a "Developer ID Application:" identity.',
+    'APPLE_NOTARY_PROFILE "memorysynchub" cannot be used: No Keychain password item found for profile: memorysynchub',
+  ]);
+  assert.match(
+    releaseSigningProblems({ environment: { ...releaseEnvironment, APPLE_TEAM_ID: "OTHER12345" }, identities, notaryProfileProblem: null }).join(),
+    /not of the team APPLE_TEAM_ID names/,
+  );
+  assert.match(
+    releaseSigningProblems({ environment: releaseEnvironment, identities: identities.slice(0, 1), notaryProfileProblem: null }).join(),
+    /no valid identity in the keychain/,
+  );
 });
 
 /** The scripts that make a release, each of which reads its command line by its own table of options and usage text. */

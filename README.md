@@ -234,8 +234,8 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   saves under the browser's own access to it; a store an earlier version made in
   `~/Downloads/ulb` is no longer looked for, and is chosen as any other folder is. A
   folder chosen in the Desktop, Documents or iCloud Drive is guarded: macOS asks
-  the application once, and may ask the browser once when it first saves there. While
-  the application is signed ad hoc, macOS asks again after each new build.
+  the application once, and may ask the browser once when it first saves there. Builds
+  signed with the same certificate keep that access; a build signed with another asks again.
 - In a Chromium browser with the extension loaded: right-click and open Save with
   reaction. A greyed heading names what will be saved (Save image, Save video, Save
   selected text or Save page) and the reactions follow it. On a link, Save link and Save image behind
@@ -507,8 +507,13 @@ xcodegen generate
 ```
 
 ```bash
-xcodebuild -project UniversalLikeButton.xcodeproj -scheme UniversalLikeButton -derivedDataPath build -quiet build
+xcodebuild -project UniversalLikeButton.xcodeproj -scheme UniversalLikeButton -derivedDataPath build -quiet \
+  APPLE_SIGNING_IDENTITY="$(node Scripts/signing-identity.mjs)" build
 ```
+
+The application is signed with the Hardened Runtime by `APPLE_SIGNING_IDENTITY`, or when it is
+unset by the first `Apple Development` identity in the keychain; with neither the build fails,
+as it is never signed ad hoc. `APPLE_TEAM_ID` sets the team when it is exported.
 
 ```bash
 open "build/Build/Products/Debug/Universal Like Button.app"
@@ -518,7 +523,7 @@ open "build/Build/Products/Debug/Universal Like Button.app"
 node Scripts/package-macos.mjs
 ```
 
-`Scripts/package-macos.mjs` builds the `.app`, verifies embedded Sparkle frameworks, optionally runs inside-out Developer ID signing and `notarytool` stapling, and writes `build/release/UniversalLikeButton-<version>.dmg`; `Scripts/generate-appcast.mjs` creates the Ed25519-signed Sparkle 2 `appcast.xml`.
+`Scripts/package-macos.mjs` builds the `.app`, verifies embedded Sparkle frameworks, signs it inside out with the Hardened Runtime, and writes `build/release/UniversalLikeButton-<version>.dmg`. With `--release` it signs with Developer ID, notarizes and staples the disk image, then writes the Ed25519-signed Sparkle 2 `appcast.xml` (see [RELEASE.md](RELEASE.md)); `Scripts/generate-appcast.mjs` writes an appcast on its own.
 
 ```bash
 swift test
@@ -627,7 +632,7 @@ the browser tests use both, and leave a person's store and settings alone.
 | `Sources/LikeButtonHost` | The browser's native messaging host (`Protocol/`, `Host/`, and `Commands/`): v2 request/reply framing, fetching of images and videos, answers to the extension's requests, OS-locked `settings.json` state, registration with browsers, Model Context Protocol server, store export, and the writing of the page's generated files (`generate-page-assets`). Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host, plus `generate-page-assets`, `export`, and `serve-mcp`. |
 | `Sources/LikeButtonMacOS` | Organized into `Application/`, `Button/`, `History/`, `Settings/`, `Picker/`, `Icons/`, and `Shared/`: pasteboard reading, floating panel and drop view, history window and thumbnails, Getting Started and the applying of a starting setup, settings panes (the Archive pane among them), reaction picker and button card, reaction/Tabler/Fluent drawing, folder watcher, menu bar item, global hotkey, and the entry points of the host and the store's commands. |
-| `Scripts` | Helper scripts, among them `lib/projectMetadata.mjs` and `lib/commandLine.mjs`, `render_icons.swift` (macOS `AppIcon`, page favicon, and extension icons), `package-extension.mjs`, `package-macos.mjs`, `package-linux.sh`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, `list_panel_windows.swift`, the ESM imports of the Tabler icons and Fluent UI Emoji, and verification (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
+| `Scripts` | Helper scripts, among them `lib/projectMetadata.mjs` and `lib/commandLine.mjs`, `render_icons.swift` (macOS `AppIcon`, page favicon, and extension icons), `package-extension.mjs`, `package-macos.mjs`, `signing-identity.mjs`, `package-linux.sh`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, `list_panel_windows.swift`, the ESM imports of the Tabler icons and Fluent UI Emoji, and verification (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
 | `Application` | The application target: its entry point, which starts `LikeButtonMacOS` with Sparkle as its updater (`SparkleUpdateDriver.swift`), its `Info.plist` and its icon. |
 | `Tests` | The Swift suites: `LikeButtonCoreTests`, `LikeButtonHostTests`, and `LikeButtonMacOSTests`, which is declared only when the package is built on a Mac. |
@@ -645,7 +650,7 @@ the browser tests use both, and leave a person's store and settings alone.
   Screen Recording.
 - **Distribution:** direct download, Developer ID signed and notarized, outside the
   Mac App Store sandbox, so the later tier can read other applications' interface
-  elements. Builds are signed ad hoc until then.
+  elements. Until then builds are signed with an Apple Development certificate.
 - **Store: the folders are the source of truth.** One folder per reaction, named by its
   emoji and title, and one ordinary file per item, named by the minute it was saved and its title.
   There is no database or index to fall out of step with the folder: the history is

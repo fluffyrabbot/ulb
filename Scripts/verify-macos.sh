@@ -16,7 +16,10 @@ cd "$repository"
 swift test
 xcodegen generate
 derived="$repository/.build/xcode"
-xcodebuild -project UniversalLikeButton.xcodeproj -scheme UniversalLikeButton -derivedDataPath "$derived" -configuration Debug -quiet build
+# Signed with APPLE_SIGNING_IDENTITY, or the keychain's Apple Development identity; never ad hoc.
+identity=$(node Scripts/signing-identity.mjs)
+xcodebuild -project UniversalLikeButton.xcodeproj -scheme UniversalLikeButton -derivedDataPath "$derived" -configuration Debug -quiet \
+    APPLE_SIGNING_IDENTITY="$identity" build
 
 removes_node_modules=false
 cleanup() {
