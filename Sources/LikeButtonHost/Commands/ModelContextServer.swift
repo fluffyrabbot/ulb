@@ -79,19 +79,38 @@ package struct ModelContextServer: Sendable {
     let version: String
     /// The calendar a day given to a search is a day of: the person's own.
     let calendar: Calendar
+    let capabilities: ProCapabilities
+    let mcpAdvanced: any MCPAdvancedProviding
 
     package init(
         resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
         version: String,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        capabilities: ProCapabilities = .openSource,
+        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider()
     ) {
         self.resolveStore = resolveStore
         self.version = version
         self.calendar = calendar
+        self.capabilities = capabilities
+        self.mcpAdvanced = mcpAdvanced
     }
 
-    package init(store: ItemStore, isStoreMissing: Bool = false, version: String, calendar: Calendar = .current) {
-        self.init(resolveStore: { (store, isStoreMissing) }, version: version, calendar: calendar)
+    package init(
+        store: ItemStore,
+        isStoreMissing: Bool = false,
+        version: String,
+        calendar: Calendar = .current,
+        capabilities: ProCapabilities = .openSource,
+        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider()
+    ) {
+        self.init(
+            resolveStore: { (store, isStoreMissing) },
+            version: version,
+            calendar: calendar,
+            capabilities: capabilities,
+            mcpAdvanced: mcpAdvanced
+        )
     }
 
     /// Answers each line of standard input on standard output until input ends.

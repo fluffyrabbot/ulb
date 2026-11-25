@@ -14,6 +14,7 @@ final class ApplicationParts {
     let settings: HostSettingsStore
     let preferences: Preferences
     let desktop: Desktop
+    let capabilities: ProCapabilities
     let catalog: ReactionCatalog
     let captureController: CaptureController
     let history: History
@@ -47,11 +48,13 @@ final class ApplicationParts {
         settings: HostSettingsStore,
         preferences: Preferences,
         desktop: Desktop = .live,
-        updateDriver: (any UpdateDriver)? = nil
+        updateDriver: (any UpdateDriver)? = nil,
+        capabilities: ProCapabilities = .openSource
     ) {
         self.settings = settings
         self.preferences = preferences
         self.desktop = desktop
+        self.capabilities = capabilities
 
         let store = ItemStore(rootDirectory: storeDirectory)
         self.store = store

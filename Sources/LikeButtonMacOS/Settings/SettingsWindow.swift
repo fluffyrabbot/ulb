@@ -79,6 +79,7 @@ final class SettingsWindow: NSWindow {
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
+        license: any LicenseProviding = NoOpLicenseProvider(),
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         isClipboardShortcutAvailable: Bool = true,
         desktop: Desktop = .live,
@@ -125,6 +126,7 @@ final class SettingsWindow: NSWindow {
                         storeLocation: storeLocation,
                         loginItem: loginItemController,
                         updates: updateController,
+                        license: license,
                         isClipboardShortcutAvailable: isClipboardShortcutAvailable
                     ),
                     as: pane

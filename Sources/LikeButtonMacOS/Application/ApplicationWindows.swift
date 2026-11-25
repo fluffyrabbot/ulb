@@ -176,6 +176,7 @@ final class ApplicationWindows {
                 rates: parts.rates,
                 loginItemController: parts.loginItemController,
                 updateController: parts.updateController,
+                license: parts.capabilities.license,
                 registrationStatus: ApplicationParts.currentRegistrationStatus,
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                 desktop: parts.desktop,

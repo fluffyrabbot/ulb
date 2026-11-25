@@ -7,8 +7,27 @@ import OSLog
 /// Starts the menu bar application, the native messaging host when a browser started
 /// the executable, or a command that reads the store (see `StoreCommand`). Does not return.
 @MainActor
-public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil) -> Never {
+public func runApplication(
+    makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil,
+    makeProCapabilities: ((URL) -> ProCapabilities)? = nil
+) -> Never {
     let settings = HostSettingsStore.resolved()
+    let capabilities = makeProCapabilities?(settings.file.deletingLastPathComponent()) ?? .openSource
+    runApplication(
+        settings: settings,
+        capabilities: capabilities,
+        mcpAdvanced: NoOpMCPAdvancedProvider(),
+        makeUpdateDriver: makeUpdateDriver
+    )
+}
+
+@MainActor
+package func runApplication(
+    settings: HostSettingsStore,
+    capabilities: ProCapabilities,
+    mcpAdvanced: any MCPAdvancedProviding,
+    makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil
+) -> Never {
     let arguments = CommandLine.arguments
     if StoreCommand.isNamed(in: arguments) {
         let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
@@ -16,6 +35,8 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
             let status = StoreCommand.run(
                 arguments: arguments,
                 programName: programName,
+                capabilities: capabilities,
+                mcpAdvanced: mcpAdvanced,
                 storeDirectory: {
                     let location = StoreLocationSetting(settings: settings).resolve()
                     if case .missing(let directory) = location { return (directory, true) }
@@ -36,6 +57,8 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
                 arguments: arguments,
                 programName: programName,
                 host: NativeMessagingHost.live(settings: settings),
+                capabilities: capabilities,
+                mcpAdvanced: mcpAdvanced,
                 storeDirectory: {
                     let location = StoreLocationSetting(settings: settings).resolve()
                     if case .missing(let directory) = location { return (directory, true) }
@@ -58,7 +81,12 @@ public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil)
         guard let directory = StoreFolderPanel.directoryForMissingStore(missing, setting: setting) else { exit(0) }
         storeDirectory = directory
     }
-    let controller = ApplicationController(storeDirectory: storeDirectory, settings: settings, updateDriver: makeUpdateDriver?())
+    let controller = ApplicationController(
+        storeDirectory: storeDirectory,
+        settings: settings,
+        updateDriver: makeUpdateDriver?(),
+        capabilities: capabilities
+    )
     application.delegate = controller
     application.setActivationPolicy(.accessory)
     application.run()
@@ -76,9 +104,18 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var clipboardHotkey: GlobalHotkey?
     private var shortcutMonitor: Any?
 
-    init(storeDirectory: URL, settings: HostSettingsStore, updateDriver: (any UpdateDriver)?) {
+    init(
+        storeDirectory: URL,
+        settings: HostSettingsStore,
+        updateDriver: (any UpdateDriver)?,
+        capabilities: ProCapabilities = .openSource
+    ) {
         parts = ApplicationParts(
-            storeDirectory: storeDirectory, settings: settings, preferences: Preferences(), updateDriver: updateDriver
+            storeDirectory: storeDirectory,
+            settings: settings,
+            preferences: Preferences(),
+            updateDriver: updateDriver,
+            capabilities: capabilities
         )
         windows = ApplicationWindows(parts: parts)
         super.init()
