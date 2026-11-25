@@ -1,12 +1,14 @@
 // Reactions editor with fine-grained updates that keep active text fields intact.
 
 import { MAXIMUM_REACTION_COUNT, SYMBOL_CHOICES, folderName } from "../demonstrationStore.js";
+import { codeOfReactionSet, reactionSetOfReactions } from "../reactionSet.js";
 import { countText, element, elementOf, iconElement, revokePicture, symbolElement } from "./elements.js";
 
-export function mountReactionEditor({ doc, store, notice }) {
+export function mountReactionEditor({ doc, store, notice, win = doc.defaultView ?? globalThis.window }) {
   const editorRowsElement = doc.getElementById("editor-rows");
   const editorCountElement = doc.getElementById("editor-count");
   const addReactionElement = doc.getElementById("add-reaction");
+  const shareButtonElement = doc.getElementById("share-button");
   const styleButtons = [...doc.querySelectorAll(".editor-style button")];
   let reactionChoosingSymbol = null;
 
@@ -130,6 +132,25 @@ export function mountReactionEditor({ doc, store, notice }) {
     const title = editorRowsElement.querySelector(`[data-reaction="${reaction.id}"] .editor-title`);
     title?.focus({ preventScroll: true });
     title?.select();
+  });
+
+  shareButtonElement?.addEventListener("click", async () => {
+    const code = codeOfReactionSet(reactionSetOfReactions(store.reactions));
+    const fragment = `#set=${code}`;
+    if (win?.location) {
+      win.location.hash = fragment;
+    }
+    const shareURL = win?.location?.href ?? fragment;
+    try {
+      if (win?.navigator?.clipboard?.writeText) {
+        await win.navigator.clipboard.writeText(shareURL);
+        notice.show("Copied link to share this button");
+        return;
+      }
+    } catch {
+      // Fall back to the fragment in the address bar when clipboard access is refused.
+    }
+    notice.show("Share link ready in the address bar");
   });
 
   for (const button of styleButtons) {

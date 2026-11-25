@@ -322,6 +322,7 @@ button.menu-row:hover, button.menu-row:focus-visible { background: var(--selecti
 .editor-choice .symbol { font-size: 22px; }
 .editor-choice .symbol .icon { width: 22px; height: 22px; }
 .editor-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.editor-foot-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .editor-count { color: var(--text-secondary); font-size: 14px; }
 @media (max-width: 420px) {
   .editor-items { display: none; }

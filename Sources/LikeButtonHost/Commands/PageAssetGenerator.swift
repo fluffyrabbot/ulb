@@ -16,7 +16,8 @@ package enum PageAssetGenerator {
         "thumb-up", "heart", "star", "bookmark", "mood-happy", "mood-smile", "flame", "bulb", "pin",
         "confetti", "eye", "circle-check", "music", "rocket", "books", "plane", "camera", "pizza",
         "download", "photo", "movie", "link", "file", "file-text", "folder", "search", "plus", "trash",
-        "puzzle", "chevron-right", "lock", "cloud-off", "hand-move", "layout-grid", "brand-github", "brand-chrome",
+        "puzzle", "chevron-right", "lock", "cloud-off", "hand-move", "layout-grid", "terminal", "share",
+        "brand-github", "brand-chrome",
     ]
 
     package static func renderTablerIconPaths() throws -> String {

@@ -458,6 +458,23 @@ for (const engine of engines) {
       await closePage(page);
     });
 
+    test(`the AI/MCP section is shown and Share this button builds a #set= link (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      const ai = page.locator("#ai");
+      assert.equal(await ai.isVisible(), true);
+      assert.match(await ai.textContent(), /serve-mcp/);
+
+      const share = page.getByRole("button", { name: "Share this button" });
+      await share.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await share.click();
+      await page.waitForFunction(() => location.hash.startsWith("#set="));
+      assert.equal(await page.evaluate(() => location.hash), "#set=1.0.1.2.3.4.5");
+      await page.locator("#shared-set").waitFor({ state: "visible" });
+      assert.equal(await page.locator("#shared-set-heading").textContent(), "The Enthusiast");
+      await assertFitsWidth(page, width);
+      await closePage(page);
+    });
+
     test(`the downloads say they are not published until they have an address (${label})`, { skip }, async () => {
       const page = await openPage(width);
       const downloads = page.locator('[data-release-link="diskImageAddress"]');
