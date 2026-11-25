@@ -13,8 +13,8 @@ final class ApplicationWindows {
     private(set) var panel: ReactionPanel?
     private var historyWindow: NSWindow?
     private var settingsWindow: SettingsWindow?
-    private var gettingStartedWindow: GettingStartedWindow?
-    private var reactionPickerWindow: ReactionPickerWindow?
+    private(set) var gettingStartedWindow: GettingStartedWindow?
+    private(set) var reactionPickerWindow: ReactionPickerWindow?
     private var isTellingOfFailedSave = false
 
     init(parts: ApplicationParts) {
@@ -70,21 +70,22 @@ final class ApplicationWindows {
         parts.buttonOrientation.orientationDidChange = { [weak panel] orientation in
             panel?.orientation = orientation
         }
-        panel.orderFrontRegardless()
+        if parts.preferences.isButtonVisible {
+            panel.orderFrontRegardless()
+        }
         self.panel = panel
     }
 
-    func showGettingStartedAtFirstLaunch() {
+    func showGettingStartedAtFirstLaunch(registeringBrowsers: Bool = true) {
         guard !parts.preferences.hasShownGettingStarted else { return }
-        parts.registerAtFirstLaunch()
+        if registeringBrowsers {
+            parts.registerAtFirstLaunch()
+        }
         showGettingStarted()
-        // A person whose store is as it was made is asked for their reactions
-        // first, unless the application was opened with a set to offer, whose
-        // window is then put before Getting Started again.
+        // If opened via a shared `#set=` deep link before first-launch UI settled, keep
+        // that offered set visible in front; otherwise leave Getting Started unobscured.
         if let window = reactionPickerWindow, window.isVisible {
             window.bringToFront()
-        } else {
-            showReactionPicker(onlyIfStoreIsUntouched: true)
         }
         parts.preferences.hasShownGettingStarted = true
     }
@@ -102,6 +103,7 @@ final class ApplicationWindows {
         } else {
             panel.orderFrontRegardless()
         }
+        parts.preferences.isButtonVisible = panel.isVisible
     }
 
     /// Saves the clipboard under a reaction, or beeps when the clipboard holds nothing
