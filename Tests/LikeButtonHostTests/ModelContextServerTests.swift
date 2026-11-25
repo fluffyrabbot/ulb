@@ -37,10 +37,9 @@ import Testing
         let text = try #require(content.first?["text"] as? String)
         // A tool that refuses says why in its text, which is then no JSON.
         #expect(result["isError"] == nil, "the tool refused: \(text)")
-        let parsed = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-        let structured = try #require(result["structuredContent"] as? [String: Any])
-        #expect(NSDictionary(dictionary: parsed) == NSDictionary(dictionary: structured))
-        return structured
+        #expect(!text.isEmpty)
+        #expect(!text.hasPrefix("{"))
+        return try #require(result["structuredContent"] as? [String: Any])
     }
 
     func errorText(_ result: [String: Any]) throws -> String {
@@ -242,5 +241,65 @@ import Testing
         for tool in ["reactions", "items", "item"] {
             #expect(try errorText(call(server, tool, ["id": "x"])).contains("is not there"))
         }
+    }
+
+    @Test func dynamicStoreResolutionFollowsStoreChangesAndDefaultLimitIsTwentyFive() throws {
+        let first = try TemporaryStore()
+        let second = try TemporaryStore()
+        for index in 0..<26 {
+            _ = try first.store.save(
+                Capture(content: .text("item \(index)")), reaction: like, method: .drop, date: date.addingTimeInterval(Double(index))
+            )
+        }
+        _ = try second.store.save(Capture(content: .text("moved here")), reaction: love, method: .drop, date: date)
+
+        final class Box: @unchecked Sendable {
+            var current: (store: ItemStore, isStoreMissing: Bool)
+            init(_ current: (ItemStore, Bool)) { self.current = current }
+        }
+        let box = Box((first.store, true))
+        let dynamicServer = ModelContextServer(resolveStore: { box.current }, version: "1.2.3", calendar: utc)
+
+        #expect(try errorText(call(dynamicServer, "items")).contains("is not there"))
+
+        box.current = (first.store, false)
+        let firstPage = try structured(call(dynamicServer, "items"))
+        #expect(firstPage["total"] as? Int == 26)
+        #expect((firstPage["items"] as? [[String: Any]])?.count == 25)
+
+        box.current = (second.store, false)
+        let movedPage = try structured(call(dynamicServer, "items"))
+        #expect(movedPage["total"] as? Int == 1)
+        let movedItems = try #require(movedPage["items"] as? [[String: Any]])
+        #expect(movedItems.first?["text"] as? String == "moved here")
+    }
+
+    @Test func itemHonorsIncludeImageAndExplainsOmittedImages() throws {
+        let temporary = try TemporaryStore()
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
+        let small = try temporary.store.save(
+            Capture(content: .image(png, typeIdentifier: "public.png")), reaction: love, method: .drop, date: date
+        )
+        let tiff = Data([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00])
+        let unsupported = try temporary.store.save(
+            Capture(content: .image(tiff, typeIdentifier: "public.tiff")), reaction: love, method: .drop, date: date.addingTimeInterval(1)
+        )
+        let oversizedPNG = png + Data(count: ModelContextServer.maximumPictureSize + 1024)
+        let oversized = try temporary.store.save(
+            Capture(content: .image(oversizedPNG, typeIdentifier: "public.png")), reaction: love, method: .drop, date: date.addingTimeInterval(2)
+        )
+        let server = server(temporary)
+
+        let skipped = try call(server, "item", ["id": small.id.rawValue, "includeImage": false])
+        #expect((skipped["content"] as? [[String: Any]])?.count == 1)
+        #expect(try structured(skipped)["imageOmittedReason"] == nil)
+
+        let unsupportedResult = try call(server, "item", ["id": unsupported.id.rawValue])
+        #expect((unsupportedResult["content"] as? [[String: Any]])?.count == 1)
+        #expect((try structured(unsupportedResult)["imageOmittedReason"] as? String)?.contains("not supported") == true)
+
+        let oversizedResult = try call(server, "item", ["id": oversized.id.rawValue])
+        #expect((oversizedResult["content"] as? [[String: Any]])?.count == 1)
+        #expect((try structured(oversizedResult)["imageOmittedReason"] as? String)?.contains("exceeds") == true)
     }
 }

@@ -79,6 +79,9 @@ package enum BrowserIntegration {
         ),
         Browser(name: "Chromium", profileDirectory: "Chromium", hostDirectories: ["Chromium/NativeMessagingHosts"]),
         Browser(name: "Microsoft Edge", profileDirectory: "Microsoft Edge", hostDirectories: ["Microsoft Edge/NativeMessagingHosts"]),
+        Browser(name: "Arc", profileDirectory: "Arc/User Data", hostDirectories: ["Arc/User Data/NativeMessagingHosts"]),
+        Browser(name: "Vivaldi", profileDirectory: "Vivaldi", hostDirectories: ["Vivaldi/NativeMessagingHosts"]),
+        Browser(name: "Opera", profileDirectory: "com.operasoftware.Opera", hostDirectories: ["com.operasoftware.Opera/NativeMessagingHosts"]),
     ]
 
     /// The browsers of Linux, whose support directory is the person's configuration

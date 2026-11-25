@@ -60,7 +60,7 @@ package struct ModelContextServer: Sendable {
     /// for one of them is answered in it, and any other in the newest.
     package static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     /// How many items a search gives when it is not told, and the most it gives at once.
-    static let defaultItemLimit = 50
+    static let defaultItemLimit = 25
     static let maximumItemLimit = 200
     /// The most characters of a text item's text a search gives; `item` gives it whole.
     static let listedTextLimit = 1000
@@ -75,18 +75,23 @@ package struct ModelContextServer: Sendable {
     /// The largest single JSON-RPC line accepted on standard input.
     static let maximumLineBytes = 10 * 1024 * 1024
 
-    let store: ItemStore
-    /// Whether the store's folder is one the person chose that is not there.
-    let isStoreMissing: Bool
+    let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
     let version: String
     /// The calendar a day given to a search is a day of: the person's own.
     let calendar: Calendar
 
-    package init(store: ItemStore, isStoreMissing: Bool = false, version: String, calendar: Calendar = .current) {
-        self.store = store
-        self.isStoreMissing = isStoreMissing
+    package init(
+        resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
+        version: String,
+        calendar: Calendar = .current
+    ) {
+        self.resolveStore = resolveStore
         self.version = version
         self.calendar = calendar
+    }
+
+    package init(store: ItemStore, isStoreMissing: Bool = false, version: String, calendar: Calendar = .current) {
+        self.init(resolveStore: { (store, isStoreMissing) }, version: version, calendar: calendar)
     }
 
     /// Answers each line of standard input on standard output until input ends.
@@ -334,7 +339,8 @@ package struct ModelContextServer: Sendable {
                 description: """
                     Gives one item by its identifier, as the items tool gives it: everything \
                     known of it, a text item's whole text, and an image's picture where it is \
-                    PNG, JPEG, GIF or WebP and at most \(maximumPictureSize / 1024 / 1024) MB.
+                    PNG, JPEG, GIF or WebP and at most \(maximumPictureSize / 1024 / 1024) MB \
+                    (unless includeImage is false).
                     """,
                 inputSchema: .object([
                     "type": .string("object"),
@@ -342,6 +348,10 @@ package struct ModelContextServer: Sendable {
                         "id": .object([
                             "type": .string("string"),
                             "description": .string("The item's identifier: its reaction's folder and its file name."),
+                        ]),
+                        "includeImage": .object([
+                            "type": .string("boolean"),
+                            "description": .string("Whether to attach the image content block for supported images; true if not given."),
                         ]),
                     ]),
                     "required": .array([.string("id")]),
@@ -352,11 +362,12 @@ package struct ModelContextServer: Sendable {
         ]
     }
 
-    /// The result of a tool call: what was found as JSON, both as text and as
-    /// structured content, or what went wrong, which the assistant is told as a result
-    /// marked an error so it may try otherwise.
+    /// The result of a tool call: a concise plain-text summary paired with structured
+    /// JSON, or what went wrong, which the assistant is told as a result marked an error
+    /// so it may try otherwise.
     private func call(_ name: String, arguments: [String: JSONValue]) -> ToolResult {
         do {
+            let (store, isStoreMissing) = resolveStore()
             if isStoreMissing {
                 throw ToolFailure(
                     "The folder the items are kept in, \(store.rootDirectory.nativePath), is not there. It may be on a disk not connected."
@@ -367,11 +378,13 @@ package struct ModelContextServer: Sendable {
             }
             switch name {
             case "reactions":
-                return try Self.success(reactions())
+                let list = reactions(in: store)
+                return try Self.success(list, summary: Self.reactionsSummary(list))
             case "items":
-                return try Self.success(items(of: store.snapshot(), arguments: arguments))
+                let list = try items(of: store.snapshot(), store: store, arguments: arguments)
+                return try Self.success(list, summary: Self.itemsSummary(list))
             default:
-                return try item(arguments: arguments)
+                return try item(in: store, arguments: arguments)
             }
         } catch let failure as ToolFailure {
             return ToolResult(content: [.text(failure.message)], structuredContent: nil, isError: true)
@@ -411,8 +424,29 @@ package struct ModelContextServer: Sendable {
         var items: [ItemDescription]
     }
 
-    /// Reads reactions, groups, and folder item counts without loading item metadata/text payloads.
+    struct ItemDetail: Encodable {
+        var description: ItemDescription
+        var imageOmittedReason: String?
+
+        func encode(to encoder: Encoder) throws {
+            try description.encode(to: encoder)
+            if let imageOmittedReason {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(imageOmittedReason, forKey: .imageOmittedReason)
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case imageOmittedReason
+        }
+    }
+
     func reactions() -> ReactionList {
+        reactions(in: resolveStore().store)
+    }
+
+    /// Reads reactions, groups, and folder item counts without loading item metadata/text payloads.
+    func reactions(in store: ItemStore) -> ReactionList {
         let reactions = store.reactions()
         let summaries = reactions.map { reaction in
             ReactionSummary(
@@ -434,7 +468,7 @@ package struct ModelContextServer: Sendable {
         return ReactionList(reactions: summaries, groups: groups)
     }
 
-    private func items(of snapshot: StoreSnapshot, arguments: [String: JSONValue]) throws -> ItemList {
+    private func items(of snapshot: StoreSnapshot, store: ItemStore, arguments: [String: JSONValue]) throws -> ItemList {
         var query = ItemQuery()
         if let words = try Self.string("words", in: arguments) {
             query.words = words.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -476,23 +510,38 @@ package struct ModelContextServer: Sendable {
     }
 
     /// One item, found among those its reaction's folder lists: no other file is reached.
-    private func item(arguments: [String: JSONValue]) throws -> ToolResult {
+    private func item(in store: ItemStore, arguments: [String: JSONValue]) throws -> ToolResult {
         guard let id = try Self.string("id", in: arguments) else {
             throw ToolFailure("The item tool is given an item's id.")
         }
+        let includeImage = try Self.boolean("includeImage", in: arguments) ?? true
         guard let found = store.item(id: ItemID(id)) else {
             throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
         }
         let description = ItemDescription(
             item: found.item, reaction: found.reaction, store: store, fileSize: found.fileSize
         )
-        var result = try Self.success(description)
-        if case .image(let fileName) = found.item.payload,
-           let mediaType = Self.pictureMediaTypes[(fileName as NSString).pathExtension.lowercased()],
-           let size = found.fileSize, size <= Self.maximumPictureSize,
-           let picture = try? Data(contentsOf: store.fileURL(of: found.item))
-        {
-            result.content.append(.image(data: picture.base64EncodedString(), mimeType: mediaType))
+        var attachedImage: ToolContent?
+        var omittedReason: String?
+        if case .image(let fileName) = found.item.payload, includeImage {
+            if let mediaType = Self.pictureMediaTypes[(fileName as NSString).pathExtension.lowercased()] {
+                if let size = found.fileSize, size <= Self.maximumPictureSize {
+                    if let picture = try? Data(contentsOf: store.fileURL(of: found.item)) {
+                        attachedImage = .image(data: picture.base64EncodedString(), mimeType: mediaType)
+                    } else {
+                        omittedReason = "The image file could not be read."
+                    }
+                } else {
+                    omittedReason = "The image exceeds the \(Self.maximumPictureSize / 1024 / 1024) MB inline limit."
+                }
+            } else {
+                omittedReason = "The image format is not supported for inline previews."
+            }
+        }
+        let detail = ItemDetail(description: description, imageOmittedReason: omittedReason)
+        var result = try Self.success(detail, summary: Self.itemSummary(detail, hasImageBlock: attachedImage != nil))
+        if let attachedImage {
+            result.content.append(attachedImage)
         }
         return result
     }
@@ -537,13 +586,41 @@ package struct ModelContextServer: Sendable {
         return number
     }
 
+    private static func boolean(_ name: String, in arguments: [String: JSONValue]) throws -> Bool? {
+        guard let value = arguments[name], value != .null else { return nil }
+        guard case .bool(let flag) = value else { throw ToolFailure("\(name) is true or false.") }
+        return flag
+    }
+
     // MARK: - Messages
 
-    private static func success(_ value: some Encodable) throws -> ToolResult {
+    private static func reactionsSummary(_ list: ReactionList) -> String {
+        let reactionWord = list.reactions.count == 1 ? "reaction" : "reactions"
+        let groupWord = list.groups.count == 1 ? "group" : "groups"
+        return "\(list.reactions.count) \(reactionWord), \(list.groups.count) \(groupWord). See structuredContent for details."
+    }
+
+    private static func itemsSummary(_ list: ItemList) -> String {
+        let itemWord = list.total == 1 ? "item" : "items"
+        return "Showing \(list.items.count) of \(list.total) matching \(itemWord) (offset \(list.offset)). See structuredContent for item details."
+    }
+
+    private static func itemSummary(_ detail: ItemDetail, hasImageBlock: Bool) -> String {
+        let label = detail.description.title ?? detail.description.id
+        var summary = "\(detail.description.kind) item \"\(label)\" under \(detail.description.reaction.title)."
+        if hasImageBlock {
+            summary += " Image attached."
+        } else if let reason = detail.imageOmittedReason {
+            summary += " \(reason)"
+        }
+        return summary
+    }
+
+    private static func success(_ value: some Encodable, summary: String) throws -> ToolResult {
         let data = try encoder.encode(value)
         let structured = try JSONDecoder().decode(JSONValue.self, from: data)
         return ToolResult(
-            content: [.text(String(decoding: data, as: UTF8.self))],
+            content: [.text(summary)],
             structuredContent: structured,
             isError: nil
         )
