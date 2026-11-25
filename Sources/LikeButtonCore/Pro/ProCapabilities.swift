@@ -34,11 +34,13 @@ public struct NoOpEnrichmentReader: EnrichmentReading {
 /// Capability provider for on-device OCR indexing.
 public protocol OCRProviding: Sendable {
     var isAvailable: Bool { get }
+    func recognizeText(at fileURL: URL) async throws -> String?
 }
 
 public struct NoOpOCRProvider: OCRProviding {
     public init() {}
     public var isAvailable: Bool { false }
+    public func recognizeText(at fileURL: URL) async throws -> String? { nil }
 }
 
 /// Capability provider for personal archive import workflows.

@@ -651,6 +651,14 @@ final class History {
         )
     }
 
+    /// Number of additional image matches indexed by on-device OCR when OCR search is gated.
+    var proOnlyOCRMatchCount: Int {
+        query.proOnlyOCRMatchCount(
+            contents: contents, section: section, searchText: searchText,
+            layout: layout, grouping: grouping, sort: sort
+        )
+    }
+
     func details(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
         formatter.details(
             of: item,
