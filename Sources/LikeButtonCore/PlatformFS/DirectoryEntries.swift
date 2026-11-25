@@ -16,6 +16,7 @@ package struct PlatformFileMetadata: Sendable, Equatable {
     package let isPackage: Bool
     package let fileSize: Int?
     package let modificationDate: Date?
+    package let attributeModificationDate: Date?
     package let fallbackDate: Date
 
     init(values: URLResourceValues?) {
@@ -24,9 +25,11 @@ package struct PlatformFileMetadata: Sendable, Equatable {
         #if canImport(Darwin)
         self.isPackage = values?.isPackage ?? false
         let added = values?.addedToDirectoryDate
+        self.attributeModificationDate = values?.attributeModificationDate
         #else
         self.isPackage = false
         let added: Date? = nil
+        self.attributeModificationDate = nil
         #endif
         self.fileSize = isDirectory ? nil : values?.fileSize
         self.modificationDate = values?.contentModificationDate
@@ -48,7 +51,7 @@ package struct PlatformFileMetadata: Sendable, Equatable {
 
     static var itemResourceKeys: Set<URLResourceKey> {
         #if canImport(Darwin)
-        [.isDirectoryKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
+        [.isDirectoryKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey, .attributeModificationDateKey]
         #else
         [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         #endif

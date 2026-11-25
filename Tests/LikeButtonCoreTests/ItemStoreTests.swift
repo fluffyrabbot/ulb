@@ -39,6 +39,7 @@ final class TemporaryStore {
     }
 
     deinit {
+        try? FileManager.default.removeItem(at: store.lock.storeLockFile)
         try? FileManager.default.removeItem(at: directory)
     }
 }
@@ -56,7 +57,8 @@ final class TemporaryStore {
 
     @Test func everyReactionHasAFolderNamedByItsTitle() throws {
         let temporary = try TemporaryStore()
-        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order", ItemStore.storeLockFileName] + Reaction.standard.map(\.folderName).sorted())
+        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order"] + Reaction.standard.map(\.folderName).sorted())
+        #expect(FileManager.default.fileExists(atPath: temporary.store.lock.storeLockFile.path(percentEncoded: false)))
     }
 
     @Test func aNewItemIsOneFileInItsReactionsFolderNamedByDateAndTitle() throws {
@@ -626,5 +628,19 @@ final class TemporaryStore {
         let snapshot = temporary.store.snapshot()
         #expect(ItemQuery(words: ["tail-needle"]).items(of: snapshot).isEmpty)
         #expect(ItemQuery(words: ["tail-needle"]).items(of: snapshot, store: temporary.store).map(\.id) == [saved.id])
+    }
+
+    @Test func itemIdentifiersNormalizeToComposedForm() throws {
+        let temporary = try TemporaryStore()
+        let decomposedName = "cafe\u{301}.txt"
+        let composedName = "caf\u{E9}.txt"
+        let file = temporary.store.folder(of: like).appending(path: decomposedName)
+        try Data("espresso".utf8).write(to: file)
+
+        let items = try temporary.store.items()
+        let loaded = try #require(items.first)
+        #expect(loaded.id.rawValue == "\(like.folderName)/\(composedName)")
+        #expect(temporary.store.item(id: ItemID("\(like.folderName)/\(decomposedName)"))?.item.id == loaded.id)
+        #expect(temporary.store.item(id: ItemID("\(like.folderName)/\(composedName)"))?.item.id == loaded.id)
     }
 }

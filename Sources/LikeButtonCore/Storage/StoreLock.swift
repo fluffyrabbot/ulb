@@ -11,7 +11,7 @@ package struct StoreLock: Sendable {
     let rootDirectory: URL
 
     var incomingDirectory: URL { rootDirectory.appending(path: Self.incomingDirectoryName, directoryHint: .isDirectory) }
-    var storeLockFile: URL { rootDirectory.appending(path: Self.storeLockFileName) }
+    var storeLockFile: URL { PlatformDirectories.lockFile(for: rootDirectory) }
     var moveMarker: URL { rootDirectory.appending(path: Self.moveMarkerName) }
 
     init(rootDirectory: URL) {
@@ -19,7 +19,8 @@ package struct StoreLock: Sendable {
     }
 
     func withLock<Result>(_ body: () throws -> Result) throws -> Result {
-        try FileLock.withLock(at: storeLockFile, body)
+        try FileManager.default.createDirectory(at: storeLockFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return try FileLock.withLock(at: storeLockFile, body)
     }
 
     func withStagingDirectory<T>(_ body: (URL) throws -> T) throws -> T {
