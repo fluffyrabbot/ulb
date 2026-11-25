@@ -592,4 +592,63 @@ for (const width of widths) {
       await page.close();
     }
   });
+
+  test(`diagnostics copies zero-PII page diagnostic JSON (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { id: 42, url: "https://x.com/someone/status/1" },
+    });
+    try {
+      await page.evaluate(() => {
+        window.copiedDiagnostic = null;
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (text) => {
+              window.copiedDiagnostic = text;
+            },
+          },
+        });
+        window.chrome.runtime.getManifest = () => ({ version: "0.1.41" });
+        window.chrome.scripting = {
+          executeScript: async () => [
+            {
+              result: {
+                loadedHelpers: { common: true, watcher: true, xDom: true },
+                counts: {
+                  articles: 3,
+                  shredditPosts: 0,
+                  oldRedditThings: 0,
+                  bskyFeedItems: 0,
+                  youtubeLikeButtons: 0,
+                  githubStarButtons: 0,
+                  pinterestPins: 0,
+                },
+              },
+            },
+          ],
+        };
+      });
+      await page.locator("#diagnostics summary").click();
+      await page.getByRole("button", { name: "Copy page diagnostic" }).click();
+      await page.locator("#diagnostic-status").filter({ hasText: "Copied page diagnostic to clipboard." }).waitFor();
+      const parsed = JSON.parse(await page.evaluate(() => window.copiedDiagnostic));
+      assert.deepEqual(parsed, {
+        extensionVersion: "0.1.41",
+        host: "x.com",
+        loadedHelpers: { common: true, watcher: true, xDom: true },
+        counts: {
+          articles: 3,
+          shredditPosts: 0,
+          oldRedditThings: 0,
+          bskyFeedItems: 0,
+          youtubeLikeButtons: 0,
+          githubStarButtons: 0,
+          pinterestPins: 0,
+        },
+      });
+      await assertFitsWidth(page, width);
+    } finally {
+      await page.close();
+    }
+  });
 }

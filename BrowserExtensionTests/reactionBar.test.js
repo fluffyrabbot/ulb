@@ -300,3 +300,23 @@ test("without leave to read every site, nothing is registered, and the welcome p
     await fresh.close();
   }
 });
+
+test("media bar falls back cleanly when Element.prototype.checkVisibility is unavailable", { skip }, async () => {
+  await standIn();
+  const article = await browser.context.newPage();
+  try {
+    await article.addInitScript(() => {
+      Element.prototype.checkVisibility = undefined;
+    });
+    await article.setViewportSize({ width: 1024, height: 768 });
+    await article.goto(ARTICLE_ADDRESS);
+    await article.waitForLoadState("load");
+    await rightClick(article, "#passed");
+    await bar(article).getByRole("button", { name: "Like" }).click();
+    await bar(article).getByRole("status").filter({ hasText: "Saved under Like." }).waitFor();
+    const recorded = await saves();
+    assert.equal(recorded.at(-1).url, PASSED_ADDRESS);
+  } finally {
+    await article.close();
+  }
+});

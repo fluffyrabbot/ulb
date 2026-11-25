@@ -208,6 +208,16 @@
     return { kind: element instanceof HTMLVideoElement ? "video" : "image", address };
   }
 
+  function isVisibleMedia(element) {
+    if (typeof element.checkVisibility === "function") {
+      return element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    }
+    const style = getComputedStyle(element);
+    if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) return false;
+    const box = element.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  }
+
   /**
    * The image or video at a point on any other site, or null. The topmost one drawn
    * there is taken, under whatever the page lays over it; failing that, the smallest
@@ -220,7 +230,6 @@
     if (direct) return described(direct);
     const topmost = document.elementsFromPoint(x, y).find((element) => element instanceof HTMLImageElement || element instanceof HTMLVideoElement);
     if (topmost) return described(topmost);
-    const isVisibleMedia = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     for (const node of path) {
       if (!(node instanceof Element) || node === document.body || node === document.documentElement) continue;
       const scoped = [...node.querySelectorAll("img, video")];

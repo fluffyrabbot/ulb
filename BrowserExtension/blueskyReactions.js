@@ -103,7 +103,8 @@
   function mediaOfPost(post) {
     const media = [];
     for (const image of post.querySelectorAll(`img[src^='${THUMBNAIL}']`)) {
-      if (image.closest("[aria-label^='Post by ']")?.contains(post) === false) continue;
+      const quote = image.closest("[data-testid^='quotePost'], [role='link'], [aria-label^='Post by ']");
+      if (quote && quote !== post && post.contains(quote)) continue;
       const link = image.closest("a[href]");
       const linkURL = link ? parseURL(link.getAttribute("href"), location.href) : null;
       if (linkURL && linkURL.origin !== location.origin) continue;
