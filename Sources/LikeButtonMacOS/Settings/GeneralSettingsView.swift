@@ -14,6 +14,7 @@ struct GeneralSettingsView: View {
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
+    var license: any LicenseProviding = NoOpLicenseProvider()
     /// Whether the system let the application have the keys that save the clipboard.
     var isClipboardShortcutAvailable = true
 
@@ -121,10 +122,27 @@ struct GeneralSettingsView: View {
                     Text(updates.settingsRowTitle)
                     Text(updates.statusNote)
                 }
+                if license.isConfigured {
+                    LabeledContent {
+                        Text(Self.licenseStatusLabel(license.status))
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Text("License")
+                    }
+                }
             }
         }
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static func licenseStatusLabel(_ status: LicenseStatus) -> String {
+        switch status {
+        case .openSource: "Open Source"
+        case .unlicensed: "Not activated"
+        case .licensed(let edition, let email):
+            if let email, !email.isEmpty { "\(edition) · \(email)" } else { edition }
+        }
     }
 }

@@ -40,6 +40,8 @@ package enum StoreCommand {
         arguments: [String],
         programName: String = "like-button-host",
         version: String = BuildVersion.stated,
+        capabilities: ProCapabilities = .openSource,
+        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider(),
         storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
     ) -> Int32 {
         let words = Array(arguments.dropFirst())
@@ -64,7 +66,12 @@ package enum StoreCommand {
             return 64
         }
         if name == modelContextServerName {
-            return ModelContextServer(resolveStore: resolveStore, version: version).run()
+            return ModelContextServer(
+                resolveStore: resolveStore,
+                version: version,
+                capabilities: capabilities,
+                mcpAdvanced: mcpAdvanced
+            ).run()
         }
         let resolved = resolveStore()
         let itemStore = resolved.store
