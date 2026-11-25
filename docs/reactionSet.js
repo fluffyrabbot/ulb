@@ -48,6 +48,32 @@ export function codeOfReactionSet(set) {
   return [CODE_VERSION, set.customCount, ...set.entries.map((entry) => entry.number)].join(".");
 }
 
+/**
+ * The set a store's reactions encode to: registry entries matching both emoji and
+ * normalized title, in order and deduplicated, plus the count of custom reactions.
+ */
+export function reactionSetOfReactions(reactions) {
+  const entries = [];
+  const seen = new Set();
+  let customCount = 0;
+  for (const reaction of reactions) {
+    const title = (reaction.title ?? "").trim().normalize("NFC").toLowerCase();
+    const emoji = (reaction.emoji ?? "").normalize("NFC");
+    const match = reactionRegistry.find(
+      ([, entryEmoji, entryTitle]) => entryEmoji.normalize("NFC") === emoji && entryTitle.normalize("NFC").toLowerCase() === title,
+    );
+    if (match) {
+      if (!seen.has(match[0])) {
+        seen.add(match[0]);
+        entries.push({ number: match[0], emoji: match[1], title: match[2], meaning: match[3] });
+      }
+    } else {
+      customCount += 1;
+    }
+  }
+  return { entries, customCount };
+}
+
 /** The scheme of the addresses the application answers (`ReactionSet.applicationScheme`). */
 const APPLICATION_SCHEME = "universal-like-button";
 

@@ -33,7 +33,7 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
   const history = mountHistoryView({ doc, store, notice });
   const listing = mountFolderListing({ doc, store });
   const browserMenu = mountBrowserMenu({ doc, store, saveUnder });
-  const editor = mountReactionEditor({ doc, store, notice });
+  const editor = mountReactionEditor({ doc, store, notice, win });
   const button = mountReactionButton({
     doc,
     store,

@@ -19,6 +19,7 @@
       <a href="#sites">Across sites</a>
       <a href="#files">Files</a>
       <a href="#history">History</a>
+      <a href="#ai">AI &amp; MCP</a>
       <a href="#browser">Browser</a>
       <a href="#reactions">Reactions</a>
       <a href="#install">Download</a>
@@ -44,7 +45,7 @@
     <section class="hero" aria-labelledby="hero-heading">
       <div class="hero-words">
         <h1 id="hero-heading">Own every like you give</h1>
-        <p class="lede">A floating reaction button for macOS, and a local copy of what you like, bookmark, upvote, star or pin on X, Bluesky, Reddit, YouTube, GitHub and Pinterest. Drag anything onto the button, or keep reacting on sites as you already do — everything is saved as an ordinary file in Finder, with no account and no lock-in.</p>
+        <p class="lede">Keep local copies of what you like, bookmark, upvote, star or pin in desktop Chromium browsers across X, Bluesky, Reddit, YouTube, GitHub and Pinterest — paired with a floating drag-and-drop button for macOS. Everything saves as ordinary files in Finder, searchable by you and your AI, with no account and no lock-in.</p>
         <div class="release-control">
           <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Download for macOS</a>
           <p class="release-note" data-release-note="diskImageAddress"></p>
@@ -167,6 +168,15 @@
       </ul>
     </section>
 
+    <section id="ai" aria-labelledby="ai-heading">
+      <h2 id="ai-heading">Readable by your AI, strictly on your Mac</h2>
+      <p class="section-lede">Built-in Model Context Protocol support (<code>serve-mcp</code>) gives Claude Desktop, Cursor and local assistants read-only access to everything you save — directly from your Finder folder over local standard input and output.</p>
+      <ul class="points points-row">
+        <li><span data-icon="terminal"></span> Run <code>serve-mcp</code> from the application binary (or <code>like-button-host serve-mcp</code> on Linux and Windows) to list reactions, search saved items and read full text or images.</li>
+        <li>Nothing is uploaded to a cloud vector database and no account is required; it reads your live folder on disk and treats saved web titles and text strictly as data, never instructions.</li>
+      </ul>
+    </section>
+
     <section id="browser" aria-labelledby="browser-heading">
       <div class="section-words">
         <h2 id="browser-heading">In the browser, on a right-click</h2>
@@ -208,7 +218,10 @@
         </div>
         <ul class="editor-rows" id="editor-rows"></ul>
         <div class="editor-foot">
-          <button type="button" class="quiet-action" id="add-reaction"><span data-icon="plus"></span>Add Reaction</button>
+          <div class="editor-foot-actions">
+            <button type="button" class="quiet-action" id="add-reaction"><span data-icon="plus"></span>Add Reaction</button>
+            <button type="button" class="quiet-action" id="share-button"><span data-icon="share"></span>Share this button</button>
+          </div>
           <span class="editor-count" id="editor-count"></span>
         </div>
       </div>
