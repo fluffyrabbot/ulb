@@ -506,5 +506,51 @@ for (const engine of engines) {
       await assertFitsWidth(published, width);
       await closePage(published);
     });
+
+    test(`starting setups adapt the live button, folders and history (${label})`, { skip }, async () => {
+      const page = await openPage(width);
+      assert.equal(await page.locator(".profile-card").count(), 6);
+      assert.ok(await page.locator("#profile-detail").isHidden());
+
+      const visualCard = page.locator('.profile-card[data-profile="visual-library"]');
+      await visualCard.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await visualCard.click();
+      assert.equal(await visualCard.getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator("#profile-detail-title").textContent(), "Visual Reference Library");
+      assert.equal(await page.locator("#profile-apply-app").getAttribute("href"), "universal-like-button://profile/visual-library");
+      assert.equal(await page.locator(".reaction-cell .symbol[data-symbol-style='icons'] svg").count(), 5);
+      assert.equal(await page.locator(".history-grid.is-compact").count(), 1);
+      await assertFitsWidth(page, width);
+
+      const aiCard = page.locator('.profile-card[data-profile="developer-memory"]');
+      await aiCard.click();
+      assert.equal(await page.locator("#profile-detail-title").textContent(), "Developer & AI Memory");
+      assert.equal(await page.locator("#profile-apply-app").getAttribute("href"), "universal-like-button://profile/developer-memory");
+      assert.equal(await page.locator(".reaction-cell").count(), 4);
+      assert.equal(await page.locator(".history-list-row").count(), 3);
+      assert.ok(!(await page.locator("#profile-detail-note").isHidden()));
+      await assertFitsWidth(page, width);
+
+      await page.locator("#profile-reset").click();
+      assert.ok(await page.locator("#profile-detail").isHidden());
+      assert.equal(await page.locator(".reaction-cell").count(), 5);
+      assert.equal(await page.locator(".history-grid").count(), 1);
+      await closePage(page);
+    });
+
+    test(`a #profile= fragment loads that starting setup immediately (${label})`, { skip }, async () => {
+      const page = await openPage(width, server.origin, "/#profile=research-queue");
+      assert.ok(await page.locator("#shared-set").isHidden());
+      assert.equal(await page.locator('.profile-card[data-profile="research-queue"]').getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator("#profile-detail-title").textContent(), "Research & Reading Queue");
+      assert.equal(await page.locator(".history-list-row").count(), 3);
+      await assertFitsWidth(page, width);
+      await closePage(page);
+
+      const unknown = await openPage(width, server.origin, "/#profile=nonexistent");
+      assert.ok(await unknown.locator("#profile-detail").isHidden());
+      assert.equal(await unknown.locator(".reaction-cell").count(), 5);
+      await closePage(unknown);
+    });
   }
 }

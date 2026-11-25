@@ -16,6 +16,7 @@
   <header class="masthead">
     <a class="masthead-name" href="#main">Universal Like Button</a>
     <nav class="masthead-links" aria-label="Sections">
+      <a href="#profiles">Setups</a>
       <a href="#sites">Across sites</a>
       <a href="#files">Files</a>
       <a href="#history">History</a>
@@ -57,6 +58,24 @@
           <img src="samples/lighthouse.svg" alt="A lighthouse at dusk, drawn in flat colours" width="480" height="320" draggable="false">
         </div>
         <p class="hero-hint"><span data-icon="hand-move"></span><span>The button is on this page too. Drag the picture onto it, or select the picture and then a reaction.</span></p>
+      </div>
+    </section>
+
+    <section id="profiles" aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading">Choose a starting setup</h2>
+      <p class="section-lede">One click adapts the live button, Finder folders and history below to how you save and recall. Every setting stays editable afterwards.</p>
+      <div class="profile-grid" id="profile-grid"></div>
+      <div class="profile-detail" id="profile-detail" hidden>
+        <div class="profile-detail-copy">
+          <h3 id="profile-detail-title"></h3>
+          <p id="profile-detail-summary"></p>
+          <p class="profile-detail-note" id="profile-detail-note" hidden></p>
+        </div>
+        <div class="profile-detail-actions">
+          <a class="secondary-action" id="profile-apply-app">Open in the application</a>
+          <button type="button" class="quiet-action" id="profile-copy-link">Copy setup link</button>
+          <button type="button" class="quiet-action" id="profile-reset">Reset demo</button>
+        </div>
       </div>
     </section>
 

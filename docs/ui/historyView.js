@@ -82,6 +82,25 @@ export function mountHistoryView({ doc, store, notice }) {
     );
   }
 
+  function historyListRowElement(item) {
+    const time = item.date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    const remove = element(
+      doc,
+      "button",
+      { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" },
+      iconElement(doc, "trash"),
+    );
+    return element(
+      doc,
+      "article",
+      { class: "history-list-row", "data-item": item.id },
+      symbolElement(doc, store.reaction(item.reactionId), store.symbolStyle),
+      element(doc, "span", { class: "history-list-title", title: item.title }, item.title),
+      element(doc, "span", { class: "history-list-meta" }, [originShownUnder(item), time].filter(Boolean).join(" · ")),
+      remove,
+    );
+  }
+
   function render() {
     if (historyFilter.reactionId && !store.reaction(historyFilter.reactionId)) historyFilter = { reactionId: null, kind: null };
 
@@ -128,16 +147,24 @@ export function mountHistoryView({ doc, store, notice }) {
       return;
     }
 
+    if (store.historyLayout === "list") {
+      historyItemsElement.replaceChildren(
+        element(doc, "div", { class: "history-list" }, ...items.map(historyListRowElement)),
+      );
+      return;
+    }
+
     const days = new Map();
     for (const item of items) {
       const label = dayLabel(item.date);
       if (!days.has(label)) days.set(label, []);
       days.get(label).push(item);
     }
+    const gridClass = store.historyDensity === "compact" ? "history-grid is-compact" : "history-grid";
     historyItemsElement.replaceChildren(
       ...[...days].flatMap(([label, dayItems]) => [
         element(doc, "h3", { class: "history-day" }, label),
-        element(doc, "div", { class: "history-grid" }, ...dayItems.map(historyItemElement)),
+        element(doc, "div", { class: gridClass }, ...dayItems.map(historyItemElement)),
       ]),
     );
   }

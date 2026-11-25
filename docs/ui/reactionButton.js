@@ -15,6 +15,7 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
 
   function render() {
     buttonElement.style.setProperty("--count", String(store.reactions.length));
+    buttonElement.classList.toggle("is-vertical", store.buttonOrientation === "vertical");
     buttonElement.replaceChildren(
       ...store.reactions.map((reaction) =>
         element(

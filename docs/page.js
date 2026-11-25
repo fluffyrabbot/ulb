@@ -8,13 +8,15 @@ import { mountFolderListing } from "./ui/folderListing.js";
 import { mountHistoryView } from "./ui/historyView.js";
 import { mountReactionButton } from "./ui/reactionButton.js";
 import { mountReactionEditor } from "./ui/reactionEditor.js";
+import { mountProfileSwitcher } from "./ui/profileSwitcher.js";
 import { renderRelease } from "./ui/releaseBanner.js";
 import { mountSharedSet } from "./ui/sharedSet.js";
 
 function mountPage(doc = document, store = new DemonstrationStore(), win = window) {
   const platformHint = win.navigator?.platform || win.navigator?.userAgent || "";
   // Emoji are drawn by the visitor's system; only Apple's match the application's.
-  store.symbolStyle = /Mac|iPhone|iPad/.test(platformHint) ? "emoji" : "icons";
+  const defaultSymbolStyle = /Mac|iPhone|iPad/.test(platformHint) ? "emoji" : "icons";
+  store.symbolStyle = defaultSymbolStyle;
 
   for (const placeholder of doc.querySelectorAll("[data-icon]")) {
     placeholder.replaceChildren(iconElement(doc, placeholder.dataset.icon));
@@ -34,6 +36,7 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
   const listing = mountFolderListing({ doc, store });
   const browserMenu = mountBrowserMenu({ doc, store, saveUnder });
   const editor = mountReactionEditor({ doc, store, notice, win });
+  const profileSwitcher = mountProfileSwitcher({ doc, store, notice, win, defaultSymbolStyle });
   const button = mountReactionButton({
     doc,
     store,
@@ -55,7 +58,10 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
     history.handleStoreChange(change);
     browserMenu.handleStoreChange(change);
     editor.handleStoreChange(change);
+    profileSwitcher.handleStoreChange(change);
   });
+
+  profileSwitcher.applyFromHash();
 
   doc.documentElement.dataset.ready = "true";
 }

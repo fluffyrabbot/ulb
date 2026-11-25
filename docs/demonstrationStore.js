@@ -323,6 +323,14 @@ export class DemonstrationStore {
     this.items = [];
     /** How reactions are drawn: "emoji" or "icons". */
     this.symbolStyle = "emoji";
+    /** How the history lays its items out: "grid" or "list". */
+    this.historyLayout = "grid";
+    /** How densely the grid draws thumbnails: "standard" or "compact". */
+    this.historyDensity = "standard";
+    /** How the floating button opens on desktop: "horizontal" or "vertical". */
+    this.buttonOrientation = "horizontal";
+    /** Active starting setup identifier, if one was chosen on the page. */
+    this.activeProfileId = null;
     this.listeners = new Set();
     this.nextNumber = 1;
   }
@@ -380,6 +388,48 @@ export class DemonstrationStore {
     if (style !== "emoji" && style !== "icons") return;
     this.symbolStyle = style;
     this.announce({ type: "style-changed", symbolStyle: style });
+  }
+
+  /** Applies a starting setup profile to the demonstration store. */
+  applyProfile(profile) {
+    this.reactions = profile.reactions.map((reaction) => ({ ...reaction, icon: { ...reaction.icon } }));
+    this.symbolStyle = profile.symbolStyle;
+    this.historyLayout = profile.historyLayout;
+    this.historyDensity = profile.historyDensity;
+    this.buttonOrientation = profile.buttonOrientation;
+    this.activeProfileId = profile.id;
+    const fallbackId = this.reactions[0]?.id ?? null;
+    if (fallbackId) {
+      for (const item of this.items) {
+        if (!this.reaction(item.reactionId)) item.reactionId = fallbackId;
+      }
+    }
+    this.announce({ type: "profile-applied", profile });
+  }
+
+  /** Restores the default demonstration reactions, layout, and symbol style. */
+  resetToDefault(defaultSymbolStyle = "emoji") {
+    this.reactions = STANDARD_REACTIONS.map((reaction) => ({ ...reaction, icon: { ...reaction.icon } }));
+    this.symbolStyle = defaultSymbolStyle;
+    this.historyLayout = "grid";
+    this.historyDensity = "standard";
+    this.buttonOrientation = "horizontal";
+    this.activeProfileId = null;
+    const originalFolders = new Map([
+      ["Tabler Icons", "bookmark"],
+      ["Mountains at dawn", "heart"],
+      ["Things to read on the train", "thumbs-up"],
+    ]);
+    const fallbackId = this.reactions[0]?.id ?? null;
+    for (const item of this.items) {
+      const originalReaction = originalFolders.get(item.title);
+      if (originalReaction && this.reaction(originalReaction)) {
+        item.reactionId = originalReaction;
+      } else if (fallbackId && !this.reaction(item.reactionId)) {
+        item.reactionId = fallbackId;
+      }
+    }
+    this.announce({ type: "profile-reset" });
   }
 
   /** Adds a reaction with a title no other has, last; null when the button is full. */

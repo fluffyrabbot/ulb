@@ -6,6 +6,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
+import { archiveProfiles } from "../docs/archiveProfiles.js";
 import { KINDS, STANDARD_REACTIONS, SYMBOL_CHOICES, TINT_COLORS } from "../docs/demonstrationStore.js";
 import { release } from "../docs/release.js";
 import { tablerIconPaths } from "../docs/tablerIconPaths.js";
@@ -33,6 +34,7 @@ test("every icon the page draws has an outline", async () => {
   const drawn = new Set([
     ...STANDARD_REACTIONS.map((reaction) => reaction.icon.name),
     ...SYMBOL_CHOICES.map((choice) => choice.icon.name),
+    ...archiveProfiles.flatMap((profile) => profile.reactions.map((reaction) => reaction.icon.name)),
     ...KINDS.map((kind) => kind.icon),
     ...[...markup.matchAll(/data-icon="([^"]+)"/g)].map((match) => match[1]),
     ...scripts.flatMap((script) => [...script.matchAll(/iconElement\(\s*(?:doc,\s*)?"([^"]+)"/g)].map((match) => match[1])),
@@ -44,7 +46,8 @@ test("every icon the page draws has an outline", async () => {
     [...drawn].sort(),
     "tablerIconPaths.js must contain exactly the icons drawn by docs/",
   );
-  for (const choice of [...STANDARD_REACTIONS, ...SYMBOL_CHOICES]) assert.ok(TINT_COLORS[choice.icon.tint], `no colour for ${choice.icon.tint}`);
+  const allReactions = [...STANDARD_REACTIONS, ...SYMBOL_CHOICES, ...archiveProfiles.flatMap((profile) => profile.reactions)];
+  for (const choice of allReactions) assert.ok(TINT_COLORS[choice.icon.tint], `no colour for ${choice.icon.tint}`);
 });
 
 test("the page loads nothing from another site", async () => {
