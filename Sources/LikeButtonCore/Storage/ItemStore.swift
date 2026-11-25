@@ -201,6 +201,27 @@ public struct ItemStore: Sendable {
         externalLedger.reaction(holding: external)
     }
 
+    package func ensureReactionFolder(holding external: ExternalReaction) throws -> Reaction {
+        try externalLedger.makeReaction(holding: external)
+    }
+
+    /// Scans all items across every folder (including items filed out of external folders)
+    /// and returns known external subject keys grouped by `ExternalReaction`.
+    public func existingExternalSubjectKeys() -> [ExternalReaction: Set<String>] {
+        var byReaction: [ExternalReaction: Set<String>] = [:]
+        for item in (try? items()) ?? [] {
+            guard let raw = item.provenance.externalReaction,
+                  let external = ExternalReaction(rawValue: raw)
+            else { continue }
+            if case .link(let url) = item.payload, let key = external.subject(at: url)?.key {
+                byReaction[external, default: []].insert(key)
+            } else if let pageURL = item.provenance.pageURL, let key = external.subject(at: pageURL)?.key {
+                byReaction[external, default: []].insert(key)
+            }
+        }
+        return byReaction
+    }
+
     @discardableResult
     public func record(
         _ external: ExternalReaction,

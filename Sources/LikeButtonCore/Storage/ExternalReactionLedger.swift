@@ -82,10 +82,19 @@ package struct ExternalReactionLedger: Sendable {
             let captures = copies.isEmpty
                 ? [Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)]
                 : copies.map { $0.capture(of: subject, titled: title) }
-            return try captures.map { capture in
-                try items.save(
-                    capture, reaction: reaction, method: .externalReaction, externalReaction: external, application: application, date: date
-                )
+            var saved: [Item] = []
+            do {
+                for capture in captures {
+                    saved.append(try items.save(
+                        capture, reaction: reaction, method: .externalReaction, externalReaction: external, application: application, date: date
+                    ))
+                }
+                return saved
+            } catch {
+                for partial in saved {
+                    try? FileManager.default.removeItem(at: items.fileURL(of: partial))
+                }
+                throw error
             }
         }
     }
