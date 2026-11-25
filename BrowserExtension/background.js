@@ -113,10 +113,13 @@ function createMenuItem(properties) {
 }
 
 /** Whether the menu currently holds the item shown while the application is not connected. */
-function isShowingRetryItem() {
-  return new Promise((resolve) => {
-    api.contextMenus.update(RETRY_MENU_ID, {}, () => resolve(!api.runtime.lastError));
-  });
+async function isShowingRetryItem() {
+  try {
+    await api.contextMenus.update(RETRY_MENU_ID, {});
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Where the revision of the reactions and cached list for `mediaBar.js` live in session storage. */
@@ -241,6 +244,7 @@ async function imageBehindClickedLink(info, tab) {
 
 /** Starts the half-minute check for a newer copy on disk, for an unpacked extension only. */
 async function scheduleUpdateCheck() {
+  if (!api.management?.getSelf) return;
   const self = await api.management.getSelf();
   if (self.installType !== DEVELOPMENT_INSTALL_TYPE) {
     await api.alarms.clear(UPDATE_CHECK_ALARM_NAME);
@@ -253,12 +257,13 @@ async function scheduleUpdateCheck() {
 
 /** Reloads the extension when the manifest on disk declares another version than the one loaded. */
 async function reloadIfNewerOnDisk() {
+  if (!api.management?.getSelf) return;
   try {
     const [self, response, popups] = await Promise.all([
       api.management.getSelf(),
       // The loaded manifest is the browser's copy from load time; this reads the file as it is now.
       fetch(api.runtime.getURL("manifest.json"), { cache: "no-store" }),
-      api.runtime.getContexts({ contextTypes: ["POPUP"] }),
+      typeof api.runtime.getContexts === "function" ? api.runtime.getContexts({ contextTypes: ["POPUP"] }) : [],
     ]);
     const reload = shouldReload({
       installType: self.installType,

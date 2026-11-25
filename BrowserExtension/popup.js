@@ -250,9 +250,88 @@ async function makeReactionBarSwitch() {
   });
 }
 
+async function collectPageDiagnostic(tab) {
+  const extensionVersion = api.runtime?.getManifest?.()?.version ?? null;
+  let host = null;
+  try {
+    if (tab?.url) host = new URL(tab.url).host || null;
+  } catch {
+    host = null;
+  }
+  const fallback = {
+    extensionVersion,
+    host,
+    loadedHelpers: { common: false, watcher: false, xDom: false },
+    counts: {
+      articles: 0,
+      shredditPosts: 0,
+      oldRedditThings: 0,
+      bskyFeedItems: 0,
+      youtubeLikeButtons: 0,
+      githubStarButtons: 0,
+      pinterestPins: 0,
+    },
+  };
+  if (!tab?.id || !isWebAddress(tab.url) || typeof api.scripting?.executeScript !== "function") {
+    return fallback;
+  }
+  try {
+    const [result] = await api.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => ({
+        loadedHelpers: {
+          common: Boolean(globalThis.universalLikeButtonCommon),
+          watcher: Boolean(globalThis.watchExternalReactions),
+          xDom: Boolean(globalThis.xDom),
+        },
+        counts: {
+          articles: document.querySelectorAll("article").length,
+          shredditPosts: document.querySelectorAll("shreddit-post").length,
+          oldRedditThings: document.querySelectorAll(".thing.link").length,
+          bskyFeedItems: document.querySelectorAll("[data-testid^='feedItem-by-'], [data-testid^='postThreadItem-by-']").length,
+          youtubeLikeButtons: document.querySelectorAll("like-button-view-model button").length,
+          githubStarButtons: document.querySelectorAll("button[data-testid='star-button'], button[data-testid='unstar-button'], .starring-container").length,
+          pinterestPins: document.querySelectorAll("[data-test-id='pin'], [data-test-id='pinWrapper'], [data-test-id='closeup-body']").length,
+        },
+      }),
+    });
+    if (result?.result) {
+      return {
+        extensionVersion,
+        host,
+        loadedHelpers: result.result.loadedHelpers,
+        counts: result.result.counts,
+      };
+    }
+  } catch {
+    // Restricted or unloaded tabs keep the zero-PII fallback counts.
+  }
+  return fallback;
+}
+
+function makeDiagnostics(tabProvider) {
+  const button = document.getElementById("copy-diagnostic");
+  const status = document.getElementById("diagnostic-status");
+  if (!button || !status) return;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const report = await collectPageDiagnostic(tabProvider());
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      status.textContent = "Copied page diagnostic to clipboard.";
+    } catch {
+      status.textContent = "Could not copy diagnostic to clipboard.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 async function start() {
+  let activeTab = null;
   makeOrientationChoice();
   makeClipboardOriginSwitch();
+  makeDiagnostics(() => activeTab);
   const [, , , [tab], reply] = await Promise.all([
     makeReactionBarSwitch().catch((error) => console.warn("The reaction bar's switch could not be shown:", error)),
     makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error)),
@@ -260,6 +339,7 @@ async function start() {
     api.tabs.query({ active: true, currentWindow: true }),
     sendToHost(api, listReactionsRequest()),
   ]);
+  activeTab = tab ?? null;
   applyHostReply(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";

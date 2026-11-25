@@ -79,10 +79,45 @@ h1 {
 #reaction-bar,
 #external-reactions,
 #posts-seen,
-#clipboard-origin {
+#clipboard-origin,
+#diagnostics {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+#diagnostics summary {
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 70%, transparent);
+  cursor: pointer;
+}
+
+#copy-diagnostic {
+  margin-top: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#copy-diagnostic:hover:not(:disabled),
+#copy-diagnostic:focus-visible {
+  background: color-mix(in srgb, Highlight 25%, transparent);
+}
+
+#diagnostic-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: color-mix(in srgb, currentColor 65%, transparent);
+  overflow-wrap: anywhere;
+}
+
+#diagnostic-status:empty {
+  display: none;
 }
 
 h2 {

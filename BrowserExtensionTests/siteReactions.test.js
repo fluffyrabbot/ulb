@@ -277,6 +277,9 @@ in a post</div>
     <div role="link" aria-label="Post by someone.bsky.social">
       <img alt="Quoted" width="40" height="40" src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:someone/quoted@jpeg">
     </div>
+    <div role="link" aria-label="Beitrag von jemand.bsky.social">
+      <img alt="Zitiert" width="40" height="40" src="https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:jemand/quoted-de@jpeg">
+    </div>
   </div>
   ${blueskyControls()}
 </div>
