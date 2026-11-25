@@ -33,7 +33,7 @@ Everything in Stages 1 and 2 is **100% shared infrastructure** required by both 
 - [ ] Enforce the `MIT` (`LICENSE-MIT`) + `GPL-3.0-only` (root `LICENSE`) split + Trademark notice in `README.md`.
 
 ### 1.3 Dual-Angle Landing Page & Launch Assets (Respecting `PageTests/release.test.js`)
-- [ ] Tighten hero copy in `docs/index.html` to lead with the dual hook + explicit desktop-browser scope: *"Own every like you give across X, Bluesky, Reddit, YouTube, GitHub & Pinterest — ordinary files in Finder, searchable by you and your AI."*
+- [ ] Tighten hero copy in `docs/index.html` to lead with the dual hook + explicit desktop-browser scope: *"Remember everything you care to remember — local copies of what you like across X, Bluesky, Reddit, YouTube, GitHub & Pinterest as ordinary files in Finder, searchable by you and your AI."*
 - [ ] Add a compact **`#ai` / MCP section** to `docs/index.html` showcasing the already-shipped local read-only `serve-mcp` server in the same anti-hype privacy voice as `#privacy` (updating `docs/tablerIconPaths.js` to keep exact 1:1 icon parity with `PageTests/release.test.js`).
 - [ ] Add a **"Share this button"** (`#set=`) link/preview button to `#reactions` (`docs/ui/reactionEditor.js`) to activate a zero-backend viral loop using the existing `#shared-set` renderer.
 - [ ] Replace misleading `"Safari"` source labels in `docs/ui/demonstrationExamples.js` (keeping seed item counts/titles compatible with `PageTests/page.test.js`) so visitors aren't confused about Chromium vs. Safari extension support.

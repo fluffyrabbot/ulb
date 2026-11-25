@@ -5,7 +5,7 @@ engineering gates for shipping Universal Like Button (`ulb`) to external users.
 
 ## North-star positioning
 
-- **Primary hook:** *"Own every like you give"* — a native floating drag-and-drop
+- **Primary hook:** *"Remember everything you care to remember"* — a native floating drag-and-drop
   reaction button for macOS plus automatic local archival of what you like, bookmark,
   upvote, star, or pin across **X, Bluesky, Reddit, YouTube, GitHub, and Pinterest**,
   saved as ordinary files in Finder (`~/Universal Like Button`, or any folder chosen) with no

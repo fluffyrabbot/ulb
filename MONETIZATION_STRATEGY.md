@@ -8,7 +8,7 @@
 ## 1. Core Thesis & Non-Negotiable Guardrails
 
 ### Positioning
-**"Own every like you give."**  
+**"Remember everything you care to remember."**  
 Universal Like Button is a native macOS floating drag-and-drop reaction button paired with automatic local archival of reactions given across **X, Bluesky, Reddit, YouTube, GitHub, and Pinterest**—stored as ordinary files in Finder (`~/Universal Like Button/<emoji + reaction>/`, or any chosen folder) with OS-native provenance (`xattrs` + Finder *"Where from"*), built-in read-only MCP access (`serve-mcp`), no account, no cloud database, and no lock-in.
 
 ### Architectural & Brand Invariants
@@ -102,7 +102,7 @@ Framed calmly as **"Personal Archive Import"** (never marketed as an "X scraper"
 
 ## 6. Landing Page, Launch Channels & Deferred Scope
 
-- **Landing Page (`docs/index.html`):** Keep *"Own every like you give"* + the live interactive floating button hero intact, surface the public GitHub repository (`sourceAddress` in `docs/release.js`) + engineering highlights, add a calm `$10` (`$5+` PWYW) Pro section, and show a clean *"On iPhone? Send this link to your Mac"* state for mobile visitors.
+- **Landing Page (`docs/index.html`):** Keep *"Remember everything you care to remember"* + the live interactive floating button hero intact, surface the public GitHub repository (`sourceAddress` in `docs/release.js`) + engineering highlights, add a calm `$10` (`$5+` PWYW) Pro section, and show a clean *"On iPhone? Send this link to your Mac"* state for mobile visitors.
 - **Organic Launch First:** Show HN, `r/macapps`, `r/DataHoarder`, `awesome-mac` / open-source Mac lists, Homebrew Cask, Obsidian/PKM & Claude/MCP communities, 35-second silent workflow video on X/Bluesky, `#set=` `ReactionCard` sharing, and indie Mac press outreach (*MacStories*, *Six Colors*, *Daring Fireball*, *TidBITS*).
 - **Post-v1 Expansion:** Apply to **Setapp** once signed, notarized, and validated; defer paid ad experiments until organic baselines are established; prioritize Obsidian Markdown export and Safari Web Extension next.
 - **Explicitly Cut:** Hosted cloud sync, Team/Studio shared vaults, paid Windows/Linux desktop GUIs, Pocket importer, and `yt-dlp` hooks.

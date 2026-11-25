@@ -41,7 +41,7 @@
 ---
 
 ## Phase L2.3: Solving the Mobile Gap (iOS / iPadOS Companion)
-*Close the biggest objection to "Own every like you give" without ever building a custom cloud database.*
+*Close the biggest objection to "Remember everything you care to remember" without ever building a custom cloud database.*
 
 ### Cross-Platform Core & Sync Foundation
 - [ ] Add `.iOS(.v17)` platform support to `LikeButtonCore` in `Package.swift` (already ~95% iOS-ready via `#if canImport(Darwin)`).
