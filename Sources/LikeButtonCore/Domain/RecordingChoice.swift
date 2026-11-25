@@ -20,6 +20,13 @@ public struct RecordingChoice: Equatable, Sendable {
     /// Everything recorded and nothing counted: how the choice stands until a person makes one.
     public static let everything = RecordingChoice()
 
+    /// Records only the given external reactions, excluding all others.
+    public static func recording(only included: [ExternalReaction], countsPostsSeen: Bool = false) -> RecordingChoice {
+        let allowed = Set(included)
+        let excluded = ExternalReaction.allCases.filter { !allowed.contains($0) }.map(\.rawValue)
+        return RecordingChoice(isRecording: true, excludedIdentifiers: excluded, countsPostsSeen: countsPostsSeen)
+    }
+
     public init(isRecording: Bool = true, excludedIdentifiers: [String] = [], countsPostsSeen: Bool = false) {
         self.isRecording = isRecording
         self.excludedIdentifiers = Set(excludedIdentifiers).sorted()

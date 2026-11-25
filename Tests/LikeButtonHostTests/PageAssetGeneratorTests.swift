@@ -18,7 +18,7 @@ import Testing
         #expect(counts.iconCount == PageAssetGenerator.pageIconNames.count)
         #expect(counts.registryCount > 100)
 
-        for fileName in ["tablerIconPaths.js", "reactionRegistry.js"] {
+        for fileName in ["tablerIconPaths.js", "reactionRegistry.js", "archiveProfiles.js"] {
             let actual = try String(contentsOf: temporaryDirectory.appending(path: fileName), encoding: .utf8)
             // A checkout on Windows may end the page's lines its own way; what is
             // generated ends them one way everywhere.
