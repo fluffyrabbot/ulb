@@ -15,6 +15,7 @@ struct Preferences {
     static let historySortAscendingKey = "HistorySortAscending"
     static let hasAnsweredRecordingNoticeKey = "HasAnsweredRecordingNotice"
     static let hasShownGettingStartedKey = "HasShownGettingStarted"
+    static let isButtonVisibleKey = "IsButtonVisible"
 
     let defaults: UserDefaults
 
@@ -83,6 +84,12 @@ struct Preferences {
     var hasShownGettingStarted: Bool {
         get { defaults.bool(forKey: Self.hasShownGettingStartedKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.hasShownGettingStartedKey) }
+    }
+
+    /// Whether the floating reaction button is shown on launch and across launches.
+    var isButtonVisible: Bool {
+        get { defaults.object(forKey: Self.isButtonVisibleKey) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Self.isButtonVisibleKey) }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was
