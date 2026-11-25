@@ -113,6 +113,9 @@ public struct QueryService: Sendable {
 
         var allMatches: [QueryMatch] = []
         var attributeMatchingIDs: Set<Item.ID> = []
+        let ocrCandidateIDs: Set<Item.ID> = foldedWords.isEmpty
+            ? []
+            : enrichment.matchingItemIDs(forWords: query.words)
         allMatches.reserveCapacity(candidates.count)
 
         for item in candidates {
@@ -164,7 +167,9 @@ public struct QueryService: Sendable {
                 }
             }
 
-            if let ocrText = enrichment.ocrText(for: item.id) {
+            if ocrCandidateIDs.contains(item.id),
+               let ocrText = enrichment.ocrText(for: item.id)
+            {
                 let combinedFolded = SearchTextFolding.fold(rawSearchable + "\n" + ocrText)
                 if foldedWords.allSatisfy({ combinedFolded.contains($0) }) {
                     var (fields, snippets) = matchDetails(for: item, words: query.words, textOverride: nil)

@@ -43,4 +43,10 @@ public enum PlatformDirectories: Sendable {
     public static func lockFile(for rootDirectory: URL, base: URL? = nil) -> URL {
         (base ?? cacheDirectory()).appending(path: "locks/\(storeIdentifier(for: rootDirectory)).lock")
     }
+
+    /// Two-tier SQLite catalog and enrichment database for `rootDirectory`, stored
+    /// strictly outside the user's synced folder store.
+    public static func enrichmentDatabaseFile(for rootDirectory: URL, base: URL? = nil) -> URL {
+        storeCacheDirectory(for: rootDirectory, base: base).appending(path: "enrichment.sqlite")
+    }
 }
