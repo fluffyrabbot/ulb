@@ -66,10 +66,19 @@ package enum StoreCommand {
             return 64
         }
         if name == modelContextServerName {
+            var serverCapabilities = capabilities
+            #if canImport(SQLite3)
+            if serverCapabilities.ocr.isAvailable, serverCapabilities.enrichment is NoOpEnrichmentReader {
+                serverCapabilities.enrichment = DynamicSQLiteEnrichmentReader(
+                    storeRoot: { resolveStore().store.rootDirectory },
+                    isOCRUnlocked: { capabilities.isUnlocked(.ocr) }
+                )
+            }
+            #endif
             return ModelContextServer(
                 resolveStore: resolveStore,
                 version: version,
-                capabilities: capabilities,
+                capabilities: serverCapabilities,
                 mcpAdvanced: mcpAdvanced
             ).run()
         }

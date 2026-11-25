@@ -33,6 +33,7 @@ final class HistoryQuery {
         var visibleItems: [Item] = []
         var originGroups: [HistoryGroup]? = nil
         var showsSeveralReactions = false
+        var proOnlyOCRMatchCount = 0
         var groupsKey: GroupsKey?
         var visibleGroups: [HistoryGroup] = []
     }
@@ -76,6 +77,21 @@ final class HistoryQuery {
             layout: layout, grouping: grouping, sort: sort
         )
         return cache.showsSeveralReactions
+    }
+
+    func proOnlyOCRMatchCount(
+        contents: HistoryContents,
+        section: HistorySection,
+        searchText: String,
+        layout: HistoryLayout,
+        grouping: HistoryGrouping,
+        sort: HistorySort
+    ) -> Int {
+        _ = ensureCache(
+            contents: contents, section: section, searchText: searchText,
+            layout: layout, grouping: grouping, sort: sort
+        )
+        return cache.proOnlyOCRMatchCount
     }
 
     func visibleGroups(
@@ -147,8 +163,10 @@ final class HistoryQuery {
         let index = contents.index
         let words = key.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
         let matching: [Item]
+        let proOnlyOCR: Int
         if words.isEmpty {
             matching = index.items(in: key.section, groups: key.groups)
+            proOnlyOCR = 0
         } else {
             var sectionQuery = ItemQuery(words: words)
             switch key.section {
@@ -173,6 +191,7 @@ final class HistoryQuery {
                 rawSearchTextByID: index.searchableTextByID
             )
             matching = result.matches.map(\.item)
+            proOnlyOCR = result.proOnlyMatchCounts[.ocr] ?? 0
         }
 
         let visible: [Item]
@@ -204,6 +223,7 @@ final class HistoryQuery {
         cache.visibleItems = visible
         cache.originGroups = originGroups
         cache.showsSeveralReactions = several
+        cache.proOnlyOCRMatchCount = proOnlyOCR
         cache.groupsKey = nil
         cache.visibleGroups = []
         return key

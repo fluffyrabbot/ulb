@@ -43,6 +43,9 @@ final class ApplicationParts {
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
     private var storeCoordinator: StoreCoordinator?
+    private var enrichmentPipeline: IndexingPipeline?
+    private var lastSnapshot: StoreSnapshot?
+    private(set) var enrichmentStatus: EnrichmentStatus = .idle
 
     init(
         storeDirectory: URL,
@@ -61,6 +64,25 @@ final class ApplicationParts {
         self.store = store
         Self.prepare(store)
 
+        var resolvedEnrichment = capabilities.enrichment
+        var pipeline: IndexingPipeline?
+        if capabilities.ocr.isAvailable,
+           let createdPipeline = try? IndexingPipeline(
+               store: store,
+               databaseURL: PlatformDirectories.enrichmentDatabaseFile(for: store.rootDirectory),
+               ocr: capabilities.ocr
+           )
+        {
+            pipeline = createdPipeline
+            if capabilities.enrichment is NoOpEnrichmentReader {
+                resolvedEnrichment = GatedEnrichmentReader(
+                    store: createdPipeline.enrichmentStore,
+                    isOCRUnlocked: { capabilities.isUnlocked(.ocr) }
+                )
+            }
+        }
+        self.enrichmentPipeline = pipeline
+
         catalog = ReactionCatalog(store: store, settings: settings)
         let folderSnapshot = StoreSnapshot(
             reactions: catalog.reactions + catalog.externalReactions,
@@ -74,7 +96,7 @@ final class ApplicationParts {
             preferences: preferences,
             snapshot: folderSnapshot,
             desktop: desktop,
-            enrichment: capabilities.enrichment
+            enrichment: resolvedEnrichment
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
@@ -96,9 +118,12 @@ final class ApplicationParts {
 
         storeCoordinator = StoreCoordinator(store: store) { [weak self] result in
             guard let self else { return }
+            self.lastSnapshot = result.snapshot
             self.catalog.apply(result.snapshot)
             self.history.apply(result.snapshot, index: result.index)
             self.onStoreReload(result)
+            let pipeline = self.enrichmentPipeline
+            Task { await pipeline?.syncAndEnqueue(snapshot: result.snapshot) }
         }
         captureController.itemsDidChange = { [weak self] in
             self?.requestStoreReload(preparing: false)
@@ -117,15 +142,37 @@ final class ApplicationParts {
         history.onMutationNeedsReconciliation = { [weak self] in
             self?.requestStoreReload(preparing: false)
         }
+        if let pipeline {
+            Task { [weak self] in
+                await pipeline.setStatusHandler { [weak self] status in
+                    self?.enrichmentStatus = status
+                }
+            }
+        }
         requestStoreReload(preparing: false)
     }
 
     func pauseStoreWatcher() {
         storeWatcher?.pause()
+        let pipeline = enrichmentPipeline
+        Task { await pipeline?.pause() }
     }
 
     func resumeStoreWatcher(flushChanges: Bool = true) {
         storeWatcher?.resume(flushChanges: flushChanges)
+        let pipeline = enrichmentPipeline
+        let snapshot = lastSnapshot
+        Task { await pipeline?.resume(snapshot: snapshot) }
+    }
+
+    func rebuildEnrichmentIndex() {
+        let pipeline = enrichmentPipeline
+        let fallbackStore = store
+        let snapshot = lastSnapshot
+        Task {
+            let resolvedSnapshot = snapshot ?? fallbackStore.snapshot(preparing: false)
+            await pipeline?.rebuildIndex(snapshot: resolvedSnapshot)
+        }
     }
 
     /// Makes the reactions' folders ready and clears what interrupted saves left behind.
@@ -196,6 +243,9 @@ final class ApplicationParts {
         clipboardOrigin.stop()
         storeWatcher?.stop()
         storeWatcher = nil
+        let pipeline = enrichmentPipeline
+        enrichmentPipeline = nil
+        Task { await pipeline?.stop() }
         let coordinator = storeCoordinator
         storeCoordinator = nil
         Task { await coordinator?.stop() }
