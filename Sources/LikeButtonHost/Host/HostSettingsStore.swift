@@ -142,7 +142,7 @@ package struct HostSettingsStore: Sendable {
     ) throws -> Bool {
         let key = browser?.name ?? ""
         return try FileLock.withLock(at: lockURL) {
-            var settings = (try? readForMutation()) ?? HostSettings()
+            var settings = try readForMutation()
             if let last = settings.browserContacts[key], date.timeIntervalSince(last) < recordingInterval {
                 return false
             }
@@ -206,7 +206,10 @@ package struct HostSettingsStore: Sendable {
         onChange: @escaping @Sendable () -> Void = {}
     ) -> @Sendable (SourceApplication?) -> Void {
         { browser in
-            guard (try? recordBrowserContact(browser, at: now(), recordingInterval: recordingInterval)) == true else {
+            do {
+                guard try recordBrowserContact(browser, at: now(), recordingInterval: recordingInterval) else { return }
+            } catch {
+                HostLog.error("The browser's contact could not be recorded in \(file.path(percentEncoded: false)): \(String(describing: error))")
                 return
             }
             onChange()

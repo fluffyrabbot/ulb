@@ -168,5 +168,10 @@ import LikeButtonCore
             try store.mutate { $0.notesClipboardOrigin = true }
         }
         #expect(try Data(contentsOf: file) == corrupt)
+        // A browser reaching the host does not write defaults over it either.
+        let chrome = SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome")
+        #expect(throws: (any Error).self) { try store.recordBrowserContact(chrome) }
+        store.browserContactRecorder()(chrome)
+        #expect(try Data(contentsOf: file) == corrupt)
     }
 }
