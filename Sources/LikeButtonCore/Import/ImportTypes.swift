@@ -43,67 +43,93 @@ public enum ArchiveImportError: Error, LocalizedError, Equatable {
     }
 }
 
-/// One normalized entry parsed from a bookmarks HTML or social archive export.
+/// One entry read from an archive: a web page, and, for an entry that records a
+/// reaction given on a site, that reaction and what it was given to.
 public struct ImportedEntry: Sendable, Equatable {
-    public let externalReaction: ExternalReaction?
-    public let subjectKey: String?
+    /// A reaction given on a site, and what it was given to as the site's own reader
+    /// of addresses names it (see `ExternalReaction.subject(at:)`).
+    public struct External: Sendable, Equatable {
+        public let reaction: ExternalReaction
+        public let subject: ExternalReaction.Subject
+    }
+
+    public let external: External?
     public let url: URL
     public let title: String?
+    /// The words of a post, which the item keeps in place of its address.
     public let text: String?
     public let captureDate: Date
-    public let sourceName: String
+    /// The address as it is compared with those already saved.
     public let canonicalURL: String
 
-    public init(
-        externalReaction: ExternalReaction? = nil,
-        subjectKey: String? = nil,
-        url: URL,
-        title: String? = nil,
-        text: String? = nil,
-        captureDate: Date,
-        sourceName: String
-    ) {
-        self.externalReaction = externalReaction
-        self.subjectKey = subjectKey
+    /// A bookmark: a web page with no reaction on a site.
+    public init(url: URL, title: String? = nil, text: String? = nil, captureDate: Date) {
+        self.init(external: nil, url: url, title: title, text: text, captureDate: captureDate)
+    }
+
+    /// A reaction given on a site to what is at `address`; nil when the address is
+    /// not one of what that reaction is given to.
+    public init?(recording reaction: ExternalReaction, at address: URL, title: String? = nil, text: String? = nil, captureDate: Date) {
+        guard let subject = reaction.subject(at: address) else { return nil }
+        self.init(
+            external: External(reaction: reaction, subject: subject),
+            url: subject.address, title: title, text: text, captureDate: captureDate
+        )
+    }
+
+    private init(external: External?, url: URL, title: String?, text: String?, captureDate: Date) {
+        self.external = external
         self.url = url
         self.title = title
         self.text = text
         self.captureDate = captureDate
-        self.sourceName = sourceName
         self.canonicalURL = ImportDeduplicator.canonicalURLString(for: url)
     }
 }
 
-/// Options governing `ArchiveImportCoordinator.run(...)`.
-public struct ImportOptions: Sendable, Equatable {
-    public var destinationReactionID: ReactionID?
-    public var dryRun: Bool
+/// What was read from an archive: its entries, and how many of its records were left
+/// out because they name no web page or lack what an entry needs.
+public struct ParsedArchive: Sendable, Equatable {
+    public var entries: [ImportedEntry]
+    public var leftOutCount: Int
 
-    public init(destinationReactionID: ReactionID? = nil, dryRun: Bool = false) {
-        self.destinationReactionID = destinationReactionID
-        self.dryRun = dryRun
+    public init(entries: [ImportedEntry] = [], leftOutCount: Int = 0) {
+        self.entries = entries
+        self.leftOutCount = leftOutCount
     }
 }
 
-/// Honest outcome counts from a preview or real import run.
+/// What an import did, or would do in a preview, with each entry of an archive.
 public struct ImportReport: Sendable, Equatable {
+    /// An entry that could not be saved, and why.
+    public struct Failure: Sendable, Equatable {
+        public let url: URL
+        public let reason: String
+    }
+
+    /// The archive's entries, not counting those left out.
     public var totalCandidates: Int
+    public var leftOutCount: Int
     public var importedCount: Int
     public var skippedDuplicateCount: Int
-    public var failedCount: Int
+    public var failures: [Failure]
     public var importedItemIDs: [ItemID]
+
+    public var failedCount: Int { failures.count }
 
     public init(
         totalCandidates: Int = 0,
+        leftOutCount: Int = 0,
         importedCount: Int = 0,
         skippedDuplicateCount: Int = 0,
-        failedCount: Int = 0,
+        failures: [Failure] = [],
         importedItemIDs: [ItemID] = []
     ) {
         self.totalCandidates = totalCandidates
+        self.leftOutCount = leftOutCount
         self.importedCount = importedCount
         self.skippedDuplicateCount = skippedDuplicateCount
-        self.failedCount = failedCount
+        self.failures = failures
         self.importedItemIDs = importedItemIDs
     }
 }

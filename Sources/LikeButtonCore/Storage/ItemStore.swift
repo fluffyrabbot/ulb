@@ -205,11 +205,11 @@ public struct ItemStore: Sendable {
         try externalLedger.makeReaction(holding: external)
     }
 
-    /// Scans all items across every folder (including items filed out of external folders)
-    /// and returns known external subject keys grouped by `ExternalReaction`.
-    public func existingExternalSubjectKeys() -> [ExternalReaction: Set<String>] {
+    /// The keys of what each reaction on a site was given to, as the items in every
+    /// folder record them: a record filed into another folder is counted where it is.
+    public func existingExternalSubjectKeys() throws -> [ExternalReaction: Set<String>] {
         var byReaction: [ExternalReaction: Set<String>] = [:]
-        for item in (try? items()) ?? [] {
+        for item in try items() {
             guard let raw = item.provenance.externalReaction,
                   let external = ExternalReaction(rawValue: raw)
             else { continue }
@@ -231,11 +231,12 @@ public struct ItemStore: Sendable {
         pageTitle: String? = nil,
         copies: [ExternalReaction.Copy] = [],
         application: SourceApplication? = nil,
+        method: Provenance.Method = .externalReaction,
         date: Date = Date()
     ) throws -> [Item] {
         try externalLedger.record(
             external, givenTo: subject, title: title, pageURL: pageURL, pageTitle: pageTitle,
-            copies: copies, application: application, date: date
+            copies: copies, application: application, method: method, date: date
         )
     }
 

@@ -33,10 +33,13 @@ final class ArchiveSettingsController {
     var previewSummary: String? {
         guard let report = previewReport else { return nil }
         let planned = report.importedCount
-        if planned == 0 {
-            return "All \(report.totalCandidates) entries are already saved."
+        var summary = planned == 0
+            ? "All \(report.totalCandidates) entries are already saved."
+            : "Ready to import \(planned) new \(planned == 1 ? "item" : "items") (\(report.skippedDuplicateCount) already saved)."
+        if let leftOut = Self.leftOutSentence(report) {
+            summary += " " + leftOut
         }
-        return "Ready to import \(planned) new \(planned == 1 ? "item" : "items") (\(report.skippedDuplicateCount) already saved)."
+        return summary
     }
 
     var importResultSummary: String? {
@@ -46,7 +49,20 @@ final class ArchiveSettingsController {
             summary += ", \(report.failedCount) failed"
         }
         summary += ")"
+        if let leftOut = Self.leftOutSentence(report) {
+            summary += ". " + leftOut
+        }
+        if let failure = report.failures.first {
+            summary += ". \(failure.url.absoluteString) was not saved: \(failure.reason)"
+        }
         return summary
+    }
+
+    /// How many of the archive's records were left out, if any were.
+    private static func leftOutSentence(_ report: ImportReport) -> String? {
+        let count = report.leftOutCount
+        guard count > 0 else { return nil }
+        return "\(count) \(count == 1 ? "entry was" : "entries were") left out: not a web page, or unreadable."
     }
 
     func selectFile(_ url: URL) {
@@ -58,8 +74,8 @@ final class ArchiveSettingsController {
             if let detected = ArchiveImporter.detectFormat(fileName: url.lastPathComponent, data: data) {
                 selectedFormat = detected
             }
-            let entries = try ArchiveImporter.parse(data, format: selectedFormat)
-            previewReport = ArchiveImportCoordinator().preview(entries: entries, in: store)
+            let archive = try ArchiveImporter.parse(data, format: selectedFormat)
+            previewReport = try ArchiveImportCoordinator().run(archive, in: store, dryRun: true)
         } catch {
             previewReport = nil
             lastError = error.localizedDescription
@@ -71,20 +87,17 @@ final class ArchiveSettingsController {
         lastError = nil
         isImporting = true
         onPauseWatcher()
-        var shouldFlushWatcher = false
+        // An import that stopped partway may have saved some entries: the watcher
+        // passes on the changes it held back, so the history shows them.
+        var shouldFlushWatcher = true
         defer {
             isImporting = false
             onResumeWatcher(shouldFlushWatcher)
         }
         do {
             let data = try Data(contentsOf: url)
-            let entries = try ArchiveImporter.parse(data, format: selectedFormat)
-            let report = try ArchiveImportCoordinator().run(
-                entries: entries,
-                in: store,
-                options: ImportOptions(dryRun: false)
-            )
-            lastImportReport = report
+            let archive = try ArchiveImporter.parse(data, format: selectedFormat)
+            lastImportReport = try ArchiveImportCoordinator().run(archive, in: store)
             previewReport = nil
             shouldFlushWatcher = false
             onDidImport()

@@ -10,24 +10,9 @@ public struct ImportDeduplicator: Sendable {
     private var seenExternalKeys: [ExternalReaction: Set<String>] = [:]
     private var seenCanonicalURLs: Set<String> = []
 
-    public init(store: ItemStore) {
-        self.seenExternalKeys = store.existingExternalSubjectKeys()
-        for item in (try? store.items()) ?? [] {
-            recordURLs(from: item)
-        }
-    }
-
-    public init(snapshot: StoreSnapshot) {
-        for item in snapshot.items {
-            if let raw = item.provenance.externalReaction,
-               let external = ExternalReaction(rawValue: raw)
-            {
-                if case .link(let url) = item.payload, let key = external.subject(at: url)?.key {
-                    seenExternalKeys[external, default: []].insert(key)
-                } else if let pageURL = item.provenance.pageURL, let key = external.subject(at: pageURL)?.key {
-                    seenExternalKeys[external, default: []].insert(key)
-                }
-            }
+    public init(store: ItemStore) throws {
+        seenExternalKeys = try store.existingExternalSubjectKeys()
+        for item in try store.items() {
             recordURLs(from: item)
         }
     }
@@ -45,7 +30,7 @@ public struct ImportDeduplicator: Sendable {
     }
 
     public func isDuplicate(_ entry: ImportedEntry) -> Bool {
-        if let external = entry.externalReaction, let key = entry.subjectKey {
+        if let external = entry.external?.reaction, let key = entry.external?.subject.key {
             if let keys = seenExternalKeys[external], keys.contains(key) {
                 return true
             }
@@ -62,8 +47,8 @@ public struct ImportDeduplicator: Sendable {
     }
 
     public mutating func markImported(_ entry: ImportedEntry) {
-        if let external = entry.externalReaction, let key = entry.subjectKey {
-            seenExternalKeys[external, default: []].insert(key)
+        if let external = entry.external {
+            seenExternalKeys[external.reaction, default: []].insert(external.subject.key)
         }
         seenCanonicalURLs.insert(entry.canonicalURL)
     }

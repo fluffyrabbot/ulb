@@ -72,6 +72,7 @@ package struct ExternalReactionLedger: Sendable {
         pageTitle: String? = nil,
         copies: [ExternalReaction.Copy] = [],
         application: SourceApplication? = nil,
+        method: Provenance.Method = .externalReaction,
         date: Date = Date()
     ) throws -> [Item] {
         try lock.ensureNotBeingMoved()
@@ -86,7 +87,7 @@ package struct ExternalReactionLedger: Sendable {
             do {
                 for capture in captures {
                     saved.append(try items.save(
-                        capture, reaction: reaction, method: .externalReaction, externalReaction: external, application: application, date: date
+                        capture, reaction: reaction, method: method, externalReaction: external, application: application, date: date
                     ))
                 }
                 return saved

@@ -15,8 +15,10 @@ import Testing
               <DT><A HREF="javascript:void(0)" ADD_DATE="1800000000">Ignore Bookmarklet</A>
             </DL><p>
             """
-        let bookmarks = try NetscapeBookmarkParser.parse(Data(html.utf8))
+        let bookmarkArchive = try NetscapeBookmarkParser.parse(Data(html.utf8))
+        let bookmarks = bookmarkArchive.entries
         #expect(bookmarks.count == 1)
+        #expect(bookmarkArchive.leftOutCount == 1)
         #expect(bookmarks[0].title == "Swift & Friends")
         #expect(bookmarks[0].canonicalURL == "https://swift.org/")
         #expect(bookmarks[0].captureDate == start)
@@ -32,10 +34,13 @@ import Testing
               }
             ];
             """
-        let xEntries = try XLikeArchiveParser.parse(Data(xJS.utf8), defaultDate: start)
+        let xEntries = try XLikeArchiveParser.parse(Data(xJS.utf8), defaultDate: start).entries
         #expect(xEntries.count == 1)
-        #expect(xEntries[0].externalReaction == .likeOnX)
-        #expect(xEntries[0].subjectKey == "1234567890")
+        #expect(xEntries[0].external?.reaction == .likeOnX)
+        #expect(xEntries[0].external?.subject.key == "1234567890")
+        #expect(xEntries[0].url.absoluteString == "https://x.com/user/status/1234567890")
+        // A number given before X numbered posts by time says no date.
+        #expect(xEntries[0].captureDate == start)
         #expect(xEntries[0].text == "Local-first archives outlive platforms.")
 
         let ghJSON = """
@@ -50,10 +55,10 @@ import Testing
               }
             ]
             """
-        let ghEntries = try GitHubStarsParser.parse(Data(ghJSON.utf8))
+        let ghEntries = try GitHubStarsParser.parse(Data(ghJSON.utf8)).entries
         #expect(ghEntries.count == 1)
-        #expect(ghEntries[0].externalReaction == .starOnGitHub)
-        #expect(ghEntries[0].subjectKey == "apple/swift")
+        #expect(ghEntries[0].external?.reaction == .starOnGitHub)
+        #expect(ghEntries[0].external?.subject.key == "apple/swift")
         #expect(ghEntries[0].title == "apple/swift — The Swift Programming Language")
 
         let bskyJSON = """
@@ -69,10 +74,10 @@ import Testing
               ]
             }
             """
-        let bskyEntries = try BlueskyLikesParser.parse(Data(bskyJSON.utf8))
+        let bskyEntries = try BlueskyLikesParser.parse(Data(bskyJSON.utf8)).entries
         #expect(bskyEntries.count == 1)
-        #expect(bskyEntries[0].externalReaction == .likeOnBluesky)
-        #expect(bskyEntries[0].subjectKey == "alice.bsky.social/3l5xyz")
+        #expect(bskyEntries[0].external?.reaction == .likeOnBluesky)
+        #expect(bskyEntries[0].external?.subject.key == "alice.bsky.social/3l5xyz")
         #expect(bskyEntries[0].text == "Hello Bluesky vault")
     }
 
@@ -87,51 +92,46 @@ import Testing
             reaction: like, method: .drop, date: start
         )
 
-        let entries = [
-            ImportedEntry(
-                externalReaction: .likeOnX,
-                subjectKey: "999",
-                url: URL(string: "https://twitter.com/NASA/status/999")!,
+        let entries = ParsedArchive(entries: [
+            try #require(ImportedEntry(
+                recording: .likeOnX,
+                at: URL(string: "https://twitter.com/NASA/status/999")!,
                 title: "Duplicate X",
                 text: "Duplicate X text",
-                captureDate: start,
-                sourceName: "x-like.js"
-            ),
+                captureDate: start
+            )),
             ImportedEntry(
                 url: URL(string: "https://example.com/article?utm_source=rss&fbclid=xyz")!,
                 title: "Tracking param duplicate",
-                captureDate: start,
-                sourceName: "bookmarks"
+                captureDate: start
             ),
             ImportedEntry(
                 url: URL(string: "https://example.com/fresh-one")!,
                 title: "Fresh Bookmark",
-                captureDate: start.addingTimeInterval(60),
-                sourceName: "bookmarks"
+                captureDate: start.addingTimeInterval(60)
             ),
             ImportedEntry(
                 url: URL(string: "https://example.com/fresh-one?utm_medium=email")!,
                 title: "In-batch duplicate",
-                captureDate: start.addingTimeInterval(120),
-                sourceName: "bookmarks"
+                captureDate: start.addingTimeInterval(120)
             ),
-        ]
+        ])
 
         let coordinator = ArchiveImportCoordinator()
-        let dryRun = coordinator.preview(entries: entries, in: temporary.store)
+        let dryRun = try coordinator.run(entries, in: temporary.store, dryRun: true)
         #expect(dryRun.totalCandidates == 4)
         #expect(dryRun.importedCount == 1)
         #expect(dryRun.skippedDuplicateCount == 3)
         #expect(dryRun.importedItemIDs.isEmpty)
 
-        let realRun = try coordinator.run(entries: entries, in: temporary.store)
+        let realRun = try coordinator.run(entries, in: temporary.store)
         #expect(realRun.importedCount == 1)
         #expect(realRun.skippedDuplicateCount == 3)
         #expect(realRun.importedItemIDs.count == 1)
         let saved = try #require(temporary.store.item(id: realRun.importedItemIDs[0])?.item)
         #expect(saved.provenance.method == .archiveImport)
 
-        let rerun = try coordinator.run(entries: entries, in: temporary.store)
+        let rerun = try coordinator.run(entries, in: temporary.store)
         #expect(rerun.importedCount == 0)
         #expect(rerun.skippedDuplicateCount == 4)
     }
@@ -159,5 +159,86 @@ import Testing
             placedURLs.append(try UniqueNameAllocator.place(src, in: stagingDir, stem: "same", fileExtension: "txt", maximumAttempts: 2))
         }
         #expect(Set(placedURLs.map(\.lastPathComponent)).count == 5)
+    }
+
+    @Test func aStarRecordedInTheBrowserIsFoundWhateverTheCaseOfItsName() throws {
+        let temporary = try TemporaryStore()
+        let repository = try #require(ExternalReaction.starOnGitHub.subject(at: URL(string: "https://github.com/SwiftUIX/SwiftUIX")!))
+        try temporary.store.record(.starOnGitHub, givenTo: repository, title: "SwiftUIX", date: start)
+        let stars = """
+            [{ "repo": { "full_name": "SwiftUIX/SwiftUIX", "html_url": "https://github.com/swiftuix/swiftuix" } }]
+            """
+        let archive = try GitHubStarsParser.parse(Data(stars.utf8), defaultDate: start)
+
+        let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
+        #expect(report.importedCount == 0)
+        #expect(report.skippedDuplicateCount == 1)
+    }
+
+    @Test func aReactionOnASiteIsImportedIntoItsFolderAsTheBrowserRecordsIt() throws {
+        let temporary = try TemporaryStore()
+        let likes = """
+            [{ "like": { "tweetId": "1585841080431321088", "fullText": "Words of the post", "expandedUrl": "https://twitter.com/NASA/status/1585841080431321088" } }]
+            """
+        let archive = try XLikeArchiveParser.parse(Data(likes.utf8), defaultDate: start)
+        let entry = try #require(archive.entries.first)
+        // The post's number says when it was posted.
+        #expect(abs(entry.captureDate.timeIntervalSince1970 - 1_666_928_951.734) < 0.001)
+
+        let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
+        #expect(report.importedCount == 1)
+        let saved = try #require(temporary.store.item(id: report.importedItemIDs[0])?.item)
+        #expect(saved.provenance.method == .archiveImport)
+        #expect(saved.provenance.externalReaction == ExternalReaction.likeOnX.rawValue)
+        #expect(saved.provenance.pageURL?.absoluteString == "https://x.com/NASA/status/1585841080431321088")
+        #expect(saved.reactionIdentifier == temporary.store.reaction(holding: .likeOnX)?.id)
+        let post = try #require(entry.external?.subject)
+        #expect(temporary.store.isOnRecord(post, of: .likeOnX))
+    }
+
+    @Test func recordsThatNameNoWebPageAreCountedAsLeftOut() throws {
+        let stars = """
+            [
+              { "repo": { "full_name": "apple/swift", "html_url": "https://github.com/apple/swift" } },
+              { "repo": { "full_name": "no/address" } },
+              { "repo": { "full_name": "elsewhere/repo", "html_url": "https://example.com/elsewhere/repo" } }
+            ]
+            """
+        let starArchive = try GitHubStarsParser.parse(Data(stars.utf8))
+        #expect(starArchive.entries.map(\.url.absoluteString) == ["https://github.com/apple/swift"])
+        #expect(starArchive.leftOutCount == 2)
+
+        let likes = """
+            [{ "like": { "fullText": "No number" } }, { "like": { "tweetId": "not-a-number" } }]
+            """
+        let likeArchive = try XLikeArchiveParser.parse(Data(likes.utf8))
+        #expect(likeArchive.entries.isEmpty)
+        #expect(likeArchive.leftOutCount == 2)
+
+        let records = """
+            { "records": [{ "value": { "subject": { "uri": "https://bsky.app/not-an-at-uri" } } }] }
+            """
+        let recordArchive = try BlueskyLikesParser.parse(Data(records.utf8))
+        #expect(recordArchive.entries.isEmpty)
+        #expect(recordArchive.leftOutCount == 1)
+    }
+
+    @Test func eachCharacterReferenceIsReadOnce() {
+        #expect(NetscapeBookmarkParser.unescapeHTML("&amp;lt;b&amp;gt;") == "&lt;b&gt;")
+        #expect(NetscapeBookmarkParser.unescapeHTML("Tom &amp; Jerry &#x41;&#66; &QUOT;") == "Tom & Jerry AB \"")
+        #expect(NetscapeBookmarkParser.unescapeHTML("&unknown; & &#xZZ;") == "&unknown; & &#xZZ;")
+    }
+
+    @Test func anEntryThatCannotBeSavedIsReportedWithItsReason() throws {
+        let temporary = try TemporaryStore()
+        let folder = temporary.store.rootDirectory.appending(path: like.folderName, directoryHint: .isDirectory)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false)) }
+        let archive = ParsedArchive(entries: [ImportedEntry(url: URL(string: "https://example.com/page")!, captureDate: start)])
+
+        let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
+        #expect(report.importedCount == 0)
+        #expect(report.failures.map(\.url.absoluteString) == ["https://example.com/page"])
+        #expect(report.failures.first?.reason.isEmpty == false)
     }
 }

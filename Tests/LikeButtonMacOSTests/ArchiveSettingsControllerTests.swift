@@ -39,4 +39,25 @@ import LikeButtonCore
         #expect(again.previewReport?.importedCount == 0)
         #expect(again.previewSummary == "All 60 entries are already saved.")
     }
+
+    @Test func anImportThatStopsPartwayPassesOnTheChangesTheWatcherHeldBack() throws {
+        let temporary = try TemporaryStore()
+        let htmlFile = temporary.directory.appending(path: "bookmarks.html")
+        try Data(#"<DL><p><DT><A HREF="https://example.com/one">One</A><DT><A HREF="javascript:void(0)">Bookmarklet</A></DL>"#.utf8).write(to: htmlFile)
+        var events: [String] = []
+        let controller = ArchiveSettingsController(
+            store: temporary.store,
+            onPauseWatcher: { events.append("pause") },
+            onResumeWatcher: { flush in events.append("resume:\(flush)") },
+            onDidImport: { events.append("reload") }
+        )
+        controller.selectFile(htmlFile)
+        #expect(controller.previewSummary == "Ready to import 1 new item (0 already saved). 1 entry was left out: not a web page, or unreadable.")
+
+        try FileManager.default.removeItem(at: htmlFile)
+        controller.runImport()
+        #expect(events == ["pause", "resume:true"])
+        #expect(controller.lastError != nil)
+        #expect(controller.isImporting == false)
+    }
 }

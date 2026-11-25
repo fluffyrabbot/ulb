@@ -1,12 +1,13 @@
 import Foundation
 
-/// Parses personal bookmark HTML and platform export files into normalized `ImportedEntry` records.
+/// Reads the entries of a bookmarks file or of a site's export of one's reactions.
 public enum ArchiveImporter: Sendable {
+    /// - Parameter defaultDate: the date of an entry whose record gives none.
     public static func parse(
         _ data: Data,
         format: ArchiveImportFormat,
         defaultDate: Date = Date()
-    ) throws -> [ImportedEntry] {
+    ) throws -> ParsedArchive {
         switch format {
         case .bookmarksHTML:
             try NetscapeBookmarkParser.parse(data, defaultDate: defaultDate)
@@ -64,30 +65,34 @@ public enum ArchiveImporter: Sendable {
 
 /// Parses Chrome, Safari, and Firefox Netscape Bookmark HTML exports.
 public enum NetscapeBookmarkParser: Sendable {
-    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> [ImportedEntry] {
+    private static let anchorExpression = try! NSRegularExpression(
+        pattern: #"<a\b([^>]*)>(.*?)</a>"#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators]
+    )
+    private static let entityExpression = try! NSRegularExpression(pattern: #"&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);"#)
+    private static let namedEntities: [String: String] = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{00A0}",
+    ]
+
+    /// The file's links to web pages; a link to anything else, as a bookmarklet, is left out.
+    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
         guard let html = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
-        let anchorPattern = #"<a\b([^>]*)>(.*?)</a>"#
-        guard let anchorRegex = try? NSRegularExpression(
-            pattern: anchorPattern,
-            options: [.caseInsensitive, .dotMatchesLineSeparators]
-        ) else {
-            return []
-        }
-
         let nsHTML = html as NSString
-        let matches = anchorRegex.matches(in: html, range: NSRange(location: 0, length: nsHTML.length))
-        var entries: [ImportedEntry] = []
+        let matches = anchorExpression.matches(in: html, range: NSRange(location: 0, length: nsHTML.length))
+        var archive = ParsedArchive()
         for match in matches {
-            guard match.numberOfRanges >= 3 else { continue }
             let attrs = nsHTML.substring(with: match.range(at: 1))
             let rawTitle = nsHTML.substring(with: match.range(at: 2))
             guard let rawHref = attributeValue("href", in: attrs),
                   let url = URL(string: unescapeHTML(rawHref)),
                   let scheme = url.scheme?.lowercased(),
                   scheme == "http" || scheme == "https"
-            else { continue }
+            else {
+                archive.leftOutCount += 1
+                continue
+            }
 
             let captureDate: Date
             if let rawAddDate = attributeValue("add_date", in: attrs),
@@ -102,17 +107,13 @@ public enum NetscapeBookmarkParser: Sendable {
                 .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
-            entries.append(ImportedEntry(
-                externalReaction: nil,
-                subjectKey: nil,
+            archive.entries.append(ImportedEntry(
                 url: url,
                 title: cleanedTitle.isEmpty ? nil : cleanedTitle,
-                text: nil,
-                captureDate: captureDate,
-                sourceName: "bookmarks"
+                captureDate: captureDate
             ))
         }
-        return entries
+        return archive
     }
 
     private static func attributeValue(_ name: String, in attributes: String) -> String? {
@@ -133,36 +134,42 @@ public enum NetscapeBookmarkParser: Sendable {
         return nil
     }
 
+    /// `text` with its character references replaced by the characters they stand
+    /// for, each read once: `&amp;lt;` is `&lt;`, not `<`. One not known is kept as it is.
     static func unescapeHTML(_ text: String) -> String {
-        var output = text
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&apos;", with: "'")
-        if let numericRegex = try? NSRegularExpression(pattern: #"&#(x?[0-9a-fA-F]+);"#) {
-            let matches = numericRegex.matches(in: output, range: NSRange(location: 0, length: (output as NSString).length))
-            for match in matches.reversed() {
-                let ns = output as NSString
-                let body = ns.substring(with: match.range(at: 1))
-                let codePoint: UInt32? = if body.lowercased().hasPrefix("x") {
-                    UInt32(body.dropFirst(), radix: 16)
-                } else {
-                    UInt32(body, radix: 10)
-                }
-                if let codePoint, let scalar = UnicodeScalar(codePoint) {
-                    output = ns.replacingCharacters(in: match.range, with: String(scalar))
-                }
-            }
+        let ns = text as NSString
+        var output = ""
+        var position = 0
+        for match in entityExpression.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            output += ns.substring(with: NSRange(location: position, length: match.range.location - position))
+            let name = ns.substring(with: match.range(at: 1))
+            output += character(named: name) ?? ns.substring(with: match.range)
+            position = match.range.location + match.range.length
         }
+        output += ns.substring(from: position)
         return output
+    }
+
+    private static func character(named name: String) -> String? {
+        guard name.hasPrefix("#") else { return namedEntities[name.lowercased()] }
+        let digits = name.dropFirst()
+        let codePoint = digits.first == "x" || digits.first == "X"
+            ? UInt32(digits.dropFirst(), radix: 16)
+            : UInt32(digits, radix: 10)
+        return codePoint.flatMap(UnicodeScalar.init).map { String($0) }
     }
 }
 
-/// Parses X's offline `like.js` export (`window.YTD.like.partN = [...]`) or raw JSON array.
+/// Reads X's `like.js` export (`window.YTD.like.partN = [...]`) or the same JSON array alone.
 public enum XLikeArchiveParser: Sendable {
-    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> [ImportedEntry] {
+    /// X numbers its posts by time since this moment, in milliseconds, in all but the
+    /// number's lowest 22 bits.
+    private static let postNumberEpoch = Date(timeIntervalSince1970: 1_288_834_974.657)
+
+    /// The export gives no date a like was given, so each is dated as its post was,
+    /// which the post's number says; a post numbered before X numbered them by time is
+    /// dated `defaultDate`.
+    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
         guard var raw = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
@@ -179,38 +186,45 @@ public enum XLikeArchiveParser: Sendable {
             throw ArchiveImportError.malformedArchive("Expected X likes JSON array.")
         }
 
-        var entries: [ImportedEntry] = []
+        var archive = ParsedArchive()
         for element in array {
             let payload = (element["like"] as? [String: Any]) ?? element
-            guard let tweetID = (payload["tweetId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !tweetID.isEmpty
-            else { continue }
-            let expandedString = (payload["expandedUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let url = expandedString.flatMap(URL.init(string:))
-                ?? URL(string: "https://x.com/i/web/status/\(tweetID)")!
+            let postNumber = (payload["tweetId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let expanded = (payload["expandedUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let fullText = (payload["fullText"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let firstLine = fullText?
-                .split(whereSeparator: \.isNewline)
-                .first
-                .map(String.init)
-
-            entries.append(ImportedEntry(
-                externalReaction: .likeOnX,
-                subjectKey: tweetID,
-                url: url,
-                title: (firstLine?.isEmpty == false) ? String(firstLine!.prefix(80)) : "X post \(tweetID)",
-                text: (fullText?.isEmpty == false) ? fullText : nil,
-                captureDate: defaultDate,
-                sourceName: "x-like.js"
-            ))
+            let firstLine = fullText?.split(whereSeparator: \.isNewline).first.map(String.init)
+            let title = firstLine.map { String($0.prefix(80)) } ?? "X post \(postNumber)"
+            let text = fullText?.isEmpty == false ? fullText : nil
+            let date = postDate(ofNumber: postNumber) ?? defaultDate
+            // The post at its expanded address, which names its author, or else at the
+            // address X gives any post by its number alone.
+            let addresses = [expanded.flatMap(URL.init(string:)), URL(string: "https://x.com/i/web/status/\(postNumber)")]
+            let entry = addresses.lazy.compactMap { $0 }.compactMap {
+                ImportedEntry(recording: .likeOnX, at: $0, title: title, text: text, captureDate: date)
+            }.first { $0.external?.subject.key == postNumber }
+            guard let entry else {
+                archive.leftOutCount += 1
+                continue
+            }
+            archive.entries.append(entry)
         }
-        return entries
+        return archive
+    }
+
+    /// When the post numbered `number` was posted; nil for a number that is not a
+    /// post's, or one given before X numbered posts by time.
+    static func postDate(ofNumber number: String) -> Date? {
+        guard let value = UInt64(number) else { return nil }
+        let milliseconds = value >> 22
+        guard milliseconds >= 86_400_000 else { return nil }
+        return postNumberEpoch.addingTimeInterval(Double(milliseconds) / 1000)
     }
 }
 
-/// Parses GitHub Stars REST JSON arrays (either standard repos or `application/vnd.github.star+json`).
+/// Reads GitHub's list of starred repositories, as its REST API gives it, with or
+/// without the date of each star (`application/vnd.github.star+json`).
 public enum GitHubStarsParser: Sendable {
-    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> [ImportedEntry] {
+    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
         guard let _ = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
@@ -220,37 +234,33 @@ public enum GitHubStarsParser: Sendable {
             throw ArchiveImportError.malformedArchive("Expected GitHub stars JSON array.")
         }
 
-        var entries: [ImportedEntry] = []
+        var archive = ParsedArchive()
         for element in array {
             let repo = (element["repo"] as? [String: Any]) ?? element
-            guard let fullName = (repo["full_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !fullName.isEmpty,
-                  let htmlURLString = repo["html_url"] as? String,
-                  let url = URL(string: htmlURLString)
-            else { continue }
+            let fullName = (repo["full_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let starredAt = ArchiveImporter.parseISO8601(element["starred_at"] as? String)
                 ?? ArchiveImporter.parseISO8601(repo["created_at"] as? String)
                 ?? defaultDate
             let description = (repo["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = (description?.isEmpty == false) ? "\(fullName) — \(description!)" : fullName
 
-            entries.append(ImportedEntry(
-                externalReaction: .starOnGitHub,
-                subjectKey: fullName,
-                url: url,
-                title: title,
-                text: nil,
-                captureDate: starredAt,
-                sourceName: "github-stars"
-            ))
+            guard !fullName.isEmpty,
+                  let url = (repo["html_url"] as? String).flatMap(URL.init(string:)),
+                  let entry = ImportedEntry(recording: .starOnGitHub, at: url, title: title, captureDate: starredAt)
+            else {
+                archive.leftOutCount += 1
+                continue
+            }
+            archive.entries.append(entry)
         }
-        return entries
+        return archive
     }
 }
 
-/// Parses Bluesky `app.bsky.feed.getActorLikes` or `com.atproto.repo.listRecords` JSON exports.
+/// Reads Bluesky's list of one's likes, as `app.bsky.feed.getActorLikes` or
+/// `com.atproto.repo.listRecords` gives it.
 public enum BlueskyLikesParser: Sendable {
-    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> [ImportedEntry] {
+    public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
         guard let _ = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
@@ -258,57 +268,56 @@ public enum BlueskyLikesParser: Sendable {
             throw ArchiveImportError.malformedArchive("Expected Bluesky likes JSON object.")
         }
 
-        var entries: [ImportedEntry] = []
+        var archive = ParsedArchive()
         if let feed = dict["feed"] as? [[String: Any]] {
             for item in feed {
                 guard let post = item["post"] as? [String: Any],
                       let uri = post["uri"] as? String,
                       let parsedURI = parseAtURI(uri)
-                else { continue }
+                else {
+                    archive.leftOutCount += 1
+                    continue
+                }
                 let author = post["author"] as? [String: Any]
                 let handleOrDID = (author?["handle"] as? String) ?? (author?["did"] as? String) ?? parsedURI.repo
                 let record = post["record"] as? [String: Any]
                 let text = (record?["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let createdAt = ArchiveImporter.parseISO8601(record?["createdAt"] as? String) ?? defaultDate
-                let subjectKey = "\(handleOrDID)/\(parsedURI.rkey)"
-                let postURL = URL(string: "https://bsky.app/profile/\(handleOrDID)/post/\(parsedURI.rkey)")!
                 let authorPrefix = (author?["handle"] as? String).map { "@\($0)" } ?? "Bluesky post"
                 let snippet = text?.split(whereSeparator: \.isNewline).first.map { "\(authorPrefix): \($0)" } ?? authorPrefix
 
-                entries.append(ImportedEntry(
-                    externalReaction: .likeOnBluesky,
-                    subjectKey: subjectKey,
-                    url: postURL,
-                    title: String(snippet.prefix(80)),
-                    text: (text?.isEmpty == false) ? text : nil,
-                    captureDate: createdAt,
-                    sourceName: "bluesky-likes"
-                ))
+                guard let postURL = URL(string: "https://bsky.app/profile/\(handleOrDID)/post/\(parsedURI.rkey)"),
+                      let entry = ImportedEntry(
+                          recording: .likeOnBluesky, at: postURL,
+                          title: String(snippet.prefix(80)), text: text?.isEmpty == false ? text : nil, captureDate: createdAt
+                      )
+                else {
+                    archive.leftOutCount += 1
+                    continue
+                }
+                archive.entries.append(entry)
             }
-            return entries
+            return archive
         }
 
         if let records = dict["records"] as? [[String: Any]] {
             for record in records {
                 let value = record["value"] as? [String: Any]
                 let subject = value?["subject"] as? [String: Any]
-                guard let subjectURI = subject?["uri"] as? String,
-                      let parsed = parseAtURI(subjectURI)
-                else { continue }
                 let createdAt = ArchiveImporter.parseISO8601(value?["createdAt"] as? String) ?? defaultDate
-                let subjectKey = "\(parsed.repo)/\(parsed.rkey)"
-                let postURL = URL(string: "https://bsky.app/profile/\(parsed.repo)/post/\(parsed.rkey)")!
-                entries.append(ImportedEntry(
-                    externalReaction: .likeOnBluesky,
-                    subjectKey: subjectKey,
-                    url: postURL,
-                    title: "Bluesky post \(parsed.rkey)",
-                    text: nil,
-                    captureDate: createdAt,
-                    sourceName: "bluesky-likes"
-                ))
+                guard let subjectURI = subject?["uri"] as? String,
+                      let parsed = parseAtURI(subjectURI),
+                      let postURL = URL(string: "https://bsky.app/profile/\(parsed.repo)/post/\(parsed.rkey)"),
+                      let entry = ImportedEntry(
+                          recording: .likeOnBluesky, at: postURL, title: "Bluesky post \(parsed.rkey)", captureDate: createdAt
+                      )
+                else {
+                    archive.leftOutCount += 1
+                    continue
+                }
+                archive.entries.append(entry)
             }
-            return entries
+            return archive
         }
 
         throw ArchiveImportError.malformedArchive("Missing feed or records array in Bluesky JSON.")
