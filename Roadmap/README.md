@@ -18,6 +18,7 @@ This corpus defines the concrete engineering, distribution, and productization s
 | **[DECISION_GATE.md](DECISION_GATE.md)** | Stage 4: The evidence rubric, instrumentation, and pricing-graduation rules for deciding whether to commit to Level 2, Level 3, or a unified hybrid. |
 | **[LEVEL_2_VAULT.md](LEVEL_2_VAULT.md)** | Stage 5A: Full ambitious checklist for the Prosumer Local-First Knowledge & Media Vault track. |
 | **[LEVEL_3_AI_CONTEXT.md](LEVEL_3_AI_CONTEXT.md)** | Stage 5B: Full ambitious checklist for the Local-First AI Personal Context Engine track. |
+| **[MOBILE_PACKAGING_AND_SYNC_SPEC.md](MOBILE_PACKAGING_AND_SYNC_SPEC.md)** | Technical spec for `.ulbpack` pocket capsules, asymmetric CQRS `Inbox/` drops, xattr-immune `.ulb/ledger.cbor`, and Memory Sync Hub `mesh-cbor` replication. |
 
 Related root documents:
 - [../RELEASE.md](../RELEASE.md) — Signing, notarization, Sparkle, Chrome Web Store submission, and pre-launch release gates.
