@@ -273,7 +273,7 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   screen for a second in a tab that is shown, and counts once a day however often it
   is seen; a reaction counts once a day too, and one taken back the same day stops
   counting. Only the numbers are kept, by day and site, in `reaction-rates.json` beside
-  the settings (`~/Library/Application Support/io.github.fluffyrabbot.universal-like-button`
+  the settings (`~/Library/Application Support/com.memorysynchub.universal-like-button`
   on a Mac); which posts were seen stays in the browser's memory until the day ends or
   the browser closes. Reactions are counted whether or not they are recorded. Nothing
   is counted in a private window, and Remove All Counts starts again from nothing.

@@ -125,7 +125,7 @@ export async function runHost(storeDirectory, input) {
   return { status, output: Buffer.concat(output), errors: Buffer.concat(errors).toString("utf8") };
 }
 
-const recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record";
+const recordAttributeName = "com.memorysynchub.universal-like-button.record";
 const reactionRecordFileName = ".reaction.json";
 
 /** The identifier recorded in a reaction's folder, or null when it has none. */

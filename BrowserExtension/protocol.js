@@ -4,7 +4,7 @@
 import { sendViaHostClient } from "./hostClient.js";
 
 /** The native messaging host the application registers with the browser. */
-export const HOST_NAME = "io.github.fluffyrabbot.universal_like_button";
+export const HOST_NAME = "com.memorysynchub.universal_like_button";
 export const PROTOCOL_VERSION = 2;
 
 export const RETRY_MENU_ID = "retry-connection";

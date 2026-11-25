@@ -12,21 +12,21 @@ import CWindowsSystem
 /// is made.
 package struct NativeMessagingHost: Sendable {
     /// Posted to other processes when the host stores an item.
-    package static let itemsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.items-did-change")
+    package static let itemsDidChangeNotification = Notification.Name("com.memorysynchub.universal-like-button.items-did-change")
     /// Posted to other processes when the host changes a setting the application keeps.
-    package static let settingsDidChangeNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.settings-did-change")
+    package static let settingsDidChangeNotification = Notification.Name("com.memorysynchub.universal-like-button.settings-did-change")
     /// Posted to other processes when a browser has reached the host.
     package static let browserDidConnectNotification = Notification.Name(
-        "io.github.fluffyrabbot.universal-like-button.browser-did-connect"
+        "com.memorysynchub.universal-like-button.browser-did-connect"
     )
     /// Posted to other processes when the host adds to the counts of reaction rates.
     package static let reactionRatesDidChangeNotification = Notification.Name(
-        "io.github.fluffyrabbot.universal-like-button.reaction-rates-did-change"
+        "com.memorysynchub.universal-like-button.reaction-rates-did-change"
     )
 
     /// Posted to other processes when a browser reports a copy made on a page, with
     /// the copy (see `PageCopy.userInfo`).
-    package static let pageCopyNotification = Notification.Name("io.github.fluffyrabbot.universal-like-button.page-copy")
+    package static let pageCopyNotification = Notification.Name("com.memorysynchub.universal-like-button.page-copy")
 
     /// What the notification carries: the reaction used and the store written to, so an
     /// application showing a different store ignores it.

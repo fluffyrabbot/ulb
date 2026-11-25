@@ -14,7 +14,7 @@ public enum StoreLocation {
     /// The `-StoreDirectory <path>` launch argument, for the application itself.
     public static let launchArgumentKey = "StoreDirectory"
     /// The application's reverse domain name, which also names its log subsystem.
-    public static let reverseDomainName = "io.github.fluffyrabbot.universal-like-button"
+    public static let reverseDomainName = "com.memorysynchub.universal-like-button"
     /// The name of a new store's folder in the home folder.
     public static let defaultDirectoryName = "Universal Like Button"
 

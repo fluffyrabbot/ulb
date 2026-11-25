@@ -13,7 +13,7 @@ import CWindowsSystem
 /// (`flock` on POSIX, `LockFileEx` on Windows). Locks are automatically released by
 /// the kernel if a process crashes, avoiding stale lock files and lock-stealing races.
 package enum FileLock {
-    private static let heldLocksKey = "io.github.fluffyrabbot.universal-like-button.heldFileLocks"
+    private static let heldLocksKey = "com.memorysynchub.universal-like-button.heldFileLocks"
 
     /// Runs `body` while holding an exclusive advisory lock on `lockFile`.
     /// Synchronous re-entrant acquisitions on the same thread share the held lock.

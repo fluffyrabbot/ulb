@@ -174,7 +174,7 @@ final class TemporaryStore {
     #if os(Linux)
     @Test func attributesAreKeptInTheNamespaceLinuxGivesAPersonsPrograms() throws {
         #expect(ExtendedAttribute.platformName("xdg.origin.url") == "user.xdg.origin.url")
-        #expect(ExtendedAttribute.platformName(ItemStore.recordAttributeName) == "user.io.github.fluffyrabbot.universal-like-button.record")
+        #expect(ExtendedAttribute.platformName(ItemStore.recordAttributeName) == "user.com.memorysynchub.universal-like-button.record")
     }
 
     @Test func anItemWhoseRecordTheFileSystemCannotHoldIsStoredWithoutIt() throws {

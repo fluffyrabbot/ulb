@@ -13,7 +13,7 @@ import CWindowsSystem
 /// whose value says where the file is.
 package enum BrowserIntegration {
     /// The host name the extension asks for; `BrowserExtension/protocol.js` holds the same value.
-    package static let hostName = "io.github.fluffyrabbot.universal_like_button"
+    package static let hostName = "com.memorysynchub.universal_like_button"
     /// The identifier Chromium derives from the public key in `BrowserExtension/manifest.json`.
     package static let extensionIdentifier = "jbjfjeoghdlmejoehppmpbckijpiheoj"
     /// The extension identifier assigned by the Chrome Web Store once uploaded as a draft, if any.

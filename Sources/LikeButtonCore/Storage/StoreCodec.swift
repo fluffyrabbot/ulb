@@ -2,7 +2,7 @@ import Foundation
 
 /// Shared JSON encoders/decoder, item metadata codecs, and bounded UTF-8 text readers.
 package enum StoreCodec {
-    static let recordAttributeName = "io.github.fluffyrabbot.universal-like-button.record"
+    static let recordAttributeName = "com.memorysynchub.universal-like-button.record"
     static let recordVersion = 1
     static let textPreviewByteLimit = 4096
     static let maximumTextSize = 1024 * 1024

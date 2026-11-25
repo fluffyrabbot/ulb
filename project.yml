@@ -1,6 +1,6 @@
 name: UniversalLikeButton
 options:
-  bundleIdPrefix: io.github.fluffyrabbot
+  bundleIdPrefix: com.memorysynchub
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -41,7 +41,7 @@ targets:
         SUEnableAutomaticChecks: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.fluffyrabbot.universal-like-button
+        PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button
         PRODUCT_NAME: Universal Like Button
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "6.0"

@@ -376,7 +376,7 @@ for (const width of widths) {
       await page.waitForFunction(() => window.closeWasRequested === true);
 
       const sent = await page.evaluate(() => window.sentRequests);
-      assert.deepEqual(sent.map((entry) => entry.host), Array(2).fill("io.github.fluffyrabbot.universal_like_button"));
+      assert.deepEqual(sent.map((entry) => entry.host), Array(2).fill("com.memorysynchub.universal_like_button"));
       assert.deepEqual(sent[1].request, {
         version: 2, action: "save", reaction: "heart", kind: "page",
         pageURL: "https://example.com/article", pageTitle: "An article",

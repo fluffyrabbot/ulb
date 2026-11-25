@@ -656,7 +656,7 @@ test("the built application records a like and a bookmark from the start, until 
     assert.equal((await storedItems(real.storeDirectory)).length, 2);
     // The browser's menus still offer the reactions of the button alone.
     const reply = await real.worker.evaluate(() =>
-      chrome.runtime.sendNativeMessage("io.github.fluffyrabbot.universal_like_button", { version: 2, action: "list-reactions" }),
+      chrome.runtime.sendNativeMessage("com.memorysynchub.universal_like_button", { version: 2, action: "list-reactions" }),
     );
     assert.deepEqual(reply.reactions.map((reaction) => reaction.id), ["thumbs-up", "heart", "star", "bookmark", "laugh"]);
     assert.deepEqual(reply.state.recordedExternalReactions, EVERY_EXTERNAL_REACTION);

@@ -796,7 +796,7 @@ import Network
 
     @Test func theHostCommandKeepsItsSettingWhereProgramsKeepSettings() {
         let file = HostSettingsStore.defaultFile(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"])
-        #expect(Array(file.pathComponents.suffix(2)) == ["io.github.fluffyrabbot.universal-like-button", "settings.json"])
+        #expect(Array(file.pathComponents.suffix(2)) == ["com.memorysynchub.universal-like-button", "settings.json"])
         #expect(file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
             == BrowserIntegration.supportDirectory(environment: ["XDG_CONFIG_HOME": "/home/ada/.config", "LOCALAPPDATA": "/Users/ada/AppData/Local", "HOME": "/home/ada"]).standardizedFileURL)
     }

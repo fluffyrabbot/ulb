@@ -93,7 +93,7 @@ import Testing
     @Test func theEnvironmentNamesTheFileInPlaceOfTheSupportDirectory() {
         let directory = URL(fileURLWithPath: "/home/ada/.config", isDirectory: true)
         #expect(ReactionRateFile.located(in: directory, environment: [:]).url.path(percentEncoded: false)
-            == "/home/ada/.config/io.github.fluffyrabbot.universal-like-button/reaction-rates.json")
+            == "/home/ada/.config/com.memorysynchub.universal-like-button/reaction-rates.json")
         #expect(ReactionRateFile.located(in: directory, environment: [ReactionRateFile.environmentKey: "/tmp/counts.json"]).url.path(percentEncoded: false)
             == "/tmp/counts.json")
     }

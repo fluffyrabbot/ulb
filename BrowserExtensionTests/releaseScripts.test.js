@@ -115,7 +115,7 @@ test("package-macos helpers parse project.yml, validate options, build xcodebuil
   assert.equal(metadata.minimumSystemVersion, release.minimumSystemVersion);
   assert.match(metadata.build, /^\d+$/);
   assert.equal(metadata.productName, "Universal Like Button");
-  assert.equal(metadata.bundleIdentifier, "io.github.fluffyrabbot.universal-like-button");
+  assert.equal(metadata.bundleIdentifier, "com.memorysynchub.universal-like-button");
 
   // A value bare or in either kind of quotes, and a comment after it, read the same.
   const written = [
