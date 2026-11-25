@@ -1,7 +1,7 @@
 import Foundation
 
-/// Cross-platform directories for non-authoritative local caches and advisory locks
-/// kept strictly outside the user's store folder.
+/// Cross-platform directories for non-authoritative local caches, kept strictly
+/// outside the user's store folder.
 public enum PlatformDirectories: Sendable {
     /// Base cache directory for this application on the current platform.
     public static func cacheDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
@@ -36,12 +36,6 @@ public enum PlatformDirectories: Sendable {
     /// Store-scoped cache directory under `base` (or the platform cache directory).
     public static func storeCacheDirectory(for rootDirectory: URL, base: URL? = nil) -> URL {
         (base ?? cacheDirectory()).appending(path: "stores/\(storeIdentifier(for: rootDirectory))", directoryHint: .isDirectory)
-    }
-
-    /// Local advisory lock file for `rootDirectory`, stored outside the store folder
-    /// so synced folders never churn or conflict on lock files.
-    public static func lockFile(for rootDirectory: URL, base: URL? = nil) -> URL {
-        (base ?? cacheDirectory()).appending(path: "locks/\(storeIdentifier(for: rootDirectory)).lock")
     }
 
     /// Two-tier SQLite catalog and enrichment database for `rootDirectory`, stored

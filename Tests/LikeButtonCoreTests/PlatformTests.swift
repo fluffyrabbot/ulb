@@ -393,7 +393,6 @@ final class TemporaryDirectory {
         #expect(idOne != PlatformDirectories.storeIdentifier(for: two))
 
         let base = URL(fileURLWithPath: "/tmp/cache-root", isDirectory: true)
-        #expect(PlatformDirectories.lockFile(for: one, base: base).path(percentEncoded: false) == "/tmp/cache-root/locks/\(idOne).lock")
         #expect(PlatformDirectories.storeCacheDirectory(for: one, base: base).path(percentEncoded: false) == "/tmp/cache-root/stores/\(idOne)/")
     }
 

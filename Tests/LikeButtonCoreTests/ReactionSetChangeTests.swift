@@ -46,7 +46,7 @@ import Testing
 
         #expect(store.reactions() == chosen.entries.map(\.reaction))
         #expect(store.reactionOrder() == ["dislike", "thumbs-up", "bait"])
-        #expect(temporary.names(in: store.rootDirectory) == [".reaction-order", "🎣 Bait", "👍 Like", "👎 Dislike"])
+        #expect(temporary.names(in: store.rootDirectory) == [".reaction-order", ItemStore.storeLockFileName, "🎣 Bait", "👍 Like", "👎 Dislike"])
         // Each folder made has its record, so the store needs nothing more done to it.
         #expect(store.reactionsIfPrepared() == chosen.entries.map(\.reaction))
         // What went is in the Trash, not gone.

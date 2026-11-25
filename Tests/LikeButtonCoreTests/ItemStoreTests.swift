@@ -39,7 +39,6 @@ final class TemporaryStore {
     }
 
     deinit {
-        try? FileManager.default.removeItem(at: store.lock.storeLockFile)
         try? FileManager.default.removeItem(at: directory)
     }
 }
@@ -57,8 +56,7 @@ final class TemporaryStore {
 
     @Test func everyReactionHasAFolderNamedByItsTitle() throws {
         let temporary = try TemporaryStore()
-        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order"] + Reaction.standard.map(\.folderName).sorted())
-        #expect(FileManager.default.fileExists(atPath: temporary.store.lock.storeLockFile.path(percentEncoded: false)))
+        #expect(temporary.names(in: temporary.store.rootDirectory) == [".reaction-order", ItemStore.storeLockFileName] + Reaction.standard.map(\.folderName).sorted())
     }
 
     @Test func aNewItemIsOneFileInItsReactionsFolderNamedByDateAndTitle() throws {
