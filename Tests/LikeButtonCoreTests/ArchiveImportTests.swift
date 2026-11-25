@@ -231,9 +231,9 @@ import Testing
 
     @Test func anEntryThatCannotBeSavedIsReportedWithItsReason() throws {
         let temporary = try TemporaryStore()
-        let folder = temporary.store.rootDirectory.appending(path: like.folderName, directoryHint: .isDirectory)
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path(percentEncoded: false))
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false)) }
+        // A file where saves are staged, so no save can be made there, whatever the
+        // process may write.
+        try Data().write(to: temporary.store.incomingDirectory)
         let archive = ParsedArchive(entries: [ImportedEntry(url: URL(string: "https://example.com/page")!, captureDate: start)])
 
         let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
