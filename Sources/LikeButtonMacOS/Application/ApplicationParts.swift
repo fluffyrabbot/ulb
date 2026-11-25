@@ -38,17 +38,10 @@ final class ApplicationParts {
     let browserConnection: BrowserConnection
 
     var onStoreReload: (StoreLoadResult) -> Void = { _ in }
-    var onStorePathsChanged: ([String]) -> Void = { _ in }
-    var onEnrichmentStatusChange: (EnrichmentStatus) -> Void = { _ in }
 
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
     private var storeCoordinator: StoreCoordinator?
-    private var enrichmentPipeline: IndexingPipeline?
-    private var lastSnapshot: StoreSnapshot?
-    private(set) var enrichmentStatus: EnrichmentStatus = .idle {
-        didSet { onEnrichmentStatusChange(enrichmentStatus) }
-    }
 
     init(
         storeDirectory: URL,
@@ -67,25 +60,6 @@ final class ApplicationParts {
         self.store = store
         Self.prepare(store)
 
-        var resolvedEnrichment = capabilities.enrichment
-        var pipeline: IndexingPipeline?
-        if capabilities.ocr.isAvailable,
-           let createdPipeline = try? IndexingPipeline(
-               store: store,
-               databaseURL: PlatformDirectories.enrichmentDatabaseFile(for: store.rootDirectory),
-               ocr: capabilities.ocr
-           )
-        {
-            pipeline = createdPipeline
-            if capabilities.enrichment is NoOpEnrichmentReader {
-                resolvedEnrichment = GatedEnrichmentReader(
-                    store: createdPipeline.enrichmentStore,
-                    isOCRUnlocked: { capabilities.isUnlocked(.ocr) }
-                )
-            }
-        }
-        self.enrichmentPipeline = pipeline
-
         catalog = ReactionCatalog(store: store, settings: settings)
         let folderSnapshot = StoreSnapshot(
             reactions: catalog.reactions + catalog.externalReactions,
@@ -99,7 +73,7 @@ final class ApplicationParts {
             preferences: preferences,
             snapshot: folderSnapshot,
             desktop: desktop,
-            enrichment: resolvedEnrichment
+            enrichment: capabilities.enrichment
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
@@ -121,12 +95,10 @@ final class ApplicationParts {
 
         storeCoordinator = StoreCoordinator(store: store) { [weak self] result in
             guard let self else { return }
-            self.lastSnapshot = result.snapshot
             self.catalog.apply(result.snapshot)
             self.history.apply(result.snapshot, index: result.index)
             self.onStoreReload(result)
-            let pipeline = self.enrichmentPipeline
-            Task { await pipeline?.syncAndEnqueue(snapshot: result.snapshot) }
+            self.index(result.snapshot)
         }
         captureController.itemsDidChange = { [weak self] in
             self?.requestStoreReload(preparing: false)
@@ -139,42 +111,36 @@ final class ApplicationParts {
             if paths.contains(where: { $0.isEmpty || $0.hasSuffix(".reaction.png") }) {
                 ReactionArtwork.invalidatePictures()
             }
-            self.onStorePathsChanged(paths)
             self.requestStoreReload(preparing: true)
         }
         history.onMutationNeedsReconciliation = { [weak self] in
             self?.requestStoreReload(preparing: false)
-        }
-        if let pipeline {
-            Task { [weak self] in
-                await pipeline.setStatusHandler { [weak self] status in
-                    self?.enrichmentStatus = status
-                }
-            }
         }
         requestStoreReload(preparing: false)
     }
 
     func pauseStoreWatcher() {
         storeWatcher?.pause()
-        let pipeline = enrichmentPipeline
-        Task { await pipeline?.pause() }
+        let indexing = capabilities.indexing
+        Task { await indexing.pause() }
     }
 
     func resumeStoreWatcher(flushChanges: Bool = true) {
         storeWatcher?.resume(flushChanges: flushChanges)
-        let pipeline = enrichmentPipeline
-        let snapshot = lastSnapshot
-        Task { await pipeline?.resume(snapshot: snapshot) }
+        let indexing = capabilities.indexing
+        Task { await indexing.resume() }
     }
 
-    func rebuildEnrichmentIndex() {
-        let pipeline = enrichmentPipeline
-        let fallbackStore = store
-        let snapshot = lastSnapshot
+    /// Brings the private build's index up to what the store was just read to hold.
+    private func index(_ snapshot: StoreSnapshot) {
+        let indexing = capabilities.indexing
+        let store = store
         Task {
-            let resolvedSnapshot = snapshot ?? fallbackStore.snapshot(preparing: false)
-            await pipeline?.rebuildIndex(snapshot: resolvedSnapshot)
+            do {
+                try await indexing.update(snapshot, of: store)
+            } catch {
+                Self.logger.error("The store's index could not be updated: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
@@ -246,9 +212,8 @@ final class ApplicationParts {
         clipboardOrigin.stop()
         storeWatcher?.stop()
         storeWatcher = nil
-        let pipeline = enrichmentPipeline
-        enrichmentPipeline = nil
-        Task { await pipeline?.stop() }
+        let indexing = capabilities.indexing
+        Task { await indexing.stop() }
         let coordinator = storeCoordinator
         storeCoordinator = nil
         Task { await coordinator?.stop() }

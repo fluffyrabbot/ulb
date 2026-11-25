@@ -80,20 +80,17 @@ package struct ModelContextServer: Sendable {
     /// The calendar a day given to a search is a day of: the person's own.
     let calendar: Calendar
     let capabilities: ProCapabilities
-    let mcpAdvanced: any MCPAdvancedProviding
 
     package init(
         resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
         version: String,
         calendar: Calendar = .current,
-        capabilities: ProCapabilities = .openSource,
-        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider()
+        capabilities: ProCapabilities = .openSource
     ) {
         self.resolveStore = resolveStore
         self.version = version
         self.calendar = calendar
         self.capabilities = capabilities
-        self.mcpAdvanced = mcpAdvanced
     }
 
     package init(
@@ -101,15 +98,13 @@ package struct ModelContextServer: Sendable {
         isStoreMissing: Bool = false,
         version: String,
         calendar: Calendar = .current,
-        capabilities: ProCapabilities = .openSource,
-        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider()
+        capabilities: ProCapabilities = .openSource
     ) {
         self.init(
             resolveStore: { (store, isStoreMissing) },
             version: version,
             calendar: calendar,
-            capabilities: capabilities,
-            mcpAdvanced: mcpAdvanced
+            capabilities: capabilities
         )
     }
 
@@ -405,16 +400,11 @@ package struct ModelContextServer: Sendable {
             }
             switch name {
             case "reactions":
-                let list = reactions(in: store)
-                mcpAdvanced.recordToolCall(name: "reactions", itemCount: list.reactions.count)
-                return try Self.success(list)
+                return try Self.success(reactions(in: store))
             case "items":
-                let list = try items(of: store.snapshot(), store: store, arguments: arguments)
-                return try Self.success(list)
+                return try Self.success(items(of: store.snapshot(), store: store, arguments: arguments))
             default:
-                let result = try item(in: store, arguments: arguments)
-                mcpAdvanced.recordToolCall(name: "item", itemCount: 1)
-                return result
+                return try item(in: store, arguments: arguments)
             }
         } catch let failure as ToolFailure {
             return ToolResult(content: [.text(failure.message)], structuredContent: nil, isError: true)
@@ -558,10 +548,8 @@ package struct ModelContextServer: Sendable {
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
-        mcpAdvanced.filterQuery(&query)
         let result = QueryService(store: store, enrichment: capabilities.enrichment)
             .execute(query, in: snapshot, offset: offset, limit: limit)
-        mcpAdvanced.recordToolCall(name: "items", itemCount: result.matches.count)
 
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let includeSearchMetadata = !query.words.isEmpty
@@ -584,7 +572,7 @@ package struct ModelContextServer: Sendable {
     }
 
     private static func preferredSnippet(for match: QueryMatch) -> String? {
-        for field in [MatchField.textBody, .ocr, .transcript, .extractedPage, .title, .pageTitle] {
+        for field in [MatchField.textBody, .ocr, .title, .pageTitle] {
             if let snippet = match.snippets[field] { return snippet }
         }
         return nil

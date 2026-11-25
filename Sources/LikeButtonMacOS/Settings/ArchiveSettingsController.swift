@@ -2,16 +2,11 @@ import Foundation
 import LikeButtonCore
 import Observation
 
-/// Manages OCR index status actions and deduplicated personal archive imports in Settings -> Archive.
+/// Imports a personal archive into the store's folders, leaving out what is already saved (Settings, Archive).
 @MainActor
 @Observable
 final class ArchiveSettingsController {
     let store: ItemStore
-    let catalog: ReactionCatalog
-    let isArchiveImportUnlocked: Bool
-    let isOCRAvailable: Bool
-
-    var enrichmentStatus: EnrichmentStatus
     var selectedFormat: ArchiveImportFormat = .bookmarksHTML
     var selectedFileURL: URL?
     var previewReport: ImportReport?
@@ -19,54 +14,27 @@ final class ArchiveSettingsController {
     var lastError: String?
     var isImporting = false
 
-    @ObservationIgnored private let onRebuildIndex: () -> Void
     @ObservationIgnored private let onPauseWatcher: () -> Void
     @ObservationIgnored private let onResumeWatcher: (Bool) -> Void
     @ObservationIgnored private let onDidImport: () -> Void
 
     init(
         store: ItemStore,
-        catalog: ReactionCatalog,
-        isArchiveImportUnlocked: Bool = false,
-        isOCRAvailable: Bool = false,
-        enrichmentStatus: EnrichmentStatus = .idle,
-        onRebuildIndex: @escaping () -> Void = {},
         onPauseWatcher: @escaping () -> Void = {},
         onResumeWatcher: @escaping (Bool) -> Void = { _ in },
         onDidImport: @escaping () -> Void = {}
     ) {
         self.store = store
-        self.catalog = catalog
-        self.isArchiveImportUnlocked = isArchiveImportUnlocked
-        self.isOCRAvailable = isOCRAvailable
-        self.enrichmentStatus = enrichmentStatus
-        self.onRebuildIndex = onRebuildIndex
         self.onPauseWatcher = onPauseWatcher
         self.onResumeWatcher = onResumeWatcher
         self.onDidImport = onDidImport
     }
 
-    var effectiveImportLimit: Int? {
-        isArchiveImportUnlocked ? nil : ArchiveImportCoordinator.freeSampleLimit
-    }
-
-    var indexStatusSummary: String {
-        guard isOCRAvailable else { return "Available in Pro" }
-        if enrichmentStatus.isIndexing {
-            return "Indexing \(enrichmentStatus.pendingOCRCount) remaining…"
-        }
-        return "Indexed \(enrichmentStatus.ocrIndexedCount) of \(enrichmentStatus.catalogItemCount) items"
-    }
-
     var previewSummary: String? {
         guard let report = previewReport else { return nil }
-        let limit = effectiveImportLimit
-        let planned = limit.map { min(report.importedCount, $0) } ?? report.importedCount
+        let planned = report.importedCount
         if planned == 0 {
             return "All \(report.totalCandidates) entries are already saved."
-        }
-        if let limit, report.importedCount > limit {
-            return "Ready to import \(planned) of \(report.importedCount) new items (free sample limit: \(limit); \(report.skippedDuplicateCount) already saved)."
         }
         return "Ready to import \(planned) new \(planned == 1 ? "item" : "items") (\(report.skippedDuplicateCount) already saved)."
     }
@@ -78,9 +46,6 @@ final class ArchiveSettingsController {
             summary += ", \(report.failedCount) failed"
         }
         summary += ")"
-        if report.wasCappedByLimit, let limit = effectiveImportLimit {
-            summary += " — capped at free sample limit of \(limit)."
-        }
         return summary
     }
 
@@ -117,7 +82,7 @@ final class ArchiveSettingsController {
             let report = try ArchiveImportCoordinator().run(
                 entries: entries,
                 in: store,
-                options: ImportOptions(itemLimit: effectiveImportLimit, dryRun: false)
+                options: ImportOptions(dryRun: false)
             )
             lastImportReport = report
             previewReport = nil
@@ -126,9 +91,5 @@ final class ArchiveSettingsController {
         } catch {
             lastError = error.localizedDescription
         }
-    }
-
-    func rebuildIndex() {
-        onRebuildIndex()
     }
 }

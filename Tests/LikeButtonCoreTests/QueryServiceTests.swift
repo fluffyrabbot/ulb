@@ -10,7 +10,6 @@ import Testing
 
     private struct FakeEnrichmentReader: EnrichmentReading {
         let ocrByID: [Item.ID: String]
-        let proOnlyIDsByWord: [String: Set<Item.ID>]
 
         func ocrText(for itemID: Item.ID) -> String? {
             ocrByID[itemID]
@@ -23,16 +22,6 @@ import Testing
                 let foldedText = SearchTextFolding.fold(text)
                 return folded.allSatisfy({ foldedText.contains($0) }) ? itemID : nil
             })
-        }
-
-        func proOnlyOCRMatchCount(forWords words: [String], excluding excludedIDs: Set<Item.ID>) -> Int {
-            let folded = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
-            guard let first = folded.first else { return 0 }
-            var intersection = proOnlyIDsByWord[first] ?? []
-            for word in folded.dropFirst() {
-                intersection.formIntersection(proOnlyIDsByWord[word] ?? [])
-            }
-            return intersection.subtracting(excludedIDs).count
         }
     }
 
@@ -92,7 +81,7 @@ import Testing
         #expect(starExcludedSite.site == "x.com")
     }
 
-    @Test func enrichmentOCRMatchesAndScopesProOnlyCounts() throws {
+    @Test func textFoundInAPictureMatchesThatItemWithinTheQuerysScope() throws {
         let temporary = try TemporaryStore()
         let imageLike = try temporary.store.save(
             Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47]), typeIdentifier: "public.png")),
@@ -108,22 +97,23 @@ import Testing
         )
 
         let enrichment = FakeEnrichmentReader(
-            ocrByID: [imageLike.id: "Scanned invoice receipt #42"],
-            proOnlyIDsByWord: ["invoice": [imageLove.id, imageStar.id]]
+            ocrByID: [imageLike.id: "Scanned invoice receipt #42", imageStar.id: "Invoice for the boat"]
         )
         let service = QueryService(store: temporary.store, enrichment: enrichment)
         let snapshot = temporary.store.snapshot()
 
         let allMatches = service.execute(ItemQuery(words: ["invoice"]), in: snapshot)
-        #expect(allMatches.matches.map(\.item.id) == [imageLike.id])
-        #expect(allMatches.matches.first?.matchedFields == [.ocr])
-        #expect(allMatches.matches.first?.snippets[.ocr] == "Scanned invoice receipt #42")
-        #expect(allMatches.proOnlyMatchCounts[.ocr] == 2)
+        #expect(Set(allMatches.matches.map(\.item.id)) == [imageLike.id, imageStar.id])
+        let likeMatch = try #require(allMatches.matches.first { $0.item.id == imageLike.id })
+        #expect(likeMatch.matchedFields == [.ocr])
+        #expect(likeMatch.snippets[.ocr] == "Scanned invoice receipt #42")
 
-        // Filtering to `love` must count only love's pro-only match, excluding `star`.
-        let scoped = service.execute(ItemQuery(words: ["invoice"], reactionIdentifier: love.id), in: snapshot)
-        #expect(scoped.matches.isEmpty)
-        #expect(scoped.proOnlyMatchCounts[.ocr] == 1)
+        // A query held to one reaction finds only that reaction's pictures.
+        let scoped = service.execute(ItemQuery(words: ["invoice"], reactionIdentifier: star.id), in: snapshot)
+        #expect(scoped.matches.map(\.item.id) == [imageStar.id])
+        let none = service.execute(ItemQuery(words: ["invoice"], reactionIdentifier: love.id), in: snapshot)
+        #expect(none.matches.isEmpty)
+        _ = imageLove
     }
 
     @Test func sessionClusteringGroupsWithinThirtyMinuteGap() throws {

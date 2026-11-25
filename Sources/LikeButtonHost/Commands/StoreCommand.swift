@@ -41,7 +41,6 @@ package enum StoreCommand {
         programName: String = "like-button-host",
         version: String = BuildVersion.stated,
         capabilities: ProCapabilities = .openSource,
-        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider(),
         storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
     ) -> Int32 {
         let words = Array(arguments.dropFirst())
@@ -66,20 +65,10 @@ package enum StoreCommand {
             return 64
         }
         if name == modelContextServerName {
-            var serverCapabilities = capabilities
-            #if canImport(SQLite3)
-            if serverCapabilities.ocr.isAvailable, serverCapabilities.enrichment is NoOpEnrichmentReader {
-                serverCapabilities.enrichment = DynamicSQLiteEnrichmentReader(
-                    storeRoot: { resolveStore().store.rootDirectory },
-                    isOCRUnlocked: { capabilities.isUnlocked(.ocr) }
-                )
-            }
-            #endif
             return ModelContextServer(
                 resolveStore: resolveStore,
                 version: version,
-                capabilities: serverCapabilities,
-                mcpAdvanced: mcpAdvanced
+                capabilities: capabilities
             ).run()
         }
         let resolved = resolveStore()

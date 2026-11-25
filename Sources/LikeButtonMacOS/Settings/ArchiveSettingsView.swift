@@ -3,27 +3,12 @@ import LikeButtonCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Archive pane: on-device search index status and personal archive import into Finder folders.
+/// The Archive pane: a personal archive imported into the store's folders.
 struct ArchiveSettingsView: View {
     @Bindable var controller: ArchiveSettingsController
 
     var body: some View {
         Form {
-            Section("Search Index") {
-                LabeledContent {
-                    if controller.isOCRAvailable {
-                        Button("Rebuild Index") {
-                            controller.rebuildIndex()
-                        }
-                        .disabled(controller.enrichmentStatus.isIndexing)
-                    }
-                } label: {
-                    Text("On-device OCR")
-                    Text(controller.indexStatusSummary)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
             Section("Personal Archive Import") {
                 Picker("Format", selection: $controller.selectedFormat) {
                     ForEach(ArchiveImportFormat.allCases) { format in
@@ -47,12 +32,6 @@ struct ArchiveSettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                }
-                if !controller.isArchiveImportUnlocked {
-                    Text("Free sample imports up to \(ArchiveImportCoordinator.freeSampleLimit) items into your folders. Pro removes the limit.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let preview = controller.previewSummary {
                     Text(preview)

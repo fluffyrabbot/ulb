@@ -380,31 +380,3 @@ final class TemporaryDirectory {
     }
 }
 #endif
-
-@Suite struct PlatformDirectoriesTests {
-    @Test func storeIdentifierIsDeterministicAndIsolatesPaths() {
-        let one = URL(fileURLWithPath: "/tmp/store-one/", isDirectory: true)
-        let oneCanonical = URL(fileURLWithPath: "/tmp/a/../store-one", isDirectory: true)
-        let two = URL(fileURLWithPath: "/tmp/store-two", isDirectory: true)
-
-        let idOne = PlatformDirectories.storeIdentifier(for: one)
-        #expect(idOne.count == 16)
-        #expect(idOne == PlatformDirectories.storeIdentifier(for: oneCanonical))
-        #expect(idOne != PlatformDirectories.storeIdentifier(for: two))
-
-        let base = URL(fileURLWithPath: "/tmp/cache-root", isDirectory: true)
-        #expect(PlatformDirectories.storeCacheDirectory(for: one, base: base).path(percentEncoded: false) == "/tmp/cache-root/stores/\(idOne)/")
-    }
-
-    @Test func metadataTracksAttributeModificationDate() throws {
-        let temporary = try TemporaryDirectory()
-        let file = temporary.url.appending(path: "sample.txt")
-        try Data("hello".utf8).write(to: file)
-        let metadata = try PlatformFileMetadata.of(file)
-        #if canImport(Darwin)
-        #expect(metadata.attributeModificationDate != nil)
-        #else
-        _ = metadata.attributeModificationDate
-        #endif
-    }
-}

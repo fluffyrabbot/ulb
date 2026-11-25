@@ -17,9 +17,6 @@ public enum MatchField: String, Codable, Sendable, Hashable, CaseIterable {
     case application
     case textBody
     case ocr
-    case transcript
-    case extractedPage
-    case semantic
 }
 
 /// A single matching item returned by `QueryService` with matched fields and excerpts.
@@ -39,12 +36,10 @@ public struct QueryMatch: Sendable, Equatable {
 public struct QueryResult: Sendable, Equatable {
     public let totalCount: Int
     public let matches: [QueryMatch]
-    public let proOnlyMatchCounts: [MatchField: Int]
 
-    public init(totalCount: Int, matches: [QueryMatch], proOnlyMatchCounts: [MatchField: Int] = [:]) {
+    public init(totalCount: Int, matches: [QueryMatch]) {
         self.totalCount = totalCount
         self.matches = matches
-        self.proOnlyMatchCounts = proOnlyMatchCounts
     }
 }
 
@@ -112,7 +107,6 @@ public struct QueryService: Sendable {
             .filter { !$0.isEmpty }
 
         var allMatches: [QueryMatch] = []
-        var attributeMatchingIDs: Set<Item.ID> = []
         let ocrCandidateIDs: Set<Item.ID> = foldedWords.isEmpty
             ? []
             : enrichment.matchingItemIDs(forWords: query.words)
@@ -132,8 +126,6 @@ public struct QueryService: Sendable {
             }
             if let earliestDate = query.earliestDate, item.captureDate < earliestDate { continue }
             if let dateLimit = query.dateLimit, item.captureDate >= dateLimit { continue }
-
-            attributeMatchingIDs.insert(item.id)
 
             guard !foldedWords.isEmpty else {
                 allMatches.append(QueryMatch(item: item))
@@ -182,26 +174,11 @@ public struct QueryService: Sendable {
             }
         }
 
-        let matchedIDs = Set(allMatches.map(\.item.id))
-        let proOnlyOCRCount: Int
-        if !foldedWords.isEmpty {
-            let scopedExclusions = matchedIDs.union(Set(items.map(\.id)).subtracting(attributeMatchingIDs))
-            proOnlyOCRCount = enrichment.proOnlyOCRMatchCount(forWords: query.words, excluding: scopedExclusions)
-        } else {
-            proOnlyOCRCount = 0
-        }
-
-        var proCounts: [MatchField: Int] = [:]
-        if proOnlyOCRCount > 0 {
-            proCounts[.ocr] = proOnlyOCRCount
-        }
-
         let start = min(max(0, offset), allMatches.count)
         let end = limit.map { min(allMatches.count, start + max(0, $0)) } ?? allMatches.count
         return QueryResult(
             totalCount: allMatches.count,
-            matches: Array(allMatches[start..<end]),
-            proOnlyMatchCounts: proCounts
+            matches: Array(allMatches[start..<end])
         )
     }
 

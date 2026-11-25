@@ -63,22 +63,6 @@ struct HistoryList: View {
                         revealedItem = nil
                     }
                 }
-                if history.proOnlyOCRMatchCount > 0,
-                   !history.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                {
-                    let count = history.proOnlyOCRMatchCount
-                    Divider()
-                    HStack {
-                        Text("Also found in \(count) \(count == 1 ? "image" : "images") (Pro OCR)")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 28, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.bar)
-                }
             }
         }
     }

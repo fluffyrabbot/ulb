@@ -136,27 +136,8 @@ import Testing
         #expect(rerun.skippedDuplicateCount == 4)
     }
 
-    @Test func capsAtLimitDoesNotBridgeSessionsAndHandlesNameCollisionFallback() throws {
+    @Test func importedItemsDoNotBridgeSittingsAndCollidingNamesFallBack() throws {
         let temporary = try TemporaryStore()
-        var entries: [ImportedEntry] = []
-        for index in 0..<60 {
-            entries.append(ImportedEntry(
-                url: URL(string: "https://example.com/item/\(index)")!,
-                title: "Item \(index)",
-                captureDate: start.addingTimeInterval(Double(index)),
-                sourceName: "bookmarks"
-            ))
-        }
-
-        let coordinator = ArchiveImportCoordinator()
-        let limited = try coordinator.run(
-            entries: entries,
-            in: temporary.store,
-            options: ImportOptions(destinationReactionID: like.id, itemLimit: ArchiveImportCoordinator.freeSampleLimit)
-        )
-        #expect(limited.importedCount == ArchiveImportCoordinator.freeSampleLimit)
-        #expect(limited.wasCappedByLimit)
-
         // Archive import items never bridge live saves into one sitting.
         let liveBefore = try temporary.store.save(Capture(content: .text("before")), reaction: like, method: .drop, date: start)
         let importedBetween = try temporary.store.save(

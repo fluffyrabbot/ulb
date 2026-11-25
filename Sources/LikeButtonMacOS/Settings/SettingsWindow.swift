@@ -102,7 +102,7 @@ final class SettingsWindow: NSWindow {
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
-        let archiveController = archiveController ?? ArchiveSettingsController(store: catalog.store, catalog: catalog)
+        let archiveController = archiveController ?? ArchiveSettingsController(store: catalog.store)
         self.loginItemController = loginItemController
         self.updateController = updateController
         super.init(

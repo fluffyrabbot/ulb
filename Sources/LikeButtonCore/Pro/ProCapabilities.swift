@@ -1,139 +1,89 @@
 import Foundation
 
-/// Fine-grained capability keys unlocked by a license, kept decoupled from marketing tiers.
-public enum ProCapability: String, Sendable, CaseIterable {
-    case ocr
-    case archiveImport
-    case semanticSearch
-    case transcripts
-    case mcpAdvanced
-    case exportBridge
-}
-
-/// Current licensing state observed by both the macOS app and headless tools.
+/// The license a build holds, as General settings shows it.
 public enum LicenseStatus: Sendable, Equatable {
     case openSource
     case unlicensed
     case licensed(edition: String, email: String?)
 }
 
-/// Read-only access to derived enrichment data stored outside the user's folder store.
+/// Text found in the content of items, such as the words in a picture, that a search
+/// matches besides an item's own words. The open build finds none.
 public protocol EnrichmentReading: Sendable {
     func ocrText(for itemID: ItemID) -> String?
     func matchingItemIDs(forWords words: [String]) -> Set<ItemID>
-    func proOnlyOCRMatchCount(forWords words: [String], excluding: Set<ItemID>) -> Int
 }
 
 public struct NoOpEnrichmentReader: EnrichmentReading {
     public init() {}
     public func ocrText(for itemID: ItemID) -> String? { nil }
     public func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
-    public func proOnlyOCRMatchCount(forWords words: [String], excluding: Set<ItemID>) -> Int { 0 }
 }
 
-/// Capability provider for on-device OCR indexing.
-public protocol OCRProviding: Sendable {
-    var isAvailable: Bool { get }
-    func recognizeText(at fileURL: URL) async throws -> String?
-}
-
-public struct NoOpOCRProvider: OCRProviding {
-    public init() {}
-    public var isAvailable: Bool { false }
-    public func recognizeText(at fileURL: URL) async throws -> String? { nil }
-}
-
-/// Capability provider for personal archive import workflows.
-public protocol ArchiveImporting: Sendable {
-    var isAvailable: Bool { get }
-}
-
-public struct NoOpArchiveImporter: ArchiveImporting {
-    public init() {}
-    public var isAvailable: Bool { false }
-}
-
-/// Capability provider for local semantic / vector search.
-public protocol SemanticSearchProviding: Sendable {
-    var isAvailable: Bool { get }
-}
-
-public struct NoOpSemanticSearchProvider: SemanticSearchProviding {
-    public init() {}
-    public var isAvailable: Bool { false }
-}
-
-/// Capability provider for on-device audio/video transcription.
-public protocol TranscriptProviding: Sendable {
-    var isAvailable: Bool { get }
-}
-
-public struct NoOpTranscriptProvider: TranscriptProviding {
-    public init() {}
-    public var isAvailable: Bool { false }
-}
-
-/// Capability provider for PKM / Markdown vault bridges and offline snapshots.
-public protocol ExportBridging: Sendable {
-    var isAvailable: Bool { get }
-}
-
-public struct NoOpExportBridge: ExportBridging {
-    public init() {}
-    public var isAvailable: Bool { false }
-}
-
-/// Offline or platform-backed license status and entitlement evaluator.
+/// The license a build holds and whether one is configured at all.
 public protocol LicenseProviding: Sendable {
     var isConfigured: Bool { get }
     var status: LicenseStatus { get }
-    func isUnlocked(_ capability: ProCapability) -> Bool
-    @discardableResult
-    func activate(key: String) throws -> LicenseStatus
-    func clear() throws
 }
 
 public struct NoOpLicenseProvider: LicenseProviding {
     public init() {}
     public var isConfigured: Bool { false }
     public var status: LicenseStatus { .openSource }
-    public func isUnlocked(_ capability: ProCapability) -> Bool { false }
-    @discardableResult
-    public func activate(key: String) throws -> LicenseStatus { .openSource }
-    public func clear() throws {}
 }
 
-/// Capability-scoped container injected at the composition root for both GUI and headless runs.
+/// An index of what the store holds, kept up to date with it, as the words a paid
+/// build reads in pictures are. The open build keeps none.
+public protocol StoreIndexing: Sendable {
+    /// Brings the index up to what `store` holds now, as `snapshot` reads it. It is
+    /// called after every reading of the store.
+    func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws
+    /// Stops indexing until `resume`, as while an import writes many items at once.
+    func pause() async
+    func resume() async
+    /// Stops indexing for good, as when the application quits.
+    func stop() async
+}
+
+public struct NoOpStoreIndexer: StoreIndexing {
+    public init() {}
+    public func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws {}
+    public func pause() async {}
+    public func resume() async {}
+    public func stop() async {}
+}
+
+/// What a private build is told when it is asked for its capabilities: the folder
+/// the application keeps its settings in, and the store's folder as the settings
+/// name it at the moment of asking.
+public struct ProContext: Sendable {
+    public let supportDirectory: URL
+    public let storeDirectory: @Sendable () -> URL
+
+    public init(supportDirectory: URL, storeDirectory: @escaping @Sendable () -> URL) {
+        self.supportDirectory = supportDirectory
+        self.storeDirectory = storeDirectory
+    }
+}
+
+/// What a private build adds to the application and to its headless commands: the
+/// text it finds in items, the index it keeps of them, and its license. It is given
+/// at the composition root (`runApplication(makeProCapabilities:)`); the open build
+/// gives none of them.
 public struct ProCapabilities: Sendable {
     public var enrichment: any EnrichmentReading
-    public var ocr: any OCRProviding
-    public var archiveImport: any ArchiveImporting
-    public var semanticSearch: any SemanticSearchProviding
-    public var transcripts: any TranscriptProviding
-    public var exportBridge: any ExportBridging
+    public var indexing: any StoreIndexing
     public var license: any LicenseProviding
 
     public static let openSource = ProCapabilities()
 
     public init(
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        ocr: any OCRProviding = NoOpOCRProvider(),
-        archiveImport: any ArchiveImporting = NoOpArchiveImporter(),
-        semanticSearch: any SemanticSearchProviding = NoOpSemanticSearchProvider(),
-        transcripts: any TranscriptProviding = NoOpTranscriptProvider(),
-        exportBridge: any ExportBridging = NoOpExportBridge(),
+        indexing: any StoreIndexing = NoOpStoreIndexer(),
         license: any LicenseProviding = NoOpLicenseProvider()
     ) {
         self.enrichment = enrichment
-        self.ocr = ocr
-        self.archiveImport = archiveImport
-        self.semanticSearch = semanticSearch
-        self.transcripts = transcripts
-        self.exportBridge = exportBridge
+        self.indexing = indexing
         self.license = license
-    }
-
-    public func isUnlocked(_ capability: ProCapability) -> Bool {
-        license.isUnlocked(capability)
     }
 }

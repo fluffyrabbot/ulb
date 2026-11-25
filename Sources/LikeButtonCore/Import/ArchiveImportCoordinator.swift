@@ -2,20 +2,17 @@ import Foundation
 
 /// Coordinates deduplicated dry-run preview and folder writes for personal archive imports.
 public struct ArchiveImportCoordinator: Sendable {
-    public static let freeSampleLimit = 50
-
     public init() {}
 
     public func preview(
         entries: [ImportedEntry],
         in store: ItemStore,
-        destinationReactionID: ReactionID? = nil,
-        limit: Int? = nil
+        destinationReactionID: ReactionID? = nil
     ) -> ImportReport {
         (try? run(
             entries: entries,
             in: store,
-            options: ImportOptions(destinationReactionID: destinationReactionID, itemLimit: limit, dryRun: true)
+            options: ImportOptions(destinationReactionID: destinationReactionID, dryRun: true)
         )) ?? ImportReport(totalCandidates: entries.count)
     }
 
@@ -39,11 +36,6 @@ public struct ArchiveImportCoordinator: Sendable {
                 report.skippedDuplicateCount += 1
                 continue
             }
-            if let limit = options.itemLimit, report.importedCount >= limit {
-                report.wasCappedByLimit = true
-                break
-            }
-
             deduplicator.markImported(entry)
             if options.dryRun {
                 report.importedCount += 1

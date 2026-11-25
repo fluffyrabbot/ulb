@@ -306,19 +306,6 @@ import Testing
     }
 
     @Test func itemsFilterByGroupAndApplicationAndIncludeSearchSnippets() throws {
-        final class RecordingAdvancedProvider: MCPAdvancedProviding, @unchecked Sendable {
-            var filteredApplications: [String?] = []
-            var recordedCalls: [(String, Int)] = []
-
-            func filterQuery(_ query: inout ItemQuery) {
-                filteredApplications.append(query.sourceApplication)
-            }
-
-            func recordToolCall(name: String, itemCount: Int) {
-                recordedCalls.append((name, itemCount))
-            }
-        }
-
         let temporary = try TemporaryStore()
         let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
         _ = try temporary.store.record(.likeOnX, givenTo: post, title: "Apollo launch archive photo", date: date)
@@ -336,10 +323,7 @@ import Testing
             reaction: love, method: .drop, application: safari, date: date.addingTimeInterval(180)
         )
 
-        let advanced = RecordingAdvancedProvider()
-        let customServer = ModelContextServer(
-            store: temporary.store, version: "1.2.3", calendar: utc, mcpAdvanced: advanced
-        )
+        let customServer = ModelContextServer(store: temporary.store, version: "1.2.3", calendar: utc)
 
         let reactionList = try structured(call(customServer, "reactions"))
         let groups = try #require(reactionList["groups"] as? [[String: Any]])
@@ -361,7 +345,5 @@ import Testing
         #expect((hit["snippet"] as? String)?.contains("apollo") == true)
         #expect((hit["matchedFields"] as? [String])?.contains("textBody") == true)
 
-        #expect(advanced.filteredApplications == [nil, "Clipboard"])
-        #expect(advanced.recordedCalls.map(\.0) == ["reactions", "items", "items"])
     }
 }

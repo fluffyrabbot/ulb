@@ -18,7 +18,6 @@ package enum HeadlessCommand {
         version: String = BuildVersion.stated,
         host: @autoclosure () -> NativeMessagingHost,
         capabilities: ProCapabilities = .openSource,
-        mcpAdvanced: any MCPAdvancedProviding = NoOpMCPAdvancedProvider(),
         storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
     ) async -> Int32? {
         if NativeMessagingHost.isHostInvocation(arguments: arguments) {
@@ -30,7 +29,6 @@ package enum HeadlessCommand {
                 programName: programName,
                 version: version,
                 capabilities: capabilities,
-                mcpAdvanced: mcpAdvanced,
                 storeDirectory: storeDirectory
             )
         }

@@ -104,15 +104,6 @@ struct HistoryGridBar: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if history.proOnlyOCRMatchCount > 0,
-               !history.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            {
-                let count = history.proOnlyOCRMatchCount
-                Text("Also found in \(count) \(count == 1 ? "image" : "images") (Pro OCR)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
             Image(systemName: "square.grid.3x3").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
             Slider(value: width, in: HistoryItemSize.range)
                 .controlSize(.small)

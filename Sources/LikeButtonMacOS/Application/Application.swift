@@ -9,14 +9,17 @@ import OSLog
 @MainActor
 public func runApplication(
     makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil,
-    makeProCapabilities: ((URL) -> ProCapabilities)? = nil
+    makeProCapabilities: ((ProContext) -> ProCapabilities)? = nil
 ) -> Never {
     let settings = HostSettingsStore.resolved()
-    let capabilities = makeProCapabilities?(settings.file.deletingLastPathComponent()) ?? .openSource
+    let context = ProContext(
+        supportDirectory: settings.file.deletingLastPathComponent(),
+        storeDirectory: { StoreLocationSetting(settings: settings).resolve().directory }
+    )
+    let capabilities = makeProCapabilities?(context) ?? .openSource
     runApplication(
         settings: settings,
         capabilities: capabilities,
-        mcpAdvanced: NoOpMCPAdvancedProvider(),
         makeUpdateDriver: makeUpdateDriver
     )
 }
@@ -25,7 +28,6 @@ public func runApplication(
 package func runApplication(
     settings: HostSettingsStore,
     capabilities: ProCapabilities,
-    mcpAdvanced: any MCPAdvancedProviding,
     makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil
 ) -> Never {
     let arguments = CommandLine.arguments
@@ -36,7 +38,6 @@ package func runApplication(
                 arguments: arguments,
                 programName: programName,
                 capabilities: capabilities,
-                mcpAdvanced: mcpAdvanced,
                 storeDirectory: {
                     let location = StoreLocationSetting(settings: settings).resolve()
                     if case .missing(let directory) = location { return (directory, true) }
@@ -58,7 +59,6 @@ package func runApplication(
                 programName: programName,
                 host: NativeMessagingHost.live(settings: settings),
                 capabilities: capabilities,
-                mcpAdvanced: mcpAdvanced,
                 storeDirectory: {
                     let location = StoreLocationSetting(settings: settings).resolve()
                     if case .missing(let directory) = location { return (directory, true) }

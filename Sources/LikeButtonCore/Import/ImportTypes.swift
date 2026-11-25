@@ -77,12 +77,10 @@ public struct ImportedEntry: Sendable, Equatable {
 /// Options governing `ArchiveImportCoordinator.run(...)`.
 public struct ImportOptions: Sendable, Equatable {
     public var destinationReactionID: ReactionID?
-    public var itemLimit: Int?
     public var dryRun: Bool
 
-    public init(destinationReactionID: ReactionID? = nil, itemLimit: Int? = nil, dryRun: Bool = false) {
+    public init(destinationReactionID: ReactionID? = nil, dryRun: Bool = false) {
         self.destinationReactionID = destinationReactionID
-        self.itemLimit = itemLimit
         self.dryRun = dryRun
     }
 }
@@ -93,7 +91,6 @@ public struct ImportReport: Sendable, Equatable {
     public var importedCount: Int
     public var skippedDuplicateCount: Int
     public var failedCount: Int
-    public var wasCappedByLimit: Bool
     public var importedItemIDs: [ItemID]
 
     public init(
@@ -101,14 +98,12 @@ public struct ImportReport: Sendable, Equatable {
         importedCount: Int = 0,
         skippedDuplicateCount: Int = 0,
         failedCount: Int = 0,
-        wasCappedByLimit: Bool = false,
         importedItemIDs: [ItemID] = []
     ) {
         self.totalCandidates = totalCandidates
         self.importedCount = importedCount
         self.skippedDuplicateCount = skippedDuplicateCount
         self.failedCount = failedCount
-        self.wasCappedByLimit = wasCappedByLimit
         self.importedItemIDs = importedItemIDs
     }
 }

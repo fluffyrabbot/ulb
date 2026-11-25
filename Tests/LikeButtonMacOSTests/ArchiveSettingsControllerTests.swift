@@ -5,9 +5,8 @@ import LikeButtonCore
 
 @MainActor
 @Suite struct ArchiveSettingsControllerTests {
-    @Test func previewsAndImportsWithSampleCapOrUnlockedLimitAndLifecycleCallbacks() throws {
+    @Test func everyNewEntryIsImportedAndASecondImportFindsThemSaved() throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
 
         var lines: [String] = ["<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>"]
         for index in 0..<60 {
@@ -18,46 +17,26 @@ import LikeButtonCore
         try Data(lines.joined(separator: "\n").utf8).write(to: htmlFile)
 
         var events: [String] = []
-        let limitedController = ArchiveSettingsController(
+        let controller = ArchiveSettingsController(
             store: temporary.store,
-            catalog: catalog,
-            isArchiveImportUnlocked: false,
-            isOCRAvailable: false,
-            onRebuildIndex: { events.append("rebuild") },
             onPauseWatcher: { events.append("pause") },
             onResumeWatcher: { flush in events.append("resume:\(flush)") },
             onDidImport: { events.append("reload") }
         )
 
-        #expect(limitedController.indexStatusSummary == "Available in Pro")
-        limitedController.selectFile(htmlFile)
-        #expect(limitedController.previewReport?.importedCount == 60)
-        #expect(limitedController.previewSummary?.contains("50") == true)
+        controller.selectFile(htmlFile)
+        #expect(controller.previewReport?.importedCount == 60)
+        #expect(controller.previewSummary == "Ready to import 60 new items (0 already saved).")
 
-        limitedController.runImport()
-        #expect(limitedController.lastImportReport?.importedCount == ArchiveImportCoordinator.freeSampleLimit)
-        #expect(limitedController.lastImportReport?.wasCappedByLimit == true)
-        #expect(limitedController.importResultSummary?.contains("50 of 60") == true)
+        controller.runImport()
+        #expect(controller.lastImportReport?.importedCount == 60)
+        #expect(controller.importResultSummary == "Imported 60 of 60 (0 already saved)")
         #expect(events == ["pause", "reload", "resume:false"])
-
-        limitedController.rebuildIndex()
-        #expect(events.last == "rebuild")
-
-        // Unlocked Pro controller imports remaining 10 items without hitting limit.
-        let unlockedController = ArchiveSettingsController(
-            store: temporary.store,
-            catalog: catalog,
-            isArchiveImportUnlocked: true,
-            isOCRAvailable: true,
-            enrichmentStatus: EnrichmentStatus(isIndexing: false, catalogItemCount: 50, ocrIndexedCount: 12, pendingOCRCount: 0)
-        )
-        #expect(unlockedController.indexStatusSummary == "Indexed 12 of 50 items")
-        unlockedController.selectFile(htmlFile)
-        #expect(unlockedController.previewReport?.importedCount == 10)
-        #expect(unlockedController.previewReport?.skippedDuplicateCount == 50)
-        unlockedController.runImport()
-        #expect(unlockedController.lastImportReport?.importedCount == 10)
-        #expect(unlockedController.lastImportReport?.wasCappedByLimit == false)
         #expect(try temporary.store.items().count == 60)
+
+        let again = ArchiveSettingsController(store: temporary.store)
+        again.selectFile(htmlFile)
+        #expect(again.previewReport?.importedCount == 0)
+        #expect(again.previewSummary == "All 60 entries are already saved.")
     }
 }
