@@ -10,9 +10,7 @@ The button and the history window are for the Mac. The history itself, and the p
 browser saves through, also build and run on Linux and Windows, where the browser
 extension saves into the same folders and the file manager is the history; see
 [On Linux and Windows](#on-linux-and-windows). See [RELEASE.md](RELEASE.md) for release
-packaging, Chrome Web Store submission, and launch gates, and
-[CONTRIBUTING.md](CONTRIBUTING.md) for the open-core (`MIT` +
-`GPL-3.0-only`) licensing and `$10` (`$5+` PWYW) Pro strategy.
+packaging, Chrome Web Store submission, and launch gates.
 
 ## Engineering highlights
 
@@ -46,14 +44,46 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   Opens to In a Column in the settings; a column opens downward, or upward where the
   screen has no room below it. The menu bar item opens the history.
 - At the first launch the application registers itself with the browsers in use and
-  opens Getting Started: the button's reactions, what the button does, the connection
-  to the browser, the switch over what is recorded on sites, and where the items are
-  kept. Done there, with the switch left on, answers the notice the Browser pane would
-  show. Getting Started… in the menu bar item opens it again.
-- Choose Reactions…, the first step of Getting Started and a button at the foot of
-  the Reactions pane, opens the choosing of the button's reactions, and at the first
-  launch it opens by itself in front. A new
-  button starts there with nothing chosen: take a set made beforehand (Standard, Like
+  opens Getting Started. Its first step, Choose a starting setup, shows six setups
+  side by side, each with its reactions and a line of what it sets: Passive Feed
+  Archive, Visual Reference Library, Research & Reading Queue, Developer & AI Memory,
+  Expressive Scrapbook and Strict Manual Vault. A click on one applies it. It gives the
+  button the setup's reactions as Use These Reactions would, so a reaction that holds
+  items, or that you made or renamed, stays; and it sets how reactions are drawn, what
+  a click on the button does, whether the button is shown and opens in a row or a
+  column, which reactions given on sites are recorded, whether the origin of copies is
+  noted, and the history's layout, grouping and item size. It also turns the count of
+  posts seen off. Nothing keeps the setup: each of these can be changed afterwards in
+  the settings. The setup applied is marked, and a line under the six says what came
+  of it; a setup whose reactions cannot be made changes nothing, and the line says why.
+  Beside the button's preview, Customize Reactions… opens the choosing of the button's
+  reactions.
+- The steps after the first follow the setup applied last. Before any is applied, and
+  for Expressive Scrapbook, they are what the button does, the connection to the
+  browser, the switch over what is recorded on sites, and where the items are kept.
+  Passive Feed Archive has the connection with that switch in it, then the import of
+  an archive (Open Archive Import… opens the Archive pane), then where the items are
+  kept. Visual Reference Library and Research & Reading Queue start with what their
+  button does, dropping images on a column or a click saving the clipboard, then the
+  connection and where the items are kept. Developer & AI Memory starts with the
+  command that serves the history to an assistant (see
+  [For assistants and other programs](#for-assistants-and-other-programs)), with Copy
+  Command, then the connection and where the items are kept. Strict Manual Vault has
+  only what the button does and where the items are kept, and says that site recording
+  is off and the extension is optional. Done, with the switch left on, answers the
+  notice the Browser pane would show. Getting Started… in the menu bar item, or Choose
+  Setup… in the General pane, opens it again.
+- A setup can be offered by a link: `universal-like-button://profile/` and the setup's
+  identifier, such as `universal-like-button://profile/passive-archive`, opens Getting
+  Started with the setup in a banner above the steps, which says what applying it
+  would add, remove and set. Apply gives it, and Dismiss leaves everything as it is;
+  nothing changes before either. A setup that cannot be applied stays offered. The web
+  page shows the six too, and its address with `#profile=` and an identifier after it
+  selects one there; the page's Open in the application is such a link.
+- Customize Reactions… in Getting Started, and Choose Reactions… at the foot of the
+  Reactions pane, open the choosing of the button's reactions, in a window of its own
+  in front. Where the store is as it was made, with the standard five reactions and
+  nothing in them, it starts with nothing chosen: take a set made beforehand (Standard, Like
   and Love, Five Grades, For and Against, Feelings, Kept for Later, Verdicts, Topics,
   Animals or Astrology) and change it afterwards, or Choose My Own and click each of
   up to nine reactions. Like and Love are marked out to begin with, and neither has to
@@ -80,7 +110,7 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   is and what of it is not here: the reactions its owner made by hand, which a link
   does not tell, and any your button has no room for. Nothing changes until Use These
   Reactions, and what you keep stays as with any other choice.
-- The third step of Getting Started, and the Browser pane,
+- The Connect your browser step of Getting Started, and the Browser pane,
   say whether the extension is connected: the host notes each time a browser reaches
   it, and the extension asks once a minute while the browser runs, so a browser heard
   from in the past two and a half minutes is connected. Until the extension is
@@ -90,9 +120,12 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
 - Settings… in the menu bar item, or Command-Comma in any of the application's
   windows, opens the settings: a General pane for what a click on the button does,
   how reactions are drawn, whether Universal Like Button starts at login (`SMAppService`),
-  and automatic app updates, a Reactions pane, a Browser pane that registers the
-  application with the browsers and says what is recorded of what is done in them, and a
-  Rates pane for how often you react to what you see. The menu bar item keeps what is done often: Show
+  automatic app updates, and Choose Setup…, which opens Getting Started (and, in a build
+  that holds a license, the license's status), a Reactions pane, a Browser pane that
+  registers the application with the browsers and says what is recorded of what is
+  done in them, a Rates pane for how often you react to what you see, and an Archive
+  pane that imports bookmarks and reactions given on sites from files kept elsewhere.
+  The menu bar item keeps what is done often: Show
   History, Save Clipboard As, Hide Button or Show Button, Settings…, Getting Started…,
   Check for Updates…
   (powered by Sparkle 2 when configured with an HTTPS appcast feed and EdDSA public key),
@@ -122,8 +155,8 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   light. The
   window's title is the part of the history shown, with how many items under it, and
   its toolbar holds the layouts, the review and the search field. The search field
-  (Command-F) finds items by any of the words in their name, title, page, web
-  addresses or text, and Return there goes back to the items. Click to select,
+  (Command-F) finds the items that hold every word typed, each in their name, title,
+  page, web addresses, application or text, and Return there goes back to the items. Click to select,
   Command-click to add or remove, Shift-click for a run; the arrow keys move the
   selection (with Shift, they extend it), Command-A selects everything, Space opens
   Quick Look, which follows the arrow keys, Return or a double click opens, and
@@ -132,7 +165,8 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
 - The View menu in the history's toolbar gathers the items shown by the session,
   day, week or month they were saved in, or by the site or the application they came
   from. A session is one sitting: it lasts until more than half an hour passes without
-  a save, and is headed by its day and its first and last times. Sites and
+  a save, and is headed by its day and its first and last times; an item imported from
+  an archive is a session of its own. Sites and
   applications are in the order of their newest item, and the arrow keys and a review
   follow the order shown. Sessions, sites and applications each say how many items
   they hold. The choice is kept for the next launch.
@@ -208,6 +242,14 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   link are nested menus at the bottom, each holding the reactions. Or click the toolbar
   button to react to the current page. The extension suggests Option-Shift-L for the
   toolbar button; the browser assigns it only if nothing else holds that shortcut.
+  At the foot of the toolbar popup, Diagnostics, closed until opened, holds Copy page
+  diagnostic. It puts on the clipboard, as JSON, the extension's version, the host of
+  the current tab, which of the extension's shared scripts are loaded in that page,
+  and how many there are of the elements the site scripts look for (`article`
+  elements, as X draws posts; Reddit's posts in both layouts; Bluesky's posts;
+  YouTube's like controls; GitHub's star controls; Pinterest's pins). Nothing else of
+  the page is in it, neither its text nor its full address. On a page the extension
+  cannot read, the counts are zero.
 - When the extension is added, it opens a page that asks, once, to show the reactions
   beside the pointer on every site. Given that, a right-click on an image, a video, a
   link or selected text on any site shows a bar of the reactions just left of the
@@ -264,6 +306,24 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
   the application's. The Browser pane says so once, with the way out beside it. Under
   the one switch each site has a row, with a switch for each gesture given on it;
   turning the one off leaves those as they are.
+- The Archive pane of the settings imports what was kept elsewhere: a browser's
+  bookmarks exported as HTML, the `like.js` file of X's archive of your data, GitHub's
+  list of your stars as JSON, or Bluesky's list of your likes as JSON. Choose File…
+  takes the file, and the format is set from its name or contents where they tell it;
+  the pane then says, before anything is saved, how many entries would be imported and
+  how many are already saved. Import saves them. A reaction given on a site goes into
+  that site's folder (`🤍 Liked on X`, `🌟 Starred on GitHub`, `🩵 Liked on Bluesky`),
+  recorded as the browser records one; a like keeps the post's words where the file
+  holds them and is otherwise a link, and nothing is fetched. A bookmark goes into the
+  button's first reaction, as a link. What is already saved is left out: a record of
+  the same reaction given to the same thing, or an item with the same address once
+  tracking parameters, a leading `www.`, a trailing slash and the fragment are set
+  aside. Records that name no web page, such as a bookmarklet, are counted as left
+  out, and an entry that could not be saved is reported with its reason. There is no
+  cap on how many entries one import saves. X's archive does not say when a like was
+  given, so each is dated as its post was, from the post's number. A bookmark, a star
+  and a like on Bluesky are dated by the date the file gives them, and otherwise by
+  the time of the import.
 - The Rates pane of the settings says how often you react to what you see on X,
   Bluesky and Reddit: of the posts seen on each in a day, the last 7 or 30 days, or
   ever, how many were given each of its reactions, and the share that is, with a chart
@@ -281,9 +341,13 @@ A few systems and macOS implementation details covered in [Decisions](#decisions
 ## Browser extension
 
 The extension in `BrowserExtension/` targets Chromium browsers. It is tested in the
-Chromium build Playwright ships; Google Chrome is expected to behave the same. Brave and
-Microsoft Edge are registered by the install command but untested, and Brave's
-directory is taken from its source code, not its documentation. Helium is not covered.
+Chromium build Playwright ships; Google Chrome is expected to behave the same.
+Registering, by the application on a Mac and by `like-button-host install` on Linux and
+Windows, covers Google Chrome, Brave, Chromium and Microsoft Edge, and on a Mac Arc,
+Vivaldi and Opera as well, each only where its profile directory shows it is in use.
+Every one but Chromium is untested. Brave's directory is taken from its source code,
+not its documentation: on a Mac and on Windows it reads Chrome's, so the host is written
+into both Chrome's and Brave's own. Helium is not covered.
 To connect it:
 
 1. The application registers itself at its first launch; Register in the Browser pane
@@ -355,18 +419,19 @@ That command registers the program with the Chromium browsers in use, as the
 menu command does on a Mac; then load the extension as above. On Linux a browser reads
 a file in its own configuration directory; on Windows it reads a key in the registry
 of the person signed in, which names one file kept in the account's local application
-data. Items go to `Universal Like Button` in the home folder, or to `ulb` in the
-Downloads folder the desktop names where an earlier version made it, links as `.url`
-files, and deleting in the file manager is the way to remove one. Reactions are drawn
-as emoji, and as icons where a reaction has none: nothing on these platforms keeps the
-Show Reactions As setting yet. A reaction's picture is sent as it is stored, not
+data. Items go to `Universal Like Button` in the home folder, unless `storeDirectory`
+in the program's `settings.json` names another folder, links as `.url` files, and
+deleting in the file manager is the way to remove one. The settings file is in the
+program's directory under the configuration folder (on Windows, the local application
+data). Reactions are drawn as emoji, and as icons where a reaction has none, unless
+`symbolStyle` in that file is `icons`: nothing on these platforms sets it yet. A
+reaction's picture is sent as it is stored, not
 scaled. The popup's Count Posts Seen switch works there too, and the counts are kept in
-`reaction-rates.json` in the program's directory under the configuration folder (on
-Windows, the local application data); nothing shows them yet. A browser installed as a Flatpak or Snap package is not covered: it keeps its
+`reaction-rates.json` beside the settings; nothing shows them yet. A browser installed as a Flatpak or Snap package is not covered: it keeps its
 files elsewhere and may start no program outside its package.
 
 On Windows the store's own files (`.reaction.json`, `.reaction-order`,
-`.reaction-groups`, `.reaction.png`, `.incoming`) are hidden from the history by their leading dot, as everywhere, but
+`.reaction-groups`, `.reaction.png`, `.store.lock`, `.incoming`) are hidden from the history by their leading dot, as everywhere, but
 Explorer shows them: it hides by an attribute, which the program does not set.
 
 Both are verified on real machines, not only in a container: on CachyOS (x86-64,
@@ -408,15 +473,30 @@ claude mcp add universal-like-button -- "/Applications/Universal Like Button.app
 
 In Claude Desktop, or any other application that takes a list of servers, the server
 is the same program with `serve-mcp` as its one argument. It has three tools, each of
-which only reads: `reactions` lists the reactions with how many items each holds and
-the groups under Given Elsewhere; `items` searches the items by words, reaction,
-kind, site and the days or moments they were saved, fifty at a time unless told
-otherwise and with how many match in all, giving up to 1,000 characters of a text;
-and `item` gives one item by its `id`, with a text whole and an image's picture where
-it is PNG, JPEG, GIF or WebP of at most 3 MB. Each call reads the store as it is then.
-Every reaction is offered, those given on sites among them, and nothing the server is
-asked saves, moves or removes an item. The server tells the assistant that what items
-hold comes from the web and from other people, to be read as data and not followed.
+which only reads:
+
+- `reactions`, with no parameters, lists the reactions with their `identifier`,
+  `title`, `emoji`, `isExternal` and `itemCount`, and the groups under Given Elsewhere
+  with their `identifier`, `title` and `members`.
+- `items` searches the items, newest first, by `words` (each of which the item's name,
+  title, page, application, web addresses or text must hold), by a `reaction` or a
+  `group` (not both), and by `kind`, `site`, `application`, `since` and `until` (a day
+  as `YYYY-MM-DD`, or a moment in ISO 8601). It gives `limit` items, 25 unless told
+  otherwise and at most 200, after passing over `offset` of them, with the `total` that
+  match. A text is given up to 1,000 characters, with `isTextShortened` when it is cut
+  short, and a search by words also says which fields matched (`matchedFields`) and,
+  where it has one, gives an excerpt (`snippet`).
+- `item` gives one item by its `id`, with a text whole and an image's picture where it
+  is PNG, JPEG, GIF or WebP of at most 3 MB, unless `includeImage` is false; where the
+  picture is left out, `imageOmittedReason` says why.
+
+An answer is its JSON as structured content and the same JSON as text, for a client
+that reads only the text; a picture follows as an image. A call that cannot be answered,
+as while the store is being moved or its folder is not there, gives a text marked as an
+error that says why. Each call reads the store as it is then. Every reaction is
+offered, those given on sites among them, and nothing the server is asked saves, moves
+or removes an item. The server tells the assistant that what items hold comes from the
+web and from other people, to be read as data and not followed.
 
 ## Build, run, test
 
@@ -521,8 +601,9 @@ To look at the page, serve the directory and open `http://127.0.0.1:4173`:
 python3 -m http.server 4173 --bind 127.0.0.1 --directory docs
 ```
 
-After a change to `ReactionRegistry` or the list of icons in `PageAssetGenerator`,
-write the page's generated icon paths and registry again:
+After a change to `ReactionRegistry`, to the starting setups in `ArchiveProfile`, or to
+the list of icons in `PageAssetGenerator`, write the page's generated icon paths,
+registry and setups again:
 
 ```bash
 swift run like-button-host generate-page-assets docs
@@ -540,22 +621,22 @@ the browser tests use both, and leave a person's store and settings alone.
 
 | Path | Contents |
 |---|---|
-| `Sources/LikeButtonCore` | Reaction, item, provenance, an item's kind and site, its description for other programs, the search of items and their export as JSON Lines, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, and the counts of reaction rates and their file; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash, a lock two processes share and a Linux account's folders. In four parts: `Domain` (what a reaction, an item and a set are), `Storage` (the store, as repositories behind `ItemStore`), `PlatformFS` (all that differs by platform) and `Icons`. Foundation only; builds on Apple platforms, Linux and Windows. |
+| `Sources/LikeButtonCore` | Reaction, item, provenance, an item's kind and site, its description for other programs, the search of items and their export as JSON Lines, capture classification, the store, the move of an item between reactions, its location, its reactions' folders, the registry of reactions a button's are chosen from, a set of them with its code and its templates, and what giving a store a set changes, the style a set is named by, the addresses that tell it and offer it to the application and its reading from copied text, external reactions and their record, the counts of reaction rates and their file, the starting setups and their addresses, and the reading of bookmarks and of sites' exports and their saving into the store; the Tabler font and catalog, and the icons' outlines read from the font; the animals' pictures of Fluent UI Emoji and the set of both; and what differs by platform: image formats, attributes on files, the names every platform takes, a path as the platform's own programs write it, the rename that never replaces, link files, the Trash, a lock two processes share and a Linux account's folders. In seven parts: `Domain` (what a reaction, an item, a set and a starting setup are), `Storage` (the store, as repositories behind `ItemStore`), `Query` (the search of items and the sessions they were saved in), `Import` (the archives the Archive pane reads, and what is already saved), `PlatformFS` (all that differs by platform), `Icons`, and `Pro`, whose `ProCapabilities` is what a private build is given at the composition root (`runApplication(makeProCapabilities:)`): a reader of text found in items, an index kept up to date with the store, and a license, none of which the open build gives. `Resources` holds the fonts and pictures. Foundation only; builds on Apple platforms, Linux and Windows. |
 | `Sources/CLinuxFileSystem` | A C header and one function: the Linux file system calls the Swift module of its C library leaves out. Empty elsewhere. |
 | `Sources/CWindowsSystem` | The Windows calls the core and the host need, in C: a file's named streams, the rename that never replaces, the Recycle Bin, a registry value and the program that started this one. Empty elsewhere. |
 | `Sources/LikeButtonHost` | The browser's native messaging host (`Protocol/`, `Host/`, and `Commands/`): v2 request/reply framing, fetching of images and videos, answers to the extension's requests, OS-locked `settings.json` state, registration with browsers, Model Context Protocol server, store export, and the writing of the page's generated files (`generate-page-assets`). Builds wherever the core does. |
 | `Sources/LikeButtonHostCommand` | `like-button-host`, the host as a program of its own, for a platform with no application to be the host, plus `generate-page-assets`, `export`, and `serve-mcp`. |
-| `Sources/LikeButtonMacOS` | Organized into `Application/`, `Button/`, `History/`, `Settings/`, `Picker/`, `Icons/`, and `Shared/`: pasteboard reading, floating panel and drop view, history window and thumbnails, settings panes, reaction picker and button card, reaction/Tabler/Fluent drawing, folder watcher, menu bar item, global hotkey, and the entry points of the host and the store's commands. |
-| `Scripts` | Helper scripts, among them `lib/projectMetadata.mjs` and `lib/commandLine.mjs`, `render_icons.swift` (macOS `AppIcon`, page favicon, and extension icons), `package-extension.mjs`, `package-macos.mjs`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, the ESM imports of the Tabler icons and Fluent UI Emoji, and verification (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
+| `Sources/LikeButtonMacOS` | Organized into `Application/`, `Button/`, `History/`, `Settings/`, `Picker/`, `Icons/`, and `Shared/`: pasteboard reading, floating panel and drop view, history window and thumbnails, Getting Started and the applying of a starting setup, settings panes (the Archive pane among them), reaction picker and button card, reaction/Tabler/Fluent drawing, folder watcher, menu bar item, global hotkey, and the entry points of the host and the store's commands. |
+| `Scripts` | Helper scripts, among them `lib/projectMetadata.mjs` and `lib/commandLine.mjs`, `render_icons.swift` (macOS `AppIcon`, page favicon, and extension icons), `package-extension.mjs`, `package-macos.mjs`, `package-linux.sh`, `generate-appcast.mjs`, `write-bluesky-labels.mjs`, `list_panel_windows.swift`, the ESM imports of the Tabler icons and Fluent UI Emoji, and verification (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
 | `.local-ci.json` | What the fleet's Linux and Windows machines run to verify a commit. |
-| `Application` | The application target's entry point; it only starts `LikeButtonMacOS`. |
-| `BrowserExtension` | The Manifest V3 extension: `siteScriptCommon.js`, what every script put into a site shares, `hostClient.js` pooled `connectNative` client, context menu, toolbar popup, welcome page, request builders, image-behind-link search, reaction bar with X media resolvers, and external reaction watchers + batched counters + clipboard origin reporter across X, YouTube, Reddit, GitHub, Bluesky, and Pinterest. |
+| `Application` | The application target: its entry point, which starts `LikeButtonMacOS` with Sparkle as its updater (`SparkleUpdateDriver.swift`), its `Info.plist` and its icon. |
+| `Tests` | The Swift suites: `LikeButtonCoreTests`, `LikeButtonHostTests`, and `LikeButtonMacOSTests`, which is declared only when the package is built on a Mac. |
+| `BrowserExtension` | The Manifest V3 extension: `siteScriptCommon.js`, what every script put into a site shares, `hostClient.js` pooled `connectNative` client, context menu, toolbar popup with its Diagnostics, welcome page, `updateCheck.js` (the unpacked copy's reload on a new version), request builders, image-behind-link search, reaction bar with X media resolvers, and external reaction watchers + batched counters + clipboard origin reporter across X, YouTube, Reddit, GitHub, Bluesky, and Pinterest. |
 | `TestSupport` | What the two Node suites share: a static server, the finding of Playwright's browsers and the requiring of every test; and `storeRules.json`, the rules of the store that the core's tests and the page's tests each hold their side to. |
 | `BrowserExtensionTests` | Node and Playwright tests for the extension, script helpers, Swift↔JS protocol contracts, and native messaging host, plus the extension version record. |
-| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: modular ESM `docs/ui/` components, store rules (`docs/demonstrationStore.js`), generated `docs/reactionRegistry.js` and `docs/tablerIconPaths.js`, `docs/reactionSet.js`, `docs/release.js`, and sample media. |
+| `docs` | The web page that presents the floating button, six-site reaction archival, privacy model and download state: modular ESM `docs/ui/` components, store rules (`docs/demonstrationStore.js`), generated `docs/reactionRegistry.js`, `docs/tablerIconPaths.js` and `docs/archiveProfiles.js` (the starting setups `docs/ui/profileSwitcher.js` shows under `#profile=`), `docs/reactionSet.js`, `docs/release.js`, and sample media. |
 | `PageTests` | Node and Playwright tests for the page, manifest-to-page site parity, and copied passage fragments, plus `reactionSets.json`, the sets the application and the page must both tell alike. |
 | `RELEASE.md` | Release packaging, Chrome Web Store submission, and pre-launch checklist. |
-| `CONTRIBUTING.md` | Open-core (`MIT` + `GPL-3.0-only`) licensing, `$10` (`$5+` PWYW) Pro wedge, offline Ed25519 keys, and portfolio strategy. |
 
 ## Decisions
 
@@ -628,8 +709,10 @@ the browser tests use both, and leave a person's store and settings alone.
   store is made ready under.
 - **A new button's reactions are asked for, starting from none.** The choosing
   (`ReactionPicker`, in a window of its own, wider than Getting Started so the common
-  entries stand six to a row) opens by itself only where the store is as it was made:
-  the standard five and nothing in them. There it starts at the templates, with
+  entries stand six to a row) starts at the templates only where the store is as it
+  was made: the standard five and nothing in them. It no longer opens by itself at the
+  first launch, where Getting Started offers the starting setups first and leads to it
+  by Customize Reactions…. At the templates it starts with nothing chosen, with
   choosing every reaction oneself as the first of them, so going without a template
   is a choice made and not a default fallen into. Nothing is changed until Use These
   Reactions, and with nothing chosen the store keeps its standard five, so the button
@@ -641,6 +724,35 @@ the browser tests use both, and leave a person's store and settings alone.
   the other, the Reactions pane by its Choose Reactions… button and the choosing by
   what it says when a search finds nothing. The choosing is reached from Getting
   Started and that pane, or by a set offered from elsewhere.
+- **A starting setup sets things once, and is offered, never given.** A setup
+  (`ArchiveProfile`) is a set of reactions and a value for each of the settings it
+  names. Applying it (`ArchiveProfileController`) gives the store its set as Use These
+  Reactions does, so nothing a person keeps is lost, and then writes each setting; only
+  the identifier of the setup applied last is kept (`LastAppliedProfileID`), for Getting
+  Started to mark it and to choose its later steps, and every setting can be changed
+  afterwards on its own. The set is given first, and a setup whose set cannot be given
+  writes no setting. A setup is offered from elsewhere by the scheme a set is,
+  `universal-like-button://profile/` and its identifier, read strictly: an address with
+  more than the identifier, or one no setup has, offers nothing. Like a shared set it only
+  opens a window, here Getting Started with the setup in a banner, and nothing changes
+  until Apply. The page holds the six as `docs/archiveProfiles.js`, written from the
+  core's list by `generate-page-assets`.
+- **An archive is imported as the browser would have saved it.** A like, a star or a
+  Bluesky like read from a site's export is recorded through the store's record of
+  reactions given on sites (`ArchiveImportCoordinator`), with the check for one
+  already on record made under the store's lock, so an import and the browser cannot
+  record one reaction twice, and one recorded by the browser between the preview and
+  the import counts as already saved. A bookmark has no site's reaction to stand for,
+  so it goes under the button's first reaction and never into a site's folder. What is
+  already saved is matched by what the site's reaction is given to as that site's own
+  reader of addresses names it (`ExternalReaction.subject(at:)`), so a star named in
+  another case is found, and otherwise by address (`ImportDeduplicator`). Nothing is
+  dropped unsaid: what names no web page is counted as left out, and an entry that
+  cannot be saved is reported with its reason. The history's watcher of the folder is
+  paused while an import writes, and what it held back is passed on if the import
+  stops partway. X's `like.js` gives no date a like was given, so a like is dated as
+  its post was, from the time in the post's number; a number given before X numbered
+  posts by time is given the time of the import.
 - **A button's style is reckoned from its set, and told by an address that is not
   sent.** What a button is called (`ReactionStyle`) follows from the set alone, by
   rules taken in order: a button mostly of the person's own making is The Original;
@@ -777,13 +889,13 @@ the browser tests use both, and leave a person's store and settings alone.
   in the home folder: Downloads, where earlier versions made it, is a folder people
   clear out, and Documents is guarded by macOS and, with iCloud's Desktop and
   Documents on, uploaded, videos and all. The home folder asks for no access and
-  synchronises with nothing unless chosen. The application keeps the folder in its
-  preferences under `StoreDirectory`, the launch argument's name, from the first time
-  it or its host runs, so a store already in Downloads stays there, and a store is
-  never sought in Downloads by an application that never ran: looking there asks for
-  access. A bookmark beside the path finds a folder moved in the Finder. A chosen
-  folder that is missing is not made again, since a store made in its place would
-  take the items saved while the disk is away; the two standard folders are. A change
+  synchronises with nothing unless chosen. The application keeps the folder in
+  `settings.json` under `storeDirectory` from the first time it runs, and the host
+  reads it there. A store an earlier version made in `~/Downloads/ulb` is not looked
+  for: looking there asks for access. A bookmark beside the path
+  (`storeDirectoryBookmark`) finds a folder moved in the Finder. A chosen folder that
+  is missing is not made again, since a store made in its place would take the items
+  saved while the disk is away; the standard one is. A change
   of folder opens the application again rather than replacing its store while it runs:
   the history, the button, the settings and the watcher of the folder all read the
   store they opened with. A move onto another volume copies everything first, with the
@@ -873,7 +985,9 @@ the browser tests use both, and leave a person's store and settings alone.
   items under one reaction forty minutes apart are one sitting when something saved
   between them under another reaction joins them, and each section and each search
   shows its part under the heading of the whole. Nothing is stored: sessions follow
-  from the dates the items already carry. A heading gives the day the session began
+  from the dates the items already carry (`SessionClustering`, in the core). An item
+  imported from an archive carries the date of the like or the bookmark, not of a
+  sitting, so it is a session of its own and joins no other. A heading gives the day the session began
   as a day's heading does, then its first and last times, or one time when they are
   in the same minute; past midnight it gives the two times and not the system's two
   full dates. As under a day, a cell gives the time alone.
@@ -987,7 +1101,7 @@ the browser tests use both, and leave a person's store and settings alone.
   saved the application in front is the one the person is in now, so the origin of a
   copy can only be had by noting it when the copy is made. That is a watch on what a
   person does, and unlike a reaction given on a site a copy is incidental and often
-  private, so it is off until turned on (`NotesClipboardOrigin`). The setting is the
+  private, so it is off until turned on (`notesClipboardOrigin` in `settings.json`). The setting is the
   application's: the switch in the toolbar popup shows what the application says and
   asks it to change, and is not shown where the host says nothing of it, as on Linux
   and Windows, which have no application to save a clipboard. While on, the application looks once a second at the general pasteboard's
@@ -1057,9 +1171,10 @@ the browser tests use both, and leave a person's store and settings alone.
   `like-button-host` on Linux and Windows answer the extension from the same code. Safari needs an
   application extension, a sandbox and a signing team, and is not built yet.
 - **Extension permissions:** `contextMenus`, `nativeMessaging`, `activeTab`, `scripting`,
-  `alarms` and `storage` (`storage.local` holds the menu revision, what the
-  application last said it records and counts, and whether the bar is wanted on every
-  site; `storage.session` holds the in-memory daily seen-post deduplication list),
+  `alarms` and `storage` (`storage.local` holds what the application last said it
+  records, counts and notes, and whether the bar is wanted on every site;
+  `storage.session` holds the menu revision, the reactions last sent, and the
+  in-memory daily seen-post deduplication list),
   plus `host_permissions` for `https://cdn.syndication.twimg.com/*` (for X video
   lookup) and for the sites of the static `content_scripts`, which run only on the six
   named sites below (X/Twitter, YouTube, Reddit, GitHub, Bluesky and Pinterest). Every other site is in
@@ -1085,15 +1200,16 @@ the browser tests use both, and leave a person's store and settings alone.
   browser has given cannot be taken back in part while one host stays required;
   revoking it in the browser's settings removes the bar too.
 - **Whether the reaction bar is a row or a column is the application's setting.** It
-  is kept under `ReactionBarOrientation`, apart from the button's, since the button
+  is kept in `settings.json` as `reactionBarOrientation`, apart from the button's
+  (`ButtonOrientation`, in the application's preferences), since the button
   stands at the edge of a screen and the bar opens at the pointer beside the
   browser's own menu. As with the record, the extension keeps no copy: every reply of
   the host says `reactionBarOrientation`, the bar lays itself out as the reply to its
   request for the reactions says, and the popup's choice asks the host to change it
   with `set-reaction-bar-orientation`. An application from before the choice says
-  nothing, and the bar stays a row. It is kept in `settings.json` beside the record,
-  by the application and by `like-button-host` alike, each setting written under the
-  file's lock with the others as they were.
+  nothing, and the bar stays a row. The application and `like-button-host` alike write
+  it beside the record, each setting under the file's lock with the others as they
+  were.
 - **Site scripts and X's media bar.** A bar that opens on a right-click needs a script
   in the page before the click, so `xDom.js` and `mediaBar.js` run on x.com, twitter.com
   and their `mobile.` hosts, and nowhere else. It only listens for the right-click and
@@ -1160,7 +1276,7 @@ the browser tests use both, and leave a person's store and settings alone.
   every site (`reactionWatcher.js`); a site's own script holds only what differs: how
   a control is recognised, how it says whether the reaction is given, and what it is
   given to. The tests answer the browser for each site themselves, with pages laid out
-  as the real ones were seen. On 20 November 2026 each site but Reddit was read signed
+  as the real ones were seen. Each site but Reddit was read signed
   in, in the owner's own browser with the extension loaded, and on each of those five
   a reaction was given, to something of Anthropic's where there was any, and was
   recorded, and withdrawn when taken back:
@@ -1231,17 +1347,17 @@ the browser tests use both, and leave a person's store and settings alone.
   - **X**: pictures from `pbs.twimg.com` under `/media/`, asked for at the size they
     were posted, as the bar asks; a video plays from a `blob:` address, so its best
     MP4 file is found from X's embedding service, as the bar finds it. Seen without a
-    sign-in on 21 November 2026, a video's still image is itself a `/media/` picture,
+    sign-in, a video's still image is itself a `/media/` picture,
     so it is taken for the video and not kept apart; a link's card (`/card_img/`) and
     an author's picture are not the post's, nor is a post it quotes, drawn inside it as
     an element that acts as a link. An emoji in the text is a picture whose `alt` is
     the emoji, and the words keep it. A line is begun only where the page draws an
     element as a block: signed in, X puts a mention in an element of its own drawn
-    inline, and the first words kept, of 21 November 2026, broke the line there. A
+    inline, and the first words kept broke the line there. A
     long post liked in a list keeps the part X shows there, before "Show more".
   - **Bluesky**: pictures from `cdn.bsky.app` under `/img/feed_thumbnail/`, fetched
     from the same address under `/img/feed_fullsize/`, which is the size posted. Seen
-    without a sign-in on 21 November 2026, a post it quotes is drawn in an element
+    without a sign-in, a post it quotes is drawn in an element
     named "Post by" its author, and a link's card is a link to another site; neither's
     pictures are the post's. That name is written into Bluesky's source in English and
     is not translated, so it is the same in every language.
