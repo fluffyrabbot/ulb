@@ -29,8 +29,10 @@ import LikeButtonCore
 
     /// Lets the window take up what changed, as it does between two acts of a person's.
     private func settle(_ window: NSWindow) async throws {
-        window.contentView?.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(300))
+        for _ in 0..<8 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     @Test func theWindowIsTitledByWhatItShowsAndHowMany() async throws {
@@ -82,7 +84,11 @@ import LikeButtonCore
         #expect(window.firstResponder === editor)
 
         editor.insertText("apple")
-        try await settle(window)
+        for _ in 0..<40 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            if history.searchText == "apple" && window.subtitle == "2 items" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(history.searchText == "apple")
         #expect(history.visibleItems.count == 2)
         #expect(window.subtitle == "2 items")

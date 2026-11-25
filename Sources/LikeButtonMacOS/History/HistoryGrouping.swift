@@ -151,38 +151,23 @@ enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
     /// its origin was noted (see `ClipboardOriginController`), and is otherwise gathered
     /// as Clipboard, which is at least how it came.
     static func application(of item: Item) -> String? {
-        if let name = item.provenance.application?.name, !name.isEmpty { return name }
-        return item.provenance.method == .clipboard ? "Clipboard" : nil
+        item.sourceApplicationLabel
     }
 
     // MARK: - Sessions
 
     /// The longest pause between one save and the next within a session.
-    static let sessionPause: TimeInterval = 30 * 60
+    static let sessionPause: TimeInterval = SessionClustering.sessionPause
 
     /// The session each item was saved in: one sitting, which lasts for as long as no
     /// save comes more than `sessionPause` after the one before it. A session is the
     /// span from its first save to its last, and of one item it has no length.
     static func sessions(of items: [Item]) -> [Item.ID: DateInterval] {
-        let isDescending = zip(items, items.dropFirst()).allSatisfy { $0.captureDate >= $1.captureDate }
-        return sessions(ofSortedNewestFirst: isDescending ? items : items.sorted(by: { $0.captureDate > $1.captureDate }))
+        SessionClustering.sessions(of: items)
     }
 
     static func sessions(ofSortedNewestFirst items: [Item]) -> [Item.ID: DateInterval] {
-        var sessions: [Item.ID: DateInterval] = [:]
-        var sitting: [Item] = []
-        func close() {
-            guard let newest = sitting.first, let oldest = sitting.last else { return }
-            let session = DateInterval(start: oldest.captureDate, end: newest.captureDate)
-            for item in sitting { sessions[item.id] = session }
-            sitting = []
-        }
-        for item in items {
-            if let previous = sitting.last, previous.captureDate.timeIntervalSince(item.captureDate) > sessionPause { close() }
-            sitting.append(item)
-        }
-        close()
-        return sessions
+        SessionClustering.sessions(ofSortedNewestFirst: items)
     }
 
     /// The heading of a session: the day it began, as a day is headed, and the times

@@ -106,7 +106,7 @@ final class History {
     var columnCount = 1
 
     let contents: HistoryContents
-    @ObservationIgnored private let query = HistoryQuery()
+    @ObservationIgnored private let query: HistoryQuery
     private var undoStack = HistoryUndoStack()
     @ObservationIgnored private let formatter = ItemFormatter()
 
@@ -123,9 +123,11 @@ final class History {
         catalog: ReactionCatalog,
         preferences: Preferences? = nil,
         snapshot: StoreSnapshot? = nil,
-        desktop: Desktop = .live
+        desktop: Desktop = .live,
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader()
     ) {
         self.contents = HistoryContents(store: store, catalog: catalog)
+        self.query = HistoryQuery(enrichment: enrichment)
         self.preferences = preferences
         self.desktop = desktop
         grouping = preferences?.historyGrouping ?? .day

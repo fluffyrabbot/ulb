@@ -302,4 +302,64 @@ import Testing
         #expect((oversizedResult["content"] as? [[String: Any]])?.count == 1)
         #expect((try structured(oversizedResult)["imageOmittedReason"] as? String)?.contains("exceeds") == true)
     }
+
+    @Test func itemsFilterByGroupAndApplicationAndIncludeSearchSnippets() throws {
+        final class RecordingAdvancedProvider: MCPAdvancedProviding, @unchecked Sendable {
+            var filteredApplications: [String?] = []
+            var recordedCalls: [(String, Int)] = []
+
+            func filterQuery(_ query: inout ItemQuery) {
+                filteredApplications.append(query.sourceApplication)
+            }
+
+            func recordToolCall(name: String, itemCount: Int) {
+                recordedCalls.append((name, itemCount))
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
+        _ = try temporary.store.record(.likeOnX, givenTo: post, title: "Apollo launch archive photo", date: date)
+        let bsky = ExternalReaction.Subject(address: URL(string: "https://bsky.app/profile/a.bsky.social/post/2")!, key: "a.bsky.social/2")
+        _ = try temporary.store.record(.likeOnBluesky, givenTo: bsky, title: "James Webb deep field", date: date.addingTimeInterval(60))
+        _ = try temporary.store.groupReactions(["x-like"], with: "bluesky-like")
+
+        _ = try temporary.store.save(
+            Capture(content: .text("Clipboard note about apollo guidance computer")),
+            reaction: like, method: .clipboard, date: date.addingTimeInterval(120)
+        )
+        let safari = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+        _ = try temporary.store.save(
+            Capture(content: .text("Safari reading note")),
+            reaction: love, method: .drop, application: safari, date: date.addingTimeInterval(180)
+        )
+
+        let advanced = RecordingAdvancedProvider()
+        let customServer = ModelContextServer(
+            store: temporary.store, version: "1.2.3", calendar: utc, mcpAdvanced: advanced
+        )
+
+        let reactionList = try structured(call(customServer, "reactions"))
+        let groups = try #require(reactionList["groups"] as? [[String: Any]])
+        let groupID = try #require(groups.first?["identifier"] as? String)
+
+        let grouped = try structured(call(customServer, "items", ["group": groupID]))
+        #expect(grouped["total"] as? Int == 2)
+        // Without words, snippet and matchedFields are omitted.
+        let groupedItems = try #require(grouped["items"] as? [[String: Any]])
+        #expect(groupedItems.allSatisfy { $0["snippet"] == nil && $0["matchedFields"] == nil })
+
+        // Unknown group or combining reaction + group returns a tool error.
+        #expect(try errorText(call(customServer, "items", ["group": "missing-group"])).contains("reactions tool"))
+        #expect(try errorText(call(customServer, "items", ["reaction": like.id.rawValue, "group": groupID])).contains("not both"))
+
+        let appFiltered = try structured(call(customServer, "items", ["application": "Clipboard", "words": "apollo"]))
+        #expect(appFiltered["total"] as? Int == 1)
+        let hit = try #require((appFiltered["items"] as? [[String: Any]])?.first)
+        #expect((hit["snippet"] as? String)?.contains("apollo") == true)
+        #expect((hit["matchedFields"] as? [String])?.contains("textBody") == true)
+
+        #expect(advanced.filteredApplications == [nil, "Clipboard"])
+        #expect(advanced.recordedCalls.map(\.0) == ["reactions", "items", "items"])
+    }
 }

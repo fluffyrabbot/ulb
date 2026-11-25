@@ -320,6 +320,10 @@ package struct ModelContextServer: Sendable {
                             "type": .string("string"),
                             "description": .string("A reaction's identifier, as the reactions tool gives it."),
                         ]),
+                        "group": .object([
+                            "type": .string("string"),
+                            "description": .string("A reaction group's identifier, as the reactions tool gives it. Cannot be combined with reaction."),
+                        ]),
                         "kind": .object([
                             "type": .string("string"),
                             "enum": .array(ItemKind.allCases.map { .string($0.name) }),
@@ -327,6 +331,10 @@ package struct ModelContextServer: Sendable {
                         "site": .object([
                             "type": .string("string"),
                             "description": .string("The site an item came from, such as x.com or github.com."),
+                        ]),
+                        "application": .object([
+                            "type": .string("string"),
+                            "description": .string("The application an item came from, such as Safari, Chrome, or Clipboard."),
                         ]),
                         "since": .object([
                             "type": .string("string"),
@@ -398,12 +406,15 @@ package struct ModelContextServer: Sendable {
             switch name {
             case "reactions":
                 let list = reactions(in: store)
+                mcpAdvanced.recordToolCall(name: "reactions", itemCount: list.reactions.count)
                 return try Self.success(list, summary: Self.reactionsSummary(list))
             case "items":
                 let list = try items(of: store.snapshot(), store: store, arguments: arguments)
                 return try Self.success(list, summary: Self.itemsSummary(list))
             default:
-                return try item(in: store, arguments: arguments)
+                let result = try item(in: store, arguments: arguments)
+                mcpAdvanced.recordToolCall(name: "item", itemCount: 1)
+                return result
             }
         } catch let failure as ToolFailure {
             return ToolResult(content: [.text(failure.message)], structuredContent: nil, isError: true)
@@ -436,11 +447,30 @@ package struct ModelContextServer: Sendable {
         var groups: [GroupSummary]
     }
 
+    struct ItemSearchHit: Encodable {
+        var description: ItemDescription
+        var snippet: String?
+        var matchedFields: [String]?
+
+        func encode(to encoder: Encoder) throws {
+            try description.encode(to: encoder)
+            if snippet != nil || matchedFields != nil {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encodeIfPresent(snippet, forKey: .snippet)
+                try container.encodeIfPresent(matchedFields, forKey: .matchedFields)
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case snippet, matchedFields
+        }
+    }
+
     struct ItemList: Encodable {
         /// How many items match, of which `items` are those from `offset` on.
         var total: Int
         var offset: Int
-        var items: [ItemDescription]
+        var items: [ItemSearchHit]
     }
 
     struct ItemDetail: Encodable {
@@ -492,12 +522,24 @@ package struct ModelContextServer: Sendable {
         if let words = try Self.string("words", in: arguments) {
             query.words = words.split(whereSeparator: \.isWhitespace).map(String.init)
         }
-        if let reaction = try Self.string("reaction", in: arguments) {
+        let reactionArg = try Self.string("reaction", in: arguments)
+        let groupArg = try Self.string("group", in: arguments)
+        if reactionArg != nil && groupArg != nil {
+            throw ToolFailure("Specify either reaction or group, not both.")
+        }
+        if let reaction = reactionArg {
             let reactionID = ReactionID(reaction)
             guard snapshot.reactions.contains(where: { $0.id == reactionID }) else {
                 throw ToolFailure("No reaction has the identifier \(reaction); the reactions tool lists them.")
             }
             query.reactionIdentifier = reactionID
+        }
+        if let group = groupArg {
+            let groupID = ReactionGroupID(group)
+            guard let foundGroup = snapshot.groups.first(where: { $0.id == groupID }) else {
+                throw ToolFailure("No reaction group has the identifier \(group); the reactions tool lists them.")
+            }
+            query.reactionIdentifiers = Set(foundGroup.members)
         }
         if let kind = try Self.string("kind", in: arguments) {
             guard let itemKind = ItemKind(name: kind) else {
@@ -506,6 +548,7 @@ package struct ModelContextServer: Sendable {
             query.kind = itemKind
         }
         query.site = try Self.string("site", in: arguments)
+        query.sourceApplication = try Self.string("application", in: arguments)
         if let since = try Self.string("since", in: arguments) {
             query.earliestDate = try moment(since, endOfDay: false)
         }
@@ -515,17 +558,36 @@ package struct ModelContextServer: Sendable {
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
-        let matching = query.items(of: snapshot, store: store)
+        mcpAdvanced.filterQuery(&query)
+        let result = QueryService(store: store, enrichment: capabilities.enrichment)
+            .execute(query, in: snapshot, offset: offset, limit: limit)
+        mcpAdvanced.recordToolCall(name: "items", itemCount: result.matches.count)
+
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let page = matching.dropFirst(offset).prefix(limit).compactMap { item in
-            reactions[item.reactionIdentifier].map { reaction in
-                ItemDescription(
-                    item: item, reaction: reaction, store: store, fileSize: snapshot.fileSizes[item.id],
+        let includeSearchMetadata = !query.words.isEmpty
+        let page: [ItemSearchHit] = result.matches.compactMap { match in
+            reactions[match.item.reactionIdentifier].map { reaction in
+                let description = ItemDescription(
+                    item: match.item, reaction: reaction, store: store, fileSize: snapshot.fileSizes[match.item.id],
                     textLimit: Self.listedTextLimit
+                )
+                return ItemSearchHit(
+                    description: description,
+                    snippet: includeSearchMetadata ? Self.preferredSnippet(for: match) : nil,
+                    matchedFields: includeSearchMetadata && !match.matchedFields.isEmpty
+                        ? match.matchedFields.map(\.rawValue).sorted()
+                        : nil
                 )
             }
         }
-        return ItemList(total: matching.count, offset: offset, items: page)
+        return ItemList(total: result.totalCount, offset: offset, items: page)
+    }
+
+    private static func preferredSnippet(for match: QueryMatch) -> String? {
+        for field in [MatchField.textBody, .ocr, .transcript, .extractedPage, .title, .pageTitle] {
+            if let snippet = match.snippets[field] { return snippet }
+        }
+        return nil
     }
 
     /// One item, found among those its reaction's folder lists: no other file is reached.

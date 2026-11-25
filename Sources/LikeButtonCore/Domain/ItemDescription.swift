@@ -117,28 +117,48 @@ public struct ItemQuery: Sendable, Equatable {
     /// accents (see `Item.searchableText`), as the history's search finds them.
     public var words: [String]
     public var reactionIdentifier: ReactionID?
+    /// Multiple reactions to include (for example, a reaction group's members); ignored
+    /// when `reactionIdentifier` is set.
+    public var reactionIdentifiers: Set<ReactionID>?
+    public var excludedReactions: Set<ReactionID>
     public var kind: ItemKind?
     /// The site an item came from (see `Item.site`), with or without a leading `www.`.
     public var site: String?
+    public var excludedSites: Set<String>
+    /// Normalized application name (or `"Clipboard"`), matched via `Item.sourceApplicationLabel`.
+    public var sourceApplication: String?
     /// The earliest moment an item may have been saved at.
     public var earliestDate: Date?
     /// The moment before which an item must have been saved.
     public var dateLimit: Date?
+    /// When `true` with no specific reaction filter, keeps external reaction records even
+    /// if a copy was filed under a button reaction.
+    public var includeFiledExternalRecords: Bool?
 
     public init(
         words: [String] = [],
         reactionIdentifier: ReactionID? = nil,
+        reactionIdentifiers: Set<ReactionID>? = nil,
+        excludedReactions: Set<ReactionID> = [],
         kind: ItemKind? = nil,
         site: String? = nil,
+        excludedSites: Set<String> = [],
+        sourceApplication: String? = nil,
         earliestDate: Date? = nil,
-        dateLimit: Date? = nil
+        dateLimit: Date? = nil,
+        includeFiledExternalRecords: Bool? = nil
     ) {
         self.words = words
         self.reactionIdentifier = reactionIdentifier
+        self.reactionIdentifiers = reactionIdentifiers
+        self.excludedReactions = excludedReactions
         self.kind = kind
         self.site = site
+        self.excludedSites = excludedSites
+        self.sourceApplication = sourceApplication
         self.earliestDate = earliestDate
         self.dateLimit = dateLimit
+        self.includeFiledExternalRecords = includeFiledExternalRecords
     }
 
     /// The items of a snapshot that the query asks for, newest first.
@@ -147,31 +167,6 @@ public struct ItemQuery: Sendable, Equatable {
     /// under a reaction of the button is given once, as the copy, as All Items in the
     /// history shows it.
     public func items(of snapshot: StoreSnapshot, store: ItemStore? = nil) -> [Item] {
-        let candidates: [Item]
-        if let reactionIdentifier {
-            candidates = snapshot.items.filter { $0.reactionIdentifier == reactionIdentifier }
-        } else {
-            let external = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
-            candidates = ExternalReaction.withoutFiledRecords(snapshot.items) { external.contains($0.reactionIdentifier) }
-        }
-        let normalizedSite = site.map(WebURL.normalizeSiteHost)
-        return candidates.filter { item in
-            if let kind, ItemKind(of: item) != kind { return false }
-            if let normalizedSite, item.site != normalizedSite { return false }
-            if let earliestDate, item.captureDate < earliestDate { return false }
-            if let dateLimit, item.captureDate >= dateLimit { return false }
-            guard !words.isEmpty else { return true }
-            let text = item.searchableText
-            if words.allSatisfy({ text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }) {
-                return true
-            }
-            guard let store,
-                  case .text(let preview) = item.payload,
-                  (snapshot.fileSizes[item.id] ?? 0) > preview.utf8.count,
-                  let fullText = store.fullText(of: item)
-            else { return false }
-            let fullSearchable = text + "\n" + fullText
-            return words.allSatisfy { fullSearchable.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-        }
+        QueryService(store: store).items(matching: self, in: snapshot)
     }
 }

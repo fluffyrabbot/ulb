@@ -32,11 +32,38 @@ struct HistoryContent: View {
     @FocusState private var focus: Field?
     /// The item the grid is to scroll to, which a key moved the selection to.
     @State private var revealedItem: Item.ID?
+    @State private var searchDraft = ""
+    @State private var searchDebounceTask: Task<Void, Never>?
 
     /// How many cells of the given size fit across a grid of the given width.
     static func columnCount(width: CGFloat, itemSize: HistoryItemSize = .standard) -> Int {
         let spacing = itemSize.spacing
         return max(1, Int((width - 2 * spacing + spacing) / (itemSize.width + spacing)))
+    }
+
+    private var searchBinding: Binding<String> {
+        Binding(
+            get: { searchDraft },
+            set: { newValue in
+                searchDraft = newValue
+                scheduleSearchCommit(newValue)
+            }
+        )
+    }
+
+    private func scheduleSearchCommit(_ newValue: String) {
+        searchDebounceTask?.cancel()
+        if newValue.isEmpty {
+            if history.searchText != "" { history.searchText = "" }
+            return
+        }
+        searchDebounceTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            if history.searchText != newValue {
+                history.searchText = newValue
+            }
+        }
     }
 
     var body: some View {
@@ -49,16 +76,32 @@ struct HistoryContent: View {
         .focusEffectDisabled()
         .focused($focus, equals: .grid)
         .onKeyPress(phases: .down) { press in history.isReviewing ? respondInReview(to: press) : respond(to: press) }
-        .onAppear { if focus == nil { focus = .grid } }
+        .onAppear {
+            if focus == nil { focus = .grid }
+            searchDraft = history.searchText
+        }
+        .onDisappear { searchDebounceTask?.cancel() }
         // A review answers the keyboard wherever it was begun or ended from: a menu
         // of the sidebar's leaves the keyboard with the sidebar.
         .onChange(of: history.isReviewing) { focus = .grid }
+        .onChange(of: history.searchText) { _, newValue in
+            if newValue != searchDraft {
+                searchDebounceTask?.cancel()
+                searchDraft = newValue
+            }
+        }
         .navigationTitle(sectionTitle)
         .navigationSubtitle(countTitle)
         .toolbar { toolbar }
-        .searchable(text: $history.searchText, placement: .toolbar, prompt: "Search")
+        .searchable(text: searchBinding, placement: .toolbar, prompt: "Search")
         // Return in the search field gives the keyboard back to the items it found.
-        .onSubmit(of: .search) { focus = .grid }
+        .onSubmit(of: .search) {
+            searchDebounceTask?.cancel()
+            if history.searchText != searchDraft {
+                history.searchText = searchDraft
+            }
+            focus = .grid
+        }
     }
 
     private func respondInReview(to press: KeyPress) -> KeyPress.Result {
