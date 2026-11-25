@@ -31,12 +31,18 @@ final class HistoryQuery {
         var key: Key?
         var matchingItems: [Item] = []
         var visibleItems: [Item] = []
+        var originGroups: [HistoryGroup]? = nil
         var showsSeveralReactions = false
         var groupsKey: GroupsKey?
         var visibleGroups: [HistoryGroup] = []
     }
 
+    private let enrichment: any EnrichmentReading
     private var cache = QueryCache()
+
+    init(enrichment: any EnrichmentReading = NoOpEnrichmentReader()) {
+        self.enrichment = enrichment
+    }
 
     func invalidate() {
         cache = QueryCache()
@@ -98,9 +104,17 @@ final class HistoryQuery {
         if cache.groupsKey == groupsKey {
             return cache.visibleGroups
         }
-        let groups = key.grouping.groups(
-            of: cache.matchingItems, sessions: contents.index.sessionsByID, now: now, calendar: calendar
-        )
+        let groups: [HistoryGroup]
+        if !key.grouping.isByTime, let cachedOriginGroups = cache.originGroups {
+            groups = cachedOriginGroups
+        } else {
+            groups = key.grouping.groups(
+                of: cache.matchingItems, sessions: contents.index.sessionsByID, now: now, calendar: calendar
+            )
+            if !key.grouping.isByTime {
+                cache.originGroups = groups
+            }
+        }
         cache.groupsKey = groupsKey
         cache.visibleGroups = groups
         return groups
@@ -131,39 +145,50 @@ final class HistoryQuery {
         guard cache.key != key else { return key }
 
         let index = contents.index
-        let words = key.searchText.split(whereSeparator: \.isWhitespace)
-        let foldedWords = words.map { HistoryIndex.foldForSearch(String($0)) }
-        let inSection = index.items(in: key.section, groups: key.groups)
+        let words = key.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
         let matching: [Item]
-        if foldedWords.isEmpty {
-            matching = inSection
+        if words.isEmpty {
+            matching = index.items(in: key.section, groups: key.groups)
         } else {
-            matching = inSection.filter { item in
-                let foldedText = index.foldedSearchableTextByID[item.id]
-                    ?? HistoryIndex.foldForSearch(index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item))
-                if foldedWords.allSatisfy({ foldedText.contains($0) }) {
-                    return true
-                }
-                if case .text(let preview) = item.payload,
-                   (contents.byteCount(of: item) ?? 0) > preview.utf8.count,
-                   let fullText = contents.store.fullText(of: item) {
-                    let combined = (index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)) + "\n" + fullText
-                    let fullFolded = HistoryIndex.foldForSearch(combined)
-                    return foldedWords.allSatisfy { fullFolded.contains($0) }
-                }
-                return false
+            var sectionQuery = ItemQuery(words: words)
+            switch key.section {
+            case .all:
+                break
+            case .reaction(let identifier):
+                sectionQuery.reactionIdentifier = identifier
+            case .group(let identifier):
+                let members = key.groups.first { $0.id == identifier }?.members ?? []
+                sectionQuery.reactionIdentifiers = Set(members)
+            case .kind(let kind):
+                sectionQuery.kind = kind
+            case .site(let site):
+                sectionQuery.site = site
             }
+            let result = QueryService(store: contents.store, enrichment: enrichment).execute(
+                sectionQuery,
+                among: index.items,
+                externalReactionIDs: index.externalReactionIDs,
+                fileSizes: contents.fileSizes,
+                prefoldedSearchTextByID: index.foldedSearchableTextByID,
+                rawSearchTextByID: index.searchableTextByID
+            )
+            matching = result.matches.map(\.item)
         }
 
         let visible: [Item]
+        let originGroups: [HistoryGroup]?
         switch key.layout {
         case .grid:
             if key.grouping.isByTime {
                 visible = matching
+                originGroups = nil
             } else {
-                visible = key.grouping.groups(of: matching, sessions: index.sessionsByID).flatMap(\.items)
+                let groups = key.grouping.groups(of: matching, sessions: index.sessionsByID)
+                originGroups = groups
+                visible = groups.flatMap(\.items)
             }
         case .list:
+            originGroups = nil
             visible = sorted(matching, contents: contents, sort: key.sort)
         }
 
@@ -177,6 +202,7 @@ final class HistoryQuery {
         cache.key = key
         cache.matchingItems = matching
         cache.visibleItems = visible
+        cache.originGroups = originGroups
         cache.showsSeveralReactions = several
         cache.groupsKey = nil
         cache.visibleGroups = []

@@ -72,7 +72,8 @@ final class ApplicationParts {
             catalog: catalog,
             preferences: preferences,
             snapshot: folderSnapshot,
-            desktop: desktop
+            desktop: desktop,
+            enrichment: capabilities.enrichment
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)

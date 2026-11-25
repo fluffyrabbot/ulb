@@ -13,8 +13,8 @@ final class HistoryContents {
     private(set) var index: HistoryIndex = .empty
     private(set) var generation = 0
     /// The sizes and modification dates of items' files read in the latest store snapshot.
-    @ObservationIgnored private var fileSizes: [Item.ID: Int] = [:]
-    @ObservationIgnored private var modificationDates: [Item.ID: Date] = [:]
+    @ObservationIgnored private(set) var fileSizes: [Item.ID: Int] = [:]
+    @ObservationIgnored private(set) var modificationDates: [Item.ID: Date] = [:]
 
     init(store: ItemStore, catalog: ReactionCatalog) {
         self.store = store
