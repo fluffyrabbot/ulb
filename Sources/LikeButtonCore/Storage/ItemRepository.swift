@@ -125,26 +125,28 @@ package struct ItemRepository: Sendable {
 
     /// The item of an identifier (`"<folder name>/<file name>"`), found among the items
     /// its reaction's folder lists and never opened by the path given: no file the
-    /// history does not show is reached, and only that one folder is read.
+    /// history does not show is reached, and only that one folder is read. The names
+    /// are compared in their composed form, so an identifier written either way finds
+    /// the file, which keeps the name it has on disk.
     func item(id: ItemID) -> (item: Item, reaction: Reaction, fileSize: Int?)? {
-        let normalizedID = ItemID(PortableFileName.composed(id.rawValue))
-        let parts = normalizedID.rawValue.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        let composedID = PortableFileName.composed(id.rawValue)
+        let parts = composedID.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2,
               let reaction = reactions.reactions().first(where: { PortableFileName.composed($0.folderName) == parts[0] }),
               let listed = visibleItems(of: reaction).first(where: { PortableFileName.composed($0.url.lastPathComponent) == parts[1] }),
               let entry = try? itemEntry(at: listed.url, metadata: listed.metadata, reaction: reaction),
-              entry.item.id == normalizedID
+              PortableFileName.composed(entry.item.id.rawValue) == composedID
         else { return nil }
         return (entry.item, reaction, entry.fileSize)
     }
 
     func itemEntry(at file: URL, metadata: PlatformFileMetadata, reaction: Reaction) throws -> (item: Item, fileSize: Int?, modificationDate: Date?) {
-        let name = PortableFileName.composed(file.lastPathComponent)
+        let name = file.lastPathComponent
         let record = StoreCodec.readRecord(of: file)
         let provenance = record?.provenance ?? StoreCodec.provenanceFromWhereFrom(of: file)
         let captureDate = record.map { Date.fromUnixMilliseconds($0.captureDate) } ?? metadata.fallbackDate
         let item = Item(
-            id: ItemID(PortableFileName.composed("\(reaction.folderName)/\(name)")),
+            id: ItemID("\(reaction.folderName)/\(name)"),
             reactionIdentifier: reaction.id,
             payload: Self.payload(of: file, isDirectory: metadata.isDirectory),
             provenance: provenance,

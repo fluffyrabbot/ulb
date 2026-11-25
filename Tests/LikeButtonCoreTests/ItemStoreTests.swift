@@ -628,16 +628,18 @@ final class TemporaryStore {
         #expect(ItemQuery(words: ["tail-needle"]).items(of: snapshot, store: temporary.store).map(\.id) == [saved.id])
     }
 
-    @Test func itemIdentifiersNormalizeToComposedForm() throws {
+    @Test func anItemIsFoundByEitherFormOfItsNameAndKeepsTheNameOnDisk() throws {
         let temporary = try TemporaryStore()
         let decomposedName = "cafe\u{301}.txt"
         let composedName = "caf\u{E9}.txt"
         let file = temporary.store.folder(of: like).appending(path: decomposedName)
         try Data("espresso".utf8).write(to: file)
 
-        let items = try temporary.store.items()
-        let loaded = try #require(items.first)
-        #expect(loaded.id.rawValue == "\(like.folderName)/\(composedName)")
+        let loaded = try #require(try temporary.store.items().first)
+        // A file system that keeps names as they were written (as Linux does) is
+        // reached by the name the listing gave, not a composed copy of it.
+        #expect(FileManager.default.fileExists(atPath: temporary.store.fileURL(of: loaded).path(percentEncoded: false)))
+        #expect(temporary.store.fullText(of: loaded) == "espresso")
         #expect(temporary.store.item(id: ItemID("\(like.folderName)/\(decomposedName)"))?.item.id == loaded.id)
         #expect(temporary.store.item(id: ItemID("\(like.folderName)/\(composedName)"))?.item.id == loaded.id)
     }
