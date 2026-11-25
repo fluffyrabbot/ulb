@@ -20,6 +20,12 @@ public enum XDGDirectories {
             ?? home(environment: environment).appending(path: ".local/share", directoryHint: .isDirectory)
     }
 
+    /// Where programs keep non-essential cached data: `XDG_CACHE_HOME`, else `.cache` in the home folder.
+    public static func cache(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        absoluteDirectory(environment["XDG_CACHE_HOME"])
+            ?? home(environment: environment).appending(path: ".cache", directoryHint: .isDirectory)
+    }
+
     /// The Downloads folder: the one the desktop names in `user-dirs.dirs`, which may be
     /// called something else in the person's language, else `Downloads` in the home folder.
     public static func downloads(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {

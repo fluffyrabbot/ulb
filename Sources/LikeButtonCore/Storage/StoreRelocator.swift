@@ -124,6 +124,7 @@ package struct StoreRelocator: Sendable {
     func removeRootIfLeftEmpty() {
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: rootDirectory.appending(path: ".DS_Store"))
+        try? fileManager.removeItem(at: rootDirectory.appending(path: StoreLock.storeLockFileName))
         try? fileManager.removeItem(at: lock.storeLockFile)
         let incoming = (try? fileManager.contentsOfDirectory(atPath: lock.incomingDirectory.path(percentEncoded: false))) ?? []
         if incoming.isEmpty { try? fileManager.removeItem(at: lock.incomingDirectory) }

@@ -266,7 +266,8 @@ import Testing
         let root = temporary.store.rootDirectory
         try FileManager.default.removeItem(at: root)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let lock = root.appending(path: ItemStore.storeLockFileName)
+        let lock = temporary.store.lock.storeLockFile
+        try FileManager.default.createDirectory(at: lock.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("stale".utf8).write(to: lock)
         try FileManager.default.setAttributes(
             [.modificationDate: Date.distantPast],
