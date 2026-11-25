@@ -23,6 +23,11 @@ public enum SessionClustering: Sendable {
             sitting = []
         }
         for item in items {
+            if item.provenance.method == .archiveImport {
+                close()
+                sessions[item.id] = DateInterval(start: item.captureDate, duration: 0)
+                continue
+            }
             if let previous = sitting.last, previous.captureDate.timeIntervalSince(item.captureDate) > sessionPause {
                 close()
             }

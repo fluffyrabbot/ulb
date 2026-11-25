@@ -28,6 +28,17 @@ package enum UniqueNameAllocator {
                 continue
             }
         }
+        for _ in 0..<16 {
+            let suffix = " \(UUID().uuidString.prefix(8).lowercased())"
+            let name = PortableFileName.name(stem: stem, suffix: suffix, fileExtension: fileExtension)
+            let destination = folder.appending(path: name)
+            do {
+                try FileManager.default.renameWithoutReplacing(file, to: destination)
+                return destination
+            } catch let error as POSIXError where error.code == .EEXIST {
+                continue
+            }
+        }
         throw StoreError.noFreeName(stem)
     }
 

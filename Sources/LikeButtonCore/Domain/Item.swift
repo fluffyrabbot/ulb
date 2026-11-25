@@ -35,6 +35,8 @@ public struct Provenance: Codable, Sendable, Equatable {
         /// The person reacted with a site's own control, and the browser extension
         /// recorded it (see `ExternalReaction`).
         case externalReaction = "external-reaction"
+        /// Imported from a user's personal bookmarks HTML or platform export archive.
+        case archiveImport = "archive-import"
     }
 
     /// How the item was captured, or nil for a file put into the store by other means,
