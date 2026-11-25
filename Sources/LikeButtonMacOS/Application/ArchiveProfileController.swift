@@ -17,7 +17,8 @@ final class ArchiveProfileController {
     @ObservationIgnored let setButtonVisible: (Bool) -> Void
 
     private(set) var lastAppliedProfileID: String?
-    private(set) var lastAppliedSummary: String?
+    /// What came of the last profile applied, said for people.
+    private(set) var lastOutcome: String?
 
     init(
         catalog: ReactionCatalog,
@@ -44,11 +45,14 @@ final class ArchiveProfileController {
         lastAppliedProfileID.flatMap(ArchiveProfile.profile(identifiedBy:))
     }
 
-    /// Applies `profile` to the store and preferences. Non-empty and custom reaction folders
-    /// always remain untouched.
-    @discardableResult
+    /// Applies `profile` to the store and preferences, and says whether it was. Non-empty
+    /// and custom reaction folders always remain untouched. A profile whose reactions
+    /// cannot be made changes nothing, and `lastOutcome` says why.
     func apply(_ profile: ArchiveProfile) -> Bool {
-        guard catalog.apply(profile.reactionSet) != nil else { return false }
+        guard catalog.apply(profile.reactionSet) != nil else {
+            lastOutcome = "\(profile.title) was not applied: \(catalog.lastProblem ?? "its reactions could not be made.")"
+            return false
+        }
         catalog.symbolStyle = profile.symbolStyle
         clickController.clickAction = switch profile.clickBehavior {
         case .openHistory: .showHistory
@@ -76,7 +80,7 @@ final class ArchiveProfileController {
         }
         preferences.lastAppliedProfileID = profile.id
         lastAppliedProfileID = profile.id
-        lastAppliedSummary = "Applied \(profile.title). Every setting can still be changed individually."
+        lastOutcome = "Applied \(profile.title). Every setting can still be changed individually."
         return true
     }
 

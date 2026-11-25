@@ -44,7 +44,7 @@ final class ObservableSetting<Value: Equatable> {
         ObservableSetting(
             read: { settings.read()[keyPath: keyPath] },
             write: { newValue in
-                try? settings.mutate { $0[keyPath: keyPath] = newValue }
+                settings.mutateLoggingFailure { $0[keyPath: keyPath] = newValue }
             },
             onChange: onChange
         )

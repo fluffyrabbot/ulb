@@ -103,6 +103,26 @@ import Testing
         #expect(fixture.history.grouping == .month)
     }
 
+    @Test func aProfileWhoseReactionsCannotBeMadeChangesNothingAndSaysWhy() throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        let root = fixture.temporary.store.rootDirectory.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root) }
+        let layout = fixture.history.layout
+        let clickAction = fixture.clickController.clickAction
+
+        let developer = try #require(ArchiveProfile.profile(identifiedBy: "developer-memory"))
+        #expect(!fixture.controller.apply(developer))
+        #expect(fixture.controller.lastOutcome?.hasPrefix("\(developer.title) was not applied: ") == true)
+        #expect(fixture.controller.lastAppliedProfileID == nil)
+        #expect(fixture.history.layout == layout)
+        #expect(fixture.clickController.clickAction == clickAction)
+    }
+
     @Test func offeringProfileInGettingStartedDoesNotMutateUntilApplied() throws {
         let fixture = try makeFixture()
         defer {

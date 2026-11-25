@@ -32,7 +32,7 @@ final class RecordingController {
         get { choice.isRecording }
         set {
             withMutation(keyPath: \.choice) {
-                try? settings.mutate { $0.recordsExternalReactions = newValue }
+                settings.mutateLoggingFailure { $0.recordsExternalReactions = newValue }
                 preferences.hasAnsweredRecordingNotice = true
             }
         }
@@ -44,7 +44,7 @@ final class RecordingController {
         get { choice.countsPostsSeen }
         set {
             withMutation(keyPath: \.choice) {
-                try? settings.mutate { $0.countsPostsSeen = newValue }
+                settings.mutateLoggingFailure { $0.countsPostsSeen = newValue }
             }
         }
     }
@@ -57,7 +57,7 @@ final class RecordingController {
     /// Turns an external reaction's own switch on or off.
     func setIncluded(_ external: ExternalReaction, _ isIncluded: Bool) {
         withMutation(keyPath: \.choice) {
-            try? settings.mutate {
+            settings.mutateLoggingFailure {
                 var changed = $0.recordingChoice
                 changed.setIncluded(external, isIncluded)
                 $0.recordingChoice = changed
@@ -80,7 +80,7 @@ final class RecordingController {
     /// Applies a complete recording choice atomically and marks the recording notice answered.
     func apply(_ newChoice: RecordingChoice) {
         withMutation(keyPath: \.choice) {
-            try? settings.mutate { $0.recordingChoice = newChoice }
+            settings.mutateLoggingFailure { $0.recordingChoice = newChoice }
             preferences.hasAnsweredRecordingNotice = true
         }
     }

@@ -27,7 +27,7 @@ final class ReactionCatalog {
     var symbolStyle: SymbolStyle {
         didSet {
             guard symbolStyle != oldValue else { return }
-            try? settings.mutate { $0.symbolStyle = symbolStyle }
+            settings.mutateLoggingFailure { $0.symbolStyle = symbolStyle }
             notifyObservers()
         }
     }

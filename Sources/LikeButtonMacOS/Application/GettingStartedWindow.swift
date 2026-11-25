@@ -103,8 +103,8 @@ struct GettingStartedView: View {
 
             Step(number: 1, title: "Choose a starting setup") {
                 profileGrid
-                if let appliedSummary = profileController?.lastAppliedSummary {
-                    Text(appliedSummary)
+                if let outcome = profileController?.lastOutcome {
+                    Text(outcome)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -150,8 +150,7 @@ struct GettingStartedView: View {
             }
             HStack(spacing: 8) {
                 Button("Apply \(profile.title)") {
-                    profileController?.apply(profile)
-                    state.offeredProfile = nil
+                    if profileController?.apply(profile) == true { state.offeredProfile = nil }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(profileController == nil)
@@ -183,8 +182,7 @@ struct GettingStartedView: View {
         let isSelected = profileController?.lastAppliedProfileID == profile.id
         let shape = RoundedRectangle(cornerRadius: 8)
         return Button {
-            profileController?.apply(profile)
-            state.offeredProfile = nil
+            if profileController?.apply(profile) == true { state.offeredProfile = nil }
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {

@@ -54,7 +54,7 @@ struct StoreLocationSetting {
         let stored = settings.read()
         guard let path = stored.storeDirectory, !path.isEmpty else {
             let directory = StoreLocation.defaultDirectory
-            keep(directory)
+            keepAsFound(directory)
             return .found(directory)
         }
         let directory = URL(fileURLWithPath: path, isDirectory: true)
@@ -63,17 +63,29 @@ struct StoreLocationSetting {
             return .found(directory)
         }
         if let found = Self.foundByBookmark(stored.storeDirectoryBookmark) {
-            keep(found)
+            keepAsFound(found)
             return .found(found)
         }
         return StoreLocation.isStandard(directory) ? .found(directory) : .missing(directory)
     }
 
     /// Keeps `directory` as the store's folder, with a bookmark of it once it is there.
-    func keep(_ directory: URL) {
+    func keep(_ directory: URL) throws {
+        let noted = Self.noting(directory)
+        try settings.mutate(noted)
+    }
+
+    /// Keeps `directory` as `resolve` found it to be the store's folder. `resolve` has no
+    /// one to hand an error to, so one is logged, and the folder is found again next time.
+    private func keepAsFound(_ directory: URL) {
+        settings.mutateLoggingFailure(Self.noting(directory))
+    }
+
+    /// The change to the settings that notes `directory` as the store's folder.
+    private static func noting(_ directory: URL) -> (inout HostSettings) -> Void {
         let comparable = StoreLocation.comparablePath(of: directory)
-        let bookmark = Self.bookmark(of: directory)
-        try? settings.mutate {
+        let bookmark = bookmark(of: directory)
+        return {
             $0.storeDirectory = comparable
             $0.storeDirectoryBookmark = bookmark
         }
@@ -82,7 +94,7 @@ struct StoreLocationSetting {
     /// Keeps a bookmark of `directory`, when it is there to be bookmarked.
     func keepBookmark(of directory: URL) {
         guard let bookmark = Self.bookmark(of: directory) else { return }
-        try? settings.mutate { $0.storeDirectoryBookmark = bookmark }
+        settings.mutateLoggingFailure { $0.storeDirectoryBookmark = bookmark }
     }
 
     private static func bookmark(of directory: URL) -> Data? {

@@ -53,17 +53,28 @@ final class TemporarySettings {
         let temporary = try TemporaryStore()
         let settings = try TemporarySettings()
         let setting = settings.setting()
-        setting.keep(temporary.store.rootDirectory)
+        try setting.keep(temporary.store.rootDirectory)
 
         #expect(setting.resolve().directory.standardizedFileURL == temporary.store.rootDirectory.standardizedFileURL)
         #expect(settings.settings.read().storeDirectoryBookmark != nil)
+    }
+
+    @Test func aFolderThatCannotBeKeptIsSaidToAndTheSettingsAreLeftAsTheyAre() throws {
+        let temporary = try TemporaryStore()
+        let settings = try TemporarySettings()
+        let unreadable = Data("{ not json".utf8)
+        try FileManager.default.createDirectory(at: settings.settings.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try unreadable.write(to: settings.settings.file)
+
+        #expect(throws: (any Error).self) { try settings.setting().keep(temporary.store.rootDirectory) }
+        #expect(try Data(contentsOf: settings.settings.file) == unreadable)
     }
 
     @Test func aKeptFolderMovedInTheFinderIsFoundByItsBookmark() throws {
         let temporary = try TemporaryStore()
         let settings = try TemporarySettings()
         let setting = settings.setting()
-        setting.keep(temporary.store.rootDirectory)
+        try setting.keep(temporary.store.rootDirectory)
         let renamed = temporary.directory.appending(path: "renamed", directoryHint: .isDirectory)
         try FileManager.default.moveItem(at: temporary.store.rootDirectory, to: renamed)
 

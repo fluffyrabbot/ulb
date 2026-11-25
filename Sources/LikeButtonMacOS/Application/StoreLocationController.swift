@@ -117,19 +117,28 @@ final class StoreLocationController {
             apply(proposed)
         case .existingStore(let store):
             guard StoreFolderPanel.confirmsExistingStore(store, current: displayedPath) else { return }
-            setting.keep(store)
-            relaunch()
+            keepAndRelaunch(store)
         case .empty(let destination):
             switch StoreFolderPanel.choiceForEmptyFolder(destination, current: displayedPath) {
             case .move:
                 move(to: destination)
             case .startEmpty:
-                setting.keep(destination)
-                relaunch()
+                keepAndRelaunch(destination)
             case .cancel:
                 return
             }
         }
+    }
+
+    /// Notes `directory` as the store's folder and opens the application again over it.
+    private func keepAndRelaunch(_ directory: URL) {
+        do {
+            try setting.keep(directory)
+        } catch {
+            StoreFolderPanel.tell("That folder could not be noted in the settings.", error.localizedDescription)
+            return
+        }
+        relaunch()
     }
 
     private func move(to destination: URL) {
@@ -142,8 +151,16 @@ final class StoreLocationController {
             isMoving = false
             switch outcome {
             case .success:
-                setting.keep(destination)
-                relaunch()
+                do {
+                    try setting.keep(destination)
+                    relaunch()
+                } catch {
+                    Self.logger.error("The store's new folder could not be kept: \(String(describing: error), privacy: .public)")
+                    StoreFolderPanel.tell(
+                        "Your items were moved to “\(destination.lastPathComponent)”, but that folder could not be noted in the settings.",
+                        "\(error.localizedDescription) When the application next opens, it asks for the store's folder: choose that one."
+                    )
+                }
             case .failure(let error):
                 Self.logger.error("The store could not be moved: \(String(describing: error), privacy: .public)")
                 StoreFolderPanel.tell(
@@ -233,7 +250,14 @@ enum StoreFolderPanel {
                     guard confirmsFolderInside(chosen, proposed: proposed) else { continue }
                     directory = proposed
                 }
-                setting.keep(directory)
+                do {
+                    try setting.keep(directory)
+                } catch {
+                    tell(
+                        "That folder could not be noted in the settings.",
+                        "\(error.localizedDescription) It is used until the application quits, and asked for again when it next opens."
+                    )
+                }
                 return directory
             default:
                 return nil

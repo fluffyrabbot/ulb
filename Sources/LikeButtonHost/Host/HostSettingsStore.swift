@@ -134,6 +134,17 @@ package struct HostSettingsStore: Sendable {
         }
     }
 
+    /// Mutates the settings for a caller with no one to hand an error to, as a
+    /// control's setter is: a change that cannot be made is logged, and the settings
+    /// stay as they were, which the control shows when it reads them again.
+    package func mutateLoggingFailure(_ update: (inout HostSettings) -> Void) {
+        do {
+            try mutate(update)
+        } catch {
+            HostLog.error("The settings in \(file.path(percentEncoded: false)) could not be changed: \(String(describing: error))")
+        }
+    }
+
     @discardableResult
     package func recordBrowserContact(
         _ browser: SourceApplication?,
