@@ -389,9 +389,9 @@ package struct ModelContextServer: Sendable {
         ]
     }
 
-    /// The result of a tool call: a concise plain-text summary paired with structured
-    /// JSON, or what went wrong, which the assistant is told as a result marked an error
-    /// so it may try otherwise.
+    /// The result of a tool call: what was found as JSON, both as text and as
+    /// structured content, or what went wrong, which the assistant is told as a result
+    /// marked an error so it may try otherwise.
     private func call(_ name: String, arguments: [String: JSONValue]) -> ToolResult {
         do {
             let (store, isStoreMissing) = resolveStore()
@@ -407,10 +407,10 @@ package struct ModelContextServer: Sendable {
             case "reactions":
                 let list = reactions(in: store)
                 mcpAdvanced.recordToolCall(name: "reactions", itemCount: list.reactions.count)
-                return try Self.success(list, summary: Self.reactionsSummary(list))
+                return try Self.success(list)
             case "items":
                 let list = try items(of: store.snapshot(), store: store, arguments: arguments)
-                return try Self.success(list, summary: Self.itemsSummary(list))
+                return try Self.success(list)
             default:
                 let result = try item(in: store, arguments: arguments)
                 mcpAdvanced.recordToolCall(name: "item", itemCount: 1)
@@ -620,7 +620,7 @@ package struct ModelContextServer: Sendable {
             }
         }
         let detail = ItemDetail(description: description, imageOmittedReason: omittedReason)
-        var result = try Self.success(detail, summary: Self.itemSummary(detail, hasImageBlock: attachedImage != nil))
+        var result = try Self.success(detail)
         if let attachedImage {
             result.content.append(attachedImage)
         }
@@ -675,33 +675,13 @@ package struct ModelContextServer: Sendable {
 
     // MARK: - Messages
 
-    private static func reactionsSummary(_ list: ReactionList) -> String {
-        let reactionWord = list.reactions.count == 1 ? "reaction" : "reactions"
-        let groupWord = list.groups.count == 1 ? "group" : "groups"
-        return "\(list.reactions.count) \(reactionWord), \(list.groups.count) \(groupWord). See structuredContent for details."
-    }
-
-    private static func itemsSummary(_ list: ItemList) -> String {
-        let itemWord = list.total == 1 ? "item" : "items"
-        return "Showing \(list.items.count) of \(list.total) matching \(itemWord) (offset \(list.offset)). See structuredContent for item details."
-    }
-
-    private static func itemSummary(_ detail: ItemDetail, hasImageBlock: Bool) -> String {
-        let label = detail.description.title ?? detail.description.id
-        var summary = "\(detail.description.kind) item \"\(label)\" under \(detail.description.reaction.title)."
-        if hasImageBlock {
-            summary += " Image attached."
-        } else if let reason = detail.imageOmittedReason {
-            summary += " \(reason)"
-        }
-        return summary
-    }
-
-    private static func success(_ value: some Encodable, summary: String) throws -> ToolResult {
+    /// A tool's answer, as structured content and, for a client that reads only the
+    /// content, as the same JSON in text.
+    private static func success(_ value: some Encodable) throws -> ToolResult {
         let data = try encoder.encode(value)
         let structured = try JSONDecoder().decode(JSONValue.self, from: data)
         return ToolResult(
-            content: [.text(summary)],
+            content: [.text(String(decoding: data, as: UTF8.self))],
             structuredContent: structured,
             isError: nil
         )

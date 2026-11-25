@@ -37,9 +37,11 @@ import Testing
         let text = try #require(content.first?["text"] as? String)
         // A tool that refuses says why in its text, which is then no JSON.
         #expect(result["isError"] == nil, "the tool refused: \(text)")
-        #expect(!text.isEmpty)
-        #expect(!text.hasPrefix("{"))
-        return try #require(result["structuredContent"] as? [String: Any])
+        // A client that reads only the content is given the same JSON as the structured content.
+        let structured = try #require(result["structuredContent"] as? [String: Any])
+        let written = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        #expect(NSDictionary(dictionary: written).isEqual(to: structured))
+        return structured
     }
 
     func errorText(_ result: [String: Any]) throws -> String {
