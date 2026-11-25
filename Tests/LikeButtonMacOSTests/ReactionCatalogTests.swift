@@ -145,6 +145,29 @@ import LikeButtonHost
         #expect(panel.dropView.openingDirection == .leftward)
         #expect(panel.buttonOrigin == NSPoint(x: 1512 - side * 5, y: 300))
     }
+
+    @Test func itemOnlySnapshotPreservesCachedArtworkWhileReactionChangesInvalidateIt() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let love = try #require(catalog.reaction("heart"))
+        catalog.setPicture(of: love, imageData: imageData(.png))
+        let pictured = try #require(catalog.reaction("heart"))
+        let pictureURL = temporary.store.imageFile(of: pictured)
+
+        let cachedBefore = ReactionArtwork.image(of: .picture(pictureURL), side: 28)
+        let saved = try temporary.store.save(Capture(content: .text("item")), reaction: pictured, method: .drop)
+        catalog.apply(StoreSnapshot(reactions: catalog.reactions + catalog.externalReactions, groups: catalog.groups, items: [saved]))
+
+        let afterItemOnly = ReactionArtwork.image(of: .picture(pictureURL), side: 28)
+        #expect(afterItemOnly === cachedBefore)
+        #expect(catalog.itemCounts[pictured.id] == 1)
+
+        var renamedLove = pictured
+        renamedLove.title = "Adore"
+        catalog.apply(StoreSnapshot(reactions: [renamedLove] + catalog.reactions.dropFirst(), groups: catalog.groups, items: [saved]))
+        let afterReactionChange = ReactionArtwork.image(of: .picture(pictureURL), side: 28)
+        #expect(afterReactionChange !== cachedBefore)
+    }
 }
 
 /// The pictures of Fluent UI Emoji as the application draws them.

@@ -33,6 +33,33 @@ final class HistoryContents {
         modificationDates = snapshot.modificationDates
     }
 
+    func applying(
+        removedIDs: Set<Item.ID>,
+        addedItems: [Item],
+        addedFileSizes: [Item.ID: Int] = [:],
+        addedModificationDates: [Item.ID: Date] = [:]
+    ) {
+        let replacedIDs = removedIDs.union(addedItems.map(\.id))
+        var nextItems = index.items.filter { !replacedIDs.contains($0.id) }
+        nextItems.append(contentsOf: addedItems)
+        nextItems.sort { ($0.captureDate, $0.id) > ($1.captureDate, $1.id) }
+
+        for id in removedIDs {
+            fileSizes.removeValue(forKey: id)
+            modificationDates.removeValue(forKey: id)
+        }
+        for (id, size) in addedFileSizes {
+            fileSizes[id] = size
+        }
+        for (id, date) in addedModificationDates {
+            modificationDates[id] = date
+        }
+
+        let externalIDs = index.externalReactionIDs.union(catalog.externalReactions.map(\.id))
+        index = HistoryIndex(items: nextItems, externalReactionIDs: externalIDs)
+        generation &+= 1
+    }
+
     func byteCount(of item: Item) -> Int? {
         fileSizes[item.id]
     }

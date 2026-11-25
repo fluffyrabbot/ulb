@@ -117,6 +117,7 @@ final class History {
     @ObservationIgnored let desktop: Desktop
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
+    @ObservationIgnored var onMutationNeedsReconciliation: (() -> Void)?
 
     init(
         store: ItemStore,
@@ -176,6 +177,24 @@ final class History {
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
         apply(store.snapshot(preparing: false))
+    }
+
+    private func applyOptimisticMutation(
+        removedIDs: Set<Item.ID>,
+        addedItems: [Item],
+        addedFileSizes: [Item.ID: Int] = [:],
+        addedModificationDates: [Item.ID: Date] = [:]
+    ) {
+        guard !removedIDs.isEmpty || !addedItems.isEmpty else { return }
+        contents.applying(
+            removedIDs: removedIDs,
+            addedItems: addedItems,
+            addedFileSizes: addedFileSizes,
+            addedModificationDates: addedModificationDates
+        )
+        query.invalidate()
+        selectionState.intersect(with: Set(contents.items.map(\.id)))
+        onMutationNeedsReconciliation?()
     }
 
     // MARK: - Sections and search
@@ -249,7 +268,10 @@ final class History {
     // MARK: - Selection
 
     /// The selected items, in the order the window shows them.
-    var selectedItems: [Item] { visibleItems.filter { selection.contains($0.id) } }
+    var selectedItems: [Item] {
+        guard !selection.isEmpty else { return [] }
+        return visibleItems.filter { selection.contains($0.id) }
+    }
 
     /// Selects an item as a click does: alone; added or removed with Command; or the
     /// run from the anchor to it with Shift.
@@ -329,24 +351,39 @@ final class History {
         let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
         let order = visibleItems.map(\.id)
         var moves: [Move] = []
+        var movedItems: [Item] = []
         var copies: [Item] = []
         var copied: [Item.ID] = []
         var left: [Item.ID] = []
+        var addedFileSizes: [Item.ID: Int] = [:]
+        var addedModificationDates: [Item.ID: Date] = [:]
         defer {
-            reload()
+            applyOptimisticMutation(
+                removedIDs: Set(left),
+                addedItems: movedItems + copies,
+                addedFileSizes: addedFileSizes,
+                addedModificationDates: addedModificationDates
+            )
             let currentOrder = visibleItems.map(\.id)
-            if !selectionState.selectShown(among: moves.map(\.item.id) + copies.map(\.id), in: currentOrder),
+            if !selectionState.selectShown(among: movedItems.map(\.id) + copies.map(\.id), in: currentOrder),
                !selectionState.selectShown(among: copied, in: currentOrder) {
                 selectionState.selectNeighbour(of: left, in: order, remaining: Set(currentOrder))
             }
         }
         for item in leaving {
             if copiesRecords, isRecord(item) {
-                copies.append(try store.copy(item, to: reactionIdentifier))
+                let created = try store.copy(item, to: reactionIdentifier)
+                copies.append(created)
                 copied.append(item.id)
+                if let size = contents.byteCount(of: item) { addedFileSizes[created.id] = size }
+                if let modified = contents.modificationDate(of: item) { addedModificationDates[created.id] = modified }
             } else {
-                moves.append(Move(item: try store.move(item, to: reactionIdentifier), previousReactionIdentifier: item.reactionIdentifier))
+                let updated = try store.move(item, to: reactionIdentifier)
+                movedItems.append(updated)
+                moves.append(Move(item: updated, previousReactionIdentifier: item.reactionIdentifier))
                 left.append(item.id)
+                if let size = contents.byteCount(of: item) { addedFileSizes[updated.id] = size }
+                if let modified = contents.modificationDate(of: item) { addedModificationDates[updated.id] = modified }
             }
         }
         let made = [moves.isEmpty ? nil : Change.moves(moves), copies.isEmpty ? nil : Change.copies(copies)].compactMap { $0 }
@@ -409,28 +446,48 @@ final class History {
         guard !removed.isEmpty else { return nil }
         let order = visibleItems.map(\.id)
         var removals: [Removal] = []
+        var removedIDs: Set<Item.ID> = []
         defer {
             if removals.count < removed.count { undoStack.clear() }
-            reload()
+            applyOptimisticMutation(removedIDs: removedIDs, addedItems: [])
             let remaining = Set(visibleItems.map(\.id))
             selectionState.selectNeighbour(of: removed.map(\.id), in: order, remaining: remaining)
         }
         for item in removed {
-            if let trashed = try store.remove(item) { removals.append(Removal(item: item, trashed: trashed)) }
+            let trashed = try store.remove(item)
+            removedIDs.insert(item.id)
+            if let trashed { removals.append(Removal(item: item, trashed: trashed)) }
         }
         return removals.count == removed.count ? .removals(removals) : nil
     }
 
-    /// Puts removed items back from the Trash, reads the store again and selects those
-    /// of them the window shows. Returns the change that removes them again.
+    /// Puts removed items back from the Trash, updates the in-memory index and selects
+    /// those of them the window shows. Returns the change that removes them again.
     private func restore(_ removals: [Removal]) throws -> Change? {
         guard !removals.isEmpty else { return nil }
         var restored: [Item] = []
+        var addedFileSizes: [Item.ID: Int] = [:]
+        var addedModificationDates: [Item.ID: Date] = [:]
         defer {
-            reload()
+            applyOptimisticMutation(
+                removedIDs: [],
+                addedItems: restored,
+                addedFileSizes: addedFileSizes,
+                addedModificationDates: addedModificationDates
+            )
             selectionState.selectShown(among: restored.map(\.id), in: visibleItems.map(\.id))
         }
-        for removal in removals { restored.append(try store.restore(removal.item, from: removal.trashed)) }
+        for removal in removals {
+            let item = try store.restore(removal.item, from: removal.trashed)
+            restored.append(item)
+            let values = try? store.fileURL(of: item).resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
+            if values?.isDirectory != true, let fileSize = values?.fileSize {
+                addedFileSizes[item.id] = fileSize
+            }
+            if let modificationDate = values?.contentModificationDate {
+                addedModificationDates[item.id] = modificationDate
+            }
+        }
         return .restorations(restored)
     }
 
@@ -441,16 +498,24 @@ final class History {
         return try make(present.map { (item: $0.item, reactionIdentifier: $0.previousReactionIdentifier) })
     }
 
-    /// Makes the moves, reads the store again and sets the selection. Returns the moves
-    /// made; when one fails, those before it stay made and the error is thrown.
+    /// Makes the moves, updates the in-memory index and sets the selection. Returns the
+    /// moves made; when one fails, those before it stay made and the error is thrown.
     private func make(_ moves: [(item: Item, reactionIdentifier: ReactionID)]) throws -> [Move] {
         let leaving = moves.filter { $0.item.reactionIdentifier != $0.reactionIdentifier }
         guard !leaving.isEmpty else { return [] }
         let order = visibleItems.map(\.id)
         var made: [Move] = []
+        var addedItems: [Item] = []
         var left: [Item.ID] = []
+        var addedFileSizes: [Item.ID: Int] = [:]
+        var addedModificationDates: [Item.ID: Date] = [:]
         defer {
-            reload()
+            applyOptimisticMutation(
+                removedIDs: Set(left),
+                addedItems: addedItems,
+                addedFileSizes: addedFileSizes,
+                addedModificationDates: addedModificationDates
+            )
             let currentOrder = visibleItems.map(\.id)
             if !selectionState.selectShown(among: made.map(\.item.id), in: currentOrder) {
                 selectionState.selectNeighbour(of: left, in: order, remaining: Set(currentOrder))
@@ -458,6 +523,9 @@ final class History {
         }
         for move in leaving {
             let item = try store.move(move.item, to: move.reactionIdentifier)
+            addedItems.append(item)
+            if let size = contents.byteCount(of: move.item) { addedFileSizes[item.id] = size }
+            if let modified = contents.modificationDate(of: move.item) { addedModificationDates[item.id] = modified }
             made.append(Move(item: item, previousReactionIdentifier: move.item.reactionIdentifier))
             left.append(move.item.id)
         }
@@ -560,6 +628,7 @@ final class History {
     /// The items a drag of the history's items carries, of those still in the history.
     func items(inDraggedItemsData data: Data) -> [Item] {
         let identifiers = Set((try? JSONDecoder().decode([Item.ID].self, from: data)) ?? [])
+        guard !identifiers.isEmpty else { return [] }
         return items.filter { identifiers.contains($0.id) }
     }
 
