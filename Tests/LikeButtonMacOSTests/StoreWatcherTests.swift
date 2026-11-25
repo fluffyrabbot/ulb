@@ -74,4 +74,55 @@ import LikeButtonCore
         #expect(await eventually { reports >= 1 })
         withExtendedLifetime(watcher) {}
     }
+
+    @Test func pathAwareInitializerReportsRelativeNonInternalPaths() async throws {
+        let temporary = try TemporaryStore()
+        try await Task.sleep(for: .milliseconds(350))
+        var deliveredPaths: [[String]] = []
+        let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { paths in
+            deliveredPaths.append(paths)
+        })
+
+        let file = temporary.store.folder(of: Reaction.standard[1]).appending(path: "path-test.txt")
+        try Data("hello".utf8).write(to: file)
+
+        #expect(await eventually {
+            deliveredPaths.flatMap { $0 }.contains { $0.precomposedStringWithCanonicalMapping.hasSuffix("path-test.txt") }
+        })
+        let allPaths = deliveredPaths.flatMap { $0 }
+        #expect(allPaths.allSatisfy { !$0.hasPrefix("/") })
+        withExtendedLifetime(watcher) {}
+    }
+
+    @Test func pauseBuffersChangesAndResumeCanFlushOrDiscard() async throws {
+        let temporary = try TemporaryStore()
+        try await Task.sleep(for: .milliseconds(350))
+        var deliveredBatches: [[String]] = []
+        let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { paths in
+            deliveredBatches.append(paths)
+        })
+
+        watcher.pause()
+        try Data("one".utf8).write(to: temporary.store.folder(of: Reaction.standard[0]).appending(path: "paused-one.txt"))
+        try Data("two".utf8).write(to: temporary.store.folder(of: Reaction.standard[1]).appending(path: "paused-two.txt"))
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(deliveredBatches.isEmpty)
+
+        watcher.resume(flushChanges: true)
+        #expect(deliveredBatches.count == 1)
+        let flushed = deliveredBatches[0].map(\.precomposedStringWithCanonicalMapping)
+        #expect(flushed.contains { $0.hasSuffix("paused-one.txt") })
+        #expect(flushed.contains { $0.hasSuffix("paused-two.txt") })
+
+        deliveredBatches.removeAll()
+        watcher.pause()
+        try Data("three".utf8).write(to: temporary.store.folder(of: Reaction.standard[0]).appending(path: "discarded.txt"))
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(deliveredBatches.isEmpty)
+
+        watcher.resume(flushChanges: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(deliveredBatches.isEmpty)
+        withExtendedLifetime(watcher) {}
+    }
 }

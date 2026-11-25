@@ -9,11 +9,14 @@ import os
 @MainActor
 final class StoreWatcher {
     private final class CallbackBox: @unchecked Sendable {
-        let handler: @MainActor () -> Void
+        let handler: @MainActor ([String]) -> Void
         let rootPaths: [String]
         private let stopped = OSAllocatedUnfairLock(initialState: false)
+        @MainActor var isPaused = false
+        @MainActor var hasPendingChange = false
+        @MainActor var pendingPaths: [String] = []
 
-        init(rootPaths: [String], handler: @MainActor @escaping () -> Void) {
+        init(rootPaths: [String], handler: @MainActor @escaping ([String]) -> Void) {
             self.rootPaths = rootPaths
             self.handler = handler
         }
@@ -29,7 +32,8 @@ final class StoreWatcher {
     /// - Parameters:
     ///   - directory: the folder to watch. A folder moved, renamed or deleted is reported too.
     ///   - latency: how long changes are gathered before they are reported, in seconds.
-    init?(directory: URL, latency: TimeInterval = 0.3, handler: @MainActor @escaping () -> Void) {
+    ///   - handler: receives non-internal changed paths relative to `directory` (`""` for the root itself).
+    init?(directory: URL, latency: TimeInterval = 0.3, handler: @MainActor @escaping ([String]) -> Void) {
         let rawRoot = directory.standardizedFileURL.path(percentEncoded: false)
         let resolvedRoot = directory.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
         let rootPaths = rawRoot == resolvedRoot ? [rawRoot] : [rawRoot, resolvedRoot]
@@ -53,12 +57,32 @@ final class StoreWatcher {
             let box = Unmanaged<CallbackBox>.fromOpaque(info).takeUnretainedValue()
             guard !box.isStopped else { return }
             let paths = (Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as NSArray) as? [String] ?? []
-            if numEvents > 0, !paths.isEmpty, paths.allSatisfy({ StoreWatcher.isInternalPath($0, rootPaths: box.rootPaths) }) {
+            var mappedAllInside = !paths.isEmpty
+            var visibleRelativePaths: [String] = []
+            var seen: Set<String> = []
+            for path in paths {
+                if let relative = StoreWatcher.relativePath(of: path, rootPaths: box.rootPaths) {
+                    if StoreWatcher.isInternalRelativePath(relative) { continue }
+                    if seen.insert(relative).inserted {
+                        visibleRelativePaths.append(relative)
+                    }
+                } else {
+                    mappedAllInside = false
+                }
+            }
+            if numEvents > 0, mappedAllInside, visibleRelativePaths.isEmpty {
                 return
             }
             MainActor.assumeIsolated {
                 guard !box.isStopped else { return }
-                box.handler()
+                if box.isPaused {
+                    box.hasPendingChange = true
+                    for relative in visibleRelativePaths where !box.pendingPaths.contains(relative) {
+                        box.pendingPaths.append(relative)
+                    }
+                    return
+                }
+                box.handler(visibleRelativePaths)
             }
         }
         let flags = FSEventStreamCreateFlags(
@@ -78,6 +102,25 @@ final class StoreWatcher {
         guard FSEventStreamStart(stream) else {
             stop()
             return nil
+        }
+    }
+
+    convenience init?(directory: URL, latency: TimeInterval = 0.3, handler: @MainActor @escaping () -> Void) {
+        self.init(directory: directory, latency: latency) { _ in handler() }
+    }
+
+    func pause() {
+        box.isPaused = true
+    }
+
+    func resume(flushChanges: Bool = true) {
+        box.isPaused = false
+        let hadPending = box.hasPendingChange
+        let flushedPaths = box.pendingPaths
+        box.hasPendingChange = false
+        box.pendingPaths.removeAll()
+        if flushChanges, hadPending, !box.isStopped {
+            box.handler(flushedPaths)
         }
     }
 
@@ -101,19 +144,22 @@ final class StoreWatcher {
         ".DS_Store", ".incoming", ".store.lock", ".preparing", ".moving",
     ]
 
-    private nonisolated static func isInternalPath(_ path: String, rootPaths: [String]) -> Bool {
+    nonisolated static func relativePath(of path: String, rootPaths: [String]) -> String? {
         let standardized = URL(fileURLWithPath: path).standardizedFileURL.path(percentEncoded: false)
         let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
         for candidate in [standardized, resolved] {
             for root in rootPaths {
-                if candidate == root { return false }
+                if candidate == root { return "" }
                 let prefix = root.hasSuffix("/") ? root : root + "/"
                 if candidate.hasPrefix(prefix) {
-                    let relative = candidate.dropFirst(prefix.count)
-                    return relative.split(separator: "/").contains { internalComponents.contains($0) }
+                    return String(candidate.dropFirst(prefix.count))
                 }
             }
         }
-        return false
+        return nil
+    }
+
+    nonisolated static func isInternalRelativePath(_ relative: String) -> Bool {
+        relative.split(separator: "/").contains { internalComponents.contains($0) }
     }
 }

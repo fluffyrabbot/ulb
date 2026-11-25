@@ -38,6 +38,7 @@ final class ApplicationParts {
     let browserConnection: BrowserConnection
 
     var onStoreReload: (StoreLoadResult) -> Void = { _ in }
+    var onStorePathsChanged: ([String]) -> Void = { _ in }
 
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
@@ -105,10 +106,26 @@ final class ApplicationParts {
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in
             clipboardOrigin.origin(of: pasteboard)
         }
-        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] in
-            self?.requestStoreReload(preparing: true)
+        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] paths in
+            guard let self else { return }
+            if paths.contains(where: { $0.isEmpty || $0.hasSuffix(".reaction.png") }) {
+                ReactionArtwork.invalidatePictures()
+            }
+            self.onStorePathsChanged(paths)
+            self.requestStoreReload(preparing: true)
+        }
+        history.onMutationNeedsReconciliation = { [weak self] in
+            self?.requestStoreReload(preparing: false)
         }
         requestStoreReload(preparing: false)
+    }
+
+    func pauseStoreWatcher() {
+        storeWatcher?.pause()
+    }
+
+    func resumeStoreWatcher(flushChanges: Bool = true) {
+        storeWatcher?.resume(flushChanges: flushChanges)
     }
 
     /// Makes the reactions' folders ready and clears what interrupted saves left behind.

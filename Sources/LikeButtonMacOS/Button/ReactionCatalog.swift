@@ -71,13 +71,13 @@ final class ReactionCatalog {
 
     /// Applies an already-read store snapshot without performing extra disk scans.
     func apply(_ snapshot: StoreSnapshot) {
-        ReactionArtwork.invalidatePictures()
         let counts = Self.counts(of: snapshot.reactions, among: snapshot.items)
         if counts != itemCounts { itemCounts = counts }
         if snapshot.groups != groups { groups = snapshot.groups }
         let nextReactions = snapshot.reactions.filter { !$0.isExternal }
         let nextExternal = snapshot.reactions.filter(\.isExternal)
         guard nextReactions != reactions || nextExternal != externalReactions else { return }
+        ReactionArtwork.invalidatePictures()
         reactions = nextReactions
         externalReactions = nextExternal
         rebuildLookup()

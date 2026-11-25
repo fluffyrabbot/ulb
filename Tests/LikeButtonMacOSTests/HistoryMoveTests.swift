@@ -217,4 +217,38 @@ import LikeButtonCore
         #expect(difference(before, after, inTheRow: true) == 0, "until the drag has left")
         #expect(try temporary.store.items().count == 3)
     }
+
+    @Test func optimisticMoveRemoveAndUndoPreserveStoreParitySizesAndNotifyReconciliation() throws {
+        let (temporary, history) = try historyOfNotes()
+        var reconciliationRequests = 0
+        history.onMutationNeedsReconciliation = { reconciliationRequests += 1 }
+
+        let target = history.visibleItems[1]
+        let originalSize = try #require(history.byteCount(of: target))
+        try history.move([target], to: reactions[2].id)
+        #expect(reconciliationRequests == 1)
+        #expect(try temporary.store.items() == history.items)
+        let movedItem = try #require(history.items.first { $0.reactionIdentifier == reactions[2].id })
+        #expect(history.byteCount(of: movedItem) == originalSize)
+
+        try history.remove([movedItem])
+        #expect(reconciliationRequests == 2)
+        #expect(try temporary.store.items() == history.items)
+        #expect(history.items.count == 2)
+
+        try history.undo()
+        #expect(reconciliationRequests == 3)
+        #expect(try temporary.store.items() == history.items)
+        let restoredItem = try #require(history.items.first { $0.reactionIdentifier == reactions[2].id })
+        #expect(history.byteCount(of: restoredItem) == originalSize)
+
+        try history.undo()
+        #expect(reconciliationRequests == 4)
+        #expect(try temporary.store.items() == history.items)
+        #expect(history.items.allSatisfy { $0.reactionIdentifier == reactions[0].id })
+
+        try history.redo()
+        #expect(reconciliationRequests == 5)
+        #expect(try temporary.store.items() == history.items)
+    }
 }
