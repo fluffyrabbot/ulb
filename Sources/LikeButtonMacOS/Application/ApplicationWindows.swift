@@ -13,6 +13,7 @@ final class ApplicationWindows {
     private(set) var panel: ReactionPanel?
     private var historyWindow: NSWindow?
     private var settingsWindow: SettingsWindow?
+    private var archiveController: ArchiveSettingsController?
     private(set) var gettingStartedWindow: GettingStartedWindow?
     private(set) var reactionPickerWindow: ReactionPickerWindow?
     private var isTellingOfFailedSave = false
@@ -37,6 +38,9 @@ final class ApplicationWindows {
         }
         parts.catalog.observe { [weak self] in
             self?.reactionsDidChange()
+        }
+        parts.onEnrichmentStatusChange = { [weak self] status in
+            self?.archiveController?.enrichmentStatus = status
         }
     }
 
@@ -164,6 +168,18 @@ final class ApplicationWindows {
         parts.catalog.reload()
         parts.loginItemController.refresh()
         if settingsWindow == nil {
+            let archiveController = ArchiveSettingsController(
+                store: parts.store,
+                catalog: parts.catalog,
+                isArchiveImportUnlocked: parts.capabilities.isUnlocked(.archiveImport),
+                isOCRAvailable: parts.capabilities.ocr.isAvailable,
+                enrichmentStatus: parts.enrichmentStatus,
+                onRebuildIndex: { [weak parts] in parts?.rebuildEnrichmentIndex() },
+                onPauseWatcher: { [weak parts] in parts?.pauseStoreWatcher() },
+                onResumeWatcher: { [weak parts] flush in parts?.resumeStoreWatcher(flushChanges: flush) },
+                onDidImport: { [weak parts] in parts?.requestStoreReload(preparing: true) }
+            )
+            self.archiveController = archiveController
             settingsWindow = SettingsWindow(
                 catalog: parts.catalog,
                 clickController: parts.clickController,
@@ -177,6 +193,7 @@ final class ApplicationWindows {
                 loginItemController: parts.loginItemController,
                 updateController: parts.updateController,
                 license: parts.capabilities.license,
+                archiveController: archiveController,
                 registrationStatus: ApplicationParts.currentRegistrationStatus,
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                 desktop: parts.desktop,

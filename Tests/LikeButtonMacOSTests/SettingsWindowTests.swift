@@ -61,7 +61,7 @@ import LikeButtonHost
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
         let fixture = try Fixture()
         let window = fixture.window
-        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser", "Rates"])
+        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser", "Rates", "Archive"])
         #expect(window.pane == .general)
         #expect(window.title == "General")
         let general = window.frame
@@ -81,6 +81,11 @@ import LikeButtonHost
 
         window.pane = .rates
         #expect(window.title == "Rates")
+        #expect(window.frame.maxY == general.maxY)
+        #expect(window.frame.width == general.width)
+
+        window.pane = .archive
+        #expect(window.title == "Archive")
         #expect(window.frame.maxY == general.maxY)
         #expect(window.frame.width == general.width)
 

@@ -39,13 +39,16 @@ final class ApplicationParts {
 
     var onStoreReload: (StoreLoadResult) -> Void = { _ in }
     var onStorePathsChanged: ([String]) -> Void = { _ in }
+    var onEnrichmentStatusChange: (EnrichmentStatus) -> Void = { _ in }
 
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
     private var storeCoordinator: StoreCoordinator?
     private var enrichmentPipeline: IndexingPipeline?
     private var lastSnapshot: StoreSnapshot?
-    private(set) var enrichmentStatus: EnrichmentStatus = .idle
+    private(set) var enrichmentStatus: EnrichmentStatus = .idle {
+        didSet { onEnrichmentStatusChange(enrichmentStatus) }
+    }
 
     init(
         storeDirectory: URL,
