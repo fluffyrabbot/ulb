@@ -40,30 +40,36 @@ package enum StoreCommand {
         arguments: [String],
         programName: String = "like-button-host",
         version: String = BuildVersion.stated,
-        storeDirectory: () -> (directory: URL, isMissing: Bool)
+        storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
     ) -> Int32 {
         let words = Array(arguments.dropFirst())
         guard let name = words.first, name == exportName || name == modelContextServerName else { return 64 }
         let options = Array(words.dropFirst())
-        let store: (directory: URL, isMissing: Bool)
+        let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
         switch options.count {
         case 0:
-            store = storeDirectory()
+            resolveStore = {
+                let resolved = storeDirectory()
+                return (ItemStore(rootDirectory: resolved.directory), resolved.isMissing)
+            }
         case 2 where options[0] == storeOption:
             let directory = URL(fileURLWithPath: options[1], isDirectory: true)
-            var isDirectory: ObjCBool = false
-            let exists = FileManager.default.fileExists(atPath: directory.path(percentEncoded: false), isDirectory: &isDirectory)
-            store = (directory, !(exists && isDirectory.boolValue))
+            resolveStore = {
+                var isDirectory: ObjCBool = false
+                let exists = FileManager.default.fileExists(atPath: directory.path(percentEncoded: false), isDirectory: &isDirectory)
+                return (ItemStore(rootDirectory: directory), !(exists && isDirectory.boolValue))
+            }
         default:
             writeError("Usage:\n\(usage(programName: programName))")
             return 64
         }
-        let itemStore = ItemStore(rootDirectory: store.directory)
         if name == modelContextServerName {
-            return ModelContextServer(store: itemStore, isStoreMissing: store.isMissing, version: version).run()
+            return ModelContextServer(resolveStore: resolveStore, version: version).run()
         }
-        if store.isMissing {
-            writeError("The folder the items are kept in, \(store.directory.nativePath), is not there.")
+        let resolved = resolveStore()
+        let itemStore = resolved.store
+        if resolved.isStoreMissing {
+            writeError("The folder the items are kept in, \(itemStore.rootDirectory.nativePath), is not there.")
             return 1
         }
         if itemStore.isBeingMoved() {
@@ -72,7 +78,7 @@ package enum StoreCommand {
         }
         do {
             let count = try ItemExport.write(itemStore, to: .standardOutput)
-            writeError("Exported \(count) \(count == 1 ? "item" : "items") from \(store.directory.nativePath).")
+            writeError("Exported \(count) \(count == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).")
             return 0
         } catch {
             writeError("The items could not be exported: \(error.localizedDescription)")

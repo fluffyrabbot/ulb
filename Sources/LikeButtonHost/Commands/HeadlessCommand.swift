@@ -17,7 +17,7 @@ package enum HeadlessCommand {
         programName: String = "like-button-host",
         version: String = BuildVersion.stated,
         host: @autoclosure () -> NativeMessagingHost,
-        storeDirectory: () -> (directory: URL, isMissing: Bool)
+        storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
     ) async -> Int32? {
         if NativeMessagingHost.isHostInvocation(arguments: arguments) {
             return await host().run(input: .standardInput, output: .standardOutput)

@@ -395,4 +395,24 @@ import CryptoKit
         #expect(NativeMessagingHost.Announcement(userInfo: ["reaction": "heart"]) == nil)
         #expect(NativeMessagingHost.storePath(of: URL(fileURLWithPath: "/tmp/a/../store", isDirectory: true)) == "/tmp/store/")
     }
+
+    @Test func arcVivaldiAndOperaAreRegisteredOnMacOS() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        for profile in ["Arc/User Data", "Vivaldi", "com.operasoftware.Opera"] {
+            try FileManager.default.createDirectory(
+                at: support.appending(path: profile, directoryHint: .isDirectory), withIntermediateDirectories: true
+            )
+        }
+        let installation = try BrowserIntegration.install(
+            executablePath: "/tmp/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
+        #expect(installation.browserNames == ["Arc", "Vivaldi", "Opera"])
+        let fileName = "\(BrowserIntegration.hostName).json"
+        #expect(installation.files.map { $0.path(percentEncoded: false) } == [
+            support.appending(path: "Arc/User Data/NativeMessagingHosts/\(fileName)").path(percentEncoded: false),
+            support.appending(path: "Vivaldi/NativeMessagingHosts/\(fileName)").path(percentEncoded: false),
+            support.appending(path: "com.operasoftware.Opera/NativeMessagingHosts/\(fileName)").path(percentEncoded: false),
+        ])
+    }
 }

@@ -33,13 +33,18 @@ case "install":
         guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
         let installation = try BrowserIntegration.install(executablePath: URL(fileURLWithPath: executablePath).nativePath)
         if installation.browserNames.isEmpty {
-            writeError("No supported browser was found. Google Chrome, Brave, Chromium and Microsoft Edge are supported.")
+            let names = BrowserIntegration.browsers.map(\.name).joined(separator: ", ")
+            writeError("No supported browser was found. Supported browsers on this platform: \(names).")
             exit(1)
         }
         print("Registered with \(installation.browserNames.joined(separator: ", ")):")
         for file in installation.files { print("  \(file.nativePath)") }
         for key in installation.registryKeys { print("  \(key) in the registry") }
-        print("To finish, open the browser's extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
+        if let storeIdentifier = BrowserIntegration.storeExtensionIdentifier {
+            print("To finish, add the Universal Like Button extension from the Chrome Web Store (\(storeIdentifier)).")
+        } else {
+            print("To finish, open the browser's extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
+        }
         print("Run this command again if this program is moved.")
         exit(0)
     } catch {

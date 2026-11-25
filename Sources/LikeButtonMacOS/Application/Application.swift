@@ -10,9 +10,26 @@ import OSLog
 public func runApplication(makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil) -> Never {
     let settings = HostSettingsStore.resolved()
     let arguments = CommandLine.arguments
+    if StoreCommand.isNamed(in: arguments) {
+        let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
+        let thread = Thread {
+            let status = StoreCommand.run(
+                arguments: arguments,
+                programName: programName,
+                storeDirectory: {
+                    let location = StoreLocationSetting(settings: settings).resolve()
+                    if case .missing(let directory) = location { return (directory, true) }
+                    return (location.directory, false)
+                }
+            )
+            exit(status)
+        }
+        thread.name = "\(StoreLocation.reverseDomainName).store-command"
+        thread.start()
+        dispatchMain()
+    }
     if HeadlessCommand.isRequested(in: arguments) {
-        // The host or a command for another program: no application object, and
-        // standard output carries only replies or what the command writes.
+        // The host for a browser: no application object, and standard output carries only replies.
         let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
         Task.detached {
             let status = await HeadlessCommand.runIfRequested(
