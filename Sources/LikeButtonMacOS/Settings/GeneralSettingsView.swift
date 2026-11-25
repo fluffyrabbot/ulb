@@ -17,6 +17,7 @@ struct GeneralSettingsView: View {
     var license: any LicenseProviding = NoOpLicenseProvider()
     /// Whether the system let the application have the keys that save the clipboard.
     var isClipboardShortcutAvailable = true
+    var showGettingStarted: (() -> Void)? = nil
 
     /// What the pane says of the reaction bar in the browser.
     static let reactionBarNote = "Beside the pointer when you right-click in the browser. The extension’s toolbar button has the same choice."
@@ -128,6 +129,14 @@ struct GeneralSettingsView: View {
                             .foregroundStyle(.secondary)
                     } label: {
                         Text("License")
+                    }
+                }
+                if let showGettingStarted {
+                    LabeledContent {
+                        Button("Choose Setup…") { showGettingStarted() }
+                    } label: {
+                        Text("Starting setup")
+                        Text("Apply a one-click archival preset without removing saved items.")
                     }
                 }
             }

@@ -16,6 +16,7 @@ struct Preferences {
     static let hasAnsweredRecordingNoticeKey = "HasAnsweredRecordingNotice"
     static let hasShownGettingStartedKey = "HasShownGettingStarted"
     static let isButtonVisibleKey = "IsButtonVisible"
+    static let lastAppliedProfileIDKey = "LastAppliedProfileID"
 
     let defaults: UserDefaults
 
@@ -90,6 +91,18 @@ struct Preferences {
     var isButtonVisible: Bool {
         get { defaults.object(forKey: Self.isButtonVisibleKey) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Self.isButtonVisibleKey) }
+    }
+
+    /// The last archival profile applied in Getting Started, kept only as a highlight hint.
+    var lastAppliedProfileID: String? {
+        get { defaults.string(forKey: Self.lastAppliedProfileIDKey) }
+        nonmutating set {
+            if let newValue {
+                defaults.set(newValue, forKey: Self.lastAppliedProfileIDKey)
+            } else {
+                defaults.removeObject(forKey: Self.lastAppliedProfileIDKey)
+            }
+        }
     }
 
     /// Where the person last left the button, in screen coordinates, or nil when it was

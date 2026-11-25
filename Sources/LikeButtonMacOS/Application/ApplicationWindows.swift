@@ -101,13 +101,18 @@ final class ApplicationWindows {
     }
 
     func toggleButton() {
-        guard let panel else { return }
-        if panel.isVisible {
-            panel.orderOut(nil)
-        } else {
-            panel.orderFrontRegardless()
+        setButtonVisible(!isButtonVisible)
+    }
+
+    func setButtonVisible(_ isVisible: Bool) {
+        if let panel {
+            if isVisible {
+                panel.orderFrontRegardless()
+            } else {
+                panel.orderOut(nil)
+            }
         }
-        parts.preferences.isButtonVisible = panel.isVisible
+        parts.preferences.isButtonVisible = isVisible
     }
 
     /// Saves the clipboard under a reaction, or beeps when the clipboard holds nothing
@@ -198,6 +203,7 @@ final class ApplicationWindows {
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                 desktop: parts.desktop,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
+                showGettingStarted: { [weak self] in self?.showGettingStarted() },
                 registerWithBrowsers: ApplicationParts.registerWithBrowsers
             )
         }
@@ -209,16 +215,33 @@ final class ApplicationWindows {
         showSettings(at: .reactions)
     }
 
-    func showGettingStarted() {
+    func showGettingStarted(offering offeredProfile: ArchiveProfile? = nil) {
         parts.browserConnection.contactDidChangeElsewhere()
         if gettingStartedWindow == nil {
+            let profileController = ArchiveProfileController(
+                catalog: parts.catalog,
+                clickController: parts.clickController,
+                buttonOrientation: parts.buttonOrientation,
+                recordingController: parts.recordingController,
+                clipboardOrigin: parts.clipboardOrigin,
+                history: parts.history,
+                preferences: parts.preferences,
+                setButtonVisible: { [weak self] isVisible in
+                    self?.setButtonVisible(isVisible)
+                }
+            )
             gettingStartedWindow = GettingStartedWindow(
                 catalog: parts.catalog,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
                 connection: parts.browserConnection,
                 recording: parts.recordingController,
-                storeLocation: parts.storeLocation
+                storeLocation: parts.storeLocation,
+                profileController: profileController,
+                offeredProfile: offeredProfile,
+                openArchiveSettings: { [weak self] in self?.showSettings(at: .archive) }
             )
+        } else if let offeredProfile {
+            gettingStartedWindow?.offer(offeredProfile)
         }
         gettingStartedWindow?.bringToFront()
     }

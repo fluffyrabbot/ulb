@@ -87,6 +87,7 @@ final class SettingsWindow: NSWindow {
         isClipboardShortcutAvailable: Bool = true,
         desktop: Desktop = .live,
         chooseReactions: @escaping () -> Void = {},
+        showGettingStarted: (() -> Void)? = nil,
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         self.desktop = desktop
@@ -131,7 +132,8 @@ final class SettingsWindow: NSWindow {
                         loginItem: loginItemController,
                         updates: updateController,
                         license: license,
-                        isClipboardShortcutAvailable: isClipboardShortcutAvailable
+                        isClipboardShortcutAvailable: isClipboardShortcutAvailable,
+                        showGettingStarted: showGettingStarted
                     ),
                     as: pane
                 )

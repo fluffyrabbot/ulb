@@ -77,6 +77,14 @@ final class RecordingController {
         withMutation(keyPath: \.choice) { preferences.hasAnsweredRecordingNotice = true }
     }
 
+    /// Applies a complete recording choice atomically and marks the recording notice answered.
+    func apply(_ newChoice: RecordingChoice) {
+        withMutation(keyPath: \.choice) {
+            try? settings.mutate { $0.recordingChoice = newChoice }
+            preferences.hasAnsweredRecordingNotice = true
+        }
+    }
+
     /// Reads the settings again, after the native messaging host set them.
     func settingsDidChangeElsewhere() {
         withMutation(keyPath: \.choice) {}

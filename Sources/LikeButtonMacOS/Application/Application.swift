@@ -163,10 +163,14 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     }
 
     /// An address of the application was opened, by a link on the web page or
-    /// anywhere else. The only kind answered offers a set of reactions: the choosing
-    /// opens with it chosen, and the store is given nothing until the person says so
-    /// there, since any page may hold such a link.
+    /// anywhere else. It can offer a starting setup (`universal-like-button://profile/<id>`)
+    /// or a set of reactions (`universal-like-button://set/<code>`); nothing changes until
+    /// the person accepts it in the window that opens.
     func application(_ application: NSApplication, open urls: [URL]) {
+        if let profile = ArchiveProfile.profileOffered(by: urls) {
+            windows.showGettingStarted(offering: profile)
+            return
+        }
         guard let set = ReactionPicker.setOffered(by: urls) else { return }
         windows.showReactionPicker(offering: set)
     }
