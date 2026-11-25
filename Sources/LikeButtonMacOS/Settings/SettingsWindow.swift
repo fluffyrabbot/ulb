@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A pane of the Settings window.
 enum SettingsPane: String, CaseIterable {
-    case general, reactions, browser, rates
+    case general, reactions, browser, rates, archive
 
     /// The width of every pane, so the window keeps its width from one to the next.
     static let width: CGFloat = 540
@@ -16,6 +16,7 @@ enum SettingsPane: String, CaseIterable {
         case .reactions: "Reactions"
         case .browser: "Browser"
         case .rates: "Rates"
+        case .archive: "Archive"
         }
     }
 
@@ -25,6 +26,7 @@ enum SettingsPane: String, CaseIterable {
         case .reactions: "face.smiling"
         case .browser: "globe"
         case .rates: "chart.xyaxis.line"
+        case .archive: "tray.and.arrow.down"
         }
     }
 }
@@ -80,6 +82,7 @@ final class SettingsWindow: NSWindow {
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
         license: any LicenseProviding = NoOpLicenseProvider(),
+        archiveController: ArchiveSettingsController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         isClipboardShortcutAvailable: Bool = true,
         desktop: Desktop = .live,
@@ -98,6 +101,7 @@ final class SettingsWindow: NSWindow {
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
+        let archiveController = archiveController ?? ArchiveSettingsController(store: catalog.store, catalog: catalog)
         self.loginItemController = loginItemController
         self.updateController = updateController
         super.init(
@@ -144,6 +148,8 @@ final class SettingsWindow: NSWindow {
                 )
             case .rates:
                 controller = hosting(RatesSettingsView(recording: recordingController, rates: rates), as: pane)
+            case .archive:
+                controller = hosting(ArchiveSettingsView(controller: archiveController), as: pane)
             }
             let item = NSTabViewItem(viewController: controller)
             item.label = pane.title
