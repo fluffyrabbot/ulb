@@ -20,16 +20,29 @@ public enum MatchField: String, Codable, Sendable, Hashable, CaseIterable {
     case linkText
 }
 
+/// Ordering strategy applied to matches returned by `QueryService.execute(...)`.
+public enum QueryRanking: String, Codable, Sendable, Equatable, CaseIterable {
+    case newestFirst
+    case relevance
+}
+
 /// A single matching item returned by `QueryService` with matched fields and excerpts.
 public struct QueryMatch: Sendable, Equatable {
     public let item: Item
     public let matchedFields: Set<MatchField>
     public let snippets: [MatchField: String]
+    public let relevanceScore: Double?
 
-    public init(item: Item, matchedFields: Set<MatchField> = [], snippets: [MatchField: String] = [:]) {
+    public init(
+        item: Item,
+        matchedFields: Set<MatchField> = [],
+        snippets: [MatchField: String] = [:],
+        relevanceScore: Double? = nil
+    ) {
         self.item = item
         self.matchedFields = matchedFields
         self.snippets = snippets
+        self.relevanceScore = relevanceScore
     }
 }
 
@@ -64,7 +77,8 @@ public struct QueryService: Sendable {
         prefoldedSearchTextByID: [Item.ID: String] = [:],
         rawSearchTextByID: [Item.ID: String] = [:],
         offset: Int = 0,
-        limit: Int? = nil
+        limit: Int? = nil,
+        ranking: QueryRanking = .newestFirst
     ) -> QueryResult {
         let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
         return execute(
@@ -75,7 +89,8 @@ public struct QueryService: Sendable {
             prefoldedSearchTextByID: prefoldedSearchTextByID,
             rawSearchTextByID: rawSearchTextByID,
             offset: offset,
-            limit: limit
+            limit: limit,
+            ranking: ranking
         )
     }
 
@@ -87,7 +102,8 @@ public struct QueryService: Sendable {
         prefoldedSearchTextByID: [Item.ID: String] = [:],
         rawSearchTextByID: [Item.ID: String] = [:],
         offset: Int = 0,
-        limit: Int? = nil
+        limit: Int? = nil,
+        ranking: QueryRanking = .newestFirst
     ) -> QueryResult {
         let candidates: [Item]
         if let reactionIdentifier = query.reactionIdentifier {
@@ -199,7 +215,40 @@ public struct QueryService: Sendable {
                 }
             }
 
-            allMatches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets))
+            let score: Double? = if ranking == .relevance {
+                Self.relevanceScore(
+                    for: item,
+                    foldedWords: foldedWords,
+                    textOverride: fullText,
+                    ocrText: ocrText,
+                    linkText: linkText
+                )
+            } else {
+                nil
+            }
+
+            allMatches.append(
+                QueryMatch(
+                    item: item,
+                    matchedFields: fields,
+                    snippets: snippets,
+                    relevanceScore: score
+                )
+            )
+        }
+
+        if ranking == .relevance && !foldedWords.isEmpty {
+            allMatches.sort { lhs, rhs in
+                let lhsScore = lhs.relevanceScore ?? 0
+                let rhsScore = rhs.relevanceScore ?? 0
+                if lhsScore != rhsScore {
+                    return lhsScore > rhsScore
+                }
+                if lhs.item.captureDate != rhs.item.captureDate {
+                    return lhs.item.captureDate > rhs.item.captureDate
+                }
+                return lhs.item.id > rhs.item.id
+            }
         }
 
         let start = min(max(0, offset), allMatches.count)
@@ -208,6 +257,115 @@ public struct QueryService: Sendable {
             totalCount: allMatches.count,
             matches: Array(allMatches[start..<end])
         )
+    }
+
+    private static func relevanceScore(
+        for item: Item,
+        foldedWords: [String],
+        textOverride: String?,
+        ocrText: String?,
+        linkText: String?
+    ) -> Double {
+        let joinedPhrase: String? = foldedWords.count >= 2 ? foldedWords.joined(separator: " ") : nil
+
+        var urls: [String] = []
+        if let source = item.provenance.sourceURL?.absoluteString { urls.append(source) }
+        if let page = item.provenance.pageURL?.absoluteString { urls.append(page) }
+        if case .link(let url) = item.payload { urls.append(url.absoluteString) }
+        let combinedURL = urls.isEmpty ? nil : urls.joined(separator: " ")
+
+        let bodyText: String? = switch item.payload {
+        case .text(let preview): textOverride ?? preview
+        case .image, .file, .link: nil
+        }
+
+        var total = 0.0
+        total += scoreField(item.provenance.title, weight: 12.0, phraseBonus: 16.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        total += scoreField(item.id.rawValue, weight: 11.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
+        total += scoreField(item.provenance.pageTitle, weight: 9.0, phraseBonus: 12.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        total += scoreField(combinedURL, weight: 6.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
+        total += scoreField(item.sourceApplicationLabel, weight: 4.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
+        total += scoreField(bodyText, weight: 3.5, phraseBonus: 7.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        total += scoreField(ocrText, weight: 3.0, phraseBonus: 6.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        total += scoreField(linkText, weight: 2.5, phraseBonus: 5.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        return total
+    }
+
+    private static func scoreField(
+        _ rawText: String?,
+        weight: Double,
+        phraseBonus: Double,
+        foldedWords: [String],
+        joinedPhrase: String?
+    ) -> Double {
+        guard let rawText, !rawText.isEmpty else { return 0.0 }
+        let folded = SearchTextFolding.fold(rawText)
+        guard !folded.isEmpty else { return 0.0 }
+
+        var fieldScore = 0.0
+        var matchedWordCount = 0
+
+        for word in foldedWords {
+            let stats = wordMatchStats(for: word, in: folded)
+            guard stats.count > 0 else { continue }
+            matchedWordCount += 1
+
+            let tfBonus = min(log2(1.0 + Double(stats.count)), 3.0) * 0.25 * weight
+            let boundaryBonus = stats.hasWordBoundary ? (0.35 * weight) : 0.0
+            fieldScore += weight + boundaryBonus + tfBonus
+        }
+
+        if phraseBonus > 0, let joinedPhrase, matchedWordCount == foldedWords.count {
+            let normalized = folded.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if normalized.contains(joinedPhrase) {
+                fieldScore += phraseBonus
+            }
+        }
+
+        return fieldScore
+    }
+
+    private static func wordMatchStats(for word: String, in foldedText: String) -> (count: Int, hasWordBoundary: Bool) {
+        let maxCountedOccurrences = 16
+        var count = 0
+        var hasWordBoundary = false
+        var searchStart = foldedText.startIndex
+
+        while searchStart < foldedText.endIndex,
+              let range = foldedText.range(of: word, range: searchStart..<foldedText.endIndex)
+        {
+            count += 1
+            if !hasWordBoundary {
+                let startsAtBoundary: Bool
+                if range.lowerBound == foldedText.startIndex {
+                    startsAtBoundary = true
+                } else {
+                    let prevIndex = foldedText.unicodeScalars.index(before: range.lowerBound)
+                    startsAtBoundary = !isWordScalar(foldedText.unicodeScalars[prevIndex])
+                }
+
+                let endsAtBoundary: Bool
+                if range.upperBound == foldedText.endIndex {
+                    endsAtBoundary = true
+                } else {
+                    endsAtBoundary = !isWordScalar(foldedText.unicodeScalars[range.upperBound])
+                }
+
+                if startsAtBoundary && endsAtBoundary {
+                    hasWordBoundary = true
+                }
+            }
+            if count >= maxCountedOccurrences && hasWordBoundary {
+                break
+            }
+            searchStart = range.upperBound
+        }
+
+        return (count, hasWordBoundary)
+    }
+
+    private static func isWordScalar(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isAlphabetic || scalar.properties.numericType != nil
     }
 
     private func matchDetails(
