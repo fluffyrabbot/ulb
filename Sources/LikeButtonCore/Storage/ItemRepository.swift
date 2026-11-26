@@ -1,6 +1,7 @@
 import Foundation
 
-/// Reads and writes stored items inside reaction folders without holding global folder caches.
+/// Reads and writes stored items inside reaction folders, using a per-store stat-validated
+/// in-memory entry cache to avoid re-reading unchanged files across snapshots.
 package struct ItemRepository: Sendable {
     static let maximumTitleLength = 80
 
@@ -9,19 +10,25 @@ package struct ItemRepository: Sendable {
     let reactions: ReactionRepository
     let moveToTrash: @Sendable (URL) throws -> URL?
     let isFileDataless: @Sendable (URL) -> Bool
+    let usesDefaultDatalessCheck: Bool
+    let snapshotCache: SnapshotEntryCache
 
     init(
         rootDirectory: URL,
         lock: StoreLock,
         reactions: ReactionRepository,
         moveToTrash: @escaping @Sendable (URL) throws -> URL?,
-        isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless
+        isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless,
+        usesDefaultDatalessCheck: Bool = false,
+        snapshotCache: SnapshotEntryCache = SnapshotEntryCache()
     ) {
         self.rootDirectory = rootDirectory
         self.lock = lock
         self.reactions = reactions
         self.moveToTrash = moveToTrash
         self.isFileDataless = isFileDataless
+        self.usesDefaultDatalessCheck = usesDefaultDatalessCheck
+        self.snapshotCache = snapshotCache
     }
 
     @discardableResult
@@ -111,14 +118,104 @@ package struct ItemRepository: Sendable {
     }
 
     func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] {
+        let cachedEntries = snapshotCache.snapshotEntries()
+        var updatedEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
+        updatedEntries.reserveCapacity(cachedEntries.count)
         var entries: [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] = []
+        entries.reserveCapacity(cachedEntries.count)
+
+        #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
+        let isUbiquitous = FileAvailability.isUbiquitous(rootDirectory)
+        if !isUbiquitous {
+            let fileManager = FileManager.default
+            for reaction in reactionList {
+                let folder = reactions.folder(of: reaction)
+                let folderPath = folder.path(percentEncoded: false)
+                guard let names = try? fileManager.contentsOfDirectory(atPath: folderPath) else { continue }
+                let prefix = folderPath.hasSuffix("/") ? folderPath : "\(folderPath)/"
+                for name in names {
+                    guard !Self.isHiddenItemName(name) else { continue }
+                    let fullPath = prefix + name
+                    guard let fileStat = SnapshotEntryCache.FileStat.of(path: fullPath), !fileStat.isHidden else {
+                        continue
+                    }
+                    let key = SnapshotEntryCache.Key(
+                        reactionID: reaction.id,
+                        relativePath: "\(reaction.folderName)/\(name)"
+                    )
+                    let fileURLIfNeeded: URL?
+                    let isDataless: Bool
+                    if usesDefaultDatalessCheck {
+                        fileURLIfNeeded = nil
+                        isDataless = fileStat.hasDatalessFlag
+                    } else {
+                        let url = folder.appending(path: name, directoryHint: fileStat.isDirectory ? .isDirectory : .notDirectory)
+                        fileURLIfNeeded = url
+                        isDataless = isFileDataless(url)
+                    }
+
+                    if let cached = cachedEntries[key],
+                       cached.fingerprint == fileStat.fingerprint,
+                       cached.isDataless == isDataless
+                    {
+                        entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless))
+                        updatedEntries[key] = cached
+                        continue
+                    }
+
+                    let fileURL = fileURLIfNeeded
+                        ?? folder.appending(path: name, directoryHint: fileStat.isDirectory ? .isDirectory : .notDirectory)
+                    if let metadata = try? PlatformFileMetadata.of(fileURL, isFileDataless: { _ in isDataless }),
+                       let entry = try? itemEntry(at: fileURL, metadata: metadata, reaction: reaction)
+                    {
+                        entries.append(entry)
+                        updatedEntries[key] = SnapshotEntryCache.Entry(
+                            fingerprint: fileStat.fingerprint,
+                            isDataless: entry.isDataless,
+                            item: entry.item,
+                            fileSize: entry.fileSize,
+                            modificationDate: entry.modificationDate
+                        )
+                    }
+                }
+            }
+            snapshotCache.replaceAll(with: updatedEntries)
+            return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
+        }
+        #endif
+
         for reaction in reactionList {
             for visible in visibleItems(of: reaction) {
+                let key = SnapshotEntryCache.Key(
+                    reactionID: reaction.id,
+                    relativePath: "\(reaction.folderName)/\(visible.url.lastPathComponent)"
+                )
+                let fingerprint = SnapshotEntryCache.FileFingerprint.of(visible.url)
+                if let fingerprint,
+                   let cached = cachedEntries[key],
+                   cached.fingerprint == fingerprint,
+                   cached.isDataless == visible.metadata.isDataless
+                {
+                    entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless))
+                    updatedEntries[key] = cached
+                    continue
+                }
+
                 if let entry = try? itemEntry(at: visible.url, metadata: visible.metadata, reaction: reaction) {
                     entries.append(entry)
+                    if let fingerprint {
+                        updatedEntries[key] = SnapshotEntryCache.Entry(
+                            fingerprint: fingerprint,
+                            isDataless: entry.isDataless,
+                            item: entry.item,
+                            fileSize: entry.fileSize,
+                            modificationDate: entry.modificationDate
+                        )
+                    }
                 }
             }
         }
+        snapshotCache.replaceAll(with: updatedEntries)
         return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
     }
 
@@ -137,8 +234,11 @@ package struct ItemRepository: Sendable {
     }
 
     private static func isHiddenItem(_ file: URL) -> Bool {
-        let name = file.lastPathComponent
-        return name.hasPrefix(".") || name == "Icon\r"
+        isHiddenItemName(file.lastPathComponent)
+    }
+
+    private static func isHiddenItemName(_ name: String) -> Bool {
+        name.hasPrefix(".") || name == "Icon\r"
     }
 
     func item(at file: URL, reaction: Reaction) throws -> Item {

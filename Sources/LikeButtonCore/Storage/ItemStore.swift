@@ -24,6 +24,7 @@ public struct ItemStore: Sendable {
 
     public let rootDirectory: URL
     let lock: StoreLock
+    let snapshotCache: SnapshotEntryCache
     let reactionRepository: ReactionRepository
     let itemRepository: ItemRepository
     let groupRepository: ReactionGroupRepository
@@ -34,7 +35,12 @@ public struct ItemStore: Sendable {
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) }
     ) {
-        self.init(rootDirectory: rootDirectory, moveToTrash: moveToTrash, isFileDataless: FileAvailability.isDataless)
+        self.init(
+            rootDirectory: rootDirectory,
+            moveToTrash: moveToTrash,
+            isFileDataless: FileAvailability.isDataless,
+            usesDefaultDatalessCheck: true
+        )
     }
 
     package init(
@@ -42,13 +48,34 @@ public struct ItemStore: Sendable {
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
         isFileDataless: @escaping @Sendable (URL) -> Bool
     ) {
+        self.init(
+            rootDirectory: rootDirectory,
+            moveToTrash: moveToTrash,
+            isFileDataless: isFileDataless,
+            usesDefaultDatalessCheck: false
+        )
+    }
+
+    private init(
+        rootDirectory: URL,
+        moveToTrash: @escaping @Sendable (URL) throws -> URL?,
+        isFileDataless: @escaping @Sendable (URL) -> Bool,
+        usesDefaultDatalessCheck: Bool
+    ) {
         self.rootDirectory = rootDirectory
         let lock = StoreLock(rootDirectory: rootDirectory)
+        let snapshotCache = SnapshotEntryCache()
         let reactions = ReactionRepository(
             rootDirectory: rootDirectory, lock: lock, moveToTrash: moveToTrash, isFileDataless: isFileDataless
         )
         let items = ItemRepository(
-            rootDirectory: rootDirectory, lock: lock, reactions: reactions, moveToTrash: moveToTrash, isFileDataless: isFileDataless
+            rootDirectory: rootDirectory,
+            lock: lock,
+            reactions: reactions,
+            moveToTrash: moveToTrash,
+            isFileDataless: isFileDataless,
+            usesDefaultDatalessCheck: usesDefaultDatalessCheck,
+            snapshotCache: snapshotCache
         )
         let groups = ReactionGroupRepository(
             rootDirectory: rootDirectory, lock: lock, reactions: reactions, isFileDataless: isFileDataless
@@ -58,6 +85,7 @@ public struct ItemStore: Sendable {
         )
         let relocator = StoreRelocator(rootDirectory: rootDirectory, lock: lock)
         self.lock = lock
+        self.snapshotCache = snapshotCache
         self.reactionRepository = reactions
         self.itemRepository = items
         self.groupRepository = groups
