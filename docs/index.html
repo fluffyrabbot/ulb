@@ -224,23 +224,38 @@
 
     <section id="browser" aria-labelledby="browser-heading">
       <div class="section-words">
-        <h2 id="browser-heading">In the browser, on a right-click</h2>
-        <p class="section-lede">With the extension, a right-click offers Save with reaction. The menu names what it will save: an image, a video, the selected text, a link or the page.</p>
+        <h2 id="browser-heading">In the browser, on a right-click or shortcut</h2>
+        <p class="section-lede">Right-click an image, video, selection, link, post, code block, quote, or paper — or press <code>Control-Shift-L</code> — to open your reactions beside the pointer with target chips to switch what gets saved.</p>
         <ul class="points">
-          <li>Right-click an image, video, selection, link or page for Save with reaction (including Save image behind link), or use the toolbar button (Option-Shift-L). The browser starts the host itself, so the floating button need not be running.</li>
-          <li>Allow it once at install, and a right-click on an image, video, link or selection on any site also shows the reactions beside the menu, one click to save.</li>
-          <li>On X, where the browser's menu offers no image or video, that bar is always shown, and saves the full-size image or best MP4 within 250 MB.</li>
-          <li>Targets Chromium browsers (tested in Chromium; Brave and Microsoft Edge are registered but untested; Safari is not supported yet).</li>
+          <li><strong>One unified capture bar:</strong> works out of the box on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest, and across all sites once allowed at install or in the toolbar popup (<code>Option-Shift-L</code>). Interactive editors like Figma, Google Docs, and Miro are excluded by default; hold <code>Option</code> to bypass once or click <code>×</code> to hide a site.</li>
+          <li><strong>Candidate switching &amp; rich targets:</strong> linked photos offer <code>Image</code> and <code>Link</code>; social posts offer media and full <code>Post</code>; arXiv and scholarly pages offer <code>Paper</code> and <code>PDF</code>; Hacker News offers <code>Article</code>, <code>Discussion</code>, and <code>Comment</code>; <code>&lt;pre&gt;</code> blocks save as fenced Markdown and <code>&lt;blockquote&gt;</code> keeps citations.</li>
+          <li><strong>On-demand keyboard capture:</strong> press <code>Control-Shift-L</code> (<code>Alt-Shift-S</code> on Linux and Windows) on any tab — including PDFs, even without all-sites access — then press <code>[</code> / <code>]</code> to switch targets and <code>1</code>–<code>9</code> to save.</li>
+          <li><strong>One settings model:</strong> Settings → Browser and the toolbar popup share the same scope, availability preset, layout, Option-key, and per-host controls, alongside the zero-permission <em>Save with reaction</em> context menu in Chromium browsers.</li>
         </ul>
       </div>
-      <div class="window browser" id="browser-window" aria-label="A browser window showing a picture">
+      <div class="window browser" id="browser-window" aria-label="A browser window showing the pointer capture bar">
         <div class="window-bar">
           <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="browser-address">example.com/sailing</span>
+          <span class="browser-address" id="browser-address">example.com/sailing</span>
         </div>
         <div class="browser-page">
-          <img id="browser-picture" src="samples/sailboat.svg" alt="A sailing boat at noon, drawn in flat colours" width="480" height="320" draggable="false">
-          <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">Right-click the picture, or show the menu</button>
+          <div class="browser-scenes" id="browser-scenes" role="group" aria-label="Simulated page target"></div>
+          <div class="browser-scene" data-browser-scene="picture">
+            <img id="browser-picture" src="samples/sailboat.svg" alt="A sailing boat at noon, drawn in flat colours" width="480" height="320" draggable="false">
+          </div>
+          <div class="browser-scene browser-scene-card" data-browser-scene="code" hidden>
+            <p class="browser-scene-kicker">Swift store snippet</p>
+            <pre class="browser-code" id="browser-code"><code>let folder = store.folder(for: reaction)</code></pre>
+          </div>
+          <div class="browser-scene browser-scene-card" data-browser-scene="paper" hidden>
+            <p class="browser-scene-kicker">arXiv:2401.12345 · Ada Lovelace, Alan Kay</p>
+            <h3 class="browser-paper-title" id="browser-paper">Local-First Archival Systems</h3>
+            <p class="browser-paper-abstract">Plain filesystem directories offer durable personal archives without lock-in.</p>
+          </div>
+          <div class="browser-controls">
+            <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">Right-click target, or show menu</button>
+            <button type="button" class="quiet-action" id="browser-keyboard-button" aria-haspopup="dialog" aria-expanded="false">Try keyboard capture (⌃⇧L)</button>
+          </div>
           <div class="context-menu" id="context-menu" hidden></div>
         </div>
       </div>
@@ -317,7 +332,7 @@
         </article>
         <article class="card">
           <h3><span data-icon="puzzle"></span>Six named sites, the rest if you allow</h3>
-          <p>Content scripts run on X, YouTube, Reddit, GitHub, Bluesky and Pinterest to record reactions you give there (and on X, to show the reaction bar and look up video files via X's embedding service); when the extension updates, it puts them back into tabs already open on those sites. Every other site is read only if you allow it once, for the reaction bar: its script reads what is under the pointer when you right-click and sends nothing until you choose a reaction. Decline, and the extension has no standing access there; it reads a tab only at the moment you choose Save image behind link. One switch turns all site recording off, Count Posts Seen is off until you turn it on, and nothing runs in a private window. Note Where Copies Come From, off until you turn it on in the application, has a copy on a page tell the application the page's address and the time, and never what you copied.</p>
+          <p>Static content scripts run on X, YouTube, Reddit, GitHub, Bluesky and Pinterest to record reactions you give there and power the pointer capture bar (plus X's embedding service for streamed video files); when the extension updates, it refreshes tabs already open on those sites. Every other site is read only if you choose All sites for the capture bar (switching away revokes that host permission) or on demand via activeTab when you invoke the keyboard capture shortcut (<code>Control-Shift-L</code> / <code>Alt-Shift-S</code>) or Save image behind link. The capture bar inspects only what is under the pointer or selection and sends nothing until you choose a reaction. One switch turns all site recording off, Count Posts Seen is off until you turn it on, and nothing runs in a private window. Note Where Copies Come From, off until you turn it on in the application, sends only the page's address, title and time, and never what you copied.</p>
         </article>
         <article class="card">
           <h3><span data-icon="trash"></span>Nothing deleted for good</h3>
@@ -349,7 +364,7 @@
         </li>
         <li class="step">
           <h3>Add the extension</h3>
-          <p>For Save with reaction on a right-click, the reaction bar beside it, and automatic recording of reactions on six sites in a Chromium browser.</p>
+          <p>For the pointer capture bar with target switching, <code>Control-Shift-L</code> keyboard capture, Save with reaction menus, and automatic recording of reactions on six sites in a Chromium browser.</p>
           <div class="release-control">
             <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>Add to Chrome</a>
             <p class="release-note" data-release-note="extensionAddress"></p>

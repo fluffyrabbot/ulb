@@ -1,15 +1,127 @@
-// Simulated browser context menu demonstration with delegated reaction selection.
+// Simulated browser pointer capture bar + native context menu demonstration with
+// multi-candidate switching (`Image` / `Link` / `Code` / `Paper` / `PDF` / `Page`)
+// and hands-free keyboard invocation (`[` / `]` to switch targets, `1`–`9` to save).
 
-import { BROWSER_CAPTURE } from "./demonstrationExamples.js";
+import { BROWSER_SCENES } from "./demonstrationExamples.js";
 import { element, elementOf, iconElement, symbolElement } from "./elements.js";
 
 export function mountBrowserMenu({ doc, store, saveUnder }) {
   const browserPageElement = doc.querySelector(".browser-page");
+  const browserAddressElement = doc.getElementById("browser-address");
+  const sceneTabsElement = doc.getElementById("browser-scenes");
+  const scenePanels = new Map(
+    [...doc.querySelectorAll("[data-browser-scene]")].map((panel) => [panel.dataset.browserScene, panel]),
+  );
   const browserPictureElement = doc.getElementById("browser-picture");
   const menuButtonElement = doc.getElementById("browser-menu-button");
+  const keyboardButtonElement = doc.getElementById("browser-keyboard-button");
   const menuElement = doc.getElementById("context-menu");
 
+  let activeSceneId = BROWSER_SCENES[0].id;
+  let activeCandidateIndex = 0;
+  let openMode = "pointer"; // "pointer" | "keyboard"
+
+  const currentScene = () => BROWSER_SCENES.find((scene) => scene.id === activeSceneId) ?? BROWSER_SCENES[0];
+  const activeCandidate = () => {
+    const scene = currentScene();
+    return scene.candidates[activeCandidateIndex] ?? scene.candidates[0];
+  };
+
+  function renderScenes() {
+    if (sceneTabsElement) {
+      sceneTabsElement.replaceChildren(
+        ...BROWSER_SCENES.map((scene) =>
+          element(
+            doc,
+            "button",
+            {
+              type: "button",
+              class: "browser-scene-tab",
+              "data-scene-tab": scene.id,
+              "aria-pressed": String(scene.id === activeSceneId),
+            },
+            scene.label,
+          ),
+        ),
+      );
+    }
+    const scene = currentScene();
+    if (browserAddressElement) browserAddressElement.textContent = scene.address;
+    for (const [id, panel] of scenePanels) {
+      panel.hidden = id !== activeSceneId;
+    }
+  }
+
   function render() {
+    const scene = currentScene();
+    const candidate = activeCandidate();
+    const isKeyboard = openMode === "keyboard";
+
+    const chips = scene.candidates.map((entry, index) => {
+      const active = index === activeCandidateIndex;
+      const children = [element(doc, "span", {}, entry.label)];
+      if (active && entry.detail) {
+        children.push(element(doc, "span", { class: "capture-chip-detail" }, `· ${entry.detail}`));
+      }
+      return element(
+        doc,
+        "button",
+        {
+          type: "button",
+          class: "capture-chip",
+          "data-candidate-index": String(index),
+          "aria-pressed": String(active),
+        },
+        ...children,
+      );
+    });
+
+    const stripChildren = [
+      element(doc, "div", { class: "capture-chips", role: "group", "aria-label": "Capture target" }, ...chips),
+    ];
+    if (isKeyboard) {
+      stripChildren.push(
+        element(
+          doc,
+          "span",
+          { class: "capture-kbd-hint", "aria-hidden": "true" },
+          scene.candidates.length > 1 ? "[ / ] switch · 1–9 save" : "1–9 save",
+        ),
+      );
+    }
+
+    const barReactions = store.reactions.map((reaction) =>
+      element(
+        doc,
+        "button",
+        {
+          type: "button",
+          class: "capture-bar-reaction",
+          "data-bar-reaction": reaction.id,
+          "aria-label": reaction.title,
+          title: reaction.title,
+        },
+        symbolElement(doc, reaction, store.symbolStyle),
+      ),
+    );
+
+    const captureBar = element(
+      doc,
+      "div",
+      {
+        class: "capture-bar-demo",
+        role: "dialog",
+        "aria-label": `${candidate.heading} with reaction`,
+      },
+      element(doc, "div", { class: "capture-bar-strip" }, ...stripChildren),
+      element(doc, "div", { class: "capture-bar-reactions", role: "group" }, ...barReactions),
+    );
+
+    if (isKeyboard) {
+      menuElement.replaceChildren(captureBar);
+      return;
+    }
+
     const inert = (title) => element(doc, "div", { class: "menu-row is-inert", "aria-hidden": "true" }, title);
     const reactions = store.reactions.map((reaction) =>
       element(
@@ -20,78 +132,169 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
         reaction.title,
       ),
     );
+
     menuElement.replaceChildren(
+      captureBar,
       element(
         doc,
         "div",
-        { class: "menu-panel" },
-        inert("Open image in new tab"),
-        inert("Save image as…"),
-        inert("Copy image"),
-        element(doc, "div", { class: "menu-rule" }),
-        element(doc, "div", { class: "menu-row is-open", "aria-hidden": "true" }, "Save with reaction", iconElement(doc, "chevron-right")),
-      ),
-      element(
-        doc,
-        "div",
-        { class: "menu-panel", role: "menu", "aria-label": "Save with reaction" },
-        element(doc, "div", { class: "menu-row is-heading", role: "presentation" }, "Save image"),
-        ...reactions,
+        { class: "menu-cluster" },
+        element(
+          doc,
+          "div",
+          { class: "menu-panel" },
+          inert(scene.id === "picture" ? "Open image in new tab" : "Copy"),
+          inert(scene.id === "picture" ? "Save image as…" : "Inspect"),
+          element(doc, "div", { class: "menu-rule" }),
+          element(doc, "div", { class: "menu-row is-open", "aria-hidden": "true" }, "Save with reaction", iconElement(doc, "chevron-right")),
+        ),
+        element(
+          doc,
+          "div",
+          { class: "menu-panel", role: "menu", "aria-label": "Save with reaction" },
+          element(doc, "div", { class: "menu-row is-heading", role: "presentation" }, candidate.heading),
+          ...reactions,
+        ),
       ),
     );
   }
 
-  function openMenu(left, top) {
-    render();
-    menuElement.hidden = false;
+  function positionMenu(left, top) {
     const room = browserPageElement.clientWidth - menuElement.offsetWidth - 8;
     menuElement.style.left = `${Math.max(8, Math.min(left, room))}px`;
     menuElement.style.top = `${Math.max(8, top)}px`;
-    menuButtonElement.setAttribute("aria-expanded", "true");
-    menuElement.querySelector("[role=menuitem]")?.focus({ preventScroll: true });
+  }
+
+  function openMenu(left, top, mode = "pointer") {
+    openMode = mode;
+    render();
+    menuElement.hidden = false;
+    positionMenu(left, top);
+    menuButtonElement.setAttribute("aria-expanded", String(mode === "pointer"));
+    keyboardButtonElement?.setAttribute("aria-expanded", String(mode === "keyboard"));
+    if (mode === "keyboard") {
+      menuElement.querySelector("[data-bar-reaction]")?.focus({ preventScroll: true });
+    } else {
+      menuElement.querySelector("[role=menuitem]")?.focus({ preventScroll: true });
+    }
   }
 
   function closeMenu() {
     menuElement.hidden = true;
     menuButtonElement.setAttribute("aria-expanded", "false");
+    keyboardButtonElement?.setAttribute("aria-expanded", "false");
   }
 
+  function saveCurrentWith(reactionId) {
+    const candidate = activeCandidate();
+    const returnButton = openMode === "keyboard" ? keyboardButtonElement ?? menuButtonElement : menuButtonElement;
+    closeMenu();
+    saveUnder(reactionId, candidate.capture);
+    returnButton.focus({ preventScroll: true });
+  }
+
+  function selectCandidate(nextIndex, focusChip = false) {
+    const count = currentScene().candidates.length;
+    activeCandidateIndex = (nextIndex + count) % count;
+    render();
+    if (focusChip) {
+      menuElement.querySelectorAll("[data-candidate-index]")[activeCandidateIndex]?.focus({ preventScroll: true });
+    } else if (openMode === "keyboard") {
+      menuElement.querySelector("[data-bar-reaction]")?.focus({ preventScroll: true });
+    } else {
+      menuElement.querySelector("[role=menuitem]")?.focus({ preventScroll: true });
+    }
+  }
+
+  sceneTabsElement?.addEventListener("click", (event) => {
+    const tab = elementOf(event.target)?.closest("[data-scene-tab]");
+    if (!tab) return;
+    activeSceneId = tab.dataset.sceneTab;
+    activeCandidateIndex = 0;
+    closeMenu();
+    renderScenes();
+  });
+
   menuElement.addEventListener("click", (event) => {
+    const chip = elementOf(event.target)?.closest("[data-candidate-index]");
+    if (chip) {
+      selectCandidate(Number(chip.dataset.candidateIndex), true);
+      return;
+    }
+    const barReaction = elementOf(event.target)?.closest("[data-bar-reaction]");
+    if (barReaction) {
+      saveCurrentWith(barReaction.dataset.barReaction);
+      return;
+    }
     const row = elementOf(event.target)?.closest("[role=menuitem][data-reaction]");
     if (!row) return;
-    closeMenu();
-    saveUnder(row.dataset.reaction, BROWSER_CAPTURE);
-    menuButtonElement.focus({ preventScroll: true });
+    saveCurrentWith(row.dataset.reaction);
   });
 
-  browserPictureElement.addEventListener("contextmenu", (event) => {
-    event.preventDefault();
-    const bounds = browserPageElement.getBoundingClientRect();
-    openMenu(event.clientX - bounds.left, event.clientY - bounds.top);
-  });
+  for (const panel of scenePanels.values()) {
+    panel.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      activeCandidateIndex = 0;
+      const bounds = browserPageElement.getBoundingClientRect();
+      openMenu(event.clientX - bounds.left, event.clientY - bounds.top, "pointer");
+    });
+  }
 
   menuButtonElement.addEventListener("click", () => {
-    if (!menuElement.hidden) closeMenu();
-    else openMenu(browserPictureElement.offsetLeft + 24, browserPictureElement.offsetTop + 24);
+    if (!menuElement.hidden && openMode === "pointer") closeMenu();
+    else {
+      activeCandidateIndex = 0;
+      const anchor = scenePanels.get(activeSceneId) ?? browserPictureElement;
+      openMenu((anchor?.offsetLeft ?? 20) + 12, (anchor?.offsetTop ?? 20) + 20, "pointer");
+    }
+  });
+
+  keyboardButtonElement?.addEventListener("click", () => {
+    if (!menuElement.hidden && openMode === "keyboard") closeMenu();
+    else {
+      activeCandidateIndex = 0;
+      const anchor = scenePanels.get(activeSceneId) ?? browserPictureElement;
+      openMenu((anchor?.offsetLeft ?? 20) + 12, (anchor?.offsetTop ?? 20) + 20, "keyboard");
+    }
   });
 
   menuElement.addEventListener("keydown", (event) => {
+    const count = currentScene().candidates.length;
+    if ((event.key === "[" || event.key === "]") && count > 1) {
+      event.preventDefault();
+      selectCandidate(event.key === "]" ? activeCandidateIndex + 1 : activeCandidateIndex - 1);
+      return;
+    }
+    if (/^[1-9]$/.test(event.key)) {
+      const reaction = store.reactions[Number(event.key) - 1];
+      if (reaction) {
+        event.preventDefault();
+        saveCurrentWith(reaction.id);
+        return;
+      }
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
     const rows = [...menuElement.querySelectorAll("[role=menuitem]")];
+    if (rows.length === 0) return;
+    event.preventDefault();
     const next = rows.indexOf(doc.activeElement) + (event.key === "ArrowDown" ? 1 : -1);
     rows[(next + rows.length) % rows.length]?.focus();
   });
 
+  renderScenes();
+
   return {
     handlePointerDown(event) {
       const target = elementOf(event.target);
-      if (!menuElement.hidden && !target?.closest("#context-menu, #browser-menu-button")) closeMenu();
+      if (!menuElement.hidden && !target?.closest("#context-menu, #browser-menu-button, #browser-keyboard-button")) {
+        closeMenu();
+      }
     },
     handleEscape() {
       if (!menuElement.hidden) {
+        const returnButton = openMode === "keyboard" ? keyboardButtonElement ?? menuButtonElement : menuButtonElement;
         closeMenu();
-        menuButtonElement.focus({ preventScroll: true });
+        returnButton.focus({ preventScroll: true });
       }
     },
     handleStoreChange(change) {

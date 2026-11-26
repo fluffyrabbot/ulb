@@ -9,7 +9,8 @@ import { release } from "../docs/release.js";
 import { engines, startServer } from "./support.js";
 
 const widths = [320, 1280];
-const savedName = (title) => new RegExp(`^\\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2} ${title.replaceAll(".", "\\.")}$`);
+const savedName = (title) =>
+  new RegExp(`^\\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2} ${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 
 let server;
 /** The same page with a release that names its addresses. */
@@ -382,7 +383,7 @@ for (const engine of engines) {
       await closePage(page);
     });
 
-    test(`a right-click on the browser's picture offers the reactions (${label})`, { skip }, async () => {
+    test(`a right-click on the browser's picture offers the capture bar with candidate switching and keyboard capture (${label})`, { skip }, async () => {
       const page = await openPage(width, server.origin, "", { platform: "MacIntel" });
       const picture = page.locator("#browser-picture");
       await picture.evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -391,21 +392,61 @@ for (const engine of engines) {
       await menu.waitFor();
       assert.equal(await menu.locator(".is-heading").textContent(), "Save image");
       assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["👍Like", "❤️Love", "⭐️Favorite", "🔖Read Later", "😂Funny"]);
+      const captureDialog = page.locator("#context-menu").getByRole("dialog", { name: "Save image with reaction" });
+      await captureDialog.waitFor();
       const box = await page.locator("#context-menu").boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width, "the menu is cut off");
       await assertFitsWidth(page, width);
 
+      // Saving from the native context menu saves the image.
       await menu.getByRole("menuitem", { name: "Favorite" }).click();
       assert.equal(await page.locator("#context-menu:visible").count(), 0);
       assert.match((await fileNames(page, "⭐️ Favorite"))[0], savedName("Sailing at noon.svg"));
 
-      await page.getByRole("button", { name: "Right-click the picture, or show the menu" }).click();
+      // Opening from the button still gives keyboard control to the menu.
+      await page.getByRole("button", { name: "Right-click target, or show menu" }).click();
       await menu.waitFor();
       assert.equal(await page.evaluate(() => document.activeElement.dataset.reaction), "thumbs-up", "the menu takes the keyboard");
       await page.keyboard.press("ArrowDown");
       assert.equal(await page.evaluate(() => document.activeElement.dataset.reaction), "heart");
-      await page.keyboard.press("Escape");
+
+      // Switching candidate chip from Image to Link updates both bar and menu heading and saves the link.
+      await page.locator("#context-menu").getByRole("button", { name: /^Link/ }).click();
+      assert.equal(await menu.locator(".is-heading").textContent(), "Save link");
+      await page.locator("#context-menu .capture-bar-reaction[data-bar-reaction='bookmark']").click();
       assert.equal(await page.locator("#context-menu:visible").count(), 0);
+      assert.ok(
+        (await fileNames(page, "🔖 Read Later")).some((name) => savedName("Sailing log — example.com.webloc").test(name)),
+        "switched Link candidate saved as .webloc",
+      );
+
+      // Switching to the arXiv paper scene and invoking keyboard capture supports [ / ] cycling and 1-9 direct save.
+      await page.getByRole("button", { name: "arXiv paper" }).click();
+      assert.equal(await page.locator("#browser-address").textContent(), "arxiv.org/abs/2401.12345");
+      await page.getByRole("button", { name: /Try keyboard capture/ }).click();
+      await page.locator("#context-menu").getByRole("dialog", { name: "Save paper with reaction" }).waitFor();
+      assert.equal(await page.locator("#context-menu .capture-kbd-hint").textContent(), "[ / ] switch · 1–9 save");
+      await assertFitsWidth(page, width);
+      await page.keyboard.press("]");
+      await page.locator("#context-menu").getByRole("dialog", { name: "Save PDF with reaction" }).waitFor();
+      await page.keyboard.press("2");
+      assert.equal(await page.locator("#context-menu:visible").count(), 0);
+      assert.ok(
+        (await fileNames(page, "❤️ Love")).some((name) => savedName("Local-First Archival Systems (PDF).webloc").test(name)),
+        "keyboard-cycled PDF saved under reaction 2",
+      );
+
+      // Switching to the Code block scene and saving saves a fenced code snippet as .txt.
+      await page.getByRole("button", { name: "Code block" }).click();
+      assert.equal(await page.locator("#browser-address").textContent(), "docs.example.org/swift");
+      await page.getByRole("button", { name: /Try keyboard capture/ }).click();
+      await page.locator("#context-menu").getByRole("dialog", { name: "Save code with reaction" }).waitFor();
+      await page.keyboard.press("1");
+      assert.equal(await page.locator("#context-menu:visible").count(), 0);
+      assert.ok(
+        (await fileNames(page, "👍 Like")).some((name) => savedName("```swift.txt").test(name)),
+        "code block saved as fenced .txt under reaction 1",
+      );
       await closePage(page);
     });
 

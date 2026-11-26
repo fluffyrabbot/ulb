@@ -170,6 +170,8 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
   assert.match(privacySection, /enrichment\.sqlite/);
   assert.match(privacySection, /outside your store folder/i);
   assert.match(privacySection, /100% offline/i);
+  assert.match(privacySection, /Control-Shift-L/);
+  assert.match(privacySection, /revokes that host permission/i);
 
   assert.match(markup, /On iPhone\? Send this link to your Mac/);
   assert.ok(demoSection, "missing #demo section in docs/index.html");
