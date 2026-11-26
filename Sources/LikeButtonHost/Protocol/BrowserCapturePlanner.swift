@@ -27,12 +27,20 @@ package enum BrowserCapturePlanner {
         case .listReactions(let knownRevision):
             return .listReactions(knownRevision: knownRevision)
 
-        case .save(let identifier, let kind, let url, let text, let pageURL, let pageTitle):
+        case .save(let identifier, let kind, let url, let rawTitle, let text, let pageURL, let pageTitle, let media):
             // Nothing is saved by hand under an external reaction: it is no one's to choose.
             let chosen = try reaction(named: identifier, among: reactions().filter { !$0.isExternal })
             return .save(
                 reaction: chosen,
-                plan: try plan(kind: kind, url: url, text: text, pageURL: pageURL, pageTitle: pageTitle)
+                plan: try plan(
+                    kind: kind,
+                    url: url,
+                    title: rawTitle,
+                    text: text,
+                    pageURL: pageURL,
+                    pageTitle: pageTitle,
+                    media: media
+                )
             )
 
         case .recordExternalReaction(let identifier, let url, let title, let pageURL, let pageTitle, let media, let text):
@@ -63,9 +71,14 @@ package enum BrowserCapturePlanner {
             guard let counting else { throw BrowserRequestError.missingCounting }
             return .setCountingSeen(counting)
 
-        case .setReactionBarOrientation(let orientation):
-            guard let orientation else { throw BrowserRequestError.missingOrientation }
-            return .setReactionBarOrientation(orientation)
+        case .setCaptureBarConfiguration(let patch):
+            guard let patch, !patch.isEmpty else {
+                throw BrowserRequestError.missingCaptureBarConfiguration
+            }
+            if let hostRule = patch.hostRule, CaptureBarConfiguration.normalizeHost(hostRule.host) == nil {
+                throw BrowserRequestError.invalidHostRule
+            }
+            return .setCaptureBarConfiguration(patch)
 
         case .noteCopy(let pageURL, let pageTitle, let time):
             return .noteCopy(try pageCopy(pageURL: pageURL, pageTitle: pageTitle, time: time))
@@ -100,40 +113,52 @@ package enum BrowserCapturePlanner {
     private static func plan(
         kind: BrowserRequest.Kind?,
         url: String?,
+        title rawTitle: String?,
         text: String?,
         pageURL rawPageURL: String?,
-        pageTitle rawPageTitle: String?
+        pageTitle rawPageTitle: String?,
+        media sentMedia: [BrowserRequest.Media]?
     ) throws -> BrowserCapturePlan {
         guard let kind else { throw BrowserRequestError.missingKind }
         let pageURL = rawPageURL.flatMap(webAddress)
         let pageTitle = rawPageTitle.flatMap(title)
+        let explicitTitle = rawTitle.flatMap(title)
 
         switch kind {
         case .page:
-            guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: pageTitle))
+            let destination = url.flatMap(webAddress) ?? pageURL
+            guard let destination else { throw BrowserRequestError.unsupportedAddress }
+            return .capture(Capture(content: .link(destination), sourceURL: destination, title: explicitTitle ?? pageTitle))
 
         case .link:
             guard let string = url else { throw BrowserRequestError.missingContent }
             guard let parsedURL = webAddress(string) else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(parsedURL), pageURL: pageURL, pageTitle: pageTitle))
+            return .capture(Capture(content: .link(parsedURL), title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle))
 
         case .text:
             let trimmed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { throw BrowserRequestError.missingContent }
             return .capture(
-                Capture(content: .text(String(trimmed.prefix(maximumTextLength))), pageURL: pageURL, pageTitle: pageTitle)
+                Capture(
+                    content: .text(String(trimmed.prefix(maximumTextLength))),
+                    title: explicitTitle,
+                    pageURL: pageURL,
+                    pageTitle: pageTitle
+                )
             )
 
         case .image:
             guard let string = url else { throw BrowserRequestError.missingContent }
             if let parsedURL = webAddress(string) {
-                return .download(BrowserMediaDownload(media: .image, url: parsedURL, pageURL: pageURL, pageTitle: pageTitle))
+                return .download(BrowserMediaDownload(
+                    media: .image, url: parsedURL, title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle
+                ))
             }
             if let inline = inlineImage(string) {
                 return .capture(
                     Capture(
                         content: .image(inline.data, typeIdentifier: inline.typeIdentifier),
+                        title: explicitTitle,
                         pageURL: pageURL,
                         pageTitle: pageTitle
                     )
@@ -141,17 +166,49 @@ package enum BrowserCapturePlanner {
             }
             // An image the application cannot reach, such as a `blob:` address: keep the page instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: explicitTitle ?? pageTitle))
 
         case .video:
             guard let string = url else { throw BrowserRequestError.missingContent }
             if let parsedURL = webAddress(string) {
-                return .download(BrowserMediaDownload(media: .video, url: parsedURL, pageURL: pageURL, pageTitle: pageTitle))
+                return .download(BrowserMediaDownload(
+                    media: .video, url: parsedURL, title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle
+                ))
             }
             // A streamed video has a `blob:` address, which names nothing outside the
             // browser: keep the page it plays on instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: explicitTitle ?? pageTitle))
+
+        case .post:
+            guard let string = url else { throw BrowserRequestError.missingContent }
+            guard let postURL = webAddress(string) else { throw BrowserRequestError.unsupportedAddress }
+            var downloads: [BrowserMediaDownload] = []
+            for each in sentMedia ?? [] where downloads.count < ExternalReaction.maximumCopyCount {
+                let mediaKind: BrowserMedia
+                switch each.kind {
+                case .image: mediaKind = .image
+                case .video: mediaKind = .video
+                case .link, .text, .page, .post: continue
+                }
+                guard let mediaURL = webAddress(each.url),
+                      !downloads.contains(where: { $0.url == mediaURL })
+                else { continue }
+                downloads.append(BrowserMediaDownload(
+                    media: mediaKind, url: mediaURL, title: explicitTitle, pageURL: postURL, pageTitle: nil
+                ))
+            }
+            let trimmedText = text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.isEmpty ? nil : String($0.prefix(maximumTextLength)) }
+            let referringPageURL = pageURL == postURL ? nil : pageURL
+            return .post(BrowserPostCapture(
+                url: postURL,
+                title: explicitTitle,
+                pageURL: referringPageURL,
+                pageTitle: referringPageURL == nil ? nil : pageTitle,
+                media: downloads,
+                text: trimmedText
+            ))
         }
     }
 
@@ -229,7 +286,7 @@ package enum BrowserCapturePlanner {
             switch each.kind {
             case .image: kind = .image
             case .video: kind = .video
-            case .link, .text, .page: continue
+            case .link, .text, .page, .post: continue
             }
             guard let mediaURL = webAddress(each.url).flatMap({ external.copy(of: kind, at: $0) }),
                   !media.contains(where: { $0.url == mediaURL })

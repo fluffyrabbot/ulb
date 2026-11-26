@@ -105,10 +105,40 @@ import LikeButtonCore
         #expect(fallbackReply.ok)
         #expect(fallbackReply.saved == "link")
 
-        #expect(changes.values.count == 3)
+        // Saving a structured post downloads media first, falling back to text, then link.
+        let postWithImageReply = await dispatcher.dispatch(BrowserRequest(payload: .save(
+            reaction: likeID,
+            kind: .post,
+            url: "https://x.com/NASA/status/1001",
+            title: "NASA on X: \"Photo\"",
+            text: "Launch photo",
+            pageURL: "https://x.com/home",
+            pageTitle: "Home / X",
+            media: [.init(kind: .image, url: "https://example.com/photo.png")]
+        )))
+        #expect(postWithImageReply.ok)
+        #expect(postWithImageReply.saved == "image")
+
+        let postWithTextFallback = await dispatcher.dispatch(BrowserRequest(payload: .save(
+            reaction: likeID,
+            kind: .post,
+            url: "https://x.com/NASA/status/1002",
+            title: "NASA on X: \"Words\"",
+            text: "Plain post body",
+            pageURL: "https://x.com/home",
+            pageTitle: "Home / X",
+            media: [.init(kind: .image, url: "https://example.com/missing.png")]
+        )))
+        #expect(postWithTextFallback.ok)
+        #expect(postWithTextFallback.saved == "text")
+
+        #expect(changes.values.count == 5)
         let savedItems = try temporary.store.items()
-        #expect(savedItems.count == 3)
+        #expect(savedItems.count == 5)
         #expect(savedItems.allSatisfy { $0.provenance.application == browser })
+        let savedPostText = try #require(savedItems.first { $0.payload == .text("Plain post body") })
+        #expect(savedPostText.provenance.title == "NASA on X: \"Words\"")
+        #expect(savedPostText.provenance.pageURL?.absoluteString == "https://x.com/NASA/status/1002")
     }
 
     @Test func dispatchesExternalReactionRecordWithdrawAndRecordingSwitch() async throws {

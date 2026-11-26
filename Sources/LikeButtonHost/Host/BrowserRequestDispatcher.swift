@@ -158,7 +158,7 @@ package struct BrowserRequestDispatcher: Sendable {
         case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction:
             needsStore = true
         case .setExternalReactionRecorded, .setRecording, .countSeen, .setCountingSeen,
-             .setReactionBarOrientation, .noteCopy, .setNotingClipboardOrigin:
+             .setCaptureBarConfiguration, .noteCopy, .setNotingClipboardOrigin:
             needsStore = false
         }
 
@@ -297,7 +297,7 @@ package struct BrowserRequestDispatcher: Sendable {
             recordsExternalReactions: choice.isRecording,
             includedExternalReactions: choice.included.map(\.rawValue).sorted(),
             countsPostsSeen: choice.countsPostsSeen,
-            reactionBarOrientation: currentSettings.reactionBarOrientation,
+            captureBar: currentSettings.captureBar,
             notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil
         )
         return result
@@ -423,8 +423,8 @@ package struct BrowserRequestDispatcher: Sendable {
         case .setCountingSeen(let counting):
             return mutateSettings(current: currentSettings) { $0.countsPostsSeen = counting }
 
-        case .setReactionBarOrientation(let orientation):
-            return mutateSettings(current: currentSettings) { $0.reactionBarOrientation = orientation }
+        case .setCaptureBarConfiguration(let patch):
+            return mutateSettings(current: currentSettings) { $0.captureBar.apply(patch) }
 
         case .noteCopy(var copy):
             guard supportsClipboardOrigin, currentSettings.notesClipboardOrigin else {
@@ -440,6 +440,19 @@ package struct BrowserRequestDispatcher: Sendable {
         }
     }
 
+    /// Downloads multiple media assets in parallel while preserving original ordering.
+    private func fetchMedia(_ downloads: [BrowserMediaDownload]) async -> [DownloadedMedia?] {
+        let downloader = downloader
+        return await withTaskGroup(of: (Int, DownloadedMedia?).self) { group in
+            for (index, download) in downloads.enumerated() {
+                group.addTask { (index, await downloader.fetch(download)) }
+            }
+            var results = [DownloadedMedia?](repeating: nil, count: downloads.count)
+            for await (index, result) in group { results[index] = result }
+            return results
+        }
+    }
+
     /// Records an external reaction that was given. One already on record is left as it
     /// is, and the reply then names nothing stored.
     ///
@@ -451,15 +464,7 @@ package struct BrowserRequestDispatcher: Sendable {
         var downloadDirectories: [URL] = []
         defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
         if !event.media.isEmpty, !store.isOnRecord(event.subject, of: event.externalReaction) {
-            let downloader = downloader
-            let fetched = await withTaskGroup(of: (Int, DownloadedMedia?).self) { group in
-                for (index, download) in event.media.enumerated() {
-                    group.addTask { (index, await downloader.fetch(download)) }
-                }
-                var results = [DownloadedMedia?](repeating: nil, count: event.media.count)
-                for await (index, result) in group { results[index] = result }
-                return results
-            }
+            let fetched = await fetchMedia(event.media)
             for (download, result) in zip(event.media, fetched) {
                 switch result {
                 case .image(let data, let typeIdentifier):
@@ -501,26 +506,68 @@ package struct BrowserRequestDispatcher: Sendable {
     }
 
     private func save(plan: BrowserCapturePlan, reaction: Reaction, in store: ItemStore) async throws -> BrowserReply {
-        let capture: Capture
-        var downloadDirectory: URL?
-        defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }
+        var downloadDirectories: [URL] = []
+        defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
+
+        let captures: [Capture]
         switch plan {
         case .capture(let planned):
-            capture = planned
+            captures = [planned]
         case .download(let download):
             switch await downloader.fetch(download) {
             case .image(let data, let typeIdentifier):
-                capture = download.capture(data: data, typeIdentifier: typeIdentifier)
+                captures = [download.capture(data: data, typeIdentifier: typeIdentifier)]
             case .video(let file):
-                // The store copies the file; the downloader's directory goes when this returns.
-                downloadDirectory = file.deletingLastPathComponent()
-                capture = download.capture(file: file)
+                downloadDirectories.append(file.deletingLastPathComponent())
+                captures = [download.capture(file: file)]
             case nil:
-                capture = download.fallback
+                captures = [download.fallback]
             }
+        case .post(let post):
+            var postCaptures: [Capture] = []
+            if !post.media.isEmpty {
+                let fetched = await fetchMedia(post.media)
+                for (download, result) in zip(post.media, fetched) {
+                    switch result {
+                    case .image(let data, let typeIdentifier):
+                        postCaptures.append(download.capture(data: data, typeIdentifier: typeIdentifier))
+                    case .video(let file):
+                        downloadDirectories.append(file.deletingLastPathComponent())
+                        postCaptures.append(download.capture(file: file))
+                    case nil:
+                        break
+                    }
+                }
+            }
+            if postCaptures.isEmpty {
+                if let text = post.text {
+                    postCaptures.append(Capture(
+                        content: .text(text),
+                        sourceURL: post.url,
+                        title: post.title,
+                        pageURL: post.url,
+                        pageTitle: nil
+                    ))
+                } else {
+                    postCaptures.append(Capture(
+                        content: .link(post.url),
+                        sourceURL: post.url,
+                        title: post.title,
+                        pageURL: post.pageURL,
+                        pageTitle: post.pageTitle
+                    ))
+                }
+            }
+            captures = postCaptures
         }
-        let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application)
+
+        let date = Date()
+        var savedItems: [Item] = []
+        for capture in captures {
+            let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application, date: date)
+            savedItems.append(item)
+        }
         itemsDidChange(store.rootDirectory, reaction)
-        return BrowserReply(ok: true, saved: Self.stored(item.payload))
+        return BrowserReply(ok: true, saved: savedItems.first.map { Self.stored($0.payload) })
     }
 }

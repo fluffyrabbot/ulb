@@ -7,7 +7,7 @@ import LikeButtonCore
 /// mutations refuse to overwrite corrupt files so bad disk state cannot silently wipe
 /// settings.
 package struct HostSettings: Codable, Equatable, Sendable {
-    package static let currentVersion = 3
+    package static let currentVersion = 4
 
     package var version = Self.currentVersion
     package var storeDirectory: String? = nil
@@ -16,7 +16,7 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var recordsExternalReactions: Bool = true
     package var excludedExternalReactions: [String] = []
     package var countsPostsSeen: Bool = false
-    package var reactionBarOrientation: Orientation = .horizontal
+    package var captureBar: CaptureBarConfiguration = .default
     package var notesClipboardOrigin: Bool = false
     package var linkIndexingEnabled: Bool = false
 
@@ -27,14 +27,13 @@ package struct HostSettings: Codable, Equatable, Sendable {
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
         storeDirectory = try container.decodeIfPresent(String.self, forKey: .storeDirectory)
         storeDirectoryBookmark = try container.decodeIfPresent(Data.self, forKey: .storeDirectoryBookmark)
-        // Unknown future styles or orientations fall back to defaults while keeping other settings intact.
+        // Unknown future styles or capture-bar values fall back to defaults while keeping other settings intact.
         symbolStyle = (try? container.decodeIfPresent(String.self, forKey: .symbolStyle))
             .flatMap(SymbolStyle.init(rawValue:)) ?? .emoji
         recordsExternalReactions = try container.decodeIfPresent(Bool.self, forKey: .recordsExternalReactions) ?? true
         excludedExternalReactions = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
         countsPostsSeen = try container.decodeIfPresent(Bool.self, forKey: .countsPostsSeen) ?? false
-        reactionBarOrientation = (try? container.decodeIfPresent(String.self, forKey: .reactionBarOrientation))
-            .flatMap(Orientation.init(rawValue:)) ?? .horizontal
+        captureBar = (try? container.decodeIfPresent(CaptureBarConfiguration.self, forKey: .captureBar)) ?? .default
         notesClipboardOrigin = try container.decodeIfPresent(Bool.self, forKey: .notesClipboardOrigin) ?? false
         linkIndexingEnabled = try container.decodeIfPresent(Bool.self, forKey: .linkIndexingEnabled) ?? false
     }

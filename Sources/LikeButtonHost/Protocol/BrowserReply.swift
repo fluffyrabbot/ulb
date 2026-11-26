@@ -16,8 +16,8 @@ package struct HostState: Codable, Sendable, Equatable {
     package var includedExternalReactions: [String]
     /// Whether the application counts posts seen on sites.
     package var countsPostsSeen: Bool
-    /// Whether the reaction bar in the browser is laid out horizontally or vertically.
-    package var reactionBarOrientation: Orientation
+    /// Unified pointer capture bar configuration shared between desktop and browser.
+    package var captureBar: CaptureBarConfiguration
     /// Whether the application notes clipboard origin on macOS; nil on headless hosts.
     package var notesClipboardOrigin: Bool?
 
@@ -27,7 +27,7 @@ package struct HostState: Codable, Sendable, Equatable {
         recordsExternalReactions: Bool = true,
         includedExternalReactions: [String] = [],
         countsPostsSeen: Bool = false,
-        reactionBarOrientation: Orientation = .horizontal,
+        captureBar: CaptureBarConfiguration = .default,
         notesClipboardOrigin: Bool? = nil
     ) {
         self.revision = revision
@@ -35,7 +35,7 @@ package struct HostState: Codable, Sendable, Equatable {
         self.recordsExternalReactions = recordsExternalReactions
         self.includedExternalReactions = includedExternalReactions
         self.countsPostsSeen = countsPostsSeen
-        self.reactionBarOrientation = reactionBarOrientation
+        self.captureBar = captureBar
         self.notesClipboardOrigin = notesClipboardOrigin
     }
 }

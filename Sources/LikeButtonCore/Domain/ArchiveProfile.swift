@@ -46,6 +46,7 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
     public let buttonOrientation: Orientation
     public let clickBehavior: ButtonClickBehavior
     public let recordingChoice: RecordingChoice
+    public let captureBar: CaptureBarConfiguration
     public let notesClipboardOrigin: Bool
     public let historyLayout: HistoryLayout
     public let historyGrouping: HistoryGrouping
@@ -63,6 +64,7 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
         buttonOrientation: Orientation,
         clickBehavior: ButtonClickBehavior,
         recordingChoice: RecordingChoice,
+        captureBar: CaptureBarConfiguration = .default,
         notesClipboardOrigin: Bool,
         historyLayout: HistoryLayout,
         historyGrouping: HistoryGrouping,
@@ -79,6 +81,7 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
         self.buttonOrientation = buttonOrientation
         self.clickBehavior = clickBehavior
         self.recordingChoice = recordingChoice
+        self.captureBar = captureBar
         self.notesClipboardOrigin = notesClipboardOrigin
         self.historyLayout = historyLayout
         self.historyGrouping = historyGrouping
@@ -127,6 +130,7 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
             buttonOrientation: .vertical,
             clickBehavior: .openHistory,
             recordingChoice: .recording(only: [.saveOnPinterest, .bookmarkOnX, .saveOnBluesky]),
+            captureBar: CaptureBarConfiguration(siteScope: .allSites, availability: .contentOnly, orientation: .vertical),
             notesClipboardOrigin: false,
             historyLayout: .grid,
             historyGrouping: .site,

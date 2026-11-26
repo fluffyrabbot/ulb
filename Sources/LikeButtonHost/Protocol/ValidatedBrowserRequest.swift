@@ -5,6 +5,7 @@ import LikeButtonCore
 package struct BrowserMediaDownload: Sendable, Equatable {
     package let media: BrowserMedia
     package let url: URL
+    package let title: String?
     /// The page the image or video was on.
     package let pageURL: URL?
     package let pageTitle: String?
@@ -12,10 +13,16 @@ package struct BrowserMediaDownload: Sendable, Equatable {
     package let externalReaction: ExternalReaction?
 
     package init(
-        media: BrowserMedia, url: URL, pageURL: URL?, pageTitle: String?, externalReaction: ExternalReaction? = nil
+        media: BrowserMedia,
+        url: URL,
+        title: String? = nil,
+        pageURL: URL?,
+        pageTitle: String?,
+        externalReaction: ExternalReaction? = nil
     ) {
         self.media = media
         self.url = url
+        self.title = title
         self.pageURL = pageURL
         self.pageTitle = pageTitle
         self.externalReaction = externalReaction
@@ -31,7 +38,7 @@ package struct BrowserMediaDownload: Sendable, Equatable {
     /// The capture for a fetched video. `file` is one the application itself wrote:
     /// a request never names a file.
     package func capture(file: URL) -> Capture {
-        Capture(content: .file(file), sourceURL: url, pageURL: pageURL, pageTitle: pageTitle)
+        Capture(content: .file(file), sourceURL: url, title: title, pageURL: pageURL, pageTitle: pageTitle)
     }
 
     /// The capture for a fetched image's bytes.
@@ -39,6 +46,7 @@ package struct BrowserMediaDownload: Sendable, Equatable {
         Capture(
             content: .image(data, typeIdentifier: typeIdentifier),
             sourceURL: url,
+            title: title,
             pageURL: pageURL,
             pageTitle: pageTitle
         )
@@ -46,7 +54,34 @@ package struct BrowserMediaDownload: Sendable, Equatable {
 
     /// The capture stored when the image or video cannot be fetched: a link to it.
     package var fallback: Capture {
-        Capture(content: .link(url), pageURL: pageURL, pageTitle: pageTitle)
+        Capture(content: .link(url), title: title, pageURL: pageURL, pageTitle: pageTitle)
+    }
+}
+
+/// A structured site post saved directly into a user's button reaction: optional media copies
+/// fetched in parallel, falling back to post words, then to a canonical link.
+package struct BrowserPostCapture: Sendable, Equatable {
+    package let url: URL
+    package let title: String?
+    package let pageURL: URL?
+    package let pageTitle: String?
+    package let media: [BrowserMediaDownload]
+    package let text: String?
+
+    package init(
+        url: URL,
+        title: String? = nil,
+        pageURL: URL? = nil,
+        pageTitle: String? = nil,
+        media: [BrowserMediaDownload] = [],
+        text: String? = nil
+    ) {
+        self.url = url
+        self.title = title
+        self.pageURL = pageURL
+        self.pageTitle = pageTitle
+        self.media = media
+        self.text = text
     }
 }
 
@@ -83,6 +118,7 @@ package struct ExternalReactionEvent: Sendable, Equatable {
 package enum BrowserCapturePlan: Sendable, Equatable {
     case capture(Capture)
     case download(BrowserMediaDownload)
+    case post(BrowserPostCapture)
 }
 
 /// A validated browser request ready for execution by the native messaging host.
@@ -95,7 +131,7 @@ package enum ValidatedBrowserRequest: Sendable, Equatable {
     case setRecording(Bool)
     case countSeen([SeenCount])
     case setCountingSeen(Bool)
-    case setReactionBarOrientation(Orientation)
+    case setCaptureBarConfiguration(CaptureBarConfiguration.Patch)
     /// A copy made on a page. The browser it was made in is the host's to say.
     case noteCopy(PageCopy)
     case setNotingClipboardOrigin(Bool)

@@ -23,65 +23,116 @@ import LikeButtonCore
 
     private func message(_ json: String) -> Data { Data(json.utf8) }
 
-    @Test func aRequestNamesTheOrientationAndOneThatDoesNotIsRefused() throws {
+    @Test func aCaptureBarRequestValidatesPatchFieldsAndRefusesEmptyOrInvalidHostRules() throws {
         let decoded = try JSONDecoder().decode(
-            BrowserRequest.self, from: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#)
+            BrowserRequest.self,
+            from: message(#"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"orientation":"vertical","availability":"content-only","hostRule":{"host":"figma.com","policy":"included"}}}"#)
         )
-        #expect(try BrowserCapturePlanner.validate(decoded, reactions: []) == .setReactionBarOrientation(.vertical))
-        let unsaid = try JSONDecoder().decode(BrowserRequest.self, from: message(#"{"version":2,"action":"set-reaction-bar-orientation"}"#))
-        #expect(throws: BrowserRequestError.missingOrientation) { try BrowserCapturePlanner.validate(unsaid, reactions: []) }
+        #expect(try BrowserCapturePlanner.validate(decoded, reactions: []) == .setCaptureBarConfiguration(.init(
+            availability: .contentOnly,
+            orientation: .vertical,
+            hostRule: .init(host: "figma.com", policy: .included)
+        )))
+
+        let missing = try JSONDecoder().decode(
+            BrowserRequest.self,
+            from: message(#"{"version":2,"action":"set-capture-bar-configuration"}"#)
+        )
+        #expect(throws: BrowserRequestError.missingCaptureBarConfiguration) {
+            try BrowserCapturePlanner.validate(missing, reactions: [])
+        }
+
+        let empty = try JSONDecoder().decode(
+            BrowserRequest.self,
+            from: message(#"{"version":2,"action":"set-capture-bar-configuration","captureBar":{}}"#)
+        )
+        #expect(throws: BrowserRequestError.missingCaptureBarConfiguration) {
+            try BrowserCapturePlanner.validate(empty, reactions: [])
+        }
+
+        let invalidHost = try JSONDecoder().decode(
+            BrowserRequest.self,
+            from: message(#"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"hostRule":{"host":"https://bad/host","policy":"excluded"}}}"#)
+        )
+        #expect(throws: BrowserRequestError.invalidHostRule) {
+            try BrowserCapturePlanner.validate(invalidHost, reactions: [])
+        }
+
         #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(BrowserRequest.self, from: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"diagonal"}"#))
+            try JSONDecoder().decode(
+                BrowserRequest.self,
+                from: message(#"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"orientation":"diagonal"}}"#)
+            )
         }
     }
 
-    @Test func everyReplySaysTheOrientationAndTheBrowserCanChangeIt() async throws {
+    @Test func everyReplyCarriesCaptureBarConfigurationAndTheBrowserCanUpdateIt() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
         let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
-        #expect(listed.state?.reactionBarOrientation == .horizontal)
+        #expect(listed.state?.captureBar == .default)
 
-        let turned = await host.reply(to: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#))
+        let turned = await host.reply(to: message(
+            #"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"orientation":"vertical","availability":"content-only","hostRule":{"host":"example.com","policy":"excluded"}}}"#
+        ))
         #expect(turned.ok)
-        #expect(turned.state?.reactionBarOrientation == .vertical)
+        #expect(turned.state?.captureBar.orientation == .vertical)
+        #expect(turned.state?.captureBar.availability == .contentOnly)
+        #expect(turned.state?.captureBar.enabledTargets == CaptureBarConfiguration.targets(for: .contentOnly))
+        #expect(turned.state?.captureBar.hostRules == ["example.com": .excluded])
+
         let again = await self.host(temporary).reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
-        #expect(again.state?.reactionBarOrientation == .vertical)
-        let refused = await host.reply(to: message(#"{"version":2,"action":"set-reaction-bar-orientation"}"#))
-        #expect(refused.error == BrowserRequestError.missingOrientation.message)
-        #expect(refused.state?.reactionBarOrientation == .vertical)
+        #expect(again.state?.captureBar == turned.state?.captureBar)
+
+        let clearedHost = await host.reply(to: message(
+            #"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"hostRule":{"host":"example.com","policy":null}}}"#
+        ))
+        #expect(clearedHost.ok)
+        #expect(clearedHost.state?.captureBar.hostRules == [:])
+
+        let refused = await host.reply(to: message(#"{"version":2,"action":"set-capture-bar-configuration"}"#))
+        #expect(refused.error == BrowserRequestError.missingCaptureBarConfiguration.message)
+        #expect(refused.state?.captureBar.orientation == .vertical)
         let encoded = try #require(String(data: JSONEncoder().encode(turned), encoding: .utf8))
-        #expect(encoded.contains(#""reactionBarOrientation":"vertical""#))
+        #expect(encoded.contains(#""captureBar""#))
+        #expect(encoded.contains(#""orientation":"vertical""#))
     }
 
-    @Test func unwritableSettingsDirectoryReturnsSettingNotKeptAndPreservesHorizontalDefault() async throws {
+    @Test func unwritableSettingsDirectoryReturnsSettingNotKeptAndPreservesDefaults() async throws {
         let temporary = try TemporaryStore()
         try Data().write(to: settingsFile(temporary).deletingLastPathComponent())
-        let reply = await host(temporary).reply(to: message(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"vertical"}"#))
+        let reply = await host(temporary).reply(to: message(
+            #"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"orientation":"vertical"}}"#
+        ))
         #expect(reply.error == BrowserRequestError.settingNotKept.message)
-        #expect(reply.state?.reactionBarOrientation == .horizontal)
+        #expect(reply.state?.captureBar == .default)
     }
 
-    @Test func orientationAndRecordingShareSettingsFileWithoutClobbering() throws {
+    @Test func captureBarAndRecordingShareSettingsFileWithoutClobbering() throws {
         let temporary = try TemporaryStore()
         let file = settingsFile(temporary)
         let store = HostSettingsStore(file: file)
-        #expect(store.read().reactionBarOrientation == .horizontal)
+        #expect(store.read().captureBar == .default)
 
         try store.mutate { $0.countsPostsSeen = true }
-        try store.mutate { $0.reactionBarOrientation = .vertical }
+        try store.mutate { $0.captureBar.orientation = .vertical }
+        try store.mutate { $0.captureBar.setAvailability(.contentOnly) }
         try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
-        #expect(store.read().reactionBarOrientation == .vertical)
+        #expect(store.read().captureBar.orientation == .vertical)
+        #expect(store.read().captureBar.availability == .contentOnly)
         #expect(store.read().countsPostsSeen)
         #expect(!store.read().recordingChoice.included.contains(.likeOnX))
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-        #expect(written?["reactionBarOrientation"] as? String == "vertical")
+        let writtenBar = written?["captureBar"] as? [String: Any]
+        #expect(writtenBar?["orientation"] as? String == "vertical")
+        #expect(writtenBar?["availability"] as? String == "content-only")
         #expect(written?["version"] as? Int == HostSettings.currentVersion)
 
-        try Data(#"{"version":3,"countsPostsSeen":true,"reactionBarOrientation":"diagonal"}"#.utf8).write(to: file)
-        #expect(store.read().reactionBarOrientation == .horizontal)
+        try Data(#"{"version":4,"countsPostsSeen":true,"captureBar":{"orientation":"diagonal","siteScope":"bogus"}}"#.utf8).write(to: file)
+        #expect(store.read().captureBar == .default)
         #expect(store.read().countsPostsSeen)
         try Data(#"{"version":2,"recordsExternalReactions":false}"#.utf8).write(to: file)
-        #expect(store.read().reactionBarOrientation == .horizontal)
+        #expect(store.read().captureBar == .default)
         #expect(!store.read().recordingChoice.isRecording)
     }
 
@@ -89,8 +140,8 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         let file = settingsFile(temporary)
         let store = HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: file.path(percentEncoded: false)])
-        try store.mutate { $0.reactionBarOrientation = .vertical }
-        #expect(HostSettingsStore(file: file).read().reactionBarOrientation == .vertical)
+        try store.mutate { $0.captureBar.orientation = .vertical }
+        #expect(HostSettingsStore(file: file).read().captureBar.orientation == .vertical)
     }
 
     @Test func concurrentSettingsAndBrowserContactsSerializeWithoutContentionOrClobbering() async throws {
@@ -106,7 +157,7 @@ import LikeButtonCore
                     case 0: try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
                     case 1: try store.mutate { $0.recordingChoice.setIncluded(.likeOnBluesky, false) }
                     case 2: try store.mutate { $0.countsPostsSeen = true }
-                    case 3: try store.mutate { $0.reactionBarOrientation = .vertical }
+                    case 3: try store.mutate { $0.captureBar.orientation = .vertical }
                     case 4: try store.mutate { $0.notesClipboardOrigin = true }
                     default: _ = try store.recordBrowserContact(chrome, at: contactDate)
                     }
@@ -119,7 +170,7 @@ import LikeButtonCore
         #expect(!final.recordingChoice.includes(.likeOnX))
         #expect(!final.recordingChoice.includes(.likeOnBluesky))
         #expect(final.countsPostsSeen)
-        #expect(final.reactionBarOrientation == .vertical)
+        #expect(final.captureBar.orientation == .vertical)
         #expect(final.notesClipboardOrigin)
         #expect(store.browserContacts()["Google Chrome"] == contactDate)
     }

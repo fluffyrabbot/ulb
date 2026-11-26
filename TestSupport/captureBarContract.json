@@ -1,0 +1,84 @@
+{
+  "siteScopes": [
+    "all-sites",
+    "integrated-sites-only",
+    "disabled"
+  ],
+  "availabilities": [
+    "everywhere",
+    "content-only",
+    "media-and-selections",
+    "custom"
+  ],
+  "targetFamilies": [
+    "media",
+    "selection",
+    "posts-and-cards",
+    "links",
+    "blocks",
+    "page"
+  ],
+  "modifierBehaviors": [
+    "suppress-with-option",
+    "require-option",
+    "always"
+  ],
+  "hostPolicies": [
+    "excluded",
+    "included"
+  ],
+  "availabilityPresets": {
+    "everywhere": [
+      "media",
+      "selection",
+      "posts-and-cards",
+      "links",
+      "blocks",
+      "page"
+    ],
+    "content-only": [
+      "media",
+      "selection",
+      "posts-and-cards",
+      "links",
+      "blocks"
+    ],
+    "media-and-selections": [
+      "media",
+      "selection",
+      "links"
+    ]
+  },
+  "defaultExcludedHosts": [
+    "canva.com",
+    "docs.google.com",
+    "excalidraw.com",
+    "figma.com",
+    "github.dev",
+    "miro.com",
+    "overleaf.com",
+    "sheets.google.com",
+    "slides.google.com",
+    "vscode.dev",
+    "www.canva.com",
+    "www.figma.com",
+    "www.overleaf.com"
+  ],
+  "maximumHostRuleCount": 500,
+  "maximumCandidates": 4,
+  "defaults": {
+    "siteScope": "all-sites",
+    "availability": "everywhere",
+    "enabledTargets": [
+      "media",
+      "selection",
+      "posts-and-cards",
+      "links",
+      "blocks",
+      "page"
+    ],
+    "orientation": "horizontal",
+    "modifierBehavior": "suppress-with-option",
+    "hostRules": {}
+  }
+}

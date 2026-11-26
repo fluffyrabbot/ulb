@@ -27,8 +27,10 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     case invalidCount
     case notCounted
     case missingCounting
-    /// A request to lay the reaction bar out does not say how.
-    case missingOrientation
+    /// A request to update the pointer capture bar configuration gave no fields to change.
+    case missingCaptureBarConfiguration
+    /// A host rule in a capture bar configuration patch carried an invalid hostname.
+    case invalidHostRule
     /// A report of a copy does not say when it was made.
     case missingTime
     /// The application does not note where the clipboard came from.
@@ -65,7 +67,8 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
         case .invalidCount: "The count could not be read."
         case .notCounted: "The count of posts seen is turned off in the application, so nothing was counted."
         case .missingCounting: "The request does not say whether to turn the count on or off."
-        case .missingOrientation: "The request does not say whether to lay the reactions out in a row or a column."
+        case .missingCaptureBarConfiguration: "The request does not say how to update the pointer capture bar."
+        case .invalidHostRule: "The host name in the capture bar rule is not valid."
         case .missingTime: "The request does not say when the copy was made."
         case .originNotNoted:
             "Noting where copies come from is turned off in the application, so nothing was noted."

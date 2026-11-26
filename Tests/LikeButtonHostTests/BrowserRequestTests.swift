@@ -19,13 +19,24 @@ import Testing
         reaction: String? = "heart",
         kind: BrowserRequest.Kind? = nil,
         url: String? = nil,
+        title: String? = nil,
         text: String? = nil,
         pageURL: String? = nil,
-        pageTitle: String? = nil
+        pageTitle: String? = nil,
+        media: [BrowserRequest.Media]? = nil
     ) -> BrowserRequest {
         BrowserRequest(
             version: version,
-            payload: .save(reaction: reaction, kind: kind, url: url, text: text, pageURL: pageURL, pageTitle: pageTitle)
+            payload: .save(
+                reaction: reaction,
+                kind: kind,
+                url: url,
+                title: title,
+                text: text,
+                pageURL: pageURL,
+                pageTitle: pageTitle,
+                media: media
+            )
         )
     }
 
@@ -70,11 +81,42 @@ import Testing
 
     @Test func linkKeepsThePageItWasOn() throws {
         let plan = try BrowserCapturePlanner.plan(
-            for: saveRequest(kind: .link, url: "https://other.example/a", pageURL: page, pageTitle: "Cats")
+            for: saveRequest(kind: .link, url: "https://other.example/a", title: "  Next Article ", pageURL: page, pageTitle: "Cats")
         )
         #expect(plan == .capture(
-            Capture(content: .link(URL(string: "https://other.example/a")!), pageURL: pageURL, pageTitle: "Cats")
+            Capture(content: .link(URL(string: "https://other.example/a")!), title: "Next Article", pageURL: pageURL, pageTitle: "Cats")
         ))
+
+        let postPlan = try BrowserCapturePlanner.plan(
+            for: saveRequest(
+                kind: .post,
+                url: "https://x.com/NASA/status/2123520987698270687",
+                title: "NASA on X: \"Liftoff\"",
+                text: "Liftoff from the pad",
+                pageURL: "https://x.com/home",
+                pageTitle: "Home / X",
+                media: [
+                    .init(kind: .image, url: "https://pbs.twimg.com/media/one?name=orig"),
+                    .init(kind: .image, url: "https://pbs.twimg.com/media/one?name=orig"),
+                    .init(kind: .link, url: "https://example.com/ignored"),
+                ]
+            )
+        )
+        let postURL = URL(string: "https://x.com/NASA/status/2123520987698270687")!
+        #expect(postPlan == .post(BrowserPostCapture(
+            url: postURL,
+            title: "NASA on X: \"Liftoff\"",
+            pageURL: URL(string: "https://x.com/home"),
+            pageTitle: "Home / X",
+            media: [BrowserMediaDownload(
+                media: .image,
+                url: URL(string: "https://pbs.twimg.com/media/one?name=orig")!,
+                title: "NASA on X: \"Liftoff\"",
+                pageURL: postURL,
+                pageTitle: nil
+            )],
+            text: "Liftoff from the pad"
+        )))
     }
 
     @Test func selectedTextIsTrimmedAndCapped() throws {

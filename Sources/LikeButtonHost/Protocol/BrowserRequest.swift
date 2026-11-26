@@ -31,9 +31,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         /// Asks to turn the count of posts seen on or off, as the switch in the browser
         /// does. The setting is the application's; the reply says how it stands.
         case setCountingSeen = "set-counting-seen"
-        /// Asks to lay the reaction bar out in a row or a column, as the choice in the
-        /// browser does. The setting is the application's; the reply says how it stands.
-        case setReactionBarOrientation = "set-reaction-bar-orientation"
+        /// Asks to update the unified pointer capture bar configuration in the application.
+        case setCaptureBarConfiguration = "set-capture-bar-configuration"
         /// Reports that the person copied something on a page: where and when, and
         /// never what. Only while the application notes where the clipboard came from,
         /// which is the application's setting; the reply says how it stands.
@@ -46,7 +45,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
 
     /// What the person reacted to.
     package enum Kind: String, Codable, Sendable, CaseIterable {
-        case image, video, link, text, page
+        case image, video, link, text, page, post
     }
 
     /// A picture or video named by its address.
@@ -78,7 +77,16 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
     /// Tagged per-action request payload, encoding only the fields valid for that action.
     package enum Payload: Sendable, Equatable {
         case listReactions(knownRevision: String?)
-        case save(reaction: String?, kind: Kind?, url: String?, text: String?, pageURL: String?, pageTitle: String?)
+        case save(
+            reaction: String?,
+            kind: Kind?,
+            url: String?,
+            title: String? = nil,
+            text: String?,
+            pageURL: String?,
+            pageTitle: String?,
+            media: [Media]? = nil
+        )
         case recordExternalReaction(
             externalReaction: String?, url: String?, title: String?, pageURL: String?, pageTitle: String?,
             media: [Media]?, text: String?
@@ -90,7 +98,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case setRecording(recorded: Bool?)
         case countSeen(counts: [CountEntry]?)
         case setCountingSeen(counting: Bool?)
-        case setReactionBarOrientation(orientation: Orientation?)
+        case setCaptureBarConfiguration(captureBar: CaptureBarConfiguration.Patch?)
         case noteCopy(pageURL: String?, pageTitle: String?, time: Double?)
         case setNotingClipboardOrigin(noting: Bool?)
 
@@ -104,7 +112,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             case .setRecording: .setRecording
             case .countSeen: .countSeen
             case .setCountingSeen: .setCountingSeen
-            case .setReactionBarOrientation: .setReactionBarOrientation
+            case .setCaptureBarConfiguration: .setCaptureBarConfiguration
             case .noteCopy: .noteCopy
             case .setNotingClipboardOrigin: .setNotingClipboardOrigin
             }
@@ -128,9 +136,9 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         /// The identifier of the chosen reaction; required for `save`.
         case reaction
         case kind
-        /// The address of the image, video or link, or of what an external reaction was given to.
+        /// The address of the image, video, link, post, or external reaction subject.
         case url
-        /// The selected text.
+        /// Selected text, semantic block text, or post body words.
         case text
         case pageURL
         case pageTitle
@@ -140,18 +148,16 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         /// Whether the external reaction, or with `set-recording` any at all, is to be
         /// recorded; required for `set-external-reaction-recorded` and `set-recording`.
         case recorded
-        /// What an external reaction was given to is called, as its page names it.
+        /// Explicit title for a saved candidate or external reaction subject.
         case title
-        /// The pictures and videos of what an external reaction was given to, which its
-        /// record keeps copies of (see `ExternalReaction.copy(of:at:)`). With these, `text`
-        /// is the words of the post the reaction was given to.
+        /// Pictures and videos attached to a saved post or external reaction.
         case media
         /// Multiple daily/per-site counts sent together in one `count-seen` batch request.
         case counts
         /// Whether posts seen are to be counted; required for `set-counting-seen`.
         case counting
-        /// The orientation to lay the reaction bar out in; required for `set-reaction-bar-orientation`.
-        case orientation
+        /// Partial update to the pointer capture bar configuration; required for `set-capture-bar-configuration`.
+        case captureBar
         /// When a copy was made, in milliseconds since 1970 on the person's own clock;
         /// required for `note-copy`.
         case time
@@ -173,9 +179,11 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
                 reaction: try container.decodeIfPresent(String.self, forKey: .reaction),
                 kind: try container.decodeIfPresent(Kind.self, forKey: .kind),
                 url: try container.decodeIfPresent(String.self, forKey: .url),
+                title: try container.decodeIfPresent(String.self, forKey: .title),
                 text: try container.decodeIfPresent(String.self, forKey: .text),
                 pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
-                pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle)
+                pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle),
+                media: try container.decodeIfPresent([Media].self, forKey: .media)
             )
         case .recordExternalReaction:
             payload = .recordExternalReaction(
@@ -206,8 +214,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             payload = .countSeen(counts: try container.decodeIfPresent([CountEntry].self, forKey: .counts))
         case .setCountingSeen:
             payload = .setCountingSeen(counting: try container.decodeIfPresent(Bool.self, forKey: .counting))
-        case .setReactionBarOrientation:
-            payload = .setReactionBarOrientation(orientation: try container.decodeIfPresent(Orientation.self, forKey: .orientation))
+        case .setCaptureBarConfiguration:
+            payload = .setCaptureBarConfiguration(
+                captureBar: try container.decodeIfPresent(CaptureBarConfiguration.Patch.self, forKey: .captureBar)
+            )
         case .noteCopy:
             payload = .noteCopy(
                 pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
@@ -227,13 +237,15 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         switch payload {
         case .listReactions(let knownRevision):
             try container.encodeIfPresent(knownRevision, forKey: .knownRevision)
-        case .save(let reaction, let kind, let url, let text, let pageURL, let pageTitle):
+        case .save(let reaction, let kind, let url, let title, let text, let pageURL, let pageTitle, let media):
             try container.encodeIfPresent(reaction, forKey: .reaction)
             try container.encodeIfPresent(kind, forKey: .kind)
             try container.encodeIfPresent(url, forKey: .url)
+            try container.encodeIfPresent(title, forKey: .title)
             try container.encodeIfPresent(text, forKey: .text)
             try container.encodeIfPresent(pageURL, forKey: .pageURL)
             try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
+            try container.encodeIfPresent(media, forKey: .media)
         case .recordExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle, let media, let text):
             try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
             try container.encodeIfPresent(url, forKey: .url)
@@ -257,8 +269,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(counts, forKey: .counts)
         case .setCountingSeen(let counting):
             try container.encodeIfPresent(counting, forKey: .counting)
-        case .setReactionBarOrientation(let orientation):
-            try container.encodeIfPresent(orientation, forKey: .orientation)
+        case .setCaptureBarConfiguration(let captureBar):
+            try container.encodeIfPresent(captureBar, forKey: .captureBar)
         case .noteCopy(let pageURL, let pageTitle, let time):
             try container.encodeIfPresent(pageURL, forKey: .pageURL)
             try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
