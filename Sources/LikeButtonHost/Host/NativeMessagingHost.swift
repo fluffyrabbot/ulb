@@ -1,5 +1,8 @@
 import Foundation
 import LikeButtonCore
+#if canImport(Dispatch)
+import Dispatch
+#endif
 #if os(Windows)
 import CWindowsHost
 #endif
@@ -344,17 +347,60 @@ package struct NativeMessagingHost: Sendable {
         return bundle
     }
 
-    /// Answers every message on `input` until it ends. Returns the process exit status.
-    package func run(input: FileHandle, output: FileHandle) async -> Int32 {
-        do {
-            while let message = try NativeMessageFraming.readMessage(from: input) {
-                let reply = await reply(to: message)
-                try output.write(contentsOf: NativeMessageFraming.frame(Self.encode(reply)))
+    private struct UncheckedSendableBox<Value>: @unchecked Sendable {
+        let value: Value
+    }
+
+    private final class ReplySlot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var reply: BrowserReply?
+
+        func store(_ reply: BrowserReply) {
+            lock.withLock { self.reply = reply }
+        }
+
+        func take() -> BrowserReply? {
+            lock.withLock {
+                defer { self.reply = nil }
+                return self.reply
             }
-            return 0
-        } catch {
-            HostLog.error("Native messaging failed: \(String(describing: error))")
-            return 1
+        }
+    }
+
+    /// Answers every message on `input` until it ends. Returns the process exit status.
+    ///
+    /// Blocking stdio reads and writes run on a dedicated POSIX `Thread` so Swift Concurrency's
+    /// cooperative thread pool stays free while waiting for browser input or pipe writes.
+    package func run(input: FileHandle, output: FileHandle) async -> Int32 {
+        let inputBox = UncheckedSendableBox(value: input)
+        let outputBox = UncheckedSendableBox(value: output)
+        let host = self
+        return await withCheckedContinuation { continuation in
+            let thread = Thread {
+                let semaphore = DispatchSemaphore(value: 0)
+                let status: Int32
+                do {
+                    while let message = try NativeMessageFraming.readMessage(from: inputBox.value) {
+                        let slot = ReplySlot()
+                        Task.detached {
+                            slot.store(await host.reply(to: message))
+                            semaphore.signal()
+                        }
+                        semaphore.wait()
+                        guard let reply = slot.take() else {
+                            throw CocoaError(.coderValueNotFound)
+                        }
+                        try outputBox.value.write(contentsOf: NativeMessageFraming.frame(Self.encode(reply)))
+                    }
+                    status = 0
+                } catch {
+                    HostLog.error("Native messaging failed: \(String(describing: error))")
+                    status = 1
+                }
+                continuation.resume(returning: status)
+            }
+            thread.name = "\(StoreLocation.reverseDomainName).native-messaging"
+            thread.start()
         }
     }
 
