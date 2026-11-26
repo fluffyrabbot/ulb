@@ -22,12 +22,12 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
 
   Un-reacting on a site moves its record to the Trash while leaving any copy you filed under your own button reactions untouched. Dragging one external reaction onto another in the sidebar groups them visually without merging folders on disk.
 - **Starting setups and shareable reaction sets:** Choose from six non-destructive `ArchiveProfile` presets in Getting Started (`universal-like-button://profile/<id>`) or build a custom button from the 142-entry `ReactionRegistry` (`#set=<code>` / `universal-like-button://set/<code>`). Deep links only preview choices and never mutate your store until confirmed.
-- **Personal Archive Import:** Settings → Archive imports browser bookmarks HTML, X `like.js`, GitHub Stars JSON, and Bluesky Likes JSON with dry-run previews and single-pass URL/subject deduplication.
+- **Personal Archive Import and Export:** Settings → Import & Export imports browser bookmarks HTML, X `like.js`, GitHub Stars JSON, and Bluesky Likes JSON with dry-run previews and single-pass URL/subject deduplication, and hosts optional Pro Markdown/Obsidian export and opt-in link/README indexing controls.
 - **Local AI and CLI access:** Export your history as JSON Lines (`export`) or expose read-only tools over stdio Model Context Protocol (`serve-mcp`) for Claude Desktop, Claude Code, Cursor, or local scripts.
 
 ## Privacy and Permission Model
 
-- **Local files only:** Items live in `~/Universal Like Button` (or your chosen folder). Shared host settings live in `settings.json`, per-browser connection timestamps in `browser-contacts.json`, and optional daily rate tallies in `reaction-rates.json` under Application Support (`~/.config/universal-like-button` on Linux, `%LOCALAPPDATA%\UniversalLikeButton` on Windows). No analytics or telemetry exist; network access occurs only when downloading media you saved or reacted to (and Sparkle appcast checks in signed release builds, toggleable in Settings → General).
+- **Local files only:** Items live in `~/Universal Like Button` (or your chosen folder). Shared host settings live in `settings.json`, per-browser connection timestamps in `browser-contacts.json`, optional daily rate tallies in `reaction-rates.json`, and (when an offline Pro license is activated) the rebuildable `enrichment.sqlite` index under Application Support (`~/.config/universal-like-button` on Linux, `%LOCALAPPDATA%\UniversalLikeButton` on Windows), strictly outside your store folder. No analytics or telemetry exist; network access occurs only when downloading media you saved or reacted to, when you explicitly opt in to link/README indexing (off by default), or for Sparkle appcast checks in signed release builds (toggleable in Settings → General).
 - **Explicit browser registration:** Launching the app never writes browser manifests behind your back. Click **Register with Browsers** in Getting Started or **Register** in Settings → Browser to install native messaging manifests for installed Chromium browsers, and **Unregister** (or `like-button-host uninstall`) to remove them. If an already-registered `.app` moves on disk, launch refreshes its manifest path automatically.
 - **Scoped extension access:** Static content scripts run only on X, YouTube, Reddit, GitHub, Bluesky, and Pinterest, and never run in Incognito/private windows. Right-click reaction bars on other sites use `optional_host_permissions` (`http://*/*`, `https://*/*`), requested only when you opt in on the welcome page or popup; turning **On every site** off in the popup revokes that host permission via `chrome.permissions.remove`. Without it, right-click context menus still work everywhere via `contextMenus` and on-click `activeTab`.
 - **No background polling:** Neither the macOS app nor the browser extension runs periodic polling loops while idle. **Note where copies come from** (off by default) checks `NSPasteboard.changeCount` only when application focus changes or a clipboard save occurs, never reading clipboard contents until you save. **Count posts seen** (off by default) deduplicates daily impressions in volatile `storage.session` using 64-bit FNV-1a digests (capped at 10,000 keys/day) rather than storing post URLs, flushing only aggregate daily counts to `reaction-rates.json`.
@@ -118,31 +118,32 @@ claude mcp add universal-like-button -- \
 
 `serve-mcp` exposes three read-only tools over stdio JSON-RPC 2.0 and marks saved web content as untrusted data rather than instructions:
 - `reactions`: lists button and external reactions with item counts plus *Given Elsewhere* groups.
-- `items`: searches items newest-first by `words`, `reaction` or `group`, `kind`, `site`, `application`, `since`, `until`, `limit` (default 25, max 200), and `offset`, returning `total`, `matchedFields`, and match `snippet`.
-- `item`: reads a single item by `id`, returning full text and inline image bytes (PNG/JPEG/GIF/WebP up to 3 MB unless `includeImage` is `false`).
+- `items`: searches items newest-first by `words`, `reaction` or `group`, `kind`, `site`, `application`, `since`, `until`, `limit` (default 25, max 200), and `offset`, returning `total`, `matchedFields`, and match `snippet` (including OCR and opt-in extracted link text when Pro enrichment is active).
+- `item`: reads a single item by `id`, returning full text, optional `ocrText` and bounded delimited `extractedLinkText` when available, and inline image bytes (PNG/JPEG/GIF/WebP up to 3 MB unless `includeImage` is `false` or the image is evicted/dataless in cloud storage).
 
 ## Repository Layout
 
 | Path | Purpose |
 | --- | --- |
-| `Sources/LikeButtonCore` | Cross-platform domain models, folder store (`ItemStore`), OS locks, extended attributes / NTFS streams, archive importers, query/session clustering, Tabler TrueType outline parser, Fluent UI Emoji vector shapes, and `ProCapabilities` extension point. |
+| `Sources/LikeButtonCore` | Cross-platform domain models, folder store (`ItemStore`), `FileAvailability`, `Ed25519PublicKeyValidation`, OS locks, extended attributes / NTFS streams, archive importers, query/session clustering, Tabler TrueType outline parser, Fluent UI Emoji vector shapes, and `ProCapabilities` extension points (`EnrichmentReading`, `LicenseProviding`, `StoreIndexing`, `MarkdownExporting`). |
+| `Sources/SafeFetch` | SSRF- and DNS-pinning-hardened HTTP fetcher (`SafeWebFetcher`, `SafeAddressValidator`, `SafeHTTPTransport`) shared by `MediaDownloader` and optional Pro link/README indexing. |
 | `Sources/CLinuxFileSystem` | Minimal C shim exposing Linux `renameat2` (`RENAME_NOREPLACE`). |
 | `Sources/CWindowsSystem` | Minimal C shim for `LikeButtonCore` on Windows: NTFS alternate data streams, non-replacing rename, `LockFileEx`, file identity, and Recycle Bin (`IFileOperation`), rejecting reparse points. |
-| `Sources/CWindowsHost` | Windows C shim scoped strictly to `LikeButtonHost`: per-user registry manifest keys (`advapi32`), parent browser executable lookup, and `GetAddrInfoW` DNS resolution (`ws2_32`). |
-| `Sources/LikeButtonHost` | Native Messaging v2 protocol, SSRF-hardened `MediaDownloader`, `HostSettingsStore`, browser registration/uninstallation, `export`, and `ModelContextServer` (`serve-mcp`). |
+| `Sources/CWindowsHost` | Windows C shim scoped strictly to `SafeFetch` and `LikeButtonHost`: per-user registry manifest keys (`advapi32`), parent browser executable lookup, and `GetAddrInfoW` DNS resolution (`ws2_32`). |
+| `Sources/LikeButtonHost` | Native Messaging v2 protocol, `SafeFetch`-backed `MediaDownloader`, `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `export`, and `ModelContextServer` (`serve-mcp`). |
 | `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `serve-mcp`, plus native-messaging stdio loop). |
 | `Sources/LikeButtonPageAssets` | Build-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` (excluded from runtime app/host binaries). |
 | `Sources/LikeButtonPageAssetsCommand` | `like-button-page-assets` CLI entry point. |
 | `Sources/LikeButtonMacOS` | macOS menu bar app, floating `ReactionPanel`, `HistoryWindow`, `Review` triage, `SettingsWindow`, `GettingStartedWindow`, `ReactionPicker`, in-process store switching, and `FSEventStream` watcher. |
 | `Application` | Xcode application target entry point wiring `SparkleUpdateDriver`, `Info.plist`, and `AppIcon`. |
-| `BrowserExtension` | Chromium Manifest V3 extension: service worker, pooled native host client, context menus, optional reaction bar, X syndication resolver, and six-site reaction watchers. |
+| `BrowserExtension` | Chromium Manifest V3 extension (`0.1.47`): service worker, pooled native host client, context menus, optional reaction bar, X syndication resolver, and six-site reaction watchers. |
 | `docs` | Dependency-free interactive product demo and documentation site served directly from `docs/`. |
 | `Scripts` | Packaging, code-signing, appcast, icon/label import, and platform verification scripts (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
 | `Tests`, `BrowserExtensionTests`, `PageTests`, `TestSupport` | Swift unit/UI-rendering suites, Node + Playwright Chromium extension suites, 320px/desktop web page + text-fragment suites, and shared cross-language parity fixtures. |
 
 ## License and Trademarks
 
-- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/SafeFetch/` (when added), `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
+- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/SafeFetch/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
 - **`GPL-3.0-only`** ([`LICENSE`](LICENSE)) covers `Sources/LikeButtonMacOS/` and `Application/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor licensing terms and [Application/LICENSES.txt](Application/LICENSES.txt) for bundled third-party notices.
 
 **Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.
