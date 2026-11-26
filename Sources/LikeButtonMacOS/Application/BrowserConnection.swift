@@ -28,6 +28,7 @@ final class BrowserConnection {
 
     @ObservationIgnored let settings: HostSettingsStore
     @ObservationIgnored private let register: () throws -> BrowserIntegration.Installation
+    @ObservationIgnored private let unregister: () throws -> BrowserIntegration.Installation
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let desktop: Desktop
     /// What the latest registration came to; nil until one is made or read.
@@ -46,12 +47,14 @@ final class BrowserConnection {
         registration: BrowserRegistrationOutcome? = nil,
         now: @escaping () -> Date = Date.init,
         desktop: Desktop = .live,
+        unregister: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
         register: @escaping () throws -> BrowserIntegration.Installation
     ) {
         self.settings = settings
         self.registration = registration
         self.now = now
         self.desktop = desktop
+        self.unregister = unregister
         self.register = register
         contacts = Self.loadedContacts(from: settings)
     }
@@ -68,6 +71,11 @@ final class BrowserConnection {
     /// Registers the application with the browsers in use.
     func registerWithBrowsers() {
         registration = BrowserRegistrationOutcome(registering: register)
+    }
+
+    /// Removes the application's native messaging manifests from all browsers.
+    func unregisterFromBrowsers() {
+        registration = BrowserRegistrationOutcome(unregistering: unregister)
     }
 
     /// Reads the browser contacts again, after the host wrote one.

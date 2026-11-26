@@ -37,7 +37,7 @@ import LikeButtonCore
     private func dropDestinations(in window: NSWindow) throws -> [NSView] {
         var destinations: [NSView] = []
         func collect(_ view: NSView) {
-            if view is any NSDraggingDestination, view.registeredDraggedTypes.contains(NSPasteboard.PasteboardType("public.data")) {
+            if view.registeredDraggedTypes.contains(NSPasteboard.PasteboardType("public.data")) {
                 destinations.append(view)
             }
             view.subviews.forEach(collect)
@@ -52,7 +52,7 @@ import LikeButtonCore
         defer { pasteboard.releaseGlobally() }
         let frame = view.convert(view.bounds, to: nil)
         let drag = DragStub(pasteboard: pasteboard, location: NSPoint(x: frame.midX, y: frame.midY), window: window)
-        let destination = try #require(view as? any NSDraggingDestination)
+        let destination: any NSDraggingDestination = view
         _ = destination.draggingEntered?(drag)
         _ = destination.draggingUpdated?(drag)
         let taken = destination.performDragOperation?(drag) ?? false
@@ -185,7 +185,7 @@ import LikeButtonCore
         try await Task.sleep(for: .milliseconds(300))
 
         let view = try dropDestinations(in: window)[2]
-        let destination = try #require(view as? any NSDraggingDestination)
+        let destination: any NSDraggingDestination = view
         let frame = view.convert(view.bounds, to: nil)
         let before = try render(hosting, named: "history-drop-before")
 

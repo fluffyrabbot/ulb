@@ -6,7 +6,8 @@ import Observation
 @MainActor
 @Observable
 final class ArchiveSettingsController {
-    let store: ItemStore
+    @ObservationIgnored private let storeProvider: () -> ItemStore
+    var store: ItemStore { storeProvider() }
     var selectedFormat: ArchiveImportFormat = .bookmarksHTML
     var selectedFileURL: URL?
     var previewReport: ImportReport?
@@ -19,15 +20,29 @@ final class ArchiveSettingsController {
     @ObservationIgnored private let onDidImport: () -> Void
 
     init(
+        storeProvider: @escaping () -> ItemStore,
+        onPauseWatcher: @escaping () -> Void = {},
+        onResumeWatcher: @escaping (Bool) -> Void = { _ in },
+        onDidImport: @escaping () -> Void = {}
+    ) {
+        self.storeProvider = storeProvider
+        self.onPauseWatcher = onPauseWatcher
+        self.onResumeWatcher = onResumeWatcher
+        self.onDidImport = onDidImport
+    }
+
+    convenience init(
         store: ItemStore,
         onPauseWatcher: @escaping () -> Void = {},
         onResumeWatcher: @escaping (Bool) -> Void = { _ in },
         onDidImport: @escaping () -> Void = {}
     ) {
-        self.store = store
-        self.onPauseWatcher = onPauseWatcher
-        self.onResumeWatcher = onResumeWatcher
-        self.onDidImport = onDidImport
+        self.init(
+            storeProvider: { store },
+            onPauseWatcher: onPauseWatcher,
+            onResumeWatcher: onResumeWatcher,
+            onDidImport: onDidImport
+        )
     }
 
     var previewSummary: String? {

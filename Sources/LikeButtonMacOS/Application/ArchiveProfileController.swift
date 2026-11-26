@@ -62,18 +62,8 @@ final class ArchiveProfileController {
         setButtonVisible(profile.showsFloatingButton)
         recordingController.apply(profile.recordingChoice)
         clipboardOrigin.isNoting = profile.notesClipboardOrigin
-        history.layout = switch profile.historyLayout {
-        case .grid: .grid
-        case .list: .list
-        }
-        history.grouping = switch profile.historyGrouping {
-        case .session: .session
-        case .day: .day
-        case .week: .week
-        case .month: .month
-        case .site: .site
-        case .application: .application
-        }
+        history.layout = profile.historyLayout
+        history.grouping = profile.historyGrouping
         history.itemSize = switch profile.historyDensity {
         case .compact: HistoryItemSize(100)
         case .standard: .standard

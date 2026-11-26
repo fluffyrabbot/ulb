@@ -88,6 +88,7 @@ final class SettingsWindow: NSWindow {
         desktop: Desktop = .live,
         chooseReactions: @escaping () -> Void = {},
         showGettingStarted: (() -> Void)? = nil,
+        unregisterFromBrowsers: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         self.desktop = desktop
@@ -98,11 +99,11 @@ final class SettingsWindow: NSWindow {
         let clipboardOrigin = clipboardOrigin ?? ClipboardOriginController(settings: settings)
         let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory, setting: StoreLocationSetting(settings: settings))
         let browserConnection = browserConnection
-            ?? BrowserConnection(settings: settings, register: registerWithBrowsers)
+            ?? BrowserConnection(settings: settings, unregister: unregisterFromBrowsers, register: registerWithBrowsers)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
-        let archiveController = archiveController ?? ArchiveSettingsController(store: catalog.store)
+        let archiveController = archiveController ?? ArchiveSettingsController(storeProvider: { catalog.store })
         self.loginItemController = loginItemController
         self.updateController = updateController
         super.init(

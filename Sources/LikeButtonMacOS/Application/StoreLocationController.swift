@@ -33,35 +33,38 @@ enum StoreLocationChange: Equatable {
     }
 }
 
-/// The store's folder as the General pane shows it, and the change of it.
+/// The store's folder as the General pane shows it, and switching or moving to another.
 ///
-/// A change is kept in the preferences and takes effect when the application opens
-/// again, which it then does: everything the application shows is read from the
-/// store it opened with. The browser's host reads the setting for each request, so it
-/// saves into the new folder at once.
+/// A change persists to `settings.json` and switches the running application's store
+/// in-process without terminating or spawning a shell; the browser's host reads
+/// `settings.json` per request, so it saves into the new folder immediately.
 @MainActor
 @Observable
 final class StoreLocationController {
     /// The folder the running application keeps its items in.
-    let directory: URL
+    private(set) var directory: URL
     /// Whether the items are being moved to another folder.
     private(set) var isMoving = false
 
     @ObservationIgnored private let setting: StoreLocationSetting
     @ObservationIgnored private let desktop: Desktop
-    @ObservationIgnored private let relaunch: @MainActor () -> Void
+    @ObservationIgnored var switchStore: @MainActor (URL) -> Void
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
 
     init(
         directory: URL,
         setting: StoreLocationSetting = StoreLocationSetting(),
         desktop: Desktop = .live,
-        relaunch: @escaping @MainActor () -> Void = ApplicationRelaunch.relaunch
+        switchStore: @escaping @MainActor (URL) -> Void = { _ in }
     ) {
         self.directory = directory
         self.setting = setting
         self.desktop = desktop
-        self.relaunch = relaunch
+        self.switchStore = switchStore
+    }
+
+    func setDirectory(_ directory: URL) {
+        self.directory = directory
     }
 
     /// The folder as a person reads its path: from the home folder, with a tilde.
@@ -117,28 +120,29 @@ final class StoreLocationController {
             apply(proposed)
         case .existingStore(let store):
             guard StoreFolderPanel.confirmsExistingStore(store, current: displayedPath) else { return }
-            keepAndRelaunch(store)
+            keepAndSwitch(store)
         case .empty(let destination):
             switch StoreFolderPanel.choiceForEmptyFolder(destination, current: displayedPath) {
             case .move:
                 move(to: destination)
             case .startEmpty:
-                keepAndRelaunch(destination)
+                keepAndSwitch(destination)
             case .cancel:
                 return
             }
         }
     }
 
-    /// Notes `directory` as the store's folder and opens the application again over it.
-    private func keepAndRelaunch(_ directory: URL) {
+    /// Notes `destination` as the store's folder and switches the running application to it.
+    private func keepAndSwitch(_ destination: URL) {
         do {
-            try setting.keep(directory)
+            try setting.keep(destination)
         } catch {
             StoreFolderPanel.tell("That folder could not be noted in the settings.", error.localizedDescription)
             return
         }
-        relaunch()
+        directory = destination
+        switchStore(destination)
     }
 
     private func move(to destination: URL) {
@@ -153,12 +157,15 @@ final class StoreLocationController {
             case .success:
                 do {
                     try setting.keep(destination)
-                    relaunch()
+                    directory = destination
+                    switchStore(destination)
                 } catch {
                     Self.logger.error("The store's new folder could not be kept: \(String(describing: error), privacy: .public)")
+                    directory = destination
+                    switchStore(destination)
                     StoreFolderPanel.tell(
                         "Your items were moved to “\(destination.lastPathComponent)”, but that folder could not be noted in the settings.",
-                        "\(error.localizedDescription) When the application next opens, it asks for the store's folder: choose that one."
+                        "\(error.localizedDescription) It is used until the application quits; when it next opens, choose that folder."
                     )
                 }
             case .failure(let error):
@@ -202,7 +209,7 @@ enum StoreFolderPanel {
     static func confirmsExistingStore(_ store: URL, current: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = "“\(store.lastPathComponent)” already holds reactions and items."
-        alert.informativeText = "Use them in place of those in \(current)? The items in each folder stay where they are. Universal Like Button opens again to show them."
+        alert.informativeText = "Use them in place of those in \(current)? The items in each folder stay where they are."
         alert.addButton(withTitle: "Use This Folder")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
@@ -211,7 +218,7 @@ enum StoreFolderPanel {
     static func choiceForEmptyFolder(_ destination: URL, current: String) -> EmptyFolderChoice {
         let alert = NSAlert()
         alert.messageText = "Move your items to “\(destination.lastPathComponent)”?"
-        alert.informativeText = "Every reaction and item in \(current) is moved there, and Universal Like Button opens again once they are. To leave them where they are, start with no items in the new folder."
+        alert.informativeText = "Every reaction and item in \(current) is moved there. To leave them where they are, start with no items in the new folder."
         alert.addButton(withTitle: "Move Items")
         alert.addButton(withTitle: "Start with No Items")
         alert.addButton(withTitle: "Cancel")
@@ -263,25 +270,5 @@ enum StoreFolderPanel {
                 return nil
             }
         }
-    }
-}
-
-/// Opens the application again once this process has ended.
-enum ApplicationRelaunch {
-    @MainActor
-    static func relaunch() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // The shell waits for this process to end, so the two never run at once.
-        process.arguments = [
-            "-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"",
-            String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundleURL.path(percentEncoded: false),
-        ]
-        do {
-            try process.run()
-        } catch {
-            NSWorkspace.shared.open(Bundle.main.bundleURL)
-        }
-        NSApplication.shared.terminate(nil)
     }
 }

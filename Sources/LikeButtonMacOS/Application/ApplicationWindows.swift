@@ -76,11 +76,9 @@ final class ApplicationWindows {
         self.panel = panel
     }
 
-    func showGettingStartedAtFirstLaunch(registeringBrowsers: Bool = true) {
+    func showGettingStartedAtFirstLaunch() {
         guard !parts.preferences.hasShownGettingStarted else { return }
-        if registeringBrowsers {
-            parts.registerAtFirstLaunch()
-        }
+        parts.inspectBrowserRegistration()
         showGettingStarted()
         // If opened via a shared `#set=` deep link before first-launch UI settled, keep
         // that offered set visible in front; otherwise leave Getting Started unobscured.
@@ -169,8 +167,9 @@ final class ApplicationWindows {
         parts.catalog.reload()
         parts.loginItemController.refresh()
         if settingsWindow == nil {
+            let parts = parts
             let archiveController = ArchiveSettingsController(
-                store: parts.store,
+                storeProvider: { [weak parts] in parts?.store ?? ItemStore(rootDirectory: StoreLocation.defaultDirectory) },
                 onPauseWatcher: { [weak parts] in parts?.pauseStoreWatcher() },
                 onResumeWatcher: { [weak parts] flush in parts?.resumeStoreWatcher(flushChanges: flush) },
                 onDidImport: { [weak parts] in parts?.requestStoreReload(preparing: true) }
@@ -194,6 +193,7 @@ final class ApplicationWindows {
                 desktop: parts.desktop,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
                 showGettingStarted: { [weak self] in self?.showGettingStarted() },
+                unregisterFromBrowsers: ApplicationParts.unregisterFromBrowsers,
                 registerWithBrowsers: ApplicationParts.registerWithBrowsers
             )
         }

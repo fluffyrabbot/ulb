@@ -11,7 +11,7 @@ import Observation
 @MainActor
 @Observable
 final class ReactionCatalog {
-    let store: ItemStore
+    private(set) var store: ItemStore
     @ObservationIgnored let settings: HostSettingsStore
     /// The reactions of the button, in its order.
     private(set) var reactions: [Reaction] = []
@@ -80,6 +80,19 @@ final class ReactionCatalog {
         ReactionArtwork.invalidatePictures()
         reactions = nextReactions
         externalReactions = nextExternal
+        rebuildLookup()
+        notifyObservers()
+    }
+
+    /// Rebinds the catalog to another store folder in-process and reloads its reactions.
+    func setStore(_ store: ItemStore) {
+        self.store = store
+        ReactionArtwork.invalidatePictures()
+        let read = (try? store.prepareReactions()) ?? store.reactions()
+        itemCounts = Self.counts(of: read, in: store)
+        groups = store.reactionGroups(among: read)
+        reactions = read.filter { !$0.isExternal }
+        externalReactions = read.filter(\.isExternal)
         rebuildLookup()
         notifyObservers()
     }

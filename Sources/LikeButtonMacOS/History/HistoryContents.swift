@@ -7,7 +7,7 @@ import Observation
 @MainActor
 @Observable
 final class HistoryContents {
-    let store: ItemStore
+    private(set) var store: ItemStore
     let catalog: ReactionCatalog
 
     private(set) var index: HistoryIndex = .empty
@@ -19,6 +19,10 @@ final class HistoryContents {
     init(store: ItemStore, catalog: ReactionCatalog) {
         self.store = store
         self.catalog = catalog
+    }
+
+    func setStore(_ store: ItemStore) {
+        self.store = store
     }
 
     var reactions: [Reaction] { catalog.reactions }

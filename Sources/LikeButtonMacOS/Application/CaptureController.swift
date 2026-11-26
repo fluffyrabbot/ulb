@@ -53,7 +53,7 @@ final class CaptureController {
         let reactionIdentifier: ReactionID
     }
 
-    let store: ItemStore
+    private(set) var store: ItemStore
     /// Called on the main actor after items are saved.
     var itemsDidChange: () -> Void = {}
     /// Called on the main actor once a save has stored something, with the reaction it
@@ -72,6 +72,11 @@ final class CaptureController {
 
     init(store: ItemStore) {
         self.store = store
+    }
+
+    func setStore(_ store: ItemStore) {
+        self.store = store
+        savedChangeCounts.removeAll()
     }
 
     /// Whether the pasteboard holds anything the button can save.

@@ -132,10 +132,10 @@ final class TemporarySettings {
 
     @Test @MainActor func theGeneralPaneSaysWhereTheItemsAreKept() throws {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let inHome = StoreLocationController(directory: home.appending(path: "Universal Like Button", directoryHint: .isDirectory)) {}
+        let inHome = StoreLocationController(directory: home.appending(path: "Universal Like Button", directoryHint: .isDirectory))
         #expect(inHome.displayedPath == "~/Universal Like Button")
         #expect(!inHome.isInGuardedFolder)
-        let inDocuments = StoreLocationController(directory: home.appending(path: "Documents/Likes", directoryHint: .isDirectory)) {}
+        let inDocuments = StoreLocationController(directory: home.appending(path: "Documents/Likes", directoryHint: .isDirectory))
         #expect(inDocuments.isInGuardedFolder)
     }
 }

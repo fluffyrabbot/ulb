@@ -10,7 +10,7 @@ import OSLog
 final class ApplicationParts {
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
 
-    let store: ItemStore
+    private(set) var store: ItemStore
     let settings: HostSettingsStore
     let preferences: Preferences
     let desktop: Desktop
@@ -82,29 +82,41 @@ final class ApplicationParts {
         clipboardOrigin = ClipboardOriginController(settings: settings)
         loginItemController = LoginItemController()
         updateController = UpdateController(driver: updateDriver)
+        browserConnection = BrowserConnection(
+            settings: settings,
+            desktop: desktop,
+            unregister: Self.unregisterFromBrowsers,
+            register: Self.registerWithBrowsers
+        )
         storeLocation = StoreLocationController(
             directory: storeDirectory,
             setting: StoreLocationSetting(settings: settings),
             desktop: desktop
         )
-        browserConnection = BrowserConnection(
-            settings: settings,
-            desktop: desktop,
-            register: Self.registerWithBrowsers
-        )
-
-        storeCoordinator = StoreCoordinator(store: store) { [weak self] result in
-            guard let self else { return }
-            self.catalog.apply(result.snapshot)
-            self.history.apply(result.snapshot, index: result.index)
-            self.onStoreReload(result)
-            self.index(result.snapshot)
+        storeLocation.switchStore = { [weak self] newDirectory in
+            self?.switchStore(to: newDirectory)
         }
+
         captureController.itemsDidChange = { [weak self] in
             self?.requestStoreReload(preparing: false)
         }
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in
             clipboardOrigin.origin(of: pasteboard)
+        }
+        history.onMutationNeedsReconciliation = { [weak self] in
+            self?.requestStoreReload(preparing: false)
+        }
+        startStoreServices(for: store)
+        requestStoreReload(preparing: false)
+    }
+
+    private func startStoreServices(for store: ItemStore) {
+        storeCoordinator = StoreCoordinator(store: store) { [weak self] result in
+            guard let self, self.store.rootDirectory == store.rootDirectory else { return }
+            self.catalog.apply(result.snapshot)
+            self.history.apply(result.snapshot, index: result.index)
+            self.onStoreReload(result)
+            self.index(result.snapshot)
         }
         storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] paths in
             guard let self else { return }
@@ -113,9 +125,28 @@ final class ApplicationParts {
             }
             self.requestStoreReload(preparing: true)
         }
-        history.onMutationNeedsReconciliation = { [weak self] in
-            self?.requestStoreReload(preparing: false)
+    }
+
+    /// Switches the running application in-process to `directory` without relaunching.
+    func switchStore(to directory: URL) {
+        storeWatcher?.stop()
+        storeWatcher = nil
+        let previousCoordinator = storeCoordinator
+        storeCoordinator = nil
+        let indexing = capabilities.indexing
+        Task {
+            await previousCoordinator?.stop()
+            await indexing.stop()
         }
+
+        let nextStore = ItemStore(rootDirectory: directory)
+        store = nextStore
+        Self.prepare(nextStore)
+        storeLocation.setDirectory(directory)
+        captureController.setStore(nextStore)
+        catalog.setStore(nextStore)
+        history.setStore(nextStore)
+        startStoreServices(for: nextStore)
         requestStoreReload(preparing: false)
     }
 
@@ -188,19 +219,19 @@ final class ApplicationParts {
         return try BrowserIntegration.install(executablePath: executablePath)
     }
 
+    /// Removes the application's native messaging host manifests from all browsers.
+    static func unregisterFromBrowsers() throws -> BrowserIntegration.Installation {
+        try BrowserIntegration.uninstall()
+    }
+
     nonisolated static func currentRegistrationStatus() -> BrowserIntegration.RegistrationStatus {
         guard let executablePath = Bundle.main.executablePath else { return .noBrowserFound }
         return BrowserIntegration.registrationStatus(executablePath: executablePath)
     }
 
-    /// At the first launch the application registers itself with the browsers in use,
-    /// so the extension, once added, saves through it with no step of the person's: a
-    /// registration is a file in each browser's own folder naming this executable.
-    func registerAtFirstLaunch() {
-        guard let executablePath = Bundle.main.executablePath else { return }
-        switch BrowserIntegration.registrationStatus(executablePath: executablePath) {
-        case .notRegistered, .partiallyRegistered:
-            browserConnection.registerWithBrowsers()
+    /// Reads current browser registration state without writing manifests before consent.
+    func inspectBrowserRegistration() {
+        switch Self.currentRegistrationStatus() {
         case .noBrowserFound:
             browserConnection.registration = .noBrowserFound
         case let status:

@@ -10,12 +10,13 @@ import { archiveProfiles } from "../docs/archiveProfiles.js";
 import { KINDS, STANDARD_REACTIONS, SYMBOL_CHOICES, TINT_COLORS } from "../docs/demonstrationStore.js";
 import { release } from "../docs/release.js";
 import { tablerIconPaths } from "../docs/tablerIconPaths.js";
+import { readProjectMetadata } from "../Scripts/lib/projectMetadata.mjs";
 import { pageDirectory, repositoryDirectory } from "./support.js";
 
 test("the page names the version and the system the project builds for", async () => {
-  const project = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
-  assert.equal(/CFBundleShortVersionString: "([^"]+)"/.exec(project)?.[1], release.version);
-  assert.equal(/macOS: "([^"]+)"/.exec(project)?.[1], release.minimumSystemVersion);
+  const metadata = await readProjectMetadata(repositoryDirectory);
+  assert.equal(metadata.version, release.version);
+  assert.equal(metadata.minimumSystemVersion, release.minimumSystemVersion);
 });
 
 test("an address is a web address or is not published", () => {

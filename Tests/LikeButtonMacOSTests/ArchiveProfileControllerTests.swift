@@ -142,7 +142,7 @@ import Testing
             storeLocation: StoreLocationController(
                 directory: fixture.temporary.store.rootDirectory,
                 setting: StoreLocationSetting(settings: fixture.temporary.settings)
-            ) {},
+            ),
             profileController: fixture.controller,
             offeredProfile: offered
         )

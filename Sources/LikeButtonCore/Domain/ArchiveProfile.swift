@@ -7,12 +7,12 @@ public enum ButtonClickBehavior: String, Codable, CaseIterable, Hashable, Sendab
 }
 
 /// How the history lays its items out.
-public enum HistoryLayoutPreference: String, Codable, CaseIterable, Hashable, Sendable {
+public enum HistoryLayout: String, Codable, CaseIterable, Hashable, Sendable {
     case grid, list
 }
 
 /// What the history gathers its items by.
-public enum HistoryGroupingPreference: String, Codable, CaseIterable, Hashable, Sendable {
+public enum HistoryGrouping: String, Codable, CaseIterable, Hashable, Sendable {
     case session, day, week, month, site, application
 }
 
@@ -47,8 +47,8 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
     public let clickBehavior: ButtonClickBehavior
     public let recordingChoice: RecordingChoice
     public let notesClipboardOrigin: Bool
-    public let historyLayout: HistoryLayoutPreference
-    public let historyGrouping: HistoryGroupingPreference
+    public let historyLayout: HistoryLayout
+    public let historyGrouping: HistoryGrouping
     public let historyDensity: HistoryDensityPreference
     public let onboardingEmphasis: OnboardingEmphasis
 
@@ -64,8 +64,8 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
         clickBehavior: ButtonClickBehavior,
         recordingChoice: RecordingChoice,
         notesClipboardOrigin: Bool,
-        historyLayout: HistoryLayoutPreference,
-        historyGrouping: HistoryGroupingPreference,
+        historyLayout: HistoryLayout,
+        historyGrouping: HistoryGrouping,
         historyDensity: HistoryDensityPreference,
         onboardingEmphasis: OnboardingEmphasis
     ) {

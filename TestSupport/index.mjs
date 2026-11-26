@@ -1,6 +1,6 @@
 // Shared Node/Playwright test helpers used by both BrowserExtensionTests and PageTests.
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -74,10 +74,23 @@ export async function startStaticServer({
       response.end(replacements[rawPathname]);
       return;
     }
-    const mappedPathname = defaultFile && rawPathname === "/" ? `/${defaultFile.replace(/^\/+/, "")}` : rawPathname;
+    let decodedPathname;
+    try {
+      decodedPathname = decodeURIComponent(rawPathname);
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
+    const mappedPathname = defaultFile && decodedPathname === "/" ? `/${defaultFile.replace(/^\/+/, "")}` : decodedPathname;
     const relative = path.posix.normalize(mappedPathname).replace(/^\/+/, "");
     const file = path.resolve(resolvedRoot, relative);
-    if ((file !== resolvedRoot && !file.startsWith(resolvedRoot + path.sep)) || !existsSync(file)) {
+    let isRegularFile = false;
+    try {
+      isRegularFile = statSync(file).isFile();
+    } catch {
+      isRegularFile = false;
+    }
+    if ((file !== resolvedRoot && !file.startsWith(resolvedRoot + path.sep)) || !isRegularFile) {
       response.writeHead(404).end();
       return;
     }

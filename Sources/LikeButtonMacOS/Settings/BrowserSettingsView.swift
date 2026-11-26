@@ -7,6 +7,8 @@ import SwiftUI
 enum BrowserRegistrationOutcome: Equatable {
     /// Registered with the named browsers.
     case registered([String])
+    /// Unregistered from the named browsers.
+    case unregistered([String])
     case noBrowserFound
     /// Existing manifests point to another copy of the application.
     case registeredElsewhere([String])
@@ -20,6 +22,15 @@ enum BrowserRegistrationOutcome: Equatable {
         do {
             let names = try register().browserNames
             self = names.isEmpty ? .noBrowserFound : .registered(names)
+        } catch {
+            self = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Removes existing native messaging registrations and says what came of it.
+    init(unregistering unregister: () throws -> BrowserIntegration.Installation) {
+        do {
+            self = .unregistered(try unregister().browserNames)
         } catch {
             self = .failed(error.localizedDescription)
         }
@@ -43,6 +54,8 @@ enum BrowserRegistrationOutcome: Equatable {
     var message: String {
         switch self {
         case .registered(let names): "Registered with \(names.formatted(.list(type: .and)))."
+        case .unregistered(let names):
+            names.isEmpty ? "Not registered with any browser." : "Unregistered from \(names.formatted(.list(type: .and)))."
         case .noBrowserFound: "No supported browser was found."
         case .registeredElsewhere: "Registered to another copy of the application. Click Register to use this copy."
         case .outdatedOrigins: "Browser registration is out of date. Click Register to update it."
@@ -116,7 +129,12 @@ struct BrowserSettingsView: View {
         Form {
             Section {
                 LabeledContent {
-                    Button("Register") { connection.registerWithBrowsers() }
+                    HStack(spacing: 8) {
+                        if connection.registration?.isRegistered == true {
+                            Button("Unregister") { connection.unregisterFromBrowsers() }
+                        }
+                        Button("Register") { connection.registerWithBrowsers() }
+                    }
                 } label: {
                     Text("Register with browsers")
                     Text("Lets the browser extension save through this application. Google Chrome, Brave, Chromium and Microsoft Edge are supported. Registration updates automatically if the application is moved.")
@@ -172,12 +190,28 @@ struct BrowserSettingsView: View {
 struct RegistrationLabel: View {
     let registration: BrowserRegistrationOutcome
 
+    private var symbolName: String {
+        switch registration {
+        case .registered: "checkmark.circle.fill"
+        case .unregistered: "minus.circle"
+        default: "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var symbolColor: Color {
+        switch registration {
+        case .registered: .green
+        case .unregistered: .secondary
+        default: .yellow
+        }
+    }
+
     var body: some View {
         Label {
             Text(registration.message)
         } icon: {
-            Image(systemName: registration.isRegistered ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(registration.isRegistered ? Color.green : Color.yellow)
+            Image(systemName: symbolName)
+                .foregroundStyle(symbolColor)
         }
     }
 }

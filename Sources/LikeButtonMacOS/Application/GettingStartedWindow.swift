@@ -292,6 +292,13 @@ struct GettingStartedView: View {
                 if !registration.isRegistered {
                     Button("Register with Browsers") { connection.registerWithBrowsers() }
                 }
+            } else {
+                HStack(spacing: 10) {
+                    Button("Register with Browsers") { connection.registerWithBrowsers() }
+                    Text("Writes a local native messaging manifest for browsers you use.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             ExtensionInstallationView(connection: connection)
             if showsRecordingToggle {

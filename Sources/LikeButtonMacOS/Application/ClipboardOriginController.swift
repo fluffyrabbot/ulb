@@ -7,17 +7,13 @@ import Observation
 /// on, so that a clipboard saved later says where it was copied.
 ///
 /// Only the clipboard's change count is looked at: what is on the clipboard is never
-/// read here. A change is noted with the application that was in front when it was
-/// made, and with the page it was made on when the browser extension reports one (see
-/// `ClipboardOriginNote`). The note is of the clipboard as it is now, is kept in
-/// memory alone, and goes when noting is turned off.
+/// read here. A change is noted when focus moves between applications or when a copy
+/// or save occurs, with the application that was in front and the page reported by the
+/// browser extension (see `ClipboardOriginNote`). The note is kept in memory alone and
+/// cleared when noting is turned off.
 @MainActor
 @Observable
 final class ClipboardOriginController {
-    /// How often the change count is looked at. A change made in an application that
-    /// then leaves the front is noted as it leaves, so this need not be often.
-    static let interval: TimeInterval = 1
-
     /// The type the system puts on a clipboard that came from another of the person's
     /// devices: no application on this Mac made that copy.
     static let fromAnotherDeviceType = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
@@ -31,7 +27,6 @@ final class ClipboardOriginController {
     @ObservationIgnored private var note: ClipboardOriginNote?
     /// The application in front as last heard, which a change seen now was made in.
     @ObservationIgnored private var applicationInFront: SourceApplication?
-    @ObservationIgnored private nonisolated(unsafe) var pollingTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var activationObserver: (any NSObjectProtocol)?
 
     /// - Parameters:
@@ -109,20 +104,17 @@ final class ClipboardOriginController {
         return SourceApplication(identifier: application.bundleIdentifier, name: application.localizedName)
     }
 
-    /// Stops noting and tears down timers and workspace observers.
+    /// Stops noting and tears down workspace observers.
     func stop() {
         note = nil
         teardownObservers()
     }
 
     deinit {
-        pollingTask?.cancel()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
     }
 
     private func teardownObservers() {
-        pollingTask?.cancel()
-        pollingTask = nil
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil
     }
@@ -144,13 +136,6 @@ final class ClipboardOriginController {
             let activated = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated {
                 self?.applicationDidActivate(Self.application(activated))
-            }
-        }
-        pollingTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.interval))
-                guard !Task.isCancelled, let self else { return }
-                self.lookAtClipboard()
             }
         }
     }

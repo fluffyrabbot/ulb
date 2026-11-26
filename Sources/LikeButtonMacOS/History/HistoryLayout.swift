@@ -1,11 +1,8 @@
 import Foundation
 import LikeButtonCore
 
-/// How the history lays its items out: cells with large thumbnails under headings, or
-/// one line each under columns that sort.
-enum HistoryLayout: String, CaseIterable, Hashable, Sendable {
-    case grid, list
-
+/// Presentation metadata for `HistoryLayout`.
+extension HistoryLayout {
     var title: String {
         switch self {
         case .grid: "Grid"

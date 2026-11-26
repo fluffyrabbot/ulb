@@ -328,17 +328,22 @@ import LikeButtonHost
     }
 
     @Test func registeringWithTheBrowsersSaysWhatCameOfIt() {
-        let registered = BrowserRegistrationOutcome { BrowserIntegration.Installation(browserNames: ["Google Chrome", "Brave"]) }
+        let registered = BrowserRegistrationOutcome(registering: { BrowserIntegration.Installation(browserNames: ["Google Chrome", "Brave"]) })
         #expect(registered == .registered(["Google Chrome", "Brave"]))
         #expect(registered.message == "Registered with Google Chrome and Brave.")
         #expect(registered.isRegistered)
 
-        let none = BrowserRegistrationOutcome { BrowserIntegration.Installation() }
+        let unregistered = BrowserRegistrationOutcome(unregistering: { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) })
+        #expect(unregistered == .unregistered(["Google Chrome"]))
+        #expect(unregistered.message == "Unregistered from Google Chrome.")
+        #expect(!unregistered.isRegistered)
+
+        let none = BrowserRegistrationOutcome(registering: { BrowserIntegration.Installation() })
         #expect(none == .noBrowserFound)
         #expect(none.message == "No supported browser was found.")
         #expect(!none.isRegistered)
 
-        let failed = BrowserRegistrationOutcome { throw CocoaError(.fileNoSuchFile) }
+        let failed = BrowserRegistrationOutcome(registering: { throw CocoaError(.fileNoSuchFile) })
         #expect(failed == .failed(CocoaError(.fileNoSuchFile).localizedDescription))
         #expect(failed.message.hasPrefix("The application could not be registered: "))
         #expect(!failed.isRegistered)

@@ -179,6 +179,17 @@ final class History {
         apply(store.snapshot(preparing: false))
     }
 
+    /// Switches the history in-process to another store folder, clearing undo/selection state.
+    func setStore(_ store: ItemStore) {
+        contents.setStore(store)
+        undoStack.clear()
+        selectionState.clear()
+        if isReviewing { isReviewing = false }
+        if section != .all { section = .all }
+        thumbnails.clearCache()
+        reload()
+    }
+
     private func applyOptimisticMutation(
         removedIDs: Set<Item.ID>,
         addedItems: [Item],

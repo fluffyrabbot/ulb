@@ -10,11 +10,8 @@ struct HistoryGroup: Identifiable, Equatable {
     let items: [Item]
 }
 
-/// What the history gathers its items by: the session or the span of time they were
-/// saved in, or where they came from.
-enum HistoryGrouping: String, CaseIterable, Hashable, Sendable {
-    case session, day, week, month, site, application
-
+/// Grouping logic and localized headings for `HistoryGrouping`.
+extension HistoryGrouping {
     var title: String {
         switch self {
         case .session: "Session"

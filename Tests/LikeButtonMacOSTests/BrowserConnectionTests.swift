@@ -103,12 +103,20 @@ private final class Clock: @unchecked Sendable {
         #expect(connection.installationMessage.contains("Load unpacked"))
     }
 
-    @Test @MainActor func registeringSaysWhichBrowsers() throws {
+    @Test @MainActor func registeringAndUnregisteringSayWhichBrowsers() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
-        let connection = BrowserConnection(settings: settings) { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) }
+        let connection = BrowserConnection(
+            settings: settings,
+            unregister: { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) },
+            register: { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) }
+        )
         connection.registerWithBrowsers()
         #expect(connection.registration == .registered(["Google Chrome"]))
+        connection.unregisterFromBrowsers()
+        #expect(connection.registration == .unregistered(["Google Chrome"]))
+        #expect(connection.registration?.isRegistered == false)
+
         let none = BrowserConnection(settings: settings) { BrowserIntegration.Installation(browserNames: []) }
         none.registerWithBrowsers()
         #expect(none.registration == .noBrowserFound)
@@ -125,7 +133,7 @@ private final class Clock: @unchecked Sendable {
         let window = GettingStartedWindow(
             catalog: ReactionCatalog(store: temporary.store, settings: temporary.settings), chooseReactions: {},
             connection: connection, recording: recording,
-            storeLocation: StoreLocationController(directory: temporary.store.rootDirectory, setting: StoreLocationSetting(settings: temporary.settings)) {}
+            storeLocation: StoreLocationController(directory: temporary.store.rootDirectory, setting: StoreLocationSetting(settings: temporary.settings))
         )
         defer { window.close() }
         let content = try #require(window.contentView)
