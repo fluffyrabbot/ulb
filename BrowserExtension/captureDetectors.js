@@ -773,7 +773,285 @@
       }
     }
 
+    if (candidates.length === 0) {
+      candidates.push(...readingSiteCandidatesAt(path));
+    }
+
     return candidates;
+  }
+
+  /**
+   * Built-in zero-permission recognizers for high-signal reading & research surfaces:
+   * Hacker News (articles, discussions, comments), arXiv & Highwire Press scholarly papers,
+   * direct PDF viewer tabs, and Substack essays/cards/notes.
+   */
+  function readingSiteCandidatesAt(path) {
+    const host = normalizeHost(location.hostname) ?? "";
+    const results = [];
+
+    // 1. Hacker News (news.ycombinator.com)
+    if (host === "news.ycombinator.com") {
+      const commentRow = path.find((node) => node instanceof Element && node.matches("tr.athing.comtr"));
+      if (commentRow && /^\d+$/.test(commentRow.id)) {
+        const author = collapsed(commentRow.querySelector(".hnuser")?.textContent);
+        const bodyEl = commentRow.querySelector(".commtext");
+        const text = (bodyEl?.innerText ?? bodyEl?.textContent ?? "").trim();
+        if (text) {
+          results.push({
+            family: "posts-and-cards",
+            kind: "post",
+            source: "site",
+            site: "hackernews",
+            label: "Comment",
+            detail: author ? `${author} · HN` : "HN",
+            address: `https://news.ycombinator.com/item?id=${commentRow.id}`,
+            title: author ? `${author} on Hacker News` : "Comment on Hacker News",
+            text,
+          });
+        }
+      }
+
+      let storyRow = path.find((node) => node instanceof Element && node.matches("tr.athing:not(.comtr)"));
+      if (!storyRow) {
+        const enclosingTr = path.find((node) => node instanceof Element && node.localName === "tr");
+        if (enclosingTr?.previousElementSibling?.matches?.("tr.athing:not(.comtr)")) {
+          storyRow = enclosingTr.previousElementSibling;
+        }
+      }
+      if (!storyRow && location.pathname === "/item") {
+        storyRow = document.querySelector(".fatitem tr.athing:not(.comtr)");
+      }
+      if (storyRow) {
+        const storyId = /^\d+$/.test(storyRow.id) ? storyRow.id : null;
+        const titleLink = storyRow.querySelector(".titleline > a[href], a.titlelink[href]");
+        const storyTitle = collapsed(titleLink?.textContent);
+        const storyHref = titleLink ? parseURL(titleLink.getAttribute("href"), location.href)?.href : null;
+        const isInternalItem = Boolean(storyHref && /^https:\/\/news\.ycombinator\.com\/item\?id=\d+/i.test(storyHref));
+
+        const subtextRow = storyRow.nextElementSibling;
+        const commentLinkText = subtextRow
+          ? [...subtextRow.querySelectorAll("a[href^='item?id=']")]
+              .map((a) => collapsed(a.textContent))
+              .find((label) => /\d+\s+comments?|discuss/i.test(label)) ?? ""
+          : "";
+
+        if (storyHref && isWebAddress(storyHref) && !isInternalItem) {
+          results.push({
+            family: "posts-and-cards",
+            kind: "link",
+            source: "site",
+            site: "hackernews",
+            label: "Article",
+            detail: hostDetail(storyHref),
+            address: storyHref,
+            title: storyTitle || undefined,
+          });
+        }
+        if (storyId) {
+          results.push({
+            family: "posts-and-cards",
+            kind: "link",
+            source: "site",
+            site: "hackernews",
+            label: "Discussion",
+            detail: commentLinkText ? `HN · ${commentLinkText}` : "HN",
+            address: `https://news.ycombinator.com/item?id=${storyId}`,
+            title: storyTitle ? `${storyTitle} — Hacker News` : "Hacker News discussion",
+          });
+        }
+      }
+      return results;
+    }
+
+    // 2. arXiv & Highwire Press scholarly papers (citation_title / citation_pdf_url)
+    const isArxiv = host === "arxiv.org" || host.endsWith(".arxiv.org");
+    const arxivMatch = isArxiv
+      ? /^\/(?:abs|pdf|html)\/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?$/i.exec(location.pathname)
+      : null;
+    const arxivId = arxivMatch?.[1] ?? null;
+
+    const citationTitle = collapsed(document.querySelector("meta[name='citation_title']")?.getAttribute("content"));
+    const citationAuthors = [...document.querySelectorAll("meta[name='citation_author']")]
+      .map((meta) => collapsed(meta.getAttribute("content")))
+      .filter(Boolean);
+    const citationPdfRaw = document.querySelector("meta[name='citation_pdf_url']")?.getAttribute("content");
+    const citationPdf = citationPdfRaw ? parseURL(citationPdfRaw, document.baseURI)?.href ?? null : null;
+    const citationDate = collapsed(
+      document.querySelector("meta[name='citation_date'], meta[name='citation_publication_date']")?.getAttribute("content"),
+    );
+    const citationYear = /\b(19|20)\d{2}\b/.exec(citationDate)?.[0] ?? "";
+
+    if (arxivId) {
+      const canonicalAbs = `https://arxiv.org/abs/${arxivId}`;
+      const pdfURL = citationPdf && isWebAddress(citationPdf) ? citationPdf : `https://arxiv.org/pdf/${arxivId}.pdf`;
+      const headingTitle = collapsed(document.querySelector("h1.title")?.textContent).replace(/^Title:\s*/i, "");
+      const paperTitle = citationTitle || headingTitle || collapsed(document.title) || `arXiv:${arxivId}`;
+      const abstractText = collapsed(document.querySelector("blockquote.abstract")?.textContent).replace(/^Abstract:\s*/i, "");
+      const authorLine = citationAuthors.length > 0 ? `\n${citationAuthors.join(", ")}` : "";
+      results.push({
+        family: "posts-and-cards",
+        kind: abstractText ? "post" : "link",
+        source: "site",
+        site: "arxiv",
+        label: "Paper",
+        detail: `arXiv:${arxivId}`,
+        address: canonicalAbs,
+        title: paperTitle,
+        ...(abstractText ? { text: `${paperTitle}${authorLine}\n\n${abstractText}` } : {}),
+      });
+      results.push({
+        family: "links",
+        kind: "link",
+        source: "site",
+        site: "arxiv",
+        label: "PDF",
+        detail: `${arxivId}.pdf`,
+        address: pdfURL,
+        title: `${paperTitle} (PDF)`,
+      });
+      return results;
+    }
+
+    if (citationTitle || (citationPdf && isWebAddress(citationPdf))) {
+      const paperTitle =
+        citationTitle ||
+        collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
+        collapsed(document.title);
+      const abstractText = collapsed(
+        document.querySelector("meta[name='citation_abstract'], meta[name='dc.description']")?.getAttribute("content"),
+      );
+      const firstAuthor = citationAuthors[0] ?? "";
+      const detail = firstAuthor
+        ? shortened(citationYear ? `${firstAuthor}, ${citationYear}` : firstAuthor, 24)
+        : hostDetail(location.href);
+      const authorLine = citationAuthors.length > 0 ? `\n${citationAuthors.join(", ")}` : "";
+      results.push({
+        family: "posts-and-cards",
+        kind: abstractText ? "post" : "link",
+        source: "site",
+        site: "scholarly",
+        label: "Paper",
+        detail,
+        address: location.href,
+        title: paperTitle || undefined,
+        ...(abstractText ? { text: `${paperTitle}${authorLine}\n\n${abstractText}` } : {}),
+      });
+      if (citationPdf && isWebAddress(citationPdf) && citationPdf !== location.href) {
+        results.push({
+          family: "links",
+          kind: "link",
+          source: "site",
+          site: "scholarly",
+          label: "PDF",
+          detail: "PDF",
+          address: citationPdf,
+          title: paperTitle ? `${paperTitle} (PDF)` : undefined,
+        });
+      }
+      return results;
+    }
+
+    // 3. Direct PDF viewer pages
+    const isPdfViewer =
+      document.contentType === "application/pdf" ||
+      (/\.pdf$/i.test(location.pathname) && Boolean(document.querySelector("embed[type='application/pdf']")));
+    if (isPdfViewer && isWebAddress(location.href)) {
+      const fileName = decodeURIComponent(location.pathname.split("/").pop() ?? "");
+      const cleanTitle = collapsed(document.title) || fileName || "PDF document";
+      results.push({
+        family: "links",
+        kind: "link",
+        source: "site",
+        site: "pdf",
+        label: "PDF",
+        detail: shortened(fileName || hostDetail(location.href), 24),
+        address: location.href,
+        title: cleanTitle,
+      });
+      return results;
+    }
+
+    // 4. Substack (substack.com and custom-domain Substack publications)
+    const isSubstack =
+      host === "substack.com" ||
+      host.endsWith(".substack.com") ||
+      /substack/i.test(document.querySelector("meta[name='generator']")?.getAttribute("content") ?? "") ||
+      Boolean(document.querySelector("link[href*='substackcdn.com']"));
+    if (isSubstack) {
+      const publication =
+        collapsed(document.querySelector("meta[property='og:site_name']")?.getAttribute("content")) ||
+        hostDetail(location.href);
+
+      const previewCard = path.find(
+        (node) => node instanceof Element && node.matches(".post-preview, .portable-archive-post, [data-testid='post-preview']"),
+      );
+      if (previewCard) {
+        const cardLink = previewCard.querySelector("a[href*='/p/']");
+        const cardURL = cardLink ? parseURL(cardLink.getAttribute("href"), document.baseURI)?.href : null;
+        if (cardURL && isWebAddress(cardURL)) {
+          const cardTitle =
+            collapsed(previewCard.querySelector(".post-preview-title, h1, h2, h3")?.textContent) ||
+            collapsed(cardLink.textContent);
+          results.push({
+            family: "posts-and-cards",
+            kind: "link",
+            source: "site",
+            site: "substack",
+            label: "Essay",
+            detail: shortened(publication, 24),
+            address: cardURL,
+            title: cardTitle ? shortened(cardTitle, 200) : undefined,
+          });
+          return results;
+        }
+      }
+
+      const noteCard = path.find(
+        (node) => node instanceof Element && node.matches("[data-testid='note'], .feed-item-body"),
+      );
+      if (noteCard) {
+        const noteLink = noteCard.querySelector("a[href*='/note/']");
+        const noteURL = noteLink ? parseURL(noteLink.getAttribute("href"), document.baseURI)?.href : location.href;
+        const noteAuthor = collapsed(noteCard.querySelector("[data-testid='author-name'], .author-name")?.textContent);
+        const noteBody = (noteCard.querySelector(".feed-comment-body, .body, p")?.innerText ?? noteCard.innerText ?? "").trim();
+        if (noteURL && isWebAddress(noteURL) && noteBody) {
+          results.push({
+            family: "posts-and-cards",
+            kind: "post",
+            source: "site",
+            site: "substack",
+            label: "Note",
+            detail: noteAuthor ? shortened(noteAuthor, 24) : "Substack",
+            address: noteURL,
+            title: noteAuthor ? `${noteAuthor} on Substack` : "Substack Note",
+            text: noteBody,
+          });
+          return results;
+        }
+      }
+
+      const postHeading = document.querySelector("h1.post-title, h1[class*='post-title']");
+      if (/^\/p\/[^/]+/.test(location.pathname) || postHeading) {
+        const canonical = parseURL(document.querySelector("link[rel='canonical']")?.getAttribute("href"), document.baseURI)?.href;
+        const essayURL = canonical && isWebAddress(canonical) ? canonical : location.href;
+        const essayTitle =
+          collapsed(postHeading?.textContent) ||
+          collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
+          collapsed(document.title);
+        results.push({
+          family: "posts-and-cards",
+          kind: "link",
+          source: "site",
+          site: "substack",
+          label: "Essay",
+          detail: shortened(publication, 24),
+          address: essayURL,
+          title: essayTitle || undefined,
+        });
+      }
+    }
+
+    return results;
   }
 
   function mediaIdentity(address) {
@@ -973,6 +1251,7 @@
     blockCandidatesAt,
     pageCandidate,
     siteCandidatesAt,
+    readingSiteCandidatesAt,
     rankCandidates,
     resolveCandidates,
     resolveKeyboardCandidates,

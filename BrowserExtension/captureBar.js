@@ -101,6 +101,13 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .kbd-hint {
+      font-size: 10px;
+      line-height: 1.2;
+      color: rgb(29 29 31 / 0.55);
+      white-space: nowrap;
+      padding: 0 4px;
+    }
     .hide-host {
       all: unset;
       box-sizing: border-box;
@@ -182,6 +189,7 @@
       .candidate { color: rgb(245 245 247 / 0.72); }
       .candidate:hover, .candidate:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
       .candidate[aria-pressed="true"] { background: rgb(10 132 255 / 0.35); color: #9ecbff; }
+      .kbd-hint { color: rgb(245 245 247 / 0.55); }
       .hide-host { color: rgb(245 245 247 / 0.55); }
       .hide-host:hover, .hide-host:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
       .message[data-kind="error"] { color: #f2b8b5; }
@@ -328,6 +336,16 @@
     candidateGroup.setAttribute("role", "group");
     candidateGroup.setAttribute("aria-label", "Capture target");
 
+    const selectCandidate = (nextIndex, focusChip = false) => {
+      activeIndex = (nextIndex + candidates.length) % candidates.length;
+      bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
+      renderCandidates();
+      place(bar, group, x, y, placementHint);
+      if (focusChip) {
+        candidateGroup.querySelectorAll("button")[activeIndex]?.focus({ preventScroll: true });
+      }
+    };
+
     const renderCandidates = () => {
       candidateGroup.replaceChildren();
       candidates.forEach((candidate, index) => {
@@ -348,16 +366,31 @@
         }
         chip.addEventListener("click", (event) => {
           if (!event.isTrusted) return;
-          activeIndex = index;
-          bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
-          renderCandidates();
-          place(bar, group, x, y, placementHint);
+          selectCandidate(index);
+        });
+        chip.addEventListener("keydown", (event) => {
+          if (!event.isTrusted || candidates.length <= 1) return;
+          if (event.key === "ArrowRight") {
+            event.preventDefault();
+            selectCandidate(activeIndex + 1, true);
+          } else if (event.key === "ArrowLeft") {
+            event.preventDefault();
+            selectCandidate(activeIndex - 1, true);
+          }
         });
         candidateGroup.append(chip);
       });
     };
     renderCandidates();
     contextStrip.append(candidateGroup);
+
+    if (focusFirstReaction) {
+      const hint = document.createElement("span");
+      hint.className = "kbd-hint";
+      hint.setAttribute("aria-hidden", "true");
+      hint.textContent = candidates.length > 1 ? "[ / ] switch · 1–9 save" : "1–9 save";
+      contextStrip.append(hint);
+    }
 
     const normalizedHost = normalizeHost(location.hostname);
     if (normalizedHost) {
@@ -414,6 +447,11 @@
         return;
       }
       if (!event.isTrusted || !event.composedPath().includes(host)) return;
+      if ((event.key === "[" || event.key === "]") && candidates.length > 1) {
+        event.preventDefault();
+        selectCandidate(event.key === "]" ? activeIndex + 1 : activeIndex - 1);
+        return;
+      }
       if (/^[1-9]$/.test(event.key)) {
         const entry = renderedButtons[Number(event.key) - 1];
         if (entry && !entry.button.disabled) {

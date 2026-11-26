@@ -444,3 +444,228 @@ test("open-capture-bar keyboard command injects on demand, targets selection or 
     await isolated.close();
   }
 });
+
+test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, Substack, and [ / ] keyboard candidate cycling", { skip }, async () => {
+  const HN_FRONT_URL = "https://news.ycombinator.com/news";
+  const HN_ITEM_URL = "https://news.ycombinator.com/item?id=42000001";
+  const ARXIV_URL = "https://arxiv.org/abs/2401.12345";
+  const SCHOLAR_URL = "https://journal.example.org/paper/42";
+  const PDF_URL = "https://files.example.org/reports/annual-2026.pdf";
+  const SUBSTACK_URL = "https://newsletter.substack.com/p/local-first-software";
+  const SUBSTACK_ARCHIVE_URL = "https://newsletter.substack.com/archive";
+
+  const HN_FRONT_PAGE = `<!doctype html>
+  <title>Hacker News</title>
+  <table>
+    <tr class="athing" id="42000001">
+      <td class="title"><span class="titleline"><a id="hn-story" href="https://sqlite.org/fileformat2.html">SQLite File Format</a></span></td>
+    </tr>
+    <tr>
+      <td class="subtext"><a href="item?id=42000001">142 comments</a></td>
+    </tr>
+  </table>`;
+
+  const HN_ITEM_PAGE = `<!doctype html>
+  <title>SQLite File Format | Hacker News</title>
+  <table class="fatitem">
+    <tr class="athing" id="42000001">
+      <td class="title"><span class="titleline"><a href="https://sqlite.org/fileformat2.html">SQLite File Format</a></span></td>
+    </tr>
+  </table>
+  <table>
+    <tr class="athing comtr" id="42000099">
+      <td>
+        <a class="hnuser" href="user?id=dang">dang</a>
+        <div class="commtext" id="hn-comment">Please keep discussion substantive and grounded in facts.</div>
+      </td>
+    </tr>
+  </table>`;
+
+  const ARXIV_PAGE = `<!doctype html>
+  <title>[2401.12345] Local-First Archival Systems</title>
+  <meta name="citation_title" content="Local-First Archival Systems">
+  <meta name="citation_author" content="Ada Lovelace">
+  <meta name="citation_author" content="Alan Kay">
+  <meta name="citation_date" content="2024/01/18">
+  <meta name="citation_pdf_url" content="https://arxiv.org/pdf/2401.12345.pdf">
+  <h1 class="title" id="arxiv-title"><span>Title:</span>Local-First Archival Systems</h1>
+  <blockquote class="abstract"><span>Abstract:</span>Plain filesystem directories offer durable personal archives.</blockquote>`;
+
+  const SCHOLAR_PAGE = `<!doctype html>
+  <title>Durable Personal Storage</title>
+  <meta name="citation_title" content="Durable Personal Storage">
+  <meta name="citation_author" content="Grace Hopper">
+  <meta name="citation_publication_date" content="2025">
+  <meta name="citation_pdf_url" content="https://journal.example.org/paper/42.pdf">
+  <main id="scholar-body"><p>Paper overview.</p></main>`;
+
+  const PDF_VIEWER_PAGE = `<!doctype html>
+  <title>Annual Report 2026</title>
+  <embed type="application/pdf" src="${PDF_URL}" width="600" height="400" id="pdf-embed">`;
+
+  const SUBSTACK_ESSAY_PAGE = `<!doctype html>
+  <title>Local-First Software — Field Notes</title>
+  <link rel="canonical" href="https://newsletter.substack.com/p/local-first-software">
+  <meta property="og:site_name" content="Field Notes">
+  <h1 class="post-title" id="substack-title">Local-First Software</h1>
+  <div class="available-content"><p id="substack-body">Own your files on disk.</p></div>`;
+
+  const SUBSTACK_ARCHIVE_PAGE = `<!doctype html>
+  <title>Archive — Field Notes</title>
+  <meta property="og:site_name" content="Field Notes">
+  <div class="post-preview" id="substack-card">
+    <a class="post-preview-title" href="/p/plain-files">Plain Files Win</a>
+    <p id="substack-card-summary">A short preview of the essay.</p>
+  </div>
+  <div data-testid="note" id="substack-note">
+    <span data-testid="author-name">Linus</span>
+    <a href="/note/c-999">1h</a>
+    <p class="body" id="substack-note-body">Folders beat lock-in every time.</p>
+  </div>`;
+
+  const allSites = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
+  try {
+    await standIn(allSites.worker);
+    await allSites.context.route(/^https:\/\/news\.ycombinator\.com\//, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: route.request().url().includes("/item") ? HN_ITEM_PAGE : HN_FRONT_PAGE,
+      }),
+    );
+    await allSites.context.route(/^https:\/\/arxiv\.org\//, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: ARXIV_PAGE }),
+    );
+    await allSites.context.route(/^https:\/\/journal\.example\.org\//, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: SCHOLAR_PAGE }),
+    );
+    await allSites.context.route(/^https:\/\/files\.example\.org\//, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: PDF_VIEWER_PAGE }),
+    );
+    await allSites.context.route(/^https:\/\/newsletter\.substack\.com\//, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: route.request().url().includes("/archive") ? SUBSTACK_ARCHIVE_PAGE : SUBSTACK_ESSAY_PAGE,
+      }),
+    );
+
+    const page = await allSites.context.newPage();
+    try {
+      await page.setViewportSize({ width: 1024, height: 768 });
+
+      // 1. Hacker News front-page story: Article + Discussion switcher
+      await page.goto(HN_FRONT_URL);
+      await rightClick(page, "#hn-story");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Article/ }).waitFor();
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Discussion/ }).click();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "HN discussion bar to close");
+      const hnThread = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(hnThread.kind, "link");
+      assert.equal(hnThread.url, HN_ITEM_URL);
+      assert.equal(hnThread.title, "SQLite File Format — Hacker News");
+
+      // 2. Hacker News comment row: saves Comment as kind: "post" with text & permalink
+      await page.goto(HN_ITEM_URL);
+      await rightClick(page, "#hn-comment");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Comment/ }).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "HN comment bar to close");
+      const hnComment = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(hnComment.kind, "post");
+      assert.equal(hnComment.url, "https://news.ycombinator.com/item?id=42000099");
+      assert.equal(hnComment.title, "dang on Hacker News");
+      assert.equal(hnComment.text, "Please keep discussion substantive and grounded in facts.");
+
+      // 3. arXiv paper + keyboard command + [ / ] candidate cycling + cycling hint
+      await page.goto(ARXIV_URL);
+      await page.bringToFront();
+      await allSites.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+      const hintText = await page.evaluate(
+        () => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".kbd-hint")?.textContent ?? "",
+      );
+      assert.equal(hintText, "[ / ] switch · 1–9 save");
+
+      // Cycle Paper -> PDF via "]", back via "[", forward via "]", then save PDF via "2".
+      await page.keyboard.press("]");
+      await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+      await page.keyboard.press("[");
+      await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+      await page.keyboard.press("]");
+      await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+      await page.keyboard.press("2");
+      await waitFor(async () => (await barCount(page)) === 0, "arXiv PDF bar to close");
+      const arxivPdf = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(arxivPdf.reaction, "heart");
+      assert.equal(arxivPdf.kind, "link");
+      assert.equal(arxivPdf.url, "https://arxiv.org/pdf/2401.12345.pdf");
+      assert.equal(arxivPdf.title, "Local-First Archival Systems (PDF)");
+
+      // Right-click arXiv title to save full Paper (post with title, authors, abstract)
+      await rightClick(page, "#arxiv-title");
+      await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "arXiv paper bar to close");
+      const arxivPaper = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(arxivPaper.kind, "post");
+      assert.equal(arxivPaper.url, ARXIV_URL);
+      assert.equal(arxivPaper.title, "Local-First Archival Systems");
+      assert.match(arxivPaper.text, /Ada Lovelace, Alan Kay/);
+      assert.match(arxivPaper.text, /Plain filesystem directories offer durable personal archives\./);
+
+      // 4. Generic Highwire scholarly page + direct PDF viewer tab
+      await page.goto(SCHOLAR_URL);
+      await rightClick(page, "#scholar-body");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^PDF/ }).click();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "scholarly PDF bar to close");
+      assert.equal((await savesFrom(allSites.worker)).at(-1).url, "https://journal.example.org/paper/42.pdf");
+
+      await page.goto(PDF_URL);
+      await page.bringToFront();
+      await allSites.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^PDF/ }).waitFor();
+      await page.keyboard.press("2");
+      await waitFor(async () => (await barCount(page)) === 0, "PDF viewer bar to close");
+      const viewerPdf = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(viewerPdf.url, PDF_URL);
+      assert.equal(viewerPdf.title, "Annual Report 2026");
+
+      // 5. Substack essay page, archive card, and Note
+      await page.goto(SUBSTACK_URL);
+      await rightClick(page, "#substack-body");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Essay/ }).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Substack essay bar to close");
+      const essay = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(essay.kind, "link");
+      assert.equal(essay.url, SUBSTACK_URL);
+      assert.equal(essay.title, "Local-First Software");
+
+      await page.goto(SUBSTACK_ARCHIVE_URL);
+      await rightClick(page, "#substack-card-summary");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Essay/ }).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Substack card bar to close");
+      const card = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(card.url, "https://newsletter.substack.com/p/plain-files");
+      assert.equal(card.title, "Plain Files Win");
+
+      await rightClick(page, "#substack-note-body");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Note/ }).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Substack note bar to close");
+      const note = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(note.kind, "post");
+      assert.equal(note.url, "https://newsletter.substack.com/note/c-999");
+      assert.equal(note.title, "Linus on Substack");
+      assert.equal(note.text, "Folders beat lock-in every time.");
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await allSites.close();
+  }
+});
