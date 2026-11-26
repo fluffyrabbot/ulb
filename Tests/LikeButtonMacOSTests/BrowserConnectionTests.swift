@@ -95,12 +95,15 @@ private final class Clock: @unchecked Sendable {
         #expect(connection.connectionMessage.hasPrefix("The extension last reached the application from Brave Browser "))
     }
 
-    @Test @MainActor func theExtensionIsLoadedUnpackedUntilTheStoreHasIt() throws {
+    @Test @MainActor func theExtensionPointsToTheChromeWebStoreListing() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
         let connection = BrowserConnection(settings: settings) { BrowserIntegration.Installation() }
-        #expect(BrowserConnection.storeListingAddress == nil)
-        #expect(connection.installationMessage.contains("Load unpacked"))
+        #expect(
+            BrowserConnection.storeListingAddress
+                == URL(string: "https://chromewebstore.google.com/detail/ebolahjpimdoggellhhphincnkkgnfaj")
+        )
+        #expect(connection.installationMessage.contains("Chrome Web Store"))
     }
 
     @Test @MainActor func registeringAndUnregisteringSayWhichBrowsers() throws {

@@ -16,8 +16,8 @@ package enum BrowserIntegration {
     package static let hostName = "com.memorysynchub.universal_like_button"
     /// The identifier Chromium derives from the public key in `BrowserExtension/manifest.json`.
     package static let extensionIdentifier = "jbjfjeoghdlmejoehppmpbckijpiheoj"
-    /// The extension identifier assigned by the Chrome Web Store once uploaded as a draft, if any.
-    package static let storeExtensionIdentifier: String? = nil
+    /// The extension identifier assigned by the Chrome Web Store.
+    package static let storeExtensionIdentifier: String? = "ebolahjpimdoggellhhphincnkkgnfaj"
 
     /// Whether `identifier` matches Chromium's 32-character lowercase `[a-p]` extension ID format.
     package static func isValidExtensionIdentifier(_ identifier: String) -> Bool {

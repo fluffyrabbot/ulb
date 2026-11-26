@@ -51,7 +51,19 @@ import CryptoKit
         #expect(manifest["name"] as? String == BrowserIntegration.hostName)
         #expect(manifest["path"] as? String == path)
         #expect(manifest["type"] as? String == "stdio")
-        #expect(manifest["allowed_origins"] as? [String] == ["chrome-extension://\(BrowserIntegration.extensionIdentifier)/"])
+        #expect(BrowserIntegration.storeExtensionIdentifier == "ebolahjpimdoggellhhphincnkkgnfaj")
+        #expect(
+            BrowserIntegration.allowedOrigins() == [
+                "chrome-extension://jbjfjeoghdlmejoehppmpbckijpiheoj/",
+                "chrome-extension://ebolahjpimdoggellhhphincnkkgnfaj/",
+            ]
+        )
+        #expect(
+            manifest["allowed_origins"] as? [String] == [
+                "chrome-extension://jbjfjeoghdlmejoehppmpbckijpiheoj/",
+                "chrome-extension://ebolahjpimdoggellhhphincnkkgnfaj/",
+            ]
+        )
 
         let storeIdentifier = String(repeating: "a", count: 32)
         #expect(BrowserIntegration.isValidExtensionIdentifier(BrowserIntegration.extensionIdentifier))

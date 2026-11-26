@@ -516,7 +516,8 @@ test("release preflight validates BrowserIntegration.storeExtensionIdentifier", 
   assert.throws(() => parseStoreExtensionIdentifier("package enum BrowserIntegration {}"), /storeExtensionIdentifier/);
 
   const currentStoreId = await readStoreExtensionIdentifier(repositoryDirectory);
-  assert.ok(currentStoreId === null || isValidExtensionIdentifier(currentStoreId));
+  assert.equal(currentStoreId, "ebolahjpimdoggellhhphincnkkgnfaj");
+  assert.equal(isValidExtensionIdentifier(currentStoreId), true);
 
   assert.deepEqual(releaseStoreExtensionProblems(VALID_STORE_EXTENSION_ID), []);
   assert.match(releaseStoreExtensionProblems(null).join(), /storeExtensionIdentifier.*currently nil/);
