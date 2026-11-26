@@ -2,7 +2,7 @@
 // the place of the native messaging host in the extension's service worker, keeps what
 // it is asked, and answers as the application does.
 
-import { EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY } from "../BrowserExtension/protocol.js";
+import { EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY, RETRY_ALARM_NAME } from "../BrowserExtension/protocol.js";
 import { installMockNativeTransport, waitFor } from "./support.js";
 
 /** Every external reaction the extension knows, in the order the application lists them. */
@@ -19,7 +19,8 @@ export const EVERY_EXTERNAL_REACTION = EXTERNAL_REACTIONS.map((each) => each.ide
 export async function standIn(worker, { recorded = true, heard = recorded, everything = EVERY_EXTERNAL_REACTION } = {}) {
   const listOf = (setting) => (setting === true ? everything : setting === false ? [] : setting);
   await worker.evaluate(
-    async ({ key, recorded, heard, everything }) => {
+    async ({ key, retryAlarm, recorded, heard, everything }) => {
+      await chrome.alarms.clear(retryAlarm);
       globalThis.requests = [];
       globalThis.listed ??= 0;
       globalThis.universalLikeButtonTestHostHandler = async (request) => {
@@ -35,7 +36,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
         };
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
-          return { ok: true, reactions: [], ...common };
+          return { ok: true, reactions: [{ id: "heart", title: "Love", emoji: "❤️" }], ...common };
         }
         globalThis.requests.push(request);
         if (!recorded.includes(request.externalReaction)) {
@@ -47,7 +48,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
       };
       await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });
     },
-    { key: EXTERNAL_REACTIONS_SETTING_KEY, recorded: listOf(recorded), heard: listOf(heard), everything },
+    { key: EXTERNAL_REACTIONS_SETTING_KEY, retryAlarm: RETRY_ALARM_NAME, recorded: listOf(recorded), heard: listOf(heard), everything },
   );
   await installMockNativeTransport(worker);
 }
@@ -74,6 +75,7 @@ export async function openWatchedPage(context, worker, address) {
   const page = await context.newPage();
   await page.goto(address);
   await waitFor(async () => (await timesListed(worker)) > earlier, "the page has the application asked what is recorded");
+  await worker.evaluate(() => new Promise((resolve) => setTimeout(resolve, 25)));
   return page;
 }
 

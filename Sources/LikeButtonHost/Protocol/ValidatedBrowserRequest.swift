@@ -100,3 +100,27 @@ package enum ValidatedBrowserRequest: Sendable, Equatable {
     case noteCopy(PageCopy)
     case setNotingClipboardOrigin(Bool)
 }
+
+extension PageCopy {
+    /// Distributed-notification representation of a browser page copy event.
+    package var userInfo: [String: String] {
+        var userInfo = ["page": pageURL.absoluteString, "time": String(date.timeIntervalSince1970 * 1000)]
+        if let pageTitle { userInfo["title"] = pageTitle }
+        if let identifier = application?.identifier { userInfo["applicationIdentifier"] = identifier }
+        if let name = application?.name { userInfo["applicationName"] = name }
+        return userInfo
+    }
+
+    /// Reconstructs and validates a `PageCopy` from an untrusted notification payload.
+    package init?(userInfo: [AnyHashable: Any]?) {
+        guard let copy = try? BrowserCapturePlanner.pageCopy(
+            pageURL: userInfo?["page"] as? String,
+            pageTitle: userInfo?["title"] as? String,
+            time: (userInfo?["time"] as? String).flatMap(Double.init)
+        ) else { return nil }
+        self = copy
+        let identifier = userInfo?["applicationIdentifier"] as? String
+        let name = userInfo?["applicationName"] as? String
+        if identifier != nil || name != nil { application = SourceApplication(identifier: identifier, name: name) }
+    }
+}

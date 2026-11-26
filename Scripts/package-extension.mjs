@@ -54,7 +54,25 @@ export function referencedManifestFiles(manifest) {
   return [...files].sort();
 }
 
-/** Validates zip archive entry paths and checks that every manifest asset is included. */
+/** Runtime modules and pages loaded via ES imports or HTML outside `manifest.json`. */
+const REQUIRED_RUNTIME_FILES = [
+  "hostClient.js",
+  "imageBehindLink.js",
+  "mediaBar.js",
+  "pageCopy.js",
+  "popup.css",
+  "popup.js",
+  "protocol.js",
+  "seenCount.js",
+  "siteScriptCommon.js",
+  "updateCheck.js",
+  "welcome.css",
+  "welcome.html",
+  "welcome.js",
+  "xMedia.js",
+];
+
+/** Validates zip archive entry paths and checks that every manifest and runtime asset is included. */
 export function validateArchiveEntries(entries, storeManifest) {
   assert.equal("key" in storeManifest, false, 'store manifest must not include "key"');
 
@@ -73,8 +91,8 @@ export function validateArchiveEntries(entries, storeManifest) {
   }
 
   assert.ok(files.has("manifest.json"), "manifest.json must be at archive root");
-  for (const file of referencedManifestFiles(storeManifest)) {
-    assert.ok(files.has(file), `missing manifest-referenced file in archive: ${file}`);
+  for (const file of [...referencedManifestFiles(storeManifest), ...REQUIRED_RUNTIME_FILES]) {
+    assert.ok(files.has(file), `missing required file in archive: ${file}`);
   }
   return [...files].sort();
 }

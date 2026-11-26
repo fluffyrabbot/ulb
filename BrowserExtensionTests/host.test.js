@@ -11,6 +11,7 @@ import {
   hostReactionRatesFile,
   hostSettingsFile,
   notBuiltReason,
+  removeHostStateFiles,
   runHost,
   storedItems,
   temporaryDirectory,
@@ -36,6 +37,7 @@ test("the executable answers one request with exactly one framed reply and exits
     assert.deepEqual(await storedItems(storeDirectory), []);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -78,7 +80,7 @@ test("a save request puts one item in the store named by the environment", { ski
     assert.equal(items[0].provenance.pageURL, "https://example.com/essay");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(hostSettingsFile(storeDirectory), { force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -118,7 +120,7 @@ test("clipboard origin setting is tracked on macOS via settings.json and refused
     }
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(hostSettingsFile(storeDirectory), { force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -159,7 +161,7 @@ test("a like is recorded from the start, and refused once the one switch is off,
     assert.deepEqual(items.map((item) => item.reactionIdentifier).sort(), ["x-bookmark", "x-like"]);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(hostSettingsFile(storeDirectory), { force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -176,6 +178,7 @@ test("a request for a local file is refused and stores nothing", { skip: !hostIs
     assert.deepEqual(await storedItems(storeDirectory), []);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -188,6 +191,7 @@ test("nothing but the reply is written to standard output", { skip: !hostIsBuilt
     assert.notEqual(result.status, 0);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -210,7 +214,7 @@ test("the reaction bar's layout is kept beside the record in the setting named b
     assert.equal(again.state.reactionBarOrientation, "vertical");
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(hostSettingsFile(storeDirectory), { force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });
 
@@ -252,7 +256,6 @@ test("a pooled host session answers multiple framed requests in order, honors kn
     assert.equal(rates.days.length, 2);
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(hostSettingsFile(storeDirectory), { force: true });
-    await rm(ratesFile, { force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 });

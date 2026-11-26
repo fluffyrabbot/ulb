@@ -1,22 +1,9 @@
-// How reactions are known on X's pages: a like and a bookmark, each given to a post.
-// reactionWatcher.js, loaded before this, does the watching.
+// X external-reaction adapter: watches post likes and bookmarks via `reactionWatcher.js`.
 //
-// X's pages carry no stable names for their parts, and are laid out two ways, both
-// seen on 20 November 2026: signed in, with `data-testid` on each control (`like` and
-// `unlike`, `bookmark` and `removeBookmark`); not signed in, with a plain button whose
-// `aria-pressed` gives its state and whose icon is named, `icon-heart` for a like and
-// `icon-bookmark` for a bookmark. Both are recognised. A like and a bookmark given to
-// a post of Anthropic's and taken back, that day, were each recorded and withdrawn.
-//
-// The record keeps copies of the post: its pictures, served from pbs.twimg.com under
-// `/media/`, and its videos, which play from `blob:` addresses, so the service worker
-// asks X's embedding service for their files as the reaction bar does. Seen without a
-// sign-in on 21 November 2026, a video's still image is itself a `/media/` picture, so a
-// picture that is a video's still image is the video and is not kept apart; an emoji in
-// a post's text is a picture whose `alt` is the emoji. Signed in, a mention in the
-// text is an element of its own drawn inline, which does not break the line. A link's card (`/card_img/`) and
-// an author's picture are not the post's. A post quoted in another is drawn inside it
-// as an element that acts as a link, and its pictures are left to it.
+// Supports both `data-testid` controls (`like`/`unlike`, `bookmark`/`removeBookmark`) and
+// `button[aria-pressed]` controls identified by `#icon-heart` / `#icon-bookmark` or English
+// `aria-label`. Collects own post images (`pbs.twimg.com/media/`) and video descriptors
+// while excluding video poster stills, link cards, avatars, and quoted-post media.
 
 (() => {
   const { MAXIMUM_TEXT_LENGTH, collapsed, shortened, withoutQuery } = globalThis.universalLikeButtonCommon;

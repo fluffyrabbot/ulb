@@ -57,7 +57,7 @@ final class BrowserConnection {
     }
 
     private static func loadedContacts(from settings: HostSettingsStore) -> [BrowserContact] {
-        settings.read().browserContacts
+        settings.browserContacts()
             .map { BrowserContact(date: $0.value, browserName: $0.key.isEmpty ? nil : $0.key) }
             .sorted {
                 if $0.date != $1.date { return $0.date > $1.date }

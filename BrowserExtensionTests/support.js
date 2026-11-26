@@ -94,6 +94,28 @@ export function hostSettingsFile(storeDirectory) {
   return path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-settings.json`);
 }
 
+/** Companion browser-contact heartbeat file written beside `hostSettingsFile(storeDirectory)`. */
+export function hostBrowserContactsFile(storeDirectory) {
+  return path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-settings-browser-contacts.json`);
+}
+
+/** Lock files created beside `hostSettingsFile` and `hostBrowserContactsFile`. */
+export async function removeHostStateFiles(storeDirectory) {
+  const settings = hostSettingsFile(storeDirectory);
+  const contacts = hostBrowserContactsFile(storeDirectory);
+  const rates = hostReactionRatesFile(storeDirectory);
+  for (const file of [
+    settings,
+    path.join(path.dirname(settings), `.${path.basename(settings)}.lock`),
+    contacts,
+    path.join(path.dirname(contacts), `.${path.basename(contacts)}.lock`),
+    rates,
+    path.join(path.dirname(rates), `.${path.basename(rates)}.lock`),
+  ]) {
+    await rm(file, { force: true });
+  }
+}
+
 /** The file a run of the host keeps its counts of reaction rates in, beside the store. */
 export function hostReactionRatesFile(storeDirectory) {
   return path.join(storeDirectory, "..", `${path.basename(storeDirectory)}-reaction-rates.json`);

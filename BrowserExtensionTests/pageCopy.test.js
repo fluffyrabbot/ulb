@@ -191,3 +191,21 @@ test("a refusal from the application, its setting turned off since, is heard and
     await page.close();
   }
 });
+
+test("turning off On every site restricts pageCopy registration to the manifest's watched sites", { skip }, async () => {
+  await hear(true);
+  assert.deepEqual(await registeredSites(), ["http://*/*", "https://*/*"]);
+  try {
+    await worker.evaluate(() => chrome.storage.local.set({ showsReactionBarEverywhere: false }));
+    await waitFor(async () => {
+      const sites = await registeredSites();
+      return Array.isArray(sites) && !sites.includes("http://*/*");
+    }, "pageCopy to narrow to watched sites");
+    const narrowed = await registeredSites();
+    assert.ok(narrowed.includes("https://x.com/*"));
+    assert.equal(narrowed.includes("http://*/*"), false);
+  } finally {
+    await worker.evaluate(() => chrome.storage.local.set({ showsReactionBarEverywhere: true }));
+    await waitFor(async () => (await registeredSites())?.includes("http://*/*"), "pageCopy to restore all-sites");
+  }
+});

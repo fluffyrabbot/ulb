@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { countSeenBatchRequest, isCounting, setCountingSeenRequest } from "../BrowserExtension/protocol.js";
 import {
+  addressDigest,
   dayOf,
   emptySeenCount,
   hasPending,
@@ -35,7 +36,8 @@ test("each post seen counts once a day, and the next day counts again", () => {
 
   ({ state, counted } = noteSeen(state, "2026-11-22", "bluesky", [post(1)]));
   assert.equal(counted, 1);
-  assert.deepEqual(Object.keys(state.seen.bluesky), [post(1)], "the day before is forgotten");
+  assert.deepEqual(Object.keys(state.seen.bluesky), [addressDigest(post(1))], "the day before is forgotten and stored as digest");
+  assert.equal(JSON.stringify(state).includes("https://"), false, "no plaintext URLs are stored in session state");
   assert.deepEqual(
     pendingBatchRequest(state).counts.map((count) => [count.day, count.seen]),
     [[today, 3], ["2026-11-22", 1]],

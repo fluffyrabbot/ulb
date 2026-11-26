@@ -17,6 +17,8 @@ import {
   MAXIMUM_COPY_COUNT,
   MAXIMUM_SEEN_ADDRESSES,
   MAXIMUM_WORDS_LENGTH,
+  MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
+  MEDIA_BAR_SAVE_MESSAGE_TYPE,
   PAGE_COPY_MESSAGE_TYPE,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
@@ -30,10 +32,9 @@ import { MAXIMUM_VIDEO_SIZE } from "../BrowserExtension/xMedia.js";
 import {
   frame,
   hostIsBuilt,
-  hostReactionRatesFile,
-  hostSettingsFile,
   notBuiltReason,
   readManifest,
+  removeHostStateFiles,
   repositoryDirectory,
   runHost,
   storedItems,
@@ -60,8 +61,7 @@ async function askHost(requests) {
     return { replies, items: await storedItems(storeDirectory) };
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
-    await rm(hostSettingsFile(storeDirectory), { force: true });
-    await rm(hostReactionRatesFile(storeDirectory), { force: true });
+    await removeHostStateFiles(storeDirectory);
   }
 }
 
@@ -251,6 +251,8 @@ test("siteScriptCommon.js constants match protocol.js and manifest content scrip
   const common = context.globalThis.universalLikeButtonCommon;
   assert.ok(common, "siteScriptCommon.js must populate globalThis.universalLikeButtonCommon");
 
+  assert.equal(common.MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_REACTIONS_MESSAGE_TYPE);
+  assert.equal(common.MEDIA_BAR_SAVE_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE);
   assert.equal(common.PAGE_COPY_MESSAGE_TYPE, PAGE_COPY_MESSAGE_TYPE);
   assert.equal(common.EXTERNAL_REACTION_MESSAGE_TYPE, EXTERNAL_REACTION_MESSAGE_TYPE);
   assert.equal(common.EXTERNAL_REACTIONS_SETTING_KEY, EXTERNAL_REACTIONS_SETTING_KEY);

@@ -1,43 +1,54 @@
-// What the service worker keeps of the count of posts seen, while the browser runs:
-// which posts were seen today and which were given each external reaction, so that
-// each counts once a day, and the counts not yet sent to the application. Everything
-// here is a pure function of that state, so it runs unchanged under Node for tests.
+// Session-only deduplication and batching for daily seen-post and reaction-rate counts.
 //
-// The addresses are kept only to tell a post seen again from one seen for the first
-// time. They stay in the browser's memory for the session (`storage.session`), go
-// when the day does or the browser closes, and are never sent: the application is
-// sent counts alone.
+// Post URLs are hashed with 64-bit FNV-1a (`addressDigest`) before entering `storage.session`
+// so plaintext browsing history is never retained in session storage, and per-day maps are
+// bounded at `MAXIMUM_DAILY_KEYS`. Only aggregate numeric counts reach the native host.
 
 import { EXTERNAL_REACTIONS, MAXIMUM_SEEN_ADDRESSES, countSeenBatchRequest, isWebAddress } from "./protocol.js";
 
-/** Where the state is kept while the browser runs. */
+/** Session storage key holding the current day's digests and unsent count deltas. */
 export const SEEN_COUNT_KEY = "seenCount";
 
-/** The longest address of a post kept, in characters. */
+/** Maximum post URL length accepted for hashing. */
 const MAXIMUM_ADDRESS_LENGTH = 2048;
 
-/** A day on the person's clock, as `yyyy-mm-dd`. */
+/** Maximum distinct post digests tracked per site or reaction in a single day. */
+export const MAXIMUM_DAILY_KEYS = 10_000;
+
+const FNV_OFFSET_BASIS = 0xcbf29ce484222325n;
+const FNV_PRIME = 0x100000001b3n;
+const FNV_MASK = 0xffffffffffffffffn;
+const utf8Encoder = new TextEncoder();
+
+/** Deterministic 64-bit FNV-1a hex digest of `address` (16 lowercase hex digits). */
+export function addressDigest(address) {
+  let hash = FNV_OFFSET_BASIS;
+  for (const byte of utf8Encoder.encode(address)) {
+    hash = ((hash ^ BigInt(byte)) * FNV_PRIME) & FNV_MASK;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+/** Formats `date` in local calendar time as `yyyy-mm-dd`. */
 export function dayOf(date) {
   const two = (number) => String(number).padStart(2, "0");
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
-/** The state before anything was counted. */
+/** Empty daily count state for `day`. */
 export function emptySeenCount(day) {
   return { day, seen: {}, given: {}, pending: {} };
 }
 
-/** The sites a count may be of: those external reactions are given on. */
 const SITES = new Set(EXTERNAL_REACTIONS.map((each) => each.siteIdentifier));
 
-/** The state as it stands on `day`: the posts seen and reacted to are forgotten when the day changes; counts not yet sent stay. */
+/** Rolls `seen` and `given` maps over when the local day changes while preserving unsent `pending` deltas. */
 function onDay(state, day) {
   const kept = state && typeof state === "object" ? state : emptySeenCount(day);
   if (kept.day === day) return { ...kept, seen: { ...kept.seen }, given: { ...kept.given }, pending: { ...kept.pending } };
   return { ...emptySeenCount(day), pending: { ...(kept.pending ?? {}) } };
 }
 
-/** The pending count of a site on a day, made where there was none. */
 function pendingOf(state, day, site) {
   const days = (state.pending[day] = { ...(state.pending[day] ?? {}) });
   days[site] = { seen: days[site]?.seen ?? 0, given: { ...(days[site]?.given ?? {}) } };
@@ -45,17 +56,22 @@ function pendingOf(state, day, site) {
 }
 
 /**
- * Notes posts seen on a site: each not yet seen today adds one to the site's count.
- * Returns the state after, and how many were counted.
+ * Records unseen post addresses on `site` for `day` by their hash digest.
+ * Returns `{ state, counted }`.
  */
 export function noteSeen(state, day, site, addresses) {
   const next = onDay(state, day);
   if (!SITES.has(site) || !Array.isArray(addresses)) return { state: next, counted: 0 };
   const seen = { ...(next.seen[site] ?? {}) };
+  let keyCount = Object.keys(seen).length;
   let counted = 0;
   for (const address of addresses.slice(0, MAXIMUM_SEEN_ADDRESSES)) {
-    if (!isWebAddress(address) || address.length > MAXIMUM_ADDRESS_LENGTH || seen[address]) continue;
-    seen[address] = true;
+    if (keyCount >= MAXIMUM_DAILY_KEYS) break;
+    if (!isWebAddress(address) || address.length > MAXIMUM_ADDRESS_LENGTH) continue;
+    const digest = addressDigest(address);
+    if (seen[digest]) continue;
+    seen[digest] = true;
+    keyCount += 1;
     counted += 1;
   }
   next.seen[site] = seen;
@@ -64,22 +80,22 @@ export function noteSeen(state, day, site, addresses) {
 }
 
 /**
- * Notes an external reaction given to a post or taken back: given, it adds one to the
- * count unless it was already given today; taken back, it takes away the one it added
- * today, and nothing for one given before the count began. Returns the state after,
- * and the change.
+ * Records an external reaction given (`given === true`) or withdrawn (`given === false`)
+ * on `day` by its post's hash digest. Returns `{ state, change }`.
  */
 export function noteReaction(state, day, identifier, address, given) {
   const next = onDay(state, day);
   const reaction = EXTERNAL_REACTIONS.find((each) => each.identifier === identifier);
   if (!reaction || !isWebAddress(address) || address.length > MAXIMUM_ADDRESS_LENGTH) return { state: next, change: 0 };
   const reacted = { ...(next.given[identifier] ?? {}) };
+  const digest = addressDigest(address);
   let change = 0;
-  if (given && !reacted[address]) {
-    reacted[address] = true;
+  if (given && !reacted[digest]) {
+    if (Object.keys(reacted).length >= MAXIMUM_DAILY_KEYS) return { state: next, change: 0 };
+    reacted[digest] = true;
     change = 1;
-  } else if (!given && reacted[address]) {
-    delete reacted[address];
+  } else if (!given && reacted[digest]) {
+    delete reacted[digest];
     change = -1;
   }
   next.given[identifier] = reacted;
@@ -90,7 +106,7 @@ export function noteReaction(state, day, identifier, address, given) {
   return { state: next, change };
 }
 
-/** Whether anything is counted that was not yet sent. */
+/** Whether any day/site entry has non-zero unsent deltas. */
 export function hasPending(state) {
   return Object.values(state?.pending ?? {}).some((sites) =>
     Object.values(sites).some((count) => count.seen > 0 || Object.values(count.given).some((change) => change !== 0)),
@@ -110,13 +126,13 @@ export function pendingCountEntries(state) {
   return entries;
 }
 
-/** A single batched `count-seen` request covering every pending entry, or null if empty. */
+/** Single batched `count-seen` request covering all pending entries, or null when empty. */
 export function pendingBatchRequest(state) {
   const entries = pendingCountEntries(state);
   return entries.length > 0 ? countSeenBatchRequest(entries) : null;
 }
 
-/** The state with the counts of entries confirmed sent subtracted from pending. */
+/** Subtracts confirmed `entries` from `state.pending`, preserving deltas accumulated in flight. */
 export function withoutSent(state, entries) {
   const pending = { ...(state?.pending ?? {}) };
   for (const entry of entries) {

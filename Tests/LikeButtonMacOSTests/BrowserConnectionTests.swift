@@ -33,29 +33,29 @@ private final class Clock: @unchecked Sendable {
         let record = settings.browserContactRecorder(now: { clock.now }, onChange: { announcements.record() })
 
         record(chrome)
-        #expect(settings.read().browserContacts["Google Chrome"] == clock.now)
+        #expect(settings.browserContacts()["Google Chrome"] == clock.now)
         let firstChrome = clock.now
         // The extension asks periodically; a contact a moment later from the same browser is not written again.
         clock.advance(10)
         record(chrome)
-        #expect(settings.read().browserContacts["Google Chrome"] == firstChrome)
+        #expect(settings.browserContacts()["Google Chrome"] == firstChrome)
         clock.advance(HostSettingsStore.browserContactRecordingInterval)
         record(chrome)
         let updatedChrome = clock.now
-        #expect(settings.read().browserContacts["Google Chrome"] == updatedChrome)
+        #expect(settings.browserContacts()["Google Chrome"] == updatedChrome)
         // Another browser gets its own slot without clobbering Chrome's contact timestamp.
         clock.advance(1)
         record(brave)
         let firstBrave = clock.now
-        #expect(settings.read().browserContacts["Brave Browser"] == firstBrave)
-        #expect(settings.read().browserContacts["Google Chrome"] == updatedChrome)
+        #expect(settings.browserContacts()["Brave Browser"] == firstBrave)
+        #expect(settings.browserContacts()["Google Chrome"] == updatedChrome)
         // Alternating between Chrome and Brave within the interval does not ping-pong announcements or writes.
         clock.advance(5)
         record(chrome)
         record(brave)
         #expect(announcements.total == 3)
-        #expect(settings.read().browserContacts["Google Chrome"] == updatedChrome)
-        #expect(settings.read().browserContacts["Brave Browser"] == firstBrave)
+        #expect(settings.browserContacts()["Google Chrome"] == updatedChrome)
+        #expect(settings.browserContacts()["Brave Browser"] == firstBrave)
     }
 
     @Test func aHostResolvedToAnEnvironmentFileLeavesOtherSettingsAlone() throws {
@@ -67,8 +67,8 @@ private final class Clock: @unchecked Sendable {
         let announcements = Announcements()
         let record = resolved.browserContactRecorder(onChange: { announcements.record() })
         record(chrome)
-        #expect(otherSettings.read().browserContacts.isEmpty)
-        #expect(isolatedSettings.read().browserContacts.keys.contains("Google Chrome"))
+        #expect(otherSettings.browserContacts().isEmpty)
+        #expect(isolatedSettings.browserContacts().keys.contains("Google Chrome"))
         #expect(announcements.total == 1)
     }
 

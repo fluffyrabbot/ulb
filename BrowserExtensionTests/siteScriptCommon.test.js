@@ -11,13 +11,14 @@ import {
   EXTERNAL_REACTION_MESSAGE_TYPE,
   MAXIMUM_COPY_COUNT,
   MAXIMUM_SEEN_ADDRESSES,
+  MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
+  MEDIA_BAR_SAVE_MESSAGE_TYPE,
   PAGE_COPY_MESSAGE_TYPE,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
 } from "../BrowserExtension/protocol.js";
-import { MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE } from "../BrowserExtension/xMedia.js";
 import { extensionDirectory } from "./support.js";
 
 async function loadContentShared() {

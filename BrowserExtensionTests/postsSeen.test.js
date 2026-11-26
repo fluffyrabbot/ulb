@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import test, { after, before } from "node:test";
 
 import { COUNT_SEND_ALARM_NAME, EXTERNAL_REACTIONS_SETTING_KEY, POSTS_SEEN_SETTING_KEY } from "../BrowserExtension/protocol.js";
-import { SEEN_COUNT_KEY, dayOf } from "../BrowserExtension/seenCount.js";
+import { SEEN_COUNT_KEY, addressDigest, dayOf } from "../BrowserExtension/seenCount.js";
 import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle } from "./reactionStandIn.js";
 import { chromiumExecutable, hostIsBuilt, installMockNativeTransport, launchExtension, notBuiltReason, waitFor } from "./support.js";
 
@@ -122,8 +122,9 @@ async function standIn({ counting = true, recorded = [] } = {}) {
 
 /** What the service worker keeps of the count while the browser runs. */
 const kept = () => worker.evaluate(async (key) => (await chrome.storage.session.get(key))[key] ?? null, SEEN_COUNT_KEY);
-/** The addresses of the posts of a site seen today. */
+/** Sorted digests of the posts of a site seen today. */
 const seenOn = async (site) => Object.keys((await kept())?.seen?.[site] ?? {}).sort();
+const digestsOf = (addresses) => addresses.map(addressDigest).sort();
 /** Has the service worker send what it counted now, not half a minute on. */
 const sendNow = () => worker.evaluate((alarm) => chrome.alarms.create(alarm, { when: Date.now() }), COUNT_SEND_ALARM_NAME);
 const open = (address) => openWatchedPage(browser.context, worker, address);
@@ -146,18 +147,19 @@ test("each post on the screen for a second is counted once a day, and only the c
   await standIn();
   const tab = await open("https://bsky.app/?feed=a");
   try {
-    const first = (await onScreen(tab)).map(post).sort();
+    const first = digestsOf((await onScreen(tab)).map(post));
     assert.ok(first.length >= 2, "more than one post is on the screen");
     await waitFor(async () => (await seenOn("bluesky")).length === first.length, "the posts on the screen to be counted");
     await settle(1500);
     assert.deepEqual(await seenOn("bluesky"), first, "no post off the screen is counted");
+    assert.equal(JSON.stringify(await kept()).includes("https://"), false, "session storage holds digests only");
 
     // Scrolled by less than a window at a time, each post is on the screen whole for a while.
     for (let position = 400; position < 12 * 292; position += 400) {
       await tab.evaluate((top) => window.scrollTo(0, top), position);
       await settle(1300);
     }
-    const every = Array.from({ length: 12 }, (_, index) => post(`a${index}`)).sort();
+    const every = digestsOf(Array.from({ length: 12 }, (_, index) => post(`a${index}`)));
     await waitFor(async () => (await seenOn("bluesky")).length === 12, "every post to be counted");
     assert.deepEqual(await seenOn("bluesky"), every);
 
@@ -183,7 +185,7 @@ test("a post passed over in less than a second is not counted", { skip }, async 
   try {
     await tab.goto("https://bsky.app/?feed=b");
     await tab.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    const last = (await onScreen(tab)).map(post).sort();
+    const last = digestsOf((await onScreen(tab)).map(post));
     await waitFor(async () => (await seenOn("bluesky")).length >= last.length, "the posts at the end to be counted");
     await settle(1500);
     assert.deepEqual(await seenOn("bluesky"), last);
@@ -244,11 +246,11 @@ test("a post on X and on Reddit, in either layout, is counted by the address its
   const reddit = await open("https://www.reddit.com/r/swift/");
   try {
     await waitFor(async () => (await seenOn("x")).length === 2 && (await seenOn("reddit")).length === 2, "the posts to be counted");
-    assert.deepEqual(await seenOn("x"), ["https://x.com/ESA/status/1002", "https://x.com/NASA/status/1001"]);
-    assert.deepEqual(await seenOn("reddit"), [
-      "https://www.reddit.com/r/swift/comments/1abc2d/a_title/",
-      "https://www.reddit.com/r/swift/comments/9zz/older/",
-    ]);
+    assert.deepEqual(await seenOn("x"), digestsOf(["https://x.com/ESA/status/1002", "https://x.com/NASA/status/1001"]));
+    assert.deepEqual(
+      await seenOn("reddit"),
+      digestsOf(["https://www.reddit.com/r/swift/comments/1abc2d/a_title/", "https://www.reddit.com/r/swift/comments/9zz/older/"]),
+    );
   } finally {
     await x.close();
     await reddit.close();

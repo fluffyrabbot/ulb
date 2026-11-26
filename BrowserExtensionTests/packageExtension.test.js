@@ -65,6 +65,7 @@ test("packageExtension produces a clean archive at root with no key, dotfiles, o
     }
     assert.equal(archivedFiles.includes("private.pem"), false);
     assert.equal(archivedFiles.includes("extra.test.js"), false);
+    assert.equal(archivedFiles.includes("updateCheck.js"), true);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

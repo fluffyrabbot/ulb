@@ -28,9 +28,9 @@ import LikeButtonHost
         #expect(settings.read().recordingChoice.countsPostsSeen)
         // The record is a choice apart, and stays as it was.
         #expect(settings.read().recordingChoice.recorded == ExternalReaction.allCases)
-        #expect(settings.recordingSetting().choice().countsPostsSeen)
+        #expect(settings.read().recordingChoice.countsPostsSeen)
 
-        try settings.recordingSetting().setCountingPostsSeen(false)
+        try settings.mutate { $0.recordingChoice.countsPostsSeen = false }
         recording.settingsDidChangeElsewhere()
         #expect(recording.countsPostsSeen == false)
     }

@@ -18,7 +18,6 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var countsPostsSeen: Bool = false
     package var reactionBarOrientation: Orientation = .horizontal
     package var notesClipboardOrigin: Bool = false
-    package var browserContacts: [String: Date] = [:]
 
     package init() {}
 
@@ -36,7 +35,6 @@ package struct HostSettings: Codable, Equatable, Sendable {
         reactionBarOrientation = (try? container.decodeIfPresent(String.self, forKey: .reactionBarOrientation))
             .flatMap(Orientation.init(rawValue:)) ?? .horizontal
         notesClipboardOrigin = try container.decodeIfPresent(Bool.self, forKey: .notesClipboardOrigin) ?? false
-        browserContacts = try container.decodeIfPresent([String: Date].self, forKey: .browserContacts) ?? [:]
     }
 
     package var recordingChoice: RecordingChoice {
@@ -89,6 +87,21 @@ package struct HostSettingsStore: Sendable {
 
     package var lockURL: URL {
         file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
+    }
+
+    /// Separate heartbeat file for browser connection timestamps so native-messaging traffic
+    /// never contends with or rewrites `settings.json`.
+    package var contactsFile: URL {
+        let directory = file.deletingLastPathComponent()
+        if file.lastPathComponent == "settings.json" {
+            return directory.appending(path: "browser-contacts.json")
+        }
+        let stem = file.deletingPathExtension().lastPathComponent
+        return directory.appending(path: "\(stem)-browser-contacts.json")
+    }
+
+    package var contactsLockURL: URL {
+        contactsFile.deletingLastPathComponent().appending(path: ".\(contactsFile.lastPathComponent).lock")
     }
 
     private static func makeEncoder() -> JSONEncoder {
@@ -145,6 +158,15 @@ package struct HostSettingsStore: Sendable {
         }
     }
 
+    package func browserContacts() -> [String: Date] {
+        guard let data = try? Data(contentsOf: contactsFile),
+              let contacts = try? Self.makeDecoder().decode([String: Date].self, from: data)
+        else {
+            return [:]
+        }
+        return contacts
+    }
+
     @discardableResult
     package func recordBrowserContact(
         _ browser: SourceApplication?,
@@ -152,63 +174,37 @@ package struct HostSettingsStore: Sendable {
         recordingInterval: TimeInterval = Self.browserContactRecordingInterval
     ) throws -> Bool {
         let key = browser?.name ?? ""
-        return try FileLock.withLock(at: lockURL) {
-            var settings = try readForMutation()
-            if let last = settings.browserContacts[key], date.timeIntervalSince(last) < recordingInterval {
+        return try FileLock.withLock(at: contactsLockURL) {
+            let existing: [String: Date]
+            if let data = try contactsFile.dataIfPresent() {
+                existing = try Self.makeDecoder().decode([String: Date].self, from: data)
+            } else {
+                existing = [:]
+            }
+            if let last = existing[key], date.timeIntervalSince(last) < recordingInterval {
                 return false
             }
-            settings.version = HostSettings.currentVersion
-            settings.browserContacts[key] = date
-            try write(settings)
+            var updated = existing
+            updated[key] = date
+            try FileManager.default.createDirectory(at: contactsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Self.makeEncoder().encode(updated).write(to: contactsFile, options: .atomic)
             return true
         }
     }
 
     package func resolvedStoreDirectory(
+        settings: HostSettings? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         arguments: [String] = CommandLine.arguments
     ) -> URL {
         if let replaced = StoreLocation.replacedDirectory(environment: environment, arguments: arguments) {
             return replaced
         }
-        if let configured = read().storeDirectory, !configured.isEmpty {
+        let configured = (settings ?? read()).storeDirectory
+        if let configured, !configured.isEmpty {
             return URL(fileURLWithPath: configured, isDirectory: true)
         }
         return StoreLocation.defaultDirectory
-    }
-
-    package func recordingSetting(onChange: @escaping @Sendable () -> Void = {}) -> RecordingSetting {
-        RecordingSetting(
-            choice: { read().recordingChoice },
-            mutateChoice: { update in
-                try mutate { settings in
-                    var choice = settings.recordingChoice
-                    update(&choice)
-                    settings.recordingChoice = choice
-                }
-                onChange()
-            }
-        )
-    }
-
-    package func reactionBarSetting(onChange: @escaping @Sendable () -> Void = {}) -> ReactionBarSetting {
-        ReactionBarSetting(
-            orientation: { read().reactionBarOrientation },
-            setOrientation: { orientation in
-                try mutate { $0.reactionBarOrientation = orientation }
-                onChange()
-            }
-        )
-    }
-
-    package func clipboardOriginSetting(onChange: @escaping @Sendable () -> Void = {}) -> ClipboardOriginSetting {
-        ClipboardOriginSetting(
-            isNoting: { read().notesClipboardOrigin },
-            setNoting: { noting in
-                try mutate { $0.notesClipboardOrigin = noting }
-                onChange()
-            }
-        )
     }
 
     package func browserContactRecorder(
@@ -220,7 +216,7 @@ package struct HostSettingsStore: Sendable {
             do {
                 guard try recordBrowserContact(browser, at: now(), recordingInterval: recordingInterval) else { return }
             } catch {
-                HostLog.error("The browser's contact could not be recorded in \(file.path(percentEncoded: false)): \(String(describing: error))")
+                HostLog.error("Browser contact could not be recorded: \(String(describing: error))")
                 return
             }
             onChange()

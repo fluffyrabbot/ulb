@@ -1,24 +1,8 @@
-// How reactions are known on Reddit's pages: an upvote and a save, each given to a post.
-// reactionWatcher.js, loaded before this, does the watching.
+// Reddit external-reaction adapter: watches post upvotes (`shreddit-post` and `old.reddit.com`
+// `.thing.link`) and post saves (`old.reddit.com`), ignoring comment votes.
 //
-// Reddit's pages could not be opened where this was written or where the other sites
-// were checked: both browsers refuse the site. So nothing here was seen.
-// The current layout is read as others' published code reads it: a post is a
-// `shreddit-post` element that carries its address and title as attributes, and its
-// upvote control is a `button[upvote]` inside that element's own tree, with
-// `aria-pressed` giving its state. How that layout marks a saved post is not known,
-// so a save is noticed only on old.reddit.com, whose layout has not changed in years:
-// a post is a `.thing.link` with its address in `data-permalink`, marked `saved` once
-// saved, and its vote in the class of its `.midcol`.
-//
-// A vote on a comment is not a vote on the post, and is left alone.
-//
-// The record keeps copies of the post, read as others' code reads them and also
-// unseen: a post of one picture says so as `post-type="image"` and gives the picture's
-// address, on i.redd.it, as `content-href`; on old.reddit.com the same address is the
-// thing's `data-url`. A post's text is the element in the slot `text-body`, or on
-// old.reddit.com the `.usertext-body` shown under the post, where the page shows it.
-// A gallery, and a video, which is streamed in pieces, are kept as their words or a link.
+// Image posts on `i.redd.it` include their image URL; text posts include `[slot='text-body']`
+// or `.usertext-body` text; galleries and streamed videos fall back to post text or link.
 
 (() => {
   const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
@@ -59,8 +43,8 @@
     return null;
   }
 
-  /** The post of the earlier layout a control is in, or null: the nearest thing, when it is a post. */
-  function earlierPostOf(control) {
+  /** Enclosing `.thing.link` post element on `old.reddit.com`, or null for comments. */
+  function oldRedditPostOf(control) {
     const thing = control.closest(".thing");
     return thing?.matches(".link") ? thing : null;
   }
@@ -96,7 +80,7 @@
         externalReaction: "reddit-upvote",
         isControl: (element) =>
           (element.matches("button[upvote]") && Boolean(currentPostOf(element))) ||
-          (element.matches(".arrow.up, .arrow.upmod") && Boolean(earlierPostOf(element))),
+          (element.matches(".arrow.up, .arrow.upmod") && Boolean(oldRedditPostOf(element))),
         controlIn: (post) =>
           (post.localName === "shreddit-post" ? findControlInShadowTree(post, "button[upvote]") : null) ??
           post.querySelector(".midcol .arrow.up, .midcol .arrow.upmod"),
@@ -104,7 +88,7 @@
           if (currentPostOf(control)) {
             return control.hasAttribute("aria-pressed") ? control.getAttribute("aria-pressed") === "true" : null;
           }
-          const vote = earlierPostOf(control)?.querySelector(".midcol");
+          const vote = oldRedditPostOf(control)?.querySelector(".midcol");
           if (!vote) return null;
           if (vote.classList.contains("likes")) return true;
           return vote.classList.contains("unvoted") || vote.classList.contains("dislikes") ? false : null;
@@ -112,9 +96,9 @@
       },
       {
         externalReaction: "reddit-save",
-        isControl: (element) => element.matches("li.save-button a") && Boolean(earlierPostOf(element)),
+        isControl: (element) => element.matches("li.save-button a") && Boolean(oldRedditPostOf(element)),
         controlIn: (post) => post.querySelector("li.save-button a"),
-        isGiven: (control) => earlierPostOf(control)?.classList.contains("saved") ?? null,
+        isGiven: (control) => oldRedditPostOf(control)?.classList.contains("saved") ?? null,
       },
     ],
     subjectOf(control) {
@@ -129,15 +113,15 @@
           wordsOf(current.querySelector("[slot='text-body']")),
         );
       }
-      const earlier = earlierPostOf(control);
-      if (!earlier) return null;
+      const oldPost = oldRedditPostOf(control);
+      if (!oldPost) return null;
       return subject(
-        earlier.dataset.permalink,
-        earlier.querySelector("a.title")?.textContent,
-        earlier.dataset.subredditPrefixed,
-        earlier,
-        pictureAt(earlier.dataset.url),
-        wordsOf(earlier.querySelector(".expando .usertext-body")),
+        oldPost.dataset.permalink,
+        oldPost.querySelector("a.title")?.textContent,
+        oldPost.dataset.subredditPrefixed,
+        oldPost,
+        pictureAt(oldPost.dataset.url),
+        wordsOf(oldPost.querySelector(".expando .usertext-body")),
       );
     },
   });

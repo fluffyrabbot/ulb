@@ -97,9 +97,9 @@ import Testing
         let announcements = HostAnnouncements(parts: parts, notificationCenter: center)
         defer { announcements.stop() }
 
-        // The host writes the browser's contact into the settings, then says so.
+        // The host writes the browser's contact into `browser-contacts.json`, then announces it.
         #expect(parts.browserConnection.contacts.isEmpty)
-        try temporary.settings.mutate { $0.browserContacts["Brave"] = Date() }
+        try temporary.settings.recordBrowserContact(SourceApplication(identifier: nil, name: "Brave"))
         center.post(
             name: NativeMessagingHost.browserDidConnectNotification,
             object: nil,

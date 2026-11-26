@@ -609,12 +609,12 @@ test("a reaction is drawn as the picture the application sent, and only as a dat
   const document = {
     createElement: (name) => ({ name, set textContent(text) { this.text = text; } }),
   };
-  const picture = reactionFace(document, { symbol: "❤️", picture: "data:image/svg+xml;base64,PHN2Zy8+" });
+  const picture = reactionFace({ symbol: "❤️", picture: "data:image/svg+xml;base64,PHN2Zy8+" }, document);
   assert.equal(picture.name, "img");
   assert.equal(picture.src, "data:image/svg+xml;base64,PHN2Zy8+");
   assert.equal(picture.alt, "");
-  const emoji = reactionFace(document, { symbol: "❤️" });
+  const emoji = reactionFace({ symbol: "❤️" }, document);
   assert.deepEqual([emoji.name, emoji.text], ["span", "❤️"]);
-  const elsewhere = reactionFace(document, { symbol: "❤️", picture: "https://example.com/tracker.png" });
+  const elsewhere = reactionFace({ symbol: "❤️", picture: "https://example.com/tracker.png" }, document);
   assert.deepEqual([elsewhere.name, elsewhere.text], ["span", "❤️"]);
 });

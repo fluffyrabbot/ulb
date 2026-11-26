@@ -69,7 +69,9 @@ import Testing
         let star = try #require(temporary.store.reactions().first { $0.id == "star" })
 
         let host = NativeMessagingHost(
-            store: temporary.store, symbolStyle: { .icons }, recording: .file(temporary.directory.appending(path: "settings.json")),
+            store: temporary.store,
+            settings: temporary.settings,
+            symbolStyle: { .icons },
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
             application: nil, itemsDidChange: { _ in },

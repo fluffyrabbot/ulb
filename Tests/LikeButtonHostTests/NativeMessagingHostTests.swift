@@ -52,12 +52,14 @@ import Network
         changes: Recorder<Reaction> = Recorder(),
         rateChanges: Recorder<Void> = Recorder(),
         style: SymbolStyle = .emoji,
+        supportsClipboardOrigin: Bool = false,
         fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia? = { _ in nil }
     ) -> NativeMessagingHost {
         NativeMessagingHost(
             store: temporary.store,
+            settings: settingsStore(temporary),
             symbolStyle: { style },
-            recording: recording(temporary),
+            supportsClipboardOrigin: supportsClipboardOrigin,
             downloader: MediaDownloader(fetch: fetch),
             rates: ratesFile(temporary),
             ratesDidChange: { rateChanges.record(()) },
@@ -76,9 +78,8 @@ import Network
         temporary.directory.appending(path: "settings/settings.json")
     }
 
-    /// What is recorded of external reactions, as a test's host keeps it: everything, until something is turned off.
-    private func recording(_ temporary: TemporaryStore) -> RecordingSetting {
-        .file(settingsFile(temporary))
+    private func settingsStore(_ temporary: TemporaryStore) -> HostSettingsStore {
+        HostSettingsStore(file: settingsFile(temporary))
     }
 
     private func message(_ json: String) -> Data { Data(json.utf8) }
@@ -92,7 +93,7 @@ import Network
         let temporary = try TemporaryStore()
         let copies = Recorder<PageCopy>()
         let host = NativeMessagingHost(
-            store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
+            store: temporary.store, settings: settingsStore(temporary), symbolStyle: { .emoji },
             pageCopyDidOccur: { copies.record($0) },
             downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
             itemsDidChange: { _ in }
@@ -112,10 +113,12 @@ import Network
     @Test func theSwitchInTheBrowserSetsTheApplicationsSettingAndEveryReplySaysHowItStands() async throws {
         let temporary = try TemporaryStore()
         let copies = Recorder<PageCopy>()
-        let noting = Recorder<Bool>()
+        let store = settingsStore(temporary)
+        let announcements = Recorder<Void>()
         let host = NativeMessagingHost(
-            store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
-            clipboardOrigin: ClipboardOriginSetting(isNoting: { noting.values.last ?? false }, setNoting: { noting.record($0) }),
+            store: temporary.store, settings: store, symbolStyle: { .emoji },
+            supportsClipboardOrigin: true,
+            settingsDidChange: { announcements.record(()) },
             pageCopyDidOccur: { copies.record($0) },
             downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
             itemsDidChange: { _ in }
@@ -129,26 +132,30 @@ import Network
         let turnedOn = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin","noting":true}"#))
         #expect(turnedOn.ok)
         #expect(turnedOn.state?.notesClipboardOrigin == true)
+        #expect(store.read().notesClipboardOrigin == true)
         #expect(await host.reply(to: message(copyMessage)).ok)
         #expect(copies.values.count == 1)
 
         let turnedOff = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin","noting":false}"#))
         #expect(turnedOff.ok)
         #expect(turnedOff.state?.notesClipboardOrigin == false)
-        #expect(noting.values == [true, false])
+        #expect(store.read().notesClipboardOrigin == false)
+        #expect(announcements.values.count == 2)
 
         let unsaid = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin"}"#))
         #expect(unsaid.error == BrowserRequestError.missingNoting.message)
-        #expect(noting.values == [true, false])
+        #expect(announcements.values.count == 2)
     }
 
     @Test func aCopyIsToldToTheApplicationWithTheBrowserItWasMadeInAndNothingIsStored() async throws {
         let temporary = try TemporaryStore()
         let copies = Recorder<PageCopy>()
         let changes = Recorder<Reaction>()
+        let store = settingsStore(temporary)
+        try store.mutate { $0.notesClipboardOrigin = true }
         let host = NativeMessagingHost(
-            store: temporary.store, symbolStyle: { .emoji }, recording: recording(temporary),
-            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }, setNoting: { _ in }), pageCopyDidOccur: { copies.record($0) },
+            store: temporary.store, settings: store, symbolStyle: { .emoji },
+            supportsClipboardOrigin: true, pageCopyDidOccur: { copies.record($0) },
             downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
             itemsDidChange: { changes.record($0) }
         )
@@ -225,7 +232,7 @@ import Network
         #expect(reply.reactions?.map(\.menuTitle) == ["👍 Like", "❤️ Love", "⭐️ Favorite", "🔖 Read Later", "😂 Funny"])
         // Drawn as emoji, a reaction with an emoji needs no picture.
         #expect(reply.reactions?.allSatisfy { $0.picture == nil } == true)
-        #expect(reply.state?.revision.wholeMatch(of: /[0-9a-f]{16}/) != nil)
+        #expect(reply.state?.revision?.wholeMatch(of: /[0-9a-f]{16}/) != nil)
     }
 
     @Test func theRevisionIsTheSameForTheSameReactionsAndPaddedToSixteenDigits() throws {
@@ -556,7 +563,7 @@ import Network
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()
         let host = host(temporary, changes: changes)
-        try recording(temporary).setIncluded(.likeOnX, false)
+        try settingsStore(temporary).mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
         let refused = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
         #expect(refused.outcome == .failure(.notRecorded))
         // The browser learns from the same reply that the record is off, and that
@@ -567,17 +574,15 @@ import Network
 
         // Turned off after likes were recorded, nothing more is done with them: one
         // taken back then stays on record.
-        try recording(temporary).setIncluded(.likeOnX, true)
+        try settingsStore(temporary).mutate { $0.recordingChoice.setIncluded(.likeOnX, true) }
         _ = await host.reply(to: message(#"{"version":2,"action":"record-external-reaction",\#(likeReport)}"#))
-        try recording(temporary).setIncluded(.likeOnX, false)
+        try settingsStore(temporary).mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
         let kept = await host.reply(to: message(#"{"version":2,"action":"withdraw-external-reaction",\#(likeReport)}"#))
         #expect(kept.outcome == .failure(.notRecorded))
         #expect(try temporary.store.items().count == 1)
         #expect(changes.values.count == 1)
     }
 
-    /// The owner's decision of 20 November 2026: a person who installs this means to
-    /// keep what they react to, so everything is recorded until they say otherwise.
     @Test func everythingIsRecordedUntilTurnedOffAndEveryReplySaysHowTheSettingStands() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
@@ -594,7 +599,8 @@ import Network
         #expect(off.state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(off.state?.includedExternalReactions == everyIdentifier(but: .likeOnX))
         #expect(off.state?.recordsExternalReactions == true)
-        #expect(off.state?.revision == NativeMessagingHost.revision(of: temporary.store.reactions(), style: .emoji, in: temporary.store))
+        // Non-store mutations skip scanning the store directory and omit `revision`.
+        #expect(off.state?.revision == nil)
         // It is kept: a host started for the next request reads it.
         #expect(await self.host(temporary).reply(to: list).state?.recordedExternalReactions == everyIdentifier(but: .likeOnX))
         let save = await host.reply(to: message(
@@ -615,7 +621,7 @@ import Network
     @Test func theOneSwitchStopsEveryRecordAndLeavesEachOwnSwitchAsItWas() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
-        try recording(temporary).setIncluded(.bookmarkOnX, false)
+        try settingsStore(temporary).mutate { $0.recordingChoice.setIncluded(.bookmarkOnX, false) }
 
         let stopped = await host.reply(to: message(#"{"version":2,"action":"set-recording","recorded":false}"#))
         #expect(stopped.outcome == BrowserReply(ok: true))
@@ -649,8 +655,8 @@ import Network
         let contacts = Recorder<SourceApplication?>()
         let host = NativeMessagingHost(
             store: temporary.store,
+            settings: settingsStore(temporary),
             symbolStyle: { .emoji },
-            recording: recording(temporary),
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ratesFile(temporary),
             application: browser,
@@ -669,8 +675,8 @@ import Network
         let host = NativeMessagingHost(
             store: missing,
             isStoreMissing: true,
+            settings: settingsStore(temporary),
             symbolStyle: { .emoji },
-            recording: recording(temporary),
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ratesFile(temporary),
             application: browser,
@@ -730,7 +736,7 @@ import Network
         #expect(await reply(#","externalReaction":"x-like","recorded":"no""#).outcome == .failure(.unreadable))
         #expect(await host.reply(to: message(#"{"version":2,"action":"set-recording"}"#)).outcome == .failure(.missingRecorded))
         #expect(await host.reply(to: message(#"{"version":2,"action":"set-recording","recorded":0}"#)).outcome == .failure(.unreadable))
-        #expect(recording(temporary).choice() == .everything)
+        #expect(settingsStore(temporary).read().recordingChoice == .everything)
     }
 
     @Test func aSettingThatCannotBeKeptIsSaidSo() async throws {
@@ -750,37 +756,37 @@ import Network
     @Test func theSettingsFileKeepsWhatALaterVersionWroteAndAnUnreadableOneIsEverythingRecorded() throws {
         let temporary = try TemporaryStore()
         let file = settingsFile(temporary)
-        let setting = RecordingSetting.file(file)
-        #expect(setting.choice() == .everything)
-        #expect(setting.choice().recorded == everyExternalReaction())
+        let store = HostSettingsStore(file: file)
+        #expect(store.read().recordingChoice == .everything)
+        #expect(store.read().recordingChoice.recorded == everyExternalReaction())
 
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // A later version turned off a record this one does not know.
         try Data(#"{"version":2,"recordsExternalReactions":true,"excludedExternalReactions":["mastodon-favourite"]}"#.utf8).write(to: file)
-        #expect(setting.choice().recorded == everyExternalReaction())
-        try setting.setIncluded(.likeOnX, false)
-        try setting.setIncluded(.likeOnX, false)
-        #expect(setting.choice().recorded == everyExternalReaction(but: .likeOnX))
+        #expect(store.read().recordingChoice.recorded == everyExternalReaction())
+        try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
+        try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
+        #expect(store.read().recordingChoice.recorded == everyExternalReaction(but: .likeOnX))
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         #expect(written?["excludedExternalReactions"] as? [String] == ["mastodon-favourite", "x-like"])
         #expect(written?["recordsExternalReactions"] as? Bool == true)
         #expect(written?["version"] as? Int == HostSettings.currentVersion)
-        try setting.setIncluded(.likeOnX, true)
+        try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, true) }
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["excludedExternalReactions"] as? [String] == ["mastodon-favourite"])
 
-        try setting.setRecording(false)
-        #expect(setting.choice().recorded == [])
-        #expect(setting.choice().included == everyExternalReaction())
+        try store.mutate { $0.recordsExternalReactions = false }
+        #expect(store.read().recordingChoice.recorded == [])
+        #expect(store.read().recordingChoice.included == everyExternalReaction())
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["recordsExternalReactions"] as? Bool == false)
 
         // A file from before everything was recorded unless turned off says nothing
         // this version reads, and one that cannot be read defaults on read without wiping on mutation.
         try Data(#"{"version":1,"recordedExternalReactions":[]}"#.utf8).write(to: file)
-        #expect(setting.choice() == .everything)
+        #expect(store.read().recordingChoice == .everything)
         let corrupt = Data("not JSON".utf8)
         try corrupt.write(to: file)
-        #expect(setting.choice() == .everything)
-        #expect(throws: (any Error).self) { try setting.setIncluded(.bookmarkOnX, false) }
+        #expect(store.read().recordingChoice == .everything)
+        #expect(throws: (any Error).self) { try store.mutate { $0.recordingChoice.setIncluded(.bookmarkOnX, false) } }
         #expect(try Data(contentsOf: file) == corrupt)
     }
 
@@ -790,8 +796,8 @@ import Network
         #expect(HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: ""]).file == HostSettingsStore.defaultFile(environment: [HostSettingsStore.environmentKey: ""]))
         let file = settingsFile(temporary)
         let replaced = HostSettingsStore.resolved(environment: [HostSettingsStore.environmentKey: file.path(percentEncoded: false)])
-        try replaced.recordingSetting().setIncluded(.likeOnX, false)
-        #expect(RecordingSetting.file(file).choice().recorded == everyExternalReaction(but: .likeOnX))
+        try replaced.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
+        #expect(HostSettingsStore(file: file).read().recordingChoice.recorded == everyExternalReaction(but: .likeOnX))
     }
 
     @Test func theHostCommandKeepsItsSettingWhereProgramsKeepSettings() {
@@ -1239,7 +1245,7 @@ extension NativeMessagingHostTests {
     @Test func aCountThatCannotBeTrustedCountsNothing() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
-        try recording(temporary).setCountingPostsSeen(true)
+        try settingsStore(temporary).mutate { $0.countsPostsSeen = true }
         let today = CalendarDay(Date())
         for refused in [
             countReport(day: today.adding(days: 2)),
@@ -1263,10 +1269,12 @@ extension NativeMessagingHostTests {
 
     @Test func theCountIsKeptInTheSettingsFileWithTheRestOfTheChoice() throws {
         let temporary = try TemporaryStore()
-        let setting = recording(temporary)
-        try setting.setIncluded(.likeOnX, false)
-        try setting.setCountingPostsSeen(true)
-        #expect(setting.choice() == RecordingChoice(isRecording: true, excludedIdentifiers: ["x-like"], countsPostsSeen: true))
+        let store = settingsStore(temporary)
+        try store.mutate {
+            $0.recordingChoice.setIncluded(.likeOnX, false)
+            $0.countsPostsSeen = true
+        }
+        #expect(store.read().recordingChoice == RecordingChoice(isRecording: true, excludedIdentifiers: ["x-like"], countsPostsSeen: true))
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: settingsFile(temporary))) as? [String: Any]
         #expect(written?["countsPostsSeen"] as? Bool == true)
     }
@@ -1276,11 +1284,13 @@ extension NativeMessagingHostTests {
         let unpreparedRoot = temporary.directory.appending(path: "unprepared-store", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: unpreparedRoot, withIntermediateDirectories: true)
         let pictureCalls = Recorder<URL>()
+        let store = settingsStore(temporary)
+        try store.mutate { $0.notesClipboardOrigin = true }
         let unpreparedHost = NativeMessagingHost(
             store: ItemStore(rootDirectory: unpreparedRoot),
+            settings: store,
             symbolStyle: { .emoji },
-            recording: recording(temporary),
-            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }, setNoting: { _ in }),
+            supportsClipboardOrigin: true,
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ratesFile(temporary),
             application: browser,
@@ -1302,9 +1312,9 @@ extension NativeMessagingHostTests {
         try temporary.store.setImage(smallestPNG, of: "star")
         let hostWithImage = NativeMessagingHost(
             store: temporary.store,
+            settings: store,
             symbolStyle: { .emoji },
-            recording: recording(temporary),
-            clipboardOrigin: ClipboardOriginSetting(isNoting: { true }, setNoting: { _ in }),
+            supportsClipboardOrigin: true,
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ratesFile(temporary),
             application: browser,
@@ -1355,7 +1365,7 @@ extension NativeMessagingHostTests {
     @Test func batchedCountSeenAddsMultipleEntriesAndRejectsInvalidBatches() async throws {
         let temporary = try TemporaryStore()
         let host = host(temporary)
-        try recording(temporary).setCountingPostsSeen(true)
+        try settingsStore(temporary).mutate { $0.countsPostsSeen = true }
         let today = CalendarDay(Date())
         let yesterday = today.adding(days: -1)
 
@@ -1405,8 +1415,8 @@ extension NativeMessagingHostTests {
         let active = Box(first.store)
         let host = NativeMessagingHost(
             resolveStore: { (active.store, false) },
+            settings: settingsStore(first),
             symbolStyle: { .emoji },
-            recording: recording(first),
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ratesFile(first),
             application: browser,

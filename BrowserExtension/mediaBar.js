@@ -13,8 +13,7 @@
 // It adds to the page and changes none of it: it neither cancels the right-click nor
 // stops it, so the page and the browser handle it as they would without the extension.
 //
-// The browser runs this as a classic script, so it may not import; the two message
-// types are those named in xMedia.js.
+// The browser runs this as a classic script, so shared constants come from `siteScriptCommon.js`.
 
 (() => {
   const {
@@ -25,6 +24,7 @@
     parseURL,
     reactionFace,
   } = globalThis.universalLikeButtonCommon;
+  if (api.extension?.inIncognitoContext) return;
   /** Whether this copy of the script can still reach its extension, which a reload or removal ends. */
   const isLive = () => Boolean(api.runtime?.id);
   // A page given the script twice, by its site and by the grant of every site, keeps the first.
@@ -132,10 +132,10 @@
   /** How the application last said the bar is laid out: "horizontal", a row, or "vertical", a column. */
   let orientation = "horizontal";
 
-  /** The orientation a reply says, or null when it says none. */
+  /** Extracts a valid `"horizontal"` or `"vertical"` orientation from a host reply, or null. */
   function orientationOf(reply) {
-    const said = reply?.state?.reactionBarOrientation;
-    return said === "vertical" || said === "horizontal" ? said : null;
+    const nextOrientation = reply?.state?.reactionBarOrientation;
+    return nextOrientation === "vertical" || nextOrientation === "horizontal" ? nextOrientation : null;
   }
 
   /**
@@ -437,9 +437,9 @@
     else showMessage("Loading reactions…");
     ask({ type: MEDIA_BAR_REACTIONS_MESSAGE_TYPE }).then((reply) => {
       if (disposed) return;
-      const said = orientationOf(reply);
-      const turned = said !== null && said !== orientation;
-      if (said !== null) orientation = said;
+      const nextOrientation = orientationOf(reply);
+      const turned = nextOrientation !== null && nextOrientation !== orientation;
+      if (nextOrientation !== null) orientation = nextOrientation;
       if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
         if (cached) return;
         showMessage(reply.error ?? "The reactions could not be loaded.", "error");

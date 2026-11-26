@@ -93,35 +93,32 @@ export function menuItemTarget(id) {
   return { menuName, reactionId };
 }
 
-/**
- * What a menu says for a reaction. The application chooses it, by how reactions are
- * drawn; an application from before that sent only the emoji and title.
- */
+/** Context menu label for a reaction, using `menuTitle` when provided by the host. */
 export function menuTitle(reaction) {
   if (typeof reaction.menuTitle === "string" && reaction.menuTitle) return reaction.menuTitle;
   return `${reaction.symbol} ${reaction.title}`;
 }
 
 /**
- * The element drawing a reaction: its picture, an icon or a picture the application
- * sent as a `data:` address, or else its emoji as text.
+ * Renders a reaction's visual face: an `<img>` for `data:image/` artwork/SVG icons,
+ * or a `<span>` carrying its emoji symbol.
  */
-export function reactionFace(document, reaction) {
-  if (typeof reaction.picture === "string" && reaction.picture.startsWith("data:image/")) {
-    const image = document.createElement("img");
+export function reactionFace(reaction, doc = globalThis.document) {
+  if (typeof reaction?.picture === "string" && reaction.picture.startsWith("data:image/")) {
+    const image = doc.createElement("img");
     image.src = reaction.picture;
     image.alt = "";
     image.className = "picture";
     return image;
   }
-  const symbol = document.createElement("span");
-  symbol.textContent = reaction.symbol;
+  const symbol = doc.createElement("span");
+  symbol.textContent = reaction?.symbol ?? "";
   return symbol;
 }
 
-/** The alarm that asks the application, now and then, whether its reactions changed. */
-export const REACTIONS_CHECK_ALARM_NAME = "reactions-check";
-export const REACTIONS_CHECK_PERIOD_IN_MINUTES = 1;
+/** Messages sent by `mediaBar.js` to load reactions and save clicked media. */
+export const MEDIA_BAR_REACTIONS_MESSAGE_TYPE = "media-bar-reactions";
+export const MEDIA_BAR_SAVE_MESSAGE_TYPE = "media-bar-save";
 
 /**
  * Every context menu item to create for the given reactions, parents before their
@@ -183,9 +180,8 @@ export const ALL_SITES = ["http://*/*", "https://*/*"];
 const X_PAGES = ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*", "https://mobile.twitter.com/*"];
 
 /**
- * Whether the person wants the bar on every site they have let the extension read,
- * kept in `storage.local`. It is wanted unless turned off: the browser's leave is the
- * choice made at install, and this switch is for taking it back without revoking that.
+ * Whether all-sites injection is enabled in `storage.local` while optional host access is granted.
+ * Unchecking the popup switch sets this to `false` and revokes optional host permissions.
  */
 export const REACTION_BAR_SETTING_KEY = "showsReactionBarEverywhere";
 
@@ -467,9 +463,9 @@ export function setNotingClipboardOriginRequest(noting) {
 export const PAGE_COPY_SCRIPT_IDENTIFIER = "page-copy";
 
 /**
- * The script that tells of copies, as it is registered while the application notes
- * where the clipboard came from: on every site once the person has let the extension
- * read them, and until then on the sites the manifest's own scripts run on.
+ * Content-script registration for clipboard-origin attribution: runs on all sites only
+ * when optional host access is granted and "On every site" is enabled; otherwise runs
+ * only on the manifest's six watched sites.
  */
 export function pageCopyScript(readsEverySite, manifest) {
   const sites = [...new Set((manifest.content_scripts ?? []).flatMap((script) => script.matches))];
@@ -481,30 +477,38 @@ export function pageCopyScript(readsEverySite, manifest) {
   };
 }
 
-/** Stores what a reply says of a setting kept as true or false, when it says and the stored copy differs. */
-async function keepSwitch(api, key, value, description) {
-  if (typeof value !== "boolean" || !api.storage?.local) return;
-  try {
-    const stored = (await api.storage.local.get(key))[key];
-    if (stored !== value) await api.storage.local.set({ [key]: value });
-  } catch (error) {
-    console.warn(`${description} could not be stored:`, error);
-  }
-}
-
 /** Stores what a reply says is recorded, counted and noted, when it says and the stored copy differs. */
 async function keepRecordedSetting(api, reply) {
+  if (!api.storage?.local) return;
   const state = reply?.state;
-  await keepSwitch(api, CLIPBOARD_ORIGIN_SETTING_KEY, state?.notesClipboardOrigin, "Whether the application notes where copies come from");
-  await keepSwitch(api, POSTS_SEEN_SETTING_KEY, state?.countsPostsSeen, "Whether the application counts posts seen");
   const setting = recordedSetting(reply);
-  if (!setting || !api.storage?.local) return;
+  const hasClipboard = typeof state?.notesClipboardOrigin === "boolean";
+  const hasCounting = typeof state?.countsPostsSeen === "boolean";
+  if (!hasClipboard && !hasCounting && !setting) return;
   try {
-    const stored = (await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY))[EXTERNAL_REACTIONS_SETTING_KEY];
-    if (EXTERNAL_REACTIONS.every((each) => stored?.[each.identifier] === setting[each.identifier])) return;
-    await api.storage.local.set({ [EXTERNAL_REACTIONS_SETTING_KEY]: setting });
+    const keys = [];
+    if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
+    if (hasCounting) keys.push(POSTS_SEEN_SETTING_KEY);
+    if (setting) keys.push(EXTERNAL_REACTIONS_SETTING_KEY);
+    const stored = await api.storage.local.get(keys);
+    const updates = {};
+    if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
+      updates[CLIPBOARD_ORIGIN_SETTING_KEY] = state.notesClipboardOrigin;
+    }
+    if (hasCounting && stored[POSTS_SEEN_SETTING_KEY] !== state.countsPostsSeen) {
+      updates[POSTS_SEEN_SETTING_KEY] = state.countsPostsSeen;
+    }
+    if (setting) {
+      const storedSetting = stored[EXTERNAL_REACTIONS_SETTING_KEY];
+      if (!EXTERNAL_REACTIONS.every((each) => storedSetting?.[each.identifier] === setting[each.identifier])) {
+        updates[EXTERNAL_REACTIONS_SETTING_KEY] = setting;
+      }
+    }
+    if (Object.keys(updates).length > 0) {
+      await api.storage.local.set(updates);
+    }
   } catch (error) {
-    console.warn("What the application records could not be stored:", error);
+    console.warn("Host settings could not be stored:", error);
   }
 }
 

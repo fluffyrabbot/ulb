@@ -314,22 +314,28 @@ test("the real popup lists the application's reactions and fits 320 pixels", { s
   }
 });
 
-test("reactions changed in the store reach the menu at the next check", { skip }, async () => {
+test("reactions changed in the store reach the menu on demand without a background polling alarm", { skip }, async () => {
   const menuHas = (reactionId) =>
     worker.evaluate(
       (id) => new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError))),
       `save:page:${reactionId}`,
     );
   await waitFor(() => menuHas("heart"), "the menu with its reactions");
-  // The Finder stands in: one reaction's folder is added and another renamed.
+  assert.equal(await worker.evaluate(() => chrome.alarms.get("reactions-check")), undefined);
   const { mkdir, rename } = await import("node:fs/promises");
   await mkdir(path.join(storeDirectory, "🎵 Music"));
   await rename(path.join(storeDirectory, "❤️ Love"), path.join(storeDirectory, "😍 Adore"));
-  await worker.evaluate(() => chrome.alarms.onAlarm.dispatch({ name: "reactions-check" }));
+  await worker.evaluate(
+    () =>
+      new Promise((resolve) =>
+        chrome.runtime.onMessage.dispatch(
+          { type: "external-reactions-recorded-check" },
+          { id: chrome.runtime.id, tab: { id: 1 } },
+          resolve,
+        ),
+      ),
+  );
   await waitFor(() => menuHas("music"), "the added reaction in the menu");
-  // A renamed reaction keeps its identifier, and the menu shows its new name.
   assert.equal(await menuHas("heart"), true);
-  const alarm = await worker.evaluate(() => chrome.alarms.get("reactions-check"));
-  assert.equal(alarm.periodInMinutes, 1);
   await rename(path.join(storeDirectory, "😍 Adore"), path.join(storeDirectory, "❤️ Love"));
 });

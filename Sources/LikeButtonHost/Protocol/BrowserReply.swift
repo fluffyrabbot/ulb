@@ -3,35 +3,26 @@ import LikeButtonCore
 
 /// Host state carried on every `BrowserReply`, keeping browser switches and caches in sync.
 package struct HostState: Codable, Sendable, Equatable {
-    /// Names the reactions and how they are drawn as they are now. It differs from an
-    /// earlier reply's when anything about them changed, so the browser knows to read
-    /// them again. Every reply carries it.
-    package var revision: String
+    /// Metadata digest of the current button reactions and symbol style. Present on
+    /// store-reading replies (`list-reactions`, `save`, `record-external-reaction`,
+    /// `withdraw-external-reaction`) and omitted on non-store replies.
+    package var revision: String?
     /// The identifiers of the external reactions the application records, in order:
-    /// those whose own switch is on, while the one over all is. Every reply carries
-    /// it, so the browser, which keeps no setting of its own, knows what to report.
+    /// those whose own switch is on, while the one over all is.
     package var recordedExternalReactions: [String]
-    /// Whether the application records external reactions at all: the one switch over
-    /// all the others. Every reply carries it.
+    /// Whether the application records external reactions at all.
     package var recordsExternalReactions: Bool
-    /// The identifiers of the external reactions whose own switch is on, in order,
-    /// whatever the one over all says. Every reply carries it, with that switch.
+    /// The identifiers of the external reactions whose own switch is on, in order.
     package var includedExternalReactions: [String]
-    /// Whether the application counts the posts seen on sites, for the rate of
-    /// reactions given to them. Every reply carries it; it is off until the person
-    /// turns it on.
+    /// Whether the application counts posts seen on sites.
     package var countsPostsSeen: Bool
-    /// Whether the reaction bar in the browser is laid out in a row or a column. Every
-    /// reply carries it.
+    /// Whether the reaction bar in the browser is laid out horizontally or vertically.
     package var reactionBarOrientation: Orientation
-    /// Whether the application notes where the clipboard's contents came from, and so
-    /// takes word of a copy made on a page. Every reply of an application that can note
-    /// it carries it, and it is off until the person turns it on; a host with no
-    /// application beside it sends none.
+    /// Whether the application notes clipboard origin on macOS; nil on headless hosts.
     package var notesClipboardOrigin: Bool?
 
     package init(
-        revision: String = "",
+        revision: String? = nil,
         recordedExternalReactions: [String] = [],
         recordsExternalReactions: Bool = true,
         includedExternalReactions: [String] = [],

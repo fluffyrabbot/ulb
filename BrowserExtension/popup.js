@@ -142,16 +142,15 @@ async function makeExternalSwitches() {
   }
 }
 
-/** The switch of the count of posts seen, which an application from before the count does not offer. */
 const countingSwitch = document.getElementById("counting");
 
-/** Shows the count's switch as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
+/** Updates the post-counting switch from `reply` and returns whether the host provided a boolean state. */
 function showCounting(reply) {
   const value = reply?.state?.countsPostsSeen;
-  const says = typeof value === "boolean";
-  if (says) countingSwitch.checked = value;
-  countingSwitch.disabled = !says;
-  return says;
+  const hasValue = typeof value === "boolean";
+  if (hasValue) countingSwitch.checked = value;
+  countingSwitch.disabled = !hasValue;
+  return hasValue;
 }
 
 async function makeCountingSwitch() {
@@ -167,23 +166,21 @@ async function makeCountingSwitch() {
 }
 
 /**
- * The switch of noting where copies come from, and the section it is in, which is
- * shown only once the application says how the setting stands: an application from
- * before the note does not offer it, nor does a host with no application beside it.
+ * Clipboard-origin switch section, shown only when the host supports cross-app clipboard
+ * origin attribution (macOS).
  */
 const clipboardOriginSection = document.getElementById("clipboard-origin");
 const clipboardOriginSwitch = document.getElementById("noting-clipboard-origin");
 
-/** Shows the switch as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
 function showClipboardOrigin(reply) {
   const value = reply?.state?.notesClipboardOrigin;
-  const says = typeof value === "boolean";
-  if (says) {
+  const hasValue = typeof value === "boolean";
+  if (hasValue) {
     clipboardOriginSwitch.checked = value;
     clipboardOriginSection.hidden = false;
   }
-  clipboardOriginSwitch.disabled = !says;
-  return says;
+  clipboardOriginSwitch.disabled = !hasValue;
+  return hasValue;
 }
 
 function makeClipboardOriginSwitch() {
@@ -196,16 +193,14 @@ function makeClipboardOriginSwitch() {
   });
 }
 
-/** The choice of a row or a column for the reaction bar, which an application from before the choice does not offer. */
 const orientationChoice = document.getElementById("reaction-bar-orientation");
 
-/** Shows the choice as a reply says it stands, and lets it be used when the reply says. Returns whether it said. */
 function showOrientation(reply) {
-  const said = reply?.state?.reactionBarOrientation;
-  const says = said === "horizontal" || said === "vertical";
-  if (says) for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === said;
-  orientationChoice.disabled = !says;
-  return says;
+  const orientation = reply?.state?.reactionBarOrientation;
+  const hasValue = orientation === "horizontal" || orientation === "vertical";
+  if (hasValue) for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === orientation;
+  orientationChoice.disabled = !hasValue;
+  return hasValue;
 }
 
 function makeOrientationChoice() {
@@ -222,10 +217,9 @@ function makeOrientationChoice() {
 }
 
 /**
- * The switch of the reaction bar on every site. It is on while the person wants the bar
- * and the browser lets the extension read the sites they visit. Turning it on asks the
- * browser for that leave when it is not given yet; turning it off keeps the leave and
- * only hides the bar, which the browser's own settings can revoke.
+ * Controls optional all-sites host access for the right-click reaction bar.
+ * Turning it on requests `ALL_SITES` permission; turning it off persists `false` and
+ * revokes optional `ALL_SITES` host access from the browser.
  */
 async function makeReactionBarSwitch() {
   const box = document.getElementById("reaction-bar-everywhere");
@@ -238,9 +232,9 @@ async function makeReactionBarSwitch() {
   box.addEventListener("change", async () => {
     if (!box.checked) {
       await api.storage.local.set({ [REACTION_BAR_SETTING_KEY]: false });
+      await api.permissions.remove?.({ origins: ALL_SITES }).catch(() => {});
       return;
     }
-    // Asked first, while the click still counts as the person's.
     if (!(await api.permissions.request({ origins: ALL_SITES }))) {
       box.checked = false;
       showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
@@ -355,7 +349,7 @@ async function start() {
   for (const reaction of reply.reactions) {
     const button = document.createElement("button");
     button.type = "button";
-    button.append(reactionFace(document, reaction));
+    button.append(reactionFace(reaction, document));
     button.title = reaction.title;
     button.setAttribute("aria-label", reaction.title);
     button.disabled = !canSave;

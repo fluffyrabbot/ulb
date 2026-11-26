@@ -58,6 +58,8 @@ final class HostAnnouncements {
             notificationCenter.addObserver(
                 forName: NativeMessagingHost.pageCopyNotification, object: nil, queue: nil
             ) { notification in
+                let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
+                guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
                 guard let copy = PageCopy(userInfo: notification.userInfo) else { return }
                 Self.deliverOnMain { onPageCopy(copy) }
             }
@@ -66,7 +68,9 @@ final class HostAnnouncements {
         observers.append(
             notificationCenter.addObserver(
                 forName: NativeMessagingHost.reactionRatesDidChangeNotification, object: nil, queue: nil
-            ) { _ in
+            ) { notification in
+                let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
+                guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
                 Self.deliverOnMain(onReactionRatesDidChange)
             }
         )

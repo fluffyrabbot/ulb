@@ -78,6 +78,7 @@ async function openPopup(
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
       window.permissionRequests = [];
+      window.permissionRemovals = [];
       window.workerMessages = [];
       window.stored = stored;
       window.setting = { recording, excluded, counting, orientation, noting };
@@ -106,6 +107,11 @@ async function openPopup(
             window.permissionRequests.push(origins);
             if (everySite(origins) && grantsEverySite) window.readsEverySite = true;
             return window.readsEverySite;
+          },
+          remove: async ({ origins }) => {
+            window.permissionRemovals.push(origins);
+            if (everySite(origins)) window.readsEverySite = false;
+            return true;
           },
         },
         storage: {
@@ -183,10 +189,10 @@ for (const width of widths) {
       assert.deepEqual(await page.evaluate(() => window.permissionRequests), [["http://*/*", "https://*/*"]]);
       assert.equal(await everySite.isChecked(), true);
 
-      // Off keeps the browser's leave and hides the bar.
+      // Turning it off revokes all-sites permission and hides the bar.
       await everySite.click();
-      await page.waitForFunction(() => window.stored.showsReactionBarEverywhere === false);
-      assert.equal(await page.evaluate(() => window.readsEverySite), true);
+      await page.waitForFunction(() => window.stored.showsReactionBarEverywhere === false && window.readsEverySite === false);
+      assert.deepEqual(await page.evaluate(() => window.permissionRemovals), [["http://*/*", "https://*/*"]]);
     } finally {
       await page.close();
     }

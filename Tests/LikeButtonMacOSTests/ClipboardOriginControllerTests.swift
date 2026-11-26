@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import Testing
 import LikeButtonCore
-import LikeButtonHost
+@testable import LikeButtonHost
 @testable import LikeButtonMacOS
 
 /// Noting where the clipboard came from, and what a saved clipboard then says.
@@ -188,26 +188,37 @@ import LikeButtonHost
         #expect(ClipboardOriginController.application(nil) == nil)
     }
 
-    @Test func theHostReadsAndSetsTheSettingAsTheApplicationKeepsItAndTheApplicationFollows() throws {
+    @Test func theHostReadsAndSetsTheSettingAsTheApplicationKeepsItAndTheApplicationFollows() async throws {
         let fixture = try Fixture(isNoting: false)
         defer { fixture.finish() }
         let told = Recorder()
-        let setting = fixture.settings.clipboardOriginSetting(onChange: { told.record() })
-        #expect(!setting.isNoting())
+        let host = NativeMessagingHost(
+            store: fixture.temporaryStore.store,
+            settings: fixture.settings,
+            supportsClipboardOrigin: true,
+            settingsDidChange: { told.record() },
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ReactionRateFile(url: fixture.temporaryStore.directory.appending(path: "reaction-rates.json")),
+            application: nil,
+            itemsDidChange: { _ in }
+        )
+        #expect(await host.reply(to: Data(#"{"version":2,"action":"list-reactions"}"#.utf8)).state?.notesClipboardOrigin == false)
 
         // The switch in the browser turns it on, in another process.
         nonisolated(unsafe) var changeCount = 0
         withObservationTracking { _ = fixture.controller.isNoting } onChange: { changeCount += 1 }
-        try setting.setNoting(true)
+        let onReply = await host.reply(to: Data(#"{"version":2,"action":"set-noting-clipboard-origin","noting":true}"#.utf8))
+        #expect(onReply.ok)
         #expect(told.count == 1)
-        #expect(setting.isNoting())
+        #expect(onReply.state?.notesClipboardOrigin == true)
         fixture.controller.settingDidChangeElsewhere()
         #expect(changeCount == 1, "the switch in the settings follows")
         #expect(fixture.controller.isNoting)
         fixture.copy("a note")
         #expect(fixture.controller.origin(of: fixture.pasteboard)?.application == Self.notes)
 
-        try setting.setNoting(false)
+        let offReply = await host.reply(to: Data(#"{"version":2,"action":"set-noting-clipboard-origin","noting":false}"#.utf8))
+        #expect(offReply.ok)
         fixture.controller.settingDidChangeElsewhere()
         #expect(!fixture.controller.isNoting)
         #expect(fixture.controller.origin(of: fixture.pasteboard) == nil)

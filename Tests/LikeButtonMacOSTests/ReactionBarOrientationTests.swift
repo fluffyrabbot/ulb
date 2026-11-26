@@ -39,9 +39,10 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         let announcements = Announcements()
         let host = NativeMessagingHost(
-            store: temporary.store, symbolStyle: { .emoji },
-            recording: temporary.settings.recordingSetting(),
-            reactionBar: temporary.settings.reactionBarSetting(onChange: { announcements.add() }),
+            store: temporary.store,
+            settings: temporary.settings,
+            symbolStyle: { .emoji },
+            settingsDidChange: { announcements.add() },
             downloader: MediaDownloader(fetch: { _ in nil }),
             rates: ReactionRateFile(url: temporary.directory.appending(path: "reaction-rates.json")),
             application: nil, itemsDidChange: { _ in }

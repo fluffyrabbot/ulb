@@ -56,38 +56,26 @@ package struct NativeMessagingHost: Sendable {
         directory.standardizedFileURL.path(percentEncoded: false)
     }
 
-    let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
-    /// Whether reactions are drawn as emoji or icons, read for each request.
-    let symbolStyle: @Sendable () -> SymbolStyle
-    /// Which external reactions are recorded, as the application keeps it.
-    let recording: RecordingSetting
-    /// Whether the reaction bar is laid out in a row or a column, as the application keeps it.
-    let reactionBar: ReactionBarSetting
-    /// Whether the application notes where the clipboard came from, as it keeps it;
-    /// nil for a host with no application beside it, where nothing notes that.
-    let clipboardOrigin: ClipboardOriginSetting?
-    /// Tells a running application of a copy made on a page.
+    let resolveStore: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
+    let settings: HostSettingsStore
+    let symbolStyleOverride: (@Sendable () -> SymbolStyle)?
+    let supportsClipboardOrigin: Bool
+    let settingsDidChange: @Sendable () -> Void
     let pageCopyDidOccur: @Sendable (PageCopy) -> Void
     let downloader: MediaDownloader
-    /// Where the counts of posts seen and reactions given are kept.
     let rates: ReactionRateFile
-    /// Tells a running application that the counts changed.
     let ratesDidChange: @Sendable () -> Void
-    /// The browser that started the host.
     let application: SourceApplication?
     let itemsDidChange: @Sendable (URL, Reaction) -> Void
-    /// Says that a browser reached the host, with the browser, for every request.
     let browserDidConnect: @Sendable (SourceApplication?) -> Void
-    /// A reaction's picture, from its file, as PNG data to send to the browser; nil
-    /// when there is none to send.
     let picture: @Sendable (URL) -> Data?
 
     init(
         resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
-        symbolStyle: @escaping @Sendable () -> SymbolStyle,
-        recording: RecordingSetting,
-        reactionBar: ReactionBarSetting = .row,
-        clipboardOrigin: ClipboardOriginSetting? = nil,
+        settings: HostSettingsStore,
+        symbolStyle: (@Sendable () -> SymbolStyle)? = nil,
+        supportsClipboardOrigin: Bool = false,
+        settingsDidChange: @escaping @Sendable () -> Void = {},
         pageCopyDidOccur: @escaping @Sendable (PageCopy) -> Void = { _ in },
         downloader: MediaDownloader,
         rates: ReactionRateFile,
@@ -97,28 +85,57 @@ package struct NativeMessagingHost: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) {
-        self.resolveStore = resolveStore
-        self.browserDidConnect = browserDidConnect
-        self.rates = rates
-        self.ratesDidChange = ratesDidChange
-        self.symbolStyle = symbolStyle
-        self.recording = recording
-        self.reactionBar = reactionBar
-        self.clipboardOrigin = clipboardOrigin
+        self.resolveStore = { _ in resolveStore() }
+        self.settings = settings
+        self.symbolStyleOverride = symbolStyle
+        self.supportsClipboardOrigin = supportsClipboardOrigin
+        self.settingsDidChange = settingsDidChange
         self.pageCopyDidOccur = pageCopyDidOccur
         self.downloader = downloader
+        self.rates = rates
+        self.ratesDidChange = ratesDidChange
         self.application = application
         self.itemsDidChange = itemsDidChange
+        self.browserDidConnect = browserDidConnect
+        self.picture = picture
+    }
+
+    init(
+        resolveStoreWithSettings: @escaping @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool),
+        settings: HostSettingsStore,
+        supportsClipboardOrigin: Bool = false,
+        settingsDidChange: @escaping @Sendable () -> Void = {},
+        pageCopyDidOccur: @escaping @Sendable (PageCopy) -> Void = { _ in },
+        downloader: MediaDownloader,
+        rates: ReactionRateFile,
+        ratesDidChange: @escaping @Sendable () -> Void = {},
+        application: SourceApplication?,
+        itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
+        browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
+        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
+    ) {
+        self.resolveStore = resolveStoreWithSettings
+        self.settings = settings
+        self.symbolStyleOverride = nil
+        self.supportsClipboardOrigin = supportsClipboardOrigin
+        self.settingsDidChange = settingsDidChange
+        self.pageCopyDidOccur = pageCopyDidOccur
+        self.downloader = downloader
+        self.rates = rates
+        self.ratesDidChange = ratesDidChange
+        self.application = application
+        self.itemsDidChange = itemsDidChange
+        self.browserDidConnect = browserDidConnect
         self.picture = picture
     }
 
     init(
         store: ItemStore,
         isStoreMissing: Bool = false,
-        symbolStyle: @escaping @Sendable () -> SymbolStyle,
-        recording: RecordingSetting,
-        reactionBar: ReactionBarSetting = .row,
-        clipboardOrigin: ClipboardOriginSetting? = nil,
+        settings: HostSettingsStore,
+        symbolStyle: (@Sendable () -> SymbolStyle)? = nil,
+        supportsClipboardOrigin: Bool = false,
+        settingsDidChange: @escaping @Sendable () -> Void = {},
         pageCopyDidOccur: @escaping @Sendable (PageCopy) -> Void = { _ in },
         downloader: MediaDownloader,
         rates: ReactionRateFile,
@@ -130,10 +147,10 @@ package struct NativeMessagingHost: Sendable {
     ) {
         self.init(
             resolveStore: { (store, isStoreMissing) },
+            settings: settings,
             symbolStyle: symbolStyle,
-            recording: recording,
-            reactionBar: reactionBar,
-            clipboardOrigin: clipboardOrigin,
+            supportsClipboardOrigin: supportsClipboardOrigin,
+            settingsDidChange: settingsDidChange,
             pageCopyDidOccur: pageCopyDidOccur,
             downloader: downloader,
             rates: rates,
@@ -153,15 +170,6 @@ package struct NativeMessagingHost: Sendable {
     /// Notification `userInfo` key naming the `settings.json` path that changed.
     package static let settingsFileNotificationKey = "settingsFile"
 
-    /// The host as a browser runs it: the real store, real downloads, unified settings,
-    /// and word of what it stores to the running application.
-    ///
-    /// - Parameters:
-    ///   - storeDirectory: fixed store directory when `resolveStore` is nil; defaults to resolving via `settings`.
-    ///   - isStoreMissing: whether that folder is one the person chose that is not there.
-    ///   - resolveStore: optional dynamic store resolver run per request so a pooled host reflects store moves.
-    ///   - settings: the `HostSettingsStore` shared with the application on platforms that have one.
-    ///   - supportsClipboardOrigin: whether this platform tracks clipboard origin across apps (macOS).
     package static func live(
         storeDirectory: URL? = nil,
         isStoreMissing: Bool = false,
@@ -170,25 +178,23 @@ package struct NativeMessagingHost: Sendable {
         supportsClipboardOrigin: Bool = false,
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
-        let onSettingsChange = settingsDidChangeAnnouncement(for: settings.file)
-        let storeResolver: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
+        let storeResolver: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
         if let resolveStore {
-            storeResolver = resolveStore
+            storeResolver = { _ in resolveStore() }
         } else if let storeDirectory {
-            storeResolver = { (ItemStore(rootDirectory: storeDirectory), isStoreMissing) }
+            storeResolver = { _ in (ItemStore(rootDirectory: storeDirectory), isStoreMissing) }
         } else {
-            storeResolver = { (ItemStore(rootDirectory: settings.resolvedStoreDirectory()), isStoreMissing) }
+            storeResolver = { loaded in (ItemStore(rootDirectory: settings.resolvedStoreDirectory(settings: loaded)), isStoreMissing) }
         }
         return NativeMessagingHost(
-            resolveStore: storeResolver,
-            symbolStyle: { settings.read().symbolStyle },
-            recording: settings.recordingSetting(onChange: onSettingsChange),
-            reactionBar: settings.reactionBarSetting(onChange: onSettingsChange),
-            clipboardOrigin: supportsClipboardOrigin ? settings.clipboardOriginSetting(onChange: onSettingsChange) : nil,
-            pageCopyDidOccur: pageCopyAnnouncement(),
+            resolveStoreWithSettings: storeResolver,
+            settings: settings,
+            supportsClipboardOrigin: supportsClipboardOrigin,
+            settingsDidChange: settingsDidChangeAnnouncement(for: settings.file),
+            pageCopyDidOccur: pageCopyAnnouncement(for: settings.file),
             downloader: .live,
             rates: .located(in: BrowserIntegration.supportDirectory()),
-            ratesDidChange: ratesAnnouncement(),
+            ratesDidChange: ratesAnnouncement(for: settings.file),
             application: parentApplication(),
             itemsDidChange: { directory, reaction in announceItemChange(reaction, in: directory) },
             browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
@@ -242,13 +248,15 @@ package struct NativeMessagingHost: Sendable {
         #endif
     }
 
-    /// What tells a running application that the counts of reaction rates changed. As
-    /// with items, only the Mac has an application to tell.
-    static func ratesAnnouncement() -> @Sendable () -> Void {
+    static func ratesAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
         #if os(macOS)
+        let path = HostSettingsStore.comparablePath(of: settingsFile)
         return {
             DistributedNotificationCenter.default().postNotificationName(
-                reactionRatesDidChangeNotification, object: nil, userInfo: nil, deliverImmediately: true
+                reactionRatesDidChangeNotification,
+                object: nil,
+                userInfo: [settingsFileNotificationKey: path],
+                deliverImmediately: true
             )
         }
         #else
@@ -256,13 +264,14 @@ package struct NativeMessagingHost: Sendable {
         #endif
     }
 
-    /// What tells a running application of a copy made on a page. Only the Mac has an
-    /// application that notes where the clipboard came from.
-    static func pageCopyAnnouncement() -> @Sendable (PageCopy) -> Void {
+    static func pageCopyAnnouncement(for settingsFile: URL) -> @Sendable (PageCopy) -> Void {
         #if os(macOS)
+        let path = HostSettingsStore.comparablePath(of: settingsFile)
         return { copy in
+            var info = copy.userInfo
+            info[settingsFileNotificationKey] = path
             DistributedNotificationCenter.default().postNotificationName(
-                pageCopyNotification, object: nil, userInfo: copy.userInfo, deliverImmediately: true
+                pageCopyNotification, object: nil, userInfo: info, deliverImmediately: true
             )
         }
         #else
@@ -349,15 +358,13 @@ package struct NativeMessagingHost: Sendable {
         }
     }
 
-    /// The answer to a message, with the revision of the reactions and the external
-    /// reactions recorded, both as they are after it.
     func reply(to message: Data) async -> BrowserReply {
         browserDidConnect(application)
-        let (store, isStoreMissing) = resolveStore()
-        let style = symbolStyle()
+        var currentSettings = settings.read()
+        let style = symbolStyleOverride?() ?? currentSettings.symbolStyle
+        let (store, isStoreMissing) = resolveStore(currentSettings)
         var reply: BrowserReply
-        let storeReactions: [Reaction]
-        let currentRevision: String
+        let currentRevision: String?
 
         if let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
             let needsStore: Bool
@@ -372,26 +379,38 @@ package struct NativeMessagingHost: Sendable {
             if needsStore {
                 if isStoreMissing {
                     reply = .failure(.storeMissing)
-                    storeReactions = []
-                    currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+                    currentRevision = nil
                 } else if store.isBeingMoved() {
-                    // Nothing is put into a store on its way to another folder, and what is
-                    // left of it meanwhile is not the reactions to offer.
                     reply = .failure(.storeBeingMoved)
-                    storeReactions = []
-                    currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+                    currentRevision = nil
                 } else {
-                    // A browser may ask before the application ever ran, and of several hosts at
-                    // once: the store is made ready as the application would, by one of them.
                     _ = try? store.prepareReactions()
-                    storeReactions = store.reactions()
-                    currentRevision = Self.revision(of: storeReactions, style: style, in: store)
-                    reply = await answer(to: request, in: store, reactions: storeReactions, style: style, currentRevision: currentRevision)
+                    let storeReactions = store.reactions()
+                    let computedRevision = Self.revision(of: storeReactions, style: style, in: store)
+                    currentRevision = computedRevision
+                    let answered = await answer(
+                        to: request,
+                        in: store,
+                        reactions: storeReactions,
+                        style: style,
+                        currentRevision: computedRevision,
+                        settings: currentSettings
+                    )
+                    reply = answered.reply
+                    currentSettings = answered.settings
                 }
             } else {
-                reply = await answer(to: request, in: store, reactions: [], style: style, currentRevision: nil)
-                storeReactions = (isStoreMissing || store.isBeingMoved()) ? [] : store.reactions()
-                currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+                currentRevision = nil
+                let answered = await answer(
+                    to: request,
+                    in: store,
+                    reactions: [],
+                    style: style,
+                    currentRevision: nil,
+                    settings: currentSettings
+                )
+                reply = answered.reply
+                currentSettings = answered.settings
             }
         } else {
             if isStoreMissing {
@@ -401,28 +420,28 @@ package struct NativeMessagingHost: Sendable {
             } else {
                 reply = .failure(.unreadable)
             }
-            storeReactions = (isStoreMissing || store.isBeingMoved()) ? [] : store.reactions()
-            currentRevision = Self.revision(of: storeReactions, style: style, in: store)
+            currentRevision = nil
         }
 
-        let choice = recording.choice()
+        let choice = currentSettings.recordingChoice
         reply.state = HostState(
             revision: currentRevision,
             recordedExternalReactions: choice.recorded.map(\.rawValue).sorted(),
             recordsExternalReactions: choice.isRecording,
             includedExternalReactions: choice.included.map(\.rawValue).sorted(),
             countsPostsSeen: choice.countsPostsSeen,
-            reactionBarOrientation: reactionBar.orientation(),
-            notesClipboardOrigin: clipboardOrigin?.isNoting()
+            reactionBarOrientation: currentSettings.reactionBarOrientation,
+            notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil
         )
         return reply
     }
 
     /// The store's reactions as the browser draws them.
     func browserReactions() -> [BrowserReaction] {
-        let (store, isStoreMissing) = resolveStore()
+        let loaded = settings.read()
+        let (store, isStoreMissing) = resolveStore(loaded)
         guard !isStoreMissing, !store.isBeingMoved() else { return [] }
-        return browserReactions(from: store.reactions(), style: symbolStyle(), in: store)
+        return browserReactions(from: store.reactions(), style: symbolStyleOverride?() ?? loaded.symbolStyle, in: store)
     }
 
     private func browserReactions(from reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> [BrowserReaction] {
@@ -488,124 +507,111 @@ package struct NativeMessagingHost: Sendable {
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
+    private func mutateSettings(
+        current: HostSettings,
+        _ update: (inout HostSettings) -> Void
+    ) -> (reply: BrowserReply, settings: HostSettings) {
+        do {
+            let updated = try settings.mutate { stored in
+                update(&stored)
+                return stored
+            }
+            settingsDidChange()
+            return (BrowserReply(ok: true), updated)
+        } catch {
+            HostLog.error("Persisting host setting failed: \(String(describing: error))")
+            return (.failure(.settingNotKept), current)
+        }
+    }
+
     private func answer(
         to request: BrowserRequest,
         in store: ItemStore,
         reactions storeReactions: [Reaction],
         style: SymbolStyle,
-        currentRevision: String?
-    ) async -> BrowserReply {
+        currentRevision: String?,
+        settings currentSettings: HostSettings
+    ) async -> (reply: BrowserReply, settings: HostSettings) {
         let validated: ValidatedBrowserRequest
         do {
             validated = try BrowserCapturePlanner.validate(request) { storeReactions }
         } catch let error as BrowserRequestError {
-            return .failure(error)
+            return (.failure(error), currentSettings)
         } catch {
-            return .failure(.storeFailed)
+            return (.failure(.storeFailed), currentSettings)
         }
 
         switch validated {
         case .listReactions(let knownRevision):
             if let knownRevision, let currentRevision, knownRevision == currentRevision {
-                return BrowserReply(ok: true)
+                return (BrowserReply(ok: true), currentSettings)
             }
-            return BrowserReply(ok: true, reactions: browserReactions(from: storeReactions, style: style, in: store))
+            return (BrowserReply(ok: true, reactions: browserReactions(from: storeReactions, style: style, in: store)), currentSettings)
 
         case .save(let reaction, let plan):
             do {
-                return try await save(plan: plan, reaction: reaction, in: store)
+                return (try await save(plan: plan, reaction: reaction, in: store), currentSettings)
             } catch {
                 HostLog.error("Storing a browser capture failed: \(String(describing: error))")
-                return .failure(.storeFailed)
+                return (.failure(.storeFailed), currentSettings)
             }
 
         case .recordExternalReaction(let event):
-            // The browser reports only what it last heard is recorded; the setting
-            // may have been turned off since, and it is the application's to say.
-            guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
+            guard currentSettings.recordingChoice.records(event.externalReaction) else {
+                return (.failure(.notRecorded), currentSettings)
+            }
             do {
-                return try await record(event, in: store)
+                return (try await record(event, in: store), currentSettings)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
-                return .failure(.storeFailed)
+                return (.failure(.storeFailed), currentSettings)
             }
 
         case .withdrawExternalReaction(let event):
-            guard recording.choice().records(event.externalReaction) else { return .failure(.notRecorded) }
+            guard currentSettings.recordingChoice.records(event.externalReaction) else {
+                return (.failure(.notRecorded), currentSettings)
+            }
             do {
-                return try withdraw(event, in: store)
+                return (try withdraw(event, in: store), currentSettings)
             } catch {
-                HostLog.error("Recording an external reaction failed: \(String(describing: error))")
-                return .failure(.storeFailed)
+                HostLog.error("Withdrawing an external reaction failed: \(String(describing: error))")
+                return (.failure(.storeFailed), currentSettings)
             }
 
         case .setExternalReactionRecorded(let external, let recorded):
-            do {
-                try recording.setIncluded(external, recorded)
-                // How the setting now stands is filled in by `reply(to:)`.
-                return BrowserReply(ok: true)
-            } catch {
-                HostLog.error("Keeping the setting of a record failed: \(String(describing: error))")
-                return .failure(.settingNotKept)
-            }
+            return mutateSettings(current: currentSettings) { $0.recordingChoice.setIncluded(external, recorded) }
 
         case .setRecording(let recorded):
-            do {
-                try recording.setRecording(recorded)
-                return BrowserReply(ok: true)
-            } catch {
-                HostLog.error("Keeping the setting of the record failed: \(String(describing: error))")
-                return .failure(.settingNotKept)
-            }
+            return mutateSettings(current: currentSettings) { $0.recordsExternalReactions = recorded }
 
         case .countSeen(let counts):
-            // As with the record, the browser counts only while it last heard the count is
-            // on; the setting may have been turned off since, and it is the application's.
-            guard recording.choice().countsPostsSeen else { return .failure(.notCounted) }
+            guard currentSettings.countsPostsSeen else { return (.failure(.notCounted), currentSettings) }
             do {
                 try rates.add(counts)
                 ratesDidChange()
-                return BrowserReply(ok: true)
+                return (BrowserReply(ok: true), currentSettings)
             } catch {
-                HostLog.error("Adding to the counts of reaction rates failed: \(String(describing: error))")
-                return .failure(.storeFailed)
+                HostLog.error("Adding to reaction rate counts failed: \(String(describing: error))")
+                return (.failure(.storeFailed), currentSettings)
             }
 
         case .setCountingSeen(let counting):
-            do {
-                try recording.setCountingPostsSeen(counting)
-                return BrowserReply(ok: true)
-            } catch {
-                HostLog.error("Keeping the setting of the count failed: \(String(describing: error))")
-                return .failure(.settingNotKept)
-            }
+            return mutateSettings(current: currentSettings) { $0.countsPostsSeen = counting }
 
         case .setReactionBarOrientation(let orientation):
-            do {
-                try reactionBar.setOrientation(orientation)
-                return BrowserReply(ok: true)
-            } catch {
-                HostLog.error("Keeping the orientation of the reaction bar failed: \(String(describing: error))")
-                return .failure(.settingNotKept)
-            }
+            return mutateSettings(current: currentSettings) { $0.reactionBarOrientation = orientation }
 
         case .noteCopy(var copy):
-            // As with the record, the browser reports only while it last heard the note
-            // is on; the setting may have been turned off since, and it is the application's.
-            guard clipboardOrigin?.isNoting() == true else { return .failure(.originNotNoted) }
+            guard supportsClipboardOrigin, currentSettings.notesClipboardOrigin else {
+                return (.failure(.originNotNoted), currentSettings)
+            }
             copy.application = application
             pageCopyDidOccur(copy)
-            return BrowserReply(ok: true)
+            return (BrowserReply(ok: true), currentSettings)
 
         case .setNotingClipboardOrigin(let noting):
-            guard let clipboardOrigin else { return .failure(.settingNotKept) }
-            do {
-                try clipboardOrigin.setNoting(noting)
-                return BrowserReply(ok: true)
-            } catch {
-                HostLog.error("Keeping the setting of the clipboard's origin failed: \(String(describing: error))")
-                return .failure(.settingNotKept)
-            }
+            guard supportsClipboardOrigin else { return (.failure(.settingNotKept), currentSettings) }
+            return mutateSettings(current: currentSettings) { $0.notesClipboardOrigin = noting }
         }
     }
 

@@ -1,22 +1,6 @@
-// How a save is known on Pinterest's pages: given to a pin, whose picture is the point.
-// reactionWatcher.js, loaded before this, does the watching.
-//
-// As seen signed in on 20 November 2026, the Save control is a button inside an element
-// named `quick-save-button`, on a pin in a list once the pointer is over it and beside
-// the pin a page is of. It says "Save", and "Saved" once the pin is saved; among one's
-// own pins it says "Save" again. In another language nothing is reported. The names
-// others' published code knows the control by are read too. A pin saved by choosing a
-// board from the list beside the control, and a pin taken off a board, which Pinterest
-// does in a dialog, are not noticed. One pin saved from a list that day was recorded
-// as its picture, at the size Pinterest calls the original.
-//
-// A pin in a list is the element named `pin`, which holds a link to the pin's own page
-// at `/pin/number/` and its picture. The pin a page is of is laid out in the element
-// named `closeup-body`, which is itself an item of the grid the pins under it are in
-// and holds no link to itself; its picture is the image in `closeup-image-main`, and
-// its title, when it has one, is in `pinTitle`. Pictures are served from i.pinimg.com.
-// The picture's address is sent with the report as its one picture, and the
-// application fetches it; without one, the record is a link.
+// Pinterest external-reaction adapter: watches quick-save buttons on grid pins (`pin` /
+// `pinWrapper`) and closeup pin pages (`closeup-body`), extracting the highest-resolution
+// `i.pinimg.com` image candidate from `srcset`.
 
 (() => {
   const { MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;

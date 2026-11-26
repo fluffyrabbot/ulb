@@ -1,26 +1,10 @@
-// How reactions are known on Bluesky's pages: a like and a save, each given to a post.
-// reactionWatcher.js, loaded before this, does the watching.
+// Bluesky external-reaction adapter: watches post likes (`likeBtn`) and saves
+// (`postBookmarkBtn`) inside `feedItem-by-…` and `postThreadItem-by-…` elements.
 //
-// As seen signed in on 20 November 2026, each control is a button named `likeBtn` or
-// `postBookmarkBtn`, inside an element named for the post's author (`feedItem-by-…` in
-// a list, `postThreadItem-by-…` on a post's page). Every button there carries
-// `aria-pressed`, which says only whether it is being pressed, so a control's state is
-// read from what it says: in English "Like (3 likes)" or "Unlike (4 likes)", "Add to
-// saved posts" or "Remove from saved posts". What it says in each other language
-// Bluesky ships is in blueskyLabels.js, written from Bluesky's own translations by
-// Scripts/write-bluesky-labels.mjs. A label is taken to say a state only when it
-// matches that state's patterns and none of the other's; in a language Bluesky does not
-// ship, nothing is reported. A post saved and unsaved that day was recorded and
-// withdrawn; no like was given, and "Unlike" was read on posts already liked. A label
-// in another language has not been seen on the site, only in the translations.
-//
-// The record keeps copies of the post. Seen without a sign-in on 21 November 2026, a
-// post's pictures are images from cdn.bsky.app under `/img/feed_thumbnail/`, which the
-// same address under `/img/feed_fullsize/` gives at the size posted; a post it quotes is
-// drawn inside it in an element named "Post by" its author, in English, and a link's
-// card is a link to another site, and neither's pictures are the post's. A video plays
-// from a `blob:` address and is streamed in pieces, so it is not kept. A post's text is
-// in `postText`, with its line breaks as they were written.
+// Because Bluesky sets `aria-pressed` transiently on press rather than for toggled state,
+// state is read from `aria-label` against English and `blueskyLabels.js` locale patterns.
+// Collects full-size post images (`cdn.bsky.app/img/feed_fullsize/`) and `postText`,
+// excluding quoted-post and external link-card thumbnails.
 
 (() => {
   const { MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;

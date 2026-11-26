@@ -5,10 +5,9 @@
 // functions here turn that description into an address the application can fetch.
 // Everything here is a pure function, or takes the fetch it needs, so it runs under Node.
 
-/** The message the reaction bar sends for the application's reactions. */
-export const MEDIA_BAR_REACTIONS_MESSAGE_TYPE = "media-bar-reactions";
-/** The message the reaction bar sends when a reaction is clicked. */
-export const MEDIA_BAR_SAVE_MESSAGE_TYPE = "media-bar-save";
+import { MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE } from "./protocol.js";
+
+export { MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE };
 
 /** The hosts X serves its images and videos from. */
 const MEDIA_HOSTS = new Set(["pbs.twimg.com", "video.twimg.com"]);
@@ -59,7 +58,10 @@ export function isPostIdentifier(value) {
   return typeof value === "string" && /^\d{1,25}$/.test(value);
 }
 
-/** The address of the embedding service's record of a post, with the token the service expects. */
+/**
+ * Builds the `cdn.syndication.twimg.com` URL for `postIdentifier`.
+ * Uses IEEE-754 `Number` arithmetic intentionally to match X's own embed widget token derivation.
+ */
 export function syndicationAddress(postIdentifier) {
   const token = ((Number(postIdentifier) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
   const url = new URL(SYNDICATION_ADDRESS);

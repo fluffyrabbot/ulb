@@ -1,16 +1,6 @@
-// How a star is known on GitHub's pages: given to a repository.
-// reactionWatcher.js, loaded before this, does the watching.
-//
-// Two layouts are read, both seen signed in on 20 November 2026. A repository's page
-// names the control `star-button`; it says "Star owner/name" with the outlined star,
-// and "Unstar owner/name" with the filled one once the repository is starred. To a
-// browser not signed in the same name is on a link to sign in, which is not a control.
-// Lists of repositories, as the page of one's own stars is, hold two forms in a
-// container, one to star and one to unstar, each posting to the repository's own
-// address, and mark the container `on` while the repository is starred.
-//
-// A star given to a repository of Anthropic's and taken back, that day, was recorded
-// and withdrawn.
+// GitHub external-reaction adapter: watches repository stars on repository pages
+// (`button[data-testid='star-button' | 'unstar-button']`) and repository lists
+// (`.starring-container` forms), ignoring signed-out sign-in links.
 
 (() => {
   const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
