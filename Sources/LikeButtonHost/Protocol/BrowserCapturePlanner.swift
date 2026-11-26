@@ -272,10 +272,12 @@ package enum BrowserCapturePlanner {
         let header = string[string.index(string.startIndex, offsetBy: prefix.count)..<comma].lowercased()
         let parts = header.split(separator: ";").map(String.init)
         guard let mimeType = parts.first, mimeType.hasPrefix("image/"), parts.contains("base64"),
-              let typeIdentifier = ImageFormat.typeIdentifier(ofMediaType: mimeType),
+              let expectedType = ImageFormat.typeIdentifier(ofMediaType: mimeType),
               let data = Data(base64Encoded: Data(string[string.index(after: comma)...].utf8)),
-              !data.isEmpty, data.count <= maximumInlineImageSize
+              !data.isEmpty, data.count <= maximumInlineImageSize,
+              let verifiedType = MediaDownloader.imageType(of: data, mimeType: mimeType),
+              verifiedType == expectedType
         else { return nil }
-        return (data, typeIdentifier)
+        return (data, verifiedType)
     }
 }

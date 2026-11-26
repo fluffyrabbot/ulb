@@ -932,6 +932,27 @@ import Network
             of: Data("<?xml version=\"1.0\"?><!-- comment --><svg xmlns='http://www.w3.org/2000/svg'/>".utf8),
             mimeType: "image/svg+xml"
         ) == "public.svg-image")
+        // Active SVG payloads, entity-encoded javascript: URIs, and internal DTD subsets are rejected.
+        #expect(MediaDownloader.imageType(
+            of: Data("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".utf8),
+            mimeType: "image/svg+xml"
+        ) == nil)
+        #expect(MediaDownloader.imageType(
+            of: Data("<svg xmlns='http://www.w3.org/2000/svg'><foreignObject><body>hi</body></foreignObject></svg>".utf8),
+            mimeType: "image/svg+xml"
+        ) == nil)
+        #expect(MediaDownloader.imageType(
+            of: Data("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>".utf8),
+            mimeType: "image/svg+xml"
+        ) == nil)
+        #expect(MediaDownloader.imageType(
+            of: Data("<svg xmlns='http://www.w3.org/2000/svg'><a href='&#x6a;avascript:alert(1)'/></svg>".utf8),
+            mimeType: "image/svg+xml"
+        ) == nil)
+        #expect(MediaDownloader.imageType(
+            of: Data("<!DOCTYPE svg [<!ENTITY x 'y'>]><svg xmlns='http://www.w3.org/2000/svg'/>".utf8),
+            mimeType: "image/svg+xml"
+        ) == nil)
         #expect(MediaDownloader.imageType(of: Data(), mimeType: "image/png") == nil)
     }
 
@@ -949,6 +970,12 @@ import Network
             "http://192.168.1.1/a.png",
             "http://169.254.169.254/latest/meta-data/",
             "http://[::ffff:127.0.0.1]/a.png",
+            "http://[::ffff:0:127.0.0.1]/a.png",
+            "http://[64:ff9b::127.0.0.1]/a.png",
+            "http://[64:ff9b::169.254.169.254]/a.png",
+            "http://[64:ff9b:1::1]/a.png",
+            "http://[2002:7f00:0001::1]/a.png",
+            "http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/a.png",
             "http://[fd00::1]/a.png",
             "http://[fe80::1]/a.png",
             "http://printer.local/a.png",

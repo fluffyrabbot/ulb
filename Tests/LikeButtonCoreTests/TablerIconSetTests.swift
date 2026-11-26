@@ -42,7 +42,7 @@ import Testing
     }
 
     /// The page's copy of some outlines is generated from the font's tables by
-    /// `like-button-host generate-page-assets` so it matches `TablerIconSet` on every platform.
+    /// `like-button-page-assets` so it matches `TablerIconSet` on every platform.
     @Test func outlinesReadFromTheFontAreTheOnesAMacDraws() throws {
         let file = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

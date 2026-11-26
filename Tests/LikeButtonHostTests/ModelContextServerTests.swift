@@ -344,6 +344,38 @@ import Testing
         let hit = try #require((appFiltered["items"] as? [[String: Any]])?.first)
         #expect((hit["snippet"] as? String)?.contains("apollo") == true)
         #expect((hit["matchedFields"] as? [String])?.contains("textBody") == true)
+    }
 
+    @Test func stdioLoopRejectsOversizedLineAndRecoversOnSubsequentLine() throws {
+        let temporary = try TemporaryStore()
+        let customServer = server(temporary)
+        let inputPipe = Pipe()
+        let outputPipe = Pipe()
+
+        let writer = inputPipe.fileHandleForWriting
+        let reader = outputPipe.fileHandleForReading
+        let chunk = Data(repeating: UInt8(ascii: "x"), count: 64 * 1024)
+        let chunksForOversized = (ModelContextServer.maximumLineBytes / chunk.count) + 2
+
+        let writeQueue = DispatchQueue(label: "ModelContextServerTests.writer")
+        writeQueue.async {
+            for _ in 0..<chunksForOversized {
+                try? writer.write(contentsOf: chunk)
+            }
+            try? writer.write(contentsOf: Data("\n{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"ping\"}\n".utf8))
+            try? writer.close()
+        }
+
+        let status = customServer.run(input: inputPipe.fileHandleForReading, output: outputPipe.fileHandleForWriting)
+        try outputPipe.fileHandleForWriting.close()
+        #expect(status == 0)
+
+        let outputData = try reader.readToEnd() ?? Data()
+        let lines = String(decoding: outputData, as: UTF8.self).split(separator: "\n")
+        #expect(lines.count == 2)
+        let first = try #require(try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
+        #expect((first["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let second = try #require(try JSONSerialization.jsonObject(with: Data(lines[1].utf8)) as? [String: Any])
+        #expect(second["id"] as? Int == 42)
     }
 }

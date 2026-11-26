@@ -4,7 +4,6 @@
 #include <objbase.h>
 #include <shobjidl.h>
 #include <shellapi.h>
-#include <tlhelp32.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -18,7 +17,6 @@ static int32_t status_of(DWORD error) {
     case ERROR_ALREADY_EXISTS:
     case ERROR_FILE_EXISTS:
         return WINDOWS_SYSTEM_EXISTS;
-    // What a file system without named streams answers when asked for one.
     case ERROR_INVALID_NAME:
     case ERROR_INVALID_PARAMETER:
     case ERROR_INVALID_FUNCTION:
@@ -32,10 +30,12 @@ static int32_t status_of(DWORD error) {
     }
 }
 
-/// The path of a file's stream, `path:name`, which the caller frees; NULL when there is no memory.
+/// Allocates `path:name` in UTF-16; caller frees. Returns NULL on allocation or overflow failure.
 static wchar_t *stream_path(const uint16_t *path, const uint16_t *name) {
+    if (path == NULL || name == NULL) return NULL;
     size_t path_length = wcslen((const wchar_t *)path);
     size_t name_length = wcslen((const wchar_t *)name);
+    if (path_length > (SIZE_MAX / sizeof(wchar_t)) - name_length - 2) return NULL;
     wchar_t *whole = calloc(path_length + 1 + name_length + 1, sizeof(wchar_t));
     if (whole == NULL) return NULL;
     memcpy(whole, path, path_length * sizeof(wchar_t));
@@ -44,16 +44,48 @@ static wchar_t *stream_path(const uint16_t *path, const uint16_t *name) {
     return whole;
 }
 
-int32_t windows_write_stream(const uint16_t *path, const uint16_t *name, const void *bytes, uint32_t count) {
-    // Opening a stream of a file that does not exist would make the file.
-    if (GetFileAttributesW((const wchar_t *)path) == INVALID_FILE_ATTRIBUTES) return WINDOWS_SYSTEM_FAILED;
-    wchar_t *whole = stream_path(path, name);
-    if (whole == NULL) return WINDOWS_SYSTEM_FAILED;
-    HANDLE stream = CreateFileW(
-        whole, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS, NULL
+/// Opens `path` without following reparse points and verifies it is not a symlink or junction.
+static HANDLE open_verified_base(const uint16_t *path) {
+    if (path == NULL) return INVALID_HANDLE_VALUE;
+    HANDLE base = CreateFileW(
+        (const wchar_t *)path,
+        0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        NULL
     );
+    if (base == INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (!GetFileInformationByHandle(base, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        CloseHandle(base);
+        return INVALID_HANDLE_VALUE;
+    }
+    return base;
+}
+
+int32_t windows_write_stream(const uint16_t *path, const uint16_t *name, const void *bytes, uint32_t count) {
+    HANDLE base = open_verified_base(path);
+    if (base == INVALID_HANDLE_VALUE) return WINDOWS_SYSTEM_FAILED;
+    wchar_t *whole = stream_path(path, name);
+    if (whole == NULL) {
+        CloseHandle(base);
+        return WINDOWS_SYSTEM_FAILED;
+    }
+    HANDLE stream = CreateFileW(
+        whole,
+        GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        NULL
+    );
+    DWORD open_error = stream == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     free(whole);
-    if (stream == INVALID_HANDLE_VALUE) return status_of(GetLastError());
+    CloseHandle(base);
+    if (stream == INVALID_HANDLE_VALUE) return status_of(open_error);
     DWORD written = 0;
     BOOL succeeded = count == 0 || WriteFile(stream, bytes, count, &written, NULL);
     DWORD error = succeeded ? ERROR_SUCCESS : GetLastError();
@@ -63,13 +95,24 @@ int32_t windows_write_stream(const uint16_t *path, const uint16_t *name, const v
 }
 
 int64_t windows_read_stream(const uint16_t *path, const uint16_t *name, void *buffer, uint32_t capacity) {
+    HANDLE base = open_verified_base(path);
+    if (base == INVALID_HANDLE_VALUE) return -1;
     wchar_t *whole = stream_path(path, name);
-    if (whole == NULL) return -1;
+    if (whole == NULL) {
+        CloseHandle(base);
+        return -1;
+    }
     HANDLE stream = CreateFileW(
-        whole, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS, NULL
+        whole,
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        NULL
     );
     free(whole);
+    CloseHandle(base);
     if (stream == INVALID_HANDLE_VALUE) return -1;
     LARGE_INTEGER size;
     int64_t result = -1;
@@ -86,7 +129,6 @@ int64_t windows_read_stream(const uint16_t *path, const uint16_t *name, void *bu
 }
 
 int32_t windows_rename_without_replacing(const uint16_t *source, const uint16_t *destination) {
-    // With no flag to say otherwise, the move fails when the destination exists.
     return MoveFileExW((const wchar_t *)source, (const wchar_t *)destination, 0) ? 0 : status_of(GetLastError());
 }
 
@@ -99,8 +141,7 @@ int32_t windows_entry_kind(const uint16_t *path) {
 
 int32_t windows_move_to_recycle_bin(const uint16_t *path) {
     HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    BOOL should_uninit = (com == S_OK || com == S_FALSE);
-    if (FAILED(com) && com != RPC_E_CHANGED_MODE) return WINDOWS_SYSTEM_FAILED;
+    if (FAILED(com)) return WINDOWS_SYSTEM_FAILED;
 
     IFileOperation *op = NULL;
     IShellItem *item = NULL;
@@ -126,66 +167,8 @@ int32_t windows_move_to_recycle_bin(const uint16_t *path) {
     }
     if (item != NULL) IShellItem_Release(item);
     if (op != NULL) IFileOperation_Release(op);
-    if (should_uninit) CoUninitialize();
+    CoUninitialize();
     return SUCCEEDED(hr) ? 0 : WINDOWS_SYSTEM_FAILED;
-}
-
-int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value) {
-    HKEY handle;
-    LSTATUS status = RegCreateKeyExW(
-        HKEY_CURRENT_USER, (const wchar_t *)key, 0, NULL, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL, &handle, NULL
-    );
-    if (status != ERROR_SUCCESS) return status_of((DWORD)status);
-    DWORD size = (DWORD)((wcslen((const wchar_t *)value) + 1) * sizeof(wchar_t));
-    status = RegSetValueExW(handle, NULL, 0, REG_SZ, (const BYTE *)value, size);
-    RegCloseKey(handle);
-    return status_of((DWORD)status);
-}
-
-uint32_t windows_get_registry_value(const uint16_t *key, uint16_t *buffer, uint32_t capacity) {
-    if (key == NULL || buffer == NULL || capacity == 0) return 0;
-    DWORD bytes = capacity * (DWORD)sizeof(uint16_t);
-    LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, (const wchar_t *)key, NULL, RRF_RT_REG_SZ, NULL, buffer, &bytes);
-    if (status != ERROR_SUCCESS || bytes < sizeof(uint16_t)) return 0;
-    uint32_t length = (uint32_t)(bytes / sizeof(uint16_t)) - 1;
-    return length < capacity ? length : 0;
-}
-
-/// The process that started `process` within an already-captured process snapshot, or 0.
-static DWORD parent_of_in_snapshot(HANDLE snapshot, DWORD process) {
-    PROCESSENTRY32W entry;
-    entry.dwSize = sizeof(entry);
-    if (!Process32FirstW(snapshot, &entry)) return 0;
-    do {
-        if (entry.th32ProcessID == process) return entry.th32ParentProcessID;
-    } while (Process32NextW(snapshot, &entry));
-    return 0;
-}
-
-uint32_t windows_parent_executable(uint16_t *buffer, uint32_t capacity) {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return 0;
-    DWORD process = GetCurrentProcessId();
-    uint32_t result = 0;
-    for (int step = 0; step < 3; step++) {
-        DWORD parent = parent_of_in_snapshot(snapshot, process);
-        if (parent == 0) break;
-        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent);
-        if (handle == NULL) break;
-        DWORD length = capacity;
-        BOOL succeeded = QueryFullProcessImageNameW(handle, 0, (wchar_t *)buffer, &length);
-        CloseHandle(handle);
-        if (!succeeded) break;
-        const wchar_t *name = wcsrchr((const wchar_t *)buffer, L'\\');
-        name = name == NULL ? (const wchar_t *)buffer : name + 1;
-        if (_wcsicmp(name, L"cmd.exe") != 0) {
-            result = length;
-            break;
-        }
-        process = parent;
-    }
-    CloseHandle(snapshot);
-    return result;
 }
 
 intptr_t windows_lock_file(const uint16_t *path) {
@@ -195,7 +178,7 @@ intptr_t windows_lock_file(const uint16_t *path) {
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         NULL,
         OPEN_ALWAYS,
-        FILE_ATTRIBUTE_HIDDEN,
+        FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_OPEN_REPARSE_POINT,
         NULL
     );
     if (handle == INVALID_HANDLE_VALUE) return 0;
@@ -238,6 +221,5 @@ int32_t windows_file_identity(const uint16_t *path, uint32_t *volume_serial, uin
     return 0;
 }
 #else
-// Nothing on other platforms; the declaration keeps the file from being empty.
 typedef int c_windows_system_is_empty_here;
 #endif

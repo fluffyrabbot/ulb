@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import LikeButtonHost
+@testable import LikeButtonPageAssets
 
 @Suite struct PageAssetGeneratorTests {
     @Test func whatIsGeneratedIsWhatThePageHolds() throws {
@@ -24,7 +24,7 @@ import Testing
             // generated ends them one way everywhere.
             let expected = try String(contentsOf: pageDirectory.appending(path: fileName), encoding: .utf8)
                 .replacingOccurrences(of: "\r\n", with: "\n")
-            #expect(actual == expected, "\(fileName) is out of sync; run `swift run like-button-host generate-page-assets docs`")
+            #expect(actual == expected, "\(fileName) is out of sync; run `swift run like-button-page-assets docs`")
         }
     }
 }

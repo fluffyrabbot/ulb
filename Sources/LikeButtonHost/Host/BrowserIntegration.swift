@@ -2,7 +2,7 @@ import Foundation
 import LikeButtonCore
 
 #if os(Windows)
-import CWindowsSystem
+import CWindowsHost
 #endif
 
 /// Registers an executable with Chromium browsers as the extension's native messaging host.
@@ -173,6 +173,17 @@ package enum BrowserIntegration {
         return String(decoding: buffer[..<Int(length)], as: UTF16.self)
         #else
         return nil
+        #endif
+    }
+
+    /// Removes a key under `HKEY_CURRENT_USER`. Returns `true` when an existing key was removed.
+    package static func deleteRegistryKey(_ key: String) throws -> Bool {
+        #if os(Windows)
+        let result = key.withCString(encodedAs: UTF16.self) { windows_delete_registry_key($0) }
+        if result < 0 { throw CocoaError(.fileWriteUnknown) }
+        return result > 0
+        #else
+        return false
         #endif
     }
 
@@ -415,5 +426,62 @@ package enum BrowserIntegration {
             }
         }
         return installation
+    }
+
+    /// Removes native-messaging host manifests and registry keys previously installed for `browsers`.
+    package static func uninstall(
+        supportDirectory: URL = BrowserIntegration.supportDirectory(),
+        browsers: [Browser] = BrowserIntegration.browsers,
+        deleteRegistryKey: (_ key: String) throws -> Bool = BrowserIntegration.deleteRegistryKey(_:)
+    ) throws -> Installation {
+        let fileManager = FileManager.default
+        var removed = Installation()
+        var checkedFiles: Set<URL> = []
+
+        func removeManifestIfPresent(at file: URL) throws -> Bool {
+            guard checkedFiles.insert(file).inserted else {
+                return removed.files.contains(file)
+            }
+            guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { return false }
+            try fileManager.removeItem(at: file)
+            removed.files.append(file)
+            return true
+        }
+
+        for browser in browsers {
+            let profile = supportDirectory.appending(path: browser.profileDirectory, directoryHint: .isDirectory)
+            let browserIsInstalled = fileManager.fileExists(atPath: profile.path(percentEncoded: false))
+            var removedForBrowser = false
+            for hostDirectory in browser.hostDirectories {
+                let file = supportDirectory
+                    .appending(path: hostDirectory, directoryHint: .isDirectory)
+                    .appending(path: "\(hostName).json")
+                if try removeManifestIfPresent(at: file) {
+                    removedForBrowser = true
+                }
+            }
+            for registryKey in browser.registryKeys {
+                let key = "\(registryKey)\\\(hostName)"
+                if removed.registryKeys.contains(key) {
+                    removedForBrowser = true
+                    continue
+                }
+                if try deleteRegistryKey(key) {
+                    removed.registryKeys.append(key)
+                    removedForBrowser = true
+                }
+            }
+            if removedForBrowser && browserIsInstalled && !removed.browserNames.contains(browser.name) {
+                removed.browserNames.append(browser.name)
+            }
+        }
+
+        if browsers.contains(where: { !$0.registryKeys.isEmpty }) {
+            let sharedManifest = supportDirectory
+                .appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
+                .appending(path: "\(hostName).json")
+            _ = try removeManifestIfPresent(at: sharedManifest)
+        }
+        return removed
     }
 }

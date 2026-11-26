@@ -129,12 +129,29 @@ import Testing
         #expect(BrowserMediaDownload(media: .image, url: insecure, pageURL: nil, pageTitle: nil).referrer == nil)
     }
 
-    @Test func inlineImageIsDecodedWithoutAnyDownload() throws {
-        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A])
+    @Test func inlineImageIsDecodedWithoutAnyDownloadAndRejectsSpoofedOrActiveContent() throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         let plan = try BrowserCapturePlanner.plan(
             for: saveRequest(kind: .image, url: "data:image/png;base64,\(bytes.base64EncodedString())", pageURL: page)
         )
         #expect(plan == .capture(Capture(content: .image(bytes, typeIdentifier: "public.png"), pageURL: pageURL)))
+
+        let safeSVG = Data("<svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>".utf8)
+        let svgPlan = try BrowserCapturePlanner.plan(
+            for: saveRequest(kind: .image, url: "data:image/svg+xml;base64,\(safeSVG.base64EncodedString())", pageURL: page)
+        )
+        #expect(svgPlan == .capture(Capture(content: .image(safeSVG, typeIdentifier: "public.svg-image"), pageURL: pageURL)))
+
+        for rejected in [
+            "data:image/png;base64,\(Data("<html>not a png</html>".utf8).base64EncodedString())",
+            "data:image/svg+xml;base64,\(Data("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".utf8).base64EncodedString())",
+            "data:image/svg+xml;base64,\(Data("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>".utf8).base64EncodedString())",
+        ] {
+            let fallback = try BrowserCapturePlanner.plan(
+                for: saveRequest(kind: .image, url: rejected, pageURL: page, pageTitle: "Cats")
+            )
+            #expect(fallback == .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: "Cats")))
+        }
     }
 
     @Test(arguments: ["blob:https://example.com/0a1b", "data:text/html;base64,PGI+", "data:image/png,notbase64", "about:blank"])

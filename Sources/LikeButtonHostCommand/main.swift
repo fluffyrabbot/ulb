@@ -51,16 +51,32 @@ case "install":
         writeError("Browser integration could not be installed: \(error.localizedDescription)")
         exit(1)
     }
-case PageAssetGenerator.subcommand:
-    exit(PageAssetGenerator.run(arguments: arguments))
+case "uninstall":
+    do {
+        let removed = try BrowserIntegration.uninstall()
+        if removed.files.isEmpty && removed.registryKeys.isEmpty {
+            print("No browser registration was found.")
+        } else {
+            if !removed.browserNames.isEmpty {
+                print("Unregistered from \(removed.browserNames.joined(separator: ", ")):")
+            } else {
+                print("Removed browser registration:")
+            }
+            for file in removed.files { print("  \(file.nativePath)") }
+            for key in removed.registryKeys { print("  \(key) in the registry") }
+        }
+        exit(0)
+    } catch {
+        writeError("Browser integration could not be removed: \(error.localizedDescription)")
+        exit(1)
+    }
 default:
     writeError("""
         Usage: like-button-host install
-          Registers this program with the Chromium browsers in use, as the host the
-          Universal Like Button extension saves through. The browser then starts it.
-        Usage: like-button-host \(PageAssetGenerator.subcommand) [directory of the page]
-          Writes the outlines of the icons the page draws and its registry of reactions,
-          from the core.
+          Registers this program with installed Chromium browsers as the native messaging host
+          for the Universal Like Button extension.
+        Usage: like-button-host uninstall
+          Removes the native messaging host manifests and registry keys installed by `install`.
         \(StoreCommand.usage(programName: "like-button-host"))
         """)
     exit(64)

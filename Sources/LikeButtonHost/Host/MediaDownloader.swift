@@ -3,6 +3,15 @@ import LikeButtonCore
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#elseif os(Windows)
+import CWindowsHost
+#endif
 
 /// What a fetch produced.
 enum DownloadedMedia: Sendable, Equatable {
@@ -41,7 +50,7 @@ struct MediaDownloader: Sendable {
     static func downloadLive(_ download: BrowserMediaDownload, allowLoopback: Bool) async -> DownloadedMedia? {
         guard isAllowedAddress(
             download.url, externalReaction: download.externalReaction, media: download.media, allowLoopback: allowLoopback
-        ) else {
+        ), resolvesOnlyToAllowedAddresses(download.url, allowLoopback: allowLoopback) else {
             return nil
         }
         let directory = FileManager.default.temporaryDirectory
@@ -148,7 +157,18 @@ struct MediaDownloader: Sendable {
         if (bytes[0] & 0xFE) == 0xFC { return true } // fc00::/7 ULA
         if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true } // fe80::/10 link-local
         if bytes[0] == 0xFF { return true } // ff00::/8 multicast
-        if isIPv4Mapped(bytes) || isIPv4Compatible(bytes) {
+        if bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && bytes[3] == 0x00 { return true } // 2001:0000::/32 Teredo
+        if bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0D && bytes[3] == 0xB8 { return true } // 2001:db8::/32 documentation
+        if bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xFF && bytes[3] == 0x9B {
+            if bytes[4] == 0x00 && bytes[5] == 0x01 { return true } // 64:ff9b:1::/48 local-use NAT64
+            if bytes[4..<12].allSatisfy({ $0 == 0 }) {
+                return isPrivateOrReservedIPv4(Array(bytes[12..<16])) // 64:ff9b::/96 well-known NAT64
+            }
+        }
+        if bytes[0] == 0x20 && bytes[1] == 0x02 {
+            return isPrivateOrReservedIPv4(Array(bytes[2..<6])) // 2002::/16 6to4
+        }
+        if isIPv4Mapped(bytes) || isIPv4Compatible(bytes) || isIPv4Translated(bytes) {
             return isPrivateOrReservedIPv4(Array(bytes[12..<16]))
         }
         return false
@@ -160,6 +180,114 @@ struct MediaDownloader: Sendable {
 
     private static func isIPv4Compatible(_ bytes: [UInt8]) -> Bool {
         bytes[0..<12].allSatisfy({ $0 == 0 })
+    }
+
+    private static func isIPv4Translated(_ bytes: [UInt8]) -> Bool {
+        bytes[0..<8].allSatisfy({ $0 == 0 }) && bytes[8] == 0xFF && bytes[9] == 0xFF && bytes[10] == 0 && bytes[11] == 0
+    }
+
+    private static func normalizedHost(of url: URL) -> String? {
+        guard let rawHost = url.host()?.lowercased(), !rawHost.isEmpty else { return nil }
+        let stripped = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawHost
+        let host = stripped.hasSuffix(".") ? String(stripped.dropLast()) : stripped
+        return host.isEmpty ? nil : host
+    }
+
+    fileprivate static func isAllowedPeerAddress(_ rawAddress: String, allowLoopback: Bool) -> Bool {
+        let stripped = rawAddress.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawAddress
+        if let ipv4 = parseIPv4(stripped) {
+            return isLoopbackIPv4(ipv4) ? allowLoopback : !isPrivateOrReservedIPv4(ipv4)
+        }
+        if let ipv6 = parseIPv6(stripped) {
+            return isLoopbackIPv6(ipv6) ? allowLoopback : !isPrivateOrReservedIPv6(ipv6)
+        }
+        return false
+    }
+
+    fileprivate static func resolvesOnlyToAllowedAddresses(_ url: URL, allowLoopback: Bool) -> Bool {
+        guard let host = normalizedHost(of: url) else { return false }
+        if let ipv4 = parseIPv4(host) {
+            return isLoopbackIPv4(ipv4) ? allowLoopback : !isPrivateOrReservedIPv4(ipv4)
+        }
+        if host.contains(":") {
+            guard let ipv6 = parseIPv6(host) else { return false }
+            return isLoopbackIPv6(ipv6) ? allowLoopback : !isPrivateOrReservedIPv6(ipv6)
+        }
+
+        #if os(Windows)
+        var packed = [UInt8](repeating: 0, count: 4096)
+        let total = host.withCString(encodedAs: UTF16.self) { pointer in
+            windows_resolve_host_addresses(pointer, &packed, UInt32(packed.count))
+        }
+        guard total > 0 else { return false }
+        var index = 0
+        var resolvedAny = false
+        while index < Int(total) {
+            let family = packed[index]
+            index += 1
+            if family == 4, index + 4 <= Int(total) {
+                let ipv4 = Array(packed[index..<(index + 4)])
+                index += 4
+                resolvedAny = true
+                if isLoopbackIPv4(ipv4) {
+                    if !allowLoopback { return false }
+                } else if isPrivateOrReservedIPv4(ipv4) {
+                    return false
+                }
+            } else if family == 6, index + 16 <= Int(total) {
+                let ipv6 = Array(packed[index..<(index + 16)])
+                index += 16
+                resolvedAny = true
+                if isLoopbackIPv6(ipv6) {
+                    if !allowLoopback { return false }
+                } else if isPrivateOrReservedIPv6(ipv6) {
+                    return false
+                }
+            } else {
+                return false
+            }
+        }
+        return resolvedAny
+        #else
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        var results: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &results) == 0, let first = results else { return false }
+        defer { freeaddrinfo(first) }
+
+        var resolvedAny = false
+        var cursor: UnsafeMutablePointer<addrinfo>? = first
+        while let current = cursor {
+            defer { cursor = current.pointee.ai_next }
+            guard let sockaddrPointer = current.pointee.ai_addr else { continue }
+            if current.pointee.ai_family == AF_INET,
+               current.pointee.ai_addrlen >= socklen_t(MemoryLayout<sockaddr_in>.size) {
+                let ipv4 = sockaddrPointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { pointer in
+                    withUnsafeBytes(of: pointer.pointee.sin_addr) { Array($0) }
+                }
+                resolvedAny = true
+                if isLoopbackIPv4(ipv4) {
+                    if !allowLoopback { return false }
+                } else if isPrivateOrReservedIPv4(ipv4) {
+                    return false
+                }
+            } else if current.pointee.ai_family == AF_INET6,
+                      current.pointee.ai_addrlen >= socklen_t(MemoryLayout<sockaddr_in6>.size) {
+                let ipv6 = sockaddrPointer.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { pointer in
+                    withUnsafeBytes(of: pointer.pointee.sin6_addr) { Array($0) }
+                }
+                resolvedAny = true
+                if isLoopbackIPv6(ipv6) {
+                    if !allowLoopback { return false }
+                } else if isPrivateOrReservedIPv6(ipv6) {
+                    return false
+                }
+            }
+        }
+        return resolvedAny
+        #endif
     }
 
     private static func parseIPv4(_ host: String) -> [UInt8]? {
@@ -264,8 +392,9 @@ struct MediaDownloader: Sendable {
     }
 
     private static func isSVG(_ data: Data) -> Bool {
-        guard !data.isEmpty, data.count <= maximumSVGSize else { return false }
-        var text = String(decoding: data.prefix(4096), as: UTF8.self)
+        guard !data.isEmpty, data.count <= maximumSVGSize, !data.contains(0),
+              var text = String(data: data, encoding: .utf8)
+        else { return false }
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
         var rest = text[...]
         while true {
@@ -278,13 +407,12 @@ struct MediaDownloader: Sendable {
                 rest = rest[end.upperBound...]
             } else if rest.prefix(9).caseInsensitiveCompare("<!DOCTYPE") == .orderedSame {
                 var index = rest.startIndex
-                var bracketDepth = 0
                 var closed = false
                 while index < rest.endIndex {
                     let ch = rest[index]
-                    if ch == "[" { bracketDepth += 1 }
-                    else if ch == "]", bracketDepth > 0 { bracketDepth -= 1 }
-                    else if ch == ">" && bracketDepth == 0 {
+                    // Reject internal DTD subsets (`<!ENTITY ...>`) to prevent XXE and entity-expanded scripts.
+                    if ch == "[" { return false }
+                    if ch == ">" {
                         rest = rest[rest.index(after: index)...]
                         closed = true
                         break
@@ -298,7 +426,47 @@ struct MediaDownloader: Sendable {
         }
         guard rest.prefix(4).caseInsensitiveCompare("<svg") == .orderedSame else { return false }
         let after = rest.dropFirst(4).first
-        return after == nil || after == ">" || after == "/" || after?.isWhitespace == true || after?.isNewline == true
+        guard after == nil || after == ">" || after == "/" || after?.isWhitespace == true || after?.isNewline == true else {
+            return false
+        }
+        let activeTagPattern = /<\s*(?:[a-z0-9_-]+:)?(?:script|foreignobject|iframe|embed|object|applet)\b/.ignoresCase()
+        let activeAttributePattern = /[\s"'\/]on[a-z]+\s*=/.ignoresCase()
+        let activeSchemePattern = /(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/.ignoresCase()
+        if text.firstMatch(of: activeTagPattern) != nil { return false }
+        if text.firstMatch(of: activeAttributePattern) != nil { return false }
+        let decodedReferences = decodeXMLNumericReferences(in: text)
+        if decodedReferences.firstMatch(of: activeSchemePattern) != nil { return false }
+        return true
+    }
+
+    private static func decodeXMLNumericReferences(in text: String) -> String {
+        guard text.contains("&#") else { return text }
+        var output = String()
+        output.reserveCapacity(text.count)
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index] == "&",
+               let afterAmp = text.index(index, offsetBy: 1, limitedBy: text.endIndex),
+               afterAmp < text.endIndex, text[afterAmp] == "#",
+               let semi = text[afterAmp...].firstIndex(of: ";"),
+               text.distance(from: afterAmp, to: semi) <= 10 {
+                let digits = text[text.index(after: afterAmp)..<semi]
+                let scalarValue: UInt32?
+                if digits.hasPrefix("x") || digits.hasPrefix("X") {
+                    scalarValue = UInt32(digits.dropFirst(), radix: 16)
+                } else {
+                    scalarValue = UInt32(digits, radix: 10)
+                }
+                if let scalarValue, let scalar = UnicodeScalar(scalarValue) {
+                    if scalarValue > 0x20 { output.unicodeScalars.append(scalar) }
+                    index = text.index(after: semi)
+                    continue
+                }
+            }
+            output.append(text[index])
+            index = text.index(after: index)
+        }
+        return output
     }
 
     /// The file name extension for a video whose file starts with these bytes, or `nil`
@@ -396,7 +564,8 @@ private final class DownloadSession: NSObject, URLSessionDataDelegate, @unchecke
               MediaDownloader.isAllowedAddress(
                   nextURL, externalReaction: active.download.externalReaction,
                   media: active.download.media, allowLoopback: active.allowLoopback
-              )
+              ),
+              MediaDownloader.resolvesOnlyToAllowedAddresses(nextURL, allowLoopback: active.allowLoopback)
         else {
             if let active = lookup(task.taskIdentifier) { active.didFail = true }
             completionHandler(nil)
@@ -446,6 +615,19 @@ private final class DownloadSession: NSObject, URLSessionDataDelegate, @unchecke
             return
         }
     }
+
+    #if canImport(Darwin)
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let active = lookup(task.taskIdentifier), !active.didFail else { return }
+        for transaction in metrics.transactionMetrics {
+            if let remoteAddress = transaction.remoteAddress,
+               !MediaDownloader.isAllowedPeerAddress(remoteAddress, allowLoopback: active.allowLoopback) {
+                active.didFail = true
+                return
+            }
+        }
+    }
+    #endif
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let active = remove(task.taskIdentifier) else { return }

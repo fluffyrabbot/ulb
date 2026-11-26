@@ -14,7 +14,7 @@ enum HostLog {
 
     static func error(_ message: String) {
         #if canImport(os)
-        logger.error("\(message, privacy: .public)")
+        logger.error("\(message)")
         #else
         try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
         #endif

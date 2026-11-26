@@ -415,4 +415,62 @@ import CryptoKit
             support.appending(path: "com.operasoftware.Opera/NativeMessagingHosts/\(fileName)").path(percentEncoded: false),
         ])
     }
+
+    @Test func uninstallRemovesManifestsAndRegistryKeysCleanly() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        for profile in ["Google/Chrome", "BraveSoftware/Brave-Browser"] {
+            try FileManager.default.createDirectory(
+                at: support.appending(path: profile, directoryHint: .isDirectory), withIntermediateDirectories: true
+            )
+        }
+        let installed = try BrowserIntegration.install(
+            executablePath: "/tmp/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
+        #expect(installed.files.count == 2)
+
+        let removed = try BrowserIntegration.uninstall(
+            supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
+        #expect(removed.browserNames == ["Google Chrome", "Brave"])
+        #expect(removed.files == installed.files)
+        #expect(
+            BrowserIntegration.registrationStatus(
+                executablePath: "/tmp/host", supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+            ) == .notRegistered(["Google Chrome", "Brave"])
+        )
+        // Idempotent when already uninstalled.
+        let again = try BrowserIntegration.uninstall(
+            supportDirectory: support, browsers: BrowserIntegration.macOSBrowsers
+        )
+        #expect(again == BrowserIntegration.Installation())
+
+        // Windows registry-backed uninstallation removes keys and the shared manifest file.
+        let winSupport = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: winSupport) }
+        try FileManager.default.createDirectory(
+            at: winSupport.appending(path: "BraveSoftware/Brave-Browser/User Data", directoryHint: .isDirectory),
+            withIntermediateDirectories: true
+        )
+        var registry: [String: String] = [:]
+        let winInstalled = try BrowserIntegration.install(
+            executablePath: #"C:\Programs\like-button-host.exe"#,
+            supportDirectory: winSupport,
+            browsers: BrowserIntegration.windowsBrowsers,
+            setRegistryValue: { value, key in registry[key] = value }
+        )
+        #expect(winInstalled.registryKeys.count == 2)
+        let winRemoved = try BrowserIntegration.uninstall(
+            supportDirectory: winSupport,
+            browsers: BrowserIntegration.windowsBrowsers,
+            deleteRegistryKey: { registry.removeValue(forKey: $0) != nil }
+        )
+        #expect(winRemoved.browserNames == ["Brave"])
+        #expect(winRemoved.registryKeys == winInstalled.registryKeys)
+        #expect(winRemoved.files == winInstalled.files)
+        #expect(registry.isEmpty)
+        for file in winInstalled.files {
+            #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        }
+    }
 }

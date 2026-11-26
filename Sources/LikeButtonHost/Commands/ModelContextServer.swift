@@ -108,21 +108,71 @@ package struct ModelContextServer: Sendable {
         )
     }
 
-    /// Answers each line of standard input on standard output until input ends.
-    /// Returns the program's exit status.
-    package func run() -> Int32 {
-        while let line = readLine(strippingNewline: true) {
-            guard !line.allSatisfy(\.isWhitespace) else { continue }
-            var answer: Data
-            if line.utf8.count > Self.maximumLineBytes {
-                answer = Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The message is too large."))
-            } else if let reply = reply(to: Data(line.utf8)) {
-                answer = reply
-            } else {
-                continue
+    /// Answers each line of `input` on `output` until input ends, bounding per-line buffered memory
+    /// at `maximumLineBytes`. Returns the program's exit status.
+    package func run(input: FileHandle = .standardInput, output: FileHandle = .standardOutput) -> Int32 {
+        let chunkSize = 64 * 1024
+        var buffer = Data()
+        var discardingOversizedLine = false
+
+        func writeAnswer(_ answer: Data) {
+            var framed = answer
+            framed.append(0x0A)
+            try? output.write(contentsOf: framed)
+        }
+
+        func writeTooLargeError() {
+            writeAnswer(Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The message is too large.")))
+        }
+
+        func handleCompleteLine(_ rawLine: Data) {
+            var line = rawLine
+            if line.last == 0x0D { line.removeLast() }
+            if line.count > Self.maximumLineBytes {
+                writeTooLargeError()
+                return
             }
-            answer.append(0x0A)
-            try? FileHandle.standardOutput.write(contentsOf: answer)
+            if let text = String(data: line, encoding: .utf8), text.allSatisfy(\.isWhitespace) {
+                return
+            }
+            if let answer = reply(to: line) {
+                writeAnswer(answer)
+            }
+        }
+
+        while let chunk = (try? input.read(upToCount: chunkSize)), !chunk.isEmpty {
+            var offset = chunk.startIndex
+            while let newline = chunk[offset...].firstIndex(of: 0x0A) {
+                let segment = chunk[offset..<newline]
+                offset = chunk.index(after: newline)
+                if discardingOversizedLine {
+                    discardingOversizedLine = false
+                    buffer.removeAll(keepingCapacity: true)
+                    writeTooLargeError()
+                } else if buffer.count + segment.count > Self.maximumLineBytes + 1 {
+                    buffer.removeAll(keepingCapacity: true)
+                    writeTooLargeError()
+                } else {
+                    let complete = buffer.isEmpty ? Data(segment) : (buffer + segment)
+                    buffer.removeAll(keepingCapacity: true)
+                    handleCompleteLine(complete)
+                }
+            }
+
+            let remainder = chunk[offset...]
+            guard !remainder.isEmpty, !discardingOversizedLine else { continue }
+            if buffer.count + remainder.count > Self.maximumLineBytes + 1 {
+                buffer.removeAll(keepingCapacity: true)
+                discardingOversizedLine = true
+            } else {
+                buffer.append(contentsOf: remainder)
+            }
+        }
+
+        if discardingOversizedLine {
+            writeTooLargeError()
+        } else if !buffer.isEmpty {
+            handleCompleteLine(buffer)
         }
         return 0
     }

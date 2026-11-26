@@ -1,7 +1,7 @@
 import Foundation
 import LikeButtonCore
 #if os(Windows)
-import CWindowsSystem
+import CWindowsHost
 #endif
 
 /// Answers the browser extension's requests over standard input and output.

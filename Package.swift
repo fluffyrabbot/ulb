@@ -6,6 +6,7 @@ import PackageDescription
 var products: [Product] = [
     .library(name: "LikeButtonCore", targets: ["LikeButtonCore"]),
     .executable(name: "like-button-host", targets: ["LikeButtonHostCommand"]),
+    .executable(name: "like-button-page-assets", targets: ["LikeButtonPageAssetsCommand"]),
 ]
 
 var targets: [Target] = [
@@ -13,9 +14,15 @@ var targets: [Target] = [
     .target(
         name: "CWindowsSystem",
         linkerSettings: [
-            .linkedLibrary("advapi32", .when(platforms: [.windows])),
             .linkedLibrary("shell32", .when(platforms: [.windows])),
             .linkedLibrary("ole32", .when(platforms: [.windows])),
+        ]
+    ),
+    .target(
+        name: "CWindowsHost",
+        linkerSettings: [
+            .linkedLibrary("advapi32", .when(platforms: [.windows])),
+            .linkedLibrary("ws2_32", .when(platforms: [.windows])),
         ]
     ),
     .target(
@@ -30,12 +37,20 @@ var targets: [Target] = [
         name: "LikeButtonHost",
         dependencies: [
             "LikeButtonCore",
-            .target(name: "CWindowsSystem", condition: .when(platforms: [.windows])),
+            .target(name: "CWindowsHost", condition: .when(platforms: [.windows])),
         ]
     ),
     .executableTarget(
         name: "LikeButtonHostCommand",
         dependencies: ["LikeButtonCore", "LikeButtonHost"]
+    ),
+    .target(
+        name: "LikeButtonPageAssets",
+        dependencies: ["LikeButtonCore"]
+    ),
+    .executableTarget(
+        name: "LikeButtonPageAssetsCommand",
+        dependencies: ["LikeButtonPageAssets"]
     ),
     .testTarget(
         name: "LikeButtonCoreTests",
@@ -43,7 +58,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "LikeButtonHostTests",
-        dependencies: ["LikeButtonCore", "LikeButtonHost"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonPageAssets"]
     ),
 ]
 
