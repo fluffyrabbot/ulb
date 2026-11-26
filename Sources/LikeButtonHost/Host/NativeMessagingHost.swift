@@ -59,19 +59,12 @@ package struct NativeMessagingHost: Sendable {
         directory.standardizedFileURL.path(percentEncoded: false)
     }
 
-    let resolveStore: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
-    let settings: HostSettingsStore
-    let symbolStyleOverride: (@Sendable () -> SymbolStyle)?
-    let supportsClipboardOrigin: Bool
-    let settingsDidChange: @Sendable () -> Void
-    let pageCopyDidOccur: @Sendable (PageCopy) -> Void
-    let downloader: MediaDownloader
-    let rates: ReactionRateFile
-    let ratesDidChange: @Sendable () -> Void
-    let application: SourceApplication?
-    let itemsDidChange: @Sendable (URL, Reaction) -> Void
-    let browserDidConnect: @Sendable (SourceApplication?) -> Void
-    let picture: @Sendable (URL) -> Data?
+    /// The underlying transport-agnostic request dispatcher.
+    package let dispatcher: BrowserRequestDispatcher
+
+    package init(dispatcher: BrowserRequestDispatcher) {
+        self.dispatcher = dispatcher
+    }
 
     init(
         resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
@@ -88,19 +81,21 @@ package struct NativeMessagingHost: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) {
-        self.resolveStore = { _ in resolveStore() }
-        self.settings = settings
-        self.symbolStyleOverride = symbolStyle
-        self.supportsClipboardOrigin = supportsClipboardOrigin
-        self.settingsDidChange = settingsDidChange
-        self.pageCopyDidOccur = pageCopyDidOccur
-        self.downloader = downloader
-        self.rates = rates
-        self.ratesDidChange = ratesDidChange
-        self.application = application
-        self.itemsDidChange = itemsDidChange
-        self.browserDidConnect = browserDidConnect
-        self.picture = picture
+        self.dispatcher = BrowserRequestDispatcher(
+            resolveStore: { _ in resolveStore() },
+            settings: settings,
+            symbolStyle: symbolStyle,
+            supportsClipboardOrigin: supportsClipboardOrigin,
+            settingsDidChange: settingsDidChange,
+            pageCopyDidOccur: pageCopyDidOccur,
+            downloader: downloader,
+            rates: rates,
+            ratesDidChange: ratesDidChange,
+            application: application,
+            itemsDidChange: itemsDidChange,
+            browserDidConnect: browserDidConnect,
+            picture: picture
+        )
     }
 
     init(
@@ -117,19 +112,21 @@ package struct NativeMessagingHost: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) {
-        self.resolveStore = resolveStoreWithSettings
-        self.settings = settings
-        self.symbolStyleOverride = nil
-        self.supportsClipboardOrigin = supportsClipboardOrigin
-        self.settingsDidChange = settingsDidChange
-        self.pageCopyDidOccur = pageCopyDidOccur
-        self.downloader = downloader
-        self.rates = rates
-        self.ratesDidChange = ratesDidChange
-        self.application = application
-        self.itemsDidChange = itemsDidChange
-        self.browserDidConnect = browserDidConnect
-        self.picture = picture
+        self.dispatcher = BrowserRequestDispatcher(
+            resolveStore: resolveStoreWithSettings,
+            settings: settings,
+            symbolStyle: nil,
+            supportsClipboardOrigin: supportsClipboardOrigin,
+            settingsDidChange: settingsDidChange,
+            pageCopyDidOccur: pageCopyDidOccur,
+            downloader: downloader,
+            rates: rates,
+            ratesDidChange: ratesDidChange,
+            application: application,
+            itemsDidChange: itemsDidChange,
+            browserDidConnect: browserDidConnect,
+            picture: picture
+        )
     }
 
     init(
@@ -284,18 +281,15 @@ package struct NativeMessagingHost: Sendable {
 
     /// The largest picture sent as it is stored. A browser accepts no reply over a
     /// megabyte, and a reply may carry a picture for each of nine reactions.
-    static let maximumStoredPictureSize = 64 * 1024
+    static let maximumStoredPictureSize = BrowserRequestDispatcher.maximumStoredPictureSize
+
+    /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
+    package static let browserPictureSide = BrowserRequestDispatcher.browserPictureSide
 
     /// A reaction's picture as it is stored, which the application writes as a PNG file
     /// 128 pixels square; nil for a file that is not PNG or is too large to send.
     package static func storedPicture(_ file: URL) -> Data? {
-        // Asked of the file itself each time: an address keeps the sizes it has been told.
-        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
-        guard let size = (attributes?[.size] as? NSNumber)?.intValue, size <= maximumStoredPictureSize,
-              let data = try? Data(contentsOf: file),
-              ImageFormat.typeIdentifier(ofFileStartingWith: data) == "public.png"
-        else { return nil }
-        return data
+        BrowserRequestDispatcher.storedPicture(file)
     }
 
     /// The browser that started this process, found from the parent's executable path.
@@ -351,15 +345,15 @@ package struct NativeMessagingHost: Sendable {
         let value: Value
     }
 
-    private final class ReplySlot: @unchecked Sendable {
+    private final class ReplyDataSlot: @unchecked Sendable {
         private let lock = NSLock()
-        private var reply: BrowserReply?
+        private var reply: Data?
 
-        func store(_ reply: BrowserReply) {
+        func store(_ reply: Data) {
             lock.withLock { self.reply = reply }
         }
 
-        func take() -> BrowserReply? {
+        func take() -> Data? {
             lock.withLock {
                 defer { self.reply = nil }
                 return self.reply
@@ -374,23 +368,27 @@ package struct NativeMessagingHost: Sendable {
     package func run(input: FileHandle, output: FileHandle) async -> Int32 {
         let inputBox = UncheckedSendableBox(value: input)
         let outputBox = UncheckedSendableBox(value: output)
-        let host = self
+        let dispatcher = dispatcher
         return await withCheckedContinuation { continuation in
             let thread = Thread {
                 let semaphore = DispatchSemaphore(value: 0)
                 let status: Int32
                 do {
                     while let message = try NativeMessageFraming.readMessage(from: inputBox.value) {
-                        let slot = ReplySlot()
+                        let slot = ReplyDataSlot()
                         Task.detached {
-                            slot.store(await host.reply(to: message))
+                            let encoded = await dispatcher.dispatch(
+                                data: message,
+                                maximumReplySize: NativeMessageFraming.maximumReplySize
+                            )
+                            slot.store(encoded)
                             semaphore.signal()
                         }
                         semaphore.wait()
-                        guard let reply = slot.take() else {
+                        guard let replyData = slot.take() else {
                             throw CocoaError(.coderValueNotFound)
                         }
-                        try outputBox.value.write(contentsOf: NativeMessageFraming.frame(Self.encode(reply)))
+                        try outputBox.value.write(contentsOf: NativeMessageFraming.frame(replyData))
                     }
                     status = 0
                 } catch {
@@ -405,361 +403,19 @@ package struct NativeMessagingHost: Sendable {
     }
 
     func reply(to message: Data) async -> BrowserReply {
-        browserDidConnect(application)
-        var currentSettings = settings.read()
-        let style = symbolStyleOverride?() ?? currentSettings.symbolStyle
-        let (store, isStoreMissing) = resolveStore(currentSettings)
-        var reply: BrowserReply
-        let currentRevision: String?
-
-        if let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
-            let needsStore: Bool
-            switch request.payload {
-            case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction:
-                needsStore = true
-            case .setExternalReactionRecorded, .setRecording, .countSeen, .setCountingSeen,
-                 .setReactionBarOrientation, .noteCopy, .setNotingClipboardOrigin:
-                needsStore = false
-            }
-
-            if needsStore {
-                if isStoreMissing {
-                    reply = .failure(.storeMissing)
-                    currentRevision = nil
-                } else if store.isBeingMoved() {
-                    reply = .failure(.storeBeingMoved)
-                    currentRevision = nil
-                } else {
-                    _ = try? store.prepareReactions()
-                    let storeReactions = store.reactions()
-                    let computedRevision = Self.revision(of: storeReactions, style: style, in: store)
-                    currentRevision = computedRevision
-                    let answered = await answer(
-                        to: request,
-                        in: store,
-                        reactions: storeReactions,
-                        style: style,
-                        currentRevision: computedRevision,
-                        settings: currentSettings
-                    )
-                    reply = answered.reply
-                    currentSettings = answered.settings
-                }
-            } else {
-                currentRevision = nil
-                let answered = await answer(
-                    to: request,
-                    in: store,
-                    reactions: [],
-                    style: style,
-                    currentRevision: nil,
-                    settings: currentSettings
-                )
-                reply = answered.reply
-                currentSettings = answered.settings
-            }
-        } else {
-            if isStoreMissing {
-                reply = .failure(.storeMissing)
-            } else if store.isBeingMoved() {
-                reply = .failure(.storeBeingMoved)
-            } else {
-                reply = .failure(.unreadable)
-            }
-            currentRevision = nil
-        }
-
-        let choice = currentSettings.recordingChoice
-        reply.state = HostState(
-            revision: currentRevision,
-            recordedExternalReactions: choice.recorded.map(\.rawValue).sorted(),
-            recordsExternalReactions: choice.isRecording,
-            includedExternalReactions: choice.included.map(\.rawValue).sorted(),
-            countsPostsSeen: choice.countsPostsSeen,
-            reactionBarOrientation: currentSettings.reactionBarOrientation,
-            notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil
-        )
-        return reply
+        await dispatcher.dispatch(message: message)
     }
 
     /// The store's reactions as the browser draws them.
     func browserReactions() -> [BrowserReaction] {
-        let loaded = settings.read()
-        let (store, isStoreMissing) = resolveStore(loaded)
-        guard !isStoreMissing, !store.isBeingMoved() else { return [] }
-        return browserReactions(from: store.reactions(), style: symbolStyleOverride?() ?? loaded.symbolStyle, in: store)
+        dispatcher.browserReactions()
     }
 
-    private func browserReactions(from reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> [BrowserReaction] {
-        // The browser offers the reactions of the button; an external one is given on its site.
-        reactions.filter { !$0.isExternal }.map { reaction in
-            let picture: String?
-            switch ReactionFace.of(reaction, style: style, store: store) {
-            case .picture(let file):
-                picture = self.picture(file).map { "data:image/png;base64,\($0.base64EncodedString())" }
-            case .emoji:
-                picture = nil
-            case .icon(let icon):
-                picture = (ReactionIconSet.svg(named: icon.name, fill: icon.tint.hexadecimal)
-                    ?? ReactionIconSet.svg(named: "mood-smile", fill: icon.tint.hexadecimal))
-                    .map { "data:image/svg+xml;base64,\(Data($0.utf8).base64EncodedString())" }
-            }
-            let menuTitle = style == .emoji ? reaction.emoji.map { "\($0) \(reaction.title)" } ?? reaction.title : reaction.title
-            return BrowserReaction(id: reaction.id.rawValue, title: reaction.title, symbol: reaction.emoji ?? "•", menuTitle: menuTitle, picture: picture)
-        }
-    }
-
-    /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
-    package static let browserPictureSide = 64
-
-    /// Cheap file metadata fingerprint for custom reaction artwork so unchanged revisions
-    /// avoid image decoding, resizing, and base64 encoding.
-    private static func imageFingerprint(of url: URL) -> String {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
-        let fileID = PlatformFileIdentity.of(url)?.file ?? 0
-        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
-        let modifiedUs = (attributes?[.modificationDate] as? Date).map { Int64(($0.timeIntervalSince1970 * 1_000_000).rounded()) } ?? -1
-        return "\(fileID):\(size):\(modifiedUs)"
-    }
-
-    /// A short deterministic 64-bit FNV-1a digest of the button reactions and style as
-    /// metadata (without reading/encoding artwork image bytes).
     static func revision(of reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        func mix(_ bytes: some Sequence<UInt8>) {
-            for byte in bytes {
-                hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
-            }
-        }
-        func mixField(_ string: String) {
-            mix(string.utf8)
-            mix([0])
-        }
-
-        mixField(style.rawValue)
-        for reaction in reactions where !reaction.isExternal {
-            mixField(reaction.id.rawValue)
-            mixField(reaction.title)
-            mixField(reaction.emoji ?? "")
-            mixField(reaction.icon.name)
-            mixField(reaction.icon.tint.rawValue)
-            mixField(reaction.hasImage ? "1" : "0")
-            if reaction.hasImage {
-                mixField(imageFingerprint(of: store.imageFile(of: reaction)))
-            }
-            mix([1])
-        }
-        let digits = String(hash, radix: 16)
-        return String(repeating: "0", count: 16 - digits.count) + digits
-    }
-
-    private func mutateSettings(
-        current: HostSettings,
-        _ update: (inout HostSettings) -> Void
-    ) -> (reply: BrowserReply, settings: HostSettings) {
-        do {
-            let updated = try settings.mutate { stored in
-                update(&stored)
-                return stored
-            }
-            settingsDidChange()
-            return (BrowserReply(ok: true), updated)
-        } catch {
-            HostLog.error("Persisting host setting failed: \(String(describing: error))")
-            return (.failure(.settingNotKept), current)
-        }
-    }
-
-    private func answer(
-        to request: BrowserRequest,
-        in store: ItemStore,
-        reactions storeReactions: [Reaction],
-        style: SymbolStyle,
-        currentRevision: String?,
-        settings currentSettings: HostSettings
-    ) async -> (reply: BrowserReply, settings: HostSettings) {
-        let validated: ValidatedBrowserRequest
-        do {
-            validated = try BrowserCapturePlanner.validate(request) { storeReactions }
-        } catch let error as BrowserRequestError {
-            return (.failure(error), currentSettings)
-        } catch {
-            return (.failure(.storeFailed), currentSettings)
-        }
-
-        switch validated {
-        case .listReactions(let knownRevision):
-            if let knownRevision, let currentRevision, knownRevision == currentRevision {
-                return (BrowserReply(ok: true), currentSettings)
-            }
-            return (BrowserReply(ok: true, reactions: browserReactions(from: storeReactions, style: style, in: store)), currentSettings)
-
-        case .save(let reaction, let plan):
-            do {
-                return (try await save(plan: plan, reaction: reaction, in: store), currentSettings)
-            } catch {
-                HostLog.error("Storing a browser capture failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
-            }
-
-        case .recordExternalReaction(let event):
-            guard currentSettings.recordingChoice.records(event.externalReaction) else {
-                return (.failure(.notRecorded), currentSettings)
-            }
-            do {
-                return (try await record(event, in: store), currentSettings)
-            } catch {
-                HostLog.error("Recording an external reaction failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
-            }
-
-        case .withdrawExternalReaction(let event):
-            guard currentSettings.recordingChoice.records(event.externalReaction) else {
-                return (.failure(.notRecorded), currentSettings)
-            }
-            do {
-                return (try withdraw(event, in: store), currentSettings)
-            } catch {
-                HostLog.error("Withdrawing an external reaction failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
-            }
-
-        case .setExternalReactionRecorded(let external, let recorded):
-            return mutateSettings(current: currentSettings) { $0.recordingChoice.setIncluded(external, recorded) }
-
-        case .setRecording(let recorded):
-            return mutateSettings(current: currentSettings) { $0.recordsExternalReactions = recorded }
-
-        case .countSeen(let counts):
-            guard currentSettings.countsPostsSeen else { return (.failure(.notCounted), currentSettings) }
-            do {
-                try rates.add(counts)
-                ratesDidChange()
-                return (BrowserReply(ok: true), currentSettings)
-            } catch {
-                HostLog.error("Adding to reaction rate counts failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
-            }
-
-        case .setCountingSeen(let counting):
-            return mutateSettings(current: currentSettings) { $0.countsPostsSeen = counting }
-
-        case .setReactionBarOrientation(let orientation):
-            return mutateSettings(current: currentSettings) { $0.reactionBarOrientation = orientation }
-
-        case .noteCopy(var copy):
-            guard supportsClipboardOrigin, currentSettings.notesClipboardOrigin else {
-                return (.failure(.originNotNoted), currentSettings)
-            }
-            copy.application = application
-            pageCopyDidOccur(copy)
-            return (BrowserReply(ok: true), currentSettings)
-
-        case .setNotingClipboardOrigin(let noting):
-            guard supportsClipboardOrigin else { return (.failure(.settingNotKept), currentSettings) }
-            return mutateSettings(current: currentSettings) { $0.notesClipboardOrigin = noting }
-        }
-    }
-
-    /// Records an external reaction that was given. One already on record is left as it
-    /// is, and the reply then names nothing stored.
-    ///
-    /// The record keeps copies of what the reaction was given to: the pictures and videos
-    /// the page showed of it, fetched together from the site's own hosts for them; where
-    /// none can be had, the words of a post; and where there are none, a link.
-    private func record(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
-        var copies: [ExternalReaction.Copy] = []
-        var downloadDirectories: [URL] = []
-        defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
-        if !event.media.isEmpty, !store.isOnRecord(event.subject, of: event.externalReaction) {
-            let downloader = downloader
-            let fetched = await withTaskGroup(of: (Int, DownloadedMedia?).self) { group in
-                for (index, download) in event.media.enumerated() {
-                    group.addTask { (index, await downloader.fetch(download)) }
-                }
-                var results = [DownloadedMedia?](repeating: nil, count: event.media.count)
-                for await (index, result) in group { results[index] = result }
-                return results
-            }
-            for (download, result) in zip(event.media, fetched) {
-                switch result {
-                case .image(let data, let typeIdentifier):
-                    copies.append(.image(data, typeIdentifier: typeIdentifier, address: download.url))
-                case .video(let file):
-                    // The store copies the file; the downloader's directory goes when this returns.
-                    downloadDirectories.append(file.deletingLastPathComponent())
-                    copies.append(.video(file: file, address: download.url))
-                case nil:
-                    break
-                }
-            }
-        }
-        if copies.isEmpty, let words = event.words { copies = [.words(words)] }
-        let items = try store.record(
-            event.externalReaction, givenTo: event.subject, title: event.title,
-            pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
-        )
-        guard let first = items.first else { return BrowserReply(ok: true) }
-        if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
-        return BrowserReply(ok: true, saved: Self.stored(first.payload))
-    }
-
-    /// What a reply says was stored, of an item's payload.
-    private static func stored(_ payload: Item.Payload) -> String {
-        switch payload {
-        case .image: "image"
-        case .file: "file"
-        case .link: "link"
-        case .text: "text"
-        }
-    }
-
-    /// Withdraws the record of an external reaction that was taken back.
-    private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) throws -> BrowserReply {
-        let removed = try store.withdraw(event.externalReaction, from: event.subject)
-        if removed > 0, let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
-        return BrowserReply(ok: true, removed: removed)
-    }
-
-    private func save(plan: BrowserCapturePlan, reaction: Reaction, in store: ItemStore) async throws -> BrowserReply {
-        let capture: Capture
-        var downloadDirectory: URL?
-        defer { if let downloadDirectory { try? FileManager.default.removeItem(at: downloadDirectory) } }
-        switch plan {
-        case .capture(let planned):
-            capture = planned
-        case .download(let download):
-            switch await downloader.fetch(download) {
-            case .image(let data, let typeIdentifier):
-                capture = download.capture(data: data, typeIdentifier: typeIdentifier)
-            case .video(let file):
-                // The store copies the file; the downloader's directory goes when this returns.
-                downloadDirectory = file.deletingLastPathComponent()
-                capture = download.capture(file: file)
-            case nil:
-                capture = download.fallback
-            }
-        }
-        let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application)
-        itemsDidChange(store.rootDirectory, reaction)
-        return BrowserReply(ok: true, saved: Self.stored(item.payload))
+        BrowserRequestDispatcher.revision(of: reactions, style: style, in: store)
     }
 
     static func encode(_ reply: BrowserReply) -> Data {
-        let encoder = JSONEncoder()
-        let encoded = (try? encoder.encode(reply)) ?? Data(#"{"ok":false,"error":"The reply could not be written."}"#.utf8)
-        if encoded.count <= NativeMessageFraming.maximumReplySize { return encoded }
-        if var trimmedReactions = reply.reactions {
-            for index in trimmedReactions.indices { trimmedReactions[index].picture = nil }
-            var trimmed = reply
-            trimmed.reactions = trimmedReactions
-            if let fallback = try? encoder.encode(trimmed), fallback.count <= NativeMessageFraming.maximumReplySize {
-                HostLog.error("Native reply exceeded \(NativeMessageFraming.maximumReplySize) bytes (\(encoded.count)); omitted reaction pictures.")
-                return fallback
-            }
-        }
-        HostLog.error("Native reply exceeded \(NativeMessageFraming.maximumReplySize) bytes (\(encoded.count)).")
-        let tooLarge = BrowserReply(ok: false, error: "The reply was too large for the browser.")
-        return (try? encoder.encode(tooLarge)) ?? Data(#"{"ok":false,"error":"The reply was too large for the browser."}"#.utf8)
+        BrowserRequestDispatcher.encode(reply, maximumSize: NativeMessageFraming.maximumReplySize)
     }
 }

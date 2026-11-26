@@ -1,0 +1,238 @@
+import Foundation
+import Testing
+import LikeButtonCore
+@testable import LikeButtonHost
+
+@Suite struct BrowserRequestDispatcherTests {
+    private let browser = SourceApplication(identifier: "org.mozilla.firefox", name: "Firefox")
+
+    private func settingsStore(_ temporary: TemporaryStore) -> HostSettingsStore {
+        HostSettingsStore(file: temporary.directory.appending(path: "settings/settings.json"))
+    }
+
+    private func ratesFile(_ temporary: TemporaryStore) -> ReactionRateFile {
+        ReactionRateFile(url: temporary.directory.appending(path: "settings/reaction-rates.json"))
+    }
+
+    private func makeDispatcher(
+        _ temporary: TemporaryStore,
+        isStoreMissing: Bool = false,
+        style: SymbolStyle = .emoji,
+        supportsClipboardOrigin: Bool = false,
+        changes: Recorder<Reaction> = Recorder(),
+        rateChanges: Recorder<Void> = Recorder(),
+        settingsChanges: Recorder<Void> = Recorder(),
+        connections: Recorder<SourceApplication?> = Recorder(),
+        fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia? = { _ in nil }
+    ) -> BrowserRequestDispatcher {
+        BrowserRequestDispatcher(
+            store: temporary.store,
+            isStoreMissing: isStoreMissing,
+            settings: settingsStore(temporary),
+            symbolStyle: { style },
+            supportsClipboardOrigin: supportsClipboardOrigin,
+            settingsDidChange: { settingsChanges.record(()) },
+            downloader: MediaDownloader(fetch: fetch),
+            rates: ratesFile(temporary),
+            ratesDidChange: { rateChanges.record(()) },
+            application: browser,
+            itemsDidChange: { changes.record($0) },
+            browserDidConnect: { connections.record($0) }
+        )
+    }
+
+    @Test func dispatchesListReactionsAndOmitsUnchangedRevisionDirectly() async throws {
+        let temporary = try TemporaryStore()
+        let connections = Recorder<SourceApplication?>()
+        let dispatcher = makeDispatcher(temporary, connections: connections)
+
+        let first = await dispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
+        #expect(first.ok)
+        #expect(first.reactions?.map(\.id) == Reaction.standard.map(\.id.rawValue))
+        let revision = try #require(first.state?.revision)
+        #expect(revision.wholeMatch(of: /[0-9a-f]{16}/) != nil)
+        #expect(connections.values == [browser])
+
+        let unchanged = await dispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: revision)))
+        #expect(unchanged.ok)
+        #expect(unchanged.reactions == nil)
+        #expect(unchanged.state?.revision == revision)
+    }
+
+    @Test func dispatchesSaveTextImageAndFallbackFlowsWithoutStdio() async throws {
+        let temporary = try TemporaryStore()
+        let changes = Recorder<Reaction>()
+        let png = smallestPNG
+        let dispatcher = makeDispatcher(temporary, changes: changes) { download in
+            if download.url.absoluteString == "https://example.com/photo.png" {
+                return .image(png, typeIdentifier: "public.png")
+            }
+            return nil
+        }
+
+        let likeID = Reaction.standard[0].id.rawValue
+        let textReply = await dispatcher.dispatch(BrowserRequest(payload: .save(
+            reaction: likeID,
+            kind: .text,
+            url: nil,
+            text: "Direct dispatcher capture",
+            pageURL: "https://example.com/article",
+            pageTitle: "Article"
+        )))
+        #expect(textReply.ok)
+        #expect(textReply.saved == "text")
+
+        let imageReply = await dispatcher.dispatch(BrowserRequest(payload: .save(
+            reaction: likeID,
+            kind: .image,
+            url: "https://example.com/photo.png",
+            text: nil,
+            pageURL: "https://example.com/gallery",
+            pageTitle: "Gallery"
+        )))
+        #expect(imageReply.ok)
+        #expect(imageReply.saved == "image")
+
+        // When media download returns nil, save falls back to storing a link.
+        let fallbackReply = await dispatcher.dispatch(BrowserRequest(payload: .save(
+            reaction: likeID,
+            kind: .image,
+            url: "https://example.com/missing.png",
+            text: nil,
+            pageURL: "https://example.com/gallery",
+            pageTitle: "Gallery"
+        )))
+        #expect(fallbackReply.ok)
+        #expect(fallbackReply.saved == "link")
+
+        #expect(changes.values.count == 3)
+        let savedItems = try temporary.store.items()
+        #expect(savedItems.count == 3)
+        #expect(savedItems.allSatisfy { $0.provenance.application == browser })
+    }
+
+    @Test func dispatchesExternalReactionRecordWithdrawAndRecordingSwitch() async throws {
+        let temporary = try TemporaryStore()
+        let changes = Recorder<Reaction>()
+        let settingsChanges = Recorder<Void>()
+        let dispatcher = makeDispatcher(temporary, changes: changes, settingsChanges: settingsChanges)
+
+        let recordRequest = BrowserRequest(payload: .recordExternalReaction(
+            externalReaction: ExternalReaction.likeOnX.rawValue,
+            url: "https://x.com/NASA/status/999",
+            title: "Launch update",
+            pageURL: "https://x.com/NASA/status/999",
+            pageTitle: "NASA on X",
+            media: nil,
+            text: "Liftoff!"
+        ))
+        let recorded = await dispatcher.dispatch(recordRequest)
+        #expect(recorded.ok)
+        #expect(recorded.saved == "text")
+        #expect(changes.values.count == 1)
+
+        // Duplicate record is a no-op with nil saved.
+        let duplicate = await dispatcher.dispatch(recordRequest)
+        #expect(duplicate.ok)
+        #expect(duplicate.saved == nil)
+        #expect(changes.values.count == 1)
+
+        let withdrawRequest = BrowserRequest(payload: .withdrawExternalReaction(
+            externalReaction: ExternalReaction.likeOnX.rawValue,
+            url: "https://x.com/NASA/status/999",
+            title: "Launch update",
+            pageURL: "https://x.com/NASA/status/999",
+            pageTitle: "NASA on X"
+        ))
+        let withdrawn = await dispatcher.dispatch(withdrawRequest)
+        #expect(withdrawn.ok)
+        #expect(withdrawn.removed == 1)
+        #expect(changes.values.count == 2)
+
+        // Turning recording off refuses subsequent external reaction records.
+        let disable = await dispatcher.dispatch(BrowserRequest(payload: .setRecording(recorded: false)))
+        #expect(disable.ok)
+        #expect(disable.state?.recordsExternalReactions == false)
+        #expect(settingsChanges.values.count == 1)
+
+        let refused = await dispatcher.dispatch(recordRequest)
+        #expect(!refused.ok)
+        #expect(refused.error == BrowserRequestError.notRecorded.message)
+    }
+
+    @Test func dispatchesReactionRatesAndRefusesWhenCountingDisabled() async throws {
+        let temporary = try TemporaryStore()
+        let rateChanges = Recorder<Void>()
+        let dispatcher = makeDispatcher(temporary, rateChanges: rateChanges)
+
+        let today = CalendarDay(Date())
+        let entry = BrowserRequest.CountEntry(
+            day: today.description,
+            site: ExternalReaction.Site.x.rawValue,
+            seen: 12,
+            given: [ExternalReaction.likeOnX.rawValue: 3]
+        )
+        let refused = await dispatcher.dispatch(BrowserRequest(payload: .countSeen(counts: [entry])))
+        #expect(!refused.ok)
+        #expect(refused.error == BrowserRequestError.notCounted.message)
+        #expect(rateChanges.values.isEmpty)
+
+        let enable = await dispatcher.dispatch(BrowserRequest(payload: .setCountingSeen(counting: true)))
+        #expect(enable.ok)
+        #expect(enable.state?.countsPostsSeen == true)
+
+        let counted = await dispatcher.dispatch(BrowserRequest(payload: .countSeen(counts: [entry])))
+        #expect(counted.ok)
+        #expect(rateChanges.values.count == 1)
+
+        #expect(ratesFile(temporary).tally().entries == [
+            ReactionRateTally.Entry(day: today, site: .x, seen: 12, given: [.likeOnX: 3]),
+        ])
+    }
+
+    @Test func dispatchesRawDataErrorsMissingStoreAndReplySizeLimits() async throws {
+        let temporary = try TemporaryStore()
+        let dispatcher = makeDispatcher(temporary)
+
+        // Valid JSON round-trip via dispatch(data:).
+        let validData = await dispatcher.dispatch(data: Data(#"{"version":2,"action":"list-reactions"}"#.utf8))
+        let validReply = try JSONDecoder().decode(BrowserReply.self, from: validData)
+        #expect(validReply.ok)
+        #expect(validReply.reactions?.count == Reaction.standard.count)
+
+        // Unreadable JSON returns structured failure with host state.
+        let badData = await dispatcher.dispatch(data: Data("{not-json".utf8))
+        let badReply = try JSONDecoder().decode(BrowserReply.self, from: badData)
+        #expect(!badReply.ok)
+        #expect(badReply.error == BrowserRequestError.unreadable.message)
+        #expect(badReply.state != nil)
+
+        // Unknown reaction returns validation error.
+        let unknownReaction = await dispatcher.dispatch(BrowserRequest(payload: .save(
+            reaction: "does-not-exist",
+            kind: .text,
+            url: nil,
+            text: "hello",
+            pageURL: nil,
+            pageTitle: nil
+        )))
+        #expect(!unknownReaction.ok)
+        #expect(unknownReaction.error == BrowserRequestError.unknownReaction("does-not-exist").message)
+
+        // Missing store refuses store-reading requests while keeping state populated.
+        let missingDispatcher = makeDispatcher(temporary, isStoreMissing: true)
+        let missingReply = await missingDispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
+        #expect(!missingReply.ok)
+        #expect(missingReply.error == BrowserRequestError.storeMissing.message)
+        #expect(missingReply.state?.revision == nil)
+
+        // Tiny maximumReplySize triggers size-limit fallback cleanly.
+        let tinyData = await dispatcher.dispatch(
+            data: Data(#"{"version":2,"action":"list-reactions"}"#.utf8),
+            maximumReplySize: 32
+        )
+        let tooLargeReply = try JSONDecoder().decode(BrowserReply.self, from: tinyData)
+        #expect(!tooLargeReply.ok)
+        #expect(tooLargeReply.error?.contains("too large") == true)
+    }
+}

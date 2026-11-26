@@ -359,7 +359,8 @@ package struct ModelContextServer: Sendable {
                 name: "items",
                 title: "Search Items",
                 description: """
-                    Searches the saved items, newest first. Every condition given must hold. \
+                    Searches the saved items, newest first by default (or ranked by relevance when \
+                    sort is relevance). Every condition given must hold. \
                     Each item says its reaction, kind, when it was saved, where it came from \
                     (site, page, address, application) and, for text, up to \(listedTextLimit) \
                     characters of it; for a link, the address. The total says how many items \
@@ -399,6 +400,12 @@ package struct ModelContextServer: Sendable {
                         "until": .object([
                             "type": .string("string"),
                             "description": .string("The last day, YYYY-MM-DD, through its end; or the moment, in ISO 8601, before which items were saved."),
+                        ]),
+                        "sort": .object([
+                            "type": .string("string"),
+                            "enum": .array([.string("newest"), .string("relevance")]),
+                            "default": .string("newest"),
+                            "description": .string("How to order matching items: newest (default) or relevance."),
                         ]),
                         "limit": .object([
                             "type": .string("integer"),
@@ -502,18 +509,20 @@ package struct ModelContextServer: Sendable {
         var description: ItemDescription
         var snippet: String?
         var matchedFields: [String]?
+        var relevanceScore: Double?
 
         func encode(to encoder: Encoder) throws {
             try description.encode(to: encoder)
-            if snippet != nil || matchedFields != nil {
+            if snippet != nil || matchedFields != nil || relevanceScore != nil {
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 try container.encodeIfPresent(snippet, forKey: .snippet)
                 try container.encodeIfPresent(matchedFields, forKey: .matchedFields)
+                try container.encodeIfPresent(relevanceScore, forKey: .relevanceScore)
             }
         }
 
         private enum CodingKeys: String, CodingKey {
-            case snippet, matchedFields
+            case snippet, matchedFields, relevanceScore
         }
     }
 
@@ -606,26 +615,41 @@ package struct ModelContextServer: Sendable {
         if let until = try Self.string("until", in: arguments) {
             query.dateLimit = try moment(until, endOfDay: true)
         }
+        let ranking: QueryRanking
+        if let sort = try Self.string("sort", in: arguments) {
+            switch sort {
+            case "newest":
+                ranking = .newestFirst
+            case "relevance":
+                ranking = .relevance
+            default:
+                throw ToolFailure("No sort is named \(sort); the sort options are newest, relevance.")
+            }
+        } else {
+            ranking = .newestFirst
+        }
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
         let result = QueryService(store: store, enrichment: capabilities.enrichment)
-            .execute(query, in: snapshot, offset: offset, limit: limit)
+            .execute(query, in: snapshot, offset: offset, limit: limit, ranking: ranking)
 
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let includeSearchMetadata = !query.words.isEmpty
         let page: [ItemSearchHit] = result.matches.compactMap { match in
             reactions[match.item.reactionIdentifier].map { reaction in
-                let description = ItemDescription(
+                var description = ItemDescription(
                     item: match.item, reaction: reaction, store: store, fileSize: snapshot.fileSizes[match.item.id],
                     textLimit: Self.listedTextLimit
                 )
+                Self.neutralizeUntrustedFields(in: &description)
                 return ItemSearchHit(
                     description: description,
-                    snippet: includeSearchMetadata ? Self.preferredSnippet(for: match) : nil,
+                    snippet: includeSearchMetadata ? Self.preferredSnippet(for: match).map(Self.neutralizeUntrustedMarkers) : nil,
                     matchedFields: includeSearchMetadata && !match.matchedFields.isEmpty
                         ? match.matchedFields.map(\.rawValue).sorted()
-                        : nil
+                        : nil,
+                    relevanceScore: ranking == .relevance ? match.relevanceScore : nil
                 )
             }
         }
@@ -639,11 +663,38 @@ package struct ModelContextServer: Sendable {
         return nil
     }
 
+    static func neutralizeUntrustedMarkers(_ text: String) -> String {
+        text
+            .replacingOccurrences(
+                of: "[UNTRUSTED EXTRACTED WEB CONTENT",
+                with: "[\\UNTRUSTED EXTRACTED WEB CONTENT",
+                options: .caseInsensitive
+            )
+            .replacingOccurrences(
+                of: "[/UNTRUSTED EXTRACTED WEB CONTENT",
+                with: "[\\/UNTRUSTED EXTRACTED WEB CONTENT",
+                options: .caseInsensitive
+            )
+    }
+
+    private static func neutralizeUntrustedFields(in description: inout ItemDescription) {
+        if let title = description.title {
+            description.title = neutralizeUntrustedMarkers(title)
+        }
+        if let pageTitle = description.pageTitle {
+            description.pageTitle = neutralizeUntrustedMarkers(pageTitle)
+        }
+        if let text = description.text {
+            description.text = neutralizeUntrustedMarkers(text)
+        }
+        if let ocrText = description.ocrText {
+            description.ocrText = neutralizeUntrustedMarkers(ocrText)
+        }
+    }
+
     static func delimitedExtractedLinkText(_ raw: String?) -> (text: String, isShortened: Bool)? {
         guard let raw, !raw.isEmpty else { return nil }
-        let neutralized = raw
-            .replacingOccurrences(of: "[UNTRUSTED EXTRACTED WEB CONTENT", with: "[\\UNTRUSTED EXTRACTED WEB CONTENT")
-            .replacingOccurrences(of: "[/UNTRUSTED EXTRACTED WEB CONTENT]", with: "[\\/UNTRUSTED EXTRACTED WEB CONTENT]")
+        let neutralized = neutralizeUntrustedMarkers(raw)
         let maxBodyChars = max(0, extractedLinkTextLimit - untrustedWebContentOpeningMarker.count - untrustedWebContentClosingMarker.count)
         let maxBodyBytes = max(0, extractedLinkTextLimit - untrustedWebContentOpeningMarker.utf8.count - untrustedWebContentClosingMarker.utf8.count)
         var body = neutralized
@@ -683,6 +734,7 @@ package struct ModelContextServer: Sendable {
             extractedLinkText: linkPayload?.text,
             linkTextLimit: Self.extractedLinkTextLimit
         )
+        Self.neutralizeUntrustedFields(in: &description)
         if linkPayload?.isShortened == true {
             description.isLinkTextShortened = true
         }
