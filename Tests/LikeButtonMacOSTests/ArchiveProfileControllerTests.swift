@@ -26,6 +26,7 @@ import Testing
         let captureController = CaptureController(store: temporary.store)
         let clickController = ClickController(preferences: preferences, captureController: captureController)
         let buttonOrientation = OrientationController.button(preferences)
+        let captureBar = CaptureBarController(settings: temporary.settings)
         let recordingController = RecordingController(settings: temporary.settings, preferences: preferences)
         let clipboardOrigin = ClipboardOriginController(settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog, preferences: preferences)
@@ -34,6 +35,7 @@ import Testing
             catalog: catalog,
             clickController: clickController,
             buttonOrientation: buttonOrientation,
+            captureBar: captureBar,
             recordingController: recordingController,
             clipboardOrigin: clipboardOrigin,
             history: history,
@@ -82,9 +84,13 @@ import Testing
         #expect(fixture.catalog.reactions.contains(where: { $0.id == customReaction.id }))
 
         let visual = try #require(ArchiveProfile.profile(identifiedBy: "visual-library"))
+        try fixture.temporary.settings.mutate { $0.captureBar.setHostPolicy(.excluded, for: "custom.example") }
         #expect(fixture.controller.apply(visual))
         #expect(fixture.buttonVisibleBox.value == true)
         #expect(fixture.buttonOrientation.orientation == .vertical)
+        #expect(fixture.temporary.settings.read().captureBar.orientation == .vertical)
+        #expect(fixture.temporary.settings.read().captureBar.availability == .contentOnly)
+        #expect(fixture.temporary.settings.read().captureBar.hostRules == ["custom.example": .excluded])
         #expect(fixture.history.layout == .grid)
         #expect(fixture.history.grouping == .site)
         #expect(fixture.history.itemSize == HistoryItemSize(100))

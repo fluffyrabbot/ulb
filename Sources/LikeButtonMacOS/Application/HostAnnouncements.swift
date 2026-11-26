@@ -91,7 +91,7 @@ final class HostAnnouncements {
             },
             onSettingsDidChange: { [weak parts] in
                 parts?.recordingController.settingsDidChangeElsewhere()
-                parts?.reactionBarOrientation.orientationDidChangeElsewhere()
+                parts?.captureBar.settingDidChangeElsewhere()
                 parts?.clipboardOrigin.settingDidChangeElsewhere()
             },
             onPageCopy: { [weak parts] copy in

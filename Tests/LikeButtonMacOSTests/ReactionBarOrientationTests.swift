@@ -5,8 +5,8 @@ import LikeButtonCore
 @testable import LikeButtonHost
 @testable import LikeButtonMacOS
 
-/// The orientation of the reaction bar in the browser: the application's setting, chosen
-/// apart from the button's, which the host reads and sets.
+/// The unified pointer capture bar configuration: shared across macOS Settings and
+/// browser extension via `HostSettingsStore`, apart from the desktop floating button.
 @MainActor
 @Suite struct ReactionBarOrientationTests {
     private final class Announcements: @unchecked Sendable {
@@ -16,26 +16,30 @@ import LikeButtonCore
         var count: Int { lock.withLock { number } }
     }
 
-    @Test func theBarIsARowUntilChosenAndApartFromTheButton() throws {
+    @Test func captureBarDefaultsAreIndependentOfDesktopButtonOrientation() throws {
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
         let (settings, removeSettings) = try temporaryHostSettings()
         defer { removeSettings() }
-        #expect(settings.read().reactionBarOrientation == .horizontal)
+        #expect(settings.read().captureBar == .default)
         preferences.buttonOrientation = .vertical
-        #expect(settings.read().reactionBarOrientation == .horizontal)
+        #expect(settings.read().captureBar.orientation == .horizontal)
 
-        try settings.mutate { $0.reactionBarOrientation = .vertical }
-        #expect(HostSettingsStore(file: settings.file).read().reactionBarOrientation == .vertical)
+        try settings.mutate {
+            $0.captureBar.orientation = .vertical
+            $0.captureBar.setAvailability(.contentOnly)
+        }
+        #expect(HostSettingsStore(file: settings.file).read().captureBar.orientation == .vertical)
+        #expect(HostSettingsStore(file: settings.file).read().captureBar.availability == .contentOnly)
         preferences.buttonOrientation = .horizontal
-        #expect(settings.read().reactionBarOrientation == .vertical)
-        for malformed in [#"{"reactionBarOrientation":"diagonal"}"#, #"{"reactionBarOrientation":""}"#, #"{"reactionBarOrientation":2}"#] {
+        #expect(settings.read().captureBar.orientation == .vertical)
+        for malformed in [#"{"captureBar":{"orientation":"diagonal"}}"#, #"{"captureBar":{"orientation":""}}"#, #"{"captureBar":2}"#] {
             try Data(malformed.utf8).write(to: settings.file)
-            #expect(settings.read().reactionBarOrientation == .horizontal, "\(malformed)")
+            #expect(settings.read().captureBar.orientation == .horizontal, "\(malformed)")
         }
     }
 
-    @Test func theHostReadsAndSetsTheApplicationsChoiceAndSaysWhenItSetIt() async throws {
+    @Test func hostReadsAndUpdatesCaptureBarConfigurationAndAnnouncesChanges() async throws {
         let temporary = try TemporaryStore()
         let announcements = Announcements()
         let host = NativeMessagingHost(
@@ -48,37 +52,43 @@ import LikeButtonCore
             application: nil, itemsDidChange: { _ in }
         )
         let list = Data(#"{"version":2,"action":"list-reactions"}"#.utf8)
-        #expect(await host.reply(to: list).state?.reactionBarOrientation == .horizontal)
+        #expect(await host.reply(to: list).state?.captureBar == .default)
 
-        // Chosen in the Settings window: the next reply says it, and nothing is announced.
-        let controller = OrientationController.reactionBar(temporary.settings)
+        // Chosen in the Settings window: the next reply reflects it without host announcement.
+        let controller = CaptureBarController(settings: temporary.settings)
         controller.orientation = .vertical
-        #expect(await host.reply(to: list).state?.reactionBarOrientation == .vertical)
+        controller.availability = .contentOnly
+        let listedAfterDesktop = await host.reply(to: list)
+        #expect(listedAfterDesktop.state?.captureBar.orientation == .vertical)
+        #expect(listedAfterDesktop.state?.captureBar.availability == .contentOnly)
         #expect(announcements.count == 0)
 
-        // Chosen in the browser: the unified setting is what changes, and it is told.
-        let row = await host.reply(to: Data(#"{"version":2,"action":"set-reaction-bar-orientation","orientation":"horizontal"}"#.utf8))
-        #expect(row.ok)
-        #expect(row.state?.reactionBarOrientation == .horizontal)
-        #expect(temporary.settings.read().reactionBarOrientation == .horizontal)
+        // Chosen in the browser: the unified setting changes and announces to the app.
+        let updated = await host.reply(to: Data(
+            #"{"version":2,"action":"set-capture-bar-configuration","captureBar":{"orientation":"horizontal","hostRule":{"host":"example.com","policy":"excluded"}}}"#.utf8
+        ))
+        #expect(updated.ok)
+        #expect(updated.state?.captureBar.orientation == .horizontal)
+        #expect(updated.state?.captureBar.availability == .contentOnly)
+        #expect(updated.state?.captureBar.hostRules == ["example.com": .excluded])
+        #expect(temporary.settings.read().captureBar.orientation == .horizontal)
         #expect(announcements.count == 1)
     }
 
-    @Test func theSettingsChoiceIsToldWhenTheHostChangedIt() throws {
+    @Test func captureBarControllerObservesExternalHostSettingsChanges() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
-        let controller = OrientationController.reactionBar(settings)
-        var told: [Orientation] = []
-        controller.orientationDidChange = { told.append($0) }
+        let controller = CaptureBarController(settings: settings)
 
-        // The host is another process: it sets the file, and the application reads it again.
         nonisolated(unsafe) var changeCount = 0
-        withObservationTracking { _ = controller.orientation } onChange: { changeCount += 1 }
-        try HostSettingsStore(file: settings.file).mutate { $0.reactionBarOrientation = .vertical }
-        controller.orientationDidChangeElsewhere()
+        withObservationTracking { _ = controller.configuration } onChange: { changeCount += 1 }
+        try HostSettingsStore(file: settings.file).mutate {
+            $0.captureBar.orientation = .vertical
+            $0.captureBar.setHostPolicy(.excluded, for: "figma.com")
+        }
+        controller.settingDidChangeElsewhere()
         #expect(changeCount == 1)
         #expect(controller.orientation == .vertical)
-        // What the host changed is not the person choosing here.
-        #expect(told.isEmpty)
+        #expect(controller.hostRules == ["figma.com": .excluded])
     }
 }

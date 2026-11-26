@@ -10,6 +10,7 @@ final class ArchiveProfileController {
     let catalog: ReactionCatalog
     let clickController: ClickController
     let buttonOrientation: OrientationController
+    let captureBar: CaptureBarController?
     let recordingController: RecordingController
     let clipboardOrigin: ClipboardOriginController
     let history: History
@@ -24,6 +25,7 @@ final class ArchiveProfileController {
         catalog: ReactionCatalog,
         clickController: ClickController,
         buttonOrientation: OrientationController,
+        captureBar: CaptureBarController? = nil,
         recordingController: RecordingController,
         clipboardOrigin: ClipboardOriginController,
         history: History,
@@ -33,6 +35,7 @@ final class ArchiveProfileController {
         self.catalog = catalog
         self.clickController = clickController
         self.buttonOrientation = buttonOrientation
+        self.captureBar = captureBar
         self.recordingController = recordingController
         self.clipboardOrigin = clipboardOrigin
         self.history = history
@@ -59,6 +62,7 @@ final class ArchiveProfileController {
         case .saveClipboard: .saveClipboard
         }
         buttonOrientation.orientation = profile.buttonOrientation
+        captureBar?.applyProfileDefaults(from: profile.captureBar)
         setButtonVisible(profile.showsFloatingButton)
         recordingController.apply(profile.recordingChoice)
         clipboardOrigin.isNoting = profile.notesClipboardOrigin

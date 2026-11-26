@@ -1,11 +1,10 @@
 import Foundation
 import LikeButtonCore
-import LikeButtonHost
 import Observation
 
 extension Orientation {
-    /// The orientation's name in the settings, completing "The button opens" or "The
-    /// reaction bar opens".
+    /// The orientation's name in the settings, completing "The button opens" or the
+    /// pointer capture bar's layout picker.
     var title: String {
         switch self {
         case .horizontal: "In a Row"
@@ -78,16 +77,5 @@ final class OrientationController {
     /// The orientation of the button on the desktop.
     static func button(_ preferences: Preferences) -> OrientationController {
         OrientationController(read: { preferences.buttonOrientation }, write: { preferences.buttonOrientation = $0 })
-    }
-
-    /// The orientation of the reaction bar in the browser, which the native messaging
-    /// host reads from unified `HostSettingsStore` and sets when the choice in the browser asks.
-    static func reactionBar(_ settings: HostSettingsStore) -> OrientationController {
-        OrientationController(setting: .hostSetting(settings, keyPath: \.reactionBarOrientation))
-    }
-
-    /// Reads the settings again, after the native messaging host set them.
-    func orientationDidChangeElsewhere() {
-        setting.refresh()
     }
 }

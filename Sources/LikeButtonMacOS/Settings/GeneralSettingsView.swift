@@ -137,15 +137,13 @@ final class LicenseController {
     }
 }
 
-/// The General pane: what a click on the button does, whether it and the reaction bar
-/// in the browser open in a row or a column, how reactions are drawn, the keys that
-/// save the clipboard, whether it is noted where the clipboard came from, and the
-/// folder the items are kept in.
+/// The General pane: what a click on the button does, whether it opens in a row or a
+/// column, how reactions are drawn, the keys that save the clipboard, whether it is
+/// noted where the clipboard came from, and the folder the items are kept in.
 struct GeneralSettingsView: View {
     @Bindable var catalog: ReactionCatalog
     @Bindable var clickController: ClickController
     @Bindable var buttonOrientation: OrientationController
-    @Bindable var reactionBarOrientation: OrientationController
     @Bindable var clipboardOrigin: ClipboardOriginController
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
@@ -164,7 +162,6 @@ struct GeneralSettingsView: View {
         catalog: ReactionCatalog,
         clickController: ClickController,
         buttonOrientation: OrientationController,
-        reactionBarOrientation: OrientationController,
         clipboardOrigin: ClipboardOriginController,
         storeLocation: StoreLocationController,
         loginItem: LoginItemController,
@@ -177,7 +174,6 @@ struct GeneralSettingsView: View {
         self.catalog = catalog
         self.clickController = clickController
         self.buttonOrientation = buttonOrientation
-        self.reactionBarOrientation = reactionBarOrientation
         self.clipboardOrigin = clipboardOrigin
         self.storeLocation = storeLocation
         self.loginItem = loginItem
@@ -199,9 +195,6 @@ struct GeneralSettingsView: View {
         }
         return URL(string: "https://fluffyrabbot.github.io/ulb/#pro")!
     }()
-
-    /// What the pane says of the reaction bar in the browser.
-    static let reactionBarNote = "Beside the pointer when you right-click in the browser. The extension’s toolbar button has the same choice."
 
     /// What the pane says of noting where the clipboard came from.
     static let clipboardOriginNote = "A clipboard you save then says which application it was copied in, and which page where the browser extension can read the site. Nothing you copy is read or kept until you save it."
@@ -227,13 +220,6 @@ struct GeneralSettingsView: View {
                 }
                 Picker("The button opens", selection: $buttonOrientation.orientation) {
                     ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Picker(selection: $reactionBarOrientation.orientation) {
-                    ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
-                } label: {
-                    Text("The reaction bar opens")
-                    Text(Self.reactionBarNote)
                 }
                 .pickerStyle(.segmented)
                 Picker(selection: $catalog.symbolStyle) {

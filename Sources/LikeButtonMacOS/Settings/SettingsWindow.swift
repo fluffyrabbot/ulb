@@ -51,8 +51,8 @@ final class SettingsWindow: NSWindow {
     ///     over the preferences the click controller keeps its setting in.
     ///   - buttonOrientation: whether the button opens in a row or a column; nil for
     ///     one over the preferences the click controller keeps its setting in.
-    ///   - reactionBarOrientation: whether the reaction bar in the browser is laid out
-    ///     in a row or a column; nil for one over those same preferences.
+    ///   - captureBar: unified pointer capture bar configuration shared with the browser
+    ///     extension; nil for one over the host settings store.
     ///   - clipboardOrigin: whether the origin of the clipboard is noted; nil for one
     ///     over those same preferences.
     ///   - rates: the counts the Rates pane shows; nil for those in the file the
@@ -76,7 +76,7 @@ final class SettingsWindow: NSWindow {
         browserConnection: BrowserConnection? = nil,
         recordingController: RecordingController? = nil,
         buttonOrientation: OrientationController? = nil,
-        reactionBarOrientation: OrientationController? = nil,
+        captureBar: CaptureBarController? = nil,
         clipboardOrigin: ClipboardOriginController? = nil,
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
@@ -98,7 +98,7 @@ final class SettingsWindow: NSWindow {
         let settings = catalog.settings
         let recordingController = recordingController ?? RecordingController(settings: settings, preferences: clickController.preferences)
         let buttonOrientation = buttonOrientation ?? OrientationController.button(clickController.preferences)
-        let reactionBarOrientation = reactionBarOrientation ?? OrientationController.reactionBar(settings)
+        let captureBar = captureBar ?? CaptureBarController(settings: settings)
         let clipboardOrigin = clipboardOrigin ?? ClipboardOriginController(settings: settings)
         let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory, setting: StoreLocationSetting(settings: settings))
         let browserConnection = browserConnection
@@ -137,7 +137,6 @@ final class SettingsWindow: NSWindow {
                         catalog: catalog,
                         clickController: clickController,
                         buttonOrientation: buttonOrientation,
-                        reactionBarOrientation: reactionBarOrientation,
                         clipboardOrigin: clipboardOrigin,
                         storeLocation: storeLocation,
                         loginItem: loginItemController,
@@ -156,6 +155,7 @@ final class SettingsWindow: NSWindow {
                     BrowserSettingsView(
                         recording: recordingController,
                         connection: browserConnection,
+                        captureBar: captureBar,
                         registrationStatus: registrationStatus
                     ),
                     as: pane

@@ -69,12 +69,14 @@ enum BrowserRegistrationOutcome: Equatable {
     }
 }
 
-/// The Browser pane: registering the application with the browsers, what is left to
-/// do in the browser itself, and what is recorded of the reactions given on sites.
+/// The Browser pane: registering the application with the browsers, configuring the
+/// pointer capture bar, and choosing what is recorded of reactions given on sites.
 struct BrowserSettingsView: View {
     @Bindable var recording: RecordingController
     @Bindable var connection: BrowserConnection
+    @Bindable var captureBar: CaptureBarController
     let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
+    @State private var isShowingCaptureBarSheet = false
 
     /// What the pane says of the records it has switches for.
     static let recordNote = "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
@@ -104,10 +106,12 @@ struct BrowserSettingsView: View {
     init(
         recording: RecordingController,
         connection: BrowserConnection,
+        captureBar: CaptureBarController,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil
     ) {
         self.recording = recording
         self.connection = connection
+        self.captureBar = captureBar
         self.registrationStatus = registrationStatus
     }
 
@@ -117,7 +121,7 @@ struct BrowserSettingsView: View {
     }
 
     private var notice: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
             Label {
                 Text(Self.noticeTitle).fontWeight(.semibold)
             } icon: {
@@ -146,13 +150,27 @@ struct BrowserSettingsView: View {
                     }
                 } label: {
                     Text("Register with browsers")
-                    Text("Lets the browser extension save through this application. Google Chrome, Brave, Chromium and Microsoft Edge are supported. Registration updates automatically if the application is moved.")
+                    Text("Lets the extension save through this app in Chrome, Brave, Chromium, and Edge.")
                 }
                 if let registration = connection.registration {
                     RegistrationLabel(registration: registration)
                 }
                 // Then, in the browser: the extension, and word of it once it is there.
                 ExtensionInstallationView(connection: connection)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Picker("Show on", selection: $captureBar.siteScope) {
+                            ForEach(CaptureBarConfiguration.SiteScope.allCases, id: \.self) {
+                                Text($0.title).tag($0)
+                            }
+                        }
+                        .labelsHidden()
+                        Button("Customize…") { isShowingCaptureBarSheet = true }
+                    }
+                } label: {
+                    Text("Pointer capture bar")
+                    Text(captureBar.summary)
+                }
             }
             Section {
                 if recording.showsNotice { notice }
@@ -198,6 +216,113 @@ struct BrowserSettingsView: View {
             }
             connection.contactDidChangeElsewhere()
         }
+        .sheet(isPresented: $isShowingCaptureBarSheet) {
+            CaptureBarSettingsSheet(captureBar: captureBar)
+        }
+    }
+}
+
+/// Full configuration sheet for the unified browser pointer capture bar.
+private struct CaptureBarSettingsSheet: View {
+    @Bindable var captureBar: CaptureBarController
+    @Environment(\.dismiss) private var dismiss
+    @State private var newHostInput = ""
+
+    private func targetBinding(_ target: CaptureBarConfiguration.TargetFamily) -> Binding<Bool> {
+        Binding { captureBar.isTargetEnabled(target) } set: { captureBar.setTarget(target, enabled: $0) }
+    }
+
+    private var sortedHostRules: [(host: String, policy: CaptureBarConfiguration.HostPolicy)] {
+        captureBar.hostRules.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+
+    private var normalizedNewHost: String? {
+        CaptureBarConfiguration.normalizeHost(newHostInput)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("Pointer Capture Bar") {
+                    Picker("Show on", selection: $captureBar.siteScope) {
+                        ForEach(CaptureBarConfiguration.SiteScope.allCases, id: \.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                    Picker("Open for", selection: $captureBar.availability) {
+                        ForEach(CaptureBarConfiguration.Availability.allCases, id: \.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                    .disabled(captureBar.siteScope == .disabled)
+                    Picker("Layout", selection: $captureBar.orientation) {
+                        ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(captureBar.siteScope == .disabled)
+                    Picker("Option key", selection: $captureBar.modifierBehavior) {
+                        ForEach(CaptureBarConfiguration.ModifierBehavior.allCases, id: \.self) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                    .disabled(captureBar.siteScope == .disabled)
+                }
+                Section("Capture Targets") {
+                    ForEach(CaptureBarConfiguration.TargetFamily.allCases, id: \.self) { target in
+                        Toggle(target.title, isOn: targetBinding(target))
+                            .toggleStyle(.checkbox)
+                    }
+                    .disabled(captureBar.siteScope == .disabled)
+                }
+                Section {
+                    HStack(spacing: 8) {
+                        TextField("Host (e.g. figma.com)", text: $newHostInput)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Hide") {
+                            if let host = normalizedNewHost, captureBar.setHostPolicy(.excluded, for: host) {
+                                newHostInput = ""
+                            }
+                        }
+                        .disabled(normalizedNewHost == nil)
+                        Button("Allow") {
+                            if let host = normalizedNewHost, captureBar.setHostPolicy(.included, for: host) {
+                                newHostInput = ""
+                            }
+                        }
+                        .disabled(normalizedNewHost == nil)
+                    }
+                    ForEach(sortedHostRules, id: \.host) { entry in
+                        HStack {
+                            Text(entry.host)
+                            Text(entry.policy == .excluded ? "Hidden" : "Allowed")
+                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                            Spacer()
+                            Button("Reset") {
+                                captureBar.setHostPolicy(nil, for: entry.host)
+                            }
+                            .buttonStyle(.link)
+                        }
+                    }
+                } header: {
+                    Text("Site Rules")
+                } footer: {
+                    Text("Interactive editors such as Figma, Google Docs, and Miro are excluded by default; add a host as Allowed to override.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+        }
+        .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -238,20 +363,23 @@ struct ExtensionInstallationView: View {
     var body: some View {
         // Read again every half minute, so "connected" lapses as the contact ages.
         TimelineView(.periodic(from: .now, by: 30)) { _ in
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
                 if !connection.isConnected {
                     Text(connection.installationMessage)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if BrowserConnection.storeListingAddress != nil {
+                }
+                HStack(spacing: 8) {
+                    Label {
+                        Text(connection.connectionMessage)
+                    } icon: {
+                        Image(systemName: connection.isConnected ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(connection.isConnected ? Color.green : Color.secondary)
+                    }
+                    if !connection.isConnected, BrowserConnection.storeListingAddress != nil {
+                        Spacer()
                         Button("Open the Chrome Web Store") { connection.openStoreListing() }
                     }
-                }
-                Label {
-                    Text(connection.connectionMessage)
-                } icon: {
-                    Image(systemName: connection.isConnected ? "checkmark.circle.fill" : "circle.dashed")
-                        .foregroundStyle(connection.isConnected ? Color.green : Color.secondary)
                 }
             }
         }

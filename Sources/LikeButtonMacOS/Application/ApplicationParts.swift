@@ -20,7 +20,7 @@ final class ApplicationParts {
     let history: History
     let clickController: ClickController
     let buttonOrientation: OrientationController
-    let reactionBarOrientation: OrientationController
+    let captureBar: CaptureBarController
     let recordingController: RecordingController
     let clipboardOrigin: ClipboardOriginController
     /// The rates, read when the Settings window first asks for them: until then the
@@ -80,7 +80,7 @@ final class ApplicationParts {
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
-        reactionBarOrientation = OrientationController.reactionBar(settings)
+        captureBar = CaptureBarController(settings: settings)
         recordingController = RecordingController(settings: settings, preferences: preferences)
         clipboardOrigin = ClipboardOriginController(settings: settings)
         loginItemController = LoginItemController()
