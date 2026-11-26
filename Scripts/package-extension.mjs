@@ -18,6 +18,7 @@ const execFileAsync = promisify(execFile);
 
 export { REPOSITORY_DIRECTORY };
 export const DEFAULT_SOURCE_DIRECTORY = path.join(REPOSITORY_DIRECTORY, "BrowserExtension");
+export const CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH = 132;
 
 /**
  * Parses `manifest.json`, verifies required MV3 fields, removes the pinned
@@ -28,6 +29,12 @@ export function stripKeyForStore(manifestText) {
   assert.equal(manifest.manifest_version, 3, "manifest_version must be 3");
   assert.ok(typeof manifest.name === "string" && manifest.name.trim().length > 0, "manifest must have a name");
   assert.ok(typeof manifest.version === "string" && manifest.version.trim().length > 0, "manifest must have a version");
+  assert.ok(
+    typeof manifest.description === "string" &&
+      manifest.description.trim().length > 0 &&
+      manifest.description.length <= CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH,
+    `manifest description must be a non-empty string of at most ${CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH} characters (got ${typeof manifest.description === "string" ? manifest.description.length : typeof manifest.description})`,
+  );
   delete manifest.key;
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }

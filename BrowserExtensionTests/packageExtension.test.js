@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 import { shouldReload } from "../BrowserExtension/updateCheck.js";
 import {
+  CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH,
   packageExtension,
   referencedManifestFiles,
   stripKeyForStore,
@@ -34,6 +35,24 @@ test("stripKeyForStore removes only the development key and keeps manifest field
   assert.equal("key" in stripped, false);
   const { key: _omitted, ...expected } = original;
   assert.deepEqual(stripped, expected);
+});
+
+test("stripKeyForStore enforces Chrome Web Store description length limit", () => {
+  const base = {
+    manifest_version: 3,
+    name: "Universal Like Button",
+    version: "0.1.46",
+    description: "a".repeat(CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH),
+  };
+
+  assert.equal(JSON.parse(stripKeyForStore(JSON.stringify(base))).description.length, 132);
+  assert.throws(
+    () => stripKeyForStore(JSON.stringify({ ...base, description: "a".repeat(CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH + 1) })),
+    /at most 132 characters/,
+  );
+  assert.throws(() => stripKeyForStore(JSON.stringify({ ...base, description: "   " })), /at most 132 characters/);
+  const { description: _omitted, ...withoutDescription } = base;
+  assert.throws(() => stripKeyForStore(JSON.stringify(withoutDescription)), /at most 132 characters/);
 });
 
 test("packageExtension produces a clean archive at root with no key, dotfiles, or test files", { skip: archiverAbsence }, async () => {
