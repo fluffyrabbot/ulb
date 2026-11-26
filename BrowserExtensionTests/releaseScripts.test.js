@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { parseCommandLineOptions } from "../Scripts/lib/commandLine.mjs";
-import { REPOSITORY_DIRECTORY } from "../Scripts/lib/projectMetadata.mjs";
+import {
+  REPOSITORY_DIRECTORY,
+  isValidExtensionIdentifier,
+  isValidPublicEdKey,
+  parseStoreExtensionIdentifier,
+  readLicenseKeySetting,
+  readProjectMetadata,
+  readStoreExtensionIdentifier,
+} from "../Scripts/lib/projectMetadata.mjs";
 import { release } from "../docs/release.js";
 import { repositoryDirectory } from "./support.js";
 import {
@@ -19,11 +27,16 @@ import {
   buildAppcastItemXml,
 } from "../Scripts/generate-appcast.mjs";
 import {
+  COMMAND_LINE_OPTIONS as PACKAGE_MACOS_OPTIONS,
   buildXcodebuildArguments,
   codesignArguments,
+  isMachOFile,
+  nestedSigningTargets,
   parseProjectMetadata,
   releaseFeedProblems,
+  releaseStoreExtensionProblems,
   sparkleInnerSigningOrder,
+  validateBuiltLicensePublicKey,
 } from "../Scripts/package-macos.mjs";
 import {
   developmentSigning,
@@ -34,6 +47,27 @@ import {
 
 const VALID_ED_SIGNATURE = Buffer.alloc(64, 0x3b).toString("base64");
 const VALID_PUBLIC_ED_KEY = Buffer.alloc(32, 0x19).toString("base64");
+const VALID_STORE_EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
+
+/** Writes a minimal 32-byte 64-bit little-endian Mach-O header (`MH_EXECUTE` = 2 or `MH_DYLIB` = 6). */
+async function writeSyntheticMachO(filePath, fileType = 2) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const header = Buffer.alloc(32);
+  header.writeUInt32LE(0xfeedfacf, 0); // MH_MAGIC_64
+  header.writeUInt32LE(fileType, 12);
+  await writeFile(filePath, header);
+}
+
+async function writePlistExecutable(plistPath, executableName) {
+  await mkdir(path.dirname(plistPath), { recursive: true });
+  await writeFile(
+    plistPath,
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>${executableName}</string></dict></plist>\n`,
+    "utf8",
+  );
+}
 
 test("escapeXml and signature helpers validate Sparkle Ed25519 outputs", () => {
   assert.equal(escapeXml(`A & <B> "C" 'D'`), "A &amp; &lt;B&gt; &quot;C&quot; &apos;D&apos;");
@@ -47,6 +81,82 @@ test("escapeXml and signature helpers validate Sparkle Ed25519 outputs", () => {
   );
   assert.deepEqual(parsed, { edSignature: VALID_ED_SIGNATURE, length: 1234567 });
   assert.throws(() => parseSignUpdateOutput("no signature here"), /sparkle:edSignature/);
+});
+
+test("isValidPublicEdKey and validateBuiltLicensePublicKey enforce 32-byte base64 license keys", () => {
+  assert.equal(isValidPublicEdKey(VALID_PUBLIC_ED_KEY), true);
+  assert.equal(isValidPublicEdKey("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="), true);
+  assert.equal(isValidPublicEdKey("g1qgCwcmNzSlptCz1nCEgfN9/mGeg897jVnffyp3E/g="), true);
+  assert.equal(isValidPublicEdKey(""), false);
+  assert.equal(isValidPublicEdKey("   "), false);
+  assert.equal(isValidPublicEdKey("$(ULB_LICENSE_PUBLIC_KEY)"), false);
+  assert.equal(isValidPublicEdKey("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), false);
+  assert.equal(isValidPublicEdKey(Buffer.alloc(31, 0x19).toString("base64")), false);
+  assert.equal(isValidPublicEdKey(Buffer.alloc(33, 0x19).toString("base64")), false);
+  assert.equal(isValidPublicEdKey("not-valid!"), false);
+  assert.equal(isValidPublicEdKey(null), false);
+
+  validateBuiltLicensePublicKey({
+    configuredLicensePublicKey: VALID_PUBLIC_ED_KEY,
+    builtLicensePublicKey: VALID_PUBLIC_ED_KEY,
+    release: false,
+  });
+  validateBuiltLicensePublicKey({
+    configuredLicensePublicKey: VALID_PUBLIC_ED_KEY,
+    builtLicensePublicKey: VALID_PUBLIC_ED_KEY,
+    release: true,
+  });
+  validateBuiltLicensePublicKey({
+    configuredLicensePublicKey: undefined,
+    builtLicensePublicKey: null,
+    release: true,
+  });
+
+  assert.throws(
+    () =>
+      validateBuiltLicensePublicKey({
+        configuredLicensePublicKey: "bad-key",
+        builtLicensePublicKey: "bad-key",
+        release: false,
+      }),
+    /--license-public-key must be a base64-encoded 32-byte/,
+  );
+  assert.throws(
+    () =>
+      validateBuiltLicensePublicKey({
+        configuredLicensePublicKey: VALID_PUBLIC_ED_KEY,
+        builtLicensePublicKey: null,
+        release: false,
+      }),
+    /does not define ULBLicensePublicKey/,
+  );
+  assert.throws(
+    () =>
+      validateBuiltLicensePublicKey({
+        configuredLicensePublicKey: VALID_PUBLIC_ED_KEY,
+        builtLicensePublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        release: false,
+      }),
+    /does not match --license-public-key/,
+  );
+  assert.throws(
+    () =>
+      validateBuiltLicensePublicKey({
+        configuredLicensePublicKey: undefined,
+        builtLicensePublicKey: "",
+        release: true,
+      }),
+    /--license-public-key is required for a release/,
+  );
+  assert.throws(
+    () =>
+      validateBuiltLicensePublicKey({
+        configuredLicensePublicKey: undefined,
+        builtLicensePublicKey: VALID_PUBLIC_ED_KEY,
+        release: true,
+      }),
+    /--license-public-key is required for a release/,
+  );
 });
 
 test("generateAppcast creates a valid Sparkle 2 RSS feed and rejects insecure URLs or bad signatures", async () => {
@@ -151,12 +261,46 @@ test("package-macos helpers parse project.yml, check a release's feed, build xco
   });
   assert.throws(() => parseProjectMetadata(written.replace(VALID_PUBLIC_ED_KEY, "")), /SPARKLE_PUBLIC_ED_KEY/);
 
+  const tempRepo = await mkdtemp(path.join(os.tmpdir(), "custom-appject-meta-"));
+  try {
+    await writeFile(
+      path.join(tempRepo, "project.yml"),
+      `${written}ULB_LICENSE_PUBLIC_KEY: ""\n`,
+      "utf8",
+    );
+    const customMeta = await readProjectMetadata(tempRepo);
+    assert.equal(customMeta.version, "0.2.0");
+    assert.deepEqual(await readLicenseKeySetting(tempRepo), { defined: true, value: "" });
+    assert.deepEqual(await readLicenseKeySetting(repositoryDirectory), { defined: false, value: "" });
+  } finally {
+    await rm(tempRepo, { recursive: true, force: true });
+  }
+
   const parsedOptions = parseCommandLineOptions(
-    ["--configuration", "Debug", "--skip-build"],
-    { configuration: { type: "string" }, "skip-build": { type: "boolean" } },
+    [
+      "--configuration",
+      "Debug",
+      "--skip-build",
+      "--repo-dir",
+      "/tmp/custom-app",
+      "--project-name",
+      "CustomApp",
+      "--scheme",
+      "CustomApp",
+      "--license-public-key",
+      VALID_PUBLIC_ED_KEY,
+    ],
+    PACKAGE_MACOS_OPTIONS,
     "usage",
   );
-  assert.deepEqual(parsedOptions, { configuration: "Debug", skipBuild: true });
+  assert.deepEqual(parsedOptions, {
+    configuration: "Debug",
+    skipBuild: true,
+    repoDir: "/tmp/custom-app",
+    projectName: "CustomApp",
+    scheme: "CustomApp",
+    licensePublicKey: VALID_PUBLIC_ED_KEY,
+  });
 
   assert.deepEqual(
     releaseFeedProblems({
@@ -178,15 +322,24 @@ test("package-macos helpers parse project.yml, check a release's feed, build xco
     timestamp: true,
   };
   const releaseArguments = buildXcodebuildArguments({
+    project: "/tmp/custom-app/CustomApp.xcodeproj",
+    scheme: "CustomApp",
+    derivedDataPath: "/tmp/custom-app/build",
     signing: releaseSigned,
     copyright: "© 2026 Example LLC",
     feedUrl: "https://example.com/ulb/appcast.xml",
+    licensePublicKey: VALID_PUBLIC_ED_KEY,
   });
+  assert.ok(releaseArguments.includes("-project"));
+  assert.ok(releaseArguments.includes("/tmp/custom-app/CustomApp.xcodeproj"));
+  assert.ok(releaseArguments.includes("CustomApp"));
+  assert.ok(releaseArguments.includes("/tmp/custom-app/build"));
   assert.ok(releaseArguments.includes(`APPLE_SIGNING_IDENTITY=${releaseSigned.identity}`));
   assert.ok(releaseArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
   assert.ok(releaseArguments.includes("APPLE_TEAM_ID=TEAM123456"));
   assert.ok(releaseArguments.includes("APP_COPYRIGHT=© 2026 Example LLC"));
   assert.ok(releaseArguments.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
+  assert.ok(releaseArguments.includes(`ULB_LICENSE_PUBLIC_KEY=${VALID_PUBLIC_ED_KEY}`));
   assert.ok(!releaseArguments.some((argument) => argument.startsWith("SPARKLE_PUBLIC_ED_KEY=")), "the key is project.yml's");
   assert.ok(!releaseArguments.some((argument) => /^(CODE_SIGN_IDENTITY|DEVELOPMENT_TEAM)=/.test(argument)), "set for every target");
 
@@ -196,6 +349,7 @@ test("package-macos helpers parse project.yml, check a release's feed, build xco
   assert.ok(developmentArguments.includes("APPLE_SIGNING_IDENTITY=FEDCBA9876543210FEDCBA9876543210FEDCBA98"));
   assert.ok(!developmentArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
   assert.ok(!developmentArguments.some((argument) => argument.startsWith("APPLE_TEAM_ID=")));
+  assert.ok(!developmentArguments.some((argument) => argument.startsWith("ULB_LICENSE_PUBLIC_KEY=")));
   assert.throws(() => buildXcodebuildArguments({ signing: { identity: "" } }), /never signed ad hoc/);
 
   assert.deepEqual(codesignArguments(releaseSigned, "/tmp/A.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate", { preserveEntitlements: true }), [
@@ -226,6 +380,147 @@ test("package-macos helpers parse project.yml, check a release's feed, build xco
     "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app",
     "/tmp/Universal Like Button.app/Contents/Frameworks/Sparkle.framework",
   ]);
+});
+
+test("recursive inside-out bundle discovery finds nested bundles, dylibs, and Mach-O executables deepest-first", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ulb-nested-sign-"));
+  try {
+    const appPath = path.join(dir, "Universal Like Button.app");
+    const productName = "Universal Like Button";
+
+    // Main app executable (signed last via appPath itself, never pre-signed) + debug dylib + helper Mach-O + text file.
+    await writePlistExecutable(path.join(appPath, "Contents", "Info.plist"), productName);
+    await writeSyntheticMachO(path.join(appPath, "Contents", "MacOS", productName), 2);
+    await writeSyntheticMachO(path.join(appPath, "Contents", "MacOS", `${productName}.debug.dylib`), 6);
+    await writeSyntheticMachO(path.join(appPath, "Contents", "MacOS", "helper-tool"), 2);
+    await writeFile(path.join(appPath, "Contents", "MacOS", "README.txt"), "not mach-o", "utf8");
+
+    // Sparkle framework layout with symlinks that must not be duplicated.
+    const sparkleB = path.join(appPath, "Contents", "Frameworks", "Sparkle.framework", "Versions", "B");
+    await writePlistExecutable(path.join(sparkleB, "Resources", "Info.plist"), "Sparkle");
+    await writeSyntheticMachO(path.join(sparkleB, "Sparkle"), 6);
+    await writeSyntheticMachO(path.join(sparkleB, "Autoupdate"), 2);
+    await writePlistExecutable(path.join(sparkleB, "Updater.app", "Contents", "Info.plist"), "Updater");
+    await writeSyntheticMachO(path.join(sparkleB, "Updater.app", "Contents", "MacOS", "Updater"), 2);
+    await writePlistExecutable(path.join(sparkleB, "XPCServices", "Downloader.xpc", "Contents", "Info.plist"), "Downloader");
+    await writeSyntheticMachO(path.join(sparkleB, "XPCServices", "Downloader.xpc", "Contents", "MacOS", "Downloader"), 2);
+    await writePlistExecutable(path.join(sparkleB, "XPCServices", "Installer.xpc", "Contents", "Info.plist"), "Installer");
+    await writeSyntheticMachO(path.join(sparkleB, "XPCServices", "Installer.xpc", "Contents", "MacOS", "Installer"), 2);
+    await symlink("B", path.join(appPath, "Contents", "Frameworks", "Sparkle.framework", "Versions", "Current"));
+    await symlink("Versions/Current/Updater.app", path.join(appPath, "Contents", "Frameworks", "Sparkle.framework", "Updater.app"));
+    await symlink("Versions/Current/Sparkle", path.join(appPath, "Contents", "Frameworks", "Sparkle.framework", "Sparkle"));
+
+    // Additional nested bundle types across PlugIns, XPCServices, and Library.
+    const shareAppex = path.join(appPath, "Contents", "PlugIns", "Share.appex");
+    await writePlistExecutable(path.join(shareAppex, "Contents", "Info.plist"), "Share");
+    await writeSyntheticMachO(path.join(shareAppex, "Contents", "MacOS", "Share"), 2);
+    const helperFramework = path.join(shareAppex, "Contents", "Frameworks", "Helper.framework", "Versions", "A");
+    await writePlistExecutable(path.join(helperFramework, "Resources", "Info.plist"), "Helper");
+    await writeSyntheticMachO(path.join(helperFramework, "Helper"), 6);
+    await writeSyntheticMachO(path.join(helperFramework, "libextra.dylib"), 6);
+
+    await writePlistExecutable(path.join(appPath, "Contents", "PlugIns", "Filter.plugin", "Contents", "Info.plist"), "Filter");
+    await writeSyntheticMachO(path.join(appPath, "Contents", "PlugIns", "Filter.plugin", "Contents", "MacOS", "Filter"), 8);
+    await writePlistExecutable(path.join(appPath, "Contents", "XPCServices", "Worker.xpc", "Contents", "Info.plist"), "Worker");
+    await writeSyntheticMachO(path.join(appPath, "Contents", "XPCServices", "Worker.xpc", "Contents", "MacOS", "Worker"), 2);
+    await writePlistExecutable(path.join(appPath, "Contents", "Library", "LoginItems", "Launcher.app", "Contents", "Info.plist"), "Launcher");
+    await writeSyntheticMachO(path.join(appPath, "Contents", "Library", "LoginItems", "Launcher.app", "Contents", "MacOS", "Launcher"), 2);
+    await writePlistExecutable(path.join(appPath, "Contents", "Library", "QuickLook", "Preview.bundle", "Contents", "Info.plist"), "Preview");
+    await writeSyntheticMachO(path.join(appPath, "Contents", "Library", "QuickLook", "Preview.bundle", "Contents", "MacOS", "Preview"), 8);
+
+    // Resource bundle under Contents/Resources is outside code subdirectories and must not be pre-signed.
+    await mkdir(path.join(appPath, "Contents", "Resources", "Assets.bundle"), { recursive: true });
+    await writeFile(path.join(appPath, "Contents", "Resources", "Assets.bundle", "data.txt"), "asset", "utf8");
+
+    assert.equal(await isMachOFile(path.join(appPath, "Contents", "MacOS", "README.txt")), false);
+    assert.equal(await isMachOFile(path.join(appPath, "Contents", "MacOS", "helper-tool")), true);
+
+    const targets = await nestedSigningTargets(appPath, productName);
+    const rel = (target) => path.relative(appPath, target.path);
+    const indexOf = (relativePath) => targets.findIndex((target) => rel(target) === relativePath);
+
+    assert.equal(indexOf(path.join("Contents", "MacOS", productName)), -1);
+    assert.equal(indexOf(path.join("Contents", "MacOS", "README.txt")), -1);
+    assert.equal(indexOf(path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "Sparkle")), -1);
+    assert.equal(indexOf(path.join("Contents", "Frameworks", "Sparkle.framework", "Updater.app")), -1);
+    assert.equal(indexOf(path.join("Contents", "Resources", "Assets.bundle")), -1);
+
+    const expectedRelatives = [
+      path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "XPCServices", "Downloader.xpc"),
+      path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "XPCServices", "Installer.xpc"),
+      path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "Autoupdate"),
+      path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "Updater.app"),
+      path.join("Contents", "Frameworks", "Sparkle.framework"),
+      path.join("Contents", "PlugIns", "Share.appex", "Contents", "Frameworks", "Helper.framework", "Versions", "A", "libextra.dylib"),
+      path.join("Contents", "PlugIns", "Share.appex", "Contents", "Frameworks", "Helper.framework"),
+      path.join("Contents", "PlugIns", "Share.appex"),
+      path.join("Contents", "PlugIns", "Filter.plugin"),
+      path.join("Contents", "XPCServices", "Worker.xpc"),
+      path.join("Contents", "Library", "LoginItems", "Launcher.app"),
+      path.join("Contents", "Library", "QuickLook", "Preview.bundle"),
+      path.join("Contents", "MacOS", `${productName}.debug.dylib`),
+      path.join("Contents", "MacOS", "helper-tool"),
+    ];
+    for (const expected of expectedRelatives) {
+      assert.notEqual(indexOf(expected), -1, `missing target ${expected}`);
+    }
+    assert.equal(targets.length, expectedRelatives.length);
+
+    // Strictly inside-out ordering invariants.
+    assert.ok(
+      indexOf(path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "XPCServices", "Downloader.xpc")) <
+        indexOf(path.join("Contents", "Frameworks", "Sparkle.framework")),
+    );
+    assert.ok(
+      indexOf(path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "Autoupdate")) <
+        indexOf(path.join("Contents", "Frameworks", "Sparkle.framework")),
+    );
+    assert.ok(
+      indexOf(path.join("Contents", "PlugIns", "Share.appex", "Contents", "Frameworks", "Helper.framework", "Versions", "A", "libextra.dylib")) <
+        indexOf(path.join("Contents", "PlugIns", "Share.appex", "Contents", "Frameworks", "Helper.framework")),
+    );
+    assert.ok(
+      indexOf(path.join("Contents", "PlugIns", "Share.appex", "Contents", "Frameworks", "Helper.framework")) <
+        indexOf(path.join("Contents", "PlugIns", "Share.appex")),
+    );
+
+    // Entitlement preservation flags.
+    assert.equal(
+      targets[indexOf(path.join("Contents", "Frameworks", "Sparkle.framework", "Versions", "B", "Autoupdate"))].preserveEntitlements,
+      true,
+    );
+    assert.equal(targets[indexOf(path.join("Contents", "PlugIns", "Share.appex"))].preserveEntitlements, true);
+    assert.equal(targets[indexOf(path.join("Contents", "Library", "QuickLook", "Preview.bundle"))].preserveEntitlements, true);
+    assert.equal(targets[indexOf(path.join("Contents", "MacOS", "helper-tool"))].preserveEntitlements, false);
+    assert.equal(targets[indexOf(path.join("Contents", "MacOS", `${productName}.debug.dylib`))].preserveEntitlements, false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("release preflight validates BrowserIntegration.storeExtensionIdentifier", async () => {
+  assert.equal(isValidExtensionIdentifier(VALID_STORE_EXTENSION_ID), true);
+  assert.equal(isValidExtensionIdentifier("abcdefghijklmnopabcdefghijklmno"), false);
+  assert.equal(isValidExtensionIdentifier("abcdefghijklmnopabcdefghijklmnopq"), false);
+  assert.equal(isValidExtensionIdentifier("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP"), false);
+  assert.equal(isValidExtensionIdentifier(null), false);
+
+  assert.equal(
+    parseStoreExtensionIdentifier('    package static let storeExtensionIdentifier: String? = nil\n'),
+    null,
+  );
+  assert.equal(
+    parseStoreExtensionIdentifier(`    package static let storeExtensionIdentifier: String? = "${VALID_STORE_EXTENSION_ID}" // CWS\n`),
+    VALID_STORE_EXTENSION_ID,
+  );
+  assert.throws(() => parseStoreExtensionIdentifier("package enum BrowserIntegration {}"), /storeExtensionIdentifier/);
+
+  const currentStoreId = await readStoreExtensionIdentifier(repositoryDirectory);
+  assert.ok(currentStoreId === null || isValidExtensionIdentifier(currentStoreId));
+
+  assert.deepEqual(releaseStoreExtensionProblems(VALID_STORE_EXTENSION_ID), []);
+  assert.match(releaseStoreExtensionProblems(null).join(), /storeExtensionIdentifier.*currently nil/);
+  assert.match(releaseStoreExtensionProblems("invalid").join(), /storeExtensionIdentifier.*currently "invalid"/);
 });
 
 test("signing takes the identity and team from the environment, an Apple Development identity when unset, and never signs ad hoc", () => {

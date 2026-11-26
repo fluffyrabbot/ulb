@@ -8,17 +8,28 @@ import { fileURLToPath } from "node:url";
 
 export const REPOSITORY_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
+// A YAML scalar written in either kind of quotes or bare; a bare one ends where a comment begins.
+const YAML_SCALAR_VALUE = String.raw`(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#"'][^#\r\n]*?))[ \t]*(?:#.*)?$`;
+
+/** Reads the raw scalar value for `key` from `projectYamlText`, or `undefined` when absent. */
+export function parseProjectSetting(projectYamlText, key) {
+  const match = new RegExp(`${key}:[ \\t]*${YAML_SCALAR_VALUE}`, "m").exec(projectYamlText);
+  return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
+}
+
+/** Returns `true` when `projectYamlText` declares a build setting or property named `key`. */
+export function hasProjectSetting(projectYamlText, key) {
+  return new RegExp(`^[ \\t]*${key}:[ \\t]*(?:#.*)?$|^[ \\t]*${key}:[ \\t]*${YAML_SCALAR_VALUE}`, "m").test(
+    projectYamlText,
+  );
+}
+
 /**
  * Parses version, build, minimum macOS version, product name, bundle ID, and the Sparkle
  * public key (`SPARKLE_PUBLIC_ED_KEY`) from `project.yml`.
  */
 export function parseProjectMetadata(projectYamlText) {
-  // A value is written in either kind of quotes or bare; a bare one ends where a comment begins.
-  const value = String.raw`(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#"'][^#\r\n]*?))[ \t]*(?:#.*)?$`;
-  const valueOf = (key) => {
-    const match = new RegExp(`${key}:[ \\t]*${value}`, "m").exec(projectYamlText);
-    return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
-  };
+  const valueOf = (key) => parseProjectSetting(projectYamlText, key);
   const version = valueOf("CFBundleShortVersionString");
   const build = valueOf("CFBundleVersion");
   const minimumSystemVersion = valueOf(String.raw`deploymentTarget:[ \t]*\r?\n[ \t]*macOS`);
@@ -45,6 +56,40 @@ export async function readProjectMetadata(repositoryDirectory = REPOSITORY_DIREC
   return parseProjectMetadata(projectYaml);
 }
 
+/** Reads `project.yml` from `repositoryDirectory` and reports whether `ULB_LICENSE_PUBLIC_KEY` is defined. */
+export async function readLicenseKeySetting(repositoryDirectory = REPOSITORY_DIRECTORY) {
+  const projectYaml = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
+  return {
+    defined: hasProjectSetting(projectYaml, "ULB_LICENSE_PUBLIC_KEY"),
+    value: parseProjectSetting(projectYaml, "ULB_LICENSE_PUBLIC_KEY") ?? "",
+  };
+}
+
+/** Returns true when `identifier` matches Chromium's 32-character lowercase `[a-p]` extension ID format. */
+export function isValidExtensionIdentifier(identifier) {
+  return typeof identifier === "string" && /^[a-p]{32}$/.test(identifier.trim());
+}
+
+/** Extracts `BrowserIntegration.storeExtensionIdentifier` (`string` or `null`) from `BrowserIntegration.swift`. */
+export function parseStoreExtensionIdentifier(browserIntegrationSwiftText) {
+  const match =
+    /^[ \t]*(?:(?:package|public|internal|private|fileprivate)[ \t]+)?static[ \t]+let[ \t]+storeExtensionIdentifier\b[^=\r\n]*=[ \t]*(?:(nil)|"([^"\r\n]*)")[ \t]*(?:\/\/.*)?$/m.exec(
+      browserIntegrationSwiftText,
+    );
+  if (!match) {
+    throw new Error("Could not find storeExtensionIdentifier declaration in BrowserIntegration.swift");
+  }
+  if (match[1] === "nil") return null;
+  return match[2].trim();
+}
+
+/** Reads `BrowserIntegration.storeExtensionIdentifier` from `repositoryDirectory`. */
+export async function readStoreExtensionIdentifier(repositoryDirectory = REPOSITORY_DIRECTORY) {
+  const sourcePath = path.join(repositoryDirectory, "Sources", "LikeButtonHost", "Host", "BrowserIntegration.swift");
+  const swiftText = await readFile(sourcePath, "utf8");
+  return parseStoreExtensionIdentifier(swiftText);
+}
+
 /** Asserts that `rawUrl` is a well-formed `https://` URL with a non-empty host. */
 export function assertValidHttpsUrl(rawUrl, fieldName) {
   let parsed;
@@ -59,12 +104,13 @@ export function assertValidHttpsUrl(rawUrl, fieldName) {
   return parsed.href;
 }
 
-/** Returns true when `value` is strict base64 encoding of `expectedByteLength` raw bytes. */
+/** Returns true when `value` is strict canonical base64 encoding of `expectedByteLength` raw bytes. */
 export function isValidBase64ByteLength(value, expectedByteLength) {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
-  if (!trimmed || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return false;
-  return Buffer.from(trimmed, "base64").length === expectedByteLength;
+  if (!trimmed || trimmed.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return false;
+  const decoded = Buffer.from(trimmed, "base64");
+  return decoded.length === expectedByteLength && decoded.toString("base64") === trimmed;
 }
 
 /** Returns true when `value` is a base64-encoded 32-byte Ed25519 public key. */

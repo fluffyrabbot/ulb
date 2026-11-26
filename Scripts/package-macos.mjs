@@ -1,6 +1,8 @@
-// Builds Universal Like Button.app, signs it inside out with the Hardened Runtime, and
-// packages it into a compressed macOS disk image (.dmg). A release (`--release`) is signed
-// with Developer ID, notarized and stapled, and its Sparkle 2 appcast.xml is signed after
+// Builds Universal Like Button.app (or a parameterized Pro target via --repo-dir,
+// --project-name, --scheme, and --license-public-key), signs it inside out with the
+// Hardened Runtime, and packages it into a compressed macOS disk image (.dmg). A release
+// (`--release`) is signed with Developer ID, notarized and stapled, assessed via Gatekeeper
+// on both the `.dmg` and the mounted `.app`, and its Sparkle 2 appcast.xml is signed after
 // stapling, in the order of environment-configured Apple signing.
 //
 // Signing comes from the environment: APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID and
@@ -9,15 +11,16 @@
 //
 // Usage:
 //   node Scripts/package-macos.mjs [--release] [--configuration Debug|Release] [--skip-build] \
+//     [--repo-dir <path>] [--project-name <name>] [--scheme <name>] \
 //     [--derived-data <path>] [--app <app-path>] [--copyright "..."] \
-//     [--feed-url <https-url>] [--download-url <https-url>] \
+//     [--license-public-key <base64>] [--feed-url <https-url>] [--download-url <https-url>] \
 //     [--sign-update <path>] [--ed-key-file <path>] [--account <name>] \
 //     [--appcast-output <path>] [--output <dmg-path>]
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
+import { access, mkdtemp, mkdir, open, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,8 +29,12 @@ import { promisify } from "node:util";
 import {
   REPOSITORY_DIRECTORY,
   assertValidHttpsUrl,
+  isValidExtensionIdentifier,
+  isValidPublicEdKey,
   parseProjectMetadata,
+  readLicenseKeySetting,
   readProjectMetadata,
+  readStoreExtensionIdentifier,
 } from "./lib/projectMetadata.mjs";
 import { parseCommandLineOptions } from "./lib/commandLine.mjs";
 import {
@@ -41,7 +48,11 @@ import { findSparkleTool, generateAppcast } from "./generate-appcast.mjs";
 
 const execFileAsync = promisify(execFile);
 
-export { REPOSITORY_DIRECTORY, parseProjectMetadata };
+export { REPOSITORY_DIRECTORY, isValidPublicEdKey, parseProjectMetadata };
+
+const NESTED_BUNDLE_EXTENSIONS = new Set([".xpc", ".app", ".framework", ".appex", ".plugin", ".bundle"]);
+const BUNDLE_CODE_SUBDIRECTORIES = ["Frameworks", "PlugIns", "XPCServices", "Library", "MacOS"];
+const MACH_O_SIGNABLE_FILE_TYPES = new Set([2, 3, 6, 7, 8]); // MH_EXECUTE, MH_FVMLIB, MH_DYLIB, MH_DYLINKER, MH_BUNDLE
 
 /**
  * What stops a release for want of an update feed, each said as what to do: a release
@@ -67,6 +78,15 @@ export function releaseFeedProblems({ feedUrl, downloadUrl } = {}) {
   return problems;
 }
 
+/** What stops a release if the Chrome Web Store extension identifier is missing or malformed. */
+export function releaseStoreExtensionProblems(storeExtensionIdentifier) {
+  if (isValidExtensionIdentifier(storeExtensionIdentifier)) return [];
+  const current = storeExtensionIdentifier ? `"${storeExtensionIdentifier}"` : "nil";
+  return [
+    `Sources/LikeButtonHost/Host/BrowserIntegration.swift must define a 32-character [a-p] storeExtensionIdentifier for a release (currently ${current}).`,
+  ];
+}
+
 /** Builds the `xcodebuild` invocation arguments for a build signed as `signing` says. */
 export function buildXcodebuildArguments({
   project = path.join(REPOSITORY_DIRECTORY, "UniversalLikeButton.xcodeproj"),
@@ -76,6 +96,7 @@ export function buildXcodebuildArguments({
   signing,
   copyright,
   feedUrl,
+  licensePublicKey,
   quiet = true,
 }) {
   assert.ok(signing?.identity, "signing.identity is required: the application is never signed ad hoc");
@@ -98,6 +119,7 @@ export function buildXcodebuildArguments({
   if (signing.timestamp) buildArguments.push("OTHER_CODE_SIGN_FLAGS=--timestamp");
   if (copyright !== undefined && copyright !== null) buildArguments.push(`APP_COPYRIGHT=${copyright}`);
   if (feedUrl) buildArguments.push(`SPARKLE_FEED_URL=${feedUrl}`);
+  if (licensePublicKey) buildArguments.push(`ULB_LICENSE_PUBLIC_KEY=${licensePublicKey}`);
   buildArguments.push("build");
   return buildArguments;
 }
@@ -140,26 +162,6 @@ async function exists(targetPath) {
   }
 }
 
-/**
- * Signs the bundle innermost first: Sparkle's XPC services, Autoupdate, Updater.app and
- * framework (keeping the entitlements Sparkle gave them), the other code beside the main
- * executable (a Debug build's dylibs), then the application, and verifies the result.
- */
-async function signAppInsideOut(appPath, productName, signing) {
-  const frameworkPath = path.join(appPath, "Contents", "Frameworks", "Sparkle.framework");
-  for (const nestedTarget of sparkleInnerSigningOrder(frameworkPath)) {
-    assert.ok(await exists(nestedTarget), `Expected Sparkle component missing: ${nestedTarget}`);
-    await execFileAsync("codesign", codesignArguments(signing, nestedTarget, { preserveEntitlements: true }));
-  }
-  const executableDirectory = path.join(appPath, "Contents", "MacOS");
-  for (const entry of await readdir(executableDirectory)) {
-    if (entry === productName) continue;
-    await execFileAsync("codesign", codesignArguments(signing, path.join(executableDirectory, entry)));
-  }
-  await execFileAsync("codesign", codesignArguments(signing, appPath));
-  await execFileAsync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", appPath]);
-}
-
 /** Reads the string `key` of the built application's Info.plist. */
 async function infoPlistValue(appPath, key) {
   const { stdout } = await execFileAsync("plutil", [
@@ -171,6 +173,249 @@ async function infoPlistValue(appPath, key) {
     path.join(appPath, "Contents", "Info.plist"),
   ]);
   return stdout.trim();
+}
+
+/** Reads the string `key` of an `Info.plist` if defined, or returns `null` when the key is absent. */
+async function optionalPlistStringValue(plistPath, key) {
+  try {
+    const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plistPath]);
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+/** Returns `true` when `filePath` is a Mach-O executable, shared library, bundle binary, or Universal fat binary. */
+export async function isMachOFile(filePath) {
+  let handle;
+  try {
+    handle = await open(filePath, "r");
+    const buffer = Buffer.alloc(16);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead < 4) return false;
+    const magicBE = buffer.readUInt32BE(0);
+    const magicLE = buffer.readUInt32LE(0);
+    if (magicBE === 0xfeedface || magicBE === 0xfeedfacf) {
+      return bytesRead >= 16 && MACH_O_SIGNABLE_FILE_TYPES.has(buffer.readUInt32BE(12));
+    }
+    if (magicLE === 0xfeedface || magicLE === 0xfeedfacf) {
+      return bytesRead >= 16 && MACH_O_SIGNABLE_FILE_TYPES.has(buffer.readUInt32LE(12));
+    }
+    if (magicBE === 0xcafebabe || magicBE === 0xcafebabf) {
+      if (bytesRead < 8) return false;
+      const fatArchCount = buffer.readUInt32BE(4);
+      // Java .class files also start with 0xCAFEBABE, followed by minor + major (>= 45) version.
+      return fatArchCount >= 1 && fatArchCount <= 20;
+    }
+    if (magicLE === 0xcafebabe || magicLE === 0xcafebabf) {
+      if (bytesRead < 8) return false;
+      const fatArchCount = buffer.readUInt32LE(4);
+      return fatArchCount >= 1 && fatArchCount <= 20;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
+
+async function bundleExecutableName(bundlePath, fallbackName) {
+  const candidates = [
+    path.join(bundlePath, "Contents", "Info.plist"),
+    path.join(bundlePath, "Resources", "Info.plist"),
+    path.join(bundlePath, "Info.plist"),
+  ];
+  for (const plistPath of candidates) {
+    if (!(await exists(plistPath))) continue;
+    const value = await optionalPlistStringValue(plistPath, "CFBundleExecutable");
+    if (value) return value;
+  }
+  return fallbackName;
+}
+
+function isNestedBundleDirectory(entry) {
+  return entry.isDirectory() && NESTED_BUNDLE_EXTENSIONS.has(path.extname(entry.name));
+}
+
+function shouldPreserveTargetEntitlements(targetPath) {
+  const extension = path.extname(targetPath);
+  if (NESTED_BUNDLE_EXTENSIONS.has(extension)) return true;
+  return targetPath.split(path.sep).includes("Sparkle.framework");
+}
+
+/**
+ * Recursively discovers all nested `.xpc`, `.app`, `.framework`, `.appex`, `.plugin`, `.bundle`,
+ * `.dylib`, and Mach-O executables inside `Contents/{Frameworks,PlugIns,XPCServices,Library,MacOS}`
+ * of `appPath`, ordered deepest-first so inner code is always signed before enclosing bundles.
+ */
+export async function nestedSigningTargets(appPath, productName) {
+  const normalizedApp = path.resolve(appPath);
+  const discovered = [];
+
+  async function scanFrameworkDirectory(directoryPath, frameworkMainExecutableName, isVersionRoot) {
+    const entries = (await readdir(directoryPath, { withFileTypes: true })).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.name === "_CodeSignature") continue;
+      const entryPath = path.join(directoryPath, entry.name);
+      if (isNestedBundleDirectory(entry)) {
+        await collectInsideBundle(entryPath, null);
+        discovered.push(entryPath);
+      } else if (entry.isDirectory()) {
+        if (entry.name === "Versions") {
+          const versions = (await readdir(entryPath, { withFileTypes: true })).sort((a, b) =>
+            a.name.localeCompare(b.name),
+          );
+          for (const versionEntry of versions) {
+            if (versionEntry.isSymbolicLink() || !versionEntry.isDirectory()) continue;
+            const versionDir = path.join(entryPath, versionEntry.name);
+            const versionExec = await bundleExecutableName(versionDir, frameworkMainExecutableName);
+            await scanFrameworkDirectory(versionDir, versionExec, true);
+          }
+        } else {
+          await scanFrameworkDirectory(entryPath, frameworkMainExecutableName, false);
+        }
+      } else if (entry.isFile()) {
+        // The framework's own main shared library is signed when signing the `.framework` bundle.
+        if (isVersionRoot && entry.name === frameworkMainExecutableName) continue;
+        if (entry.name.endsWith(".dylib") || (await isMachOFile(entryPath))) {
+          discovered.push(entryPath);
+        }
+      }
+    }
+  }
+
+  async function scanBundleSubdirectory(directoryPath, mainExecutablePath) {
+    const entries = (await readdir(directoryPath, { withFileTypes: true })).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.name === "_CodeSignature") continue;
+      const entryPath = path.join(directoryPath, entry.name);
+      if (isNestedBundleDirectory(entry)) {
+        await collectInsideBundle(entryPath, null);
+        discovered.push(entryPath);
+      } else if (entry.isDirectory()) {
+        await scanBundleSubdirectory(entryPath, mainExecutablePath);
+      } else if (entry.isFile()) {
+        if (mainExecutablePath && entryPath === mainExecutablePath) continue;
+        if (entry.name.endsWith(".dylib") || (await isMachOFile(entryPath))) {
+          discovered.push(entryPath);
+        }
+      }
+    }
+  }
+
+  async function collectInsideBundle(bundlePath, explicitMainExecutableName) {
+    const extension = path.extname(bundlePath);
+    if (extension === ".framework") {
+      const frameworkExecName = await bundleExecutableName(bundlePath, path.basename(bundlePath, ".framework"));
+      await scanFrameworkDirectory(bundlePath, frameworkExecName, true);
+      return;
+    }
+
+    const fallbackName = explicitMainExecutableName ?? path.basename(bundlePath, extension);
+    const execName = await bundleExecutableName(bundlePath, fallbackName);
+    const contentsDir = path.join(bundlePath, "Contents");
+    if (await exists(contentsDir)) {
+      for (const subdir of BUNDLE_CODE_SUBDIRECTORIES) {
+        const subdirPath = path.join(contentsDir, subdir);
+        if (!(await exists(subdirPath))) continue;
+        const mainExecutablePath =
+          subdir === "MacOS" ? path.join(subdirPath, execName) : null;
+        await scanBundleSubdirectory(subdirPath, mainExecutablePath);
+        if (subdir === "MacOS" && explicitMainExecutableName && explicitMainExecutableName !== execName) {
+          // Ensure an overridden productName executable is never signed before its enclosing bundle.
+          const altPath = path.join(subdirPath, explicitMainExecutableName);
+          const index = discovered.indexOf(altPath);
+          if (index >= 0) discovered.splice(index, 1);
+        }
+      }
+    } else if (extension === ".bundle") {
+      await scanBundleSubdirectory(bundlePath, path.join(bundlePath, execName));
+    }
+  }
+
+  await collectInsideBundle(normalizedApp, productName);
+
+  const relativeComponents = (targetPath) => path.relative(normalizedApp, targetPath).split(path.sep);
+  return discovered
+    .sort((a, b) => {
+      const aParts = relativeComponents(a);
+      const bParts = relativeComponents(b);
+      if (bParts.length !== aParts.length) return bParts.length - aParts.length;
+      const aInMacOS = aParts[0] === "Contents" && aParts[1] === "MacOS" ? 1 : 0;
+      const bInMacOS = bParts[0] === "Contents" && bParts[1] === "MacOS" ? 1 : 0;
+      if (aInMacOS !== bInMacOS) return aInMacOS - bInMacOS;
+      const aIsBundle = NESTED_BUNDLE_EXTENSIONS.has(path.extname(a)) ? 1 : 0;
+      const bIsBundle = NESTED_BUNDLE_EXTENSIONS.has(path.extname(b)) ? 1 : 0;
+      if (aIsBundle !== bIsBundle) return aIsBundle - bIsBundle;
+      return a.localeCompare(b);
+    })
+    .map((targetPath) => ({
+      path: targetPath,
+      preserveEntitlements: shouldPreserveTargetEntitlements(targetPath),
+    }));
+}
+
+/**
+ * Signs the bundle innermost first: all nested `.xpc`, `.app`, `.framework`, `.appex`,
+ * `.plugin`, `.bundle`, `.dylib`, and Mach-O executables inside `Contents/{Frameworks,PlugIns,
+ * XPCServices,Library,MacOS}` deepest-first (preserving entitlements on Sparkle components
+ * and nested bundles), then the application bundle itself, and verifies with `--deep --strict`.
+ */
+async function signAppInsideOut(appPath, productName, signing) {
+  const frameworkPath = path.join(appPath, "Contents", "Frameworks", "Sparkle.framework");
+  for (const expectedSparkleTarget of sparkleInnerSigningOrder(frameworkPath)) {
+    assert.ok(await exists(expectedSparkleTarget), `Expected Sparkle component missing: ${expectedSparkleTarget}`);
+  }
+  const targets = await nestedSigningTargets(appPath, productName);
+  for (const target of targets) {
+    await execFileAsync(
+      "codesign",
+      codesignArguments(signing, target.path, { preserveEntitlements: target.preserveEntitlements }),
+    );
+  }
+  await execFileAsync("codesign", codesignArguments(signing, appPath));
+  await execFileAsync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", appPath]);
+}
+
+/** Validates `--license-public-key` and the built `Info.plist`'s `ULBLicensePublicKey`. */
+export function validateBuiltLicensePublicKey({ configuredLicensePublicKey, builtLicensePublicKey, release }) {
+  if (configuredLicensePublicKey !== undefined) {
+    assert.ok(
+      isValidPublicEdKey(configuredLicensePublicKey),
+      "--license-public-key must be a base64-encoded 32-byte Ed25519 public key",
+    );
+    assert.ok(
+      builtLicensePublicKey !== null && builtLicensePublicKey !== undefined,
+      "Built application's Info.plist does not define ULBLicensePublicKey",
+    );
+    assert.equal(
+      builtLicensePublicKey,
+      configuredLicensePublicKey.trim(),
+      "The built application's ULBLicensePublicKey does not match --license-public-key; build it again without --skip-build",
+    );
+  }
+  if (release && builtLicensePublicKey !== null && builtLicensePublicKey !== undefined) {
+    assert.ok(
+      configuredLicensePublicKey !== undefined,
+      "--license-public-key is required for a release when the built Info.plist defines ULBLicensePublicKey",
+    );
+    assert.ok(
+      isValidPublicEdKey(builtLicensePublicKey),
+      "The built application's ULBLicensePublicKey is not a valid base64-encoded 32-byte Ed25519 public key",
+    );
+    assert.equal(
+      builtLicensePublicKey,
+      configuredLicensePublicKey.trim(),
+      "The built application's ULBLicensePublicKey does not match --license-public-key",
+    );
+  }
 }
 
 /** Stops unless the Sparkle key in the login keychain is the one the application trusts. */
@@ -217,22 +462,40 @@ async function notarize(dmgPath, notaryProfile) {
  * Generates the Xcode project, builds `Universal Like Button.app`, signs it inside out
  * with the Hardened Runtime, and creates a compressed `.dmg`. A release also signs,
  * notarizes and staples the disk image, signs it for Sparkle and writes the appcast, and
- * assesses both with Gatekeeper.
+ * assesses both the `.dmg` and the mounted `.app` inside it with Gatekeeper.
  */
 export async function packageMacOS(options = {}) {
   const release = options.release === true;
   const configuration = options.configuration ?? "Release";
-  const derivedDataPath = path.resolve(options.derivedDataPath ?? path.join(REPOSITORY_DIRECTORY, "build"));
+  const repoDir = path.resolve(options.repoDir ?? REPOSITORY_DIRECTORY);
+  const projectName = options.projectName ?? "UniversalLikeButton";
+  const scheme = options.scheme ?? "UniversalLikeButton";
+  const licensePublicKey =
+    options.licensePublicKey !== undefined ? String(options.licensePublicKey).trim() : undefined;
+  const derivedDataPath = path.resolve(options.derivedDataPath ?? path.join(repoDir, "build"));
   const environment = options.environment ?? process.env;
 
-  const metadata = await readProjectMetadata(REPOSITORY_DIRECTORY);
+  assert.ok(projectName.trim().length > 0, "--project-name must not be empty");
+  assert.ok(scheme.trim().length > 0, "--scheme must not be empty");
+
+  const metadata = await readProjectMetadata(repoDir);
+  const licenseKeySetting = await readLicenseKeySetting(repoDir);
   const identities = await readCodeSigningIdentities();
   let signing;
   if (release) {
     // Everything a release needs from this Mac is checked before anything is built.
+    const storeExtensionIdentifier = await readStoreExtensionIdentifier(REPOSITORY_DIRECTORY);
+    const licenseProblems = [];
+    if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
+      licenseProblems.push("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
+    } else if (licenseKeySetting.defined && licensePublicKey === undefined) {
+      licenseProblems.push("--license-public-key is required for a release when project.yml defines ULB_LICENSE_PUBLIC_KEY.");
+    }
     const problems = [
       ...(configuration === "Release" ? [] : [`A release is built in the Release configuration, not ${configuration}.`]),
       ...releaseFeedProblems(options),
+      ...releaseStoreExtensionProblems(storeExtensionIdentifier),
+      ...licenseProblems,
       ...releaseSigningProblems({
         environment,
         identities,
@@ -244,23 +507,28 @@ export async function packageMacOS(options = {}) {
     }
     signing = releaseSigning({ environment, identities });
   } else {
+    if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
+      throw new Error("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
+    }
     if (options.feedUrl) assertValidHttpsUrl(options.feedUrl, "--feed-url");
     if (options.downloadUrl) assertValidHttpsUrl(options.downloadUrl, "--download-url");
     signing = developmentSigning({ environment, identities });
   }
 
   if (!options.skipBuild) {
-    await execFileAsync("xcodegen", ["generate"], { cwd: REPOSITORY_DIRECTORY });
+    await execFileAsync("xcodegen", ["generate"], { cwd: repoDir });
     const xcodebuildArguments = buildXcodebuildArguments({
-      project: path.join(REPOSITORY_DIRECTORY, "UniversalLikeButton.xcodeproj"),
+      project: path.join(repoDir, `${projectName}.xcodeproj`),
+      scheme,
       configuration,
       derivedDataPath,
       signing,
       copyright: options.copyright,
       feedUrl: options.feedUrl,
+      licensePublicKey,
       quiet: options.quiet ?? true,
     });
-    await execFileAsync("xcodebuild", xcodebuildArguments, { cwd: REPOSITORY_DIRECTORY, maxBuffer: 64 * 1024 * 1024 });
+    await execFileAsync("xcodebuild", xcodebuildArguments, { cwd: repoDir, maxBuffer: 64 * 1024 * 1024 });
   }
 
   const appPath = path.resolve(
@@ -279,6 +547,16 @@ export async function packageMacOS(options = {}) {
     metadata.sparklePublicEdKey,
     "The built application's SUPublicEDKey is not SPARKLE_PUBLIC_ED_KEY from project.yml",
   );
+  const builtLicensePublicKey = await optionalPlistStringValue(
+    path.join(appPath, "Contents", "Info.plist"),
+    "ULBLicensePublicKey",
+  );
+  validateBuiltLicensePublicKey({
+    configuredLicensePublicKey: licensePublicKey,
+    builtLicensePublicKey,
+    release,
+  });
+
   if (release) {
     assert.equal(
       await infoPlistValue(appPath, "SUFeedURL"),
@@ -294,8 +572,9 @@ export async function packageMacOS(options = {}) {
 
   await signAppInsideOut(appPath, metadata.productName, signing);
 
+  const dmgBaseName = metadata.productName.replace(/\s+/g, "") || projectName;
   const outputDmg = path.resolve(
-    options.output ?? path.join(REPOSITORY_DIRECTORY, "build", "release", `UniversalLikeButton-${metadata.version}.dmg`),
+    options.output ?? path.join(repoDir, "build", "release", `${dmgBaseName}-${metadata.version}.dmg`),
   );
   await mkdir(path.dirname(outputDmg), { recursive: true });
   await rm(outputDmg, { force: true });
@@ -347,18 +626,42 @@ export async function packageMacOS(options = {}) {
         undefined,
       edKeyFile: options.edKeyFile,
       account: options.account,
-      outputPath: options.appcastOutput,
+      outputPath: options.appcastOutput ?? path.join(repoDir, "build", "release", "appcast.xml"),
     });
   }
 
   if (release) {
-    await execFileAsync("spctl", ["--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", outputDmg]);
-    await execFileAsync("spctl", ["--assess", "--type", "execute", "--verbose", appPath]);
+    await execFileAsync("spctl", [
+      "--assess",
+      "--type",
+      "open",
+      "--context",
+      "context:primary-signature",
+      "--verbose",
+      outputDmg,
+    ]);
+    const mountDirectory = await mkdtemp(path.join(os.tmpdir(), "ulb-dmg-mount-"));
+    let mounted = false;
+    try {
+      await execFileAsync("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDirectory, outputDmg]);
+      mounted = true;
+      const mountedAppPath = path.join(mountDirectory, `${metadata.productName}.app`);
+      assert.ok(await exists(mountedAppPath), `Expected mounted app missing inside DMG: ${mountedAppPath}`);
+      await execFileAsync("spctl", ["--assess", "--type", "execute", "--verbose", mountedAppPath]);
+    } finally {
+      if (mounted) {
+        await execFileAsync("hdiutil", ["detach", mountDirectory]).catch(async () => {
+          await execFileAsync("hdiutil", ["detach", "-force", mountDirectory]).catch(() => {});
+        });
+      }
+      await rm(mountDirectory, { recursive: true, force: true });
+    }
   }
 
   return {
     outputDmg,
     appPath,
+    productName: metadata.productName,
     version: metadata.version,
     build: metadata.build,
     signingIdentity: signing.name,
@@ -373,9 +676,13 @@ export const COMMAND_LINE_OPTIONS = {
   release: { type: "boolean" },
   configuration: { type: "string" },
   "skip-build": { type: "boolean" },
+  "repo-dir": { type: "string" },
+  "project-name": { type: "string" },
+  scheme: { type: "string" },
   "derived-data": { type: "string", key: "derivedDataPath" },
   app: { type: "string", key: "appPath" },
   copyright: { type: "string" },
+  "license-public-key": { type: "string" },
   "feed-url": { type: "string" },
   "download-url": { type: "string" },
   "sign-update": { type: "string", key: "signUpdatePath" },
@@ -387,7 +694,8 @@ export const COMMAND_LINE_OPTIONS = {
 
 export const USAGE =
   "Usage: node Scripts/package-macos.mjs [--release] [--configuration Debug|Release] [--skip-build] " +
-  "[--derived-data <path>] [--app <app-path>] [--copyright <text>] " +
+  "[--repo-dir <path>] [--project-name <name>] [--scheme <name>] " +
+  "[--derived-data <path>] [--app <app-path>] [--copyright <text>] [--license-public-key <base64>] " +
   "[--feed-url <https-url>] [--download-url <https-url>] " +
   "[--sign-update <path>] [--ed-key-file <path>] [--account <name>] " +
   "[--appcast-output <path>] [--output <dmg-path>]\n" +
@@ -405,7 +713,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     process.exit(1);
   }
   console.log(
-    `Packaged Universal Like Button v${result.version} (${result.build}), signed by ${result.signingIdentity}\n` +
+    `Packaged ${result.productName} v${result.version} (${result.build}), signed by ${result.signingIdentity}\n` +
       `  dmg: ${result.outputDmg} (${result.byteLength} bytes)\n` +
       `  sha256: ${result.sha256}`,
   );
