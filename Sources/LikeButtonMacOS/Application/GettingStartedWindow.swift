@@ -80,6 +80,7 @@ struct GettingStartedView: View {
     let done: () -> Void
 
     @State private var copiedMCPCommand = false
+    @State private var copiedMCPJSON = false
 
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
@@ -242,30 +243,30 @@ struct GettingStartedView: View {
             locationStep(
                 number: 3,
                 extraNote: "Site recording is off, and the browser extension is optional for manual right-click saving.",
-                showsArchiveImport: false
+                showsArchiveImport: Self.showsArchiveImport(for: .manualFolders)
             )
         case .modelContextServer:
             mcpStep(number: 2)
             browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: true)
+            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .modelContextServer))
         case .browserAndImport:
             browserStep(number: 2, showsRecordingToggle: true)
             archiveImportStep(number: 3)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: false)
+            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .browserAndImport))
         case .clipboardAndReview:
             Step(number: 2, title: "Click to save your clipboard") {
                 Text("Clicking a reaction on the button saves the clipboard there with source application and page provenance noted. Press Command-R in the history for Review triage.")
                     .foregroundStyle(.secondary)
             }
             browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: false)
+            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .clipboardAndReview))
         case .visualCapture:
             Step(number: 2, title: "Drop images onto the vertical button") {
                 Text("The button sits vertically along the edge of your screen; drag images, links or files onto a reaction, or right-click images in the browser. History opens as a compact square grid by site.")
                     .foregroundStyle(.secondary)
             }
             browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: false)
+            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .visualCapture))
         case nil, .reactionsAndCard:
             dragStep(number: 2, description: "Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
             browserStep(number: 3, showsRecordingToggle: false)
@@ -274,7 +275,7 @@ struct GettingStartedView: View {
                     .foregroundStyle(.secondary)
                 Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
             }
-            locationStep(number: 5, extraNote: nil, showsArchiveImport: false)
+            locationStep(number: 5, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .reactionsAndCard))
         }
     }
 
@@ -308,23 +309,47 @@ struct GettingStartedView: View {
     }
 
     private func mcpStep(number: Int) -> some View {
-        let command = mcpCommand ?? Self.defaultMCPCommand()
+        let command = mcpCommand ?? Self.mcpCLICommand()
+        let jsonConfig = Self.mcpServersJSON(executablePath: Self.executablePath(from: mcpCommand))
         return Step(number: number, title: "Connect your AI assistant") {
             Text("Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.")
                 .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Text(command)
-                    .font(.caption.monospaced())
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                Button(copiedMCPCommand ? "Copied" : "Copy Command") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                    copiedMCPCommand = true
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Claude Code")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(command)
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    Button(copiedMCPCommand ? "Copied" : "Copy Command") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                        copiedMCPCommand = true
+                    }
+                }
+                Text("Claude Desktop / Cursor (`mcpServers`)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 8) {
+                    Text(jsonConfig)
+                        .font(.caption2.monospaced())
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    Button(copiedMCPJSON ? "Copied" : "Copy JSON") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(jsonConfig, forType: .string)
+                        copiedMCPJSON = true
+                    }
                 }
             }
         }
@@ -360,11 +385,55 @@ struct GettingStartedView: View {
         }
     }
 
-    private static func defaultMCPCommand() -> String {
-        if let path = Bundle.main.executablePath, !path.isEmpty {
-            return "\"\(path)\" serve-mcp"
+    static func showsArchiveImport(for emphasis: OnboardingEmphasis?) -> Bool {
+        switch emphasis {
+        case .modelContextServer, .clipboardAndReview: true
+        default: false
         }
-        return "Universal Like Button serve-mcp"
+    }
+
+    static func defaultMCPExecutablePath(executablePath: String? = Bundle.main.executablePath) -> String {
+        if let executablePath, !executablePath.isEmpty {
+            return executablePath
+        }
+        return "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button"
+    }
+
+    static func mcpCLICommand(executablePath: String? = Bundle.main.executablePath) -> String {
+        "claude mcp add universal-like-button -- \"\(defaultMCPExecutablePath(executablePath: executablePath))\" serve-mcp"
+    }
+
+    static func mcpServersJSON(executablePath: String? = Bundle.main.executablePath) -> String {
+        let payload: [String: Any] = [
+            "mcpServers": [
+                "universal-like-button": [
+                    "command": defaultMCPExecutablePath(executablePath: executablePath),
+                    "args": ["serve-mcp"],
+                ]
+            ]
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        ),
+            let text = String(data: data, encoding: .utf8)
+        else {
+            return ""
+        }
+        return text
+    }
+
+    private static func executablePath(from customCommand: String?) -> String? {
+        guard let customCommand else { return Bundle.main.executablePath }
+        let trimmed = customCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("\""),
+           let closingQuote = trimmed.dropFirst().firstIndex(of: "\"") {
+            return String(trimmed[trimmed.index(after: trimmed.startIndex)..<closingQuote])
+        }
+        if let firstToken = trimmed.split(whereSeparator: \.isWhitespace).first {
+            return String(firstToken)
+        }
+        return Bundle.main.executablePath
     }
 }
 

@@ -60,4 +60,267 @@ import LikeButtonCore
         #expect(controller.lastError != nil)
         #expect(controller.isImporting == false)
     }
+
+    @Test func linkIndexingDefaultsOffPersistsToHostSettingsAndRefreshesIndexingPolicy() async throws {
+        let temporary = try TemporaryStore()
+        let indexing = RecordingStoreIndexer()
+        let controller = ArchiveSettingsController(
+            store: temporary.store,
+            settings: temporary.settings,
+            indexing: indexing
+        )
+
+        #expect(controller.linkIndexingEnabled == false)
+        #expect(temporary.settings.read().linkIndexingEnabled == false)
+
+        controller.linkIndexingEnabled = true
+        #expect(controller.linkIndexingEnabled == true)
+        #expect(temporary.settings.read().linkIndexingEnabled == true)
+        try await waitUntil { await indexing.refreshPolicyCount == 1 }
+
+        // Setting the same value does not re-trigger policy refresh.
+        controller.linkIndexingEnabled = true
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await indexing.refreshPolicyCount == 1)
+
+        // Fresh controller observes persisted true.
+        let reloaded = ArchiveSettingsController(store: temporary.store, settings: temporary.settings, indexing: indexing)
+        #expect(reloaded.linkIndexingEnabled == true)
+
+        reloaded.linkIndexingEnabled = false
+        #expect(temporary.settings.read().linkIndexingEnabled == false)
+        try await waitUntil { await indexing.refreshPolicyCount == 2 }
+    }
+
+    @Test func controllerObservesLicenseAndIndexStatusAndRemovesObserversOnDeinit() async throws {
+        let temporary = try TemporaryStore()
+        let license = MutableLicenseProvider(isConfigured: true, status: .unlicensed)
+        let indexing = RecordingStoreIndexer(initialStatus: StoreIndexStatus(
+            isIndexing: false,
+            catalogItemCount: 10,
+            ocrIndexedCount: 4,
+            pendingOCRCount: 6,
+            linkIndexedCount: 1,
+            pendingLinkCount: 2
+        ))
+
+        var controller: ArchiveSettingsController? = ArchiveSettingsController(
+            store: temporary.store,
+            settings: temporary.settings,
+            indexing: indexing,
+            license: license
+        )
+        #expect(controller?.isLicensed == false)
+        #expect(license.observerCount == 1)
+        #expect(await indexing.observerCount == 1)
+
+        try license.activate(key: "VALID-KEY")
+        #expect(controller?.licenseStatus == .licensed(edition: "Pro v1", email: "user@example.com"))
+        #expect(controller?.isLicensed == true)
+
+        await indexing.emit(StoreIndexStatus(
+            isIndexing: true,
+            catalogItemCount: 12,
+            ocrIndexedCount: 7,
+            pendingOCRCount: 5,
+            linkIndexedCount: 2,
+            pendingLinkCount: 3
+        ))
+        try await waitUntil { controller?.indexStatus.isIndexing == true }
+        #expect(controller?.ocrIndexSummary == "7 indexed, 5 remaining")
+        #expect(controller?.linkIndexSummary == "2 indexed, 3 remaining")
+
+        controller = nil
+        #expect(license.observerCount == 0)
+        #expect(await indexing.observerCount == 0)
+    }
+
+    @Test func markdownExportRunsOffMainAndSurfacesReportsAndErrors() async throws {
+        let temporary = try TemporaryStore()
+        let like = try #require(temporary.store.reactions().first)
+        _ = try temporary.store.save(Capture(content: .text("Export me")), reaction: like, method: .drop)
+        let destination = temporary.directory.appending(path: "Vault", directoryHint: .isDirectory)
+
+        let unconfiguredController = ArchiveSettingsController(store: temporary.store)
+        unconfiguredController.selectExportDestination(destination)
+        await unconfiguredController.runMarkdownExport()
+        #expect(unconfiguredController.exportError == ProCapabilityError.unconfigured.localizedDescription)
+        #expect(unconfiguredController.lastExportReport == nil)
+        #expect(unconfiguredController.isExporting == false)
+
+        let exporter = MockMarkdownExporter()
+        let enrichment = StubEnrichmentReader()
+        let controller = ArchiveSettingsController(
+            store: temporary.store,
+            enrichment: enrichment,
+            markdownExport: exporter
+        )
+        #expect(controller.copyMediaOnExport == true)
+        controller.selectExportDestination(destination)
+        controller.copyMediaOnExport = false
+        await controller.runMarkdownExport()
+
+        #expect(exporter.lastCallWasMainThread == false)
+        #expect(exporter.lastCopyMedia == false)
+        #expect(exporter.lastItemCount == 1)
+        #expect(controller.lastExportReport == MarkdownExportReport(writtenCount: 1, mediaCopiedCount: 0, destinationDirectory: destination))
+        #expect(controller.exportResultSummary == "Exported 1 item to Vault.")
+        #expect(controller.exportError == nil)
+        #expect(controller.isExporting == false)
+
+        exporter.nextMediaCopiedCount = 2
+        controller.copyMediaOnExport = true
+        await controller.runMarkdownExport()
+        #expect(controller.exportResultSummary == "Exported 1 item and 2 media files to Vault.")
+
+        exporter.errorToThrow = CocoaError(.fileWriteNoPermission)
+        await controller.runMarkdownExport()
+        #expect(controller.exportError == CocoaError(.fileWriteNoPermission).localizedDescription)
+        #expect(controller.lastExportReport == nil)
+        #expect(controller.isExporting == false)
+    }
+
+    private func waitUntil(condition: @escaping @MainActor () async -> Bool) async throws {
+        for _ in 0..<50 {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("Timed out waiting for async condition.")
+    }
+}
+
+private enum MockLicenseError: Error, LocalizedError {
+    case invalid
+
+    var errorDescription: String? {
+        "License key signature is invalid."
+    }
+}
+
+private final class MutableLicenseProvider: LicenseProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    let isConfigured: Bool
+    private var currentStatus: LicenseStatus
+    private var observers: [UUID: @Sendable (LicenseStatus) -> Void] = [:]
+
+    init(isConfigured: Bool, status: LicenseStatus) {
+        self.isConfigured = isConfigured
+        self.currentStatus = status
+    }
+
+    var status: LicenseStatus { lock.withLock { currentStatus } }
+    var observerCount: Int { lock.withLock { observers.count } }
+
+    func preview(key: String) throws -> LicenseStatus {
+        guard key == "VALID-KEY" else { throw MockLicenseError.invalid }
+        return .licensed(edition: "Pro v1", email: "user@example.com")
+    }
+
+    @discardableResult
+    func activate(key: String) throws -> LicenseStatus {
+        let next = try preview(key: key)
+        let handlers: [@Sendable (LicenseStatus) -> Void] = lock.withLock {
+            currentStatus = next
+            return Array(observers.values)
+        }
+        for handler in handlers { handler(next) }
+        return next
+    }
+
+    func deactivate() throws {
+        let handlers: [@Sendable (LicenseStatus) -> Void] = lock.withLock {
+            currentStatus = .unlicensed
+            return Array(observers.values)
+        }
+        for handler in handlers { handler(.unlicensed) }
+    }
+
+    @discardableResult
+    func addStatusObserver(_ observer: @escaping @Sendable (LicenseStatus) -> Void) -> UUID {
+        let id = UUID()
+        lock.withLock { observers[id] = observer }
+        return id
+    }
+
+    func removeStatusObserver(_ id: UUID) {
+        lock.withLock { _ = observers.removeValue(forKey: id) }
+    }
+}
+
+private actor RecordingStoreIndexer: StoreIndexing {
+    private(set) var refreshPolicyCount = 0
+    private var status: StoreIndexStatus
+    private nonisolated(unsafe) var observers: [UUID: @Sendable (StoreIndexStatus) -> Void] = [:]
+    private let lock = NSLock()
+
+    init(initialStatus: StoreIndexStatus = .idle) {
+        self.status = initialStatus
+    }
+
+    var observerCount: Int { lock.withLock { observers.count } }
+    var currentStatus: StoreIndexStatus { status }
+
+    func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws {}
+    func pause() async {}
+    func resume() async {}
+    func stop() async {}
+
+    func refreshPolicy() async {
+        refreshPolicyCount += 1
+    }
+
+    func emit(_ next: StoreIndexStatus) {
+        status = next
+        let handlers = lock.withLock { Array(observers.values) }
+        for handler in handlers { handler(next) }
+    }
+
+    nonisolated func addStatusObserver(_ observer: @escaping @Sendable (StoreIndexStatus) -> Void) -> UUID {
+        let id = UUID()
+        lock.withLock { observers[id] = observer }
+        return id
+    }
+
+    nonisolated func removeStatusObserver(_ id: UUID) {
+        lock.withLock { _ = observers.removeValue(forKey: id) }
+    }
+}
+
+private struct StubEnrichmentReader: EnrichmentReading {
+    func ocrText(for itemID: ItemID) -> String? { nil }
+    func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
+}
+
+private final class MockMarkdownExporter: MarkdownExporting, @unchecked Sendable {
+    private let lock = NSLock()
+    var isAvailable: Bool = true
+    var nextMediaCopiedCount = 0
+    var errorToThrow: (any Error)?
+    private(set) var lastCallWasMainThread: Bool?
+    private(set) var lastCopyMedia: Bool?
+    private(set) var lastItemCount: Int?
+
+    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? { nil }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport {
+        let isMain = Thread.isMainThread
+        let (error, mediaCopiedCount) = lock.withLock {
+            lastCallWasMainThread = isMain
+            lastCopyMedia = copyMedia
+            lastItemCount = snapshot.items.count
+            return (errorToThrow, nextMediaCopiedCount)
+        }
+        if let error { throw error }
+        return MarkdownExportReport(
+            writtenCount: snapshot.items.count,
+            mediaCopiedCount: mediaCopiedCount,
+            destinationDirectory: destinationDirectory
+        )
+    }
 }

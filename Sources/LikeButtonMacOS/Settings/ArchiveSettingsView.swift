@@ -3,9 +3,34 @@ import LikeButtonCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Archive pane: a personal archive imported into the store's folders.
+/// The Import & Export pane: personal archive import, Markdown/Obsidian export, and
+/// opt-in content indexing controls.
 struct ArchiveSettingsView: View {
     @Bindable var controller: ArchiveSettingsController
+    private let externalLicense: (any LicenseProviding)?
+    @State private var observedExternalStatus: LicenseStatus?
+    @State private var externalObserverID: UUID?
+
+    init(controller: ArchiveSettingsController, license: (any LicenseProviding)? = nil) {
+        self.controller = controller
+        self.externalLicense = license
+    }
+
+    private var effectiveLicenseConfigured: Bool {
+        controller.license.isConfigured || (externalLicense?.isConfigured ?? false)
+    }
+
+    private var effectiveLicenseStatus: LicenseStatus {
+        if controller.license.isConfigured {
+            return controller.licenseStatus
+        }
+        return observedExternalStatus ?? externalLicense?.status ?? controller.licenseStatus
+    }
+
+    private var isLicensed: Bool {
+        if case .licensed = effectiveLicenseStatus { return true }
+        return false
+    }
 
     var body: some View {
         Form {
@@ -52,10 +77,116 @@ struct ArchiveSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+
+            if controller.markdownExport.isAvailable || (effectiveLicenseConfigured && effectiveLicenseStatus == .unlicensed) {
+                Section("Markdown & Obsidian Export") {
+                    if controller.markdownExport.isAvailable {
+                        LabeledContent {
+                            HStack(spacing: 8) {
+                                Button("Choose Folder…") {
+                                    chooseExportDestination()
+                                }
+                                .disabled(controller.isExporting)
+                                Button("Export to Markdown…") {
+                                    Task { await controller.runMarkdownExport() }
+                                }
+                                .disabled(controller.exportDestinationURL == nil || controller.isExporting)
+                            }
+                        } label: {
+                            Text("Destination folder")
+                            Text(controller.exportDestinationURL?.path(percentEncoded: false) ?? "No folder chosen")
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Toggle("Copy media files", isOn: $controller.copyMediaOnExport)
+                            .disabled(controller.isExporting)
+                        if controller.isExporting {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Exporting items to Markdown…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let result = controller.exportResultSummary {
+                            Text(result)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let error = controller.exportError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        Text("Markdown and Obsidian export, on-device OCR search, and opt-in saved link search unlock with a Pro license in Settings → General.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            if effectiveLicenseConfigured && isLicensed {
+                Section("Search & Indexing") {
+                    LabeledContent {
+                        Text(controller.ocrIndexSummary)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    } label: {
+                        Text("Images and PDFs")
+                        Text("Processed locally on this Mac using Apple Vision OCR. Never accesses the network.")
+                    }
+
+                    Toggle(isOn: $controller.linkIndexingEnabled) {
+                        Text("Index saved links and GitHub READMEs")
+                        Text("Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.")
+                    }
+
+                    if controller.linkIndexingEnabled || controller.indexStatus.linkIndexedCount > 0 || controller.indexStatus.pendingLinkCount > 0 {
+                        LabeledContent {
+                            Text(controller.linkIndexSummary)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        } label: {
+                            Text("Saved links")
+                        }
+                    }
+
+                    if controller.indexStatus.isIndexing {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Updating search index in background…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
+        .onAppear {
+            guard !controller.license.isConfigured, let externalLicense else { return }
+            observedExternalStatus = externalLicense.status
+            if externalObserverID == nil {
+                externalObserverID = externalLicense.addStatusObserver { nextStatus in
+                    deliverToMainActor {
+                        observedExternalStatus = nextStatus
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            if let externalObserverID, let externalLicense {
+                externalLicense.removeStatusObserver(externalObserverID)
+            }
+            externalObserverID = nil
+        }
     }
 
     private func chooseArchiveFile() {
@@ -69,5 +200,17 @@ struct ArchiveSettingsView: View {
         }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         controller.selectFile(url)
+    }
+
+    private func chooseExportDestination() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose a folder to write Markdown files into."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        controller.selectExportDestination(url)
     }
 }

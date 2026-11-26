@@ -16,7 +16,7 @@ enum SettingsPane: String, CaseIterable {
         case .reactions: "Reactions"
         case .browser: "Browser"
         case .rates: "Rates"
-        case .archive: "Archive"
+        case .archive: "Import & Export"
         }
     }
 
@@ -26,7 +26,7 @@ enum SettingsPane: String, CaseIterable {
         case .reactions: "face.smiling"
         case .browser: "globe"
         case .rates: "chart.xyaxis.line"
-        case .archive: "tray.and.arrow.down"
+        case .archive: "arrow.up.arrow.down"
         }
     }
 }
@@ -88,6 +88,9 @@ final class SettingsWindow: NSWindow {
         desktop: Desktop = .live,
         chooseReactions: @escaping () -> Void = {},
         showGettingStarted: (() -> Void)? = nil,
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        indexing: any StoreIndexing = NoOpStoreIndexer(),
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         unregisterFromBrowsers: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
@@ -103,7 +106,14 @@ final class SettingsWindow: NSWindow {
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
-        let archiveController = archiveController ?? ArchiveSettingsController(storeProvider: { catalog.store })
+        let archiveController = archiveController ?? ArchiveSettingsController(
+            storeProvider: { catalog.store },
+            settings: settings,
+            enrichment: enrichment,
+            indexing: indexing,
+            markdownExport: markdownExport,
+            license: license
+        )
         self.loginItemController = loginItemController
         self.updateController = updateController
         super.init(
@@ -133,6 +143,7 @@ final class SettingsWindow: NSWindow {
                         loginItem: loginItemController,
                         updates: updateController,
                         license: license,
+                        indexing: indexing,
                         isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                         showGettingStarted: showGettingStarted
                     ),
@@ -152,7 +163,13 @@ final class SettingsWindow: NSWindow {
             case .rates:
                 controller = hosting(RatesSettingsView(recording: recordingController, rates: rates), as: pane)
             case .archive:
-                controller = hosting(ArchiveSettingsView(controller: archiveController), as: pane)
+                controller = hosting(
+                    ArchiveSettingsView(
+                        controller: archiveController,
+                        license: archiveController.license.isConfigured ? nil : license
+                    ),
+                    as: pane
+                )
             }
             let item = NSTabViewItem(viewController: controller)
             item.label = pane.title

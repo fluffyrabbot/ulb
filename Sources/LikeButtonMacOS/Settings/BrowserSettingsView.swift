@@ -86,6 +86,15 @@ struct BrowserSettingsView: View {
     /// so they are told, where the browser is connected, and given the way out.
     static let noticeTitle = "Reactions you give on sites are recorded"
 
+    static func siteCaption(for site: ExternalReaction.Site) -> String? {
+        switch site {
+        case .reddit:
+            "Upvotes and saves work on both www.reddit.com and old.reddit.com."
+        default:
+            nil
+        }
+    }
+
     static var noticeText: String {
         let gestures = ExternalReaction.Gesture.allCases.map { $0.recordTitle.lowercased() }.formatted(.list(type: .and))
         let sites = ExternalReaction.Site.allCases.map(\.name).formatted(.list(type: .and))
@@ -156,13 +165,19 @@ struct BrowserSettingsView: View {
             // section to a site made a pane taller than a screen once there were six.
             Section {
                 ForEach(ExternalReaction.Site.allCases, id: \.self) { site in
-                    LabeledContent(site.name) {
+                    LabeledContent {
                         HStack(spacing: 16) {
                             ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
                                 Toggle(external.gesture.recordTitle, isOn: includes(external))
                                     .toggleStyle(.checkbox)
                                     .accessibilityLabel(external.recordTitle)
+                                    .accessibilityHint(external == .saveOnReddit ? "Records post saves on both www.reddit.com and old.reddit.com." : "")
                             }
+                        }
+                    } label: {
+                        Text(site.name)
+                        if let caption = Self.siteCaption(for: site) {
+                            Text(caption)
                         }
                     }
                 }

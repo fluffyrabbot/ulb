@@ -61,7 +61,7 @@ import LikeButtonHost
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
         let fixture = try Fixture()
         let window = fixture.window
-        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser", "Rates", "Archive"])
+        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser", "Rates", "Import & Export"])
         #expect(window.pane == .general)
         #expect(window.title == "General")
         let general = window.frame
@@ -85,7 +85,7 @@ import LikeButtonHost
         #expect(window.frame.width == general.width)
 
         window.pane = .archive
-        #expect(window.title == "Archive")
+        #expect(window.title == "Import & Export")
         #expect(window.frame.maxY == general.maxY)
         #expect(window.frame.width == general.width)
 
@@ -493,5 +493,319 @@ import LikeButtonHost
         try await settle(window) { !revealed.isEmpty }
         #expect(revealed == [[temporary.store.rootDirectory]])
         #expect(catalog.reactions == Reaction.standard)
+    }
+
+    @Test func importAndExportPaneUsesExpectedTitleAndSymbol() {
+        #expect(SettingsPane.archive.rawValue == "archive")
+        #expect(SettingsPane.archive.title == "Import & Export")
+        #expect(SettingsPane.archive.symbolName == "arrow.up.arrow.down")
+    }
+
+    @Test func licenseControllerReactsToPreviewActivateDeactivateAndExternalObservers() async throws {
+        let license = TestLicenseProvider(isConfigured: true, status: .unlicensed)
+        let indexing = TestStoreIndexer()
+
+        var controller: LicenseController? = LicenseController(license: license, indexing: indexing)
+        #expect(controller?.status == .unlicensed)
+        #expect(controller?.canActivate == false)
+        #expect(license.observerCount == 1)
+
+        controller?.beginActivation()
+        #expect(controller?.isShowingActivationSheet == true)
+
+        controller?.keyInput = "SECRET-INVALID-KEY"
+        #expect(controller?.previewedStatus == nil)
+        #expect(controller?.canActivate == false)
+        #expect(controller?.activationError == "The license key could not be verified.")
+        #expect(controller?.activationError?.contains("SECRET-INVALID-KEY") == false)
+
+        let pasteboard = temporaryPasteboard([(.string, Data("  VALID-ULB-KEY \n".utf8))])
+        controller?.pasteKeyFromPasteboard(pasteboard)
+        #expect(controller?.previewedStatus == .licensed(edition: "Pro v1", email: "buyer@example.com"))
+        #expect(controller?.activationError == nil)
+        #expect(controller?.canActivate == true)
+
+        #expect(controller?.activate() == true)
+        #expect(controller?.status == .licensed(edition: "Pro v1", email: "buyer@example.com"))
+        #expect(controller?.isShowingActivationSheet == false)
+        #expect(controller?.keyInput.isEmpty == true)
+        try await waitUntil { await indexing.refreshPolicyCount == 1 }
+
+        // External deactivation updates controller reactively through addStatusObserver.
+        try license.deactivate()
+        #expect(controller?.status == .unlicensed)
+
+        // External activation also propagates, and controller's own deactivate notifies indexing.
+        try license.activate(key: "VALID-ULB-KEY")
+        #expect(controller?.status == .licensed(edition: "Pro v1", email: "buyer@example.com"))
+        #expect(controller?.deactivate() == true)
+        #expect(controller?.status == .unlicensed)
+        try await waitUntil { await indexing.refreshPolicyCount == 2 }
+
+        controller = nil
+        #expect(license.observerCount == 0)
+    }
+
+    @Test func settingsWindowSupportsConfiguredUnlicensedAndLicensedProStates() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let clickController = ClickController(
+            preferences: preferences, captureController: CaptureController(store: temporary.store)
+        )
+        let license = TestLicenseProvider(isConfigured: true, status: .unlicensed)
+        let indexing = TestStoreIndexer(initialStatus: StoreIndexStatus(
+            isIndexing: false,
+            catalogItemCount: 5,
+            ocrIndexedCount: 3,
+            pendingOCRCount: 2,
+            linkIndexedCount: 1,
+            pendingLinkCount: 0
+        ))
+        let markdownExport = TestMarkdownExporter(license: license)
+
+        let window = SettingsWindow(
+            catalog: catalog,
+            clickController: clickController,
+            license: license,
+            enrichment: TestEnrichmentReader(),
+            indexing: indexing,
+            markdownExport: markdownExport
+        ) {
+            BrowserIntegration.Installation(browserNames: ["Google Chrome"])
+        }
+        defer { window.close() }
+
+        window.pane = .general
+        try await settle(window)
+        _ = try render(window, named: "settings-general-unlicensed")
+
+        window.pane = .archive
+        try await settle(window)
+        let unlicensedArchiveHeight = window.frame.height
+        _ = try render(window, named: "settings-archive-unlicensed")
+
+        try license.activate(key: "VALID-ULB-KEY")
+        try await settle(window) { window.frame.height != unlicensedArchiveHeight }
+        #expect(window.frame.height != unlicensedArchiveHeight)
+        _ = try render(window, named: "settings-archive-licensed")
+
+        window.pane = .general
+        try await settle(window)
+        _ = try render(window, named: "settings-general-licensed")
+
+        #expect(GeneralSettingsView.proPageAddress.scheme == "https")
+        #expect(GeneralSettingsView.proPageAddress.fragment == "pro")
+        #expect(GeneralSettingsView.licenseStatusLabel(.openSource) == "Open Source")
+        #expect(GeneralSettingsView.licenseStatusLabel(.unlicensed) == "Not activated")
+        #expect(GeneralSettingsView.licenseStatusLabel(.licensed(edition: "Pro v1", email: "a@b.com")) == "Pro v1 · a@b.com")
+    }
+
+    @Test func browserSettingsViewDocumentsFullRedditSaveSupport() {
+        #expect(BrowserSettingsView.siteCaption(for: .reddit)?.contains("www.reddit.com") == true)
+        #expect(BrowserSettingsView.siteCaption(for: .reddit)?.contains("old.reddit.com") == true)
+        #expect(BrowserSettingsView.siteCaption(for: .x) == nil)
+    }
+
+    @Test func gettingStartedProvidesMCPJSONConfigAndArchiveImportForResearchQueue() throws {
+        let executable = "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button"
+        #expect(
+            GettingStartedView.mcpCLICommand(executablePath: executable)
+                == #"claude mcp add universal-like-button -- "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp"#
+        )
+
+        let jsonText = GettingStartedView.mcpServersJSON(executablePath: executable)
+        let jsonData = try #require(jsonText.data(using: .utf8))
+        let decoded = try #require(try JSONSerialization.jsonObject(with: jsonData) as? [String: Any])
+        let servers = try #require(decoded["mcpServers"] as? [String: Any])
+        let ulbServer = try #require(servers["universal-like-button"] as? [String: Any])
+        #expect(ulbServer["command"] as? String == executable)
+        #expect(ulbServer["args"] as? [String] == ["serve-mcp"])
+
+        #expect(GettingStartedView.showsArchiveImport(for: .clipboardAndReview) == true)
+        #expect(GettingStartedView.showsArchiveImport(for: .modelContextServer) == true)
+        #expect(GettingStartedView.showsArchiveImport(for: .manualFolders) == false)
+        #expect(GettingStartedView.showsArchiveImport(for: .browserAndImport) == false)
+        #expect(GettingStartedView.showsArchiveImport(for: .visualCapture) == false)
+        #expect(GettingStartedView.showsArchiveImport(for: .reactionsAndCard) == false)
+
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let capture = CaptureController(store: temporary.store)
+        let clickController = ClickController(preferences: preferences, captureController: capture)
+        let buttonOrientation = OrientationController.button(preferences)
+        let recording = RecordingController(settings: temporary.settings, preferences: preferences)
+        let clipboardOrigin = ClipboardOriginController(settings: temporary.settings)
+        defer { clipboardOrigin.stop() }
+        let history = History(store: temporary.store, catalog: catalog, preferences: preferences)
+        let profileController = ArchiveProfileController(
+            catalog: catalog,
+            clickController: clickController,
+            buttonOrientation: buttonOrientation,
+            recordingController: recording,
+            clipboardOrigin: clipboardOrigin,
+            history: history,
+            preferences: preferences,
+            setButtonVisible: { _ in }
+        )
+        let connection = BrowserConnection(settings: temporary.settings, registration: .registered(["Google Chrome"])) {
+            BrowserIntegration.Installation()
+        }
+        let storeLocation = StoreLocationController(
+            directory: temporary.store.rootDirectory,
+            setting: StoreLocationSetting(settings: temporary.settings)
+        )
+
+        let researchProfile = try #require(ArchiveProfile.profile(identifiedBy: "research-queue"))
+        #expect(profileController.apply(researchProfile))
+        let researchWindow = GettingStartedWindow(
+            catalog: catalog,
+            chooseReactions: {},
+            connection: connection,
+            recording: recording,
+            storeLocation: storeLocation,
+            profileController: profileController,
+            openArchiveSettings: {}
+        )
+        defer { researchWindow.close() }
+        let researchContent = try #require(researchWindow.contentView)
+        researchContent.layoutSubtreeIfNeeded()
+        #expect(researchContent.fittingSize.width == GettingStartedView.width)
+        #expect(researchContent.fittingSize.height > 300)
+
+        let devProfile = try #require(ArchiveProfile.profile(identifiedBy: "developer-memory"))
+        #expect(profileController.apply(devProfile))
+        let devWindow = GettingStartedWindow(
+            catalog: catalog,
+            chooseReactions: {},
+            connection: connection,
+            recording: recording,
+            storeLocation: storeLocation,
+            profileController: profileController,
+            openArchiveSettings: {}
+        )
+        defer { devWindow.close() }
+        let devContent = try #require(devWindow.contentView)
+        devContent.layoutSubtreeIfNeeded()
+        #expect(devContent.fittingSize.width == GettingStartedView.width)
+        #expect(devContent.fittingSize.height > 300)
+    }
+
+    private func waitUntil(condition: @escaping @Sendable () async -> Bool) async throws {
+        for _ in 0..<50 {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("Timed out waiting for async condition.")
+    }
+}
+
+private enum TestLicenseFailure: Error, LocalizedError {
+    case invalid
+
+    var errorDescription: String? {
+        "The license key could not be verified."
+    }
+}
+
+private final class TestLicenseProvider: LicenseProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    let isConfigured: Bool
+    private var currentStatus: LicenseStatus
+    private var observers: [UUID: @Sendable (LicenseStatus) -> Void] = [:]
+
+    init(isConfigured: Bool, status: LicenseStatus) {
+        self.isConfigured = isConfigured
+        self.currentStatus = status
+    }
+
+    var status: LicenseStatus { lock.withLock { currentStatus } }
+    var observerCount: Int { lock.withLock { observers.count } }
+
+    func preview(key: String) throws -> LicenseStatus {
+        guard key == "VALID-ULB-KEY" else { throw TestLicenseFailure.invalid }
+        return .licensed(edition: "Pro v1", email: "buyer@example.com")
+    }
+
+    @discardableResult
+    func activate(key: String) throws -> LicenseStatus {
+        let next = try preview(key: key)
+        let handlers: [@Sendable (LicenseStatus) -> Void] = lock.withLock {
+            currentStatus = next
+            return Array(observers.values)
+        }
+        for handler in handlers { handler(next) }
+        return next
+    }
+
+    func deactivate() throws {
+        let handlers: [@Sendable (LicenseStatus) -> Void] = lock.withLock {
+            currentStatus = .unlicensed
+            return Array(observers.values)
+        }
+        for handler in handlers { handler(.unlicensed) }
+    }
+
+    @discardableResult
+    func addStatusObserver(_ observer: @escaping @Sendable (LicenseStatus) -> Void) -> UUID {
+        let id = UUID()
+        lock.withLock { observers[id] = observer }
+        return id
+    }
+
+    func removeStatusObserver(_ id: UUID) {
+        lock.withLock { _ = observers.removeValue(forKey: id) }
+    }
+}
+
+private actor TestStoreIndexer: StoreIndexing {
+    private(set) var refreshPolicyCount = 0
+    private var status: StoreIndexStatus
+
+    init(initialStatus: StoreIndexStatus = .idle) {
+        self.status = initialStatus
+    }
+
+    var currentStatus: StoreIndexStatus { status }
+    func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws {}
+    func pause() async {}
+    func resume() async {}
+    func stop() async {}
+
+    func refreshPolicy() async {
+        refreshPolicyCount += 1
+    }
+}
+
+private struct TestEnrichmentReader: EnrichmentReading {
+    func ocrText(for itemID: ItemID) -> String? { nil }
+    func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
+}
+
+private final class TestMarkdownExporter: MarkdownExporting, @unchecked Sendable {
+    private let license: TestLicenseProvider
+
+    init(license: TestLicenseProvider) {
+        self.license = license
+    }
+
+    var isAvailable: Bool {
+        if case .licensed = license.status { return true }
+        return false
+    }
+
+    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? { nil }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport {
+        MarkdownExportReport(writtenCount: snapshot.items.count, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
     }
 }
