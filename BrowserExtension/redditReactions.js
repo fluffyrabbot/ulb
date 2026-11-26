@@ -229,67 +229,96 @@
     };
   }
 
+  const POST = "shreddit-post, .thing.link";
+
+  function extractPost(post) {
+    if (!post) return null;
+    if (post.localName === "shreddit-post") {
+      return subject(
+        post.getAttribute("permalink"),
+        post.getAttribute("post-title"),
+        post.getAttribute("subreddit-prefixed-name"),
+        post,
+        post.getAttribute("post-type") === "image" ? pictureAt(post.getAttribute("content-href")) : [],
+        wordsOf(post.querySelector("[slot='text-body']")),
+      );
+    }
+    if (post.matches?.(".thing.link")) {
+      return subject(
+        post.dataset.permalink,
+        post.querySelector("a.title")?.textContent,
+        post.dataset.subredditPrefixed,
+        post,
+        pictureAt(post.dataset.url),
+        wordsOf(post.querySelector(".expando .usertext-body")),
+      );
+    }
+    return null;
+  }
+
+  const gestures = [
+    {
+      externalReaction: "reddit-upvote",
+      isControl: (element) =>
+        (element.matches("button[upvote]") && Boolean(currentPostOf(element))) ||
+        (element.matches(".arrow.up, .arrow.upmod") && Boolean(oldRedditPostOf(element))),
+      controlIn: (post) =>
+        !post
+          ? null
+          : (post.localName === "shreddit-post" ? findControlInShadowTree(post, (element) => element.matches("button[upvote]")) : null) ??
+            post.querySelector(".midcol .arrow.up, .midcol .arrow.upmod"),
+      isGiven(control) {
+        if (currentPostOf(control)) {
+          return control.hasAttribute("aria-pressed") ? control.getAttribute("aria-pressed") === "true" : null;
+        }
+        const vote = oldRedditPostOf(control)?.querySelector(".midcol");
+        if (!vote) return null;
+        if (vote.classList.contains("likes")) return true;
+        return vote.classList.contains("unvoted") || vote.classList.contains("dislikes") ? false : null;
+      },
+    },
+    {
+      externalReaction: "reddit-save",
+      isControl: (element) =>
+        isCurrentSaveControl(element) || (element.matches("li.save-button a") && Boolean(oldRedditPostOf(element))),
+      controlIn: (post) =>
+        !post
+          ? null
+          : (post.localName === "shreddit-post" ? findCurrentSaveControlIn(post) : null) ?? post.querySelector("li.save-button a"),
+      isGiven: (control) =>
+        currentPostOf(control) ? currentSaveState(control) : (oldRedditPostOf(control)?.classList.contains("saved") ?? null),
+    },
+  ];
+
+  (globalThis.universalLikeButtonSiteExtractors ??= {}).reddit = {
+    identifier: "reddit",
+    postSelector: POST,
+    extractPost,
+    gestures: Object.fromEntries(
+      gestures.map((each) => [
+        each.externalReaction,
+        {
+          controlIn: each.controlIn,
+          isGivenIn(post) {
+            const control = each.controlIn(post);
+            return control ? each.isGiven(control) : null;
+          },
+        },
+      ]),
+    ),
+  };
+
   globalThis.watchExternalReactions({
     identifier: "reddit",
     // A post is counted where it is listed, in either layout, by the address its reactions are given to.
     posts: {
-      selector: "shreddit-post, .thing.link",
+      selector: POST,
       addressOf(post) {
         const path = post.localName === "shreddit-post" ? post.getAttribute("permalink") : post.dataset.permalink;
         return subject(path, "", "", post, [], "")?.address ?? null;
       },
     },
-    gestures: [
-      {
-        externalReaction: "reddit-upvote",
-        isControl: (element) =>
-          (element.matches("button[upvote]") && Boolean(currentPostOf(element))) ||
-          (element.matches(".arrow.up, .arrow.upmod") && Boolean(oldRedditPostOf(element))),
-        controlIn: (post) =>
-          (post.localName === "shreddit-post" ? findControlInShadowTree(post, (element) => element.matches("button[upvote]")) : null) ??
-          post.querySelector(".midcol .arrow.up, .midcol .arrow.upmod"),
-        isGiven(control) {
-          if (currentPostOf(control)) {
-            return control.hasAttribute("aria-pressed") ? control.getAttribute("aria-pressed") === "true" : null;
-          }
-          const vote = oldRedditPostOf(control)?.querySelector(".midcol");
-          if (!vote) return null;
-          if (vote.classList.contains("likes")) return true;
-          return vote.classList.contains("unvoted") || vote.classList.contains("dislikes") ? false : null;
-        },
-      },
-      {
-        externalReaction: "reddit-save",
-        isControl: (element) =>
-          isCurrentSaveControl(element) || (element.matches("li.save-button a") && Boolean(oldRedditPostOf(element))),
-        controlIn: (post) =>
-          (post.localName === "shreddit-post" ? findCurrentSaveControlIn(post) : null) ?? post.querySelector("li.save-button a"),
-        isGiven: (control) =>
-          currentPostOf(control) ? currentSaveState(control) : (oldRedditPostOf(control)?.classList.contains("saved") ?? null),
-      },
-    ],
-    subjectOf(control) {
-      const current = currentPostOf(control);
-      if (current) {
-        return subject(
-          current.getAttribute("permalink"),
-          current.getAttribute("post-title"),
-          current.getAttribute("subreddit-prefixed-name"),
-          current,
-          current.getAttribute("post-type") === "image" ? pictureAt(current.getAttribute("content-href")) : [],
-          wordsOf(current.querySelector("[slot='text-body']")),
-        );
-      }
-      const oldPost = oldRedditPostOf(control);
-      if (!oldPost) return null;
-      return subject(
-        oldPost.dataset.permalink,
-        oldPost.querySelector("a.title")?.textContent,
-        oldPost.dataset.subredditPrefixed,
-        oldPost,
-        pictureAt(oldPost.dataset.url),
-        wordsOf(oldPost.querySelector(".expando .usertext-body")),
-      );
-    },
+    gestures,
+    subjectOf: (control) => extractPost(currentPostOf(control) ?? oldRedditPostOf(control)),
   });
 })();

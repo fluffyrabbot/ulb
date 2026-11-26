@@ -65,56 +65,90 @@
     return item?.querySelector(PIN_LINK) ? item : null;
   }
 
+  const POST = "[data-test-id='closeup-body'], [data-test-id='pin'], [data-test-id='pinWrapper'], [data-grid-item='true']";
+
+  function isListedPinRoot(element) {
+    if (!element || element.closest(CLOSEUP)) return false;
+    if (element.matches("[data-test-id='pin'], [data-test-id='pinWrapper']")) return true;
+    if (element.matches("[data-grid-item='true']")) return !element.querySelector(CLOSEUP);
+    return false;
+  }
+
+  function extractPost(post) {
+    const listed = isListedPinRoot(post) ? post : null;
+    let number;
+    let image;
+    let title;
+    let scope = listed;
+    if (listed) {
+      // Some pins in a list link to no page of their own, and are not recorded.
+      const link = [...listed.querySelectorAll(PIN_LINK)].find((each) => {
+        const url = parseURL(each.getAttribute("href"), location.href);
+        return url && pinNumber(url.pathname);
+      });
+      if (!link) return null;
+      const linkURL = parseURL(link.getAttribute("href"), location.href);
+      number = linkURL ? pinNumber(linkURL.pathname) : null;
+      if (!number) return null;
+      image = listed.querySelector("img");
+      // The link says the pin's title and that it leads to the pin's page.
+      title = collapsed(link.getAttribute("aria-label")).replace(/ pin page$/i, "") || collapsed(image?.alt);
+    } else {
+      number = pinNumber(location.pathname);
+      if (!number) return null;
+      scope = post?.closest?.(CLOSEUP) ?? post ?? document.body;
+      image = scope.querySelector(CLOSEUP_IMAGE);
+      // A pin without a title leaves the page's, after a count of what is new.
+      title =
+        collapsed(scope.querySelector("[data-test-id='pinTitle']")?.textContent) ||
+        collapsed(document.title.replace(/^\(\d+\+?\)\s*/, ""));
+    }
+    return {
+      address: `https://www.pinterest.com/pin/${number}/`,
+      title: title ? shortened(title, MAXIMUM_TEXT_LENGTH) : "Pin on Pinterest",
+      scope,
+      media: [pictureAddress(image)].filter(Boolean).map((address) => ({ kind: "image", address })),
+    };
+  }
+
+  const gestures = [
+    {
+      externalReaction: "pinterest-save",
+      isControl: (element) => element.matches("button, [role='button']") && Boolean(element.closest(NAMED)),
+      controlIn: (scope) =>
+        scope?.querySelector(`${NAMED} button, ${NAMED} [role='button'], button${NAMED}, [role='button']${NAMED}`) ?? null,
+      isGiven(control) {
+        const says = collapsed(control.textContent);
+        if (says === "Saved") return true;
+        return says === "Save" ? false : null;
+      },
+    },
+  ];
+
+  (globalThis.universalLikeButtonSiteExtractors ??= {}).pinterest = {
+    identifier: "pinterest",
+    postSelector: POST,
+    extractPost,
+    gestures: Object.fromEntries(
+      gestures.map((each) => [
+        each.externalReaction,
+        {
+          controlIn: each.controlIn,
+          isGivenIn(post) {
+            const control = each.controlIn(post);
+            return control ? each.isGiven(control) : null;
+          },
+        },
+      ]),
+    ),
+  };
+
   globalThis.watchExternalReactions({
     // The control changes over once Pinterest has answered.
     settleDelay: 2000,
-    gestures: [
-      {
-        externalReaction: "pinterest-save",
-        isControl: (element) => element.matches("button, [role='button']") && Boolean(element.closest(NAMED)),
-        controlIn: (scope) => scope.querySelector(`${NAMED} button, ${NAMED} [role='button'], button${NAMED}, [role='button']${NAMED}`),
-        isGiven(control) {
-          const says = collapsed(control.textContent);
-          if (says === "Saved") return true;
-          return says === "Save" ? false : null;
-        },
-      },
-    ],
+    gestures,
     subjectOf(control) {
-      const listed = listedPin(control);
-      let number;
-      let image;
-      let title;
-      let scope = listed;
-      if (listed) {
-        // Some pins in a list link to no page of their own, and are not recorded.
-        const link = [...listed.querySelectorAll(PIN_LINK)].find((each) => {
-          const url = parseURL(each.getAttribute("href"), location.href);
-          return url && pinNumber(url.pathname);
-        });
-        if (!link) return null;
-        const linkURL = parseURL(link.getAttribute("href"), location.href);
-        number = linkURL ? pinNumber(linkURL.pathname) : null;
-        if (!number) return null;
-        image = listed.querySelector("img");
-        // The link says the pin's title and that it leads to the pin's page.
-        title = collapsed(link.getAttribute("aria-label")).replace(/ pin page$/i, "") || collapsed(image?.alt);
-      } else {
-        number = pinNumber(location.pathname);
-        if (!number) return null;
-        scope = control.closest(CLOSEUP) ?? document.body;
-        image = scope.querySelector(CLOSEUP_IMAGE);
-        // A pin without a title leaves the page's, after a count of what is new.
-        title =
-          collapsed(scope.querySelector("[data-test-id='pinTitle']")?.textContent) ||
-          collapsed(document.title.replace(/^\(\d+\+?\)\s*/, ""));
-      }
-      return {
-        address: `https://www.pinterest.com/pin/${number}/`,
-        title: title ? shortened(title, MAXIMUM_TEXT_LENGTH) : "Pin on Pinterest",
-        scope,
-        media: [pictureAddress(image)].filter(Boolean).map((address) => ({ kind: "image", address })),
-      };
+      return extractPost(listedPin(control) ?? control.closest(CLOSEUP) ?? document.body);
     },
   });
 })();

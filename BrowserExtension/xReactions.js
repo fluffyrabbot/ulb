@@ -10,6 +10,8 @@
   const { wordsOf } = globalThis.externalReactionText;
   const { isXMediaImage, pathOfPost, pagePostPath, videoDescriptor } = globalThis.xDom;
 
+  const POST = "article";
+
   /**
    * A gesture on X: the names the earlier layout gives its control when the reaction is
    * not given and when it is, how the control's icon is named, what the control says in
@@ -28,7 +30,7 @@
       externalReaction,
       key,
       isControl,
-      controlIn: (post) => [...post.querySelectorAll(`${earlier}, button[aria-pressed]`)].find(isControl) ?? null,
+      controlIn: (post) => (post ? ([...post.querySelectorAll(`${earlier}, button[aria-pressed]`)].find(isControl) ?? null) : null),
       isGiven(control) {
         const name = control.getAttribute("data-testid");
         if (name === given) return true;
@@ -89,41 +91,62 @@
     return media;
   }
 
+  function extractPost(post) {
+    const path = post ? pathOfPost(post) : pagePostPath();
+    if (!path) return null;
+    return {
+      address: `https://x.com${path}`,
+      // A post shown alone, outside any list, is the one the page is titled for.
+      title: post ? titleOfPost(post, path) : collapsed(document.title.replace(/ \/ X$/, "")),
+      scope: post ?? null,
+      media: post ? mediaOfPost(post, path.split("/")[3]) : [],
+      words: post ? wordsOf(textOf(post)) : "",
+    };
+  }
+
+  const gestures = [
+    gesture({ externalReaction: "x-like", notGiven: "like", given: "unlike", icon: "#icon-heart", label: /\bLiked?$/, key: "l" }),
+    gesture({
+      externalReaction: "x-bookmark",
+      notGiven: "bookmark",
+      given: "removeBookmark",
+      icon: "#icon-bookmark",
+      label: /\bBookmark(ed)?$/,
+      key: "b",
+    }),
+  ];
+
+  (globalThis.universalLikeButtonSiteExtractors ??= {}).x = {
+    identifier: "x",
+    postSelector: POST,
+    extractPost,
+    gestures: Object.fromEntries(
+      gestures.map((each) => [
+        each.externalReaction,
+        {
+          controlIn: each.controlIn,
+          isGivenIn(post) {
+            const control = each.controlIn(post);
+            return control ? each.isGiven(control) : null;
+          },
+        },
+      ]),
+    ),
+  };
+
   globalThis.watchExternalReactions({
     identifier: "x",
     // Each post in a list, and the one a post's page is of, is an `article`.
     posts: {
-      selector: "article",
+      selector: POST,
       addressOf(post) {
         const path = pathOfPost(post);
         return path ? `https://x.com${path}` : null;
       },
     },
-    gestures: [
-      gesture({ externalReaction: "x-like", notGiven: "like", given: "unlike", icon: "#icon-heart", label: /\bLiked?$/, key: "l" }),
-      gesture({
-        externalReaction: "x-bookmark",
-        notGiven: "bookmark",
-        given: "removeBookmark",
-        icon: "#icon-bookmark",
-        label: /\bBookmark(ed)?$/,
-        key: "b",
-      }),
-    ],
-    subjectOf(control) {
-      const post = control.closest("article");
-      const path = post ? pathOfPost(post) : pagePostPath();
-      if (!path) return null;
-      return {
-        address: `https://x.com${path}`,
-        // A post shown alone, outside any list, is the one the page is titled for.
-        title: post ? titleOfPost(post, path) : collapsed(document.title.replace(/ \/ X$/, "")),
-        scope: post,
-        media: post ? mediaOfPost(post, path.split("/")[3]) : [],
-        words: post ? wordsOf(textOf(post)) : "",
-      };
-    },
+    gestures,
+    subjectOf: (control) => extractPost(control.closest(POST)),
     // X's keys act on the post that has the keyboard's attention: L likes it, B bookmarks it.
-    keyScope: () => document.activeElement?.closest?.("article"),
+    keyScope: () => document.activeElement?.closest?.(POST),
   });
 })();

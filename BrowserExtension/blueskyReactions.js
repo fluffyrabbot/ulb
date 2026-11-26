@@ -27,7 +27,7 @@
     return {
       externalReaction,
       isControl: (element) => element.matches(selector),
-      controlIn: (post) => post.querySelector(selector),
+      controlIn: (post) => post?.querySelector(selector) ?? null,
       isGiven(control) {
         const label = collapsed(control.getAttribute("aria-label"));
         const saysGiven = givenPatterns.some((pattern) => pattern.test(label));
@@ -98,6 +98,41 @@
     return media;
   }
 
+  function extractPost(post) {
+    const path = post ? pathOfPost(post) : null;
+    if (!path) return null;
+    return {
+      address: `https://bsky.app${path}`,
+      title: titleOfPost(post, path.split("/")[2]),
+      scope: post,
+      media: mediaOfPost(post),
+      words: wordsOf(post.querySelector("[data-testid='postText']")),
+    };
+  }
+
+  const gestures = [
+    gesture("bluesky-like", "likeBtn", globalThis.blueskyLabels?.like, /^Like\b/, /^Unlike\b/),
+    gesture("bluesky-save", "postBookmarkBtn", globalThis.blueskyLabels?.save, /^Add to saved\b/, /^Remove from saved\b/),
+  ];
+
+  (globalThis.universalLikeButtonSiteExtractors ??= {}).bluesky = {
+    identifier: "bluesky",
+    postSelector: POST,
+    extractPost,
+    gestures: Object.fromEntries(
+      gestures.map((each) => [
+        each.externalReaction,
+        {
+          controlIn: each.controlIn,
+          isGivenIn(post) {
+            const control = each.controlIn(post);
+            return control ? each.isGiven(control) : null;
+          },
+        },
+      ]),
+    ),
+  };
+
   globalThis.watchExternalReactions({
     identifier: "bluesky",
     posts: {
@@ -107,21 +142,7 @@
         return path ? `https://bsky.app${path}` : null;
       },
     },
-    gestures: [
-      gesture("bluesky-like", "likeBtn", globalThis.blueskyLabels?.like, /^Like\b/, /^Unlike\b/),
-      gesture("bluesky-save", "postBookmarkBtn", globalThis.blueskyLabels?.save, /^Add to saved\b/, /^Remove from saved\b/),
-    ],
-    subjectOf(control) {
-      const post = control.closest(POST);
-      const path = post ? pathOfPost(post) : null;
-      if (!path) return null;
-      return {
-        address: `https://bsky.app${path}`,
-        title: titleOfPost(post, path.split("/")[2]),
-        scope: post,
-        media: mediaOfPost(post),
-        words: wordsOf(post.querySelector("[data-testid='postText']")),
-      };
-    },
+    gestures,
+    subjectOf: (control) => extractPost(control.closest(POST)),
   });
 })();
