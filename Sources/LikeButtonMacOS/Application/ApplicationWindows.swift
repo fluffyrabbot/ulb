@@ -13,6 +13,7 @@ final class ApplicationWindows {
     private(set) var panel: ReactionPanel?
     private var historyWindow: NSWindow?
     private(set) var settingsWindow: SettingsWindow?
+    private(set) var archiveSettingsController: ArchiveSettingsController?
     private(set) var gettingStartedWindow: GettingStartedWindow?
     private(set) var reactionPickerWindow: ReactionPickerWindow?
     private var isTellingOfFailedSave = false
@@ -176,8 +177,14 @@ final class ApplicationWindows {
                 storeProvider: { [weak parts] in parts?.store ?? ItemStore(rootDirectory: StoreLocation.defaultDirectory) },
                 onPauseWatcher: { [weak parts] in parts?.pauseStoreWatcher() },
                 onResumeWatcher: { [weak parts] flush in parts?.resumeStoreWatcher(flushChanges: flush) },
-                onDidImport: { [weak parts] in parts?.requestStoreReload(preparing: true) }
+                onDidImport: { [weak parts] in parts?.requestStoreReload(preparing: true) },
+                settings: parts.settings,
+                enrichment: parts.capabilities.enrichment,
+                indexing: parts.capabilities.indexing,
+                markdownExport: parts.capabilities.markdownExport,
+                license: parts.capabilities.license
             )
+            archiveSettingsController = archiveController
             settingsWindow = SettingsWindow(
                 catalog: parts.catalog,
                 clickController: parts.clickController,
@@ -197,6 +204,9 @@ final class ApplicationWindows {
                 desktop: parts.desktop,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
                 showGettingStarted: { [weak self] in self?.showGettingStarted() },
+                enrichment: parts.capabilities.enrichment,
+                indexing: parts.capabilities.indexing,
+                markdownExport: parts.capabilities.markdownExport,
                 unregisterFromBrowsers: ApplicationParts.unregisterFromBrowsers,
                 registerWithBrowsers: ApplicationParts.registerWithBrowsers
             )

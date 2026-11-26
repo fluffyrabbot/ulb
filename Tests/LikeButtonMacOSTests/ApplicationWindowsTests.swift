@@ -85,7 +85,89 @@ import LikeButtonCore
         #expect(parts.catalog.store.rootDirectory == second.store.rootDirectory)
         #expect(parts.captureController.store.rootDirectory == second.store.rootDirectory)
         #expect(parts.history.store.rootDirectory == second.store.rootDirectory)
+        for _ in 0..<80 where parts.history.items.map(\.payload) != [.text("in second store")] {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(parts.history.items.map(\.payload) == [.text("in second store")])
+    }
+
+    @Test func proCapabilitiesAndSettingsPassThroughToHistoryAndSettingsControllers() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+
+        let enrichment = StubEnrichmentReader()
+        let indexer = StubStoreIndexer()
+        let license = StubLicenseProvider(
+            isConfigured: true,
+            status: .licensed(edition: "v1", email: "buyer@example.com"),
+            onPreview: { _ in .licensed(edition: "v1", email: "buyer@example.com") }
+        )
+        let markdownExport = StubMarkdownExporter(isAvailable: true)
+        let capabilities = ProCapabilities(
+            enrichment: enrichment,
+            indexing: indexer,
+            license: license,
+            markdownExport: markdownExport
+        )
+
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory,
+            settings: temporary.settings,
+            preferences: preferences,
+            capabilities: capabilities
+        )
+        defer { parts.stop() }
+
+        #expect((parts.history.enrichment as AnyObject) === enrichment)
+        #expect((parts.history.license as AnyObject) === license)
+        #expect((parts.history.indexing as AnyObject) === indexer)
+        #expect((parts.history.markdownExport as AnyObject) === markdownExport)
+        #expect(parts.history.licenseStatus == .licensed(edition: "v1", email: "buyer@example.com"))
+
+        let initialGeneration = parts.history.enrichmentGeneration
+        license.setStatus(.unlicensed)
+        for _ in 0..<40 where parts.history.licenseStatus != .unlicensed {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(parts.history.licenseStatus == .unlicensed)
+        #expect(parts.history.enrichmentGeneration > initialGeneration)
+
+        let windows = ApplicationWindows(parts: parts)
+        windows.showSettings(at: .archive)
+        defer { windows.settingsWindow?.close() }
+
+        #expect(windows.settingsWindow?.pane == .archive)
+        #expect(windows.settingsWindow?.title == "Import & Export")
+        let archiveController = try #require(windows.archiveSettingsController)
+        #expect((archiveController.enrichment as AnyObject) === enrichment)
+        #expect((archiveController.indexing as AnyObject) === indexer)
+        #expect((archiveController.license as AnyObject) === license)
+        #expect((archiveController.markdownExport as AnyObject) === markdownExport)
+        #expect(archiveController.markdownExport.isAvailable == true)
+
+        let updatedIndexStatus = StoreIndexStatus(
+            isIndexing: true,
+            catalogItemCount: 5,
+            ocrIndexedCount: 3,
+            pendingOCRCount: 2,
+            linkIndexedCount: 1,
+            pendingLinkCount: 1
+        )
+        indexer.emitStatus(updatedIndexStatus)
+        for _ in 0..<40 where parts.history.indexStatus != updatedIndexStatus || archiveController.indexStatus != updatedIndexStatus {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(parts.history.indexStatus == updatedIndexStatus)
+        #expect(archiveController.indexStatus == updatedIndexStatus)
+
+        #expect(archiveController.linkIndexingEnabled == false)
+        archiveController.linkIndexingEnabled = true
+        #expect(temporary.settings.read().linkIndexingEnabled == true)
+        for _ in 0..<40 where indexer.refreshPolicyCount == 0 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(indexer.refreshPolicyCount == 1)
     }
 
     @Test func applicationPartsDoesNotWireRedundantHistoryMutationReconciliation() throws {
@@ -347,6 +429,7 @@ private final class StubLicenseProvider: LicenseProviding, @unchecked Sendable {
         var status: LicenseStatus
         var previewedKeys: [String] = []
         var activatedKeys: [String] = []
+        var observers: [UUID: @Sendable (LicenseStatus) -> Void] = [:]
     }
 
     let isConfigured: Bool
@@ -370,6 +453,16 @@ private final class StubLicenseProvider: LicenseProviding, @unchecked Sendable {
     var previewedKeys: [String] { state.withLock { $0.previewedKeys } }
     var activatedKeys: [String] { state.withLock { $0.activatedKeys } }
 
+    func setStatus(_ next: LicenseStatus) {
+        let observers = state.withLock { state -> [@Sendable (LicenseStatus) -> Void] in
+            state.status = next
+            return Array(state.observers.values)
+        }
+        for observer in observers {
+            observer(next)
+        }
+    }
+
     func preview(key: String) throws -> LicenseStatus {
         state.withLock { $0.previewedKeys.append(key) }
         return try onPreview(key)
@@ -382,23 +475,90 @@ private final class StubLicenseProvider: LicenseProviding, @unchecked Sendable {
         } else {
             try onPreview(key)
         }
-        state.withLock {
-            $0.activatedKeys.append(key)
-            $0.status = next
+        let observers = state.withLock { state -> [@Sendable (LicenseStatus) -> Void] in
+            state.activatedKeys.append(key)
+            state.status = next
+            return Array(state.observers.values)
+        }
+        for observer in observers {
+            observer(next)
         }
         return next
+    }
+
+    @discardableResult
+    func addStatusObserver(_ observer: @escaping @Sendable (LicenseStatus) -> Void) -> UUID {
+        let id = UUID()
+        state.withLock { $0.observers[id] = observer }
+        return id
+    }
+
+    func removeStatusObserver(_ id: UUID) {
+        _ = state.withLock { $0.observers.removeValue(forKey: id) }
+    }
+}
+
+private final class StubEnrichmentReader: EnrichmentReading, @unchecked Sendable {
+    func ocrText(for itemID: ItemID) -> String? { nil }
+    func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
+}
+
+private final class StubMarkdownExporter: MarkdownExporting, @unchecked Sendable {
+    let isAvailable: Bool
+    init(isAvailable: Bool) { self.isAvailable = isAvailable }
+
+    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? {
+        isAvailable ? "# Stub\n" : nil
+    }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport {
+        MarkdownExportReport(writtenCount: 0, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
     }
 }
 
 private final class StubStoreIndexer: StoreIndexing, @unchecked Sendable {
-    private let refreshCount = OSAllocatedUnfairLock(initialState: 0)
-    var refreshPolicyCount: Int { refreshCount.withLock { $0 } }
+    private struct State {
+        var refreshCount = 0
+        var status: StoreIndexStatus = .idle
+        var observers: [UUID: @Sendable (StoreIndexStatus) -> Void] = [:]
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    var refreshPolicyCount: Int { state.withLock { $0.refreshCount } }
+    var currentStatus: StoreIndexStatus { get async { state.withLock { $0.status } } }
 
     func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws {}
     func pause() async {}
     func resume() async {}
     func stop() async {}
     func refreshPolicy() async {
-        refreshCount.withLock { $0 += 1 }
+        state.withLock { $0.refreshCount += 1 }
+    }
+
+    func emitStatus(_ next: StoreIndexStatus) {
+        let observers = state.withLock { state -> [@Sendable (StoreIndexStatus) -> Void] in
+            state.status = next
+            return Array(state.observers.values)
+        }
+        for observer in observers {
+            observer(next)
+        }
+    }
+
+    @discardableResult
+    func addStatusObserver(_ observer: @escaping @Sendable (StoreIndexStatus) -> Void) -> UUID {
+        let id = UUID()
+        state.withLock { $0.observers[id] = observer }
+        return id
+    }
+
+    func removeStatusObserver(_ id: UUID) {
+        _ = state.withLock { $0.observers.removeValue(forKey: id) }
     }
 }
