@@ -1,5 +1,23 @@
 // Reddit external-reaction adapter: watches post upvotes (`shreddit-post` and `old.reddit.com`
-// `.thing.link`) and post saves (`old.reddit.com`), ignoring comment votes.
+// `.thing.link`) and post saves (`shreddit-post` and `old.reddit.com` `.thing.link`), ignoring
+// comment votes and comment saves (`shreddit-comment` and `.thing.comment`).
+//
+// Modern `www.reddit.com` (`shreddit-post`) Save DOM assumptions:
+// - Save controls may reside in light DOM or nested open shadow roots under `shreddit-post`
+//   (excluding nested `shreddit-comment` subtrees, nested crossposted `shreddit-post` subtrees,
+//   `[slot='text-body']` post content, anchor navigation/login links `a[href]`, and overflow
+//   menu trigger buttons), either inside `shreddit-post-overflow-menu` (e.g. `#post-overflow-save`,
+//   `#post-overflow-unsave`, `[data-testid='post-overflow-save']`, `[data-action='save' | 'unsave']`,
+//   `[noun='save' | 'unsave']`, `menuitem`, or `button` / `[role='menuitem']` / `li` labeled
+//   Save/Unsave/Remove from saved) or as a direct save button on the post (`button[save]`,
+//   `[data-testid='save-button' | 'post-save-button']`, etc.).
+// - Saved state is read deterministically from: disabled/aria-disabled guards (returning `null`),
+//   explicit saved attributes (`saved`, `is-saved`, `post-saved`, `is-post-saved`, `data-saved`)
+//   on the control, its save wrapper, `shreddit-post-overflow-menu`, or `shreddit-post`,
+//   `SAVED_LABEL` (`Remove from saved`, `Unsave`, `Saved`), `aria-checked`/`aria-pressed`, explicit
+//   unsave identifiers/actions, or `SAVE_LABEL` (`Save`, `Save post`). Controls omitting readable
+//   state (or unauthenticated clicks that leave state unchanged) return `null` or unchanged state
+//   and do not fire.
 //
 // Image posts on `i.redd.it` include their image URL; text posts include `[slot='text-body']`
 // or `.usertext-body` text; galleries and streamed videos fall back to post text or link.
@@ -10,36 +28,182 @@
 
   const REDDIT_HOSTS = new Set(["reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "np.reddit.com", "sh.reddit.com"]);
 
+  const SAVE_INTERACTIVE_SELECTOR = "button, [role='menuitem'], [role='menuitemcheckbox'], menuitem, [role='button']";
+  const EXPLICIT_UNSAVE_SELECTOR =
+    "#post-overflow-unsave, [data-testid='post-overflow-unsave'], [data-testid='unsave-button'], [action='unsave'], [data-action='unsave'], [noun='unsave']";
+  const EXPLICIT_CURRENT_SAVE_SELECTOR = [
+    "#post-overflow-save",
+    "[data-testid='post-overflow-save']",
+    "[data-testid='save-button']",
+    "[data-testid='post-save-button']",
+    "button[save]",
+    "[role='menuitem'][save]",
+    "menuitem[slot='save']",
+    "[action='save']",
+    "[data-action='save']",
+    "[noun='save']",
+    EXPLICIT_UNSAVE_SELECTOR,
+  ].join(", ");
+  const SAVED_STATE_ATTRIBUTES = ["saved", "is-saved", "post-saved", "is-post-saved", "data-saved"];
+  const SAVE_LABEL = /^save(?:\s+post)?$/i;
+  const SAVED_LABEL = /^(?:saved(?:\s+post)?|unsave(?:\s+post)?|remove\s+from\s+saved(?:\s+posts?)?)$/i;
+
   /** The picture at an address on i.redd.it, as the record keeps it; else none. */
   function pictureAt(address) {
     const url = parseURL(address, location.href);
     return url && url.protocol === "https:" && url.hostname === "i.redd.it" ? [{ kind: "image", address: url.href }] : [];
   }
 
-  /** The enclosing `shreddit-post` across light DOM and nested open shadow roots, stopping at comments. */
-  function currentPostOf(control) {
-    let node = control;
+  /** Walks upward from `element` across light DOM and open shadow boundaries, stopping at comments or after `shreddit-post`. */
+  function findAncestorInPost(element, predicate) {
+    let node = element;
     while (node) {
       if (node.localName === "shreddit-comment") return null;
-      if (node.localName === "shreddit-post") return node;
+      if (predicate(node)) return node;
+      if (node.localName === "shreddit-post") return null;
       node = node.parentElement ?? node.getRootNode()?.host ?? null;
     }
     return null;
   }
 
-  /** Finds the first matching control in `root` or open shadow descendants, skipping comments. */
-  function findControlInShadowTree(root, selector) {
+  /** The enclosing `shreddit-post` across light DOM and nested open shadow roots, stopping at comments. */
+  function currentPostOf(control) {
+    return findAncestorInPost(control, (node) => node.localName === "shreddit-post");
+  }
+
+  /** Finds the first matching control in `root` or open shadow descendants, skipping comments and nested posts. */
+  function findControlInShadowTree(root, matches) {
     if (!root) return null;
     if (root.shadowRoot) {
-      const match = findControlInShadowTree(root.shadowRoot, selector);
+      const match = findControlInShadowTree(root.shadowRoot, matches);
       if (match) return match;
     }
     for (const child of root.children ?? []) {
-      if (child.localName === "shreddit-comment") continue;
-      if (child.matches?.(selector)) return child;
-      const match = findControlInShadowTree(child, selector);
+      if (child.localName === "shreddit-comment" || child.localName === "shreddit-post") continue;
+      if (matches(child)) return child;
+      const match = findControlInShadowTree(child, matches);
       if (match) return match;
     }
+    return null;
+  }
+
+  /** Closest enclosing `shreddit-post-overflow-menu` within the current post. */
+  function overflowMenuOf(element) {
+    return findAncestorInPost(element, (node) => node.localName === "shreddit-post-overflow-menu");
+  }
+
+  /** Collapsed text inside `element`, ignoring `<svg>`, `<style>`, and `<script>` subtrees. */
+  function controlTextOf(element) {
+    const parts = [];
+    const walk = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) {
+          const chunk = collapsed(child.data);
+          if (chunk) parts.push(chunk);
+        } else if (child.nodeType === 1) {
+          const tag = child.localName;
+          if (tag === "svg" || tag === "style" || tag === "script") continue;
+          walk(child);
+        }
+      }
+    };
+    walk(element);
+    return parts.join(" ");
+  }
+
+  /** Accessible labels/text of a save control. */
+  function labelsOf(element) {
+    return [collapsed(element.getAttribute("aria-label")), controlTextOf(element), collapsed(element.getAttribute("title"))].filter(Boolean);
+  }
+
+  /** Reads an explicit boolean saved attribute from `element`, or null if omitted. */
+  function readSavedAttribute(element) {
+    if (!element) return null;
+    for (const name of SAVED_STATE_ATTRIBUTES) {
+      if (!element.hasAttribute(name)) continue;
+      const value = (element.getAttribute(name) ?? "").trim().toLowerCase();
+      if (value === "" || value === "true" || value === name) return true;
+      if (value === "false") return false;
+    }
+    return null;
+  }
+
+  function isDisabledControl(element) {
+    return Boolean(
+      element && (element.disabled === true || element.hasAttribute?.("disabled") || element.getAttribute?.("aria-disabled") === "true"),
+    );
+  }
+
+  function hasNestedSaveControl(element) {
+    return Boolean(
+      findControlInShadowTree(
+        element,
+        (descendant) => descendant.matches?.(SAVE_INTERACTIVE_SELECTOR) || descendant.matches?.(EXPLICIT_CURRENT_SAVE_SELECTOR),
+      ),
+    );
+  }
+
+  function hasNavigationLink(element) {
+    if (element.localName === "a" && element.hasAttribute("href")) return true;
+    if (findAncestorInPost(element, (node) => node.localName === "a" && node.hasAttribute("href"))) return true;
+    return Boolean(findControlInShadowTree(element, (descendant) => descendant.localName === "a" && descendant.hasAttribute("href")));
+  }
+
+  /** Whether `element` is a `shreddit-post` Save control (button or overflow menuitem), ignoring comments and login links. */
+  function isCurrentSaveControl(element) {
+    const isInteractive = element.matches(SAVE_INTERACTIVE_SELECTOR);
+    const isExplicit = element.matches(EXPLICIT_CURRENT_SAVE_SELECTOR);
+    if (!isInteractive && !isExplicit && element.localName !== "li") return false;
+    if (!currentPostOf(element)) return false;
+    if (findAncestorInPost(element, (node) => node.getAttribute?.("slot") === "text-body")) return false;
+    if (hasNavigationLink(element)) return false;
+    if (hasNestedSaveControl(element)) return false;
+    if (isExplicit || findAncestorInPost(element, (node) => node.matches?.(EXPLICIT_CURRENT_SAVE_SELECTOR))) return true;
+    if (element.localName === "li" && !isInteractive && !overflowMenuOf(element)) return false;
+    return labelsOf(element).some((label) => SAVE_LABEL.test(label) || SAVED_LABEL.test(label));
+  }
+
+  /** Locates the active Save control on a `shreddit-post`, falling back to a stateful overflow menu or post host if unmounted. */
+  function findCurrentSaveControlIn(post) {
+    return (
+      findControlInShadowTree(post, isCurrentSaveControl) ??
+      findControlInShadowTree(post, (element) => element.localName === "shreddit-post-overflow-menu" && readSavedAttribute(element) !== null) ??
+      (readSavedAttribute(post) !== null ? post : null)
+    );
+  }
+
+  /** Deterministic saved state of a `shreddit-post` save control, or null when disabled or unreadable. */
+  function currentSaveState(control) {
+    const post = currentPostOf(control);
+    if (!post) return null;
+    const overflowMenu = overflowMenuOf(control);
+    const saveWrapper = findAncestorInPost(control, (node) => node.matches?.(EXPLICIT_CURRENT_SAVE_SELECTOR));
+    if (isDisabledControl(control) || isDisabledControl(saveWrapper) || isDisabledControl(overflowMenu)) return null;
+
+    const directState = readSavedAttribute(control) ?? readSavedAttribute(saveWrapper);
+    if (directState !== null) return directState;
+
+    const labels = labelsOf(control);
+    if (labels.some((label) => SAVED_LABEL.test(label))) return true;
+
+    const containerState = readSavedAttribute(overflowMenu) ?? readSavedAttribute(post);
+    if (containerState !== null) return containerState;
+
+    for (const target of [control, saveWrapper]) {
+      if (!target) continue;
+      for (const attribute of ["aria-checked", "aria-pressed"]) {
+        if (!target.hasAttribute(attribute)) continue;
+        const value = target.getAttribute(attribute);
+        if (value === "true") return true;
+        if (value === "false") return false;
+      }
+    }
+
+    for (const target of [control, saveWrapper]) {
+      if (target?.matches?.(EXPLICIT_UNSAVE_SELECTOR)) return true;
+    }
+
+    if (labels.some((label) => SAVE_LABEL.test(label))) return false;
     return null;
   }
 
@@ -82,7 +246,7 @@
           (element.matches("button[upvote]") && Boolean(currentPostOf(element))) ||
           (element.matches(".arrow.up, .arrow.upmod") && Boolean(oldRedditPostOf(element))),
         controlIn: (post) =>
-          (post.localName === "shreddit-post" ? findControlInShadowTree(post, "button[upvote]") : null) ??
+          (post.localName === "shreddit-post" ? findControlInShadowTree(post, (element) => element.matches("button[upvote]")) : null) ??
           post.querySelector(".midcol .arrow.up, .midcol .arrow.upmod"),
         isGiven(control) {
           if (currentPostOf(control)) {
@@ -96,9 +260,12 @@
       },
       {
         externalReaction: "reddit-save",
-        isControl: (element) => element.matches("li.save-button a") && Boolean(oldRedditPostOf(element)),
-        controlIn: (post) => post.querySelector("li.save-button a"),
-        isGiven: (control) => oldRedditPostOf(control)?.classList.contains("saved") ?? null,
+        isControl: (element) =>
+          isCurrentSaveControl(element) || (element.matches("li.save-button a") && Boolean(oldRedditPostOf(element))),
+        controlIn: (post) =>
+          (post.localName === "shreddit-post" ? findCurrentSaveControlIn(post) : null) ?? post.querySelector("li.save-button a"),
+        isGiven: (control) =>
+          currentPostOf(control) ? currentSaveState(control) : (oldRedditPostOf(control)?.classList.contains("saved") ?? null),
       },
     ],
     subjectOf(control) {

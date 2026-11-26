@@ -29,10 +29,10 @@ const skipWithoutHost = skip || (!hostIsBuilt && notBuiltReason);
 
 const STYLE = `<style>
   body { margin: 0; font: 15px system-ui; }
-  article, .thing, shreddit-post, [data-testid^="feedItem"], [data-testid^="postThreadItem"], [data-grid-item] {
+  article, .thing, shreddit-post, shreddit-post-overflow-menu, [data-testid^="feedItem"], [data-testid^="postThreadItem"], [data-grid-item] {
     display: block; width: 400px; margin: 12px; padding: 8px; border: 1px solid #ccc;
   }
-  button, .arrow, .save-button a { display: inline-block; min-width: 44px; min-height: 32px; }
+  button, .arrow, .save-button a, li[role="menuitem"] { display: inline-block; min-width: 44px; min-height: 32px; }
 </style>`;
 
 // MARK: YouTube
@@ -82,48 +82,182 @@ ${STYLE}
 
 /**
  * A list of posts in Reddit's current layout, as others' code reads it: each post an
- * element with its address and title as attributes and its vote controls in a tree of
- * its own; and a comment, whose vote is not a vote on a post.
+ * element with its address and title as attributes and its vote and save controls in
+ * light DOM or nested open shadow trees; and comments, whose votes and saves are not
+ * reactions on a post.
  */
+const REDDIT_SHADOW_MENU_STYLE = `<style>button, li[role="menuitem"] { display: inline-block; min-width: 44px; min-height: 24px; cursor: pointer; }</style>`;
+
 const REDDIT_PAGE = `<!doctype html>
 <title>r/swift</title>
 ${STYLE}
 <shreddit-post id="post" permalink="/r/swift/comments/1abc2d/a_title_of_words/" post-title="A title   of words" subreddit-prefixed-name="r/swift">
   <template shadowrootmode="open">
     <span><button upvote aria-pressed="false">up</button><button downvote aria-pressed="false">down</button></span>
+    <slot name="post-overflow-menu"></slot>
     <slot></slot>
   </template>
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <template shadowrootmode="open">
+      ${REDDIT_SHADOW_MENU_STYLE}
+      <button type="button" aria-label="Open user actions" aria-haspopup="menu">...</button>
+      <faceplate-menu role="menu">
+        <li role="menuitem"><span>Hide</span></li>
+        <li id="post-overflow-save" role="menuitem"><div><span>Save</span></div></li>
+      </faceplate-menu>
+    </template>
+  </shreddit-post-overflow-menu>
   <a href="/r/swift/comments/1abc2d/a_title_of_words/">A title of words</a>
 </shreddit-post>
 <shreddit-post id="pictured" permalink="/r/swift/comments/2pic/a_picture/" post-title="A picture" subreddit-prefixed-name="r/swift"
   post-type="image" content-href="https://i.redd.it/current.jpeg">
-  <template shadowrootmode="open"><span><button upvote aria-pressed="false">up</button></span><slot></slot></template>
+  <template shadowrootmode="open"><span><button upvote aria-pressed="false">up</button></span><slot name="post-overflow-menu"></slot><slot></slot></template>
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <template shadowrootmode="open">
+      ${REDDIT_SHADOW_MENU_STYLE}
+      <faceplate-menu role="menu"><li id="post-overflow-save" role="menuitem"><span>Save</span></li></faceplate-menu>
+    </template>
+  </shreddit-post-overflow-menu>
   <img alt="" width="40" height="40" src="https://i.redd.it/current.jpeg">
 </shreddit-post>
 <shreddit-post id="worded" permalink="/r/swift/comments/3txt/some_words/" post-title="Some words" subreddit-prefixed-name="r/swift"
   post-type="text">
-  <template shadowrootmode="open"><span><button upvote aria-pressed="false">up</button></span><slot name="text-body"></slot><slot></slot></template>
+  <template shadowrootmode="open"><span><button upvote aria-pressed="false">up</button></span><slot name="post-overflow-menu"></slot><slot name="text-body"></slot><slot></slot></template>
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <template shadowrootmode="open">
+      ${REDDIT_SHADOW_MENU_STYLE}
+      <faceplate-menu role="menu"><li id="post-overflow-save" role="menuitem"><span>Save</span></li></faceplate-menu>
+    </template>
+  </shreddit-post-overflow-menu>
   <div slot="text-body"><p>A first paragraph</p><p>A second, with a line<br>break</p></div>
 </shreddit-post>
 <shreddit-comment id="comment" permalink="/r/swift/comments/1abc2d/comment/k9zzz1/">
-  <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
+  <template shadowrootmode="open">
+    <button upvote aria-pressed="false">up</button>
+    <slot></slot>
+  </template>
+  <shreddit-comment-action-row>
+    <template shadowrootmode="open">
+      <shreddit-overflow-menu>
+        <template shadowrootmode="open">
+          ${REDDIT_SHADOW_MENU_STYLE}
+          <li id="comment-overflow-save" role="menuitem"><span>Save</span></li>
+        </template>
+      </shreddit-overflow-menu>
+    </template>
+  </shreddit-comment-action-row>
 </shreddit-comment>
 <shreddit-post id="nested" permalink="/r/swift/comments/4nest/nested_shadow/" post-title="Nested shadow" subreddit-prefixed-name="r/swift">
   <template shadowrootmode="open">
     <shreddit-action-bar>
-      <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
+      <template shadowrootmode="open">
+        <button upvote aria-pressed="false">up</button>
+        <button save aria-pressed="false">Save</button>
+      </template>
     </shreddit-action-bar>
     <slot></slot>
   </template>
   <shreddit-comment id="nested-comment" permalink="/r/swift/comments/4nest/comment/c1/">
-    <template shadowrootmode="open"><button upvote aria-pressed="false">up</button></template>
+    <template shadowrootmode="open">
+      <button upvote aria-pressed="false">up</button>
+      <slot></slot>
+    </template>
+    <shreddit-overflow-menu>
+      <template shadowrootmode="open">
+        ${REDDIT_SHADOW_MENU_STYLE}
+        <li id="post-overflow-save" role="menuitem"><span>Save</span></li>
+      </template>
+    </shreddit-overflow-menu>
   </shreddit-comment>
   <a href="/r/swift/comments/4nest/nested_shadow/">Nested shadow</a>
 </shreddit-post>
+<shreddit-post id="saved-shreddit" permalink="/r/swift/comments/5sav/saved_shreddit/" post-title="Saved earlier" subreddit-prefixed-name="r/swift">
+  <shreddit-post-overflow-menu slot="post-overflow-menu" is-saved="true">
+    <li id="post-overflow-save" role="menuitem"><span>Remove from saved</span></li>
+  </shreddit-post-overflow-menu>
+</shreddit-post>
+<shreddit-post id="unmount-menu" permalink="/r/swift/comments/6unm/unmounted_menu/" post-title="Unmounted menu" subreddit-prefixed-name="r/swift">
+  <shreddit-post-overflow-menu slot="post-overflow-menu" post-saved="false" data-unmounts>
+    <template shadowrootmode="open">
+      ${REDDIT_SHADOW_MENU_STYLE}
+      <button type="button" aria-label="Open user actions" aria-haspopup="menu">...</button>
+      <li id="post-overflow-save" role="menuitem"><span>Save</span></li>
+    </template>
+  </shreddit-post-overflow-menu>
+</shreddit-post>
+<shreddit-post id="refused-save" permalink="/r/swift/comments/7ref/refused_save/" post-title="Refused save" subreddit-prefixed-name="r/swift">
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <template shadowrootmode="open">
+      ${REDDIT_SHADOW_MENU_STYLE}
+      <li id="post-overflow-save" role="menuitem" data-refuses><span>Save</span></li>
+    </template>
+  </shreddit-post-overflow-menu>
+</shreddit-post>
+<shreddit-post id="disabled-save" permalink="/r/swift/comments/8dis/disabled_save/" post-title="Disabled save" subreddit-prefixed-name="r/swift">
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <li id="post-overflow-save" role="menuitem" aria-disabled="true"><span>Save</span></li>
+  </shreddit-post-overflow-menu>
+</shreddit-post>
+<shreddit-post id="stateless-save" permalink="/r/swift/comments/9stl/stateless_save/" post-title="Stateless save" subreddit-prefixed-name="r/swift">
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <li id="post-overflow-save" role="menuitem" data-stateless><span aria-hidden="true">•••</span></li>
+  </shreddit-post-overflow-menu>
+</shreddit-post>
+<shreddit-post id="login-link-save" permalink="/r/swift/comments/10log/login_link/" post-title="Login link" subreddit-prefixed-name="r/swift">
+  <shreddit-post-overflow-menu slot="post-overflow-menu">
+    <li id="post-overflow-save" role="menuitem"><a href="/login">Save</a></li>
+  </shreddit-post-overflow-menu>
+</shreddit-post>
 <script>
   document.addEventListener("click", (event) => {
-    const control = event.composedPath()[0].closest?.("button[aria-pressed]");
-    if (control) control.setAttribute("aria-pressed", String(control.getAttribute("aria-pressed") !== "true"));
+    const path = event.composedPath();
+    const findInPath = (selector) => path.find((node) => node instanceof Element && node.matches(selector));
+    const loginLink = findInPath("a[href='/login']");
+    if (loginLink) {
+      event.preventDefault();
+      return;
+    }
+    const vote = findInPath("button[upvote], button[downvote]");
+    if (vote) {
+      vote.setAttribute("aria-pressed", String(vote.getAttribute("aria-pressed") !== "true"));
+      return;
+    }
+    const saveButton = findInPath("button[save]");
+    if (saveButton && !saveButton.hasAttribute("data-refuses") && saveButton.getAttribute("aria-disabled") !== "true") {
+      saveButton.setAttribute("aria-pressed", String(saveButton.getAttribute("aria-pressed") !== "true"));
+      return;
+    }
+    const trigger = findInPath("button[aria-label='Open user actions']");
+    if (trigger) {
+      const menu = path.find((node) => node instanceof Element && node.localName === "shreddit-post-overflow-menu");
+      if (menu?.hasAttribute("data-unmounts") && !menu.shadowRoot.querySelector("#post-overflow-save")) {
+        const item = document.createElement("li");
+        item.id = "post-overflow-save";
+        item.setAttribute("role", "menuitem");
+        item.innerHTML = "<span>" + (menu.getAttribute("post-saved") === "true" ? "Remove from saved" : "Save") + "</span>";
+        menu.shadowRoot.appendChild(item);
+      }
+      return;
+    }
+    const menuItem = findInPath("#post-overflow-save, #comment-overflow-save");
+    if (
+      !menuItem ||
+      menuItem.hasAttribute("data-refuses") ||
+      menuItem.hasAttribute("data-stateless") ||
+      menuItem.getAttribute("aria-disabled") === "true"
+    ) {
+      return;
+    }
+    const menu = path.find((node) => node instanceof Element && node.localName === "shreddit-post-overflow-menu");
+    const label = menuItem.querySelector("span") ?? menuItem;
+    const saved = label.textContent.trim() === "Save";
+    if (menu?.hasAttribute("is-saved")) menu.setAttribute("is-saved", String(saved));
+    if (menu?.hasAttribute("data-unmounts")) {
+      menu.setAttribute("post-saved", String(saved));
+      menuItem.remove();
+      return;
+    }
+    label.textContent = saved ? "Remove from saved" : "Save";
   });
 </script>`;
 
@@ -587,6 +721,83 @@ test("on old Reddit an upvote and a save are each reported for the post, apart, 
   }
 });
 
+test("a save on modern Reddit is read across shadow trees on the post, withdraws on unsave, and ignores comments and refused clicks", { skip }, async () => {
+  await standIn(worker);
+  const page = await open("https://www.reddit.com/r/swift/");
+  try {
+    // Opening the overflow menu or clicking non-save menu items must not trigger a save.
+    await page.locator("#post shreddit-post-overflow-menu").getByRole("button", { name: "Open user actions" }).click();
+    await page.locator("#post shreddit-post-overflow-menu").getByRole("menuitem", { name: "Hide" }).click();
+    await settle();
+    assert.equal((await requests()).length, 0);
+
+    // Clicking the inner text of `#post-overflow-save` inside an open shadow overflow menu records `reddit-save`, then withdraws on unsave.
+    await page.locator("#post shreddit-post-overflow-menu #post-overflow-save span").click();
+    await reported(1);
+    assert.deepEqual((await requests())[0], {
+      version: 2,
+      action: "record-external-reaction",
+      externalReaction: "reddit-save",
+      url: "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/",
+      pageURL: "https://www.reddit.com/r/swift/",
+      pageTitle: "r/swift",
+      title: "A title of words : r/swift",
+    });
+    await page.locator("#post shreddit-post-overflow-menu #post-overflow-save").click();
+    await reported(2);
+    assert.deepEqual(asked((await requests())[1]), [
+      "withdraw-external-reaction",
+      "reddit-save",
+      "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/",
+    ]);
+
+    // Pre-saved post in light DOM `shreddit-post-overflow-menu` (`is-saved="true"`): first click withdraws, second re-records.
+    await page.locator("#saved-shreddit #post-overflow-save").click();
+    await reported(3);
+    await page.locator("#saved-shreddit #post-overflow-save").click();
+    await reported(4);
+    assert.deepEqual((await requests()).slice(2).map(asked), [
+      ["withdraw-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/5sav/saved_shreddit/"],
+      ["record-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/5sav/saved_shreddit/"],
+    ]);
+
+    // Direct save button inside nested open shadow roots (`shreddit-post` -> `shreddit-action-bar`).
+    await page.locator("#nested shreddit-action-bar").getByRole("button", { name: "Save" }).click();
+    await reported(5);
+    await page.locator("#nested shreddit-action-bar").getByRole("button", { name: "Save" }).click();
+    await reported(6);
+    assert.deepEqual((await requests()).slice(4).map(asked), [
+      ["record-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/4nest/nested_shadow/"],
+      ["withdraw-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/4nest/nested_shadow/"],
+    ]);
+
+    // Overflow menuitem that unmounts on close while updating `post-saved` on `shreddit-post-overflow-menu`.
+    await page.locator("#unmount-menu #post-overflow-save").click();
+    await reported(7);
+    await page.locator("#unmount-menu").getByRole("button", { name: "Open user actions" }).click();
+    await page.locator("#unmount-menu #post-overflow-save").click();
+    await reported(8);
+    assert.deepEqual((await requests()).slice(6).map(asked), [
+      ["record-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/6unm/unmounted_menu/"],
+      ["withdraw-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/6unm/unmounted_menu/"],
+    ]);
+
+    // Comment saves (standalone and nested inside a post) and refused/unauthenticated variants must not fire.
+    await page.locator("#comment #comment-overflow-save").click();
+    await page.locator("#nested-comment #post-overflow-save").click();
+    await page.locator("#refused-save #post-overflow-save").click();
+    await page.locator("#disabled-save #post-overflow-save").click({ force: true });
+    await page.locator("#stateless-save #post-overflow-save").click();
+    await page.locator("#login-link-save #post-overflow-save a").click();
+    await settleLong();
+    assert.equal((await requests()).length, 8);
+    assert.equal(await page.locator("#comment #comment-overflow-save").innerText(), "Remove from saved");
+    assert.equal(await page.locator("#nested-comment #post-overflow-save").innerText(), "Remove from saved");
+  } finally {
+    await page.close();
+  }
+});
+
 test("a star on GitHub is reported for the repository the page is of, and the link shown to someone not signed in is not one", { skip }, async () => {
   await standIn(worker);
   const page = await open("https://github.com/swiftlang/swift/issues");
@@ -752,6 +963,26 @@ test("an upvote on Reddit sends a post's one picture to be kept, or the words th
   }
 });
 
+test("a save on modern Reddit sends a post's one picture or its words", { skip }, async () => {
+  await standIn(worker);
+  const current = await open("https://www.reddit.com/r/swift/");
+  try {
+    await current.locator("#pictured #post-overflow-save").click();
+    await reported(1);
+    await current.locator("#worded #post-overflow-save").click();
+    await reported(2);
+    assert.deepEqual(
+      (await requests()).map((request) => [request.externalReaction, request.url, request.media ?? null, request.text ?? null]),
+      [
+        ["reddit-save", "https://www.reddit.com/r/swift/comments/2pic/a_picture/", [{ kind: "image", url: "https://i.redd.it/current.jpeg" }], null],
+        ["reddit-save", "https://www.reddit.com/r/swift/comments/3txt/some_words/", null, "A first paragraph\n\nA second, with a line\nbreak"],
+      ],
+    );
+  } finally {
+    await current.close();
+  }
+});
+
 test("a pin saved on Pinterest is reported with its picture at the largest size the page offers", { skip }, async () => {
   await standIn(worker);
   const page = await open(`https://www.pinterest.com/pin/${PIN}/`);
@@ -806,17 +1037,25 @@ test("a pin saved on Pinterest is reported with its picture at the largest size 
 test("with a site's record turned off its reactions are not reported, and the others' are", { skip }, async () => {
   await standIn(worker, { recorded: EVERY_EXTERNAL_REACTION.filter((identifier) => !["reddit-upvote", "github-star"].includes(identifier)) });
   const reddit = await open("https://old.reddit.com/r/swift/");
+  const currentReddit = await open("https://www.reddit.com/r/swift/");
   const github = await open("https://github.com/swiftlang/swift");
   try {
     await reddit.locator("#post .arrow.up").click();
+    await currentReddit.locator("#post").getByRole("button", { name: "up" }).click();
     await github.locator("#star").click();
     await settleLong();
     assert.deepEqual(await requests(), []);
     await reddit.locator("#post .save-button a").click();
     await reported(1);
-    assert.equal((await requests())[0].externalReaction, "reddit-save");
+    await currentReddit.locator("#pictured #post-overflow-save").click();
+    await reported(2);
+    assert.deepEqual((await requests()).map(asked), [
+      ["record-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/"],
+      ["record-external-reaction", "reddit-save", "https://www.reddit.com/r/swift/comments/2pic/a_picture/"],
+    ]);
   } finally {
     await reddit.close();
+    await currentReddit.close();
     await github.close();
   }
 });
