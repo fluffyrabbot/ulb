@@ -85,4 +85,74 @@ import Testing
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         #expect(image.width == 64 && image.height == 64)
     }
+
+    @Test func proContextReflectsSupportDirectoryStoreAndDynamicLinkIndexingSetting() throws {
+        let temporary = try TemporaryStore()
+        try temporary.settings.mutate {
+            $0.storeDirectory = temporary.store.rootDirectory.path(percentEncoded: false)
+        }
+
+        let context = makeProContext(settings: temporary.settings)
+        #expect(context.supportDirectory == temporary.settings.file.deletingLastPathComponent())
+        #expect(context.storeDirectory().standardizedFileURL == temporary.store.rootDirectory.standardizedFileURL)
+        #expect(context.isLinkIndexingEnabled() == false)
+
+        try temporary.settings.mutate { $0.linkIndexingEnabled = true }
+        #expect(context.isLinkIndexingEnabled() == true)
+
+        try temporary.settings.mutate { $0.linkIndexingEnabled = false }
+        #expect(context.isLinkIndexingEnabled() == false)
+    }
+
+    @Test func headlessCommandRunsOnDedicatedNamedThreadOffMainThread() async throws {
+        let observed: (status: Int32, isMainThread: Bool, threadName: String?) = await withCheckedContinuation { continuation in
+            let thread = makeHeadlessCommandThread(
+                operation: {
+                    await HeadlessCommand.runIfRequested(
+                        arguments: ["Universal Like Button", "--not-headless"],
+                        host: NativeMessagingHost.live(settings: HostSettingsStore.resolved()),
+                        storeDirectory: { (FileManager.default.temporaryDirectory, false) }
+                    )
+                },
+                finish: { status in
+                    continuation.resume(returning: (status, Thread.isMainThread, Thread.current.name))
+                }
+            )
+            thread.start()
+        }
+        #expect(observed.status == 0)
+        #expect(observed.isMainThread == false)
+        #expect(observed.threadName == "\(StoreLocation.reverseDomainName).headless-command")
+    }
+
+    @Test func licenseDeepLinkParsingExtractsKeysAndRejectsMalformedURLs() throws {
+        let valid = try #require(URL(string: "universal-like-button://license/ULB1.eyJlZGl0aW9uIjoidjEifQ.c2ln"))
+        #expect(ApplicationController.licenseKey(fromApplicationAddress: valid) == "ULB1.eyJlZGl0aW9uIjoidjEifQ.c2ln")
+
+        let uppercaseSchemeAndHost = try #require(URL(string: "UNIVERSAL-LIKE-BUTTON://LICENSE/ULB1.AbC_123-xyz.Sig"))
+        #expect(ApplicationController.licenseKey(fromApplicationAddress: uppercaseSchemeAndHost) == "ULB1.AbC_123-xyz.Sig")
+
+        let encoded = try #require(URL(string: "universal-like-button://license/ULB1%2Eabc%2Edef"))
+        #expect(ApplicationController.licenseKey(fromApplicationAddress: encoded) == "ULB1.abc.def")
+
+        let invalid = [
+            "universal-like-button://license",
+            "universal-like-button://license/",
+            "universal-like-button://license/%20%20",
+            "universal-like-button://license/ULB1.abc/extra",
+            "universal-like-button://user@license/ULB1.abc",
+            "universal-like-button://license:8080/ULB1.abc",
+            "universal-like-button://profile/manual-vault",
+            "universal-like-button://set/1.0.1",
+            "https://example.com/license/ULB1.abc",
+        ]
+        let invalidURLs = try invalid.map { try #require(URL(string: $0)) }
+        for url in invalidURLs {
+            #expect(ApplicationController.licenseKey(fromApplicationAddress: url) == nil)
+        }
+
+        #expect(ApplicationController.licenseKeyOffered(by: invalidURLs) == nil)
+        #expect(ApplicationController.licenseKeyOffered(by: []) == nil)
+        #expect(ApplicationController.licenseKeyOffered(by: invalidURLs + [valid, uppercaseSchemeAndHost]) == "ULB1.eyJlZGl0aW9uIjoidjEifQ.c2ln")
+    }
 }

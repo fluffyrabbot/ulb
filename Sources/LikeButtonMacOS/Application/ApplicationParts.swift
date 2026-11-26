@@ -103,9 +103,6 @@ final class ApplicationParts {
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in
             clipboardOrigin.origin(of: pasteboard)
         }
-        history.onMutationNeedsReconciliation = { [weak self] in
-            self?.requestStoreReload(preparing: false)
-        }
         startStoreServices(for: store)
         requestStoreReload(preparing: false)
     }

@@ -12,10 +12,14 @@ final class ApplicationWindows {
 
     private(set) var panel: ReactionPanel?
     private var historyWindow: NSWindow?
-    private var settingsWindow: SettingsWindow?
+    private(set) var settingsWindow: SettingsWindow?
     private(set) var gettingStartedWindow: GettingStartedWindow?
     private(set) var reactionPickerWindow: ReactionPickerWindow?
     private var isTellingOfFailedSave = false
+    private var isHandlingLicensePrompt = false
+    var presentLicensePrompt: @MainActor (LicensePrompt) -> Bool = { prompt in
+        prompt.makeAlert().runModal() == .alertFirstButtonReturn
+    }
 
     init(parts: ApplicationParts) {
         self.parts = parts
@@ -250,5 +254,128 @@ final class ApplicationWindows {
 
     func showAbout() {
         AboutPanel.show()
+    }
+
+    /// Presents a `universal-like-button://license/<key>` offer in Settings → General,
+    /// previewing off-disk before prompting and activating only upon confirmation.
+    @discardableResult
+    func presentLicenseActivation(forKey key: String) -> Bool {
+        guard !isHandlingLicensePrompt else { return false }
+        isHandlingLicensePrompt = true
+        defer { isHandlingLicensePrompt = false }
+
+        showSettings(at: .general)
+        NSApplication.shared.activateRegardless()
+
+        let license = parts.capabilities.license
+        guard license.isConfigured else {
+            _ = presentLicensePrompt(.unconfigured(
+                title: "License keys are not used in this build.",
+                message: "This open-source build does not use license keys. Official .dmg releases include Pro recall."
+            ))
+            return false
+        }
+
+        let previewStatus: LicenseStatus
+        do {
+            previewStatus = try license.preview(key: key)
+        } catch {
+            _ = presentLicensePrompt(.previewFailed(
+                title: "The license key could not be verified.",
+                message: error.localizedDescription
+            ))
+            return false
+        }
+
+        guard case .licensed(let edition, let email) = previewStatus else {
+            _ = presentLicensePrompt(.previewFailed(
+                title: "The license key could not be verified.",
+                message: "This license key does not unlock a Pro edition."
+            ))
+            return false
+        }
+
+        let isOverwritingExistingLicense: Bool
+        var details: [String] = []
+        if let email, !email.isEmpty {
+            details.append("Edition: \(edition)\nLicensed to: \(email)")
+        } else {
+            details.append("Edition: \(edition)")
+        }
+        if case .licensed(let existingEdition, let existingEmail) = license.status {
+            isOverwritingExistingLicense = true
+            let existingLabel = if let existingEmail, !existingEmail.isEmpty {
+                "\(existingEdition) (\(existingEmail))"
+            } else {
+                existingEdition
+            }
+            details.append("Warning: This Mac already has an active \(existingLabel) license. Activating this key will replace it.")
+        } else {
+            isOverwritingExistingLicense = false
+        }
+
+        let confirmed = presentLicensePrompt(.confirmActivation(
+            edition: edition,
+            email: email,
+            isOverwritingExistingLicense: isOverwritingExistingLicense,
+            title: isOverwritingExistingLicense ? "Replace active Pro license?" : "Activate Pro license?",
+            message: details.joined(separator: "\n\n"),
+            confirmButtonTitle: isOverwritingExistingLicense ? "Replace License" : "Activate License"
+        ))
+        guard confirmed else { return false }
+
+        do {
+            try license.activate(key: key)
+        } catch {
+            _ = presentLicensePrompt(.activationFailed(
+                title: "The license could not be activated.",
+                message: error.localizedDescription
+            ))
+            return false
+        }
+
+        let indexing = parts.capabilities.indexing
+        Task { await indexing.refreshPolicy() }
+        return true
+    }
+}
+
+/// Alert payload presented for a `universal-like-button://license/<key>` deep link,
+/// modeled explicitly so tests can inspect every branch without blocking on `NSAlert.runModal()`.
+enum LicensePrompt: Equatable {
+    case unconfigured(title: String, message: String)
+    case previewFailed(title: String, message: String)
+    case activationFailed(title: String, message: String)
+    case confirmActivation(
+        edition: String,
+        email: String?,
+        isOverwritingExistingLicense: Bool,
+        title: String,
+        message: String,
+        confirmButtonTitle: String
+    )
+
+    @MainActor
+    func makeAlert() -> NSAlert {
+        let alert = NSAlert()
+        switch self {
+        case .unconfigured(let title, let message):
+            alert.alertStyle = .informational
+            alert.messageText = title
+            alert.informativeText = message
+            alert.addButton(withTitle: "OK")
+        case .previewFailed(let title, let message), .activationFailed(let title, let message):
+            alert.alertStyle = .warning
+            alert.messageText = title
+            alert.informativeText = message
+            alert.addButton(withTitle: "OK")
+        case .confirmActivation(_, _, let isOverwriting, let title, let message, let confirmButtonTitle):
+            alert.alertStyle = isOverwriting ? .warning : .informational
+            alert.messageText = title
+            alert.informativeText = message
+            alert.addButton(withTitle: confirmButtonTitle)
+            alert.addButton(withTitle: "Cancel")
+        }
+        return alert
     }
 }

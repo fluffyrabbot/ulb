@@ -2,7 +2,48 @@ import AppKit
 import Carbon.HIToolbox
 import LikeButtonCore
 import LikeButtonHost
+import os
 import OSLog
+
+/// Builds the `ProContext` passed to `makeProCapabilities`, reading `linkIndexingEnabled`
+/// dynamically so toggling it in Settings takes effect without restarting.
+package func makeProContext(settings: HostSettingsStore) -> ProContext {
+    ProContext(
+        supportDirectory: settings.file.deletingLastPathComponent(),
+        storeDirectory: { StoreLocationSetting(settings: settings).resolve().directory },
+        isLinkIndexingEnabled: { settings.read().linkIndexingEnabled }
+    )
+}
+
+private func resolvedCommandStoreDirectory(settings: HostSettingsStore) -> @Sendable () -> (directory: URL, isMissing: Bool) {
+    {
+        let location = StoreLocationSetting(settings: settings).resolve()
+        if case .missing(let directory) = location { return (directory, true) }
+        return (location.directory, false)
+    }
+}
+
+/// Runs an async headless entry point on a dedicated POSIX `Thread` (off Swift
+/// Concurrency's cooperative pool) and delivers its exit status to `finish`.
+package func makeHeadlessCommandThread(
+    name: String = "\(StoreLocation.reverseDomainName).headless-command",
+    operation: @escaping @Sendable () async -> Int32?,
+    finish: @escaping @Sendable (Int32) -> Void = { exit($0) }
+) -> Thread {
+    let thread = Thread {
+        let semaphore = DispatchSemaphore(value: 0)
+        let exitStatus = OSAllocatedUnfairLock<Int32>(initialState: 0)
+        Task {
+            let status = await operation()
+            exitStatus.withLock { $0 = status ?? 0 }
+            semaphore.signal()
+        }
+        semaphore.wait()
+        finish(exitStatus.withLock { $0 })
+    }
+    thread.name = name
+    return thread
+}
 
 /// Starts the menu bar application, the native messaging host when a browser started
 /// the executable, or a command that reads the store (see `StoreCommand`). Does not return.
@@ -12,10 +53,7 @@ public func runApplication(
     makeProCapabilities: ((ProContext) -> ProCapabilities)? = nil
 ) -> Never {
     let settings = HostSettingsStore.resolved()
-    let context = ProContext(
-        supportDirectory: settings.file.deletingLastPathComponent(),
-        storeDirectory: { StoreLocationSetting(settings: settings).resolve().directory }
-    )
+    let context = makeProContext(settings: settings)
     let capabilities = makeProCapabilities?(context) ?? .openSource
     runApplication(
         settings: settings,
@@ -33,16 +71,13 @@ package func runApplication(
     let arguments = CommandLine.arguments
     if StoreCommand.isNamed(in: arguments) {
         let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
+        let storeDirectory = resolvedCommandStoreDirectory(settings: settings)
         let thread = Thread {
             let status = StoreCommand.run(
                 arguments: arguments,
                 programName: programName,
                 capabilities: capabilities,
-                storeDirectory: {
-                    let location = StoreLocationSetting(settings: settings).resolve()
-                    if case .missing(let directory) = location { return (directory, true) }
-                    return (location.directory, false)
-                }
+                storeDirectory: storeDirectory
             )
             exit(status)
         }
@@ -53,20 +88,17 @@ package func runApplication(
     if HeadlessCommand.isRequested(in: arguments) {
         // The host for a browser: no application object, and standard output carries only replies.
         let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
-        Task.detached {
-            let status = await HeadlessCommand.runIfRequested(
+        let storeDirectory = resolvedCommandStoreDirectory(settings: settings)
+        let thread = makeHeadlessCommandThread {
+            await HeadlessCommand.runIfRequested(
                 arguments: arguments,
                 programName: programName,
                 host: NativeMessagingHost.live(settings: settings),
                 capabilities: capabilities,
-                storeDirectory: {
-                    let location = StoreLocationSetting(settings: settings).resolve()
-                    if case .missing(let directory) = location { return (directory, true) }
-                    return (location.directory, false)
-                }
+                storeDirectory: storeDirectory
             )
-            exit(status ?? 0)
         }
+        thread.start()
         dispatchMain()
     }
     let application = NSApplication.shared
@@ -104,21 +136,26 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private var clipboardHotkey: GlobalHotkey?
     private var shortcutMonitor: Any?
 
-    init(
+    init(parts: ApplicationParts, windows: ApplicationWindows) {
+        self.parts = parts
+        self.windows = windows
+        super.init()
+    }
+
+    convenience init(
         storeDirectory: URL,
         settings: HostSettingsStore,
         updateDriver: (any UpdateDriver)?,
         capabilities: ProCapabilities = .openSource
     ) {
-        parts = ApplicationParts(
+        let parts = ApplicationParts(
             storeDirectory: storeDirectory,
             settings: settings,
             preferences: Preferences(),
             updateDriver: updateDriver,
             capabilities: capabilities
         )
-        windows = ApplicationWindows(parts: parts)
-        super.init()
+        self.init(parts: parts, windows: ApplicationWindows(parts: parts))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -162,11 +199,39 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         windows.showReactions()
     }
 
+    /// Extracts the license key from a `universal-like-button://license/<key>` deep link.
+    nonisolated static func licenseKey(fromApplicationAddress url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == ReactionSet.applicationScheme,
+              components.host?.lowercased() == "license",
+              components.user == nil,
+              components.password == nil,
+              components.port == nil,
+              components.path.hasPrefix("/")
+        else { return nil }
+        let key = String(components.path.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !key.contains("/") else { return nil }
+        return key
+    }
+
+    /// Returns the first license key offered among URLs opened with the application.
+    nonisolated static func licenseKeyOffered(by urls: [URL]) -> String? {
+        urls.lazy.compactMap(licenseKey(fromApplicationAddress:)).first
+    }
+
     /// An address of the application was opened, by a link on the web page or
-    /// anywhere else. It can offer a starting setup (`universal-like-button://profile/<id>`)
-    /// or a set of reactions (`universal-like-button://set/<code>`); nothing changes until
-    /// the person accepts it in the window that opens.
+    /// anywhere else. It can offer a license key (`universal-like-button://license/<key>`),
+    /// a starting setup (`universal-like-button://profile/<id>`), or a set of reactions
+    /// (`universal-like-button://set/<code>`); nothing changes until the person accepts it.
     func application(_ application: NSApplication, open urls: [URL]) {
+        handleOpenedURLs(urls)
+    }
+
+    func handleOpenedURLs(_ urls: [URL]) {
+        if let licenseKey = Self.licenseKeyOffered(by: urls) {
+            windows.presentLicenseActivation(forKey: licenseKey)
+            return
+        }
         if let profile = ArchiveProfile.profileOffered(by: urls) {
             windows.showGettingStarted(offering: profile)
             return
