@@ -78,6 +78,8 @@ final class History {
     }
     /// Words every shown item must contain, in its name, titles, addresses or text.
     var searchText = ""
+    /// How search matches are ordered when `searchText` is non-empty.
+    var searchRanking: QueryRanking = .newestFirst
     /// What the shown items are gathered by, in the grid. It is kept for the next launch.
     var grouping: HistoryGrouping {
         didSet { if grouping != oldValue { preferences?.historyGrouping = grouping } }
@@ -353,7 +355,7 @@ final class History {
     var visibleItems: [Item] {
         query.visibleItems(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort,
+            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
             enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
     }
@@ -397,7 +399,7 @@ final class History {
     func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
         query.visibleGroups(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort,
+            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
             enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus,
             now: now, calendar: calendar
         )
@@ -785,7 +787,7 @@ final class History {
     var showsSeveralReactions: Bool {
         query.showsSeveralReactions(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort,
+            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
             enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
     }

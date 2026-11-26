@@ -13,6 +13,7 @@ final class HistoryQuery {
             let licenseStatus: LicenseStatus
             let section: HistorySection
             let searchText: String
+            let searchRanking: QueryRanking
             let layout: HistoryLayout
             let grouping: HistoryGrouping
             let sort: HistorySort
@@ -54,6 +55,7 @@ final class HistoryQuery {
         contents: HistoryContents,
         section: HistorySection,
         searchText: String,
+        searchRanking: QueryRanking = .newestFirst,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
         sort: HistorySort,
@@ -62,7 +64,7 @@ final class HistoryQuery {
     ) -> [Item] {
         _ = ensureCache(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort,
+            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
             enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
         return cache.visibleItems
@@ -72,6 +74,7 @@ final class HistoryQuery {
         contents: HistoryContents,
         section: HistorySection,
         searchText: String,
+        searchRanking: QueryRanking = .newestFirst,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
         sort: HistorySort,
@@ -80,7 +83,7 @@ final class HistoryQuery {
     ) -> Bool {
         _ = ensureCache(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort,
+            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
             enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
         return cache.showsSeveralReactions
@@ -90,6 +93,7 @@ final class HistoryQuery {
         contents: HistoryContents,
         section: HistorySection,
         searchText: String,
+        searchRanking: QueryRanking = .newestFirst,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
         sort: HistorySort,
@@ -100,7 +104,7 @@ final class HistoryQuery {
     ) -> [HistoryGroup] {
         let key = ensureCache(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort,
+            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
             enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
         let groupsKey = QueryCache.GroupsKey(
@@ -116,7 +120,11 @@ final class HistoryQuery {
             return cache.visibleGroups
         }
         let groups: [HistoryGroup]
-        if !key.grouping.isByTime, let cachedOriginGroups = cache.originGroups {
+        if preservesRelevanceOrder(for: key) {
+            groups = cache.matchingItems.isEmpty
+                ? []
+                : [HistoryGroup(id: "relevance", title: "Best Matches", items: cache.matchingItems)]
+        } else if !key.grouping.isByTime, let cachedOriginGroups = cache.originGroups {
             groups = cachedOriginGroups
         } else {
             groups = key.grouping.groups(
@@ -135,10 +143,17 @@ final class HistoryQuery {
         contents.index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)
     }
 
+    private func preservesRelevanceOrder(for key: QueryCache.Key) -> Bool {
+        key.layout == .grid
+            && key.searchRanking == .relevance
+            && !key.searchText.split(whereSeparator: \.isWhitespace).isEmpty
+    }
+
     private func ensureCache(
         contents: HistoryContents,
         section: HistorySection,
         searchText: String,
+        searchRanking: QueryRanking,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
         sort: HistorySort,
@@ -151,6 +166,7 @@ final class HistoryQuery {
             licenseStatus: licenseStatus,
             section: section,
             searchText: searchText,
+            searchRanking: searchRanking,
             layout: layout,
             grouping: grouping,
             sort: sort,
@@ -185,7 +201,8 @@ final class HistoryQuery {
                 externalReactionIDs: index.externalReactionIDs,
                 fileSizes: contents.fileSizes,
                 prefoldedSearchTextByID: index.foldedSearchableTextByID,
-                rawSearchTextByID: index.searchableTextByID
+                rawSearchTextByID: index.searchableTextByID,
+                ranking: key.searchRanking
             )
             matching = result.matches.map(\.item)
         }
@@ -194,7 +211,10 @@ final class HistoryQuery {
         let originGroups: [HistoryGroup]?
         switch key.layout {
         case .grid:
-            if key.grouping.isByTime {
+            if key.searchRanking == .relevance && !words.isEmpty {
+                visible = matching
+                originGroups = nil
+            } else if key.grouping.isByTime {
                 visible = matching
                 originGroups = nil
             } else {

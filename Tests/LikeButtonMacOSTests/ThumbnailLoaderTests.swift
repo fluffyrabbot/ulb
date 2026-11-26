@@ -106,12 +106,12 @@ import Testing
         }
     }
 
-    private static func sampleImage() -> NSImage {
+    private static func sampleImage(side: Int = 4) -> NSImage {
         let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         )!
-        let image = NSImage(size: NSSize(width: 4, height: 4))
+        let image = NSImage(size: NSSize(width: side, height: side))
         image.addRepresentation(rep)
         return image
     }
@@ -209,5 +209,159 @@ import Testing
         } else {
             Issue.record("Expected cache miss after clearCache()")
         }
+    }
+
+    @Test func boundedLRUEvictsLeastRecentlyUsedUnderEntryCountLimit() async throws {
+        let temporary = try TemporaryStore()
+        let fileA = temporary.directory.appending(path: "a.png")
+        let fileB = temporary.directory.appending(path: "b.png")
+        let fileC = temporary.directory.appending(path: "c.png")
+        for url in [fileA, fileB, fileC] { try Data([1]).write(to: url) }
+        let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+        var callsByFile: [URL: Int] = [:]
+        let image = Self.sampleImage(side: 4) // 4 * 4 * 4 = 64 bytes
+        let loader = ThumbnailLoader(maximumEntryCount: 2, maximumByteCost: 1024 * 1024) { file, _, _ in
+            callsByFile[file, default: 0] += 1
+            return ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
+        }
+        #expect(loader.maximumEntryCount == 2)
+
+        _ = await loader.load(of: fileA, side: 120, scale: 2, modified: fixedDate)
+        _ = await loader.load(of: fileB, side: 120, scale: 2, modified: fixedDate)
+        #expect(loader.cachedEntryCount == 2)
+        #expect(loader.cachedByteCost == 128)
+
+        // Touch A so B becomes least recently used.
+        if case .hit = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected cache hit for fileA")
+        }
+
+        // Loading C must evict B and keep A + C.
+        _ = await loader.load(of: fileC, side: 120, scale: 2, modified: fixedDate)
+        #expect(loader.cachedEntryCount == 2)
+        #expect(loader.cachedByteCost == 128)
+        if case .miss = loader.cachedState(of: fileB, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileB to be evicted as LRU")
+        }
+        if case .hit = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileA to remain cached")
+        }
+        if case .hit = loader.cachedState(of: fileC, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileC to remain cached")
+        }
+
+        // Reloading B re-invokes generator and evicts A (since C was touched after A).
+        _ = await loader.load(of: fileB, side: 120, scale: 2, modified: fixedDate)
+        #expect(callsByFile[fileB] == 2)
+        if case .miss = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileA to be evicted after fileB reload")
+        }
+        #expect(loader.cachedEntryCount == 2)
+    }
+
+    @Test func boundedLRUEvictsUnderByteCostBudgetAndSkipsOversizedEntry() async throws {
+        let temporary = try TemporaryStore()
+        let fileA = temporary.directory.appending(path: "a.png")
+        let fileB = temporary.directory.appending(path: "b.png")
+        let fileC = temporary.directory.appending(path: "c.png")
+        let fileD = temporary.directory.appending(path: "d.png")
+        for url in [fileA, fileB, fileC, fileD] { try Data([1]).write(to: url) }
+        let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let image64 = Self.sampleImage(side: 4)    // 4 * 4 * 4 = 64 bytes
+        let image256 = Self.sampleImage(side: 8)   // 8 * 8 * 4 = 256 bytes
+        let image1024 = Self.sampleImage(side: 16) // 16 * 16 * 4 = 1024 bytes
+        let imagesByFile: [URL: NSImage] = [
+            fileA: image256,
+            fileB: image64,
+            fileC: image256,
+            fileD: image1024,
+        ]
+        let loader = ThumbnailLoader(maximumEntryCount: 10, maximumByteCost: 320) { file, _, _ in
+            ThumbnailLoader.LoadedThumbnail(image: imagesByFile[file]!, ink: nil)
+        }
+        #expect(loader.maximumByteCost == 320)
+        #expect(loader.totalCostLimit == 320)
+
+        // A (256) + B (64) = 320 fits exactly in budget.
+        _ = await loader.load(of: fileA, side: 120, scale: 2, modified: fixedDate)
+        _ = await loader.load(of: fileB, side: 120, scale: 2, modified: fixedDate)
+        #expect(loader.cachedEntryCount == 2)
+        #expect(loader.cachedByteCost == 320)
+
+        // C (256) exceeds 320, so LRU A (256) is evicted while B (64) + C (256) = 320 remain.
+        _ = await loader.load(of: fileC, side: 120, scale: 2, modified: fixedDate)
+        #expect(loader.cachedEntryCount == 2)
+        #expect(loader.cachedByteCost == 320)
+        if case .miss = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileA to be evicted under byte cost budget")
+        }
+        if case .hit = loader.cachedState(of: fileB, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileB to remain cached")
+        }
+        if case .hit = loader.cachedState(of: fileC, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected fileC to remain cached")
+        }
+
+        // Oversized D (1024 > 320) still returns to the caller without blowing the cache budget.
+        let oversized = await loader.load(of: fileD, side: 120, scale: 2, modified: fixedDate)
+        #expect(oversized != nil)
+        #expect(loader.cachedByteCost <= 320)
+        if case .miss = loader.cachedState(of: fileD, side: 120, modified: fixedDate) {
+        } else {
+            Issue.record("Expected oversized entry not to be stored beyond byte budget")
+        }
+    }
+
+    @Test func cancelledOffScreenRequestsCleanUpInFlightTasksWithoutLeaking() async throws {
+        let temporary = try TemporaryStore()
+        let files = (0..<5).map { temporary.directory.appending(path: "offscreen-\($0).png") }
+        for url in files { try Data([1]).write(to: url) }
+        let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let probe = LoadProbe()
+        let image = Self.sampleImage(side: 4)
+        let loader = ThumbnailLoader(maxConcurrentLoads: 2, maximumEntryCount: 8, maximumByteCost: 4096) { _, _, _ in
+            await probe.begin()
+            await withTaskCancellationHandler {
+                await probe.waitForRelease()
+            } onCancel: {
+                Task { await probe.recordCancel() }
+            }
+            await probe.end()
+            return Task.isCancelled ? nil : ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
+        }
+
+        let tasks = files.map { file in
+            Task { await loader.load(of: file, side: 120, scale: 2, modified: fixedDate) }
+        }
+        await probe.waitForActive(2)
+        #expect(loader.inFlightCount == 5)
+
+        // Cancel all 5 off-screen tasks (2 active + 3 queued behind concurrency gate).
+        for task in tasks { task.cancel() }
+        for task in tasks {
+            #expect(await task.value == nil)
+        }
+        await probe.waitForCancellations(2)
+        #expect(loader.inFlightCount == 0)
+        #expect(loader.cachedEntryCount == 0)
+
+        // Subsequent load for a previously cancelled file succeeds cleanly without deadlock.
+        let followUp = Task { await loader.load(of: files[0], side: 120, scale: 2, modified: fixedDate) }
+        await probe.waitForCalls(3)
+        await probe.release(count: 1)
+        #expect(await followUp.value != nil)
+        #expect(loader.inFlightCount == 0)
+        #expect(loader.cachedEntryCount == 1)
     }
 }

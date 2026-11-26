@@ -27,11 +27,114 @@ final class ThumbnailLoader {
         let value: Value
     }
 
-    private final class CacheEntry {
+    private final class CacheNode {
+        let key: String
         let loaded: LoadedThumbnail?
+        let cost: Int
+        var previous: CacheNode?
+        var next: CacheNode?
 
-        init(loaded: LoadedThumbnail?) {
+        init(key: String, loaded: LoadedThumbnail?, cost: Int) {
+            self.key = key
             self.loaded = loaded
+            self.cost = cost
+        }
+    }
+
+    @MainActor
+    private final class BoundedLRUCache {
+        let maximumEntryCount: Int
+        let maximumByteCost: Int
+        private var nodesByKey: [String: CacheNode] = [:]
+        private var head: CacheNode?
+        private var tail: CacheNode?
+        private(set) var totalByteCost = 0
+
+        var count: Int { nodesByKey.count }
+
+        init(maximumEntryCount: Int, maximumByteCost: Int) {
+            self.maximumEntryCount = max(0, maximumEntryCount)
+            self.maximumByteCost = max(0, maximumByteCost)
+        }
+
+        func value(forKey key: String) -> LoadedThumbnail?? {
+            guard let node = nodesByKey[key] else { return nil }
+            moveToHead(node)
+            return .some(node.loaded)
+        }
+
+        func insert(_ loaded: LoadedThumbnail?, forKey key: String, cost: Int) {
+            let entryCost = max(1, cost)
+            if let existing = nodesByKey[key] {
+                remove(existing)
+            }
+            guard maximumEntryCount > 0, entryCost <= maximumByteCost else {
+                return
+            }
+            let node = CacheNode(key: key, loaded: loaded, cost: entryCost)
+            insertAtHead(node)
+            nodesByKey[key] = node
+            totalByteCost += entryCost
+            evictIfNeeded()
+        }
+
+        func removeAll() {
+            var current = head
+            while let node = current {
+                current = node.next
+                node.previous = nil
+                node.next = nil
+            }
+            head = nil
+            tail = nil
+            nodesByKey.removeAll()
+            totalByteCost = 0
+        }
+
+        private func evictIfNeeded() {
+            while nodesByKey.count > maximumEntryCount || totalByteCost > maximumByteCost {
+                guard let victim = tail else { break }
+                remove(victim)
+            }
+        }
+
+        private func insertAtHead(_ node: CacheNode) {
+            node.previous = nil
+            node.next = head
+            head?.previous = node
+            head = node
+            if tail == nil {
+                tail = node
+            }
+        }
+
+        private func moveToHead(_ node: CacheNode) {
+            guard head !== node else { return }
+            let previous = node.previous
+            let next = node.next
+            previous?.next = next
+            next?.previous = previous
+            if tail === node {
+                tail = previous
+            }
+            insertAtHead(node)
+        }
+
+        private func remove(_ node: CacheNode) {
+            let previous = node.previous
+            let next = node.next
+            previous?.next = next
+            next?.previous = previous
+            if head === node {
+                head = next
+            }
+            if tail === node {
+                tail = previous
+            }
+            node.previous = nil
+            node.next = nil
+            nodesByKey.removeValue(forKey: node.key)
+            totalByteCost -= node.cost
         }
     }
 
@@ -87,25 +190,38 @@ final class ThumbnailLoader {
         }
     }
 
-    private let cache = NSCache<NSString, CacheEntry>()
+    private let cache: BoundedLRUCache
     private let gate: ConcurrencyGate
     private let generate: Generator
     private var inFlight: [String: InFlightLoad] = [:]
 
-    var totalCostLimit: Int { cache.totalCostLimit }
+    var maximumEntryCount: Int { cache.maximumEntryCount }
+    var maximumByteCost: Int { cache.maximumByteCost }
+    var totalCostLimit: Int { cache.maximumByteCost }
+    var cachedEntryCount: Int { cache.count }
+    var cachedByteCost: Int { cache.totalByteCost }
+    var inFlightCount: Int { inFlight.count }
 
-    init(maxConcurrentLoads: Int = 5, generate: Generator? = nil) {
+    init(
+        maxConcurrentLoads: Int = 5,
+        maximumEntryCount: Int = 500,
+        maximumByteCost: Int = 128 * 1024 * 1024,
+        generate: Generator? = nil
+    ) {
         self.gate = ConcurrencyGate(limit: maxConcurrentLoads)
         self.generate = generate ?? { file, side, scale in
             await Self.defaultGenerate(of: file, side: side, scale: scale)
         }
-        cache.countLimit = 500
-        // Cap cached bitmaps around 128 MB so scrolling large libraries stays bounded.
-        cache.totalCostLimit = 128 * 1024 * 1024
+        // Cap cached bitmaps by entry count and approximate pixel-byte budget (default 128 MB)
+        // so rapid grid scrolling over large libraries stays bounded on memory.
+        self.cache = BoundedLRUCache(
+            maximumEntryCount: maximumEntryCount,
+            maximumByteCost: maximumByteCost
+        )
     }
 
     func clearCache() {
-        cache.removeAllObjects()
+        cache.removeAll()
     }
 
     nonisolated static func isPictureFile(_ file: URL) -> Bool {
@@ -115,7 +231,11 @@ final class ThumbnailLoader {
     /// The memory a thumbnail takes, in bytes: four for each of its pixels.
     private static func cost(of image: NSImage) -> Int {
         let pixels = image.representations.map { $0.pixelsWide * $0.pixelsHigh }.max() ?? 0
-        return max(1, pixels * 4)
+        if pixels > 0 {
+            return max(1, pixels * 4)
+        }
+        let fallbackPixels = Int(ceil(image.size.width)) * Int(ceil(image.size.height))
+        return max(1, fallbackPixels * 4)
     }
 
     /// The cache key: the file, when it last changed, and the size asked for. A file
@@ -126,9 +246,9 @@ final class ThumbnailLoader {
     }
 
     func cachedState(of file: URL, side: CGFloat, modified: Date? = nil) -> CachedState {
-        let key = cacheKeyString(of: file, side: side, modified: modified) as NSString
-        guard let entry = cache.object(forKey: key) else { return .miss }
-        return entry.loaded.map(CachedState.hit) ?? .unavailable
+        let key = cacheKeyString(of: file, side: side, modified: modified)
+        guard let hit = cache.value(forKey: key) else { return .miss }
+        return hit.map(CachedState.hit) ?? .unavailable
     }
 
     /// The thumbnail already made for a file at a size, without waiting for one.
@@ -153,9 +273,8 @@ final class ThumbnailLoader {
     /// Loads a thumbnail together with its precomputed picture ink (off the main actor).
     func load(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) async -> LoadedThumbnail? {
         let keyString = cacheKeyString(of: file, side: side, modified: modified)
-        let cacheKey = keyString as NSString
-        if let entry = cache.object(forKey: cacheKey) {
-            return entry.loaded
+        if let hit = cache.value(forKey: keyString) {
+            return hit
         }
         guard !Task.isCancelled else { return nil }
 
@@ -212,6 +331,7 @@ final class ThumbnailLoader {
         if entry.waiters.isEmpty {
             entry.isCancelled = true
             entry.task?.cancel()
+            entry.task = nil
             if inFlight[key] === entry {
                 inFlight[key] = nil
             }
@@ -222,10 +342,11 @@ final class ThumbnailLoader {
         if inFlight[key] === entry {
             inFlight[key] = nil
         }
+        entry.task = nil
         if !cancelled {
-            cache.setObject(
-                CacheEntry(loaded: result),
-                forKey: key as NSString,
+            cache.insert(
+                result,
+                forKey: key,
                 cost: result.map { Self.cost(of: $0.image) } ?? 1
             )
         }

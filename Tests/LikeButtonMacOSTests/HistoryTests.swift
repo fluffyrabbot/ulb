@@ -1260,4 +1260,82 @@ import LikeButtonCore
         #expect(history.store.rootDirectory == storeC.store.rootDirectory)
         #expect(texts(history.items) == ["in C"])
     }
+
+    @Test func searchRankingSwitchesBetweenNewestFirstAndRelevanceAndInvalidatesQueryCache() throws {
+        let temporary = try TemporaryStore()
+        // Oldest item matches title, pageTitle, URL, and body -> highest relevance score.
+        let oldestStrongest = try temporary.store.save(
+            Capture(
+                content: .text("aurora notes"),
+                title: "Aurora",
+                pageURL: URL(string: "https://older.example/aurora"),
+                pageTitle: "Aurora Guide"
+            ),
+            reaction: reactions[0],
+            method: .drop,
+            date: start
+        )
+        // Middle item matches pageTitle and body -> medium relevance score.
+        let middleMedium = try temporary.store.save(
+            Capture(
+                content: .text("aurora photography"),
+                pageURL: URL(string: "https://middle.example/photo"),
+                pageTitle: "Aurora"
+            ),
+            reaction: reactions[0],
+            method: .drop,
+            date: start.addingTimeInterval(86_400)
+        )
+        // Newest item mentions the term only once in body -> lowest relevance score, but newest.
+        let newestWeakest = try temporary.store.save(
+            Capture(
+                content: .text("mentions aurora once in passing"),
+                pageURL: URL(string: "https://newest.example/post")
+            ),
+            reaction: reactions[0],
+            method: .drop,
+            date: start.addingTimeInterval(86_400 * 2)
+        )
+
+        let history = History(store: temporary.store)
+        #expect(history.searchRanking == .newestFirst)
+        history.layout = .grid
+        history.searchText = "aurora"
+
+        // Default `.newestFirst` orders newest to oldest.
+        #expect(history.visibleItems.map(\.id) == [newestWeakest.id, middleMedium.id, oldestStrongest.id])
+
+        // Switching to `.relevance` invalidates HistoryQuery cache and preserves relevance order in grid.
+        history.searchRanking = .relevance
+        #expect(history.visibleItems.map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+        #expect(history.visibleGroups().flatMap(\.items).map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+
+        // Even with origin grouping (.site), active relevance search preserves relevance order in grid.
+        history.grouping = .site
+        #expect(history.visibleItems.map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+        #expect(history.visibleGroups().flatMap(\.items).map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+
+        // Switching back to `.newestFirst` restores newest-first site grouping immediately.
+        history.searchRanking = .newestFirst
+        #expect(history.visibleItems.map(\.id) == [newestWeakest.id, middleMedium.id, oldestStrongest.id])
+        #expect(history.visibleGroups().map(\.title) == ["newest.example", "middle.example", "older.example"])
+
+        // Direct HistoryQuery cache invalidation when only searchRanking changes.
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let contents = HistoryContents(store: temporary.store, catalog: catalog)
+        let snapshot = temporary.store.snapshot(preparing: false)
+        contents.apply(snapshot, index: HistoryIndex(items: snapshot.items, externalReactionIDs: []))
+        let query = HistoryQuery()
+
+        let newestOrder = query.visibleItems(
+            contents: contents, section: .all, searchText: "aurora",
+            searchRanking: .newestFirst, layout: .grid, grouping: .day, sort: .newestFirst
+        )
+        let relevanceOrder = query.visibleItems(
+            contents: contents, section: .all, searchText: "aurora",
+            searchRanking: .relevance, layout: .grid, grouping: .day, sort: .newestFirst
+        )
+        #expect(newestOrder.map(\.id) == [newestWeakest.id, middleMedium.id, oldestStrongest.id])
+        #expect(relevanceOrder.map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+    }
 }
