@@ -576,15 +576,19 @@ test("every external reaction the extension knows is watched for by the script o
   const watched = new Map();
   for (const entry of manifest.content_scripts) {
     // The shared watcher is loaded before the site's own script, with nothing between
-    // them but what the site's controls say, as Bluesky's labels are.
+    // them but what the site's controls say (e.g. Bluesky's labels), followed by the
+    // unified pointer capture bar scripts.
     const watcher = entry.js.indexOf("reactionWatcher.js");
-    assert.ok(watcher >= 0 && watcher < entry.js.length - 1, "the shared watcher is loaded before the site's own script");
-    for (const between of entry.js.slice(watcher + 1, -1)) assert.match(between, /Labels\.js$/);
-    const script = await readFile(path.join(extensionDirectory, entry.js.at(-1)), "utf8");
+    const reactionsIndex = entry.js.findIndex((file) => /Reactions\.js$/.test(file));
+    assert.ok(watcher >= 0 && reactionsIndex > watcher, "the shared watcher is loaded before the site's own script");
+    for (const between of entry.js.slice(watcher + 1, reactionsIndex)) assert.match(between, /Labels\.js$/);
+    assert.deepEqual(entry.js.slice(reactionsIndex + 1), ["captureDetectors.js", "captureBar.js"]);
+    const reactionsFile = entry.js[reactionsIndex];
+    const script = await readFile(path.join(extensionDirectory, reactionsFile), "utf8");
     for (const [, identifier] of script.matchAll(/"([a-z]+-[a-z]+)"/g)) {
       if (!EVERY_EXTERNAL_REACTION.includes(identifier)) continue;
       assert.equal(watched.has(identifier), false, `${identifier} is watched for twice`);
-      watched.set(identifier, entry.js.at(-1));
+      watched.set(identifier, reactionsFile);
     }
   }
   assert.deepEqual([...watched.keys()].sort(), EVERY_EXTERNAL_REACTION);

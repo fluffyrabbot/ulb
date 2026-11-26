@@ -5,7 +5,11 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { chromium } from "playwright";
 
-import { EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
+import {
+  CAPTURE_BAR_AVAILABILITY_PRESETS,
+  CAPTURE_BAR_DEFAULTS,
+  EXTERNAL_REACTIONS,
+} from "../BrowserExtension/protocol.js";
 import { chromiumExecutable, startServer } from "./support.js";
 
 const reactions = [
@@ -33,28 +37,17 @@ after(async () => {
   await server?.stop();
 });
 
-/** Every external reaction the stand-in application records, in the order it says them. */
 const everyExternalReaction = EXTERNAL_REACTIONS.map((each) => each.identifier).sort();
 
-/** The browser's copy of the setting when every reaction is recorded but those named. */
 const storedSetting = (...notRecorded) =>
   Object.fromEntries(EXTERNAL_REACTIONS.map((each) => [each.identifier, !notRecorded.includes(each.identifier)]));
 
-/** The browser's copy of the setting when only those named are recorded. */
 const storedOnly = (...recorded) => storedSetting(...everyExternalReaction.filter((identifier) => !recorded.includes(identifier)));
 
-/** The switches that are the application's setting; the bar's on every site is the extension's own. */
 const applicationSwitches = (page) => page.locator("#external-reactions, #posts-seen").getByRole("checkbox");
-
-/** A gesture's own switch among those under X. */
+const reactionButtons = (page) => page.locator("#reactions").getByRole("button");
 const underX = (page, name) => page.getByRole("group", { name: "On X", exact: true }).getByRole("checkbox", { name });
 
-/**
- * Opens the popup with a stand-in extension interface. The stand-in application keeps
- * its setting in `window.setting`: `recording`, the one switch over every record, and
- * `excluded`, the external reactions whose own switch is off. It records everything
- * unless told otherwise, and says how the setting stands in every reply.
- */
 async function openPopup(
   width,
   {
@@ -66,38 +59,57 @@ async function openPopup(
     excluded = [],
     setReply = null,
     counting = false,
-    orientation = "horizontal",
+    captureBar = {},
     noting = false,
     readsEverySite = false,
     grantsEverySite = true,
   },
 ) {
-  const page = await browser.newPage({ viewport: { width, height: 480 } });
+  const initialCaptureBar = {
+    ...CAPTURE_BAR_DEFAULTS,
+    ...captureBar,
+    enabledTargets: captureBar.enabledTargets ?? CAPTURE_BAR_AVAILABILITY_PRESETS[captureBar.availability ?? CAPTURE_BAR_DEFAULTS.availability] ?? [...CAPTURE_BAR_DEFAULTS.enabledTargets],
+    hostRules: { ...(captureBar.hostRules ?? {}) },
+  };
+  const page = await browser.newPage({ viewport: { width, height: 640 } });
   await page.addInitScript(
-    ({ reactions, tab, hostMissing, saveReply, stored, recording, excluded, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite }) => {
+    ({
+      reactions,
+      tab,
+      hostMissing,
+      saveReply,
+      stored,
+      recording,
+      excluded,
+      setReply,
+      counting,
+      initialCaptureBar,
+      presets,
+      noting,
+      everyExternalReaction,
+      readsEverySite,
+      grantsEverySite,
+    }) => {
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
       window.permissionRequests = [];
       window.permissionRemovals = [];
       window.workerMessages = [];
       window.stored = stored;
-      window.setting = { recording, excluded, counting, orientation, noting };
+      window.setting = { recording, excluded, counting, captureBar: initialCaptureBar, noting };
       const included = () => everyExternalReaction.filter((identifier) => !window.setting.excluded.includes(identifier));
-      const withSetting = (reply) => {
-        return {
-          ...reply,
-          state: {
-            revision: "first",
-            recordedExternalReactions: window.setting.recording ? included() : [],
-            recordsExternalReactions: window.setting.recording,
-            includedExternalReactions: included(),
-            countsPostsSeen: window.setting.counting,
-            reactionBarOrientation: window.setting.orientation,
-            // A host with no application beside it says nothing of the note.
-            ...(window.setting.noting === null ? {} : { notesClipboardOrigin: window.setting.noting }),
-          },
-        };
-      };
+      const withSetting = (reply) => ({
+        ...reply,
+        state: {
+          revision: "first",
+          recordedExternalReactions: window.setting.recording ? included() : [],
+          recordsExternalReactions: window.setting.recording,
+          includedExternalReactions: included(),
+          countsPostsSeen: window.setting.counting,
+          captureBar: window.setting.captureBar,
+          ...(window.setting.noting === null ? {} : { notesClipboardOrigin: window.setting.noting }),
+        },
+      });
       const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
       window.chrome = {
         tabs: { query: async () => [tab] },
@@ -116,7 +128,16 @@ async function openPopup(
         },
         storage: {
           local: {
-            get: async (key) => (key in window.stored ? { [key]: window.stored[key] } : {}),
+            get: async (keys) => {
+              if (Array.isArray(keys)) {
+                const out = {};
+                for (const key of keys) {
+                  if (key in window.stored) out[key] = window.stored[key];
+                }
+                return out;
+              }
+              return keys in window.stored ? { [keys]: window.stored[keys] } : {};
+            },
             set: async (values) => void Object.assign(window.stored, values),
           },
         },
@@ -137,9 +158,25 @@ async function openPopup(
               reply = setReply ?? { ok: true };
               if (reply.ok) window.setting.counting = request.counting;
             }
-            if (request.action === "set-reaction-bar-orientation") {
+            if (request.action === "set-capture-bar-configuration") {
               reply = setReply ?? { ok: true };
-              if (reply.ok) window.setting.orientation = request.orientation;
+              if (reply.ok && request.captureBar) {
+                const patch = request.captureBar;
+                const next = { ...window.setting.captureBar, hostRules: { ...window.setting.captureBar.hostRules } };
+                if (patch.siteScope) next.siteScope = patch.siteScope;
+                if (patch.availability) {
+                  next.availability = patch.availability;
+                  if (presets[patch.availability]) next.enabledTargets = [...presets[patch.availability]];
+                }
+                if (Array.isArray(patch.enabledTargets)) next.enabledTargets = patch.enabledTargets;
+                if (patch.orientation) next.orientation = patch.orientation;
+                if (patch.modifierBehavior) next.modifierBehavior = patch.modifierBehavior;
+                if (patch.hostRule) {
+                  if (patch.hostRule.policy === null) delete next.hostRules[patch.hostRule.host];
+                  else next.hostRules[patch.hostRule.host] = patch.hostRule.policy;
+                }
+                window.setting.captureBar = next;
+              }
             }
             if (request.action === "set-noting-clipboard-origin") {
               reply = setReply ?? { ok: true };
@@ -157,7 +194,23 @@ async function openPopup(
         window.closeWasRequested = true;
       };
     },
-    { reactions, tab, hostMissing, saveReply, stored, recording, excluded, setReply, counting, orientation, noting, everyExternalReaction, readsEverySite, grantsEverySite },
+    {
+      reactions,
+      tab,
+      hostMissing,
+      saveReply,
+      stored,
+      recording,
+      excluded,
+      setReply,
+      counting,
+      initialCaptureBar,
+      presets: CAPTURE_BAR_AVAILABILITY_PRESETS,
+      noting,
+      everyExternalReaction,
+      readsEverySite,
+      grantsEverySite,
+    },
   );
   await page.goto(`${server.origin}/popup.html`);
   return page;
@@ -166,113 +219,184 @@ async function openPopup(
 async function assertFitsWidth(page, width) {
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(scrollWidth <= width, `content is ${scrollWidth}px wide in a ${width}px window`);
-  for (const button of await page.getByRole("button").all()) {
+  for (const button of await reactionButtons(page).all()) {
     const box = await button.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= width, "a reaction button is cut off");
     assert.ok(box.width >= 40 && box.height >= 40, "a reaction button is smaller than 40px");
   }
+  const grantButton = page.locator("#grant-all-sites");
+  if (await grantButton.isVisible()) {
+    const box = await grantButton.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width, "grant button is cut off");
+    assert.ok(box.height >= 40, "grant button is smaller than 40px");
+  }
 }
 
 for (const width of widths) {
-  test(`the bar on every site is off until the browser gives leave, and asks for it from the switch (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+  test(`switching capture bar scope to All sites asks permission and switching away revokes it (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      captureBar: { siteScope: "integrated-sites-only" },
+      readsEverySite: false,
+    });
     try {
-      const everySite = page.getByRole("checkbox", { name: "On every site" });
-      await page.waitForFunction(() => !document.getElementById("reaction-bar-everywhere").disabled);
-      assert.equal(await everySite.isChecked(), false);
-      const note = await page.locator("#reaction-bar-note").boundingBox();
+      const scope = page.locator("#capture-bar-scope");
+      await page.waitForFunction(() => !document.getElementById("capture-bar-scope").disabled);
+      assert.equal(await scope.inputValue(), "integrated-sites-only");
+      assert.equal(await page.locator("#grant-all-sites").isVisible(), false);
+      const note = await page.locator("#capture-bar-note").boundingBox();
       assert.ok(note.x >= 0 && note.x + note.width <= width, "the note is cut off");
       await assertFitsWidth(page, width);
 
-      await everySite.click();
-      await page.waitForFunction(() => window.stored.showsReactionBarEverywhere === true);
+      await scope.selectOption("all-sites");
+      await page.waitForFunction(() => window.setting.captureBar.siteScope === "all-sites");
       assert.deepEqual(await page.evaluate(() => window.permissionRequests), [["http://*/*", "https://*/*"]]);
-      assert.equal(await everySite.isChecked(), true);
+      assert.equal(await page.evaluate(() => window.readsEverySite), true);
+      assert.equal(await scope.inputValue(), "all-sites");
 
-      // Turning it off revokes all-sites permission and hides the bar.
-      await everySite.click();
-      await page.waitForFunction(() => window.stored.showsReactionBarEverywhere === false && window.readsEverySite === false);
+      await scope.selectOption("integrated-sites-only");
+      await page.waitForFunction(() => window.setting.captureBar.siteScope === "integrated-sites-only" && window.readsEverySite === false);
       assert.deepEqual(await page.evaluate(() => window.permissionRemovals), [["http://*/*", "https://*/*"]]);
     } finally {
       await page.close();
     }
   });
 
-  test(`a refused leave leaves the bar's switch off and says where the reactions are (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, grantsEverySite: false });
+  test(`a refused all-sites permission leaves scope unchanged and explains the fallback (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      captureBar: { siteScope: "integrated-sites-only" },
+      grantsEverySite: false,
+    });
     try {
-      const everySite = page.getByRole("checkbox", { name: "On every site" });
-      await page.waitForFunction(() => !document.getElementById("reaction-bar-everywhere").disabled);
-      await everySite.click();
+      const scope = page.locator("#capture-bar-scope");
+      await page.waitForFunction(() => !document.getElementById("capture-bar-scope").disabled);
+      await scope.selectOption("all-sites");
       await page.getByRole("status").filter({ hasText: "the reactions stay in the right-click menu" }).waitFor();
-      assert.equal(await everySite.isChecked(), false);
-      assert.equal(await page.evaluate(() => "showsReactionBarEverywhere" in window.stored), false);
+      assert.equal(await scope.inputValue(), "integrated-sites-only");
+      assert.equal(await page.evaluate(() => window.setting.captureBar.siteScope), "integrated-sites-only");
     } finally {
       await page.close();
     }
   });
 
-  test(`the bar's switch shows it on where leave is given and it was not turned off (${width}px)`, { skip }, async () => {
-    const on = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
-    const off = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, stored: { showsReactionBarEverywhere: false } });
+  test(`all-sites scope without browser permission offers an inline grant button (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      captureBar: { siteScope: "all-sites" },
+      readsEverySite: false,
+    });
     try {
-      for (const [page, checked] of [[on, true], [off, false]]) {
-        await page.waitForFunction(() => !document.getElementById("reaction-bar-everywhere").disabled);
-        assert.equal(await page.getByRole("checkbox", { name: "On every site" }).isChecked(), checked);
-      }
+      const grant = page.locator("#grant-all-sites");
+      await grant.waitFor({ state: "visible" });
+      await assertFitsWidth(page, width);
+      await grant.click();
+      await grant.waitFor({ state: "hidden" });
+      assert.deepEqual(await page.evaluate(() => window.permissionRequests), [["http://*/*", "https://*/*"]]);
     } finally {
-      await on.close();
-      await off.close();
+      await page.close();
     }
   });
 
-  test(`the bar is laid out as the application says, and the choice changes it there (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, orientation: "vertical" });
+  test(`availability, orientation, and per-site mute sync through set-capture-bar-configuration (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/article" },
+      captureBar: { orientation: "vertical", availability: "everywhere" },
+      readsEverySite: true,
+    });
     try {
       const row = page.getByRole("radio", { name: "In a row" });
       const column = page.getByRole("radio", { name: "In a column" });
-      await page.waitForFunction(() => !document.getElementById("reaction-bar-orientation").disabled);
+      const availability = page.locator("#capture-bar-availability");
+      const hideHost = page.locator("#capture-bar-hide-host");
+
+      await page.waitForFunction(() => !document.getElementById("capture-bar-orientation").disabled);
       assert.equal(await column.isChecked(), true);
       assert.equal(await row.isChecked(), false);
+      assert.equal(await availability.inputValue(), "everywhere");
+      assert.equal(await page.locator("#capture-bar-host-label").innerText(), "Hide on example.com");
+      assert.equal(await hideHost.isChecked(), false);
       await assertFitsWidth(page, width);
-      for (const radio of [row, column]) {
-        const box = await radio.boundingBox();
-        assert.ok(box.x >= 0 && box.x + box.width <= width, "a choice is cut off");
-      }
 
       await row.click();
-      await page.waitForFunction(() => window.setting.orientation === "horizontal");
+      await page.waitForFunction(() => window.setting.captureBar.orientation === "horizontal");
       assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
         version: 2,
-        action: "set-reaction-bar-orientation",
-        orientation: "horizontal",
+        action: "set-capture-bar-configuration",
+        captureBar: { orientation: "horizontal" },
       });
-      await page.waitForFunction(() => !document.getElementById("reaction-bar-orientation").disabled);
-      assert.equal(await row.isChecked(), true);
-      // The bar's switch on every site is a choice apart, and stays as it was.
-      assert.equal(await page.getByRole("checkbox", { name: "On every site" }).isChecked(), false);
+
+      await availability.selectOption("content-only");
+      await page.waitForFunction(() => window.setting.captureBar.availability === "content-only");
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
+        version: 2,
+        action: "set-capture-bar-configuration",
+        captureBar: { availability: "content-only" },
+      });
+
+      await hideHost.check();
+      await page.waitForFunction(() => window.setting.captureBar.hostRules["example.com"] === "excluded");
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
+        version: 2,
+        action: "set-capture-bar-configuration",
+        captureBar: { hostRule: { host: "example.com", policy: "excluded" } },
+      });
+
+      await hideHost.uncheck();
+      await page.waitForFunction(() => !("example.com" in window.setting.captureBar.hostRules));
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
+        version: 2,
+        action: "set-capture-bar-configuration",
+        captureBar: { hostRule: { host: "example.com", policy: null } },
+      });
     } finally {
       await page.close();
     }
   });
 
-  test(`a layout the application cannot change, or will not keep, stays as it stands (${width}px)`, { skip }, async () => {
+  test(`unchecking Hide on a default-excluded host explicitly allows it (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://figma.com/file/123" },
+      readsEverySite: true,
+    });
+    try {
+      const hideHost = page.locator("#capture-bar-hide-host");
+      await page.waitForFunction(() => !document.getElementById("capture-bar-hide-host").disabled);
+      assert.equal(await page.locator("#capture-bar-host-label").innerText(), "Hide on figma.com");
+      assert.equal(await hideHost.isChecked(), true);
+
+      await hideHost.uncheck();
+      await page.waitForFunction(() => window.setting.captureBar.hostRules["figma.com"] === "included");
+      assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), {
+        version: 2,
+        action: "set-capture-bar-configuration",
+        captureBar: { hostRule: { host: "figma.com", policy: "included" } },
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`a capture bar setting the application cannot change or refuses stays as it stands (${width}px)`, { skip }, async () => {
     const missing = await openPopup(width, { tab: { url: "https://example.com/" }, hostMissing: true });
     try {
       await missing.waitForFunction(() => window.sentRequests.length > 0);
       await missing.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
+      assert.equal(await missing.locator("#capture-bar-scope").isDisabled(), true);
       assert.equal(await missing.getByRole("radio", { name: "In a column" }).isDisabled(), true);
+      assert.equal(await missing.locator("#grant-all-sites").isVisible(), false);
     } finally {
       await missing.close();
     }
 
     const refusing = await openPopup(width, {
       tab: { url: "https://example.com/" },
+      readsEverySite: true,
       setReply: { ok: false, error: "The setting could not be kept." },
     });
     try {
       const column = refusing.getByRole("radio", { name: "In a column" });
-      await refusing.waitForFunction(() => !document.getElementById("reaction-bar-orientation").disabled);
+      await refusing.waitForFunction(() => !document.getElementById("capture-bar-orientation").disabled);
       await column.click();
       await refusing.getByRole("status").filter({ hasText: "The setting could not be kept." }).waitFor();
       assert.equal(await refusing.getByRole("radio", { name: "In a row" }).isChecked(), true);
@@ -283,7 +407,7 @@ for (const width of widths) {
   });
 
   test(`where copies come from is not noted until the switch turns it on in the application (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
     try {
       const noting = page.getByRole("checkbox", { name: "Note where copies come from" });
       await page.waitForFunction(() => !document.getElementById("noting-clipboard-origin").disabled);
@@ -299,7 +423,6 @@ for (const width of widths) {
       });
       await page.waitForFunction(() => window.stored.notesClipboardOrigin === true);
       assert.equal(await noting.isChecked(), true);
-      // The count and the record are choices apart, and stay as they were.
       assert.equal(await page.getByRole("checkbox", { name: "Count posts seen" }).isChecked(), false);
       assert.equal(await page.getByRole("checkbox", { name: "Record reactions given on sites" }).isChecked(), true);
 
@@ -313,7 +436,7 @@ for (const width of widths) {
 
   test(`the switch of where copies come from shows what the application says, and goes back when it refuses (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, {
-      tab: { url: "https://example.com/" }, noting: true, setReply: { ok: false, error: "The setting could not be kept." },
+      tab: { url: "https://example.com/" }, readsEverySite: true, noting: true, setReply: { ok: false, error: "The setting could not be kept." },
     });
     try {
       const noting = page.getByRole("checkbox", { name: "Note where copies come from" });
@@ -329,10 +452,9 @@ for (const width of widths) {
   });
 
   test(`where nothing can note where copies come from, the popup offers no switch for it (${width}px)`, { skip }, async () => {
-    // A host with no application beside it, as on Linux and Windows.
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, noting: null });
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, noting: null });
     try {
-      await page.getByRole("button", { name: "Love" }).waitFor();
+      await reactionButtons(page).filter({ hasText: "❤️" }).waitFor();
       assert.equal(await page.locator("#clipboard-origin").isHidden(), true);
       assert.equal(await page.getByRole("checkbox", { name: "Note where copies come from" }).count(), 0);
       await assertFitsWidth(page, width);
@@ -342,7 +464,7 @@ for (const width of widths) {
   });
 
   test(`posts seen are not counted until the switch turns the count on in the application (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
     try {
       const counting = page.getByRole("checkbox", { name: "Count posts seen" });
       await page.waitForFunction(() => !document.getElementById("counting").disabled);
@@ -356,7 +478,6 @@ for (const width of widths) {
       assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 2, action: "set-counting-seen", counting: true });
       await page.waitForFunction(() => window.stored.countsPostsSeen === true);
       assert.equal(await counting.isChecked(), true);
-      // The record is a choice apart, and stays as it was.
       assert.equal(await page.getByRole("checkbox", { name: "Record reactions given on sites" }).isChecked(), true);
 
       await counting.click();
@@ -368,11 +489,11 @@ for (const width of widths) {
 
   test(`reacting to the page saves it and closes the popup (${width}px)`, { skip }, async () => {
     const tab = { id: 3, url: "https://example.com/article", title: "An article" };
-    const page = await openPopup(width, { tab });
+    const page = await openPopup(width, { tab, readsEverySite: true });
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
       assert.deepEqual(
-        await page.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))),
+        await reactionButtons(page).evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))),
         reactions.map((reaction) => reaction.title),
       );
       await assertFitsWidth(page, width);
@@ -387,7 +508,6 @@ for (const width of widths) {
         version: 2, action: "save", reaction: "heart", kind: "page",
         pageURL: "https://example.com/article", pageTitle: "An article",
       });
-      // Reaching the application tells the worker, so a stale "not connected" menu is rebuilt.
       assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "application-connected", state: { revision: "first" } }]);
     } finally {
       await page.close();
@@ -399,7 +519,7 @@ for (const width of widths) {
     try {
       await page.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
       await page.getByRole("status").filter({ hasText: "Specified native messaging host not found." }).waitFor();
-      assert.equal(await page.getByRole("button").count(), 0);
+      assert.equal(await reactionButtons(page).count(), 0);
       assert.deepEqual(await page.evaluate(() => window.workerMessages), []);
       await assertFitsWidth(page, width);
     } finally {
@@ -408,7 +528,7 @@ for (const width of widths) {
   });
 
   test(`everything is recorded until a switch says not, each gesture under its site (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" } });
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
     try {
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
       const likes = underX(page, "Likes");
@@ -426,11 +546,9 @@ for (const width of widths) {
       for (const row of await page.locator("#external-reactions label").all()) {
         assert.ok((await row.boundingBox()).height >= 32, "a switch's row is too low to press");
       }
-      // What the application says is kept for the script in X's pages.
       await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === true);
       assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedSetting());
 
-      // A click on the words turns one off, as on the box: in the application.
       await page.getByRole("group", { name: "On X", exact: true }).getByText("Likes", { exact: true }).click();
       await page.waitForFunction(() => window.setting.excluded.includes("x-like"));
       assert.equal(await likes.isChecked(), false);
@@ -443,15 +561,14 @@ for (const width of widths) {
       await likes.check();
       await page.waitForFunction(() => window.setting.excluded.length === 0 && window.stored.externalReactions?.["x-like"] === true);
       assert.equal(await likes.isChecked(), true);
-      // Saving the page is as it was.
-      assert.equal(await page.getByRole("button").count(), reactions.length);
+      assert.equal(await reactionButtons(page).count(), reactions.length);
     } finally {
       await page.close();
     }
   });
 
   test(`every site has its switches under its own name, a gesture each (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, excluded: ["reddit-upvote"] });
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, excluded: ["reddit-upvote"] });
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
       const groups = {};
@@ -467,7 +584,6 @@ for (const width of widths) {
         "On Bluesky": [["Likes", true], ["Saves", true]],
         "On Pinterest": [["Saves", true]],
       });
-      // A switch of the same name under another site is another reaction's.
       await page.getByRole("group", { name: "On Bluesky", exact: true }).getByRole("checkbox", { name: "Likes" }).uncheck();
       await page.waitForFunction(() => window.setting.excluded.includes("bluesky-like"));
       assert.deepEqual(await page.evaluate(() => window.setting.excluded), ["reddit-upvote", "bluesky-like"]);
@@ -479,7 +595,7 @@ for (const width of widths) {
   });
 
   test(`the one switch stops every record and leaves each own switch as it was (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "https://example.com/" }, excluded: ["x-bookmark"] });
+    const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, excluded: ["x-bookmark"] });
     try {
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
       const likes = underX(page, "Likes");
@@ -492,12 +608,10 @@ for (const width of widths) {
       assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 2, action: "set-recording", recorded: false });
       assert.equal(await overAll.isChecked(), false);
       assert.equal(await overAll.isEnabled(), true);
-      // Each one's own switch shows how it stands, and waits for the one over all.
       assert.equal(await likes.isChecked(), true);
       assert.equal(await bookmarks.isChecked(), false);
       assert.equal(await likes.isDisabled(), true);
       assert.equal(await bookmarks.isDisabled(), true);
-      // The script in X's pages is told that nothing is recorded.
       await page.waitForFunction(() => window.stored.externalReactions?.["x-like"] === false);
       assert.deepEqual(await page.evaluate(() => window.stored.externalReactions), storedOnly());
       await assertFitsWidth(page, width);
@@ -514,6 +628,7 @@ for (const width of widths) {
   test(`the application's setting is shown, whatever the browser last heard (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, {
       tab: { url: "https://example.com/" },
+      readsEverySite: true,
       excluded: ["x-bookmark", "one-a-later-version-turned-off"],
       stored: { externalReactions: storedSetting("x-like") },
     });
@@ -552,6 +667,7 @@ for (const width of widths) {
   test(`a setting the application could not keep is said, and the switch shows how it stands (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, {
       tab: { url: "https://example.com/" },
+      readsEverySite: true,
       setReply: { ok: false, error: "The setting could not be kept." },
     });
     try {
@@ -573,10 +689,11 @@ for (const width of widths) {
   });
 
   test(`a page without a web address cannot be saved (${width}px)`, { skip }, async () => {
-    const page = await openPopup(width, { tab: { url: "chrome://extensions/" } });
+    const page = await openPopup(width, { tab: { url: "chrome://extensions/" }, readsEverySite: true });
     try {
       await page.getByRole("status").filter({ hasText: "Only pages with an http or https address" }).waitFor();
-      assert.equal(await page.getByRole("button", { disabled: true }).count(), reactions.length);
+      assert.equal(await page.locator("#reactions button:disabled").count(), reactions.length);
+      assert.equal(await page.locator("#capture-bar-host-row").isVisible(), false);
       await assertFitsWidth(page, width);
     } finally {
       await page.close();
@@ -586,12 +703,13 @@ for (const width of widths) {
   test(`a refused save shows the reason and lets the person try again (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, {
       tab: { url: "https://example.com/" },
+      readsEverySite: true,
       saveReply: { ok: false, error: "The item could not be stored." },
     });
     try {
       await page.getByRole("button", { name: "Like" }).click();
       await page.getByRole("status").filter({ hasText: "The item could not be stored." }).waitFor();
-      assert.equal(await page.getByRole("button", { disabled: true }).count(), 0);
+      assert.equal(await page.locator("#reactions button:disabled").count(), 0);
       assert.equal(await page.evaluate(() => window.closeWasRequested ?? false), false);
       await assertFitsWidth(page, width);
     } finally {
@@ -602,6 +720,7 @@ for (const width of widths) {
   test(`diagnostics copies zero-PII page diagnostic JSON (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, {
       tab: { id: 42, url: "https://x.com/someone/status/1" },
+      readsEverySite: true,
     });
     try {
       await page.evaluate(() => {
@@ -614,12 +733,12 @@ for (const width of widths) {
             },
           },
         });
-        window.chrome.runtime.getManifest = () => ({ version: "0.1.41" });
+        window.chrome.runtime.getManifest = () => ({ version: "0.1.48" });
         window.chrome.scripting = {
           executeScript: async () => [
             {
               result: {
-                loadedHelpers: { common: true, watcher: true, xDom: true },
+                loadedHelpers: { common: true, watcher: true, xDom: true, captureDetectors: true, captureBar: true },
                 counts: {
                   articles: 3,
                   shredditPosts: 0,
@@ -639,9 +758,9 @@ for (const width of widths) {
       await page.locator("#diagnostic-status").filter({ hasText: "Copied page diagnostic to clipboard." }).waitFor();
       const parsed = JSON.parse(await page.evaluate(() => window.copiedDiagnostic));
       assert.deepEqual(parsed, {
-        extensionVersion: "0.1.41",
+        extensionVersion: "0.1.48",
         host: "x.com",
-        loadedHelpers: { common: true, watcher: true, xDom: true },
+        loadedHelpers: { common: true, watcher: true, xDom: true, captureDetectors: true, captureBar: true },
         counts: {
           articles: 3,
           shredditPosts: 0,

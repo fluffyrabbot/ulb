@@ -76,7 +76,7 @@ h1 {
   color: #b3261e;
 }
 
-#reaction-bar,
+#capture-bar,
 #external-reactions,
 #posts-seen,
 #clipboard-origin,
@@ -84,6 +84,45 @@ h1 {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.field-row label {
+  flex: none;
+  min-height: 0;
+}
+
+.field-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 196px;
+  min-height: 28px;
+  font: inherit;
+}
+
+#grant-all-sites {
+  margin: 4px 0 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#grant-all-sites:hover:not(:disabled),
+#grant-all-sites:focus-visible {
+  background: color-mix(in srgb, Highlight 25%, transparent);
 }
 
 #diagnostics summary {
@@ -126,7 +165,7 @@ h2 {
   font-weight: 600;
 }
 
-#reaction-bar label,
+#capture-bar label,
 #external-reactions label,
 #posts-seen label,
 #clipboard-origin label {
@@ -137,7 +176,7 @@ h2 {
   cursor: pointer;
 }
 
-#reaction-bar input,
+#capture-bar input,
 #external-reactions input,
 #posts-seen input,
 #clipboard-origin input {
@@ -147,8 +186,8 @@ h2 {
   flex: none;
 }
 
-/* The choice of a row or a column, side by side under the bar's switch. */
-#reaction-bar-orientation {
+/* The choice of a row or a column, side by side under the capture bar controls. */
+#capture-bar-orientation {
   display: flex;
   flex-wrap: wrap;
   column-gap: 16px;
@@ -158,18 +197,25 @@ h2 {
   min-width: 0;
 }
 
-#reaction-bar-orientation legend {
+#capture-bar-orientation legend {
   float: left;
   width: 100%;
   padding: 4px 0 0;
   color: color-mix(in srgb, currentColor 70%, transparent);
 }
 
-#reaction-bar label:has(input:disabled),
+#capture-bar label:has(input:disabled),
 #external-reactions label:has(input:disabled),
 #posts-seen label:has(input:disabled),
 #clipboard-origin label:has(input:disabled) {
   cursor: default;
+}
+
+#capture-bar [hidden],
+#external-reactions [hidden],
+#posts-seen [hidden],
+#clipboard-origin [hidden] {
+  display: none;
 }
 
 /* The one switch over every record, and under it each site's own. */
@@ -198,7 +244,7 @@ h2 {
   color: color-mix(in srgb, currentColor 65%, transparent);
 }
 
-#reaction-bar-note,
+#capture-bar-note,
 #external-unavailable,
 #external-note,
 #posts-seen-note,

@@ -2,7 +2,7 @@
 // the place of the native messaging host in the extension's service worker, keeps what
 // it is asked, and answers as the application does.
 
-import { EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY, RETRY_ALARM_NAME } from "../BrowserExtension/protocol.js";
+import { CAPTURE_BAR_DEFAULTS, EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY, RETRY_ALARM_NAME } from "../BrowserExtension/protocol.js";
 import { installMockNativeTransport, waitFor } from "./support.js";
 
 /** Every external reaction the extension knows, in the order the application lists them. */
@@ -19,7 +19,7 @@ export const EVERY_EXTERNAL_REACTION = EXTERNAL_REACTIONS.map((each) => each.ide
 export async function standIn(worker, { recorded = true, heard = recorded, everything = EVERY_EXTERNAL_REACTION } = {}) {
   const listOf = (setting) => (setting === true ? everything : setting === false ? [] : setting);
   await worker.evaluate(
-    async ({ key, retryAlarm, recorded, heard, everything }) => {
+    async ({ key, retryAlarm, recorded, heard, everything, captureBar }) => {
       await chrome.alarms.clear(retryAlarm);
       globalThis.requests = [];
       globalThis.listed ??= 0;
@@ -31,7 +31,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
             recordsExternalReactions: true,
             includedExternalReactions: everything,
             countsPostsSeen: false,
-            reactionBarOrientation: "horizontal",
+            captureBar,
           },
         };
         if (request.action === "list-reactions") {
@@ -48,7 +48,7 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
       };
       await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });
     },
-    { key: EXTERNAL_REACTIONS_SETTING_KEY, retryAlarm: RETRY_ALARM_NAME, recorded: listOf(recorded), heard: listOf(heard), everything },
+    { key: EXTERNAL_REACTIONS_SETTING_KEY, retryAlarm: RETRY_ALARM_NAME, recorded: listOf(recorded), heard: listOf(heard), everything, captureBar: CAPTURE_BAR_DEFAULTS },
   );
   await installMockNativeTransport(worker);
 }

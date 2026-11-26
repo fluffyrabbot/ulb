@@ -1,12 +1,13 @@
-// The reaction bar on X's pages, in a real browser. X itself is never reached: the
-// browser is answered for x.com and X's media hosts by a page made to be laid out as
-// X lays out a post, and the service worker's two ways out, the application and the
-// embedding service, are replaced with stand-ins that record what they are asked.
+// The pointer capture bar on X's pages, in a real browser. X itself is never reached: the
+// browser is answered for x.com and X's media hosts by a page laid out as X lays out a
+// post, and the service worker's two ways out—the application and the embedding service—
+// are replaced with stand-ins that record what they are asked.
 
 import assert from "node:assert/strict";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
+import { CAPTURE_BAR_AVAILABILITY_PRESETS, CAPTURE_BAR_DEFAULTS, CAPTURE_BAR_SETTING_KEY } from "../BrowserExtension/protocol.js";
 import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
@@ -16,26 +17,29 @@ const IMAGE_ADDRESS = "https://pbs.twimg.com/media/PHOTO?format=webp&name=small"
 const STILL_ADDRESS = "https://pbs.twimg.com/ext_tw_video_thumb/1585341912877146112/pu/img/still.jpg";
 
 /**
- * A post as X lays it out: the image drawn under a link that covers it, so the click
- * lands on the link; the video playing from a `blob:` address. The page also cancels
- * every right-click, as X does over its player, to show the bar does not depend on it.
+ * A post as X lays it out: centered timeline column, image under an overlay link,
+ * video playing from a `blob:` address, and a right-edge rail item for collision tests.
  */
 const POST_PAGE = `<!doctype html>
 <title>someone on X</title>
 <style>
   body { margin: 0; font: 15px system-ui; }
-  article { width: 300px; margin: 40px 0 0 auto; }
+  article { width: 300px; margin: 40px auto 0; }
   .photo { position: relative; width: 300px; height: 200px; }
   .photo img { width: 100%; height: 100%; display: block; pointer-events: none; }
   .photo a { position: absolute; inset: 0; }
   video { display: block; width: 300px; height: 170px; margin-top: 10px; background: #000; }
   p { height: 1600px; }
+  #right-edge { position: fixed; right: 10px; top: 300px; width: 80px; height: 80px; }
+  #right-edge img { width: 100%; height: 100%; display: block; }
 </style>
 <article>
   <a href="/someone/status/1585341984679469056"><time>1h</time></a>
+  <div data-testid="tweetText">Rocket liftoff from pad 39A</div>
   <div class="photo" id="photo"><img src="${IMAGE_ADDRESS}" alt=""><a href="/someone/status/1585341984679469056/photo/1" aria-label="View media"></a></div>
   <video id="video" poster="${STILL_ADDRESS}" src="blob:https://x.com/0000"></video>
 </article>
+<div id="right-edge"><img src="${IMAGE_ADDRESS}" alt=""></div>
 <p id="text">Text with no image or video.</p>
 <script>
   window.rightClicks = [];
@@ -43,17 +47,12 @@ const POST_PAGE = `<!doctype html>
   window.addEventListener("contextmenu", (event) => window.rightClicks.push(event.defaultPrevented));
 </script>`;
 
-/**
- * A list of posts as X lays one out since November 2026: the time of posting is a plain
- * link with no `time` element, and the post's text, which links to another post, and
- * its picture's own link follow it.
- */
 const LIST_ADDRESS = "https://x.com/home";
 const LIST_PAGE = `<!doctype html>
 <title>Home / X</title>
 <style>
   body { margin: 0; font: 15px system-ui; }
-  article { width: 300px; margin: 40px 0 0 auto; }
+  article { width: 300px; margin: 40px auto 0; }
   video { display: block; width: 300px; height: 170px; background: #000; }
 </style>
 <article>
@@ -106,21 +105,61 @@ after(async () => {
   await browser?.close();
 });
 
-/**
- * Replaces the application and the embedding service with stand-ins. `connected` false
- * makes the application unreachable. `orientation` is how the application says the bar
- * is laid out; left out, it says nothing, as one from before the choice. Every request
- * either is asked is recorded.
- */
-async function standIns({ connected = true, saved = "image", reactions = REACTIONS, revision = "first", orientation } = {}) {
+async function standIns({
+  connected = true,
+  saved = "image",
+  reactions = REACTIONS,
+  revision = "first",
+  orientation,
+  availability,
+  captureBar,
+  omitCaptureBar = false,
+  resetStorage = true,
+} = {}) {
+  const initialConfig = omitCaptureBar
+    ? null
+    : {
+        ...CAPTURE_BAR_DEFAULTS,
+        ...(orientation ? { orientation } : {}),
+        ...(availability ? { availability, enabledTargets: [...CAPTURE_BAR_AVAILABILITY_PRESETS[availability]] } : {}),
+        ...(captureBar ?? {}),
+        hostRules: { ...(captureBar?.hostRules ?? {}) },
+      };
+  if (resetStorage) {
+    await worker.evaluate(
+      ({ key, value }) => (value ? chrome.storage.local.set({ [key]: value }) : chrome.storage.local.remove(key)),
+      { key: CAPTURE_BAR_SETTING_KEY, value: initialConfig },
+    );
+  }
   await worker.evaluate(
-    ({ connected, saved, reactions, revision, orientation, record }) => {
+    ({ connected, saved, reactions, revision, initialConfig, record, presets }) => {
       globalThis.recorded = { application: [], service: [] };
-      const state = { revision, ...(orientation ? { reactionBarOrientation: orientation } : {}) };
+      globalThis.captureBarState = initialConfig;
       globalThis.universalLikeButtonTestHostHandler = async (request) => {
         globalThis.recorded.application.push(request);
         if (!connected) throw new Error("Specified native messaging host not found.");
+        if (request.action === "set-capture-bar-configuration" && request.captureBar && globalThis.captureBarState) {
+          const patch = request.captureBar;
+          const next = { ...globalThis.captureBarState, hostRules: { ...globalThis.captureBarState.hostRules } };
+          if (patch.siteScope) next.siteScope = patch.siteScope;
+          if (patch.availability) {
+            next.availability = patch.availability;
+            if (presets[patch.availability]) next.enabledTargets = [...presets[patch.availability]];
+          }
+          if (patch.orientation) next.orientation = patch.orientation;
+          if (patch.modifierBehavior) next.modifierBehavior = patch.modifierBehavior;
+          if (patch.hostRule) {
+            if (patch.hostRule.policy === null) delete next.hostRules[patch.hostRule.host];
+            else next.hostRules[patch.hostRule.host] = patch.hostRule.policy;
+          }
+          globalThis.captureBarState = next;
+        }
+        const state = {
+          revision,
+          ...(globalThis.captureBarState ? { captureBar: globalThis.captureBarState } : {}),
+        };
         if (request.action === "list-reactions") return { ok: true, reactions, state };
+        if (request.action === "set-capture-bar-configuration") return { ok: true, state };
         return { ok: true, saved: request.kind === "video" ? "file" : saved, state };
       };
       globalThis.fetch = async (address) => {
@@ -128,7 +167,7 @@ async function standIns({ connected = true, saved = "image", reactions = REACTIO
         return new Response(JSON.stringify(record), { headers: { "content-type": "application/json" } });
       };
     },
-    { connected, saved, reactions, revision, orientation, record: POST_RECORD },
+    { connected, saved, reactions, revision, initialConfig, record: POST_RECORD, presets: CAPTURE_BAR_AVAILABILITY_PRESETS },
   );
   await installMockNativeTransport(worker);
 }
@@ -142,22 +181,35 @@ async function openPost(viewport = { width: 1024, height: 768 }) {
   return page;
 }
 
-/** The bar's box, or null while no bar is shown. */
 function barBox(page) {
   return page.evaluate(() => {
     const bar = document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar");
     if (!bar) return null;
     const { left, top, width, height } = bar.getBoundingClientRect();
-    return { left, top, width, height };
+    return { left, top, width, height, placement: bar.dataset.placement };
   });
 }
 
-const reactionButton = (page, name) => page.getByRole("dialog").getByRole("button", { name });
+const reactionButton = (page, name) => page.getByRole("dialog").locator(".reactions").getByRole("button", { name });
+const candidateChip = (page, name) => page.getByRole("dialog").locator(".candidates").getByRole("button", { name });
 
-async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }) {
-  const box = await page.locator(selector).boundingBox();
-  const point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
-  await page.mouse.click(point.x, point.y, { button: "right" });
+async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }, { modifiers = [] } = {}) {
+  const locator = page.locator(selector);
+  let box = await locator.boundingBox();
+  const viewport = page.viewportSize();
+  let point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
+  if (point.x < 0 || point.y < 0 || point.x > viewport.width || point.y > viewport.height) {
+    await locator.scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    box = await locator.boundingBox();
+    point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
+  }
+  for (const key of modifiers) await page.keyboard.down(key);
+  try {
+    await page.mouse.click(point.x, point.y, { button: "right" });
+  } finally {
+    for (const key of [...modifiers].reverse()) await page.keyboard.up(key);
+  }
   return point;
 }
 
@@ -167,11 +219,10 @@ test("a right-click on a covered image shows the reactions left of the pointer a
   try {
     const point = await rightClick(page, "#photo");
     await reactionButton(page, "Funny").waitFor();
-    assert.equal(await page.getByRole("dialog").getByRole("button").count(), REACTIONS.length);
+    assert.equal(await page.getByRole("dialog").locator(".reactions button").count(), REACTIONS.length);
     const dialog = await page.getByRole("dialog").boundingBox();
     assert.ok(dialog.x + dialog.width <= point.x, "the bar ends left of the pointer");
     assert.ok(dialog.y <= point.y && point.y <= dialog.y + dialog.height, "the bar is level with the pointer");
-    // Neither cancelled nor stopped: the page's own listener saw the click, uncancelled.
     assert.deepEqual(await page.evaluate(() => window.rightClicks), [false]);
   } finally {
     await page.close();
@@ -197,6 +248,33 @@ test("one click on a reaction saves the image at its posted size, and the bar cl
         pageTitle: "someone on X",
       },
     ]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("switching the candidate chip from Image to Post saves the full X post with resolved media and words", { skip }, async () => {
+  await standIns();
+  const page = await openPost();
+  try {
+    await rightClick(page, "#photo");
+    await reactionButton(page, "Love").waitFor();
+    const imageChip = candidateChip(page, /^Image/);
+    const postChip = candidateChip(page, /^Post/);
+    assert.equal(await imageChip.getAttribute("aria-pressed"), "true");
+    assert.equal(await postChip.getAttribute("aria-pressed"), "false");
+
+    await postChip.click();
+    assert.equal(await postChip.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByRole("dialog").getAttribute("aria-label"), "Save post with reaction");
+
+    await reactionButton(page, "Love").click();
+    await waitFor(async () => (await barBox(page)) === null, "the bar to close");
+    const [save] = (await recorded()).application.filter((request) => request.action === "save");
+    assert.equal(save.kind, "post");
+    assert.equal(save.url, POST_ADDRESS);
+    assert.equal(save.text, "Rocket liftoff from pad 39A");
+    assert.ok(save.media.some((item) => item.kind === "image" && item.url === "https://pbs.twimg.com/media/PHOTO?format=jpg&name=orig"));
   } finally {
     await page.close();
   }
@@ -248,7 +326,7 @@ test("a click the page's own script makes on a reaction saves nothing", { skip }
     await rightClick(page, "#photo");
     await reactionButton(page, "Love").waitFor();
     await page.evaluate(() =>
-      document.querySelector("universal-like-button-bar").shadowRoot.querySelector("button").click(),
+      document.querySelector("universal-like-button-bar").shadowRoot.querySelector(".reactions button").click(),
     );
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await recorded()).application.filter((request) => request.action === "save").length, 0);
@@ -270,16 +348,12 @@ test("an image the application could only keep as a link says so and stays open 
   }
 });
 
-test("a right-click on text shows nothing, and Escape or a click elsewhere closes the bar", { skip }, async () => {
+test("bare text opens the Page candidate in everywhere mode, hides in media-and-selections, and Escape/outside click close the bar", { skip }, async () => {
   await standIns();
   const page = await openPost();
   try {
     await rightClick(page, "#text", { x: 0.5, y: 0.02 });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.equal(await barBox(page), null);
-
-    await rightClick(page, "#photo");
-    await reactionButton(page, "Like").waitFor();
+    await page.getByRole("dialog", { name: "Save page with reaction" }).waitFor();
     await page.keyboard.press("Escape");
     await waitFor(async () => (await barBox(page)) === null, "Escape to close the bar");
 
@@ -288,6 +362,62 @@ test("a right-click on text shows nothing, and Escape or a click elsewhere close
     await page.mouse.click(800, 700);
     await waitFor(async () => (await barBox(page)) === null, "a click elsewhere to close the bar");
     assert.equal((await recorded()).application.filter((request) => request.action === "save").length, 0);
+  } finally {
+    await page.close();
+  }
+
+  await standIns({ availability: "media-and-selections" });
+  const restricted = await openPost();
+  try {
+    await rightClick(restricted, "#text", { x: 0.5, y: 0.02 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(await barBox(restricted), null);
+  } finally {
+    await restricted.close();
+  }
+});
+
+test("holding Option suppresses the bar once, and clicking Hide on x.com mutes the host", { skip }, async () => {
+  await standIns();
+  const page = await openPost();
+  try {
+    await rightClick(page, "#photo", { x: 0.5, y: 0.5 }, { modifiers: ["Alt"] });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(await barBox(page), null);
+
+    await rightClick(page, "#photo");
+    await reactionButton(page, "Like").waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Hide on x.com" }).click();
+    await waitFor(async () => (await barBox(page)) === null, "mute button to close the bar");
+    await waitFor(
+      async () => (await recorded()).application.some((request) => request.action === "set-capture-bar-configuration"),
+      "host rule update to reach application",
+    );
+    const update = (await recorded()).application.find((request) => request.action === "set-capture-bar-configuration");
+    assert.deepEqual(update, {
+      version: 2,
+      action: "set-capture-bar-configuration",
+      captureBar: { hostRule: { host: "x.com", policy: "excluded" } },
+    });
+
+    await rightClick(page, "#photo");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(await barBox(page), null);
+  } finally {
+    await page.close();
+  }
+});
+
+test("near the right viewport edge the bar opens above the pointer to avoid overlapping the native menu", { skip }, async () => {
+  await standIns();
+  const page = await openPost({ width: 1024, height: 768 });
+  try {
+    const point = await rightClick(page, "#right-edge");
+    await reactionButton(page, "Funny").waitFor();
+    const box = await barBox(page);
+    assert.equal(box.placement, "above");
+    assert.ok(box.top + box.height <= point.y, "the bar stays above the pointer");
+    assert.ok(box.left >= 0 && box.left + box.width <= 1024, "the bar stays inside the viewport");
   } finally {
     await page.close();
   }
@@ -313,7 +443,6 @@ test("near the left edge the bar opens right of the pointer, and at 320 pixels i
 
 test("while the application is not connected, the bar says so", { skip }, async () => {
   await standIns({ connected: false });
-  // A new page, as the reactions a page has read are kept for its life.
   const page = await openPost();
   try {
     await rightClick(page, "#photo");
@@ -323,7 +452,6 @@ test("while the application is not connected, the bar says so", { skip }, async 
   }
 });
 
-/** A red square as an SVG `data:` address, standing in for an icon the application drew. */
 const RED_SQUARE =
   "data:image/svg+xml;base64," +
   Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FF3B30" d="M2 2H22V22H2Z"/></svg>').toString("base64");
@@ -341,7 +469,6 @@ test("reactions changed in the application reach a page's next bar, drawn as the
     );
     await standIns({ reactions: changed, revision: "second" });
     await rightClick(page, "#photo");
-    // The page's earlier copy is shown at once, then replaced by the changed reactions.
     await reactionButton(page, "Adore").waitFor();
     const picture = await reactionButton(page, "Adore").evaluate((button) => {
       const image = button.querySelector("img");
@@ -356,7 +483,6 @@ test("reactions changed in the application reach a page's next bar, drawn as the
   }
 });
 
-/** The boxes of the bar's reaction buttons, in order, in the page's coordinates. */
 function buttonBoxes(page) {
   return page.evaluate(() =>
     [...document.querySelector("universal-like-button-bar").shadowRoot.querySelectorAll(".reactions button")].map((button) => {
@@ -366,7 +492,6 @@ function buttonBoxes(page) {
   );
 }
 
-/** Whether the bar shown is laid out as a column, by what it is drawn as. */
 const isColumn = (page) =>
   page.evaluate(() => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.orientation === "vertical");
 
@@ -435,7 +560,6 @@ test("a layout chosen since the page last asked reaches its next bar, though the
 
     await standIns({ orientation: "vertical" });
     await rightClick(page, "#photo");
-    // The page's copy is shown at once, then laid out again as the reply says.
     await page.waitForFunction(() =>
       document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.orientation === "vertical",
     );
@@ -443,12 +567,11 @@ test("a layout chosen since the page last asked reaches its next bar, though the
     assert.equal(new Set(column.map((box) => box.left)).size, 1, "one column");
     await page.keyboard.press("Escape");
 
-    // An application that says nothing of it leaves the bar as the page last heard.
-    await standIns();
+    // An application that says nothing of captureBar leaves the bar as the page last heard.
+    await standIns({ omitCaptureBar: true, resetStorage: false });
     await rightClick(page, "#photo");
     await reactionButton(page, "Funny").waitFor();
     await waitFor(async () => (await recorded()).application.some((request) => request.action === "list-reactions"), "the reactions to be asked for");
-    // The reply is handled in the page a moment after the worker is asked.
     await page.waitForTimeout(200);
     assert.equal(await isColumn(page), true);
   } finally {

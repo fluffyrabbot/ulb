@@ -1,13 +1,14 @@
 // What the service worker needs to save an image or video from X (formerly Twitter).
 // X covers each image with a link and plays each video from a `blob:` address that only
 // its own page can read, so the browser's context menu offers nothing to save there.
-// The reaction bar (mediaBar.js) describes the media under the pointer instead, and the
-// functions here turn that description into an address the application can fetch.
+// The pointer capture bar (`captureDetectors.js` + `captureBar.js`) describes the media
+// under the pointer instead, and the functions here turn that description into an address
+// the application can fetch.
 // Everything here is a pure function, or takes the fetch it needs, so it runs under Node.
 
-import { MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE } from "./protocol.js";
+import { CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE } from "./protocol.js";
 
-export { MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE };
+export { CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE };
 
 /** The hosts X serves its images and videos from. */
 const MEDIA_HOSTS = new Set(["pbs.twimg.com", "video.twimg.com"]);

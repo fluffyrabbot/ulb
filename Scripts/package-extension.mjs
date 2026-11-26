@@ -63,9 +63,10 @@ export function referencedManifestFiles(manifest) {
 
 /** Runtime modules and pages loaded via ES imports or HTML outside `manifest.json`. */
 const REQUIRED_RUNTIME_FILES = [
+  "captureBar.js",
+  "captureDetectors.js",
   "hostClient.js",
   "imageBehindLink.js",
-  "mediaBar.js",
   "pageCopy.js",
   "popup.css",
   "popup.js",

@@ -95,7 +95,14 @@ async function standIn({ counting = true, recorded = [] } = {}) {
             recordsExternalReactions: true,
             includedExternalReactions: everything,
             countsPostsSeen: counting,
-            reactionBarOrientation: "horizontal",
+            captureBar: {
+              siteScope: "all-sites",
+              availability: "everywhere",
+              enabledTargets: ["media", "selection", "posts-and-cards", "links", "blocks", "page"],
+              orientation: "horizontal",
+              modifierBehavior: "suppress-with-option",
+              hostRules: {},
+            },
           },
         };
         if (request.action === "list-reactions") {

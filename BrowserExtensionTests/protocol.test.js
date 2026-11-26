@@ -3,15 +3,20 @@ import test from "node:test";
 
 import {
   ALL_SITES,
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
   PAGE_COPY_MESSAGE_TYPE,
-  REACTION_BAR_SCRIPT,
+  bundledSiteMatches,
+  captureBarScript,
+  isHostAllowedByCaptureBar,
   isNotingClipboardOrigin,
+  normalizeCaptureBarConfiguration,
   noteCopyRequest,
+  setCaptureBarConfigurationRequest,
   setNotingClipboardOriginRequest,
   pageCopyScript,
-  isReactionBarWanted,
-  saveRequestForSubject,
+  saveRequestForCandidate,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTION_MESSAGE_TYPE,
   HOST_NAME,
@@ -61,6 +66,19 @@ const everything = {
   selectionText: "a sentence",
   pageUrl: tab.url,
 };
+
+function mockStorageGet(stored) {
+  return async (keys) => {
+    if (Array.isArray(keys)) {
+      const result = {};
+      for (const key of keys) {
+        if (key in stored) result[key] = stored[key];
+      }
+      return result;
+    }
+    return keys in stored ? { [keys]: stored[keys] } : {};
+  };
+}
 
 test("host name uses only the characters a native messaging host may have", () => {
   assert.match(HOST_NAME, /^[a-z0-9_]+(\.[a-z0-9_]+)*$/);
@@ -237,27 +255,74 @@ test("a missing application becomes a not-connected reply instead of an exceptio
   });
 });
 
-test("what the reaction bar describes off X is saved as the browser's menu would save it", () => {
+test("what the pointer capture bar describes becomes a typed v2 save request", () => {
   const tab = { url: "https://example.com/post", title: "A post" };
-  const page = { version: 2, action: "save", reaction: "heart", pageURL: tab.url, pageTitle: tab.title };
-  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "image", address: "https://example.com/a.png" }), { ...page, kind: "image", url: "https://example.com/a.png" });
-  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "video", address: "https://example.com/a.mp4" }), { ...page, kind: "video", url: "https://example.com/a.mp4" });
-  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "link", address: "https://example.com/next" }), { ...page, kind: "link", url: "https://example.com/next" });
-  assert.deepEqual(saveRequestForSubject(tab, "heart", { kind: "text", text: "Some words" }), { ...page, kind: "text", text: "Some words" });
+  const base = { version: 2, action: "save", reaction: "heart", pageURL: tab.url, pageTitle: tab.title };
+  assert.deepEqual(saveRequestForCandidate(tab, "heart", { kind: "image", address: "https://example.com/a.png" }), {
+    ...base, kind: "image", url: "https://example.com/a.png",
+  });
+  assert.deepEqual(
+    saveRequestForCandidate(tab, "heart", { kind: "image", address: "data:image/png;base64,AAAA", title: "Chart" }),
+    { ...base, kind: "image", url: "data:image/png;base64,AAAA", title: "Chart" },
+  );
+  assert.deepEqual(saveRequestForCandidate(tab, "heart", { kind: "video", address: "https://example.com/a.mp4" }), {
+    ...base, kind: "video", url: "https://example.com/a.mp4",
+  });
+  assert.deepEqual(
+    saveRequestForCandidate(tab, "heart", { kind: "link", address: "https://example.com/next", title: "Next article" }),
+    { ...base, kind: "link", url: "https://example.com/next", title: "Next article" },
+  );
+  assert.deepEqual(
+    saveRequestForCandidate(tab, "heart", { kind: "text", text: "Some words", title: "Quote — A post" }),
+    { ...base, kind: "text", text: "Some words", title: "Quote — A post" },
+  );
+  assert.deepEqual(saveRequestForCandidate(tab, "heart", { kind: "page", address: tab.url, title: "A post" }), {
+    ...base, kind: "page",
+  });
+  assert.deepEqual(
+    saveRequestForCandidate(
+      tab,
+      "heart",
+      { kind: "post", address: "https://x.com/NASA/status/1", title: "NASA on X", text: "Liftoff" },
+      { media: [{ kind: "image", url: "https://pbs.twimg.com/media/a?format=jpg&name=orig" }] },
+    ),
+    {
+      ...base,
+      kind: "post",
+      url: "https://x.com/NASA/status/1",
+      title: "NASA on X",
+      text: "Liftoff",
+      media: [{ kind: "image", url: "https://pbs.twimg.com/media/a?format=jpg&name=orig" }],
+    },
+  );
   // Nothing the application could be given.
-  assert.equal(saveRequestForSubject(tab, "heart", { kind: "image", address: "blob:https://example.com/1" }), null);
-  assert.equal(saveRequestForSubject(tab, "heart", { kind: "image", address: "data:image/png;base64,AA" }), null);
-  assert.equal(saveRequestForSubject(tab, "heart", { kind: "text", text: "   " }), null);
-  assert.equal(saveRequestForSubject(tab, "heart", { kind: "page" }), null);
-  assert.equal(saveRequestForSubject(tab, "heart", { kind: "toString", address: "https://example.com/" }), null);
-  assert.equal(saveRequestForSubject(tab, "heart", null), null);
-  assert.equal(saveRequestForSubject(tab, "", { kind: "link", address: "https://example.com/" }), null);
+  assert.equal(saveRequestForCandidate(tab, "heart", { kind: "image", address: "blob:https://example.com/1" }), null);
+  assert.equal(saveRequestForCandidate(tab, "heart", { kind: "image", address: "data:text/html;base64,AA" }), null);
+  assert.equal(saveRequestForCandidate(tab, "heart", { kind: "text", text: "   " }), null);
+  assert.equal(saveRequestForCandidate(tab, "heart", { kind: "post", address: "javascript:alert(1)" }), null);
+  assert.equal(saveRequestForCandidate(tab, "heart", { kind: "toString", address: "https://example.com/" }), null);
+  assert.equal(saveRequestForCandidate(tab, "heart", null), null);
+  assert.equal(saveRequestForCandidate(tab, "", { kind: "link", address: "https://example.com/" }), null);
 });
 
-test("the reaction bar is wanted on every site unless turned off", () => {
-  assert.equal(isReactionBarWanted(undefined), true);
-  assert.equal(isReactionBarWanted(true), true);
-  assert.equal(isReactionBarWanted(false), false);
+test("unified capture bar configuration normalizes presets, host rules, and patch requests", () => {
+  assert.deepEqual(normalizeCaptureBarConfiguration(undefined), CAPTURE_BAR_DEFAULTS);
+  assert.equal(isHostAllowedByCaptureBar(CAPTURE_BAR_DEFAULTS, "example.com"), true);
+  assert.equal(isHostAllowedByCaptureBar(CAPTURE_BAR_DEFAULTS, "figma.com"), false);
+  assert.equal(
+    isHostAllowedByCaptureBar({ ...CAPTURE_BAR_DEFAULTS, hostRules: { "figma.com": "included" } }, "figma.com"),
+    true,
+  );
+  assert.equal(
+    isHostAllowedByCaptureBar({ ...CAPTURE_BAR_DEFAULTS, hostRules: { "example.com": "excluded" } }, "EXAMPLE.COM."),
+    false,
+  );
+  assert.equal(isHostAllowedByCaptureBar({ ...CAPTURE_BAR_DEFAULTS, siteScope: "disabled" }, "example.com"), false);
+  assert.deepEqual(setCaptureBarConfigurationRequest({ orientation: "vertical" }), {
+    version: 2,
+    action: "set-capture-bar-configuration",
+    captureBar: { orientation: "vertical" },
+  });
 });
 
 test("an unusable reply becomes a failure", async () => {
@@ -265,36 +330,28 @@ test("an unusable reply becomes a failure", async () => {
   assert.equal((await sendToHost(api, listReactionsRequest())).ok, false);
 });
 
-test("the manifest's standing site access is a script on each site reactions are given on, and every site is only asked for", async () => {
+test("the manifest's standing site access bundles the capture bar across all six sites, and dynamic injection excludes them", async () => {
   const manifest = await readManifest();
-  // Storage keeps, for the session, which reactions the menu was built from, and for
-  // good what the application last said it records.
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting", "storage"]);
-  // Every site, for the reaction bar, only once the person gives it; the bar's
-  // registration follows ALL_SITES, so the two must name the same sites.
   assert.deepEqual(manifest.optional_host_permissions, ALL_SITES);
-  assert.deepEqual(REACTION_BAR_SCRIPT.matches, ALL_SITES);
-  assert.deepEqual(REACTION_BAR_SCRIPT.excludeMatches, manifest.content_scripts[0].matches);
-  // The service worker reads X's embedding service, for a video's file (see
-  // xMedia.test.js), and the sites it has scripts on, to put the scripts back into
-  // tabs open on them when it is updated (see openTabs.test.js); no other site.
-  const scriptSites = [...new Set(manifest.content_scripts.flatMap((script) => script.matches))];
+  const script = captureBarScript(manifest);
+  assert.deepEqual(script.matches, ALL_SITES);
+  assert.deepEqual(script.js, ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]);
+  const scriptSites = bundledSiteMatches(manifest);
+  assert.deepEqual(script.excludeMatches, scriptSites);
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*", ...scriptSites]);
-  // Each site has the shared watcher and its own script, X its bar besides, and
-  // Bluesky what its controls say in each language.
-  assert.deepEqual(manifest.content_scripts.map((script) => script.js), [
-    ["siteScriptCommon.js", "xDom.js", "mediaBar.js", "reactionWatcher.js", "xReactions.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js"],
+  // Every integrated site bundles its reaction watcher and the unified capture bar.
+  assert.deepEqual(manifest.content_scripts.map((entry) => entry.js), [
+    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js", "captureDetectors.js", "captureBar.js"],
   ]);
-  // And each script runs on its own site's hosts alone: a host named whole, or with
-  // any name before it, never a pattern open to other sites.
-  const sitesOf = (script) => [
+  const sitesOf = (entry) => [
     ...new Set(
-      script.matches.map((pattern) => {
+      entry.matches.map((pattern) => {
         const match = /^https:\/\/(\*\.)?([a-z0-9.-]+)\/\*$/.exec(pattern);
         assert.ok(match, `${pattern} is not one site over https`);
         return match[2].split(".").at(match[2].startsWith("pinterest.") ? 0 : -2);
@@ -302,7 +359,6 @@ test("the manifest's standing site access is a script on each site reactions are
     ),
   ];
   assert.deepEqual(manifest.content_scripts.map(sitesOf), [["x", "twitter"], ["youtube"], ["reddit"], ["github"], ["bsky"], ["pinterest"]]);
-  // Pinterest serves each country from a host of its own, and each is named.
   const pinterest = manifest.content_scripts.at(-1).matches;
   assert.ok(pinterest.includes("https://*.pinterest.com/*") && pinterest.includes("https://pinterest.co.uk/*"));
   assert.ok(pinterest.every((pattern) => /^https:\/\/(\*\.)?pinterest\.[a-z]{2,3}(\.[a-z]{2})?\/\*$/.test(pattern)));
@@ -321,11 +377,9 @@ test("a like a page reports becomes a request to record it, and one taken back a
     title: "NASA on X",
   });
   assert.equal(externalReactionRequest(xTab, { ...message, given: false }).action, "withdraw-external-reaction");
-  // A title is capped, and one that is missing is left out.
   const long = externalReactionRequest(xTab, { ...message, title: "x".repeat(MAXIMUM_EXTERNAL_TITLE_LENGTH + 50) });
   assert.equal(long.title.length, MAXIMUM_EXTERNAL_TITLE_LENGTH);
   assert.equal("title" in externalReactionRequest(xTab, { ...message, title: undefined }), false);
-  // Nothing is asked for a reaction the extension does not know, or without a web address.
   assert.equal(externalReactionRequest(xTab, { ...message, externalReaction: "applause" }), null);
   assert.equal(externalReactionRequest(xTab, { ...message, address: "javascript:alert(1)" }), null);
   assert.equal(externalReactionRequest(xTab, null), null);
@@ -360,7 +414,6 @@ test("an external reaction is one gesture on one site, and the extension knows t
       ["pinterest-save", "Pinterest", "Saves"],
     ],
   );
-  // A site's reactions stand together, so its switches do.
   const sites = EXTERNAL_REACTIONS.map((reaction) => reaction.site);
   assert.deepEqual(sites.filter((site, index) => site !== sites[index - 1]), [...new Set(sites)]);
   assert.equal(externalReaction("x-bookmark").given, "Bookmark on X recorded");
@@ -391,10 +444,8 @@ test("the copies of what a reaction was given to go with the report that it was 
     media: [video, picture],
     text: "Liftoff\n\nfrom the pad",
   });
-  // Taken back, there is nothing to keep.
   const withdrawn = externalReactionRequest(tab, { ...message, given: false }, [picture]);
   assert.deepEqual(["media", "text"].filter((key) => key in withdrawn), []);
-  // An address that is none, a kind that is no picture or video, and any past the fourth are left out.
   const many = [
     { kind: "image", url: "data:image/png;base64,AAAA" },
     { kind: "link", url: "https://pbs.twimg.com/media/b" },
@@ -402,17 +453,14 @@ test("the copies of what a reaction was given to go with the report that it was 
   ];
   assert.deepEqual(externalReactionRequest(tab, message, many).media.map((each) => each.url.split("/").at(-1)), ["c", "d", "e", "f"]);
   assert.equal("extra" in externalReactionRequest(tab, message, many).media[0], false);
-  // Blank words are omitted; empty media list is omitted.
   assert.equal("text" in externalReactionRequest(tab, { ...message, words: "  \n " }), false);
   assert.equal("media" in externalReactionRequest(tab, message), false);
-  // Words past the longest the application keeps are cut there.
   assert.equal(externalReactionRequest(tab, { ...message, words: "a".repeat(100_005) }).text.length, 100_000);
 });
 
 test("what a reply says is recorded is read for each reaction the extension knows", () => {
   assert.deepEqual(recordedSetting({ ok: true, state: { recordedExternalReactions: ["x-like", "mastodon-favourite"] } }), storedOnly("x-like"));
   assert.deepEqual(recordedSetting({ ok: false, error: "refused", state: { recordedExternalReactions: [] } }), storedOnly());
-  // No reply, and a reply without state, say nothing.
   assert.equal(recordedSetting({ ok: true, reactions: [] }), null);
   assert.equal(recordedSetting({ ok: true, state: { recordedExternalReactions: "x-like" } }), null);
   assert.equal(recordedSetting(undefined), null);
@@ -422,7 +470,6 @@ test("what a reply says is recorded is read for each reaction the extension know
 });
 
 test("the switches are read apart from what is recorded: the one over all, and each reaction's own", () => {
-  // The one over all is off: nothing is recorded, and each one's own switch stands as it was.
   const paused = { ok: true, state: { recordedExternalReactions: [], recordsExternalReactions: false, includedExternalReactions: ["x-like"] } };
   assert.deepEqual(recordingSwitches(paused), { recording: false, included: storedOnly("x-like") });
   assert.deepEqual(recordedSetting(paused), storedOnly());
@@ -435,22 +482,27 @@ test("the switches are read apart from what is recorded: the one over all, and e
     },
   };
   assert.deepEqual(recordingSwitches(everything), { recording: true, included: storedOnly("x-like", "x-bookmark") });
-  // One that says nothing of its setting, and no reply, have no switches to show.
   assert.equal(recordingSwitches({ ok: true }), null);
   assert.equal(recordingSwitches(undefined), null);
   assert.deepEqual(setRecordingRequest(false), { version: 2, action: "set-recording", recorded: false });
   assert.deepEqual(setRecordingRequest(true), { version: 2, action: "set-recording", recorded: true });
 });
 
-test("every reply from the application brings the stored copy of its setting up to date", async () => {
+test("every reply from the application brings the stored copy of its settings up to date", async () => {
   const stored = {};
   let writes = 0;
-  let reply = { ok: true, state: { recordedExternalReactions: ["x-like"] } };
+  let reply = {
+    ok: true,
+    state: {
+      recordedExternalReactions: ["x-like"],
+      captureBar: { ...CAPTURE_BAR_DEFAULTS, orientation: "vertical" },
+    },
+  };
   const api = {
     runtime: { sendNativeMessage: async () => reply },
     storage: {
       local: {
-        get: async (key) => (key in stored ? { [key]: stored[key] } : {}),
+        get: mockStorageGet(stored),
         set: async (values) => {
           writes += 1;
           Object.assign(stored, values);
@@ -459,14 +511,17 @@ test("every reply from the application brings the stored copy of its setting up 
     },
   };
   assert.equal(await sendToHost(api, {}), reply);
-  assert.deepEqual(stored, { externalReactions: storedOnly("x-like") });
+  assert.deepEqual(stored, {
+    externalReactions: storedOnly("x-like"),
+    [CAPTURE_BAR_SETTING_KEY]: { ...CAPTURE_BAR_DEFAULTS, orientation: "vertical" },
+  });
   // The same again is not written again.
   await sendToHost(api, {});
   assert.equal(writes, 1);
   // A refusal says how the setting stands too.
   reply = { ok: false, error: "turned off", state: { recordedExternalReactions: [] } };
   await sendToHost(api, {});
-  assert.deepEqual(stored, { externalReactions: storedOnly() });
+  assert.deepEqual(stored.externalReactions, storedOnly());
   // A reply that does not say, and no reply at all, leave what was last heard.
   reply = { ok: true };
   await sendToHost(api, {});
@@ -474,7 +529,7 @@ test("every reply from the application brings the stored copy of its setting up 
     throw new Error("Specified native messaging host not found.");
   };
   assert.equal((await sendToHost(api, {})).notConnected, true);
-  assert.deepEqual(stored, { externalReactions: storedOnly() });
+  assert.deepEqual(stored.externalReactions, storedOnly());
   assert.equal(writes, 2);
   // Storage that fails, or is not there, costs no reply.
   api.runtime.sendNativeMessage = async () => ({ ok: true, state: { recordedExternalReactions: ["x-like"] } });
@@ -494,7 +549,6 @@ test("a copy on a page becomes a request that names the page and the time, and n
     pageTitle: "An Essay",
     time: 1_800_000_000_250,
   });
-  // Whatever else a page's message held is not passed on.
   const request = noteCopyRequest(tab, { type: PAGE_COPY_MESSAGE_TYPE, time: 5, text: "what was copied" });
   assert.deepEqual(Object.keys(request).sort(), ["action", "pageTitle", "pageURL", "time", "version"]);
   for (const address of [undefined, "", "chrome://extensions", "file:///tmp/page.html", "about:blank"]) {
@@ -535,7 +589,7 @@ test("whether copies are noted is the application's to say, and is not until it 
     runtime: { sendNativeMessage: async () => reply },
     storage: {
       local: {
-        get: async (key) => (key in stored ? { [key]: stored[key] } : {}),
+        get: mockStorageGet(stored),
         set: async (values) => {
           writes += 1;
           Object.assign(stored, values);
@@ -547,11 +601,9 @@ test("whether copies are noted is the application's to say, and is not until it 
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
   await sendToHost(api, {});
   assert.equal(writes, 1, "the same again is not written again");
-  // An application reply that omits notesClipboardOrigin leaves what was last heard.
   reply = { ok: true };
   await sendToHost(api, {});
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
-  // A refusal says how the setting stands too.
   reply = { ok: false, error: "turned off", state: { notesClipboardOrigin: false } };
   await sendToHost(api, {});
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: false });
@@ -581,6 +633,7 @@ test("the outcome names what was saved, and says when an image could only be sto
   assert.equal(outcomeTitle({ ok: true, saved: "file" }, "video"), "Video saved");
   assert.equal(outcomeTitle({ ok: true, saved: "link" }, "video"), "Saved as a link: the video itself could not be fetched");
   assert.equal(outcomeTitle({ ok: true, saved: "link" }, "page"), "Page saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "image" }, "post"), "Post saved");
   for (const menuName of ["image", "image-behind-link"]) {
     assert.equal(outcomeTitle({ ok: true, saved: "link" }, menuName), "Saved as a link: the image itself could not be fetched");
   }

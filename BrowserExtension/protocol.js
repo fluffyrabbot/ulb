@@ -10,20 +10,8 @@ export const PROTOCOL_VERSION = 2;
 export const RETRY_MENU_ID = "retry-connection";
 
 /**
- * What a right-click can save. Everything sits under one top-level menu, because a
- * browser that is given several top-level items wraps them in a menu of its own.
- *
- * Each save menu is shown only where the browser reports its context under the pointer.
- * A `direct` one puts a heading naming what is saved, then one item per reaction,
- * straight into the top-level menu; a `submenu` one is a nested menu after those. A
- * browser cannot be told "a link that is not an image", so a link is always nested:
- * were it direct, a linked image would list every reaction twice.
- *
- * `kind` is the kind of content the application is asked to store, and `storedAs` what
- * its reply names when it stored that and not a link in its place. `field` is the part
- * of the click the menu needs: the content itself, except for a menu that searches the
- * page, where it is what the search starts from. `mediaType` is the media the browser
- * must report under the pointer. The order here is the order shown.
+ * What a native browser right-click menu can save. Everything sits under one top-level
+ * menu, serving as the zero-permission fallback alongside the pointer capture bar.
  */
 export const SAVE_MENUS = [
   {
@@ -46,6 +34,9 @@ export const SAVE_MENUS = [
     title: "Save image behind link", savedTitle: "Image behind link saved",
   },
 ];
+
+/** Every save kind the extension can send to the host, matching Swift `BrowserRequest.Kind`. */
+export const SAVE_KINDS = ["image", "link", "page", "post", "text", "video"];
 
 export const ROOT_MENU_ID = "save-with-reaction";
 const ROOT_MENU_TITLE = "Save with reaction";
@@ -116,9 +107,10 @@ export function reactionFace(reaction, doc = globalThis.document) {
   return symbol;
 }
 
-/** Messages sent by `mediaBar.js` to load reactions and save clicked media. */
-export const MEDIA_BAR_REACTIONS_MESSAGE_TYPE = "media-bar-reactions";
-export const MEDIA_BAR_SAVE_MESSAGE_TYPE = "media-bar-save";
+/** Messages sent by `captureBar.js` to load reactions, save candidates, and mute hosts. */
+export const CAPTURE_BAR_REACTIONS_MESSAGE_TYPE = "capture-bar-reactions";
+export const CAPTURE_BAR_SAVE_MESSAGE_TYPE = "capture-bar-save";
+export const CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE = "capture-bar-hide-host";
 
 /**
  * Every context menu item to create for the given reactions, parents before their
@@ -162,6 +154,10 @@ export function isWebAddress(string) {
   return typeof string === "string" && /^https?:\/\/[^/]/i.test(string);
 }
 
+export function isInlineImageAddress(string) {
+  return typeof string === "string" && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(string);
+}
+
 export function listReactionsRequest(knownRevision = undefined) {
   if (typeof knownRevision === "string" && knownRevision.length > 0) {
     return { version: PROTOCOL_VERSION, action: "list-reactions", knownRevision };
@@ -170,50 +166,233 @@ export function listReactionsRequest(knownRevision = undefined) {
 }
 
 /**
- * The sites the reaction bar is shown on beyond X, once the person lets the extension
- * read them: every page with a web address. They are asked for once, at install, and
- * may be given or taken back from the toolbar popup and the browser's own settings.
+ * The sites the pointer capture bar is dynamically registered on once optional host
+ * access is granted: every http/https page outside the six statically bundled sites.
  */
 export const ALL_SITES = ["http://*/*", "https://*/*"];
 
-/** The pages of X, where the bar is always shown, by the manifest's own script for X. */
-const X_PAGES = ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*", "https://mobile.twitter.com/*"];
+/** Unified `CaptureBarConfiguration` key mirrored in `storage.local` from host replies. */
+export const CAPTURE_BAR_SETTING_KEY = "captureBarConfiguration";
+export const CAPTURE_BAR_SCRIPT_IDENTIFIER = "capture-bar";
+export const CAPTURE_BAR_MAXIMUM_CANDIDATES = 4;
+export const CAPTURE_BAR_MAXIMUM_HOST_RULES = 500;
 
-/**
- * Whether all-sites injection is enabled in `storage.local` while optional host access is granted.
- * Unchecking the popup switch sets this to `false` and revokes optional host permissions.
- */
-export const REACTION_BAR_SETTING_KEY = "showsReactionBarEverywhere";
+export const CAPTURE_BAR_SITE_SCOPES = ["all-sites", "integrated-sites-only", "disabled"];
+export const CAPTURE_BAR_AVAILABILITIES = ["everywhere", "content-only", "media-and-selections", "custom"];
+export const CAPTURE_BAR_TARGET_FAMILIES = ["media", "selection", "posts-and-cards", "links", "blocks", "page"];
+export const CAPTURE_BAR_MODIFIER_BEHAVIORS = ["suppress-with-option", "require-option", "always"];
+export const CAPTURE_BAR_HOST_POLICIES = ["excluded", "included"];
 
-export function isReactionBarWanted(stored) {
-  return stored !== false;
-}
-
-/** The script the bar runs as on every site but X, registered while it is wanted and allowed. */
-export const REACTION_BAR_SCRIPT = {
-  id: "reaction-bar",
-  matches: ALL_SITES,
-  excludeMatches: X_PAGES,
-  js: ["siteScriptCommon.js", "mediaBar.js"],
-  runAt: "document_idle",
+export const CAPTURE_BAR_AVAILABILITY_PRESETS = {
+  everywhere: ["media", "selection", "posts-and-cards", "links", "blocks", "page"],
+  "content-only": ["media", "selection", "posts-and-cards", "links", "blocks"],
+  "media-and-selections": ["media", "selection", "links"],
 };
 
-/** The save menu that names each kind of thing the reaction bar saves, for what is said of it. */
-export const REACTION_BAR_MENUS = { image: "image", video: "video", link: "link", text: "text" };
+export const CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS = [
+  "canva.com",
+  "docs.google.com",
+  "excalidraw.com",
+  "figma.com",
+  "github.dev",
+  "miro.com",
+  "overleaf.com",
+  "sheets.google.com",
+  "slides.google.com",
+  "vscode.dev",
+  "www.canva.com",
+  "www.figma.com",
+  "www.overleaf.com",
+];
+const DEFAULT_EXCLUDED_HOST_SET = new Set(CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS);
+
+export const CAPTURE_BAR_DEFAULTS = {
+  siteScope: "all-sites",
+  availability: "everywhere",
+  enabledTargets: [...CAPTURE_BAR_AVAILABILITY_PRESETS.everywhere],
+  orientation: "horizontal",
+  modifierBehavior: "suppress-with-option",
+  hostRules: {},
+};
+
+/** Normalizes a hostname for rule lookup and storage, matching Swift `CaptureBarConfiguration.normalizeHost`. */
+export function normalizeHost(raw) {
+  if (typeof raw !== "string") return null;
+  const host = raw.trim().toLowerCase().replace(/\.+$/, "");
+  if (!host || host.length > 253 || host.startsWith(".") || host.includes("..")) return null;
+  return /^[a-z0-9.-]+$/.test(host) ? host : null;
+}
+
+export function canonicalCaptureTargets(targets) {
+  if (!Array.isArray(targets)) return [...CAPTURE_BAR_DEFAULTS.enabledTargets];
+  const set = new Set(targets.filter((target) => CAPTURE_BAR_TARGET_FAMILIES.includes(target)));
+  return CAPTURE_BAR_TARGET_FAMILIES.filter((target) => set.has(target));
+}
+
+export function availabilityForTargets(targets) {
+  const canonical = canonicalCaptureTargets(targets);
+  for (const [preset, presetTargets] of Object.entries(CAPTURE_BAR_AVAILABILITY_PRESETS)) {
+    if (canonical.length === presetTargets.length && canonical.every((value, index) => value === presetTargets[index])) {
+      return preset;
+    }
+  }
+  return "custom";
+}
+
+export function normalizeCaptureBarConfiguration(raw) {
+  if (!raw || typeof raw !== "object") {
+    return {
+      ...CAPTURE_BAR_DEFAULTS,
+      enabledTargets: [...CAPTURE_BAR_DEFAULTS.enabledTargets],
+      hostRules: {},
+    };
+  }
+  const siteScope = CAPTURE_BAR_SITE_SCOPES.includes(raw.siteScope) ? raw.siteScope : CAPTURE_BAR_DEFAULTS.siteScope;
+  const orientation = raw.orientation === "vertical" || raw.orientation === "horizontal" ? raw.orientation : CAPTURE_BAR_DEFAULTS.orientation;
+  const modifierBehavior = CAPTURE_BAR_MODIFIER_BEHAVIORS.includes(raw.modifierBehavior)
+    ? raw.modifierBehavior
+    : CAPTURE_BAR_DEFAULTS.modifierBehavior;
+
+  let enabledTargets;
+  let availability;
+  if (Array.isArray(raw.enabledTargets)) {
+    enabledTargets = canonicalCaptureTargets(raw.enabledTargets);
+    availability = raw.availability === "custom" ? "custom" : availabilityForTargets(enabledTargets);
+  } else {
+    availability = CAPTURE_BAR_AVAILABILITIES.includes(raw.availability) ? raw.availability : CAPTURE_BAR_DEFAULTS.availability;
+    enabledTargets = [...(CAPTURE_BAR_AVAILABILITY_PRESETS[availability] ?? CAPTURE_BAR_DEFAULTS.enabledTargets)];
+  }
+
+  const hostRules = {};
+  if (raw.hostRules && typeof raw.hostRules === "object") {
+    let count = 0;
+    for (const key of Object.keys(raw.hostRules).sort()) {
+      const policy = raw.hostRules[key];
+      if (!CAPTURE_BAR_HOST_POLICIES.includes(policy)) continue;
+      const normalized = normalizeHost(key);
+      if (!normalized) continue;
+      if (!(normalized in hostRules)) {
+        if (count >= CAPTURE_BAR_MAXIMUM_HOST_RULES) break;
+        count += 1;
+      }
+      hostRules[normalized] = policy;
+    }
+  }
+
+  return { siteScope, availability, enabledTargets, orientation, modifierBehavior, hostRules };
+}
+
+export function isHostAllowedByCaptureBar(config, rawHost) {
+  const normalizedConfig = normalizeCaptureBarConfiguration(config);
+  if (normalizedConfig.siteScope === "disabled") return false;
+  const host = normalizeHost(rawHost);
+  if (!host) return false;
+  if (Object.hasOwn(normalizedConfig.hostRules, host)) {
+    return normalizedConfig.hostRules[host] === "included";
+  }
+  return !DEFAULT_EXCLUDED_HOST_SET.has(host);
+}
+
+/** Whether `rawHost` is in the built-in default exclusion list. */
+export function isDefaultExcludedHost(rawHost) {
+  const host = normalizeHost(rawHost);
+  return host !== null && DEFAULT_EXCLUDED_HOST_SET.has(host);
+}
+
+/** Static match patterns for every site bundled in `manifest.json`. */
+export function bundledSiteMatches(manifest) {
+  return [...new Set((manifest?.content_scripts ?? []).flatMap((script) => script.matches ?? []))];
+}
+
+/** Dynamic content-script registration for the pointer capture bar across non-bundled sites. */
+export function captureBarScript(manifest) {
+  return {
+    id: CAPTURE_BAR_SCRIPT_IDENTIFIER,
+    matches: ALL_SITES,
+    excludeMatches: bundledSiteMatches(manifest),
+    js: ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"],
+    runAt: "document_idle",
+  };
+}
+
+/** Request to update one or more fields of the unified pointer capture bar configuration. */
+export function setCaptureBarConfigurationRequest(captureBar) {
+  return { version: PROTOCOL_VERSION, action: "set-capture-bar-configuration", captureBar };
+}
+
+/** Maps each capture-bar candidate kind to its outcome-menu key. */
+export const CAPTURE_BAR_MENUS = {
+  image: "image",
+  video: "video",
+  link: "link",
+  text: "text",
+  page: "page",
+  post: "post",
+};
 
 /**
- * The request for something the reaction bar described on a site other than X: an
- * image, a video or a link by its web address, or selected text. Returns null when
- * the description names nothing the application can be given.
+ * Builds a `save` request for a resolved candidate from the pointer capture bar.
+ * Returns null when the candidate carries no savable content.
  */
-export function saveRequestForSubject(tab, reactionId, subject) {
+export function saveRequestForCandidate(tab, reactionId, candidate, resolved = null) {
   if (typeof reactionId !== "string" || !reactionId) return null;
-  if (subject?.kind === "text") {
-    if (typeof subject.text !== "string" || !subject.text.trim()) return null;
-    return { version: PROTOCOL_VERSION, action: "save", reaction: reactionId, kind: "text", text: subject.text, pageURL: tab?.url, pageTitle: tab?.title };
+  if (!candidate || !Object.hasOwn(CAPTURE_BAR_MENUS, candidate.kind)) return null;
+
+  const base = {
+    version: PROTOCOL_VERSION,
+    action: "save",
+    reaction: reactionId,
+    kind: candidate.kind,
+    pageURL: tab?.url,
+    pageTitle: tab?.title,
+  };
+  const trimmedTitle = typeof candidate.title === "string" ? candidate.title.trim() : "";
+  if (trimmedTitle && (candidate.kind !== "page" || trimmedTitle !== tab?.title?.trim())) {
+    base.title = trimmedTitle.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
   }
-  if (!Object.hasOwn(REACTION_BAR_MENUS, subject?.kind) || !isWebAddress(subject.address)) return null;
-  return saveRequestForMedia(tab, reactionId, subject.kind, subject.address);
+
+  switch (candidate.kind) {
+    case "text": {
+      if (typeof candidate.text !== "string" || !candidate.text.trim()) return null;
+      return { ...base, text: candidate.text.slice(0, MAXIMUM_WORDS_LENGTH) };
+    }
+    case "page": {
+      const address = isWebAddress(candidate.address) ? candidate.address : tab?.url;
+      if (!isWebAddress(address)) return null;
+      return candidate.address && candidate.address !== tab?.url ? { ...base, url: candidate.address } : base;
+    }
+    case "link": {
+      const address = resolved?.address ?? candidate.address;
+      if (!isWebAddress(address)) return null;
+      return { ...base, url: address };
+    }
+    case "image": {
+      const address = resolved?.address ?? candidate.address;
+      if (!isWebAddress(address) && !isInlineImageAddress(address)) return null;
+      return { ...base, url: address };
+    }
+    case "video": {
+      const address = resolved?.address ?? candidate.address;
+      if (!isWebAddress(address)) return null;
+      return { ...base, url: address };
+    }
+    case "post": {
+      if (!isWebAddress(candidate.address)) return null;
+      const request = { ...base, url: candidate.address };
+      const rawMedia = Array.isArray(resolved?.media) ? resolved.media : [];
+      const copies = rawMedia
+        .filter((each) => (each?.kind === "image" || each?.kind === "video") && isWebAddress(each.url))
+        .slice(0, MAXIMUM_COPY_COUNT)
+        .map(({ kind, url }) => ({ kind, url }));
+      if (copies.length > 0) request.media = copies;
+      if (typeof candidate.text === "string" && candidate.text.trim()) {
+        request.text = candidate.text.slice(0, MAXIMUM_WORDS_LENGTH);
+      }
+      return request;
+    }
+    default:
+      return null;
+  }
 }
 
 /**
@@ -253,7 +432,7 @@ export function saveRequestForPage(tab, reactionId) {
   };
 }
 
-/** The request for an image or video saved from the reaction bar a page shows. */
+/** The request for an image or video saved from the pointer capture bar. */
 export function saveRequestForMedia(tab, reactionId, kind, address) {
   return {
     version: PROTOCOL_VERSION,
@@ -268,11 +447,7 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
 
 /**
  * The external reactions the application records: reactions a person gives with a
- * site's own control, each one gesture on one site. `identifier` is the application's
- * name for one, the site and the gesture joined; `site` is what the site is called and
- * `label` what the gesture's switch says under it in the toolbar popup;
- * `siteIdentifier` the application's name for the site, as a count names it; `given`,
- * `present` and `withdrawn` are what the toolbar button says of each outcome.
+ * site's own control, each one gesture on one site.
  */
 export const EXTERNAL_REACTIONS = [
   ["x-like", "X", "Likes", "Like"],
@@ -301,34 +476,14 @@ export function externalReaction(identifier) {
 
 /** The message a page's script sends the service worker when an external reaction was given or taken back. */
 export const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
-
-/**
- * Where the browser keeps what the application last said is recorded: an object of
- * identifiers, each true when its reactions are recorded. The setting is the
- * application's, which says how it stands in every reply; this is a copy of it for the
- * script in a site's pages, which cannot ask the application itself. The application
- * records everything unless the person has turned it off; the browser records nothing
- * until the application has said so.
- */
 export const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
 
-/** Whether the setting as stored says the external reaction is recorded. */
 export function isRecorded(setting, identifier) {
   return setting?.[identifier] === true;
 }
 
-/**
- * The message a page's script sends the service worker to have it ask the application
- * what is recorded: when the page is opened, and when it is shown again, which is when
- * a person comes back from the application's settings.
- */
 export const RECORDED_CHECK_MESSAGE_TYPE = "external-reactions-recorded-check";
 
-/**
- * What a reply from the application says is recorded, in the form it is stored in: an
- * object giving true or false for each external reaction the extension knows. Null for
- * a reply that does not say.
- */
 export function recordedSetting(reply) {
   const recorded = reply?.state?.recordedExternalReactions;
   if (!Array.isArray(recorded)) return null;
@@ -337,12 +492,6 @@ export function recordedSetting(reply) {
   );
 }
 
-/**
- * How a reply from the application says its switches stand, for the toolbar popup to
- * show: `recording`, the one switch over every record, and `included`, each external
- * reaction's own switch, whatever the one over all says. Null for a reply that does
- * not say.
- */
 export function recordingSwitches(reply) {
   const state = reply?.state;
   if (
@@ -360,45 +509,24 @@ export function recordingSwitches(reply) {
   };
 }
 
-/** The request to turn an external reaction's own switch on or off, in the application. */
 export function setRecordedRequest(identifier, recorded) {
   return { version: PROTOCOL_VERSION, action: "set-external-reaction-recorded", externalReaction: identifier, recorded };
 }
 
-/** The request to turn the record of every external reaction on or off at once, in the application. */
 export function setRecordingRequest(recorded) {
   return { version: PROTOCOL_VERSION, action: "set-recording", recorded };
 }
 
-/**
- * Where the browser keeps whether the application last said it counts the posts seen
- * on sites: true or false, and absent until it said. As with the record, the setting
- * is the application's and this is a copy for the scripts in pages. The count is off
- * until the person turns it on.
- */
 export const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
 
-/** Whether the stored copy says posts seen are counted. */
 export function isCounting(stored) {
   return stored === true;
 }
 
-/** The request to lay the reaction bar out in a row, "horizontal", or a column, "vertical", in the application. */
-export function setReactionBarOrientationRequest(orientation) {
-  return { version: PROTOCOL_VERSION, action: "set-reaction-bar-orientation", orientation };
-}
-
-/** The request to turn the count of posts seen on or off, in the application. */
 export function setCountingSeenRequest(counting) {
   return { version: PROTOCOL_VERSION, action: "set-counting-seen", counting };
 }
 
-/**
- * The request for what was counted, one `{ day, site, seen, given }` entry for each site
- * on each day: `seen`, the posts seen there for the first time that day, and `given`,
- * the change in the count of each external reaction given there, by its identifier.
- * Changes of nothing are left out.
- */
 export function countSeenBatchRequest(entries) {
   return {
     version: PROTOCOL_VERSION,
@@ -412,63 +540,39 @@ export function countSeenBatchRequest(entries) {
   };
 }
 
-/** The message a page's script sends the service worker with the addresses of posts seen there. */
 export const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
-/** The message a page's script sends the service worker when an external reaction was given or taken back, for the count. */
 export const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
-/** The most addresses of posts one message from a page carries. */
 export const MAXIMUM_SEEN_ADDRESSES = 200;
 
-/** The alarm that sends the application what was counted, a while after something was. */
 export const COUNT_SEND_ALARM_NAME = "count-send";
 export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
 
-/**
- * Where the browser keeps whether the application last said it notes where the
- * clipboard's contents came from: true or false, and absent until it said. As with the
- * record, the setting is the application's and this is a copy for the service worker.
- * Nothing is noted until the person turns it on, and a host with no application
- * beside it, as on Linux and Windows, never says: nothing there notes it.
- */
 export const CLIPBOARD_ORIGIN_SETTING_KEY = "notesClipboardOrigin";
 
-/** Whether the stored copy says the origin of the clipboard is noted. */
 export function isNotingClipboardOrigin(stored) {
   return stored === true;
 }
 
-/**
- * The message a page's script sends the service worker when something was copied or
- * cut on the page. It carries `time`, when that was, in milliseconds since 1970, and
- * nothing of what was copied.
- */
 export const PAGE_COPY_MESSAGE_TYPE = "page-copy";
 
-/**
- * The request that tells the application of a copy made on a page: the page's address
- * and title and the time, and never what was copied. Null for a page with no web
- * address, or a message that names no time.
- */
 export function noteCopyRequest(tab, message) {
   if (!isWebAddress(tab?.url) || !Number.isFinite(message?.time) || message.time <= 0) return null;
   return { version: PROTOCOL_VERSION, action: "note-copy", pageURL: tab.url, pageTitle: tab.title, time: message.time };
 }
 
-/** The request to turn the noting of where the clipboard came from on or off, in the application. */
 export function setNotingClipboardOriginRequest(noting) {
   return { version: PROTOCOL_VERSION, action: "set-noting-clipboard-origin", noting };
 }
 
-/** The identifier the script that tells of copies is registered under. */
 export const PAGE_COPY_SCRIPT_IDENTIFIER = "page-copy";
 
 /**
  * Content-script registration for clipboard-origin attribution: runs on all sites only
- * when optional host access is granted and "On every site" is enabled; otherwise runs
- * only on the manifest's six watched sites.
+ * when optional host access is granted and capture bar scope allows all sites; otherwise
+ * runs only on the manifest's six watched sites.
  */
 export function pageCopyScript(readsEverySite, manifest) {
-  const sites = [...new Set((manifest.content_scripts ?? []).flatMap((script) => script.matches))];
+  const sites = bundledSiteMatches(manifest);
   return {
     id: PAGE_COPY_SCRIPT_IDENTIFIER,
     matches: readsEverySite ? ALL_SITES : sites,
@@ -477,19 +581,21 @@ export function pageCopyScript(readsEverySite, manifest) {
   };
 }
 
-/** Stores what a reply says is recorded, counted and noted, when it says and the stored copy differs. */
+/** Stores host-managed settings carried on `reply.state` when they differ from the cached mirror. */
 async function keepRecordedSetting(api, reply) {
   if (!api.storage?.local) return;
   const state = reply?.state;
   const setting = recordedSetting(reply);
   const hasClipboard = typeof state?.notesClipboardOrigin === "boolean";
   const hasCounting = typeof state?.countsPostsSeen === "boolean";
-  if (!hasClipboard && !hasCounting && !setting) return;
+  const hasCaptureBar = state?.captureBar && typeof state.captureBar === "object";
+  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar) return;
   try {
     const keys = [];
     if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
     if (hasCounting) keys.push(POSTS_SEEN_SETTING_KEY);
     if (setting) keys.push(EXTERNAL_REACTIONS_SETTING_KEY);
+    if (hasCaptureBar) keys.push(CAPTURE_BAR_SETTING_KEY);
     const stored = await api.storage.local.get(keys);
     const updates = {};
     if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
@@ -504,6 +610,13 @@ async function keepRecordedSetting(api, reply) {
         updates[EXTERNAL_REACTIONS_SETTING_KEY] = setting;
       }
     }
+    if (hasCaptureBar) {
+      const normalized = normalizeCaptureBarConfiguration(state.captureBar);
+      const previous = stored[CAPTURE_BAR_SETTING_KEY];
+      if (!previous || JSON.stringify(normalizeCaptureBarConfiguration(previous)) !== JSON.stringify(normalized)) {
+        updates[CAPTURE_BAR_SETTING_KEY] = normalized;
+      }
+    }
     if (Object.keys(updates).length > 0) {
       await api.storage.local.set(updates);
     }
@@ -512,26 +625,10 @@ async function keepRecordedSetting(api, reply) {
   }
 }
 
-/** The longest title sent for what an external reaction was given to, in characters. */
 export const MAXIMUM_EXTERNAL_TITLE_LENGTH = 300;
-
-/** The most pictures and videos one record keeps copies of, as the application keeps them. */
 export const MAXIMUM_COPY_COUNT = 4;
-
-/** The longest words of a post sent to be kept, in characters, as the application keeps them. */
 export const MAXIMUM_WORDS_LENGTH = 100_000;
 
-/**
- * The request for an external reaction a page's script reports: to record it when it
- * was given, to withdraw its record when it was taken back. Returns null for a message
- * that names no known reaction or no web address.
- *
- * With a reaction given go the copies its record is to keep: `media`, the pictures and
- * videos of what it was given to as addresses the application can fetch, each
- * `{ kind, url }`, which the service worker found from what the page's script
- * described; and the words of a post. The application fetches only from the site's own
- * hosts, and keeps words only of a post.
- */
 export function externalReactionRequest(tab, message, media = []) {
   if (!externalReaction(message?.externalReaction) || !isWebAddress(message.address)) return null;
   const request = {
@@ -557,7 +654,6 @@ export function externalReactionRequest(tab, message, media = []) {
   return request;
 }
 
-/** The toolbar button's title after an external reaction was reported: what came of it, in a few words. */
 export function externalReactionOutcomeTitle(reply, message) {
   if (!reply.ok) return reply.error ?? "Not recorded";
   const reaction = externalReaction(message?.externalReaction);
@@ -565,11 +661,6 @@ export function externalReactionOutcomeTitle(reply, message) {
   return (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
 }
 
-/**
- * Sends one request to the application. Never rejects: a failure is a reply with
- * `ok: false`. Every reply says what the application records, which is stored for the
- * scripts in pages before the reply is returned.
- */
 export async function sendToHost(api, request) {
   try {
     const reply = await sendViaHostClient(api, HOST_NAME, request);
@@ -579,7 +670,6 @@ export async function sendToHost(api, request) {
     }
     return { ok: false, error: "The application sent no usable reply." };
   } catch (error) {
-    // `detail` is the browser's own wording, which tells a missing host from a refused one.
     return { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE, detail: String(error?.message ?? error) };
   }
 }
@@ -594,7 +684,6 @@ export const NO_IMAGE_BEHIND_LINK_REPLY = {
   error: "No image was found behind that link, so nothing was saved.",
 };
 
-/** The reply for a page the browser would not let the extension search. */
 export function pageNotReadableReply(error) {
   return {
     ok: false,
@@ -603,9 +692,10 @@ export function pageNotReadableReply(error) {
   };
 }
 
-/** The toolbar button's title after a save from the menu with the given name: what was saved, in a few words. */
+/** The toolbar button's title after a save from a menu or pointer capture bar. */
 export function outcomeTitle(reply, menuName) {
   if (!reply.ok) return reply.error ?? "Not saved";
+  if (menuName === "post") return "Post saved";
   const menu = saveMenu(menuName);
   if (menu?.storedAs && reply.saved !== menu.storedAs) {
     return `Saved as a link: the ${menu.kind} itself could not be fetched`;

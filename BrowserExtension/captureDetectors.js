@@ -1,0 +1,810 @@
+// Pure candidate-detection pipeline for the pointer capture bar.
+// Combines Tier 1 site adapters (`globalThis.universalLikeButtonSiteExtractors`) with
+// Tier 2 generic web detectors (selection, media/SVG/canvas/CSS background, links/documents,
+// semantic blocks, and bare page), then filters, deduplicates, and ranks up to 4 candidates.
+//
+// Runs as a classic content script before `captureBar.js` and exposes
+// `globalThis.universalLikeButtonCaptureDetectors` for direct Playwright testing.
+
+(() => {
+  const {
+    CAPTURE_BAR_MAXIMUM_CANDIDATES,
+    CAPTURE_BAR_DEFAULTS,
+    collapsed,
+    isHostAllowedByCaptureBar,
+    isInlineImageAddress,
+    isModifierSatisfied,
+    isWebAddress,
+    normalizeCaptureBarConfiguration,
+    normalizeHost,
+    parseURL,
+    shortened,
+    withoutQuery,
+  } = globalThis.universalLikeButtonCommon;
+
+  const MINIMUM_BACKGROUND_SIDE = 32;
+  const MINIMUM_GRAPHIC_SIDE = 48;
+  const MAXIMUM_INLINE_SERIALIZED_LENGTH = 2 * 1024 * 1024;
+  const MAXIMUM_CANVAS_DATA_LENGTH = 4 * 1024 * 1024;
+
+  const FAMILY_PRIORITY = {
+    selection: 0,
+    media: 1,
+    "posts-and-cards": 2,
+    links: 3,
+    blocks: 4,
+    page: 5,
+  };
+
+  const DOCUMENT_EXTENSIONS = new Set([
+    "pdf", "epub", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "zip", "tar", "gz",
+    "mp3", "m4a", "wav", "flac", "ogg", "aac", "opus",
+  ]);
+
+  const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "wav", "flac", "ogg", "aac", "opus"]);
+
+  const EDITABLE_CONTAINER_SELECTOR = "[role='textbox'], [role='combobox'], .monaco-editor, .CodeMirror, .cm-editor, .ProseMirror";
+
+  function area(box) {
+    return box.width * box.height;
+  }
+
+  function contains(box, x, y) {
+    return area(box) > 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  }
+
+  function smallestAt(elements, x, y) {
+    let best = null;
+    let bestArea = Infinity;
+    for (const element of elements) {
+      const box = element.getBoundingClientRect();
+      if (contains(box, x, y) && area(box) < bestArea) {
+        best = element;
+        bestArea = area(box);
+      }
+    }
+    return best;
+  }
+
+  function isVisibleElement(element) {
+    if (typeof element.checkVisibility === "function") {
+      return element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    }
+    const style = getComputedStyle(element);
+    if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) return false;
+    const box = element.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  }
+
+  function isEditablePath(path) {
+    return path.some((element) => {
+      if (!(element instanceof Element)) return false;
+      if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return true;
+      if (element instanceof HTMLElement && element.isContentEditable) return true;
+      return element.matches(EDITABLE_CONTAINER_SELECTOR);
+    });
+  }
+
+  function isSavableImageAddress(address) {
+    return isWebAddress(address) || isInlineImageAddress(address);
+  }
+
+  function wordCountDetail(text) {
+    const words = collapsed(text).split(" ").filter(Boolean).length;
+    return words === 1 ? "1 word" : `${words} words`;
+  }
+
+  function hostDetail(address) {
+    const parsed = parseURL(address);
+    return parsed ? parsed.hostname.replace(/^www\./, "") : "";
+  }
+
+  function dimensionsDetail(element) {
+    if (element instanceof HTMLImageElement && element.naturalWidth > 0 && element.naturalHeight > 0) {
+      return `${element.naturalWidth}×${element.naturalHeight}`;
+    }
+    if (element instanceof HTMLVideoElement && element.videoWidth > 0 && element.videoHeight > 0) {
+      return `${element.videoWidth}×${element.videoHeight}`;
+    }
+    const box = element.getBoundingClientRect?.();
+    if (box && box.width >= 1 && box.height >= 1) {
+      return `${Math.round(box.width)}×${Math.round(box.height)}`;
+    }
+    return "";
+  }
+
+  /** Picks the largest-resolution URL from `srcset` when present, falling back to `currentSrc || src`. */
+  function bestImageAddress(image) {
+    if (!image) return null;
+    const srcset = image.getAttribute?.("srcset") ?? "";
+    let bestAddress = image.currentSrc || image.src || "";
+    if (srcset.trim()) {
+      const widthCandidates = [];
+      const densityCandidates = [];
+      for (const candidate of srcset.split(",")) {
+        const [rawUrl, descriptor] = candidate.trim().split(/\s+/);
+        if (!rawUrl) continue;
+        if (!descriptor) {
+          densityCandidates.push({ address: rawUrl, size: 1 });
+          continue;
+        }
+        const widthMatch = /^(\d+(?:\.\d+)?)w$/i.exec(descriptor);
+        if (widthMatch) {
+          widthCandidates.push({ address: rawUrl, size: Number.parseFloat(widthMatch[1]) });
+          continue;
+        }
+        const densityMatch = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
+        if (densityMatch) {
+          densityCandidates.push({ address: rawUrl, size: Number.parseFloat(densityMatch[1]) });
+        }
+      }
+      const pool = widthCandidates.length > 0 ? widthCandidates : densityCandidates;
+      let bestSize = 0;
+      for (const entry of pool) {
+        if (entry.size > bestSize) {
+          bestAddress = entry.address;
+          bestSize = entry.size;
+        }
+      }
+    }
+    if (!bestAddress) return null;
+    if (isInlineImageAddress(bestAddress)) return bestAddress;
+    const resolved = parseURL(bestAddress, document.baseURI)?.href ?? null;
+    return isSavableImageAddress(resolved) ? resolved : null;
+  }
+
+  function describedMediaElement(element, source = "generic") {
+    if (element instanceof HTMLVideoElement) {
+      const address = element.currentSrc || element.src || element.querySelector("source")?.src || "";
+      if (!isWebAddress(address)) return null;
+      return {
+        family: "media",
+        kind: "video",
+        source,
+        label: "Video",
+        detail: dimensionsDetail(element),
+        address,
+      };
+    }
+    if (element instanceof HTMLImageElement) {
+      const address = bestImageAddress(element);
+      if (!address) return null;
+      return {
+        family: "media",
+        kind: "image",
+        source,
+        label: "Image",
+        detail: dimensionsDetail(element),
+        address,
+        title: collapsed(element.alt) || undefined,
+      };
+    }
+    if (element instanceof HTMLAudioElement) {
+      const address = element.currentSrc || element.src || element.querySelector("source")?.src || "";
+      if (!isWebAddress(address)) return null;
+      const fileName = decodeURIComponent(parseURL(address)?.pathname.split("/").pop() ?? "");
+      return {
+        family: "media",
+        kind: "link",
+        source,
+        label: "Audio",
+        detail: fileName || hostDetail(address),
+        address,
+        title: collapsed(element.getAttribute("title")) || fileName || document.title || undefined,
+      };
+    }
+    return null;
+  }
+
+  function backgroundImageCandidate(elements) {
+    for (const element of elements) {
+      if (!(element instanceof Element)) continue;
+      if (element === document.documentElement || element === document.body) continue;
+      const box = element.getBoundingClientRect();
+      if (box.width < MINIMUM_BACKGROUND_SIDE || box.height < MINIMUM_BACKGROUND_SIDE) continue;
+      const backgroundImage = getComputedStyle(element).backgroundImage;
+      if (!backgroundImage || backgroundImage === "none") continue;
+      const match = /url\((["']?)(.*?)\1\)/.exec(backgroundImage);
+      if (!match?.[2]) continue;
+      const raw = match[2];
+      const address = isInlineImageAddress(raw) ? raw : (parseURL(raw, document.baseURI)?.href ?? null);
+      if (!isSavableImageAddress(address)) continue;
+      return {
+        family: "media",
+        kind: "image",
+        source: "generic",
+        label: "Image",
+        detail: `${Math.round(box.width)}×${Math.round(box.height)}`,
+        address,
+      };
+    }
+    return null;
+  }
+
+  function toBase64UTF8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  function vectorOrCanvasCandidate(path) {
+    let outermostSvg = null;
+    for (const node of path) {
+      if (node instanceof SVGSVGElement) outermostSvg = node;
+    }
+    if (outermostSvg) {
+      const box = outermostSvg.getBoundingClientRect();
+      if (box.width >= MINIMUM_GRAPHIC_SIDE && box.height >= MINIMUM_GRAPHIC_SIDE && typeof XMLSerializer === "function") {
+        try {
+          const clone = outermostSvg.cloneNode(true);
+          if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+          if (!clone.getAttribute("viewBox") && box.width > 0 && box.height > 0) {
+            clone.setAttribute("viewBox", `0 0 ${Math.round(box.width)} ${Math.round(box.height)}`);
+          }
+          const serialized = new XMLSerializer().serializeToString(clone);
+          if (serialized.length > 0 && serialized.length <= MAXIMUM_INLINE_SERIALIZED_LENGTH) {
+            const titleText = collapsed(outermostSvg.querySelector("title")?.textContent) || collapsed(outermostSvg.getAttribute("aria-label"));
+            return {
+              family: "media",
+              kind: "image",
+              source: "generic",
+              label: "Graphic",
+              detail: `${Math.round(box.width)}×${Math.round(box.height)}`,
+              address: `data:image/svg+xml;base64,${toBase64UTF8(serialized)}`,
+              title: titleText || undefined,
+            };
+          }
+        } catch {
+          // Ignore unserializable SVG subtrees.
+        }
+      }
+    }
+
+    const canvas = path.find((node) => node instanceof HTMLCanvasElement);
+    if (canvas) {
+      const box = canvas.getBoundingClientRect();
+      if (box.width >= MINIMUM_GRAPHIC_SIDE && box.height >= MINIMUM_GRAPHIC_SIDE) {
+        try {
+          const dataURL = canvas.toDataURL("image/png");
+          if (dataURL.length <= MAXIMUM_CANVAS_DATA_LENGTH && isInlineImageAddress(dataURL)) {
+            return {
+              family: "media",
+              kind: "image",
+              source: "generic",
+              label: "Canvas",
+              detail: `${Math.round(box.width)}×${Math.round(box.height)}`,
+              address: dataURL,
+              title: collapsed(canvas.getAttribute("aria-label")) || undefined,
+            };
+          }
+        } catch {
+          // Cross-origin tainted canvases cannot be exported.
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Generic media detection: direct/covered/passed img/video/audio, CSS background, SVG, canvas. */
+  function mediaCandidateAt(x, y, path) {
+    const isMedia = (element) =>
+      element instanceof HTMLImageElement || element instanceof HTMLVideoElement || element instanceof HTMLAudioElement;
+    const direct = path.find(isMedia);
+    if (direct) {
+      const candidate = describedMediaElement(direct);
+      if (candidate) return candidate;
+      if (direct instanceof HTMLVideoElement) return null;
+    }
+    const atPoint = document.elementsFromPoint(x, y);
+    const topmost = atPoint.find(isMedia);
+    if (topmost) {
+      const candidate = describedMediaElement(topmost);
+      if (candidate) return candidate;
+      if (topmost instanceof HTMLVideoElement) return null;
+    }
+    for (const node of path) {
+      if (!(node instanceof Element) || node === document.body || node === document.documentElement) continue;
+      const scoped = [...node.querySelectorAll("img, video, audio")];
+      if (scoped.length > 0) {
+        const hit = smallestAt(scoped.filter(isVisibleElement), x, y);
+        if (hit) {
+          const candidate = describedMediaElement(hit);
+          if (candidate) return candidate;
+        }
+      }
+    }
+    const visible = [...document.querySelectorAll("img, video, audio")].filter(isVisibleElement);
+    const hit = smallestAt(visible, x, y);
+    if (hit) {
+      const candidate = describedMediaElement(hit);
+      if (candidate) return candidate;
+    }
+    return backgroundImageCandidate([...path, ...atPoint]) ?? vectorOrCanvasCandidate(path);
+  }
+
+  /** Selected text under the pointer, or null. */
+  function selectionCandidateAt(x, y) {
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const text = selection.toString().trim();
+    if (!text) return null;
+    for (let index = 0; index < selection.rangeCount; index += 1) {
+      for (const box of selection.getRangeAt(index).getClientRects()) {
+        if (contains(box, x, y)) {
+          return {
+            family: "selection",
+            kind: "text",
+            source: "generic",
+            label: "Selection",
+            detail: wordCountDetail(text),
+            text,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Enclosing link or downloadable document link, or null. */
+  function linkCandidateAt(path) {
+    const anchor = path.find((element) => element instanceof HTMLAnchorElement || element instanceof SVGAElement);
+    if (!anchor) return null;
+    const written = anchor.href instanceof SVGAnimatedString ? anchor.href.animVal : anchor.href;
+    const parsed = parseURL(written, document.baseURI);
+    if (!parsed || !isWebAddress(parsed.href)) return null;
+    const fileName = decodeURIComponent(parsed.pathname.split("/").pop() ?? "");
+    const extension = /\.([a-z0-9]{1,8})$/i.exec(fileName)?.[1]?.toLowerCase() ?? "";
+    const isDocument = anchor.hasAttribute?.("download") || DOCUMENT_EXTENSIONS.has(extension);
+    const isAudio = AUDIO_EXTENSIONS.has(extension);
+    const rawTitle =
+      collapsed(anchor.textContent) ||
+      collapsed(anchor.getAttribute?.("aria-label")) ||
+      collapsed(anchor.getAttribute?.("title"));
+    return {
+      family: "links",
+      kind: "link",
+      source: "generic",
+      label: isAudio ? "Audio" : isDocument ? "Document" : "Link",
+      detail: isDocument && fileName ? shortened(fileName, 24) : hostDetail(parsed.href),
+      address: parsed.href,
+      title: rawTitle ? shortened(rawTitle, 200) : undefined,
+    };
+  }
+
+  function codeLanguageOf(pre) {
+    const target = pre.querySelector("code") ?? pre;
+    const classNames = `${target.className ?? ""} ${pre.className ?? ""}`;
+    const match = /\b(?:language|lang)-([a-z0-9_+#-]+)\b/i.exec(classNames);
+    if (match?.[1]) return match[1];
+    const dataLang = pre.getAttribute("data-language") || target.getAttribute("data-language");
+    return dataLang ? collapsed(dataLang) : "";
+  }
+
+  /** Semantic unselected blocks: `<pre>` code, `<blockquote>`, embedded `<iframe>`, generic `<article>` card. */
+  function blockCandidatesAt(path, hasSitePost) {
+    const results = [];
+    const pre = path.find((node) => node instanceof Element && node.localName === "pre");
+    if (pre) {
+      const text = (pre.innerText ?? pre.textContent ?? "").trim();
+      if (text) {
+        const language = codeLanguageOf(pre);
+        const lines = text.split(/\r?\n/).length;
+        results.push({
+          family: "blocks",
+          kind: "text",
+          source: "generic",
+          label: "Code",
+          detail: language || (lines === 1 ? "1 line" : `${lines} lines`),
+          text,
+          title: language
+            ? `${language} snippet${document.title ? ` — ${collapsed(document.title)}` : ""}`
+            : (document.title ? `Code — ${collapsed(document.title)}` : "Code snippet"),
+        });
+      }
+    }
+
+    const blockquote = path.find((node) => node instanceof Element && node.localName === "blockquote");
+    if (blockquote) {
+      const text = (blockquote.innerText ?? blockquote.textContent ?? "").trim();
+      if (text) {
+        results.push({
+          family: "blocks",
+          kind: "text",
+          source: "generic",
+          label: "Quote",
+          detail: wordCountDetail(text),
+          text,
+          title: document.title ? `Quote — ${collapsed(document.title)}` : "Quote",
+        });
+      }
+    }
+
+    const iframe = path.find((node) => node instanceof HTMLIFrameElement);
+    if (iframe && isWebAddress(iframe.src)) {
+      results.push({
+        family: "blocks",
+        kind: "link",
+        source: "generic",
+        label: "Embed",
+        detail: hostDetail(iframe.src),
+        address: iframe.src,
+        title: collapsed(iframe.title) || undefined,
+      });
+    }
+
+    if (!hasSitePost) {
+      const article = path.find((node) => node instanceof Element && node.localName === "article");
+      if (article) {
+        const headingLink = article.querySelector("h1 a[href], h2 a[href], h3 a[href], a[rel='bookmark'][href]");
+        const href = headingLink ? parseURL(headingLink.getAttribute("href"), document.baseURI)?.href : null;
+        if (href && isWebAddress(href) && href !== location.href) {
+          const headingText = collapsed(headingLink.textContent) || collapsed(headingLink.getAttribute("aria-label"));
+          results.push({
+            family: "posts-and-cards",
+            kind: "link",
+            source: "generic",
+            label: "Article",
+            detail: hostDetail(href),
+            address: href,
+            title: headingText ? shortened(headingText, 200) : undefined,
+          });
+        }
+      }
+    }
+
+    return results;
+  }
+
+  function pageCandidate() {
+    if (!isWebAddress(location.href)) return null;
+    const ogTitle = collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content"));
+    const title = ogTitle || collapsed(document.title) || undefined;
+    return {
+      family: "page",
+      kind: "page",
+      source: "generic",
+      label: "Page",
+      detail: hostDetail(location.href),
+      address: location.href,
+      title,
+    };
+  }
+
+  function findScopeForSelector(selector, path, x, y) {
+    if (!selector) return null;
+    for (const node of path) {
+      if (node instanceof Element && node.matches(selector)) return node;
+    }
+    for (const node of document.elementsFromPoint(x, y)) {
+      if (node instanceof Element && node.matches(selector)) return node;
+    }
+    for (const node of path) {
+      if (node instanceof Element) {
+        const closest = node.closest(selector);
+        if (closest) return closest;
+      }
+    }
+    return null;
+  }
+
+  /** Tier 1: Site-specific candidates from `universalLikeButtonSiteExtractors` and `xDom`. */
+  function siteCandidatesAt(event, path, x, y) {
+    const candidates = [];
+    const extractors = globalThis.universalLikeButtonSiteExtractors ?? {};
+    const xDom = globalThis.xDom ?? null;
+
+    if (xDom) {
+      const { isXMediaImage, postIdentifier, videoDescriptor } = xDom;
+      const isScope = (element) =>
+        element instanceof Element && (element.localName === "article" || element.matches("[role='dialog']"));
+      const scope = path.find(isScope) ?? document.elementsFromPoint(x, y).find(isScope) ?? null;
+      const root = scope ?? document;
+      const video = smallestAt(root.querySelectorAll("video"), x, y);
+      if (video) {
+        candidates.push({
+          family: "media",
+          kind: "video",
+          source: "site",
+          site: "x",
+          label: "Video",
+          detail: dimensionsDetail(video) || "X",
+          videoDescriptor: videoDescriptor(video, postIdentifier(video)),
+        });
+      } else {
+        const images = [...root.querySelectorAll("img")].filter((image) => isXMediaImage(image.currentSrc || image.src));
+        const image = smallestAt(images, x, y);
+        if (image) {
+          candidates.push({
+            family: "media",
+            kind: "image",
+            source: "site",
+            site: "x",
+            label: "Image",
+            detail: dimensionsDetail(image) || "X",
+            address: image.currentSrc || image.src,
+          });
+        }
+      }
+      const xExtractor = extractors.x;
+      if (xExtractor) {
+        const article = findScopeForSelector(xExtractor.postSelector, path, x, y);
+        const extracted = article ? xExtractor.extractPost(article) : null;
+        if (extracted?.address) {
+          const handle = /^https:\/\/x\.com\/([^/]+)\/status\//.exec(extracted.address)?.[1];
+          candidates.push({
+            family: "posts-and-cards",
+            kind: "post",
+            source: "site",
+            site: "x",
+            label: "Post",
+            detail: handle ? `@${handle}` : "X",
+            address: extracted.address,
+            title: extracted.title || undefined,
+            text: extracted.words || undefined,
+            media: Array.isArray(extracted.media) ? extracted.media : [],
+          });
+        }
+      }
+      return candidates;
+    }
+
+    for (const extractor of Object.values(extractors)) {
+      if (!extractor || extractor.identifier === "x") continue;
+      if (typeof extractor.candidatesAt === "function") {
+        const custom = extractor.candidatesAt(event, { path, x, y });
+        if (Array.isArray(custom) && custom.length > 0) {
+          candidates.push(...custom);
+          break;
+        }
+      }
+      let post = findScopeForSelector(extractor.postSelector, path, x, y);
+      if (!post && extractor.identifier === "github") {
+        post = document.body;
+      } else if (!post && extractor.identifier === "youtube") {
+        post = document.querySelector(extractor.postSelector);
+      }
+      if (!post) continue;
+      const extracted = extractor.extractPost(post);
+      if (!extracted?.address) continue;
+
+      if (extractor.identifier === "bluesky") {
+        const pointedImage =
+          path.find((el) => el instanceof HTMLImageElement) ??
+          document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement);
+        if (pointedImage?.src?.startsWith("https://cdn.bsky.app/img/feed_thumbnail/")) {
+          const fullSize = "https://cdn.bsky.app/img/feed_fullsize/" + pointedImage.src.slice("https://cdn.bsky.app/img/feed_thumbnail/".length);
+          candidates.push({
+            family: "media",
+            kind: "image",
+            source: "site",
+            site: "bluesky",
+            label: "Image",
+            detail: dimensionsDetail(pointedImage) || "Bluesky",
+            address: fullSize,
+            title: extracted.title || undefined,
+          });
+        }
+        const handle = /^https:\/\/bsky\.app\/profile\/([^/]+)\/post\//.exec(extracted.address)?.[1];
+        candidates.push({
+          family: "posts-and-cards",
+          kind: "post",
+          source: "site",
+          site: "bluesky",
+          label: "Post",
+          detail: handle ? `@${handle}` : "Bluesky",
+          address: extracted.address,
+          title: extracted.title || undefined,
+          text: extracted.words || undefined,
+          media: Array.isArray(extracted.media) ? extracted.media : [],
+        });
+        break;
+      }
+
+      if (extractor.identifier === "reddit") {
+        if (Array.isArray(extracted.media) && extracted.media.length === 1 && extracted.media[0].kind === "image") {
+          const pointedImage =
+            path.find((el) => el instanceof HTMLImageElement) ??
+            document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement);
+          if (pointedImage) {
+            candidates.push({
+              family: "media",
+              kind: "image",
+              source: "site",
+              site: "reddit",
+              label: "Image",
+              detail: dimensionsDetail(pointedImage) || "Reddit",
+              address: extracted.media[0].address,
+              title: extracted.title || undefined,
+            });
+          }
+        }
+        const subreddit = /\/r\/([^/]+)\//.exec(extracted.address)?.[1];
+        candidates.push({
+          family: "posts-and-cards",
+          kind: "post",
+          source: "site",
+          site: "reddit",
+          label: "Post",
+          detail: subreddit ? `r/${subreddit}` : "Reddit",
+          address: extracted.address,
+          title: extracted.title || undefined,
+          text: extracted.words || undefined,
+          media: Array.isArray(extracted.media) ? extracted.media : [],
+        });
+        break;
+      }
+
+      if (extractor.identifier === "youtube") {
+        candidates.push({
+          family: "posts-and-cards",
+          kind: "link",
+          source: "site",
+          site: "youtube",
+          label: "Video",
+          detail: "YouTube",
+          address: extracted.address,
+          title: extracted.title || undefined,
+        });
+        break;
+      }
+
+      if (extractor.identifier === "github") {
+        const repoName = extracted.address.replace(/^https:\/\/github\.com\//, "");
+        candidates.push({
+          family: "posts-and-cards",
+          kind: "link",
+          source: "site",
+          site: "github",
+          label: "Repository",
+          detail: shortened(repoName, 28),
+          address: extracted.address,
+          title: extracted.title || undefined,
+        });
+        break;
+      }
+
+      if (extractor.identifier === "pinterest") {
+        if (Array.isArray(extracted.media) && extracted.media[0]?.kind === "image") {
+          candidates.push({
+            family: "media",
+            kind: "image",
+            source: "site",
+            site: "pinterest",
+            label: "Image",
+            detail: "Pinterest",
+            address: extracted.media[0].address,
+            title: extracted.title || undefined,
+          });
+        }
+        candidates.push({
+          family: "posts-and-cards",
+          kind: "link",
+          source: "site",
+          site: "pinterest",
+          label: "Pin",
+          detail: "Pinterest",
+          address: extracted.address,
+          title: extracted.title || undefined,
+        });
+        break;
+      }
+    }
+
+    return candidates;
+  }
+
+  function mediaIdentity(address) {
+    if (!address) return "";
+    if (address.startsWith("https://cdn.bsky.app/img/feed_thumbnail/")) {
+      return "bsky:" + address.slice("https://cdn.bsky.app/img/feed_thumbnail/".length);
+    }
+    if (address.startsWith("https://cdn.bsky.app/img/feed_fullsize/")) {
+      return "bsky:" + address.slice("https://cdn.bsky.app/img/feed_fullsize/".length);
+    }
+    return withoutQuery(address) ?? address;
+  }
+
+  function candidateDeduplicationKey(candidate) {
+    if (candidate.kind === "video" && candidate.videoDescriptor) {
+      return `video:${candidate.videoDescriptor.post || candidate.videoDescriptor.source || candidate.videoDescriptor.poster || ""}`;
+    }
+    if (candidate.kind === "image" || candidate.kind === "video") {
+      return `${candidate.kind}:${mediaIdentity(candidate.address)}`;
+    }
+    if (candidate.kind === "text") {
+      return `text:${collapsed(candidate.text).slice(0, 120)}`;
+    }
+    return `url:${candidate.address ?? ""}`;
+  }
+
+  /**
+   * Filters, deduplicates (preferring site-adapter candidates over generic), and ranks
+   * candidates up to `CAPTURE_BAR_MAXIMUM_CANDIDATES`.
+   */
+  function rankCandidates(rawCandidates, rawConfig) {
+    const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
+    const enabled = new Set(config.enabledTargets);
+    const filtered = rawCandidates.filter((candidate) => candidate && enabled.has(candidate.family));
+
+    // Sort by (family priority, site before generic) so deduplication keeps the richest winner.
+    const sorted = [...filtered].sort((left, right) => {
+      const priorityDiff = (FAMILY_PRIORITY[left.family] ?? 99) - (FAMILY_PRIORITY[right.family] ?? 99);
+      if (priorityDiff !== 0) return priorityDiff;
+      if (left.source !== right.source) return left.source === "site" ? -1 : 1;
+      return 0;
+    });
+
+    const seenKeys = new Set();
+    const seenUrls = new Set();
+    const unique = [];
+    for (const candidate of sorted) {
+      const key = candidateDeduplicationKey(candidate);
+      if (seenKeys.has(key)) continue;
+      // Avoid offering a redundant generic Link/Page when a site Post/Pin/Video already targets that exact URL.
+      if (
+        (candidate.kind === "link" || candidate.kind === "page") &&
+        candidate.address &&
+        seenUrls.has(candidate.address)
+      ) {
+        continue;
+      }
+      seenKeys.add(key);
+      if (candidate.address && (candidate.kind === "post" || candidate.kind === "link" || candidate.kind === "page")) {
+        seenUrls.add(candidate.address);
+      }
+      unique.push({ ...candidate, id: key });
+      if (unique.length >= CAPTURE_BAR_MAXIMUM_CANDIDATES) break;
+    }
+    return unique;
+  }
+
+  /** Resolves all saveable candidates under a `contextmenu` event according to `rawConfig`. */
+  function resolveCandidates(event, rawConfig) {
+    const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
+    if (config.siteScope === "disabled") return [];
+    if (!isHostAllowedByCaptureBar(config, location.hostname)) return [];
+    if (!isModifierSatisfied(config, event.altKey)) return [];
+
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    if (isEditablePath(path)) return [];
+
+    const x = event.clientX;
+    const y = event.clientY;
+    const siteCandidates = siteCandidatesAt(event, path, x, y);
+    const hasSiteMedia = siteCandidates.some((candidate) => candidate.family === "media");
+    const hasSitePost = siteCandidates.some((candidate) => candidate.family === "posts-and-cards");
+
+    const generic = [];
+    const selection = selectionCandidateAt(x, y);
+    if (selection) generic.push(selection);
+    if (!hasSiteMedia) {
+      const media = mediaCandidateAt(x, y, path);
+      if (media) generic.push(media);
+    }
+    const link = linkCandidateAt(path);
+    if (link) generic.push(link);
+    generic.push(...blockCandidatesAt(path, hasSitePost));
+    const page = pageCandidate();
+    if (page) generic.push(page);
+
+    return rankCandidates([...siteCandidates, ...generic], config);
+  }
+
+  globalThis.universalLikeButtonCaptureDetectors = {
+    isEditablePath,
+    bestImageAddress,
+    selectionCandidateAt,
+    mediaCandidateAt,
+    linkCandidateAt,
+    blockCandidatesAt,
+    pageCandidate,
+    siteCandidatesAt,
+    rankCandidates,
+    resolveCandidates,
+    normalizeHost,
+  };
+})();

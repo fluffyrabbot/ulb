@@ -11,19 +11,37 @@
       <h1 id="heading">React to this page</h1>
       <div id="reactions" role="group" aria-labelledby="heading"></div>
       <p id="status" role="status" aria-live="polite"></p>
-      <section id="reaction-bar" aria-labelledby="reaction-bar-heading">
-        <h2 id="reaction-bar-heading">Reactions beside the pointer</h2>
-        <label id="reaction-bar-switch">
-          <input id="reaction-bar-everywhere" type="checkbox" disabled>
-          <span>On every site</span>
-        </label>
-        <fieldset id="reaction-bar-orientation" disabled>
+      <section id="capture-bar" aria-labelledby="capture-bar-heading">
+        <h2 id="capture-bar-heading">Pointer capture bar</h2>
+        <div class="field-row">
+          <label for="capture-bar-scope">Show on</label>
+          <select id="capture-bar-scope" disabled>
+            <option value="all-sites">All sites</option>
+            <option value="integrated-sites-only">Supported sites only</option>
+            <option value="disabled">Off</option>
+          </select>
+        </div>
+        <button id="grant-all-sites" type="button" hidden>Grant browser access for all sites</button>
+        <div class="field-row">
+          <label for="capture-bar-availability">Open for</label>
+          <select id="capture-bar-availability" disabled>
+            <option value="everywhere">Everything</option>
+            <option value="content-only">Content only</option>
+            <option value="media-and-selections">Media, links &amp; selection</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <fieldset id="capture-bar-orientation" disabled>
           <legend>Lay them out</legend>
-          <label><input type="radio" name="reaction-bar-orientation" value="horizontal" checked><span>In a row</span></label>
-          <label><input type="radio" name="reaction-bar-orientation" value="vertical"><span>In a column</span></label>
+          <label><input type="radio" name="capture-bar-orientation" value="horizontal" checked><span>In a row</span></label>
+          <label><input type="radio" name="capture-bar-orientation" value="vertical"><span>In a column</span></label>
         </fieldset>
-        <p id="reaction-bar-note">
-          Shown when you right-click an image, a video, a link or selected text. Enabling this requests browser permission for all sites; turning it off revokes that permission. Nothing is shown in a private window. On X it is always shown; the same reactions are in the right-click menu everywhere. Row or column layout is shared with General in Settings.</p>
+        <label id="capture-bar-host-row" hidden>
+          <input id="capture-bar-hide-host" type="checkbox" disabled>
+          <span id="capture-bar-host-label">Hide on this site</span>
+        </label>
+        <p id="capture-bar-note">
+          Shown beside the pointer on right-click for media, selections, posts, links, code blocks, quotes, or pages. Hold Option to bypass once. Choosing All sites requests browser permission; switching away revokes it. Nothing is shown in a private window. Shared with Browser in Settings.</p>
       </section>
       <section id="external-reactions" aria-labelledby="external-heading">
         <h2 id="external-heading">Reactions given on sites</h2>

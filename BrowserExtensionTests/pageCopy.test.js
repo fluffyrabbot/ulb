@@ -6,7 +6,12 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
-import { CLIPBOARD_ORIGIN_SETTING_KEY, PAGE_COPY_SCRIPT_IDENTIFIER } from "../BrowserExtension/protocol.js";
+import {
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_SETTING_KEY,
+  CLIPBOARD_ORIGIN_SETTING_KEY,
+  PAGE_COPY_SCRIPT_IDENTIFIER,
+} from "../BrowserExtension/protocol.js";
 import { chromiumExecutable, installMockNativeTransport, launchExtension, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
@@ -33,7 +38,7 @@ before(async () => {
   );
   // A stand-in that keeps what it is asked, and says, as the application does in
   // every reply, whether it notes where copies come from.
-  await worker.evaluate(() => {
+  await worker.evaluate((defaults) => {
     globalThis.asked = [];
     globalThis.noting = false;
     globalThis.universalLikeButtonTestHostHandler = async (request) => {
@@ -45,14 +50,14 @@ before(async () => {
           recordsExternalReactions: true,
           includedExternalReactions: [],
           countsPostsSeen: false,
-          reactionBarOrientation: "horizontal",
+          captureBar: defaults,
           notesClipboardOrigin: globalThis.noting,
         },
       };
       if (request.action === "note-copy" && !globalThis.noting) return { ok: false, error: "turned off", ...common };
       return { ok: true, reactions: [], ...common };
     };
-  });
+  }, CAPTURE_BAR_DEFAULTS);
   await installMockNativeTransport(worker);
 });
 
@@ -192,11 +197,14 @@ test("a refusal from the application, its setting turned off since, is heard and
   }
 });
 
-test("turning off On every site restricts pageCopy registration to the manifest's watched sites", { skip }, async () => {
+test("narrowing capture bar scope restricts pageCopy registration to the manifest's watched sites", { skip }, async () => {
   await hear(true);
   assert.deepEqual(await registeredSites(), ["http://*/*", "https://*/*"]);
   try {
-    await worker.evaluate(() => chrome.storage.local.set({ showsReactionBarEverywhere: false }));
+    await worker.evaluate(
+      ({ key, config }) => chrome.storage.local.set({ [key]: config }),
+      { key: CAPTURE_BAR_SETTING_KEY, config: { ...CAPTURE_BAR_DEFAULTS, siteScope: "integrated-sites-only" } },
+    );
     await waitFor(async () => {
       const sites = await registeredSites();
       return Array.isArray(sites) && !sites.includes("http://*/*");
@@ -205,7 +213,10 @@ test("turning off On every site restricts pageCopy registration to the manifest'
     assert.ok(narrowed.includes("https://x.com/*"));
     assert.equal(narrowed.includes("http://*/*"), false);
   } finally {
-    await worker.evaluate(() => chrome.storage.local.set({ showsReactionBarEverywhere: true }));
+    await worker.evaluate(
+      ({ key, config }) => chrome.storage.local.set({ [key]: config }),
+      { key: CAPTURE_BAR_SETTING_KEY, config: CAPTURE_BAR_DEFAULTS },
+    );
     await waitFor(async () => (await registeredSites())?.includes("http://*/*"), "pageCopy to restore all-sites");
   }
 });

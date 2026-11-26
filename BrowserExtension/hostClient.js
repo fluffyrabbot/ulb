@@ -10,7 +10,7 @@ const IDEMPOTENT_ACTIONS = new Set([
   "set-recording",
   "set-external-reaction-recorded",
   "set-counting-seen",
-  "set-reaction-bar-orientation",
+  "set-capture-bar-configuration",
   "set-noting-clipboard-origin",
   "withdraw-external-reaction",
 ]);

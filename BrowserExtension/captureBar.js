@@ -1,0 +1,528 @@
+// The pointer capture bar: on a right-click over any enabled web target (selection,
+// media/SVG/canvas/CSS background, site post/video/repo/pin, link/document, semantic
+// block, or page), opens a target-aware bar of the application's reactions beside the
+// pointer—to the left of the browser's own menu (or above near the right viewport edge).
+//
+// Driven by one unified `CaptureBarConfiguration` synced from the native host through
+// `storage.local` and every host reply. Passive capture listener: never cancels or
+// stops `contextmenu`, never runs in private windows, and accepts only trusted clicks.
+
+(() => {
+  const {
+    api,
+    CAPTURE_BAR_DEFAULTS,
+    CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
+    CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
+    CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+    CAPTURE_BAR_SETTING_KEY,
+    normalizeCaptureBarConfiguration,
+    normalizeHost,
+    reactionFace,
+  } = globalThis.universalLikeButtonCommon;
+  const { resolveCandidates } = globalThis.universalLikeButtonCaptureDetectors;
+
+  if (api.extension?.inIncognitoContext) return;
+  const isLive = () => Boolean(api.runtime?.id);
+  if (globalThis.universalLikeButtonBar?.isLive()) return;
+  globalThis.universalLikeButtonBar = { isLive };
+
+  const CELL_SIZE = 52;
+  const MARGIN = 8;
+  const SAVED_DELAY = 700;
+  const MESSAGE_DELAY = 4000;
+  const MESSAGE_ROOM = 40;
+  /** Approximate width of Chromium's native OS context menu, for right-edge collision avoidance. */
+  const NATIVE_MENU_WIDTH = 260;
+
+  const STYLE = `
+    :host { all: initial; }
+    .bar {
+      position: fixed;
+      z-index: 2147483647;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font: 13px/1.4 system-ui, -apple-system, sans-serif;
+      color: #1d1d1f;
+    }
+    .context-strip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 100%;
+      padding: 3px 6px;
+      border: 1px solid rgb(0 0 0 / 0.12);
+      border-radius: 14px;
+      background: rgb(246 246 246 / 0.96);
+      box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+      box-sizing: border-box;
+      flex-wrap: wrap;
+    }
+    .candidates {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .candidate {
+      all: unset;
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.3;
+      color: rgb(29 29 31 / 0.72);
+      cursor: pointer;
+      max-width: 180px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .candidate:hover,
+    .candidate:focus-visible {
+      background: rgb(0 0 0 / 0.08);
+      color: #1d1d1f;
+    }
+    .candidate[aria-pressed="true"] {
+      background: rgb(10 132 255 / 0.16);
+      color: #0051a8;
+      font-weight: 600;
+    }
+    .candidate-detail {
+      font-weight: 400;
+      opacity: 0.75;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hide-host {
+      all: unset;
+      box-sizing: border-box;
+      margin-left: auto;
+      padding: 2px 6px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.2;
+      color: rgb(29 29 31 / 0.55);
+      cursor: pointer;
+    }
+    .hide-host:hover,
+    .hide-host:focus-visible {
+      background: rgb(0 0 0 / 0.08);
+      color: #1d1d1f;
+    }
+    .reactions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      padding: 0;
+      border: 1px solid rgb(0 0 0 / 0.12);
+      border-radius: ${CELL_SIZE / 2}px;
+      background: rgb(246 246 246 / 0.96);
+      box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+    }
+    .reactions:empty { display: none; }
+    .bar[data-orientation="vertical"] { align-items: center; }
+    .bar[data-orientation="vertical"] .reactions:not(:empty) {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: ${CELL_SIZE}px;
+    }
+    .bar[data-orientation="vertical"] .message { width: max-content; max-width: 220px; }
+    .reactions button {
+      all: unset;
+      box-sizing: border-box;
+      position: relative;
+      width: ${CELL_SIZE}px;
+      height: ${CELL_SIZE}px;
+      display: grid;
+      place-items: center;
+      font-size: 24px;
+      line-height: 1;
+      cursor: pointer;
+      transition: font-size 80ms ease-out;
+    }
+    .reactions button::before {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: 50%;
+      background: transparent;
+    }
+    .reactions button:hover:not(:disabled)::before,
+    .reactions button:focus-visible::before { background: rgb(10 132 255 / 0.35); }
+    .reactions button:hover:not(:disabled), .reactions button:focus-visible { font-size: 30px; }
+    .reactions button .picture { width: 28px; height: 28px; border-radius: 5px; transition: width 80ms ease-out, height 80ms ease-out; }
+    .reactions button:hover:not(:disabled) .picture, .reactions button:focus-visible .picture { width: 34px; height: 34px; }
+    .reactions button:disabled { cursor: default; opacity: 0.5; }
+    .reactions button[data-saved] { opacity: 1; }
+    .reactions button[data-saved]::before { background: rgb(52 199 89 / 0.45); }
+    .reactions button > span { position: relative; }
+    .message {
+      align-self: center;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgb(246 246 246 / 0.96);
+      box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+      overflow-wrap: anywhere;
+    }
+    .message:empty { display: none; }
+    .message[data-kind="error"] { color: #b3261e; }
+    @media (prefers-color-scheme: dark) {
+      .bar { color: #f5f5f7; }
+      .context-strip, .reactions, .message { background: rgb(40 40 40 / 0.96); border-color: rgb(255 255 255 / 0.16); }
+      .candidate { color: rgb(245 245 247 / 0.72); }
+      .candidate:hover, .candidate:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
+      .candidate[aria-pressed="true"] { background: rgb(10 132 255 / 0.35); color: #9ecbff; }
+      .hide-host { color: rgb(245 245 247 / 0.55); }
+      .hide-host:hover, .hide-host:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
+      .message[data-kind="error"] { color: #f2b8b5; }
+    }
+  `;
+
+  let reactions = null;
+  let revision = null;
+  let configuration = normalizeCaptureBarConfiguration(CAPTURE_BAR_DEFAULTS);
+  let shown = null;
+
+  function applyStoredConfiguration(raw) {
+    if (!raw || typeof raw !== "object") return;
+    configuration = normalizeCaptureBarConfiguration(raw);
+  }
+
+  try {
+    api.storage?.local?.get?.(CAPTURE_BAR_SETTING_KEY).then((stored) => {
+      if (isLive()) applyStoredConfiguration(stored?.[CAPTURE_BAR_SETTING_KEY]);
+    }).catch(() => {});
+    api.storage?.onChanged?.addListener?.((changes, area) => {
+      if (!isLive() || area !== "local") return;
+      if (CAPTURE_BAR_SETTING_KEY in changes) {
+        applyStoredConfiguration(changes[CAPTURE_BAR_SETTING_KEY].newValue);
+      }
+    });
+  } catch {
+    // Use defaults until the host responds.
+  }
+
+  function configurationFromReply(reply) {
+    if (reply?.state?.captureBar && typeof reply.state.captureBar === "object") {
+      return normalizeCaptureBarConfiguration(reply.state.captureBar);
+    }
+    return null;
+  }
+
+  function arrange(bar, group) {
+    const orientation = configuration.orientation;
+    bar.dataset.orientation = orientation;
+    if (orientation !== "vertical") {
+      group.style.gridTemplateRows = "";
+      return;
+    }
+    const room = document.documentElement.clientHeight - 2 * MARGIN - MESSAGE_ROOM - 34;
+    const perColumn = Math.max(1, Math.floor(room / CELL_SIZE));
+    const rows = Math.max(1, Math.min(group.childElementCount, perColumn));
+    group.style.gridTemplateRows = `repeat(${rows}, ${CELL_SIZE}px)`;
+  }
+
+  const face = (reaction) => reactionFace(reaction, document);
+
+  function barLabelFor(candidate) {
+    switch (candidate.kind) {
+      case "image": return "Save image with reaction";
+      case "video": return "Save video with reaction";
+      case "link": return "Save link with reaction";
+      case "text": return candidate.family === "selection" ? "Save selected text with reaction" : `Save ${candidate.label.toLowerCase()} with reaction`;
+      case "post": return "Save post with reaction";
+      case "page": return "Save page with reaction";
+      default: return "Save with reaction";
+    }
+  }
+
+  /**
+   * Places the bar left of the pointer (or above the pointer near the right edge where
+   * Chromium flips its native OS context menu leftward), aligning the reaction strip with
+   * the pointer vertically and clamping inside the viewport.
+   */
+  function place(bar, group, x, y) {
+    bar.style.left = "0px";
+    bar.style.top = "0px";
+    const { width, height } = bar.getBoundingClientRect();
+    const right = document.documentElement.clientWidth;
+    const bottom = document.documentElement.clientHeight;
+    const nearRightEdge = right >= NATIVE_MENU_WIDTH + 120 && right - x < NATIVE_MENU_WIDTH;
+    const reactionsOffset = group ? group.offsetTop : 0;
+
+    let left;
+    let top;
+    if (nearRightEdge) {
+      left = Math.max(MARGIN, Math.min(x - width / 2, right - MARGIN - width));
+      const aboveTop = y - MARGIN - height;
+      if (aboveTop >= MARGIN) {
+        top = aboveTop;
+        bar.dataset.placement = "above";
+      } else {
+        top = Math.max(MARGIN, Math.min(y + MARGIN, bottom - MARGIN - height));
+        bar.dataset.placement = "below";
+      }
+    } else {
+      left = x - MARGIN - width;
+      if (left < MARGIN) left = x + MARGIN;
+      left = Math.max(MARGIN, Math.min(left, right - MARGIN - width));
+      top = Math.max(MARGIN, Math.min(y - reactionsOffset - CELL_SIZE / 2, bottom - MARGIN - height));
+      bar.dataset.placement = left + width <= x ? "left" : "right";
+    }
+    bar.style.left = `${left}px`;
+    bar.style.top = `${top}px`;
+  }
+
+  function close() {
+    if (!shown) return;
+    shown.dispose();
+    shown = null;
+  }
+
+  async function ask(message) {
+    try {
+      return (await api.runtime.sendMessage(message)) ?? { ok: false, error: "The extension did not answer." };
+    } catch {
+      return { ok: false, error: "The extension was reloaded. Reload this page to save from it." };
+    }
+  }
+
+  function open(candidates, x, y) {
+    close();
+    let activeIndex = 0;
+    const activeCandidate = () => candidates[activeIndex];
+
+    const host = document.createElement("universal-like-button-bar");
+    const root = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = STYLE;
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.setAttribute("role", "dialog");
+    bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
+
+    const contextStrip = document.createElement("div");
+    contextStrip.className = "context-strip";
+    const candidateGroup = document.createElement("div");
+    candidateGroup.className = "candidates";
+    candidateGroup.setAttribute("role", "group");
+    candidateGroup.setAttribute("aria-label", "Capture target");
+
+    const renderCandidates = () => {
+      candidateGroup.replaceChildren();
+      candidates.forEach((candidate, index) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "candidate";
+        chip.dataset.candidateKind = candidate.kind;
+        chip.dataset.candidateFamily = candidate.family;
+        chip.setAttribute("aria-pressed", String(index === activeIndex));
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = candidate.label;
+        chip.append(labelSpan);
+        if (index === activeIndex && candidate.detail) {
+          const detailSpan = document.createElement("span");
+          detailSpan.className = "candidate-detail";
+          detailSpan.textContent = `· ${candidate.detail}`;
+          chip.append(detailSpan);
+        }
+        chip.addEventListener("click", (event) => {
+          if (!event.isTrusted) return;
+          activeIndex = index;
+          bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
+          renderCandidates();
+          place(bar, group, x, y);
+        });
+        candidateGroup.append(chip);
+      });
+    };
+    renderCandidates();
+    contextStrip.append(candidateGroup);
+
+    const normalizedHost = normalizeHost(location.hostname);
+    if (normalizedHost) {
+      const hideButton = document.createElement("button");
+      hideButton.type = "button";
+      hideButton.className = "hide-host";
+      hideButton.textContent = "×";
+      hideButton.title = `Hide on ${normalizedHost}`;
+      hideButton.setAttribute("aria-label", `Hide on ${normalizedHost}`);
+      hideButton.addEventListener("click", async (event) => {
+        if (!event.isTrusted) return;
+        configuration = normalizeCaptureBarConfiguration({
+          ...configuration,
+          hostRules: { ...configuration.hostRules, [normalizedHost]: "excluded" },
+        });
+        close();
+        await ask({ type: CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE, host: normalizedHost });
+      });
+      contextStrip.append(hideButton);
+    }
+
+    const group = document.createElement("div");
+    group.className = "reactions";
+    group.setAttribute("role", "group");
+    const message = document.createElement("div");
+    message.className = "message";
+    message.setAttribute("role", "status");
+    message.setAttribute("aria-live", "polite");
+    bar.append(contextStrip, group, message);
+    root.append(style, bar);
+    bar.style.maxWidth = `${document.documentElement.clientWidth - 2 * MARGIN}px`;
+    document.documentElement.append(host);
+
+    let closeTimer = null;
+    const closeLater = (delay) => {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(close, delay);
+    };
+    const showMessage = (text, kind = "information") => {
+      message.textContent = text;
+      message.dataset.kind = kind;
+      place(bar, group, x, y);
+    };
+
+    const onPointerDown = (event) => {
+      if (!event.composedPath().includes(host)) close();
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        close();
+        return;
+      }
+      if (!event.isTrusted || !event.composedPath().includes(host)) return;
+      if (/^[1-9]$/.test(event.key)) {
+        const buttons = [...group.querySelectorAll("button")];
+        const chosen = buttons[Number(event.key) - 1];
+        if (chosen && !chosen.disabled) {
+          event.preventDefault();
+          chosen.click();
+        }
+      }
+    };
+    const openedAt = performance.now();
+    const openedScrollX = window.scrollX;
+    const openedScrollY = window.scrollY;
+    const onScroll = (event) => {
+      if (event.composedPath().includes(host)) return;
+      if (performance.now() - openedAt < 120) return;
+      if (event.target === document || event.target === document.documentElement || event.target === document.body) {
+        if (Math.abs(window.scrollX - openedScrollX) < 12 && Math.abs(window.scrollY - openedScrollY) < 12) return;
+      }
+      close();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", close);
+
+    let disposed = false;
+    shown = {
+      host,
+      dispose() {
+        disposed = true;
+        clearTimeout(closeTimer);
+        window.removeEventListener("pointerdown", onPointerDown, true);
+        window.removeEventListener("keydown", onKeyDown, true);
+        window.removeEventListener("scroll", onScroll, true);
+        window.removeEventListener("resize", close);
+        host.remove();
+      },
+    };
+
+    const save = async (reaction, button) => {
+      for (const each of group.querySelectorAll("button")) each.disabled = true;
+      showMessage("Saving…");
+      const reply = await ask({
+        type: CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+        reaction: reaction.id,
+        candidate: activeCandidate(),
+      });
+      if (disposed) return;
+      if (!reply.ok) {
+        showMessage(reply.error ?? "Nothing was saved.", "error");
+        for (const each of group.querySelectorAll("button")) each.disabled = false;
+        closeLater(MESSAGE_DELAY);
+        return;
+      }
+      button.dataset.saved = "";
+      if (reply.complete) {
+        showMessage(`Saved under ${reaction.title}.`);
+        closeLater(SAVED_DELAY);
+      } else {
+        showMessage(reply.title ?? "Saved.");
+        closeLater(MESSAGE_DELAY);
+      }
+    };
+
+    const fill = (list) => {
+      for (const reaction of list) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.title = reaction.title;
+        button.setAttribute("aria-label", reaction.title);
+        button.append(face(reaction));
+        button.addEventListener("click", (event) => {
+          if (event.isTrusted) save(reaction, button);
+        });
+        group.append(button);
+      }
+      arrange(bar, group);
+      place(bar, group, x, y);
+    };
+
+    const cached = reactions;
+    if (cached) fill(cached);
+    else showMessage("Loading reactions…");
+
+    ask({ type: CAPTURE_BAR_REACTIONS_MESSAGE_TYPE }).then((reply) => {
+      if (disposed) return;
+      const nextConfig = configurationFromReply(reply);
+      const turned = nextConfig !== null && nextConfig.orientation !== configuration.orientation;
+      if (nextConfig !== null) configuration = nextConfig;
+      if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
+        if (cached) return;
+        showMessage(reply.error ?? "The reactions could not be loaded.", "error");
+        closeLater(MESSAGE_DELAY);
+        return;
+      }
+      const nextRevision = reply.state?.revision ?? null;
+      const changed = !cached || nextRevision !== revision;
+      reactions = reply.reactions;
+      revision = nextRevision;
+      if (!changed) {
+        if (turned) {
+          arrange(bar, group);
+          place(bar, group, x, y);
+        }
+        return;
+      }
+      if (cached && group.querySelector("button:disabled")) return;
+      group.replaceChildren();
+      showMessage("");
+      fill(reactions);
+    });
+  }
+
+  const onContextMenu = (event) => {
+    if (!isLive()) {
+      window.removeEventListener("contextmenu", onContextMenu, true);
+      return;
+    }
+    if (shown && event.composedPath().includes(shown.host)) return;
+    const candidates = resolveCandidates(event, configuration);
+    if (candidates.length > 0) open(candidates, event.clientX, event.clientY);
+    else close();
+  };
+  window.addEventListener("contextmenu", onContextMenu, { capture: true, passive: true });
+})();

@@ -17,6 +17,7 @@ import {
   temporaryDirectory,
   unframe,
 } from "./support.js";
+import { CAPTURE_BAR_DEFAULTS } from "../BrowserExtension/protocol.js";
 import { EVERY_EXTERNAL_REACTION } from "./reactionStandIn.js";
 
 test("the executable answers one request with exactly one framed reply and exits", { skip: !hostIsBuilt && notBuiltReason }, async () => {
@@ -67,7 +68,7 @@ test("a save request puts one item in the store named by the environment", { ski
           recordsExternalReactions: true,
           includedExternalReactions: EVERY_EXTERNAL_REACTION,
           countsPostsSeen: false,
-          reactionBarOrientation: "horizontal",
+          captureBar: CAPTURE_BAR_DEFAULTS,
           ...(process.platform === "darwin" ? { notesClipboardOrigin: false } : {}),
         },
       },
@@ -195,23 +196,38 @@ test("nothing but the reply is written to standard output", { skip: !hostIsBuilt
   }
 });
 
-test("the reaction bar's layout is kept beside the record in the setting named by the environment, and every reply says it", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+test("the pointer capture bar configuration is kept beside the record in settings, and every reply says it", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
   try {
     const [listed] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
-    assert.equal(listed.state.reactionBarOrientation, "horizontal");
+    assert.deepEqual(listed.state.captureBar, CAPTURE_BAR_DEFAULTS);
 
     await runHost(storeDirectory, frame({ version: 2, action: "set-counting-seen", counting: true }));
-    const [turned] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-reaction-bar-orientation", orientation: "vertical" }))).output);
+    const [turned] = unframe((await runHost(
+      storeDirectory,
+      frame({
+        version: 2,
+        action: "set-capture-bar-configuration",
+        captureBar: {
+          orientation: "vertical",
+          availability: "content-only",
+          hostRule: { host: "example.com", policy: "excluded" },
+        },
+      }),
+    )).output);
     assert.equal(turned.ok, true);
-    assert.equal(turned.state.reactionBarOrientation, "vertical");
+    assert.equal(turned.state.captureBar.orientation, "vertical");
+    assert.equal(turned.state.captureBar.availability, "content-only");
+    assert.deepEqual(turned.state.captureBar.hostRules, { "example.com": "excluded" });
     assert.equal(turned.state.countsPostsSeen, true);
     const kept = JSON.parse(await readFile(hostSettingsFile(storeDirectory), "utf8"));
-    assert.deepEqual([kept.reactionBarOrientation, kept.countsPostsSeen], ["vertical", true]);
+    assert.deepEqual([kept.captureBar.orientation, kept.captureBar.availability, kept.countsPostsSeen], ["vertical", "content-only", true]);
 
     // Another process, as a browser starts one for each request, reads what was kept.
     const [again] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
-    assert.equal(again.state.reactionBarOrientation, "vertical");
+    assert.equal(again.state.captureBar.orientation, "vertical");
+    assert.equal(again.state.captureBar.availability, "content-only");
+    assert.deepEqual(again.state.captureBar.hostRules, { "example.com": "excluded" });
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });
     await removeHostStateFiles(storeDirectory);

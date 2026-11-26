@@ -1,11 +1,16 @@
-// The reaction bar on sites other than X, in a real browser, once the person has let
-// the extension read every site, and the welcome page that asks for that at install.
-// No site is reached: the browser is answered by pages made here, and the service
-// worker's way out, the application, is replaced with a stand-in.
+// The pointer capture bar across the open web and bundled sites, in a real browser,
+// plus the welcome page onboarding flow. No external site is reached: routes fulfill
+// synthetic HTML/media pages, and the native host is replaced with a stand-in.
 
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
+import {
+  CAPTURE_BAR_AVAILABILITY_PRESETS,
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_SCRIPT_IDENTIFIER,
+  CAPTURE_BAR_SETTING_KEY,
+} from "../BrowserExtension/protocol.js";
 import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
@@ -14,14 +19,13 @@ const ARTICLE_ADDRESS = "https://example.com/article";
 const PICTURE_ADDRESS = "https://example.com/picture.png";
 const COVERED_ADDRESS = "https://example.com/covered.png";
 const PASSED_ADDRESS = "https://example.com/passed.png";
+const BACKGROUND_ADDRESS = "https://example.com/hero.png";
+const LINKED_IMAGE_ADDRESS = "https://example.com/album.png";
 const LINK_ADDRESS = "https://example.com/next";
+const ALBUM_ADDRESS = "https://example.com/album";
 const X_ADDRESS = "https://x.com/someone/status/1585341984679469056";
+const GITHUB_ADDRESS = "https://github.com/fluffyrabbot/ulb";
 
-/**
- * An article as sites lay one out: a plain picture; one under a layer that takes the
- * click; one under a layer the pointer passes through, the picture itself passing it
- * too; a link; words; and a field to type in.
- */
 const ARTICLE_PAGE = `<!doctype html>
 <title>An article</title>
 <style>
@@ -30,21 +34,32 @@ const ARTICLE_PAGE = `<!doctype html>
   .covered, .passed { position: relative; width: 240px; height: 120px; margin-top: 10px; }
   .covered div, .passed div { position: absolute; inset: 0; }
   .passed img { pointer-events: none; }
+  #bg-hero { width: 200px; height: 100px; margin-top: 10px; background-image: url("${BACKGROUND_ADDRESS}"); background-size: cover; }
+  #linked-photo { display: inline-block; margin-top: 10px; }
   p { width: 260px; }
+  pre, blockquote { width: 280px; padding: 8px; background: #eee; }
 </style>
 <img id="picture" src="${PICTURE_ADDRESS}" alt="">
 <div class="covered" id="covered"><img src="${COVERED_ADDRESS}" alt=""><div></div></div>
 <div class="passed" id="passed"><img src="${PASSED_ADDRESS}" alt=""><div style="pointer-events: none"></div></div>
+<div id="bg-hero"></div>
+<a id="linked-photo" href="/album"><img src="${LINKED_IMAGE_ADDRESS}" alt="Album cover"></a>
+<svg id="diagram" width="120" height="80" xmlns="http://www.w3.org/2000/svg"><title>System diagram</title><rect width="120" height="80" fill="#0a84ff"/></svg>
+<canvas id="chart" width="120" height="80" aria-label="Trend chart"></canvas>
 <p><a id="link" href="/next">The next article</a></p>
 <p id="words">Words worth keeping, said plainly.</p>
+<pre id="snippet"><code class="language-swift">let answer = 42</code></pre>
+<blockquote id="quote">Simple things should be simple.</blockquote>
 <p id="plain">Words no one selected.</p>
 <input id="field" value="Typed">
 <script>
+  const ctx = document.getElementById("chart").getContext("2d");
+  ctx.fillStyle = "#34c759";
+  ctx.fillRect(0, 0, 120, 80);
   window.rightClicks = [];
   window.addEventListener("contextmenu", (event) => window.rightClicks.push(event.defaultPrevented));
 </script>`;
 
-/** A post on X, which has the bar from its own script: the grant of every site must not add a second. */
 const X_PAGE = `<!doctype html>
 <title>someone on X</title>
 <style>
@@ -52,6 +67,17 @@ const X_PAGE = `<!doctype html>
   img { display: block; width: 300px; height: 200px; margin: 40px; }
 </style>
 <img id="photo" src="https://pbs.twimg.com/media/PHOTO?format=jpg&name=small" alt="">`;
+
+const GITHUB_PAGE = `<!doctype html>
+<title>fluffyrabbot/ulb</title>
+<meta property="og:title" content="GitHub - fluffyrabbot/ulb">
+<style>body { margin: 0; padding: 40px; font: 15px system-ui; }</style>
+<main id="repo-content">
+  <h1 id="repo-heading">fluffyrabbot/ulb</h1>
+  <div class="starring-container">
+    <button data-testid="star-button" aria-label="Star this repository">Star</button>
+  </div>
+</main>`;
 
 const REACTIONS = [
   { id: "thumbs-up", symbol: "👍", title: "Like" },
@@ -81,24 +107,36 @@ after(async () => {
   await browser?.close();
 });
 
-/** Replaces the application with a stand-in that records what it is asked. */
-async function standIn() {
-  await worker.evaluate((reactions) => {
-    globalThis.recorded = [];
-    globalThis.universalLikeButtonTestHostHandler = async (request) => {
-      globalThis.recorded.push(request);
-      if (request.action === "list-reactions") return { ok: true, reactions, revision: "first" };
-      return { ok: true, saved: request.kind === "video" ? "file" : request.kind, revision: "first" };
-    };
-  }, REACTIONS);
+async function standIn({ availability, captureBar } = {}) {
+  const config = {
+    ...CAPTURE_BAR_DEFAULTS,
+    ...(availability ? { availability, enabledTargets: [...CAPTURE_BAR_AVAILABILITY_PRESETS[availability]] } : {}),
+    ...(captureBar ?? {}),
+    hostRules: { ...(captureBar?.hostRules ?? {}) },
+  };
+  await worker.evaluate(
+    ({ key, value }) => chrome.storage.local.set({ [key]: value }),
+    { key: CAPTURE_BAR_SETTING_KEY, value: config },
+  );
+  await worker.evaluate(
+    ({ reactions, config }) => {
+      globalThis.recorded = [];
+      globalThis.universalLikeButtonTestHostHandler = async (request) => {
+        globalThis.recorded.push(request);
+        const state = { revision: "first", captureBar: config };
+        if (request.action === "list-reactions") return { ok: true, reactions, state };
+        return { ok: true, saved: request.kind === "video" ? "file" : request.kind, state };
+      };
+    },
+    { reactions: REACTIONS, config },
+  );
   await installMockNativeTransport(worker);
 }
 
 const saves = () => worker.evaluate(() => globalThis.recorded.filter((request) => request.action === "save"));
 
-/** Whether the bar's script is registered on every site. */
 const isRegistered = () =>
-  worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts({ ids: ["reaction-bar"] })).length === 1);
+  worker.evaluate(async (id) => (await chrome.scripting.getRegisteredContentScripts({ ids: [id] })).length === 1, CAPTURE_BAR_SCRIPT_IDENTIFIER);
 
 async function openArticle(viewport = { width: 1024, height: 768 }, address = ARTICLE_ADDRESS) {
   const page = await browser.context.newPage();
@@ -112,20 +150,27 @@ const barCount = (page) => page.evaluate(() => document.querySelectorAll("univer
 const bar = (page) => page.getByRole("dialog");
 
 async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }) {
-  const box = await page.locator(selector).boundingBox();
-  const point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
+  const locator = page.locator(selector);
+  let box = await locator.boundingBox();
+  const viewport = page.viewportSize();
+  let point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
+  if (point.x < 0 || point.y < 0 || point.x > viewport.width || point.y > viewport.height) {
+    await locator.scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    box = await locator.boundingBox();
+    point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
+  }
   await page.mouse.click(point.x, point.y, { button: "right" });
   return point;
 }
 
-/** Right-clicks, waits for the bar named `name`, saves with Love, and returns the request sent. */
 async function saveWithLove(page, selector, name) {
   await rightClick(page, selector);
   await bar(page).and(page.getByRole("dialog", { name })).waitFor();
-  await bar(page).getByRole("button", { name: "Love" }).click();
+  await bar(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
   await waitFor(async () => (await barCount(page)) === 0, "the bar to close");
-  const [request] = await saves();
-  return request;
+  const list = await saves();
+  return list.at(-1);
 }
 
 const expectedRequest = (kind, fields) => ({
@@ -138,12 +183,24 @@ const expectedRequest = (kind, fields) => ({
   pageTitle: "An article",
 });
 
-test("with every site allowed, the bar's script is registered on every site but X", { skip }, async () => {
-  await waitFor(isRegistered, "the bar's script to be registered");
-  const [script] = await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ["reaction-bar"] }));
+test("with every site allowed, the capture bar script is registered on all sites except the six bundled sites", { skip }, async () => {
+  await waitFor(isRegistered, "the capture bar script to be registered");
+  const [script] = await worker.evaluate(
+    (id) => chrome.scripting.getRegisteredContentScripts({ ids: [id] }),
+    CAPTURE_BAR_SCRIPT_IDENTIFIER,
+  );
   assert.deepEqual(script.matches, ["http://*/*", "https://*/*"]);
-  assert.deepEqual(script.js, ["siteScriptCommon.js", "mediaBar.js"]);
-  assert.ok(script.excludeMatches.includes("https://x.com/*"));
+  assert.deepEqual(script.js, ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]);
+  for (const hostPattern of [
+    "https://x.com/*",
+    "https://bsky.app/*",
+    "https://*.reddit.com/*",
+    "https://www.youtube.com/*",
+    "https://github.com/*",
+    "https://*.pinterest.com/*",
+  ]) {
+    assert.ok(script.excludeMatches.includes(hostPattern), `expected ${hostPattern} in excludeMatches`);
+  }
 });
 
 test("an image on any site is saved by its address, and the right-click is left alone", { skip }, async () => {
@@ -177,17 +234,53 @@ test("an image the pointer passes through is found where it is drawn", { skip },
   }
 });
 
-test("a link is saved by its whole address", { skip }, async () => {
+test("CSS background images, inline SVGs, and canvases are detected and saved as images", { skip }, async () => {
   await standIn();
   const article = await openArticle();
   try {
-    assert.deepEqual(await saveWithLove(article, "#link", "Save link with reaction"), expectedRequest("link", { url: LINK_ADDRESS }));
+    assert.deepEqual(
+      await saveWithLove(article, "#bg-hero", "Save image with reaction"),
+      expectedRequest("image", { url: BACKGROUND_ADDRESS }),
+    );
+
+    const svgRequest = await saveWithLove(article, "#diagram", "Save image with reaction");
+    assert.equal(svgRequest.kind, "image");
+    assert.equal(svgRequest.title, "System diagram");
+    assert.ok(svgRequest.url.startsWith("data:image/svg+xml;base64,"), "inline SVG serialized as data URI");
+
+    const canvasRequest = await saveWithLove(article, "#chart", "Save image with reaction");
+    assert.equal(canvasRequest.kind, "image");
+    assert.equal(canvasRequest.title, "Trend chart");
+    assert.ok(canvasRequest.url.startsWith("data:image/png;base64,"), "canvas exported as PNG data URI");
   } finally {
     await article.close();
   }
 });
 
-test("selected text is saved as its words", { skip }, async () => {
+test("a link preserves its visible label as title, and linked images let you switch between Image and Link", { skip }, async () => {
+  await standIn();
+  const article = await openArticle();
+  try {
+    assert.deepEqual(
+      await saveWithLove(article, "#link", "Save link with reaction"),
+      expectedRequest("link", { url: LINK_ADDRESS, title: "The next article" }),
+    );
+
+    await rightClick(article, "#linked-photo");
+    await bar(article).and(article.getByRole("dialog", { name: "Save image with reaction" })).waitFor();
+    await bar(article).locator(".candidates").getByRole("button", { name: /^Link/ }).click();
+    await bar(article).and(article.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+    await bar(article).locator(".reactions").getByRole("button", { name: "Love" }).click();
+    await waitFor(async () => (await barCount(article)) === 0, "the bar to close");
+    const request = (await saves()).at(-1);
+    assert.equal(request.kind, "link");
+    assert.equal(request.url, ALBUM_ADDRESS);
+  } finally {
+    await article.close();
+  }
+});
+
+test("selected text, code blocks, and blockquotes are saved as text with contextual titles", { skip }, async () => {
   await standIn();
   const article = await openArticle();
   try {
@@ -201,21 +294,46 @@ test("selected text is saved as its words", { skip }, async () => {
       await saveWithLove(article, "#words", "Save selected text with reaction"),
       expectedRequest("text", { text: "Words worth keeping, said plainly." }),
     );
+
+    await article.evaluate(() => getSelection().removeAllRanges());
+    const codeRequest = await saveWithLove(article, "#snippet", "Save code with reaction");
+    assert.equal(codeRequest.kind, "text");
+    assert.equal(codeRequest.text, "let answer = 42");
+    assert.equal(codeRequest.title, "swift snippet — An article");
+
+    const quoteRequest = await saveWithLove(article, "#quote", "Save quote with reaction");
+    assert.equal(quoteRequest.kind, "text");
+    assert.equal(quoteRequest.text, "Simple things should be simple.");
+    assert.equal(quoteRequest.title, "Quote — An article");
   } finally {
     await article.close();
   }
 });
 
-test("words no one selected and a field being typed in show nothing", { skip }, async () => {
+test("bare text saves the page in everywhere mode while editable fields stay clean, and content-only hides bare page", { skip }, async () => {
   await standIn();
   const article = await openArticle();
   try {
-    await rightClick(article, "#plain", { x: 0.2, y: 0.5 });
     await rightClick(article, "#field");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 250));
     assert.equal(await barCount(article), 0);
+
+    assert.deepEqual(
+      await saveWithLove(article, "#plain", "Save page with reaction"),
+      expectedRequest("page", {}),
+    );
   } finally {
     await article.close();
+  }
+
+  await standIn({ availability: "content-only" });
+  const contentOnly = await openArticle();
+  try {
+    await rightClick(contentOnly, "#plain", { x: 0.2, y: 0.5 });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(await barCount(contentOnly), 0);
+  } finally {
+    await contentOnly.close();
   }
 });
 
@@ -224,7 +342,7 @@ test("at 320 pixels the bar stays inside the window", { skip }, async () => {
   const article = await openArticle({ width: 320, height: 640 });
   try {
     await rightClick(article, "#picture", { x: 0.9, y: 0.5 });
-    await bar(article).getByRole("button", { name: "Love" }).waitFor();
+    await bar(article).locator(".reactions").getByRole("button", { name: "Love" }).waitFor();
     const box = await bar(article).boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= 320, "the bar is inside the window");
   } finally {
@@ -232,26 +350,28 @@ test("at 320 pixels the bar stays inside the window", { skip }, async () => {
   }
 });
 
-test("on X the page keeps the one bar its own script shows", { skip }, async () => {
+test("on X the page keeps the one bar its own bundled script shows", { skip }, async () => {
   await standIn();
   const post = await openArticle({ width: 1024, height: 768 }, X_ADDRESS);
   try {
     await rightClick(post, "#photo");
-    await bar(post).getByRole("button", { name: "Love" }).waitFor();
+    await bar(post).locator(".reactions").getByRole("button", { name: "Love" }).waitFor();
     assert.equal(await barCount(post), 1);
-    await bar(post).getByRole("button", { name: "Love" }).click();
+    await bar(post).locator(".reactions").getByRole("button", { name: "Love" }).click();
     await waitFor(async () => (await barCount(post)) === 0, "the bar to close");
     const [request] = await saves();
-    // Found as X serves it, at the size it was posted.
     assert.equal(request.url, "https://pbs.twimg.com/media/PHOTO?format=jpg&name=orig");
   } finally {
     await post.close();
   }
 });
 
-test("turned off, the bar leaves new pages; turned on, it reaches pages already open", { skip }, async () => {
+test("switching siteScope away from all-sites unregisters the dynamic bar and restoring it reaches open tabs", { skip }, async () => {
   await standIn();
-  await worker.evaluate(() => chrome.storage.local.set({ showsReactionBarEverywhere: false }));
+  await worker.evaluate(
+    ({ key, value }) => chrome.storage.local.set({ [key]: value }),
+    { key: CAPTURE_BAR_SETTING_KEY, value: { ...CAPTURE_BAR_DEFAULTS, siteScope: "integrated-sites-only" } },
+  );
   await waitFor(async () => !(await isRegistered()), "the bar's script to be removed");
   const article = await openArticle();
   try {
@@ -259,7 +379,10 @@ test("turned off, the bar leaves new pages; turned on, it reaches pages already 
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(await barCount(article), 0);
 
-    await worker.evaluate(() => chrome.storage.local.set({ showsReactionBarEverywhere: true }));
+    await worker.evaluate(
+      ({ key, value }) => chrome.storage.local.set({ [key]: value }),
+      { key: CAPTURE_BAR_SETTING_KEY, value: { ...CAPTURE_BAR_DEFAULTS, siteScope: "all-sites" } },
+    );
     await waitFor(isRegistered, "the bar's script to be registered again");
     await waitFor(async () => {
       await rightClick(article, "#picture");
@@ -270,16 +393,15 @@ test("turned off, the bar leaves new pages; turned on, it reaches pages already 
   }
 });
 
-test("without leave to read every site, nothing is registered, and the welcome page asks once", { skip }, async () => {
+test("without all-sites permission, dynamic registration stays off, bundled sites still work, and the welcome page asks once", { skip }, async () => {
   const fresh = await launchExtension({ registerHost: false, keepsWelcome: true });
   try {
     assert.equal(
-      (await fresh.worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ["reaction-bar"] }))).length,
+      (await fresh.worker.evaluate((id) => chrome.scripting.getRegisteredContentScripts({ ids: [id] }), CAPTURE_BAR_SCRIPT_IDENTIFIER)).length,
       0,
     );
     const welcome = fresh.welcome;
     await welcome.getByRole("button", { name: "Show reactions on every site" }).waitFor();
-    // The browser's own style for an extension's pages shrinks text the page does not size on its body.
     assert.equal(await welcome.locator("main > p").first().evaluate((element) => getComputedStyle(element).fontSize), "15px");
     for (const width of [1024, 320]) {
       await welcome.setViewportSize({ width, height: 700 });
@@ -294,14 +416,46 @@ test("without leave to read every site, nothing is registered, and the welcome p
       await welcome.screenshot({ path: `${process.env.LIKE_BUTTON_RENDER_DIRECTORY}/welcome-320.png` });
     }
     await welcome.getByRole("button", { name: "Not now" }).click();
-    await welcome.getByRole("status").filter({ hasText: "The reactions stay in the right-click menu" }).waitFor();
+    await welcome.getByRole("status").filter({ hasText: "the bar works on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest" }).waitFor();
     assert.equal(await welcome.getByRole("button", { name: "Show reactions on every site" }).isVisible(), false);
+
+    // Bundled sites (e.g. GitHub) still get the pointer capture bar without ALL_SITES permission.
+    await fresh.worker.evaluate((reactions) => {
+      globalThis.freshRecorded = [];
+      globalThis.universalLikeButtonTestHostHandler = async (request) => {
+        globalThis.freshRecorded.push(request);
+        const state = { revision: "first" };
+        if (request.action === "list-reactions") return { ok: true, reactions, state };
+        return { ok: true, saved: "link", state };
+      };
+    }, REACTIONS);
+    await installMockNativeTransport(fresh.worker);
+    await fresh.context.route(/^https:\/\/github\.com\//, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: GITHUB_PAGE }),
+    );
+    const repoPage = await fresh.context.newPage();
+    try {
+      await repoPage.setViewportSize({ width: 1024, height: 768 });
+      await repoPage.goto(GITHUB_ADDRESS);
+      await rightClick(repoPage, "#repo-heading");
+      await repoPage.getByRole("dialog", { name: "Save link with reaction" }).waitFor();
+      await repoPage.getByRole("dialog").locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(
+        async () => (await fresh.worker.evaluate(() => globalThis.freshRecorded.some((r) => r.action === "save"))),
+        "GitHub bundled save to reach host",
+      );
+      const saved = await fresh.worker.evaluate(() => globalThis.freshRecorded.find((r) => r.action === "save"));
+      assert.equal(saved.kind, "link");
+      assert.equal(saved.url, GITHUB_ADDRESS);
+    } finally {
+      await repoPage.close();
+    }
   } finally {
     await fresh.close();
   }
 });
 
-test("media bar falls back cleanly when Element.prototype.checkVisibility is unavailable", { skip }, async () => {
+test("capture bar falls back cleanly when Element.prototype.checkVisibility is unavailable", { skip }, async () => {
   await standIn();
   const article = await browser.context.newPage();
   try {
@@ -312,7 +466,7 @@ test("media bar falls back cleanly when Element.prototype.checkVisibility is una
     await article.goto(ARTICLE_ADDRESS);
     await article.waitForLoadState("load");
     await rightClick(article, "#passed");
-    await bar(article).getByRole("button", { name: "Like" }).click();
+    await bar(article).locator(".reactions").getByRole("button", { name: "Like" }).click();
     await bar(article).getByRole("status").filter({ hasText: "Saved under Like." }).waitFor();
     const recorded = await saves();
     assert.equal(recorded.at(-1).url, PASSED_ADDRESS);

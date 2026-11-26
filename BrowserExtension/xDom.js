@@ -1,5 +1,5 @@
-// Shared DOM and URL helpers for X content scripts (`mediaBar.js` and `xReactions.js`).
-// Runs as a classic content script before `mediaBar.js`, so it attaches to `globalThis.xDom`.
+// Shared DOM and URL helpers for X content scripts (`xReactions.js` and `captureDetectors.js`).
+// Runs as a classic content script before `xReactions.js` and `captureDetectors.js`, attaching to `globalThis.xDom`.
 
 (() => {
   const { parseURL, withoutQuery } = globalThis.universalLikeButtonCommon;

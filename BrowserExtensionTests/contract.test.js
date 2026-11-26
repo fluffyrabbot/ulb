@@ -10,6 +10,20 @@ import test from "node:test";
 import vm from "node:vm";
 
 import {
+  CAPTURE_BAR_AVAILABILITIES,
+  CAPTURE_BAR_AVAILABILITY_PRESETS,
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS,
+  CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
+  CAPTURE_BAR_HOST_POLICIES,
+  CAPTURE_BAR_MAXIMUM_CANDIDATES,
+  CAPTURE_BAR_MAXIMUM_HOST_RULES,
+  CAPTURE_BAR_MODIFIER_BEHAVIORS,
+  CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
+  CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+  CAPTURE_BAR_SETTING_KEY,
+  CAPTURE_BAR_SITE_SCOPES,
+  CAPTURE_BAR_TARGET_FAMILIES,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
@@ -17,15 +31,13 @@ import {
   MAXIMUM_COPY_COUNT,
   MAXIMUM_SEEN_ADDRESSES,
   MAXIMUM_WORDS_LENGTH,
-  MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
-  MEDIA_BAR_SAVE_MESSAGE_TYPE,
   PAGE_COPY_MESSAGE_TYPE,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
   PROTOCOL_VERSION,
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
-  SAVE_MENUS,
+  SAVE_KINDS,
 } from "../BrowserExtension/protocol.js";
 import { dayOf } from "../BrowserExtension/seenCount.js";
 import { MAXIMUM_VIDEO_SIZE } from "../BrowserExtension/xMedia.js";
@@ -152,7 +164,7 @@ test("the host accepts the extension's protocol version and refuses the versions
 
 test("the host reads every action the extension sends and every kind of thing it saves", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const actions = await extensionActions();
-  const kinds = [...new Set(SAVE_MENUS.map((menu) => menu.kind))].sort();
+  const kinds = [...SAVE_KINDS].sort();
   assert.ok(actions.length > 0 && kinds.length > 0);
   // Each request leaves out what its action needs, so nothing is saved or changed:
   // a request the host can decode is refused for what it lacks, not as unreadable.
@@ -182,7 +194,7 @@ test("every part of the state in the host's replies is read by the extension", {
   const properties = Object.keys(replies[0].state);
   assert.ok(properties.includes("revision"));
   const sources = await Promise.all(
-    ["protocol.js", "background.js", "popup.js", "mediaBar.js"].map((name) => readRepositoryFile("BrowserExtension", name)),
+    ["protocol.js", "background.js", "popup.js", "captureBar.js"].map((name) => readRepositoryFile("BrowserExtension", name)),
   );
   const extensionSource = sources.join("\n");
   for (const property of properties) {
@@ -244,15 +256,41 @@ test("the copies kept of a reaction and the size of a video are bounded as in th
   assert.equal(MAXIMUM_VIDEO_SIZE, bytes);
 });
 
-test("siteScriptCommon.js constants match protocol.js and manifest content scripts are properly ordered", async () => {
+test("siteScriptCommon.js constants match protocol.js, shared capture bar contract, and manifest content scripts", async () => {
   const sharedSource = await readRepositoryFile("BrowserExtension", "siteScriptCommon.js");
+  const contract = JSON.parse(await readRepositoryFile("TestSupport", "captureBarContract.json"));
   const context = { globalThis: {} };
   vm.runInNewContext(sharedSource, context);
   const common = context.globalThis.universalLikeButtonCommon;
   assert.ok(common, "siteScriptCommon.js must populate globalThis.universalLikeButtonCommon");
 
-  assert.equal(common.MEDIA_BAR_REACTIONS_MESSAGE_TYPE, MEDIA_BAR_REACTIONS_MESSAGE_TYPE);
-  assert.equal(common.MEDIA_BAR_SAVE_MESSAGE_TYPE, MEDIA_BAR_SAVE_MESSAGE_TYPE);
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  assert.equal(common.CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_REACTIONS_MESSAGE_TYPE);
+  assert.equal(common.CAPTURE_BAR_SAVE_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE);
+  assert.equal(common.CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE, CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE);
+  assert.equal(common.CAPTURE_BAR_SETTING_KEY, CAPTURE_BAR_SETTING_KEY);
+  assert.deepEqual(clone(common.CAPTURE_BAR_SITE_SCOPES), contract.siteScopes);
+  assert.deepEqual(clone(common.CAPTURE_BAR_AVAILABILITIES), contract.availabilities);
+  assert.deepEqual(clone(common.CAPTURE_BAR_TARGET_FAMILIES), contract.targetFamilies);
+  assert.deepEqual(clone(common.CAPTURE_BAR_MODIFIER_BEHAVIORS), contract.modifierBehaviors);
+  assert.deepEqual(clone(common.CAPTURE_BAR_HOST_POLICIES), contract.hostPolicies);
+  assert.deepEqual(clone(common.CAPTURE_BAR_AVAILABILITY_PRESETS), contract.availabilityPresets);
+  assert.deepEqual(clone(common.CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS), contract.defaultExcludedHosts);
+  assert.deepEqual(clone(common.CAPTURE_BAR_DEFAULTS), contract.defaults);
+  assert.equal(common.CAPTURE_BAR_MAXIMUM_CANDIDATES, contract.maximumCandidates);
+  assert.equal(common.CAPTURE_BAR_MAXIMUM_HOST_RULES, contract.maximumHostRuleCount);
+
+  assert.deepEqual(CAPTURE_BAR_SITE_SCOPES, contract.siteScopes);
+  assert.deepEqual(CAPTURE_BAR_AVAILABILITIES, contract.availabilities);
+  assert.deepEqual(CAPTURE_BAR_TARGET_FAMILIES, contract.targetFamilies);
+  assert.deepEqual(CAPTURE_BAR_MODIFIER_BEHAVIORS, contract.modifierBehaviors);
+  assert.deepEqual(CAPTURE_BAR_HOST_POLICIES, contract.hostPolicies);
+  assert.deepEqual(CAPTURE_BAR_AVAILABILITY_PRESETS, contract.availabilityPresets);
+  assert.deepEqual(CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS, contract.defaultExcludedHosts);
+  assert.deepEqual(CAPTURE_BAR_DEFAULTS, contract.defaults);
+  assert.equal(CAPTURE_BAR_MAXIMUM_CANDIDATES, contract.maximumCandidates);
+  assert.equal(CAPTURE_BAR_MAXIMUM_HOST_RULES, contract.maximumHostRuleCount);
+
   assert.equal(common.PAGE_COPY_MESSAGE_TYPE, PAGE_COPY_MESSAGE_TYPE);
   assert.equal(common.EXTERNAL_REACTION_MESSAGE_TYPE, EXTERNAL_REACTION_MESSAGE_TYPE);
   assert.equal(common.EXTERNAL_REACTIONS_SETTING_KEY, EXTERNAL_REACTIONS_SETTING_KEY);
@@ -267,6 +305,7 @@ test("siteScriptCommon.js constants match protocol.js and manifest content scrip
   assert.ok(manifest.content_scripts.length >= 6);
   for (const script of manifest.content_scripts) {
     assert.equal(script.js[0], "siteScriptCommon.js", "every content_scripts entry must load siteScriptCommon.js first");
+    assert.deepEqual(script.js.slice(-2), ["captureDetectors.js", "captureBar.js"], "every bundled site must load captureDetectors.js then captureBar.js");
     for (const file of script.js) {
       await access(path.join(repositoryDirectory, "BrowserExtension", file));
     }

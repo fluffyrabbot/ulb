@@ -1,31 +1,31 @@
-// The toolbar popup: one button per reaction, each saving the page in the active tab,
-// the switch of the reaction bar on every site, which is the extension's own,
-// the switches of what the application records of reactions given on sites: one
-// over every record, and one for each gesture under its site; and the switch of the
-// count of posts seen; the choice of a row or a column for the reaction bar; and the
-// switch of noting where copies come from, shown where the application can note it. The
-// switches but the bar's own, and the choice, are the application's setting: they show
-// what it says and ask it to change.
+// The toolbar popup: one button per reaction to save the active tab's page, unified
+// pointer capture bar controls (synchronized with HostSettings and browser permissions),
+// external-reaction recording switches, reaction-rate counting, clipboard origin attribution,
+// and zero-PII page diagnostics.
 
 import {
   ALL_SITES,
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_SETTING_KEY,
   CONNECTED_MESSAGE_TYPE,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   POSTS_SEEN_SETTING_KEY,
-  REACTION_BAR_SETTING_KEY,
   isCounting,
-  isReactionBarWanted,
+  isDefaultExcludedHost,
+  isHostAllowedByCaptureBar,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
+  normalizeCaptureBarConfiguration,
+  normalizeHost,
   reactionFace,
   recordingSwitches,
   saveRequestForPage,
   sendToHost,
+  setCaptureBarConfigurationRequest,
   setCountingSeenRequest,
   setNotingClipboardOriginRequest,
-  setReactionBarOrientationRequest,
   setRecordedRequest,
   setRecordingRequest,
 } from "./protocol.js";
@@ -56,20 +56,139 @@ async function react(reaction, tab, button) {
   setTimeout(() => window.close(), 800);
 }
 
-/** The switch over every record, and the switch of each external reaction, by the reaction's identifier. */
+// MARK: Unified pointer capture bar controls
+
+const scopeSelect = document.getElementById("capture-bar-scope");
+const grantAllSitesButton = document.getElementById("grant-all-sites");
+const availabilitySelect = document.getElementById("capture-bar-availability");
+const orientationChoice = document.getElementById("capture-bar-orientation");
+const hostRow = document.getElementById("capture-bar-host-row");
+const hideHostCheckbox = document.getElementById("capture-bar-hide-host");
+const hostLabel = document.getElementById("capture-bar-host-label");
+
+let captureBarConfig = normalizeCaptureBarConfiguration(CAPTURE_BAR_DEFAULTS);
+let hasAllSitesPermission = false;
+let hostConnectedForCaptureBar = false;
+let currentHost = null;
+
+function renderCaptureBarControls() {
+  const effectiveScope = captureBarConfig.siteScope === "all-sites" && !hasAllSitesPermission ? "all-sites" : captureBarConfig.siteScope;
+  scopeSelect.value = effectiveScope;
+  scopeSelect.disabled = !hostConnectedForCaptureBar;
+
+  const needsPermissionGrant = hostConnectedForCaptureBar && captureBarConfig.siteScope === "all-sites" && !hasAllSitesPermission;
+  grantAllSitesButton.hidden = !needsPermissionGrant;
+  grantAllSitesButton.disabled = false;
+
+  const controlsDisabled = !hostConnectedForCaptureBar || captureBarConfig.siteScope === "disabled";
+  availabilitySelect.value = captureBarConfig.availability;
+  availabilitySelect.disabled = controlsDisabled;
+
+  for (const input of orientationChoice.querySelectorAll("input")) {
+    input.checked = input.value === captureBarConfig.orientation;
+  }
+  orientationChoice.disabled = controlsDisabled;
+
+  if (currentHost) {
+    hostRow.hidden = false;
+    hostLabel.textContent = `Hide on ${currentHost}`;
+    hideHostCheckbox.checked = !isHostAllowedByCaptureBar(captureBarConfig, currentHost);
+    hideHostCheckbox.disabled = controlsDisabled;
+  } else {
+    hostRow.hidden = true;
+  }
+}
+
+function showCaptureBar(reply) {
+  const raw = reply?.state?.captureBar;
+  const hasValue = Boolean(raw && typeof raw === "object");
+  if (hasValue) {
+    captureBarConfig = normalizeCaptureBarConfiguration(raw);
+    hostConnectedForCaptureBar = true;
+  } else {
+    hostConnectedForCaptureBar = false;
+  }
+  renderCaptureBarControls();
+  return hasValue;
+}
+
+async function updateCaptureBarPatch(patch, errorFallback) {
+  scopeSelect.disabled = true;
+  availabilitySelect.disabled = true;
+  orientationChoice.disabled = true;
+  hideHostCheckbox.disabled = true;
+  const reply = await sendToHost(api, setCaptureBarConfigurationRequest(patch));
+  applyHostReply(reply);
+  if (!reply.ok) {
+    showStatus(reply.error ?? errorFallback, "error");
+  }
+  return reply;
+}
+
+async function makeCaptureBarControls(tabHost) {
+  currentHost = tabHost;
+  const [granted, stored] = await Promise.all([
+    api.permissions.contains({ origins: ALL_SITES }),
+    api.storage.local.get(CAPTURE_BAR_SETTING_KEY),
+  ]);
+  hasAllSitesPermission = Boolean(granted);
+  if (stored[CAPTURE_BAR_SETTING_KEY]) {
+    captureBarConfig = normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+  }
+  renderCaptureBarControls();
+
+  grantAllSitesButton.addEventListener("click", async () => {
+    const allowed = await api.permissions.request({ origins: ALL_SITES });
+    hasAllSitesPermission = Boolean(allowed);
+    if (!allowed) {
+      showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
+    }
+    renderCaptureBarControls();
+  });
+
+  scopeSelect.addEventListener("change", async () => {
+    const wanted = scopeSelect.value;
+    if (wanted === "all-sites" && !hasAllSitesPermission) {
+      const allowed = await api.permissions.request({ origins: ALL_SITES });
+      hasAllSitesPermission = Boolean(allowed);
+      if (!allowed) {
+        scopeSelect.value = captureBarConfig.siteScope;
+        showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
+        renderCaptureBarControls();
+        return;
+      }
+    }
+    const reply = await updateCaptureBarPatch({ siteScope: wanted }, "The capture bar scope was not changed.");
+    if (reply.ok && wanted !== "all-sites" && hasAllSitesPermission) {
+      await api.permissions.remove?.({ origins: ALL_SITES }).catch(() => {});
+      hasAllSitesPermission = false;
+      renderCaptureBarControls();
+    }
+  });
+
+  availabilitySelect.addEventListener("change", async () => {
+    await updateCaptureBarPatch({ availability: availabilitySelect.value }, "The capture bar targets were not changed.");
+  });
+
+  orientationChoice.addEventListener("change", async (event) => {
+    await updateCaptureBarPatch({ orientation: event.target.value }, "The bar's layout was not changed.");
+  });
+
+  hideHostCheckbox.addEventListener("change", async () => {
+    if (!currentHost) return;
+    const hide = hideHostCheckbox.checked;
+    const policy = hide ? "excluded" : (isDefaultExcludedHost(currentHost) ? "included" : null);
+    await updateCaptureBarPatch({ hostRule: { host: currentHost, policy } }, "The site rule was not changed.");
+  });
+}
+
+// MARK: External reactions switches
+
 const recordingSwitch = document.getElementById("recording");
 const externalSwitches = new Map();
 const unavailableElement = document.getElementById("external-unavailable");
-
-/** Why the switches cannot be used when the application is not connected. */
 const SWITCH_NEEDS_APPLICATION = "The switches are the application's setting, so they work once the application is connected.";
 
-/**
- * Shows the switches as a reply from the application says the setting stands, and lets
- * them be used. A reply that does not say leaves them as they were, unusable, with the
- * reason given. While nothing is recorded, each reaction's own switch shows how it
- * stands and waits for the one over all. Returns whether the reply said.
- */
 function showRecorded(reply) {
   const switches = recordingSwitches(reply);
   const isRecording = switches ? switches.recording : false;
@@ -85,32 +204,24 @@ function showRecorded(reply) {
   return Boolean(switches);
 }
 
-/** Applies all host-controlled settings reflected on `reply` in one pass. */
 function applyHostReply(reply) {
   return {
+    captureBar: showCaptureBar(reply),
     recorded: showRecorded(reply),
     counting: showCounting(reply),
-    orientation: showOrientation(reply),
     clipboardOrigin: showClipboardOrigin(reply),
   };
 }
 
-/** Asks the application to change a switch, and shows what it then says. */
 async function setSwitch(box, request) {
   const wanted = box.checked;
   recordingSwitch.disabled = true;
   for (const each of externalSwitches.values()) each.disabled = true;
   const reply = await sendToHost(api, request);
-  // An application that did not answer has changed nothing.
   if (!applyHostReply(reply).recorded) box.checked = !wanted;
   if (!reply.ok) showStatus(reply.error ?? "The record was not turned on or off.", "error");
 }
 
-/**
- * Makes a switch for each external reaction, under the site it is given on, showing
- * what the application was last heard to record. They cannot be used until the
- * application says how its setting stands now.
- */
 async function makeExternalSwitches() {
   const switches = document.getElementById("external-switches");
   const stored = (await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY))[EXTERNAL_REACTIONS_SETTING_KEY];
@@ -142,9 +253,10 @@ async function makeExternalSwitches() {
   }
 }
 
+// MARK: Post counting and clipboard origin
+
 const countingSwitch = document.getElementById("counting");
 
-/** Updates the post-counting switch from `reply` and returns whether the host provided a boolean state. */
 function showCounting(reply) {
   const value = reply?.state?.countsPostsSeen;
   const hasValue = typeof value === "boolean";
@@ -165,10 +277,6 @@ async function makeCountingSwitch() {
   });
 }
 
-/**
- * Clipboard-origin switch section, shown only when the host supports cross-app clipboard
- * origin attribution (macOS).
- */
 const clipboardOriginSection = document.getElementById("clipboard-origin");
 const clipboardOriginSwitch = document.getElementById("noting-clipboard-origin");
 
@@ -193,56 +301,7 @@ function makeClipboardOriginSwitch() {
   });
 }
 
-const orientationChoice = document.getElementById("reaction-bar-orientation");
-
-function showOrientation(reply) {
-  const orientation = reply?.state?.reactionBarOrientation;
-  const hasValue = orientation === "horizontal" || orientation === "vertical";
-  if (hasValue) for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === orientation;
-  orientationChoice.disabled = !hasValue;
-  return hasValue;
-}
-
-function makeOrientationChoice() {
-  orientationChoice.addEventListener("change", async (event) => {
-    const wanted = event.target.value;
-    const before = wanted === "vertical" ? "horizontal" : "vertical";
-    orientationChoice.disabled = true;
-    const reply = await sendToHost(api, setReactionBarOrientationRequest(wanted));
-    if (!applyHostReply(reply).orientation) {
-      for (const input of orientationChoice.querySelectorAll("input")) input.checked = input.value === before;
-    }
-    if (!reply.ok) showStatus(reply.error ?? "The bar's layout was not changed.", "error");
-  });
-}
-
-/**
- * Controls optional all-sites host access for the right-click reaction bar.
- * Turning it on requests `ALL_SITES` permission; turning it off persists `false` and
- * revokes optional `ALL_SITES` host access from the browser.
- */
-async function makeReactionBarSwitch() {
-  const box = document.getElementById("reaction-bar-everywhere");
-  const [granted, stored] = await Promise.all([
-    api.permissions.contains({ origins: ALL_SITES }),
-    api.storage.local.get(REACTION_BAR_SETTING_KEY),
-  ]);
-  box.checked = granted && isReactionBarWanted(stored[REACTION_BAR_SETTING_KEY]);
-  box.disabled = false;
-  box.addEventListener("change", async () => {
-    if (!box.checked) {
-      await api.storage.local.set({ [REACTION_BAR_SETTING_KEY]: false });
-      await api.permissions.remove?.({ origins: ALL_SITES }).catch(() => {});
-      return;
-    }
-    if (!(await api.permissions.request({ origins: ALL_SITES }))) {
-      box.checked = false;
-      showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
-      return;
-    }
-    await api.storage.local.set({ [REACTION_BAR_SETTING_KEY]: true });
-  });
-}
+// MARK: Diagnostics
 
 async function collectPageDiagnostic(tab) {
   const extensionVersion = api.runtime?.getManifest?.()?.version ?? null;
@@ -255,7 +314,7 @@ async function collectPageDiagnostic(tab) {
   const fallback = {
     extensionVersion,
     host,
-    loadedHelpers: { common: false, watcher: false, xDom: false },
+    loadedHelpers: { common: false, watcher: false, xDom: false, captureDetectors: false, captureBar: false },
     counts: {
       articles: 0,
       shredditPosts: 0,
@@ -277,6 +336,8 @@ async function collectPageDiagnostic(tab) {
           common: Boolean(globalThis.universalLikeButtonCommon),
           watcher: Boolean(globalThis.watchExternalReactions),
           xDom: Boolean(globalThis.xDom),
+          captureDetectors: Boolean(globalThis.universalLikeButtonCaptureDetectors),
+          captureBar: Boolean(globalThis.universalLikeButtonBar?.isLive?.()),
         },
         counts: {
           articles: document.querySelectorAll("article").length,
@@ -323,25 +384,23 @@ function makeDiagnostics(tabProvider) {
 
 async function start() {
   let activeTab = null;
-  makeOrientationChoice();
   makeClipboardOriginSwitch();
   makeDiagnostics(() => activeTab);
-  const [, , , [tab], reply] = await Promise.all([
-    makeReactionBarSwitch().catch((error) => console.warn("The reaction bar's switch could not be shown:", error)),
+  const [[tab], , , reply] = await Promise.all([
+    api.tabs.query({ active: true, currentWindow: true }),
     makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error)),
     makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error)),
-    api.tabs.query({ active: true, currentWindow: true }),
     sendToHost(api, listReactionsRequest()),
   ]);
   activeTab = tab ?? null;
+  const tabHost = isWebAddress(tab?.url) ? normalizeHost(new URL(tab.url).hostname) : null;
+  await makeCaptureBarControls(tabHost).catch((error) => console.warn("The capture bar controls could not be shown:", error));
   applyHostReply(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
     const message = reply.error ?? "The reactions could not be loaded.";
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");
     return;
   }
-  // The context menu may still say the application is missing; let the worker rebuild it.
-  // The reactions may have changed since the menu was built; the revision tells the worker.
   const revision = reply.state?.revision;
   const connected = typeof revision === "string" ? { type: CONNECTED_MESSAGE_TYPE, state: { revision } } : { type: CONNECTED_MESSAGE_TYPE };
   api.runtime.sendMessage(connected).catch(() => {});

@@ -1,11 +1,17 @@
 // MV3 service worker: manages the context menu, dispatches saves and external-reaction
-// events to the native messaging host, synchronizes optional content scripts, and flushes
-// batched daily post counts when enabled.
+// events to the native messaging host, synchronizes optional content scripts against the
+// unified `CaptureBarConfiguration`, and flushes batched daily post counts when enabled.
 
 import { disconnectHost } from "./hostClient.js";
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
   ALL_SITES,
+  CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
+  CAPTURE_BAR_MENUS,
+  CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
+  CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+  CAPTURE_BAR_SCRIPT_IDENTIFIER,
+  CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
   CONNECTED_MESSAGE_TYPE,
   COUNT_SEND_ALARM_NAME,
@@ -13,43 +19,41 @@ import {
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
   MAXIMUM_COPY_COUNT,
-  MEDIA_BAR_REACTIONS_MESSAGE_TYPE,
-  MEDIA_BAR_SAVE_MESSAGE_TYPE,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
   PAGE_COPY_MESSAGE_TYPE,
   PAGE_COPY_SCRIPT_IDENTIFIER,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
-  REACTION_BAR_MENUS,
-  REACTION_BAR_SCRIPT,
-  REACTION_BAR_SETTING_KEY,
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
+  bundledSiteMatches,
+  captureBarScript,
   externalReaction,
   externalReactionOutcomeTitle,
   externalReactionRequest,
   isCounting,
   isNotingClipboardOrigin,
-  isReactionBarWanted,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
   menuDefinitions,
   menuItemTarget,
+  normalizeCaptureBarConfiguration,
+  normalizeHost,
   noteCopyRequest,
   outcomeTitle,
   pageCopyScript,
   pageNotReadableReply,
   retryMenuDefinition,
   saveMenu,
-  saveRequestForMedia,
-  saveRequestForSubject,
+  saveRequestForCandidate,
   saveRequestFromMenuClick,
   sendToHost,
+  setCaptureBarConfigurationRequest,
 } from "./protocol.js";
 import {
   SEEN_COUNT_KEY,
@@ -62,6 +66,7 @@ import {
   withoutSent,
 } from "./seenCount.js";
 import {
+  isXMediaAddress,
   isXPageAddress,
   resolveMediaAddress,
   syndicationAddress,
@@ -78,7 +83,6 @@ const api = globalThis.browser ?? globalThis.chrome;
 const MENU_REVISION_KEY = "menuRevision";
 const CACHED_REACTIONS_KEY = "cachedReactions";
 
-/** Serializes async operations so concurrent state/registration updates never interleave. */
 function createSerialQueue() {
   let tail = Promise.resolve();
   return (step) => {
@@ -102,7 +106,6 @@ async function menuRevision() {
   return (await api.storage.session.get(MENU_REVISION_KEY))[MENU_REVISION_KEY] ?? null;
 }
 
-/** Sends `request` to the native host and updates context menus if the reaction revision changed. */
 async function sendToHostAndSyncMenus(request) {
   const reply = await sendToHost(api, request);
   if (reply.notConnected) {
@@ -202,7 +205,6 @@ async function imageBehindClickedLink(info, tab) {
   }
 }
 
-/** Starts the unpacked-extension manifest watcher only in development (`Load unpacked`). */
 async function scheduleUpdateCheck() {
   if (!api.management?.getSelf) return;
   const self = await api.management.getSelf();
@@ -252,7 +254,7 @@ async function addSiteScriptsToOpenTabs() {
 
 function initializeExtension() {
   scheduleUpdateCheck().catch((error) => console.warn("Update check was not started:", error));
-  syncReactionBar();
+  syncCaptureBar();
   syncPageCopyScript();
   rebuildMenus().catch((error) => console.warn("The context menu could not be built:", error));
 }
@@ -274,47 +276,71 @@ api.runtime.onStartup.addListener(() => {
   initializeExtension();
 });
 
-// MARK: Reaction bar on every site
+// MARK: Pointer capture bar on every site
 
-async function addReactionBarToOpenTabs() {
+function matchesPattern(url, pattern) {
+  if (!isWebAddress(url)) return false;
+  const parsed = new URL(url);
+  const match = /^(https?|\*):\/\/(\*\.)?([^/]+)\/\*$/i.exec(pattern);
+  if (!match) return false;
+  const [, scheme, wildcard, host] = match;
+  if (scheme !== "*" && parsed.protocol !== `${scheme.toLowerCase()}:`) return false;
+  const targetHost = parsed.hostname.toLowerCase();
+  const patternHost = host.toLowerCase();
+  if (wildcard) return targetHost === patternHost || targetHost.endsWith(`.${patternHost}`);
+  return targetHost === patternHost;
+}
+
+async function addCaptureBarToOpenTabs(script) {
+  const bundledPatterns = bundledSiteMatches(api.runtime.getManifest());
   const tabs = await api.tabs.query({ url: ALL_SITES });
   await Promise.all(
     tabs
-      .filter((tab) => !tab.incognito && !isXPageAddress(tab.url))
-      .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: REACTION_BAR_SCRIPT.js }).catch(() => {})),
+      .filter((tab) => !tab.discarded && !tab.incognito && !bundledPatterns.some((pattern) => matchesPattern(tab.url, pattern)))
+      .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
   );
 }
 
-function hasSameFiles(registered, wanted) {
-  return Array.isArray(registered) && registered.length === wanted.length && wanted.every((file, index) => registered[index] === file);
+function hasSameStrings(actual, expected) {
+  return Array.isArray(actual) && actual.length === expected.length && expected.every((item, index) => actual[index] === item);
 }
 
-async function applyReactionBar() {
-  const [granted, stored, registered] = await Promise.all([
+async function storedCaptureBarConfig() {
+  const stored = await api.storage.local.get(CAPTURE_BAR_SETTING_KEY);
+  return normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+}
+
+async function applyCaptureBar() {
+  const manifest = api.runtime.getManifest();
+  const script = captureBarScript(manifest);
+  const [granted, config, registered] = await Promise.all([
     api.permissions.contains({ origins: ALL_SITES }),
-    api.storage.local.get(REACTION_BAR_SETTING_KEY),
-    api.scripting.getRegisteredContentScripts({ ids: [REACTION_BAR_SCRIPT.id] }),
+    storedCaptureBarConfig(),
+    api.scripting.getRegisteredContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] }),
   ]);
-  const wanted = granted && isReactionBarWanted(stored[REACTION_BAR_SETTING_KEY]);
-  const isAsWanted = registered.length > 0 && hasSameFiles(registered[0].js, REACTION_BAR_SCRIPT.js);
+  const wanted = granted && config.siteScope === "all-sites";
+  const isAsWanted =
+    registered.length > 0 &&
+    hasSameStrings(registered[0].js, script.js) &&
+    hasSameStrings(registered[0].excludeMatches ?? [], script.excludeMatches);
   if (wanted && !isAsWanted) {
-    if (registered.length > 0) await api.scripting.unregisterContentScripts({ ids: [REACTION_BAR_SCRIPT.id] });
-    await api.scripting.registerContentScripts([REACTION_BAR_SCRIPT]);
-    await addReactionBarToOpenTabs();
+    if (registered.length > 0) await api.scripting.unregisterContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] });
+    await api.scripting.registerContentScripts([script]);
+    await addCaptureBarToOpenTabs(script);
   } else if (!wanted && registered.length > 0) {
-    await api.scripting.unregisterContentScripts({ ids: [REACTION_BAR_SCRIPT.id] });
+    await api.scripting.unregisterContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] });
   }
   return wanted;
 }
 
-const runReactionBarSync = createSerialQueue();
+const runCaptureBarSync = createSerialQueue();
 
-function syncReactionBar() {
-  return runReactionBarSync(applyReactionBar).catch((error) => console.warn("The reaction bar could not be registered:", error));
+function syncCaptureBar() {
+  return runCaptureBarSync(applyCaptureBar).catch((error) => console.warn("The capture bar could not be registered:", error));
 }
 
-api.permissions.onAdded.addListener(syncReactionBar);
-api.permissions.onRemoved.addListener(syncReactionBar);
+api.permissions.onAdded.addListener(syncCaptureBar);
+api.permissions.onRemoved.addListener(syncCaptureBar);
 
 // MARK: Clipboard origin attribution
 
@@ -323,20 +349,20 @@ async function isNotingClipboardOriginNow() {
 }
 
 async function applyPageCopyScript() {
-  const [granted, stored, noting, registered] = await Promise.all([
+  const [granted, config, noting, registered] = await Promise.all([
     api.permissions.contains({ origins: ALL_SITES }),
-    api.storage.local.get(REACTION_BAR_SETTING_KEY),
+    storedCaptureBarConfig(),
     isNotingClipboardOriginNow(),
     api.scripting.getRegisteredContentScripts({ ids: [PAGE_COPY_SCRIPT_IDENTIFIER] }),
   ]);
-  const everySiteEnabled = granted && isReactionBarWanted(stored[REACTION_BAR_SETTING_KEY]);
+  const everySiteEnabled = granted && config.siteScope === "all-sites";
   const script = pageCopyScript(everySiteEnabled, api.runtime.getManifest());
   const sites = registered[0]?.matches ?? null;
   const isAsWanted =
     sites !== null &&
     sites.length === script.matches.length &&
     script.matches.every((each) => sites.includes(each)) &&
-    hasSameFiles(registered[0].js, script.js);
+    hasSameStrings(registered[0].js, script.js);
   if (noting && !isAsWanted) {
     if (sites !== null) await api.scripting.unregisterContentScripts({ ids: [script.id] });
     await api.scripting.registerContentScripts([script]);
@@ -362,8 +388,8 @@ api.permissions.onAdded.addListener(syncPageCopyScript);
 api.permissions.onRemoved.addListener(syncPageCopyScript);
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (REACTION_BAR_SETTING_KEY in changes) {
-    syncReactionBar();
+  if (CAPTURE_BAR_SETTING_KEY in changes) {
+    syncCaptureBar();
     syncPageCopyScript();
   }
   if (CLIPBOARD_ORIGIN_SETTING_KEY in changes) {
@@ -453,53 +479,86 @@ async function fetchPost(postIdentifier) {
   }
 }
 
-async function saveFromMediaBar(message, tab) {
-  if (tab?.incognito) return { ok: false, error: "Nothing is saved in a private window." };
-  const subject = message.media;
-  const menuName = REACTION_BAR_MENUS[subject?.kind] ?? "image";
-  if (typeof message.reaction !== "string" || !message.reaction) {
-    return { ok: false, error: "No reaction was chosen, so nothing was saved." };
-  }
-  let request;
-  if (isXPageAddress(tab?.url) && (subject?.kind === "image" || subject?.kind === "video")) {
-    const resolved = await resolveMediaAddress(subject, fetchPost);
-    if (resolved.failure) {
-      await showOutcome(resolved.failure, menuName, tab);
-      return resolved.failure;
-    }
-    request = saveRequestForMedia(tab, message.reaction, subject.kind, resolved.address);
-  } else {
-    request = saveRequestForSubject(tab, message.reaction, subject);
-    if (!request) {
-      await showOutcome(NOTHING_TO_SAVE_REPLY, menuName, tab);
-      return NOTHING_TO_SAVE_REPLY;
-    }
-  }
-  const reply = await sendToHostAndSyncMenus(request);
-  await showOutcome(reply, menuName, tab);
-  const storedAs = saveMenu(menuName).storedAs;
-  const complete = reply.ok && (storedAs === undefined || reply.saved === storedAs);
-  return { ...reply, complete, title: outcomeTitle(reply, menuName) };
-}
-
-async function copiesDescribed(message) {
-  if (!message.given || !Array.isArray(message.media)) return [];
-  const onX = externalReaction(message.externalReaction)?.site === "X";
+/** Resolves site-specific media descriptors (e.g. X original images and syndication MP4s). */
+async function resolveMediaList(mediaList, onX) {
+  if (!Array.isArray(mediaList) || mediaList.length === 0) return [];
   const posts = new Map();
   const fetchPostOnce = (identifier) => {
     if (!posts.has(identifier)) posts.set(identifier, fetchPost(identifier));
     return posts.get(identifier);
   };
   const copies = [];
-  for (const media of message.media.slice(0, MAXIMUM_COPY_COUNT)) {
+  for (const media of mediaList.slice(0, MAXIMUM_COPY_COUNT)) {
     if (onX) {
       const resolved = await resolveMediaAddress(media, fetchPostOnce);
       if (resolved.address) copies.push({ kind: media.kind, url: resolved.address });
-    } else if (media?.kind === "image" && isWebAddress(media.address)) {
-      copies.push({ kind: "image", url: media.address });
+    } else if ((media?.kind === "image" || media?.kind === "video") && isWebAddress(media.address)) {
+      copies.push({ kind: media.kind, url: media.address });
     }
   }
   return copies;
+}
+
+async function saveFromCaptureBar(message, tab) {
+  if (tab?.incognito) return { ok: false, error: "Nothing is saved in a private window." };
+  const candidate = message.candidate;
+  const menuName = CAPTURE_BAR_MENUS[candidate?.kind] ?? "image";
+  if (typeof message.reaction !== "string" || !message.reaction) {
+    return { ok: false, error: "No reaction was chosen, so nothing was saved." };
+  }
+
+  let resolved = null;
+  const onX = candidate?.site === "x" || isXPageAddress(tab?.url);
+  if (candidate?.kind === "video" && candidate.videoDescriptor) {
+    const mediaResult = await resolveMediaAddress(candidate.videoDescriptor, fetchPost);
+    if (mediaResult.failure) {
+      await showOutcome(mediaResult.failure, menuName, tab);
+      return mediaResult.failure;
+    }
+    resolved = { address: mediaResult.address };
+  } else if (candidate?.kind === "image" && onX && isXMediaAddress(candidate.address)) {
+    const mediaResult = await resolveMediaAddress({ kind: "image", address: candidate.address }, fetchPost);
+    if (mediaResult.failure) {
+      await showOutcome(mediaResult.failure, menuName, tab);
+      return mediaResult.failure;
+    }
+    resolved = { address: mediaResult.address };
+  } else if (candidate?.kind === "post") {
+    resolved = { media: await resolveMediaList(candidate.media, onX) };
+  }
+
+  const request = saveRequestForCandidate(tab, message.reaction, candidate, resolved);
+  if (!request) {
+    await showOutcome(NOTHING_TO_SAVE_REPLY, menuName, tab);
+    return NOTHING_TO_SAVE_REPLY;
+  }
+  const reply = await sendToHostAndSyncMenus(request);
+  await showOutcome(reply, menuName, tab);
+  const storedAs = saveMenu(menuName)?.storedAs;
+  const complete = reply.ok && (storedAs === undefined || reply.saved === storedAs);
+  return { ...reply, complete, title: outcomeTitle(reply, menuName) };
+}
+
+async function hideCaptureBarHost(message, tab) {
+  if (tab?.incognito) return { ok: false, error: "Nothing is changed in a private window." };
+  const host = normalizeHost(message?.host);
+  if (!host) return { ok: false, error: "The host name is not valid." };
+  const reply = await sendToHostAndSyncMenus(setCaptureBarConfigurationRequest({ hostRule: { host, policy: "excluded" } }));
+  if (reply.notConnected) {
+    const current = await storedCaptureBarConfig();
+    const updated = normalizeCaptureBarConfiguration({
+      ...current,
+      hostRules: { ...current.hostRules, [host]: "excluded" },
+    });
+    await api.storage.local.set({ [CAPTURE_BAR_SETTING_KEY]: updated });
+  }
+  return reply;
+}
+
+async function copiesDescribed(message) {
+  if (!message.given || !Array.isArray(message.media)) return [];
+  const onX = externalReaction(message.externalReaction)?.site === "X";
+  return resolveMediaList(message.media, onX);
 }
 
 async function reportExternalReaction(message, tab) {
@@ -515,7 +574,7 @@ async function reportExternalReaction(message, tab) {
   return reply;
 }
 
-async function reactionsForMediaBar(tab) {
+async function reactionsForCaptureBar(tab) {
   if (tab?.incognito) return { ok: false, error: "Nothing is saved in a private window." };
   const cached = (await api.storage.session.get(CACHED_REACTIONS_KEY))[CACHED_REACTIONS_KEY];
   const known =
@@ -579,12 +638,16 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     );
     return true;
   }
-  if (message?.type === MEDIA_BAR_REACTIONS_MESSAGE_TYPE) {
-    reactionsForMediaBar(sender.tab).then(sendResponse, () => sendResponse({ ok: false }));
+  if (message?.type === CAPTURE_BAR_REACTIONS_MESSAGE_TYPE) {
+    reactionsForCaptureBar(sender.tab).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
-  if (message?.type === MEDIA_BAR_SAVE_MESSAGE_TYPE) {
-    trackInFlight(saveFromMediaBar(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false })));
+  if (message?.type === CAPTURE_BAR_SAVE_MESSAGE_TYPE) {
+    trackInFlight(saveFromCaptureBar(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false })));
+    return true;
+  }
+  if (message?.type === CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE) {
+    hideCaptureBarHost(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
 });

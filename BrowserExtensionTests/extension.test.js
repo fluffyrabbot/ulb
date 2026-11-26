@@ -300,7 +300,7 @@ test("the real popup lists the application's reactions and fits 320 pixels", { s
     await page.setViewportSize({ width: 320, height: 480 });
     await page.goto(`chrome-extension://${identifier}/popup.html`);
     await page.getByRole("button", { name: "Funny" }).waitFor();
-    assert.equal(await page.getByRole("button").count(), 5);
+    assert.equal(await page.locator("#reactions").getByRole("button").count(), 5);
     // Opened as a tab, the popup's active tab is itself, which has no web address.
     await page.getByRole("status").filter({ hasText: "Only pages with an http or https address" }).waitFor();
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 320);
