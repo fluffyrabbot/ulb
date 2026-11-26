@@ -72,8 +72,8 @@ button, input { font: inherit; color: inherit; }
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   max-width: 1120px; margin: 0 auto; padding: 18px var(--gutter);
 }
-.masthead-name { font-weight: 600; color: var(--text); text-decoration: none; }
-.masthead-links { display: flex; gap: 22px; font-size: 15px; }
+.masthead-name { font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap; }
+.masthead-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; font-size: 15px; }
 .masthead-links a { color: var(--text-secondary); text-decoration: none; }
 .masthead-links a:hover { color: var(--text); }
 
@@ -402,11 +402,44 @@ button.menu-row:hover, button.menu-row:focus-visible { background: var(--selecti
 .site-card h3 .icon { width: 20px; height: 20px; color: var(--text-secondary); }
 .site-card p { color: var(--text-secondary); font-size: 15px; margin-top: 8px; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 28px; }
-.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 20px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; margin-top: 28px; }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 20px; min-width: 0; }
 .card h3 { display: flex; align-items: center; gap: 8px; }
 .card h3 .icon { width: 22px; height: 22px; color: var(--text-secondary); }
 .card p { color: var(--text-secondary); font-size: 15px; margin-top: 10px; }
+
+/* Mobile handoff banner */
+
+.mobile-handoff { display: none; }
+@media (max-width: 760px) {
+  .mobile-handoff {
+    display: flex; flex-direction: column; gap: 12px;
+    margin-top: 16px; padding: 14px 16px;
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px;
+    min-width: 0;
+  }
+  .mobile-handoff-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+  .mobile-handoff-title .icon { width: 18px; height: 18px; color: var(--accent); }
+  .mobile-handoff-text { font-size: 14px; color: var(--text-secondary); margin-top: 4px; }
+  .mobile-handoff-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+}
+
+/* Demo video */
+
+.demo-window { margin-top: 28px; }
+.demo-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--surface-sunken); }
+.demo-fallback { padding: 16px; color: var(--text-secondary); font-size: 15px; }
+
+/* Pro section */
+
+.pro-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 36px; }
+.pro-header-copy { flex: 1 1 320px; min-width: 0; }
+.pro-action { margin-top: 0; flex: 0 1 auto; }
+.pro-cards { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.privacy-cards { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); }
+@media (min-width: 761px) {
+  .pro-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .steps { counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 28px; }
 .step { counter-increment: step; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 22px; }

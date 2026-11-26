@@ -16,6 +16,7 @@ package enum PageAssetGenerator {
         "download", "photo", "movie", "link", "file", "file-text", "folder", "search", "plus", "trash",
         "puzzle", "chevron-right", "lock", "cloud-off", "hand-move", "layout-grid", "terminal", "share",
         "brand-github", "brand-chrome",
+        "device-mobile", "key", "scan", "markdown", "world-search", "database-off", "shield-check",
     ]
 
     package static func renderTablerIconPaths() throws -> String {

@@ -2,16 +2,18 @@
 // draws is among the outlines written for it.
 
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
 import path from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 
 import { archiveProfiles } from "../docs/archiveProfiles.js";
 import { KINDS, STANDARD_REACTIONS, SYMBOL_CHOICES, TINT_COLORS } from "../docs/demonstrationStore.js";
 import { release } from "../docs/release.js";
 import { tablerIconPaths } from "../docs/tablerIconPaths.js";
+import { renderRelease } from "../docs/ui/releaseBanner.js";
 import { readProjectMetadata } from "../Scripts/lib/projectMetadata.mjs";
-import { pageDirectory, repositoryDirectory } from "./support.js";
+import { engines, pageDirectory, repositoryDirectory } from "./support.js";
 
 test("the page names the version and the system the project builds for", async () => {
   const metadata = await readProjectMetadata(repositoryDirectory);
@@ -20,10 +22,86 @@ test("the page names the version and the system the project builds for", async (
 });
 
 test("an address is a web address or is not published", () => {
-  for (const field of ["diskImageAddress", "extensionAddress", "sourceAddress"]) {
+  for (const field of ["diskImageAddress", "extensionAddress", "sourceAddress", "checkoutAddress"]) {
     const address = release[field];
     assert.ok(address === null || new URL(address).protocol === "https:", `${field} is neither null nor an https address`);
   }
+});
+
+function fakeReleaseElement(dataset = {}) {
+  const attributes = new Map();
+  return {
+    dataset,
+    hidden: false,
+    textContent: "",
+    setAttribute(name, value) {
+      attributes.set(name, String(value));
+    },
+    getAttribute(name) {
+      return attributes.get(name) ?? null;
+    },
+    removeAttribute(name) {
+      attributes.delete(name);
+    },
+  };
+}
+
+test("renderRelease handles checkoutAddress when null and when published over https", () => {
+  const makeDoc = () => {
+    const links = [
+      fakeReleaseElement({ releaseLink: "diskImageAddress" }),
+      fakeReleaseElement({ releaseLink: "extensionAddress" }),
+      fakeReleaseElement({ releaseLink: "sourceAddress" }),
+      fakeReleaseElement({ releaseLink: "checkoutAddress" }),
+    ];
+    const notes = [
+      fakeReleaseElement({ releaseNote: "diskImageAddress" }),
+      fakeReleaseElement({ releaseNote: "extensionAddress" }),
+      fakeReleaseElement({ releaseNote: "checkoutAddress" }),
+    ];
+    const versions = [fakeReleaseElement()];
+    const doc = {
+      querySelectorAll(selector) {
+        if (selector === "[data-release-link]") return links;
+        if (selector === "[data-release-note]") return notes;
+        if (selector === "[data-release-text=version]") return versions;
+        return [];
+      },
+    };
+    return { doc, checkoutLink: links[3], checkoutNote: notes[2], versionText: versions[0] };
+  };
+
+  const unpublished = makeDoc();
+  renderRelease(unpublished.doc, {
+    version: "0.1.0",
+    minimumSystemVersion: "14.0",
+    diskImageAddress: null,
+    extensionAddress: null,
+    sourceAddress: null,
+    checkoutAddress: null,
+  });
+  assert.equal(unpublished.checkoutLink.getAttribute("href"), null);
+  assert.equal(unpublished.checkoutLink.getAttribute("aria-disabled"), "true");
+  assert.equal(unpublished.checkoutLink.getAttribute("role"), "link");
+  assert.equal(unpublished.checkoutLink.hidden, false);
+  assert.match(unpublished.checkoutNote.textContent, /\$19.*v1\.x.*macOS 14.*not open yet/i);
+
+  const published = makeDoc();
+  renderRelease(published.doc, {
+    version: "1.0.0",
+    minimumSystemVersion: "14.0",
+    diskImageAddress: "https://example.com/Universal-Like-Button.dmg",
+    extensionAddress: "https://example.com/extension",
+    sourceAddress: "https://example.com/source",
+    checkoutAddress: "https://example.com/pro-checkout",
+  });
+  assert.equal(published.checkoutLink.getAttribute("href"), "https://example.com/pro-checkout");
+  assert.equal(published.checkoutLink.getAttribute("aria-disabled"), null);
+  assert.equal(published.checkoutLink.getAttribute("role"), null);
+  assert.equal(published.checkoutLink.hidden, false);
+  assert.match(published.checkoutNote.textContent, /\$19.*v1\.x.*macOS 14/i);
+  assert.doesNotMatch(published.checkoutNote.textContent, /not open yet/i);
+  assert.equal(published.versionText.textContent, "1.0.0");
 });
 
 test("every icon the page draws has an outline", async () => {
@@ -54,10 +132,48 @@ test("every icon the page draws has an outline", async () => {
 test("the page loads nothing from another site", async () => {
   const markup = await readFile(path.join(pageDirectory, "index.html"), "utf8");
   const styles = await readFile(path.join(pageDirectory, "page.css"), "utf8");
-  const loaded = [...markup.matchAll(/<(?:script|link|img|source|iframe)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
-  assert.ok(loaded.length >= 6);
+  const loaded = [...markup.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(loaded.length >= 7);
+  assert.ok(loaded.includes("demo.mp4"), "expected self-hosted demo.mp4 in page markup");
   for (const address of loaded) assert.ok(!/^(?:[a-z]+:)?\/\//i.test(address), `${address} is loaded from another site`);
   assert.ok(!/url\(|@import/.test(styles), "the styles load a file");
+});
+
+test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mobile handoff accurately", async () => {
+  const markup = await readFile(path.join(pageDirectory, "index.html"), "utf8");
+  const sitesSection = /<section\b[^>]*id="sites"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+  const filesSection = /<section\b[^>]*id="files"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+  const proSection = /<section\b[^>]*id="pro"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+  const privacySection = /<section\b[^>]*id="privacy"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+  const demoSection = /<section\b[^>]*id="demo"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+
+  assert.match(sitesSection, /Upvotes and saves\./);
+  assert.doesNotMatch(sitesSection, /saves on <code>old\.reddit\.com<\/code>/);
+
+  assert.match(filesSection, /no proprietary database/i);
+
+  assert.ok(proSection, "missing #pro section in docs/index.html");
+  assert.match(proSection, /\$19/);
+  assert.match(proSection, /v1\.x/);
+  assert.match(proSection, /macOS 14\+/);
+  assert.match(proSection, /One personal key unlocks every Mac you use/);
+  assert.match(proSection, /like-button-host/);
+  assert.match(proSection, /free forever/i);
+  assert.match(proSection, /Vision OCR/);
+  assert.match(proSection, /Markdown &amp; Obsidian export/);
+  assert.match(proSection, /Off by default/i);
+  assert.match(proSection, /data-release-link="checkoutAddress"/);
+  assert.match(proSection, /data-release-note="checkoutAddress"/);
+
+  assert.match(privacySection, /link_markdown/);
+  assert.match(privacySection, /strictly off by default/i);
+  assert.match(privacySection, /enrichment\.sqlite/);
+  assert.match(privacySection, /outside your store folder/i);
+  assert.match(privacySection, /100% offline/i);
+
+  assert.match(markup, /On iPhone\? Send this link to your Mac/);
+  assert.ok(demoSection, "missing #demo section in docs/index.html");
+  assert.match(demoSection, /<source\s+src="demo\.mp4"\s+type="video\/mp4">/);
 });
 
 const SITE_FAMILIES = [
@@ -100,3 +216,175 @@ test("the page documents every site in the extension manifest", async () => {
   assert.doesNotMatch(privacySection, /with one exception:\s*on X/i);
   assert.doesNotMatch(privacySection, /no script in any page/i);
 });
+
+test("self-hosted demo.mp4 exists and is non-empty", async () => {
+  const details = await stat(path.join(pageDirectory, "demo.mp4"));
+  assert.ok(details.isFile() && details.size > 10_000);
+});
+
+const RELEASE_CONTENT_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".mp4": "video/mp4",
+};
+
+async function startRangePageServer(replacements = {}) {
+  const resolvedRoot = path.resolve(pageDirectory);
+  const server = createServer(async (request, response) => {
+    const rawPathname = new URL(request.url, "http://localhost").pathname;
+    if (rawPathname in replacements) {
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+      response.end(replacements[rawPathname]);
+      return;
+    }
+    const decoded = decodeURIComponent(rawPathname);
+    const mapped = decoded === "/" ? "/index.html" : decoded;
+    const relative = path.posix.normalize(mapped).replace(/^\/+/, "");
+    const file = path.resolve(resolvedRoot, relative);
+    if (file !== resolvedRoot && !file.startsWith(resolvedRoot + path.sep)) {
+      response.writeHead(404).end();
+      return;
+    }
+    let data;
+    try {
+      const details = await stat(file);
+      if (!details.isFile()) throw new Error("not a file");
+      data = await readFile(file);
+    } catch {
+      response.writeHead(404).end();
+      return;
+    }
+    const contentType = RELEASE_CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream";
+    const range = request.headers.range;
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+      if (!match) {
+        response.writeHead(416, { "content-range": `bytes */${data.length}` }).end();
+        return;
+      }
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), data.length - 1) : data.length - 1;
+      if (start > end || start >= data.length) {
+        response.writeHead(416, { "content-range": `bytes */${data.length}` }).end();
+        return;
+      }
+      response.writeHead(206, {
+        "content-type": contentType,
+        "accept-ranges": "bytes",
+        "content-range": `bytes ${start}-${end}/${data.length}`,
+        "content-length": end - start + 1,
+      });
+      response.end(data.subarray(start, end + 1));
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": contentType,
+      "accept-ranges": "bytes",
+      "content-length": data.length,
+    });
+    response.end(data);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    stop: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+  };
+}
+
+let releaseServer;
+let publishedReleaseServer;
+
+before(async () => {
+  releaseServer = await startRangePageServer();
+  publishedReleaseServer = await startRangePageServer({
+    "/release.js": `export const release = {
+      version: "1.2.0",
+      minimumSystemVersion: "14.0",
+      diskImageAddress: "https://example.com/Universal-Like-Button.dmg",
+      extensionAddress: "https://example.com/extension",
+      sourceAddress: "https://example.com/source",
+      checkoutAddress: "https://example.com/pro-checkout",
+    };`,
+  });
+});
+
+after(async () => {
+  await releaseServer?.stop();
+  await publishedReleaseServer?.stop();
+});
+
+for (const engine of engines) {
+  const skip = !engine.executablePath && `no ${engine.name} build is installed for Playwright`;
+  let browser;
+
+  before(async () => {
+    if (!skip) browser = await engine.browserType.launch({ executablePath: engine.executablePath });
+  });
+  after(async () => {
+    await browser?.close();
+  });
+
+  for (const width of [320, 1280]) {
+    test(`Pro checkout, mobile handoff banner, and demo video behave cleanly (${engine.name}, ${width}px)`, { skip }, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
+      const problems = [];
+      page.on("pageerror", (error) => problems.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") problems.push(message.text());
+      });
+
+      await page.goto(releaseServer.origin);
+      await page.waitForSelector("html[data-ready=true]");
+
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(scrollWidth <= width, `content is ${scrollWidth}px wide in a ${width}px window`);
+
+      const checkoutLink = page.locator('[data-release-link="checkoutAddress"]');
+      assert.equal(await checkoutLink.getAttribute("href"), null);
+      assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
+      assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+
+      const mobileBanner = page.locator("#mobile-handoff");
+      if (width <= 760) {
+        assert.equal(await mobileBanner.isVisible(), true);
+        await page.locator("#mobile-send-link").click();
+        await page.locator("#notice.is-shown").waitFor();
+        assert.notEqual((await page.locator("#notice").textContent()).trim(), "");
+      } else {
+        assert.equal(await mobileBanner.isVisible(), false);
+      }
+
+      const video = page.locator("video.demo-video");
+      await video.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => {
+        const el = document.querySelector("video.demo-video");
+        return Boolean(el && el.readyState >= 1);
+      });
+      const videoMetrics = await video.evaluate((el) => ({
+        videoWidth: el.videoWidth,
+        videoHeight: el.videoHeight,
+        duration: el.duration,
+      }));
+      assert.equal(videoMetrics.videoWidth, 1280);
+      assert.equal(videoMetrics.videoHeight, 720);
+      assert.equal(Math.round(videoMetrics.duration), 35);
+
+      await page.goto(publishedReleaseServer.origin);
+      await page.waitForSelector("html[data-ready=true]");
+      assert.equal(await checkoutLink.getAttribute("href"), "https://example.com/pro-checkout");
+      assert.equal(await checkoutLink.getAttribute("aria-disabled"), null);
+      assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+
+      assert.deepEqual(problems, []);
+      await page.close();
+    });
+  }
+}

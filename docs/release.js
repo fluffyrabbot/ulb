@@ -11,4 +11,6 @@ export const release = {
   extensionAddress: null,
   /** The public source repository. */
   sourceAddress: null,
+  /** Where the Pro license checkout opens. */
+  checkoutAddress: null,
 };

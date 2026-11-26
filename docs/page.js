@@ -63,6 +63,30 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
 
   profileSwitcher.applyFromHash();
 
+  const sendLinkButton = doc.getElementById("mobile-send-link");
+  sendLinkButton?.addEventListener("click", async () => {
+    const shareURL = win?.location?.href;
+    if (!shareURL) return;
+    if (/iPhone|iPad|iPod/.test(platformHint) && typeof win?.navigator?.share === "function") {
+      try {
+        await win.navigator.share({ title: doc.title, url: shareURL });
+        return;
+      } catch (error) {
+        if (error?.name === "AbortError") return;
+      }
+    }
+    try {
+      if (win?.navigator?.clipboard?.writeText) {
+        await win.navigator.clipboard.writeText(shareURL);
+        notice.show("Link copied. Open it on your Mac.");
+        return;
+      }
+    } catch {
+      // Fall back to instructing the visitor to copy from the address bar.
+    }
+    notice.show("Copy this page's address to open on your Mac.");
+  });
+
   doc.documentElement.dataset.ready = "true";
 }
 
