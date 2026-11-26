@@ -11,6 +11,24 @@ enum LinkFile {
     static let propertyListExtension = "webloc"
     static let internetShortcutExtension = "url"
 
+    enum ProvenanceKey {
+        static let recordedAt = "ULBRecordedAt"
+        static let method = "ULBMethod"
+        static let externalReaction = "ULBExternalReaction"
+        static let title = "ULBTitle"
+        static let sourceURL = "ULBSourceURL"
+        static let pageURL = "ULBPageURL"
+        static let pageTitle = "ULBPageTitle"
+        static let applicationIdentifier = "ULBApplicationIdentifier"
+        static let applicationName = "ULBApplicationName"
+    }
+
+    struct Contents: Equatable, Sendable {
+        let url: URL
+        let provenance: Provenance?
+        let captureDate: Date?
+    }
+
     /// The extension of the file a new link is written to on this platform.
     static var filenameExtension: String {
         #if canImport(Darwin)
@@ -25,10 +43,29 @@ enum LinkFile {
         [propertyListExtension, internetShortcutExtension].contains(filenameExtension.lowercased())
     }
 
-    /// The contents of a new link file, in the form `filenameExtension` names.
-    static func contents(linkingTo url: URL) throws -> Data {
+    /// The contents of a new link file, in the form `filenameExtension` names, carrying
+    /// native top-level provenance keys when encoded as `.webloc`.
+    static func contents(linkingTo url: URL, record: StoreCodec.Record? = nil) throws -> Data {
         #if canImport(Darwin)
-        return try PropertyListSerialization.data(fromPropertyList: ["URL": url.absoluteString], format: .xml, options: 0)
+        var plist: [String: String] = ["URL": url.absoluteString]
+        if let record {
+            let captured = Date.fromUnixMilliseconds(record.captureDate)
+            plist[ProvenanceKey.recordedAt] = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(captured)
+            let provenance = record.provenance
+            if let method = provenance.method { plist[ProvenanceKey.method] = method.rawValue }
+            if let externalReaction = provenance.externalReaction { plist[ProvenanceKey.externalReaction] = externalReaction }
+            if let title = provenance.title { plist[ProvenanceKey.title] = title }
+            if let sourceURL = provenance.sourceURL { plist[ProvenanceKey.sourceURL] = sourceURL.absoluteString }
+            if let pageURL = provenance.pageURL { plist[ProvenanceKey.pageURL] = pageURL.absoluteString }
+            if let pageTitle = provenance.pageTitle { plist[ProvenanceKey.pageTitle] = pageTitle }
+            if let applicationIdentifier = provenance.application?.identifier {
+                plist[ProvenanceKey.applicationIdentifier] = applicationIdentifier
+            }
+            if let applicationName = provenance.application?.name {
+                plist[ProvenanceKey.applicationName] = applicationName
+            }
+        }
+        return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         #else
         return internetShortcut(linkingTo: url)
         #endif
@@ -39,25 +76,90 @@ enum LinkFile {
         Data("[InternetShortcut]\r\nURL=\(url.absoluteString)\r\n".utf8)
     }
 
-    /// The address a link file holds, read in the form its extension names; nil when
-    /// the file cannot be read as that form.
-    static func url(in file: URL) -> URL? {
+    /// Reads a link file's URL and any embedded `.webloc` provenance metadata in one pass.
+    static func read(from file: URL) -> Contents? {
         let fileExtension = file.pathExtension.lowercased()
         switch fileExtension {
         case propertyListExtension:
             guard let data = try? Data(contentsOf: file),
                   let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-                  let address = list["URL"] as? String
+                  let address = list["URL"] as? String,
+                  let target = URL(string: address)
             else { return nil }
-            return URL(string: address)
+            let (provenance, captureDate) = readMetadata(from: list)
+            return Contents(url: target, provenance: provenance, captureDate: captureDate)
         case internetShortcutExtension:
             guard let data = try? Data(contentsOf: file),
                   let text = String(data: data, encoding: .utf8),
-                  let address = INIParser.value(forKey: "URL", inSection: "InternetShortcut", of: text)
+                  let address = INIParser.value(forKey: "URL", inSection: "InternetShortcut", of: text),
+                  let target = URL(string: address)
             else { return nil }
-            return URL(string: address)
+            return Contents(url: target, provenance: nil, captureDate: nil)
         default:
             return nil
         }
+    }
+
+    /// The address a link file holds, read in the form its extension names; nil when
+    /// the file cannot be read as that form.
+    static func url(in file: URL) -> URL? {
+        read(from: file)?.url
+    }
+
+    private static func readMetadata(from plist: [String: Any]) -> (provenance: Provenance?, captureDate: Date?) {
+        let captureDate = parseDate(plist[ProvenanceKey.recordedAt])
+        let method = (plist[ProvenanceKey.method] as? String).flatMap(Provenance.Method.init(rawValue:))
+        let externalReaction = nonEmptyString(plist[ProvenanceKey.externalReaction])
+        let title = nonEmptyString(plist[ProvenanceKey.title])
+        let sourceURL = nonEmptyString(plist[ProvenanceKey.sourceURL]).flatMap(URL.init(string:))
+        let pageURL = nonEmptyString(plist[ProvenanceKey.pageURL]).flatMap(URL.init(string:))
+        let pageTitle = nonEmptyString(plist[ProvenanceKey.pageTitle])
+        let applicationIdentifier = nonEmptyString(plist[ProvenanceKey.applicationIdentifier])
+        let applicationName = nonEmptyString(plist[ProvenanceKey.applicationName])
+        let application: SourceApplication? = (applicationIdentifier != nil || applicationName != nil)
+            ? SourceApplication(identifier: applicationIdentifier, name: applicationName)
+            : nil
+        let hasProvenance = method != nil
+            || externalReaction != nil
+            || application != nil
+            || sourceURL != nil
+            || title != nil
+            || pageURL != nil
+            || pageTitle != nil
+        let provenance = hasProvenance
+            ? Provenance(
+                method: method,
+                externalReaction: externalReaction,
+                application: application,
+                sourceURL: sourceURL,
+                title: title,
+                pageURL: pageURL,
+                pageTitle: pageTitle
+            )
+            : nil
+        return (provenance, captureDate)
+    }
+
+    private static func nonEmptyString(_ value: Any?) -> String? {
+        guard let string = value as? String, !string.isEmpty else { return nil }
+        return string
+    }
+
+    private static func parseDate(_ value: Any?) -> Date? {
+        if let date = value as? Date { return date }
+        if let text = value as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let fractional = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(trimmed) {
+                return fractional
+            }
+            if let whole = try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(trimmed) {
+                return whole
+            }
+            return nil
+        }
+        if let number = value as? NSNumber, !(value is Bool) {
+            return Date.fromUnixMilliseconds(number.int64Value)
+        }
+        return nil
     }
 }

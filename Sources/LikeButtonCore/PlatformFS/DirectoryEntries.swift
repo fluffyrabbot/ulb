@@ -14,18 +14,21 @@ package struct VisibleEntry: Sendable {
 package struct PlatformFileMetadata: Sendable, Equatable {
     package let isDirectory: Bool
     package let isPackage: Bool
+    package let isDataless: Bool
     package let fileSize: Int?
     package let modificationDate: Date?
     package let fallbackDate: Date
 
-    init(values: URLResourceValues?) {
+    init(values: URLResourceValues?, isDataless: Bool = false) {
         let isDirectory = values?.isDirectory ?? false
         self.isDirectory = isDirectory
         #if canImport(Darwin)
         self.isPackage = values?.isPackage ?? false
+        self.isDataless = isDataless || (values?.ubiquitousItemDownloadingStatus == .notDownloaded)
         let added = values?.addedToDirectoryDate
         #else
         self.isPackage = false
+        self.isDataless = isDataless
         let added: Date? = nil
         #endif
         self.fileSize = isDirectory ? nil : values?.fileSize
@@ -33,9 +36,12 @@ package struct PlatformFileMetadata: Sendable, Equatable {
         self.fallbackDate = added ?? values?.creationDate ?? values?.contentModificationDate ?? Date(timeIntervalSince1970: 0)
     }
 
-    package static func of(_ url: URL) throws -> PlatformFileMetadata {
+    package static func of(
+        _ url: URL,
+        isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
+    ) throws -> PlatformFileMetadata {
         let values = try url.resourceValues(forKeys: Self.itemResourceKeys)
-        return PlatformFileMetadata(values: values)
+        return PlatformFileMetadata(values: values, isDataless: isFileDataless(url))
     }
 
     static var folderResourceKeys: Set<URLResourceKey> {
@@ -48,7 +54,14 @@ package struct PlatformFileMetadata: Sendable, Equatable {
 
     static var itemResourceKeys: Set<URLResourceKey> {
         #if canImport(Darwin)
-        [.isDirectoryKey, .fileSizeKey, .addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
+        [
+            .isDirectoryKey,
+            .fileSizeKey,
+            .addedToDirectoryDateKey,
+            .creationDateKey,
+            .contentModificationDateKey,
+            .ubiquitousItemDownloadingStatusKey,
+        ]
         #else
         [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         #endif
@@ -114,19 +127,22 @@ extension FileManager {
     }
 
     /// The visible item files in a reaction directory together with single-pass metadata where supported.
-    package func visibleItemEntries(in directory: URL) -> [VisibleItemEntry] {
+    package func visibleItemEntries(
+        in directory: URL,
+        isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
+    ) -> [VisibleItemEntry] {
         #if canImport(Darwin)
         let keys = Array(PlatformFileMetadata.itemResourceKeys)
         let entries = (try? contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         )) ?? []
         return entries.compactMap { entry in
-            guard let metadata = try? PlatformFileMetadata.of(entry) else { return nil }
+            guard let metadata = try? PlatformFileMetadata.of(entry, isFileDataless: isFileDataless) else { return nil }
             return VisibleItemEntry(url: entry, metadata: metadata)
         }
         #else
         return visibleEntries(of: directory, properties: PlatformFileMetadata.itemResourceKeys).compactMap { entry in
-            guard let metadata = try? PlatformFileMetadata.of(entry) else { return nil }
+            guard let metadata = try? PlatformFileMetadata.of(entry, isFileDataless: isFileDataless) else { return nil }
             return VisibleItemEntry(url: entry, metadata: metadata)
         }
         #endif

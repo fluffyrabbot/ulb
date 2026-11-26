@@ -8,12 +8,20 @@ package struct ItemRepository: Sendable {
     let lock: StoreLock
     let reactions: ReactionRepository
     let moveToTrash: @Sendable (URL) throws -> URL?
+    let isFileDataless: @Sendable (URL) -> Bool
 
-    init(rootDirectory: URL, lock: StoreLock, reactions: ReactionRepository, moveToTrash: @escaping @Sendable (URL) throws -> URL?) {
+    init(
+        rootDirectory: URL,
+        lock: StoreLock,
+        reactions: ReactionRepository,
+        moveToTrash: @escaping @Sendable (URL) throws -> URL?,
+        isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless
+    ) {
         self.rootDirectory = rootDirectory
         self.lock = lock
         self.reactions = reactions
         self.moveToTrash = moveToTrash
+        self.isFileDataless = isFileDataless
     }
 
     @discardableResult
@@ -29,32 +37,38 @@ package struct ItemRepository: Sendable {
         guard let reaction = reactions.reactions().first(where: { $0.id == reaction.id }) else {
             throw StoreError.unknownReaction(reaction.id)
         }
-        return try lock.withStagingDirectory { staging in
-            let (file, fileExtension) = try stage(capture.content, in: staging)
-            let record = StoreCodec.Record(
-                version: StoreCodec.recordVersion,
-                captureDate: date.unixMilliseconds,
-                provenance: Provenance(
-                    method: method,
-                    externalReaction: externalReaction?.rawValue,
-                    application: application,
-                    sourceURL: capture.sourceURL,
-                    title: capture.title,
-                    pageURL: capture.pageURL,
-                    pageTitle: capture.pageTitle
-                )
+        let record = StoreCodec.Record(
+            version: StoreCodec.recordVersion,
+            captureDate: date.unixMilliseconds,
+            provenance: Provenance(
+                method: method,
+                externalReaction: externalReaction?.rawValue,
+                application: application,
+                sourceURL: capture.sourceURL,
+                title: capture.title,
+                pageURL: capture.pageURL,
+                pageTitle: capture.pageTitle
             )
+        )
+        return try lock.withStagingDirectory { staging in
+            let (file, fileExtension) = try stage(capture.content, record: record, in: staging)
             try StoreCodec.writeMetadata(record: record, on: file, allowOnlyLackOfRoom: true)
 
             let folder = reactions.folder(of: reaction)
             let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
             try lock.ensureNotBeingMoved()
-            let placed = try UniqueNameAllocator.place(file, in: folder, stem: stem, fileExtension: fileExtension)
+            let placed = try UniqueNameAllocator.place(
+                file,
+                in: folder,
+                stem: stem,
+                fileExtension: fileExtension,
+                coordinate: FileAvailability.isUbiquitous(rootDirectory)
+            )
             return try item(at: placed, reaction: reaction)
         }
     }
 
-    private func stage(_ content: Capture.Content, in staging: URL) throws -> (URL, String) {
+    private func stage(_ content: Capture.Content, record: StoreCodec.Record, in staging: URL) throws -> (URL, String) {
         switch content {
         case .image(let data, let typeIdentifier):
             let fileExtension = ImageFormat.filenameExtension(ofTypeIdentifier: typeIdentifier) ?? "image"
@@ -66,14 +80,14 @@ package struct ItemRepository: Sendable {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
             else { throw StoreError.fileNotFound(url) }
-            if isDirectory.boolValue { return try stage(.link(url), in: staging) }
+            if isDirectory.boolValue { return try stage(.link(url), record: record, in: staging) }
             let file = staging.appending(path: url.lastPathComponent)
             try FileManager.default.copyItem(at: url, to: file)
             return (file, Self.fileNameSafe(url.pathExtension))
 
         case .link(let url):
             let file = staging.appending(path: "item.\(LinkFile.filenameExtension)")
-            try LinkFile.contents(linkingTo: url).write(to: file)
+            try LinkFile.contents(linkingTo: url, record: record).write(to: file)
             return (file, LinkFile.filenameExtension)
 
         case .text(let text):
@@ -87,8 +101,8 @@ package struct ItemRepository: Sendable {
         readEntries(for: reactions.reactions()).map(\.item)
     }
 
-    func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?)] {
-        var entries: [(item: Item, fileSize: Int?, modificationDate: Date?)] = []
+    func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] {
+        var entries: [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] = []
         for reaction in reactionList {
             for visible in visibleItems(of: reaction) {
                 if let entry = try? itemEntry(at: visible.url, metadata: visible.metadata, reaction: reaction) {
@@ -100,7 +114,7 @@ package struct ItemRepository: Sendable {
     }
 
     private func visibleItems(of reaction: Reaction) -> [VisibleItemEntry] {
-        FileManager.default.visibleItemEntries(in: reactions.folder(of: reaction))
+        FileManager.default.visibleItemEntries(in: reactions.folder(of: reaction), isFileDataless: isFileDataless)
             .filter { !Self.isHiddenItem($0.url) }
     }
 
@@ -119,7 +133,7 @@ package struct ItemRepository: Sendable {
     }
 
     func item(at file: URL, reaction: Reaction) throws -> Item {
-        let metadata = try PlatformFileMetadata.of(file)
+        let metadata = try PlatformFileMetadata.of(file, isFileDataless: isFileDataless)
         return try itemEntry(at: file, metadata: metadata, reaction: reaction).item
     }
 
@@ -140,27 +154,58 @@ package struct ItemRepository: Sendable {
         return (entry.item, reaction, entry.fileSize)
     }
 
-    func itemEntry(at file: URL, metadata: PlatformFileMetadata, reaction: Reaction) throws -> (item: Item, fileSize: Int?, modificationDate: Date?) {
+    func itemEntry(
+        at file: URL,
+        metadata: PlatformFileMetadata,
+        reaction: Reaction
+    ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool) {
         let name = file.lastPathComponent
         let record = StoreCodec.readRecord(of: file)
-        let provenance = record?.provenance ?? StoreCodec.provenanceFromWhereFrom(of: file)
-        let captureDate = record.map { Date.fromUnixMilliseconds($0.captureDate) } ?? metadata.fallbackDate
+        let linkContents: LinkFile.Contents?
+        if !metadata.isDataless, !metadata.isDirectory, LinkFile.isLink(filenameExtension: file.pathExtension) {
+            linkContents = LinkFile.read(from: file)
+        } else {
+            linkContents = nil
+        }
+        let provenance = record?.provenance ?? linkContents?.provenance ?? StoreCodec.provenanceFromWhereFrom(of: file)
+        let captureDate = record.map { Date.fromUnixMilliseconds($0.captureDate) }
+            ?? linkContents?.captureDate
+            ?? metadata.fallbackDate
         let item = Item(
             id: ItemID("\(reaction.folderName)/\(name)"),
             reactionIdentifier: reaction.id,
-            payload: Self.payload(of: file, isDirectory: metadata.isDirectory),
+            payload: Self.payload(of: file, isDirectory: metadata.isDirectory, isDataless: metadata.isDataless, linkContents: linkContents),
             provenance: provenance,
             captureDate: captureDate
         )
-        return (item, metadata.fileSize, metadata.modificationDate)
+        return (item, metadata.fileSize, metadata.modificationDate, metadata.isDataless)
     }
 
     static func payload(of file: URL, isDirectory: Bool) -> Item.Payload {
+        payload(
+            of: file,
+            isDirectory: isDirectory,
+            isDataless: false,
+            linkContents: isDirectory ? nil : LinkFile.read(from: file)
+        )
+    }
+
+    private static func payload(
+        of file: URL,
+        isDirectory: Bool,
+        isDataless: Bool,
+        linkContents: LinkFile.Contents?
+    ) -> Item.Payload {
         let name = file.lastPathComponent
         if isDirectory { return .file(fileName: name) }
+        if isDataless {
+            return ImageFormat.isImage(filenameExtension: file.pathExtension)
+                ? .image(fileName: name)
+                : .file(fileName: name)
+        }
         switch file.pathExtension.lowercased() {
         case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension:
-            if let url = LinkFile.url(in: file) { return .link(url) }
+            if let url = linkContents?.url { return .link(url) }
         case "txt":
             if let text = StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.textPreviewByteLimit) {
                 return .text(text)
@@ -175,7 +220,9 @@ package struct ItemRepository: Sendable {
 
     func fullText(of item: Item) -> String? {
         guard case .text(let preview) = item.payload else { return nil }
-        return StoreCodec.readUTF8Text(from: fileURL(of: item), maxBytes: StoreCodec.maximumTextSize) ?? preview
+        let file = fileURL(of: item)
+        if isFileDataless(file) { return preview }
+        return StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.maximumTextSize) ?? preview
     }
 
     func fileURL(of item: Item) -> URL {
@@ -202,7 +249,7 @@ package struct ItemRepository: Sendable {
     }
 
     func move(_ file: URL, of item: Item, into destination: Reaction, named fileName: String? = nil) throws -> URL {
-        if ExtendedAttribute.value(StoreCodec.recordAttributeName, of: file) == nil {
+        if !StoreCodec.hasRecordAttribute(on: file) {
             let record = StoreCodec.Record(
                 version: StoreCodec.recordVersion,
                 captureDate: item.captureDate.unixMilliseconds,
@@ -215,7 +262,8 @@ package struct ItemRepository: Sendable {
             file,
             in: reactions.folder(of: destination),
             stem: name.deletingPathExtension,
-            fileExtension: name.pathExtension
+            fileExtension: name.pathExtension,
+            coordinate: FileAvailability.isUbiquitous(rootDirectory)
         )
     }
 
@@ -241,7 +289,8 @@ package struct ItemRepository: Sendable {
                 copied,
                 in: reactions.folder(of: destination),
                 stem: name.deletingPathExtension,
-                fileExtension: name.pathExtension
+                fileExtension: name.pathExtension,
+                coordinate: FileAvailability.isUbiquitous(rootDirectory)
             )
             return try self.item(at: placed, reaction: destination)
         }

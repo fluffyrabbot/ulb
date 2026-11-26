@@ -2,7 +2,19 @@ import Foundation
 
 /// Shared JSON encoders/decoder, item metadata codecs, and bounded UTF-8 text readers.
 package enum StoreCodec {
-    static let recordAttributeName = "com.memorysynchub.universal-like-button.record"
+    static let legacyRecordAttributeName = "com.memorysynchub.universal-like-button.record"
+    #if canImport(Darwin)
+    static let recordAttributeName = "com.memorysynchub.universal-like-button.record#S"
+    #else
+    static let recordAttributeName = legacyRecordAttributeName
+    #endif
+    static var recordAttributeNames: [String] {
+        #if canImport(Darwin)
+        [recordAttributeName, legacyRecordAttributeName]
+        #else
+        [recordAttributeName]
+        #endif
+    }
     static let recordVersion = 1
     static let textPreviewByteLimit = 4096
     static let maximumTextSize = 1024 * 1024
@@ -46,8 +58,17 @@ package enum StoreCodec {
     static let decoder = JSONDecoder()
 
     static func readRecord(of file: URL) -> Record? {
-        ExtendedAttribute.value(recordAttributeName, of: file)
-            .flatMap { try? decoder.decode(Record.self, from: $0) }
+        if let data = ExtendedAttribute.value(recordAttributeName, of: file) {
+            return try? decoder.decode(Record.self, from: data)
+        }
+        guard legacyRecordAttributeName != recordAttributeName,
+              let legacyData = ExtendedAttribute.value(legacyRecordAttributeName, of: file)
+        else { return nil }
+        return try? decoder.decode(Record.self, from: legacyData)
+    }
+
+    static func hasRecordAttribute(on file: URL) -> Bool {
+        recordAttributeNames.contains { ExtendedAttribute.value($0, of: file) != nil }
     }
 
     static func writeMetadata(record: Record, on file: URL, allowOnlyLackOfRoom: Bool) throws {

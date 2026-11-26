@@ -9,19 +9,23 @@ public struct StoreSnapshot: Sendable, Equatable {
     public let fileSizes: [ItemID: Int]
     /// Content modification date of each item file read during the snapshot.
     public let modificationDates: [ItemID: Date]
+    /// Item identifiers whose underlying file is currently evicted/dataless in cloud storage.
+    public let datalessItems: Set<ItemID>
 
     public init(
         reactions: [Reaction],
         groups: [ReactionGroup],
         items: [Item],
         fileSizes: [ItemID: Int] = [:],
-        modificationDates: [ItemID: Date] = [:]
+        modificationDates: [ItemID: Date] = [:],
+        datalessItems: Set<ItemID> = []
     ) {
         self.reactions = reactions
         self.groups = groups
         self.items = items
         self.fileSizes = fileSizes
         self.modificationDates = modificationDates
+        self.datalessItems = datalessItems
     }
 }
 
@@ -35,17 +39,20 @@ extension ItemStore {
         items.reserveCapacity(entries.count)
         var fileSizes: [ItemID: Int] = [:]
         var modificationDates: [ItemID: Date] = [:]
+        var datalessItems: Set<ItemID> = []
         for entry in entries {
             items.append(entry.item)
             if let fileSize = entry.fileSize { fileSizes[entry.item.id] = fileSize }
             if let modificationDate = entry.modificationDate { modificationDates[entry.item.id] = modificationDate }
+            if entry.isDataless { datalessItems.insert(entry.item.id) }
         }
         return StoreSnapshot(
             reactions: reactions,
             groups: groups,
             items: items,
             fileSizes: fileSizes,
-            modificationDates: modificationDates
+            modificationDates: modificationDates,
+            datalessItems: datalessItems
         )
     }
 }

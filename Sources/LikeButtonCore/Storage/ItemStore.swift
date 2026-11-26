@@ -9,6 +9,7 @@ public struct ItemStore: Sendable {
     public typealias StoreError = LikeButtonCore.StoreError
 
     public static let recordAttributeName = StoreCodec.recordAttributeName
+    public static let legacyRecordAttributeName = StoreCodec.legacyRecordAttributeName
     public static let recordVersion = StoreCodec.recordVersion
     static let incomingDirectoryName = StoreLock.incomingDirectoryName
     static let storeLockFileName = StoreLock.storeLockFileName
@@ -34,13 +35,27 @@ public struct ItemStore: Sendable {
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) }
     ) {
+        self.init(rootDirectory: rootDirectory, moveToTrash: moveToTrash, isFileDataless: FileAvailability.isDataless)
+    }
+
+    package init(
+        rootDirectory: URL,
+        moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
+        isFileDataless: @escaping @Sendable (URL) -> Bool
+    ) {
         self.rootDirectory = rootDirectory
         let lock = StoreLock(rootDirectory: rootDirectory)
-        let reactions = ReactionRepository(rootDirectory: rootDirectory, lock: lock, moveToTrash: moveToTrash)
-        let items = ItemRepository(rootDirectory: rootDirectory, lock: lock, reactions: reactions, moveToTrash: moveToTrash)
-        let groups = ReactionGroupRepository(rootDirectory: rootDirectory, lock: lock, reactions: reactions)
+        let reactions = ReactionRepository(
+            rootDirectory: rootDirectory, lock: lock, moveToTrash: moveToTrash, isFileDataless: isFileDataless
+        )
+        let items = ItemRepository(
+            rootDirectory: rootDirectory, lock: lock, reactions: reactions, moveToTrash: moveToTrash, isFileDataless: isFileDataless
+        )
+        let groups = ReactionGroupRepository(
+            rootDirectory: rootDirectory, lock: lock, reactions: reactions, isFileDataless: isFileDataless
+        )
         let ledger = ExternalReactionLedger(
-            rootDirectory: rootDirectory, lock: lock, reactions: reactions, items: items, moveToTrash: moveToTrash
+            rootDirectory: rootDirectory, lock: lock, reactions: reactions, items: items, moveToTrash: moveToTrash, isFileDataless: isFileDataless
         )
         let relocator = StoreRelocator(rootDirectory: rootDirectory, lock: lock)
         self.lock = lock

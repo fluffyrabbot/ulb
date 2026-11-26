@@ -16,13 +16,16 @@ package enum UniqueNameAllocator {
         in folder: URL,
         stem: String,
         fileExtension: String,
+        coordinate: Bool = false,
         maximumAttempts: Int = 1000
     ) throws -> URL {
         for number in 1...maximumAttempts {
             let name = fileName(stem: stem, copyNumber: number, fileExtension: fileExtension)
             let destination = folder.appending(path: name)
             do {
-                try FileManager.default.renameWithoutReplacing(file, to: destination)
+                try FileCoordination.coordinateMove(from: file, to: destination, coordinate: coordinate) { source, target in
+                    try FileManager.default.renameWithoutReplacing(source, to: target)
+                }
                 return destination
             } catch let error as POSIXError where error.code == .EEXIST {
                 continue
@@ -33,7 +36,9 @@ package enum UniqueNameAllocator {
             let name = PortableFileName.name(stem: stem, suffix: suffix, fileExtension: fileExtension)
             let destination = folder.appending(path: name)
             do {
-                try FileManager.default.renameWithoutReplacing(file, to: destination)
+                try FileCoordination.coordinateMove(from: file, to: destination, coordinate: coordinate) { source, target in
+                    try FileManager.default.renameWithoutReplacing(source, to: target)
+                }
                 return destination
             } catch let error as POSIXError where error.code == .EEXIST {
                 continue

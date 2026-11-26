@@ -16,11 +16,17 @@ public enum StoreFolderContents: Equatable, Sendable {
         let entries = fileManager.visibleDirectoryEntries(of: folder)
             .filter { !$0.url.lastPathComponent.hasPrefix(".") }
         let store = ItemStore(rootDirectory: folder)
-        if fileManager.fileExists(atPath: store.reactionOrderFile.path(percentEncoded: false)) { return .store }
+        if fileManager.fileExists(atPath: store.reactionOrderFile.path(percentEncoded: false))
+            || FileAvailability.hasCloudPlaceholder(for: store.reactionOrderFile)
+        {
+            return .store
+        }
         if entries.isEmpty { return .empty }
         let holdsRecord = entries.contains { entry in
-            entry.isDirectory && !entry.isPackage && fileManager.fileExists(
-                atPath: entry.url.appending(path: ReactionRepository.reactionRecordFileName).path(percentEncoded: false)
+            let recordURL = entry.url.appending(path: ReactionRepository.reactionRecordFileName)
+            return entry.isDirectory && !entry.isPackage && (
+                fileManager.fileExists(atPath: recordURL.path(percentEncoded: false))
+                    || FileAvailability.hasCloudPlaceholder(for: recordURL)
             )
         }
         return holdsRecord ? .store : .other
@@ -36,7 +42,7 @@ package struct StoreRelocator: Sendable {
         ".DS_Store",
     ]
     static var carriedAttributeNames: [String] {
-        [StoreCodec.recordAttributeName] + WhereFrom.attributeNames
+        StoreCodec.recordAttributeNames + WhereFrom.attributeNames
     }
 
     let rootDirectory: URL

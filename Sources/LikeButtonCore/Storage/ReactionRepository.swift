@@ -7,16 +7,30 @@ package struct ReactionRepository: Sendable {
     static let reactionImageFileName = ".reaction.png"
     static let reactionRecordVersion = 1
 
+    enum ReactionRecordStatus {
+        case loaded(StoreCodec.ReactionRecord)
+        case missing
+        case unavailable
+        case damaged
+    }
+
     let rootDirectory: URL
     let lock: StoreLock
     let moveToTrash: @Sendable (URL) throws -> URL?
+    let isFileDataless: @Sendable (URL) -> Bool
 
     var reactionOrderFile: URL { rootDirectory.appending(path: Self.reactionOrderFileName) }
 
-    init(rootDirectory: URL, lock: StoreLock, moveToTrash: @escaping @Sendable (URL) throws -> URL?) {
+    init(
+        rootDirectory: URL,
+        lock: StoreLock,
+        moveToTrash: @escaping @Sendable (URL) throws -> URL?,
+        isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless
+    ) {
         self.rootDirectory = rootDirectory
         self.lock = lock
         self.moveToTrash = moveToTrash
+        self.isFileDataless = isFileDataless
     }
 
     func folder(of reaction: Reaction) -> URL {
@@ -31,9 +45,33 @@ package struct ReactionRepository: Sendable {
         folder.appending(path: Self.reactionRecordFileName)
     }
 
+    func loadReactionRecord(of folder: URL) -> ReactionRecordStatus {
+        let file = reactionRecordFile(in: folder)
+        if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            if isFileDataless(file) {
+                FileAvailability.requestDownloadIfUbiquitous(file)
+                return .unavailable
+            }
+            do {
+                let data = try Data(contentsOf: file)
+                guard let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionRecord.self, from: data),
+                      !record.id.isEmpty
+                else { return .damaged }
+                return .loaded(record)
+            } catch {
+                return .unavailable
+            }
+        }
+        if FileAvailability.hasCloudPlaceholder(for: file) {
+            FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: file))
+            return .unavailable
+        }
+        return .missing
+    }
+
     func reactionRecord(of folder: URL) -> StoreCodec.ReactionRecord? {
-        (try? Data(contentsOf: reactionRecordFile(in: folder)))
-            .flatMap { try? StoreCodec.decoder.decode(StoreCodec.ReactionRecord.self, from: $0) }
+        guard case .loaded(let record) = loadReactionRecord(of: folder) else { return nil }
+        return record
     }
 
     func reactionFolders() -> [URL] {
@@ -53,13 +91,28 @@ package struct ReactionRepository: Sendable {
         reactionsWithRecordStatus().reactions
     }
 
-    private func reactionsWithRecordStatus() -> (reactions: [Reaction], allRecorded: Bool) {
+    private func reactionsWithRecordStatus() -> (reactions: [Reaction], needsRecordWrite: Bool) {
         let folders = reactionFolders()
         var used = Set<ReactionID>()
-        let records: [StoreCodec.ReactionRecord?] = folders.map { folder in
-            guard let record = reactionRecord(of: folder), !record.id.isEmpty, !used.contains(record.id) else { return nil }
-            used.insert(record.id)
-            return record
+        var needsRecordWrite = false
+        var records: [StoreCodec.ReactionRecord?] = []
+        records.reserveCapacity(folders.count)
+        for folder in folders {
+            switch loadReactionRecord(of: folder) {
+            case .loaded(let record):
+                if used.contains(record.id) {
+                    needsRecordWrite = true
+                    records.append(nil)
+                } else {
+                    used.insert(record.id)
+                    records.append(record)
+                }
+            case .missing, .damaged:
+                needsRecordWrite = true
+                records.append(nil)
+            case .unavailable:
+                records.append(nil)
+            }
         }
         var reactions: [Reaction] = []
         reactions.reserveCapacity(folders.count)
@@ -77,10 +130,20 @@ package struct ReactionRepository: Sendable {
                 externalIdentifier: record?.external
             ))
         }
-        return (Self.ordered(reactions, by: reactionOrder()), records.allSatisfy { $0 != nil })
+        return (Self.ordered(reactions, by: reactionOrder()), needsRecordWrite)
     }
 
     func reactionOrder() -> [ReactionID] {
+        if isFileDataless(reactionOrderFile) {
+            FileAvailability.requestDownloadIfUbiquitous(reactionOrderFile)
+            return []
+        }
+        if !FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)),
+           FileAvailability.hasCloudPlaceholder(for: reactionOrderFile)
+        {
+            FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: reactionOrderFile))
+            return []
+        }
         guard let text = try? String(contentsOf: reactionOrderFile, encoding: .utf8) else { return [] }
         return text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -108,11 +171,19 @@ package struct ReactionRepository: Sendable {
             icon: reaction.icon,
             external: reaction.externalIdentifier
         )
-        try StoreCodec.encoder.encode(record).write(to: reactionRecordFile(in: folder), options: .atomic)
+        try FileCoordination.write(
+            try StoreCodec.encoder.encode(record),
+            to: reactionRecordFile(in: folder),
+            coordinate: FileAvailability.isUbiquitous(rootDirectory)
+        )
     }
 
     func writeReactionOrder(_ identifiers: [ReactionID]) throws {
-        try Data(identifiers.map { "\($0.rawValue)\n" }.joined().utf8).write(to: reactionOrderFile, options: .atomic)
+        try FileCoordination.write(
+            Data(identifiers.map { "\($0.rawValue)\n" }.joined().utf8),
+            to: reactionOrderFile,
+            coordinate: FileAvailability.isUbiquitous(rootDirectory)
+        )
     }
 
     @discardableResult
@@ -126,9 +197,11 @@ package struct ReactionRepository: Sendable {
     }
 
     func reactionsIfPrepared() -> [Reaction]? {
-        guard FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)) else { return nil }
-        let (reactions, allRecorded) = reactionsWithRecordStatus()
-        guard !reactions.isEmpty, allRecorded else { return nil }
+        let orderPresent = FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false))
+            || FileAvailability.hasCloudPlaceholder(for: reactionOrderFile)
+        guard orderPresent else { return nil }
+        let (reactions, needsRecordWrite) = reactionsWithRecordStatus()
+        guard !reactions.isEmpty, !needsRecordWrite else { return nil }
         return reactions
     }
 
@@ -143,10 +216,20 @@ package struct ReactionRepository: Sendable {
             try writeReactionOrder(Reaction.standard.map(\.id))
         }
         var reactions = reactions()
-        for reaction in reactions where reactionRecord(of: folder(of: reaction))?.id != reaction.id {
-            try writeRecord(of: reaction)
+        for reaction in reactions {
+            let folder = folder(of: reaction)
+            switch loadReactionRecord(of: folder) {
+            case .unavailable:
+                continue
+            case .loaded(let existing) where existing.id == reaction.id:
+                continue
+            case .missing, .damaged, .loaded:
+                try writeRecord(of: reaction)
+            }
         }
-        if !FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)) {
+        let orderPresent = FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false))
+            || FileAvailability.hasCloudPlaceholder(for: reactionOrderFile)
+        if !orderPresent {
             let standard = Reaction.standard.map(\.id).filter { identifier in reactions.contains { $0.id == identifier } }
             try writeReactionOrder(standard + reactions.map(\.id).filter { !standard.contains($0) })
             reactions = self.reactions()
@@ -231,7 +314,7 @@ package struct ReactionRepository: Sendable {
             let reaction = try currentReaction(identifier, among: reactions())
             let file = imageFile(of: reaction)
             if let data {
-                try data.write(to: file, options: .atomic)
+                try FileCoordination.write(data, to: file, coordinate: FileAvailability.isUbiquitous(rootDirectory))
             } else if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
                 try FileManager.default.removeItem(at: file)
             }

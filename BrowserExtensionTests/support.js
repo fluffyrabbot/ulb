@@ -125,7 +125,8 @@ export async function runHost(storeDirectory, input) {
   return { status, output: Buffer.concat(output), errors: Buffer.concat(errors).toString("utf8") };
 }
 
-const recordAttributeName = "com.memorysynchub.universal-like-button.record";
+const legacyRecordAttributeName = "com.memorysynchub.universal-like-button.record";
+const syncableRecordAttributeName = "com.memorysynchub.universal-like-button.record#S";
 const reactionRecordFileName = ".reaction.json";
 
 /** The identifier recorded in a reaction's folder, or null when it has none. */
@@ -150,14 +151,35 @@ const imageExtensions = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "t
  * by the platform's own means, not the application's: on Linux the attribute is in the
  * `user` namespace, and on Windows it is a stream of the file, read as `file:name`.
  */
+async function readExtendedAttribute(name, file) {
+  if (process.platform === "win32") return await readFile(`${file}:${name}`, "utf8");
+  const { stdout } =
+    process.platform === "darwin"
+      ? await execFileAsync("/usr/bin/xattr", ["-p", name, file])
+      : await execFileAsync("getfattr", ["--only-values", "--name", `user.${name}`, file]);
+  return stdout;
+}
+
+/**
+ * The record the application wrote on a file, or null when it has none. It is read
+ * by the platform's own means, not the application's: on macOS `#S` syncable attributes
+ * are read first with a fallback to the bare legacy key, on Linux the attribute is in
+ * the `user` namespace, and on Windows it is a stream of the file, read as `file:name`.
+ */
 async function recordOf(file) {
+  if (process.platform === "darwin") {
+    try {
+      return JSON.parse(await readExtendedAttribute(syncableRecordAttributeName, file));
+    } catch {
+      try {
+        return JSON.parse(await readExtendedAttribute(legacyRecordAttributeName, file));
+      } catch {
+        return null;
+      }
+    }
+  }
   try {
-    if (process.platform === "win32") return JSON.parse(await readFile(`${file}:${recordAttributeName}`, "utf8"));
-    const { stdout } =
-      process.platform === "darwin"
-        ? await execFileAsync("/usr/bin/xattr", ["-p", recordAttributeName, file])
-        : await execFileAsync("getfattr", ["--only-values", "--name", `user.${recordAttributeName}`, file]);
-    return JSON.parse(stdout);
+    return JSON.parse(await readExtendedAttribute(legacyRecordAttributeName, file));
   } catch {
     return null;
   }

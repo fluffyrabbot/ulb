@@ -88,10 +88,15 @@ final class TemporaryStore {
         #expect(temporary.store.payloadFileURL(of: saved) == nil)
         let contents = try Data(contentsOf: temporary.store.fileURL(of: saved))
         #if canImport(Darwin)
-        // The Finder opens a .webloc file at the address its URL key holds.
+        // The Finder opens a .webloc file at the address its URL key holds, while ULB keys preserve provenance across xattr-stripping transfers.
         #expect(LinkFile.filenameExtension == "webloc")
         let list = try PropertyListSerialization.propertyList(from: contents, format: nil) as? [String: String]
-        #expect(list == ["URL": address.absoluteString])
+        #expect(list?["URL"] == address.absoluteString)
+        #expect(list?[LinkFile.ProvenanceKey.method] == Provenance.Method.drop.rawValue)
+        #expect(list?[LinkFile.ProvenanceKey.title] == "An article")
+        #expect(list?[LinkFile.ProvenanceKey.applicationIdentifier] == "com.apple.Safari")
+        #expect(list?[LinkFile.ProvenanceKey.applicationName] == "Safari")
+        #expect(list?[LinkFile.ProvenanceKey.recordedAt] != nil)
         #else
         // A file manager opens a .url file at the address its URL key holds.
         #expect(LinkFile.filenameExtension == "url")

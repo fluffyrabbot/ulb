@@ -8,16 +8,33 @@ package struct ReactionGroupRepository: Sendable {
     let rootDirectory: URL
     let lock: StoreLock
     let reactions: ReactionRepository
+    let isFileDataless: @Sendable (URL) -> Bool
 
     var reactionGroupsFile: URL { rootDirectory.appending(path: Self.reactionGroupsFileName) }
 
-    init(rootDirectory: URL, lock: StoreLock, reactions: ReactionRepository) {
+    init(
+        rootDirectory: URL,
+        lock: StoreLock,
+        reactions: ReactionRepository,
+        isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless
+    ) {
         self.rootDirectory = rootDirectory
         self.lock = lock
         self.reactions = reactions
+        self.isFileDataless = isFileDataless
     }
 
     func recordedReactionGroups() -> [ReactionGroup] {
+        if isFileDataless(reactionGroupsFile) {
+            FileAvailability.requestDownloadIfUbiquitous(reactionGroupsFile)
+            return []
+        }
+        if !FileManager.default.fileExists(atPath: reactionGroupsFile.path(percentEncoded: false)),
+           FileAvailability.hasCloudPlaceholder(for: reactionGroupsFile)
+        {
+            FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: reactionGroupsFile))
+            return []
+        }
         guard let data = try? Data(contentsOf: reactionGroupsFile),
               let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionGroupsRecord.self, from: data),
               record.version == Self.reactionGroupsVersion
@@ -27,7 +44,11 @@ package struct ReactionGroupRepository: Sendable {
 
     func writeReactionGroups(_ groups: [ReactionGroup]) throws {
         let record = StoreCodec.ReactionGroupsRecord(version: Self.reactionGroupsVersion, groups: groups)
-        try StoreCodec.encoder.encode(record).write(to: reactionGroupsFile, options: .atomic)
+        try FileCoordination.write(
+            try StoreCodec.encoder.encode(record),
+            to: reactionGroupsFile,
+            coordinate: FileAvailability.isUbiquitous(rootDirectory)
+        )
     }
 
     func reactionGroups() -> [ReactionGroup] {

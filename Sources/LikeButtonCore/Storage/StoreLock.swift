@@ -24,6 +24,14 @@ package struct StoreLock: Sendable {
 
     func withStagingDirectory<T>(_ body: (URL) throws -> T) throws -> T {
         let fileManager = FileManager.default
+        if FileAvailability.isUbiquitous(rootDirectory),
+           let replacement = try? fileManager.url(
+               for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: rootDirectory, create: true
+           )
+        {
+            defer { try? fileManager.removeItem(at: replacement) }
+            return try body(replacement)
+        }
         let staging = incomingDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: staging) }

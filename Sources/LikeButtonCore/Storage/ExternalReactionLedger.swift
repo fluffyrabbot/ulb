@@ -7,19 +7,22 @@ package struct ExternalReactionLedger: Sendable {
     let reactions: ReactionRepository
     let items: ItemRepository
     let moveToTrash: @Sendable (URL) throws -> URL?
+    let isFileDataless: @Sendable (URL) -> Bool
 
     init(
         rootDirectory: URL,
         lock: StoreLock,
         reactions: ReactionRepository,
         items: ItemRepository,
-        moveToTrash: @escaping @Sendable (URL) throws -> URL?
+        moveToTrash: @escaping @Sendable (URL) throws -> URL?,
+        isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless
     ) {
         self.rootDirectory = rootDirectory
         self.lock = lock
         self.reactions = reactions
         self.items = items
         self.moveToTrash = moveToTrash
+        self.isFileDataless = isFileDataless
     }
 
     func reaction(holding external: ExternalReaction) -> Reaction? {
@@ -51,7 +54,13 @@ package struct ExternalReactionLedger: Sendable {
                     try fileManager.createDirectory(at: made, withIntermediateDirectories: true)
                     try reactions.writeRecord(of: reaction, in: made)
                     do {
-                        try fileManager.renameWithoutReplacing(made, to: reactions.folder(of: reaction))
+                        try FileCoordination.coordinateMove(
+                            from: made,
+                            to: reactions.folder(of: reaction),
+                            coordinate: FileAvailability.isUbiquitous(rootDirectory)
+                        ) { source, destination in
+                            try fileManager.renameWithoutReplacing(source, to: destination)
+                        }
                         return reaction
                     } catch let error as POSIXError where error.code == .EEXIST {
                         try? fileManager.removeItem(at: made)
@@ -118,12 +127,19 @@ package struct ExternalReactionLedger: Sendable {
 
     func files(under reaction: Reaction, recording subject: ExternalReaction.Subject, of external: ExternalReaction) -> [URL] {
         items.itemFiles(of: reaction).filter { file in
-            if let link = LinkFile.url(in: file) { return external.subject(at: link)?.key == subject.key }
+            if !isFileDataless(file), let link = LinkFile.url(in: file) {
+                return external.subject(at: link)?.key == subject.key
+            }
             guard let record = StoreCodec.readRecord(of: file),
-                  record.provenance.externalReaction == external.rawValue,
-                  let page = record.provenance.pageURL
+                  record.provenance.externalReaction == external.rawValue
             else { return false }
-            return external.subject(at: page)?.key == subject.key
+            if let page = record.provenance.pageURL, external.subject(at: page)?.key == subject.key {
+                return true
+            }
+            if let source = record.provenance.sourceURL, external.subject(at: source)?.key == subject.key {
+                return true
+            }
+            return false
         }
     }
 }
