@@ -199,7 +199,58 @@ struct HistoryContent: View {
         }
     }
 
+    static let unlicensedSearchNote = "Text inside saved images, PDFs, and links is searchable with Pro."
+
+    static func showsUnlicensedSearchNote(
+        searchText: String,
+        isLicenseConfigured: Bool,
+        licenseStatus: LicenseStatus,
+        hasEnrichableMedia: Bool
+    ) -> Bool {
+        !searchText.isEmpty
+            && isLicenseConfigured
+            && licenseStatus == .unlicensed
+            && hasEnrichableMedia
+    }
+
+    static func indexingProgressText(for status: StoreIndexStatus) -> String? {
+        guard status.isIndexing else { return nil }
+        let completed = status.ocrIndexedCount + status.linkIndexedCount
+        let total = completed + status.pendingOCRCount + status.pendingLinkCount
+        if total > 0 {
+            return "Indexing \(completed)/\(total)…"
+        }
+        return "Indexing…"
+    }
+
+    var showsUnlicensedSearchNote: Bool {
+        Self.showsUnlicensedSearchNote(
+            searchText: history.searchText,
+            isLicenseConfigured: history.license.isConfigured,
+            licenseStatus: history.licenseStatus,
+            hasEnrichableMedia: history.contents.hasEnrichableMedia
+        )
+    }
+
     @ViewBuilder private var content: some View {
+        VStack(spacing: 0) {
+            mainContent
+                .overlay(alignment: .bottomTrailing) {
+                    if history.layout != .grid || history.visibleItems.isEmpty,
+                       let statusText = Self.indexingProgressText(for: history.indexStatus) {
+                        IndexingStatusPill(text: statusText)
+                            .padding(12)
+                            .allowsHitTesting(false)
+                    }
+                }
+            if showsUnlicensedSearchNote {
+                Divider()
+                UnlicensedSearchNoteFooter()
+            }
+        }
+    }
+
+    @ViewBuilder private var mainContent: some View {
         if history.visibleItems.isEmpty {
             Group {
                 if !history.searchText.isEmpty {
@@ -286,5 +337,59 @@ struct HistoryContent: View {
     static func reaction(numbered characters: String, among reactions: [Reaction]) -> Reaction? {
         guard characters.count == 1, let number = Int(characters), reactions.indices.contains(number - 1) else { return nil }
         return reactions[number - 1]
+    }
+}
+
+private struct UnlicensedSearchNoteFooter: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .imageScale(.small)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(HistoryContent.unlicensedSearchNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(HistoryContent.unlicensedSearchNote)
+        .accessibilityIdentifier("unlicensed-search-discovery-note")
+    }
+}
+
+struct IndexingStatusLabel: View {
+    let text: String
+    var font: Font = .caption
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ProgressView()
+                .controlSize(.mini)
+            Text(text)
+                .font(font)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier("history-indexing-status")
+    }
+}
+
+private struct IndexingStatusPill: View {
+    let text: String
+
+    var body: some View {
+        IndexingStatusLabel(text: text)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .floatingPill(cornerRadius: 8)
     }
 }

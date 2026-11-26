@@ -1,6 +1,7 @@
 import AppKit
 import LikeButtonCore
 import Observation
+import os
 import UniformTypeIdentifiers
 
 /// What the history shows of each kind (see `ItemKind`).
@@ -105,6 +106,13 @@ final class History {
     /// How many items the window shows in a row now, which Up and Down move by.
     var columnCount = 1
 
+    private struct LifecycleState: Sendable {
+        var licenseObserverToken: UUID?
+        var indexingObserverToken: UUID?
+        var initialIndexTask: Task<Void, Never>?
+        var storeLoadTask: Task<Void, Never>?
+    }
+
     let contents: HistoryContents
     @ObservationIgnored private let query: HistoryQuery
     private var undoStack = HistoryUndoStack()
@@ -115,8 +123,17 @@ final class History {
     var catalog: ReactionCatalog { contents.catalog }
     let thumbnails = ThumbnailLoader()
     @ObservationIgnored let desktop: Desktop
+    @ObservationIgnored let enrichment: any EnrichmentReading
+    @ObservationIgnored let license: any LicenseProviding
+    @ObservationIgnored let indexing: any StoreIndexing
+    @ObservationIgnored let markdownExport: any MarkdownExporting
+    private(set) var licenseStatus: LicenseStatus
+    private(set) var indexStatus: StoreIndexStatus = .idle
+    private(set) var enrichmentGeneration = 0
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
+    @ObservationIgnored private var storeGeneration: UInt64 = 0
+    @ObservationIgnored private let lifecycle = OSAllocatedUnfairLock(initialState: LifecycleState())
     @ObservationIgnored var onMutationNeedsReconciliation: (() -> Void)?
 
     init(
@@ -125,12 +142,20 @@ final class History {
         preferences: Preferences? = nil,
         snapshot: StoreSnapshot? = nil,
         desktop: Desktop = .live,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader()
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        license: any LicenseProviding = NoOpLicenseProvider(),
+        indexing: any StoreIndexing = NoOpStoreIndexer(),
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter()
     ) {
         self.contents = HistoryContents(store: store, catalog: catalog)
         self.query = HistoryQuery(enrichment: enrichment)
         self.preferences = preferences
         self.desktop = desktop
+        self.enrichment = enrichment
+        self.license = license
+        self.indexing = indexing
+        self.markdownExport = markdownExport
+        self.licenseStatus = license.status
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
         itemSize = preferences?.historyItemSize ?? .standard
@@ -139,6 +164,71 @@ final class History {
             apply(snapshot)
         } else {
             reload()
+        }
+
+        let licenseToken = license.addStatusObserver { [weak self] status in
+            Self.runOnMainActor {
+                self?.handleLicenseStatusChange(status)
+            }
+        }
+        let indexingToken = indexing.addStatusObserver { [weak self] status in
+            Self.runOnMainActor {
+                self?.handleIndexStatusChange(status)
+            }
+        }
+        let initialIndexTask = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            let status = await self.indexing.currentStatus
+            guard !Task.isCancelled else { return }
+            self.handleIndexStatusChange(status)
+        }
+        lifecycle.withLock { state in
+            state.licenseObserverToken = licenseToken
+            state.indexingObserverToken = indexingToken
+            state.initialIndexTask = initialIndexTask
+        }
+    }
+
+    deinit {
+        let state = lifecycle.withLock { state -> LifecycleState in
+            let current = state
+            state = LifecycleState()
+            return current
+        }
+        state.initialIndexTask?.cancel()
+        state.storeLoadTask?.cancel()
+        if let token = state.licenseObserverToken {
+            license.removeStatusObserver(token)
+        }
+        if let token = state.indexingObserverToken {
+            indexing.removeStatusObserver(token)
+        }
+    }
+
+    private nonisolated static func runOnMainActor(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(work)
+        } else {
+            Task { @MainActor in
+                work()
+            }
+        }
+    }
+
+    private func handleLicenseStatusChange(_ newStatus: LicenseStatus) {
+        guard newStatus != licenseStatus else { return }
+        licenseStatus = newStatus
+        enrichmentGeneration &+= 1
+    }
+
+    private func handleIndexStatusChange(_ newStatus: StoreIndexStatus) {
+        let indexedCountsChanged = newStatus.ocrIndexedCount != indexStatus.ocrIndexedCount
+            || newStatus.linkIndexedCount != indexStatus.linkIndexedCount
+        if newStatus != indexStatus {
+            indexStatus = newStatus
+        }
+        if indexedCountsChanged {
+            enrichmentGeneration &+= 1
         }
     }
 
@@ -163,6 +253,7 @@ final class History {
 
     /// Applies an already-read store snapshot and off-main precomputed index.
     func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex) {
+        storeGeneration &+= 1
         contents.apply(snapshot, index: precomputedIndex)
         query.invalidate()
         formatter.invalidateDateCache()
@@ -179,7 +270,8 @@ final class History {
         apply(store.snapshot(preparing: false))
     }
 
-    /// Switches the history in-process to another store folder, clearing undo/selection state.
+    /// Switches the history in-process to another store folder, clearing undo/selection state
+    /// and scanning the new store off the main thread.
     func setStore(_ store: ItemStore) {
         contents.setStore(store)
         undoStack.clear()
@@ -187,7 +279,38 @@ final class History {
         if isReviewing { isReviewing = false }
         if section != .all { section = .all }
         thumbnails.clearCache()
-        reload()
+
+        let emptySnapshot = StoreSnapshot(
+            reactions: catalog.reactions + catalog.externalReactions,
+            groups: catalog.groups,
+            items: []
+        )
+        apply(emptySnapshot, index: .empty)
+
+        let targetGeneration = storeGeneration
+        let targetRoot = store.rootDirectory
+        let catalogExternalIDs = Set(catalog.externalReactions.map(\.id))
+        let task = Task.detached(priority: .userInitiated) { [weak self, store, targetGeneration, targetRoot, catalogExternalIDs] in
+            let snapshot = store.snapshot(preparing: false)
+            guard !Task.isCancelled else { return }
+            let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id)).union(catalogExternalIDs)
+            let builtIndex = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self,
+                      !Task.isCancelled,
+                      self.storeGeneration == targetGeneration,
+                      self.store.rootDirectory == targetRoot
+                else { return }
+                self.apply(snapshot, index: builtIndex)
+            }
+        }
+        let previousTask = lifecycle.withLock { state -> Task<Void, Never>? in
+            let previous = state.storeLoadTask
+            state.storeLoadTask = task
+            return previous
+        }
+        previousTask?.cancel()
     }
 
     private func applyOptimisticMutation(
@@ -197,6 +320,7 @@ final class History {
         addedModificationDates: [Item.ID: Date] = [:]
     ) {
         guard !removedIDs.isEmpty || !addedItems.isEmpty else { return }
+        storeGeneration &+= 1
         contents.applying(
             removedIDs: removedIDs,
             addedItems: addedItems,
@@ -229,7 +353,8 @@ final class History {
     var visibleItems: [Item] {
         query.visibleItems(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort
+            layout: layout, grouping: grouping, sort: sort,
+            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
     }
 
@@ -272,7 +397,9 @@ final class History {
     func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
         query.visibleGroups(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort, now: now, calendar: calendar
+            layout: layout, grouping: grouping, sort: sort,
+            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus,
+            now: now, calendar: calendar
         )
     }
 
@@ -658,7 +785,8 @@ final class History {
     var showsSeveralReactions: Bool {
         query.showsSeveralReactions(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort
+            layout: layout, grouping: grouping, sort: sort,
+            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
     }
 

@@ -9,6 +9,8 @@ final class HistoryQuery {
     private struct QueryCache {
         struct Key: Equatable {
             let generation: Int
+            let enrichmentGeneration: Int
+            let licenseStatus: LicenseStatus
             let section: HistorySection
             let searchText: String
             let layout: HistoryLayout
@@ -54,11 +56,14 @@ final class HistoryQuery {
         searchText: String,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
-        sort: HistorySort
+        sort: HistorySort,
+        enrichmentGeneration: Int = 0,
+        licenseStatus: LicenseStatus = .openSource
     ) -> [Item] {
         _ = ensureCache(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort
+            layout: layout, grouping: grouping, sort: sort,
+            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
         return cache.visibleItems
     }
@@ -69,11 +74,14 @@ final class HistoryQuery {
         searchText: String,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
-        sort: HistorySort
+        sort: HistorySort,
+        enrichmentGeneration: Int = 0,
+        licenseStatus: LicenseStatus = .openSource
     ) -> Bool {
         _ = ensureCache(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort
+            layout: layout, grouping: grouping, sort: sort,
+            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
         return cache.showsSeveralReactions
     }
@@ -85,12 +93,15 @@ final class HistoryQuery {
         layout: HistoryLayout,
         grouping: HistoryGrouping,
         sort: HistorySort,
+        enrichmentGeneration: Int = 0,
+        licenseStatus: LicenseStatus = .openSource,
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> [HistoryGroup] {
         let key = ensureCache(
             contents: contents, section: section, searchText: searchText,
-            layout: layout, grouping: grouping, sort: sort
+            layout: layout, grouping: grouping, sort: sort,
+            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
         )
         let groupsKey = QueryCache.GroupsKey(
             queryKey: key,
@@ -130,10 +141,14 @@ final class HistoryQuery {
         searchText: String,
         layout: HistoryLayout,
         grouping: HistoryGrouping,
-        sort: HistorySort
+        sort: HistorySort,
+        enrichmentGeneration: Int,
+        licenseStatus: LicenseStatus
     ) -> QueryCache.Key {
         let key = QueryCache.Key(
             generation: contents.generation,
+            enrichmentGeneration: enrichmentGeneration,
+            licenseStatus: licenseStatus,
             section: section,
             searchText: searchText,
             layout: layout,

@@ -41,6 +41,11 @@ enum HistoryActions {
         perform(in: history) { try history.redo() }
     }
 
+    static func copyText(_ text: String, to pasteboard: NSPasteboard = .general) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
     /// Moves the items a drag within the history carries to a reaction. Returns whether
     /// the drag carries any, which is known before they are read.
     static func move(itemsDraggedIn providers: [NSItemProvider], to reaction: Reaction, in history: History) -> Bool {
@@ -113,6 +118,23 @@ struct ItemInteraction: ViewModifier {
             }
             if let page = item.provenance.pageURL {
                 Button("Open Page") { history.desktop.openURL(page) }
+            }
+            if let ocrText = history.enrichment.ocrText(for: item.id), !ocrText.isEmpty {
+                Button("Copy Text in Image") {
+                    HistoryActions.copyText(ocrText)
+                }
+            }
+            if history.markdownExport.isAvailable,
+               let reaction = history.reaction(of: item),
+               let markdown = history.markdownExport.markdown(
+                   for: item,
+                   reaction: reaction,
+                   store: history.store,
+                   enrichment: history.enrichment
+               ) {
+                Button("Copy as Markdown") {
+                    HistoryActions.copyText(markdown)
+                }
             }
         }
         Divider()

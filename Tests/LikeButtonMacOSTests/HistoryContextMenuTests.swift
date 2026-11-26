@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 import Testing
 import LikeButtonCore
@@ -6,7 +7,46 @@ import LikeButtonCore
 
 /// The history's context menu, reached as a right-click reaches it: by position.
 @MainActor
-@Suite struct HistoryContextMenuTests {
+@Suite(.serialized) struct HistoryContextMenuTests {
+    private final class StubEnrichmentReader: EnrichmentReading {
+        private let ocrTexts: [ItemID: String]
+
+        init(ocrTexts: [ItemID: String] = [:]) {
+            self.ocrTexts = ocrTexts
+        }
+
+        func ocrText(for itemID: ItemID) -> String? {
+            ocrTexts[itemID]
+        }
+
+        func matchingItemIDs(forWords words: [String]) -> Set<ItemID> {
+            []
+        }
+    }
+
+    private struct StubMarkdownExporter: MarkdownExporting {
+        let isAvailable: Bool
+        let outputByID: [ItemID: String]
+
+        func markdown(
+            for item: Item,
+            reaction: Reaction,
+            store: ItemStore,
+            enrichment: any EnrichmentReading
+        ) -> String? {
+            outputByID[item.id]
+        }
+
+        func exportVault(
+            snapshot: StoreSnapshot,
+            store: ItemStore,
+            enrichment: any EnrichmentReading,
+            to destinationDirectory: URL,
+            copyMedia: Bool
+        ) throws -> MarkdownExportReport {
+            throw ProCapabilityError.unconfigured
+        }
+    }
     private let reactions = Reaction.standard
 
     /// An opaque image of the given size, as PNG data.
@@ -181,5 +221,101 @@ import LikeButtonCore
         #expect(history.isReviewing)
         #expect(history.reviewedItem?.payload == .text("newer"))
         #expect(history.reviewPosition?.place == 1)
+    }
+
+    @Test func copyTextInImageAndCopyAsMarkdownRespectAvailabilityAndCopyToGeneralPasteboard() async throws {
+        let temporary = try TemporaryStore()
+        let photo = temporary.directory.appending(path: "receipt.png")
+        try pngData(width: 80, height: 80).write(to: photo)
+        let saved = try temporary.store.save(
+            Capture(content: .file(photo)),
+            reaction: reactions[0],
+            method: .drop,
+            date: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let enrichment = StubEnrichmentReader(ocrTexts: [saved.id: "Total $42.00"])
+        let exporter = StubMarkdownExporter(
+            isAvailable: true,
+            outputByID: [saved.id: "# Receipt\n\nTotal $42.00\n"]
+        )
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            enrichment: enrichment,
+            markdownExport: exporter
+        )
+        let size = NSSize(width: 760, height: 520)
+        let (window, hosting) = try await window(of: history, size: size)
+
+        let point = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
+            (try? self.contextMenu(of: hosting, in: window, at: point))?.items.contains { $0.title == "Move to Trash" } == true
+        })
+        let menu = try contextMenu(of: hosting, in: window, at: point)
+        let copyOCRIndex = try #require(menu.items.firstIndex { $0.title == "Copy Text in Image" })
+        let copyMarkdownIndex = try #require(menu.items.firstIndex { $0.title == "Copy as Markdown" })
+
+        menu.performActionForItem(at: copyOCRIndex)
+        #expect(NSPasteboard.general.string(forType: .string) == "Total $42.00")
+
+        menu.performActionForItem(at: copyMarkdownIndex)
+        #expect(NSPasteboard.general.string(forType: .string) == "# Receipt\n\nTotal $42.00\n")
+    }
+
+    @Test func proCopyActionsAreOmittedWhenOCRIsEmptyExporterUnavailableOrMultipleSelected() async throws {
+        let temporary = try TemporaryStore()
+        let first = try temporary.store.save(
+            Capture(content: .text("first")),
+            reaction: reactions[0],
+            method: .clipboard,
+            date: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        let second = try temporary.store.save(
+            Capture(content: .text("second")),
+            reaction: reactions[0],
+            method: .clipboard,
+            date: Date(timeIntervalSince1970: 1_800_000_060)
+        )
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+
+        // Empty OCR string and unavailable exporter should hide both actions.
+        let hiddenHistory = History(
+            store: temporary.store,
+            catalog: catalog,
+            enrichment: StubEnrichmentReader(ocrTexts: [second.id: ""]),
+            markdownExport: StubMarkdownExporter(isAvailable: false, outputByID: [second.id: "# Ignored"])
+        )
+        let size = NSSize(width: 760, height: 520)
+        let (hiddenWindow, hiddenHosting) = try await window(of: hiddenHistory, size: size)
+        let point = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
+            (try? self.contextMenu(of: hiddenHosting, in: hiddenWindow, at: point))?.items.contains { $0.title == "Move to Trash" } == true
+        })
+        let hiddenMenu = try contextMenu(of: hiddenHosting, in: hiddenWindow, at: point)
+        #expect(!hiddenMenu.items.contains { $0.title == "Copy Text in Image" })
+        #expect(!hiddenMenu.items.contains { $0.title == "Copy as Markdown" })
+
+        // Nil markdown output hides Copy as Markdown even when exporter is available.
+        let availableNilHistory = History(
+            store: temporary.store,
+            catalog: catalog,
+            enrichment: StubEnrichmentReader(ocrTexts: [second.id: "Recognized text"]),
+            markdownExport: StubMarkdownExporter(isAvailable: true, outputByID: [:])
+        )
+        let (nilWindow, nilHosting) = try await window(of: availableNilHistory, size: size)
+        let nilPoint = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
+            (try? self.contextMenu(of: nilHosting, in: nilWindow, at: point))?.items.contains { $0.title == "Move to Trash" } == true
+        })
+        let singleMenu = try contextMenu(of: nilHosting, in: nilWindow, at: nilPoint)
+        #expect(singleMenu.items.contains { $0.title == "Copy Text in Image" })
+        #expect(!singleMenu.items.contains { $0.title == "Copy as Markdown" })
+
+        // Selecting multiple items hides single-item copy actions.
+        availableNilHistory.select(first.id)
+        availableNilHistory.select(second.id, toggling: true)
+        try await Task.sleep(for: .milliseconds(100))
+        let multiMenu = try contextMenu(of: nilHosting, in: nilWindow, at: nilPoint)
+        #expect(!multiMenu.items.contains { $0.title == "Copy Text in Image" })
+        #expect(!multiMenu.items.contains { $0.title == "Copy as Markdown" })
     }
 }

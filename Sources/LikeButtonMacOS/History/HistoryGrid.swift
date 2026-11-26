@@ -104,6 +104,10 @@ struct HistoryGridBar: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let statusText = HistoryContent.indexingProgressText(for: history.indexStatus) {
+                IndexingStatusLabel(text: statusText, font: .callout)
+                    .fixedSize()
+            }
             Image(systemName: "square.grid.3x3").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
             Slider(value: width, in: HistoryItemSize.range)
                 .controlSize(.small)

@@ -1,4 +1,7 @@
+import AppKit
 import Foundation
+import os
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import LikeButtonCore
@@ -636,5 +639,625 @@ import LikeButtonCore
         #expect(ItemCell.origin(of: linkOnAPage, under: .site) == "Safari")
 
         #expect(ItemCell.origin(of: item(named: "note.txt", .text("note")), under: .day) == nil)
+    }
+
+    // MARK: - Pro Capabilities, Incremental Index, and Discovery UI
+
+    private final class MutableEnrichmentReader: EnrichmentReading {
+        private let state = OSAllocatedUnfairLock<(ocr: [ItemID: String], link: [ItemID: String])>(initialState: ([:], [:]))
+
+        func setOCR(_ text: String?, for itemID: ItemID) {
+            state.withLock { $0.ocr[itemID] = text }
+        }
+
+        func setLink(_ text: String?, for itemID: ItemID) {
+            state.withLock { $0.link[itemID] = text }
+        }
+
+        func ocrText(for itemID: ItemID) -> String? {
+            state.withLock { $0.ocr[itemID] }
+        }
+
+        func linkText(for itemID: ItemID) -> String? {
+            state.withLock { $0.link[itemID] }
+        }
+
+        func matchingItemIDs(forWords words: [String]) -> Set<ItemID> {
+            matchingItemIDs(forWords: words, stage: .ocr)
+        }
+
+        func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
+            let foldedWords = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
+            guard !foldedWords.isEmpty else { return [] }
+            return state.withLock { current in
+                let source = stage == .ocr ? current.ocr : current.link
+                var matches: Set<ItemID> = []
+                for (id, text) in source {
+                    let folded = SearchTextFolding.fold(text)
+                    if foldedWords.allSatisfy({ folded.contains($0) }) {
+                        matches.insert(id)
+                    }
+                }
+                return matches
+            }
+        }
+    }
+
+    private final class MutableLicenseProvider: LicenseProviding {
+        let isConfigured: Bool
+        private struct State: Sendable {
+            var status: LicenseStatus
+            var observers: [UUID: @Sendable (LicenseStatus) -> Void] = [:]
+            var removedTokens: [UUID] = []
+        }
+        private let state: OSAllocatedUnfairLock<State>
+
+        init(isConfigured: Bool, status: LicenseStatus) {
+            self.isConfigured = isConfigured
+            self.state = OSAllocatedUnfairLock(initialState: State(status: status))
+        }
+
+        var status: LicenseStatus {
+            state.withLock(\.status)
+        }
+
+        var removedTokens: [UUID] {
+            state.withLock(\.removedTokens)
+        }
+
+        func setStatus(_ newStatus: LicenseStatus) {
+            let observers = state.withLock { state -> [@Sendable (LicenseStatus) -> Void] in
+                state.status = newStatus
+                return Array(state.observers.values)
+            }
+            for observer in observers {
+                observer(newStatus)
+            }
+        }
+
+        func addStatusObserver(_ observer: @escaping @Sendable (LicenseStatus) -> Void) -> UUID {
+            let token = UUID()
+            state.withLock { $0.observers[token] = observer }
+            return token
+        }
+
+        func removeStatusObserver(_ id: UUID) {
+            state.withLock { state in
+                state.observers.removeValue(forKey: id)
+                state.removedTokens.append(id)
+            }
+        }
+    }
+
+    private final class MutableStoreIndexer: StoreIndexing {
+        private struct State: Sendable {
+            var status: StoreIndexStatus
+            var observers: [UUID: @Sendable (StoreIndexStatus) -> Void] = [:]
+            var removedTokens: [UUID] = []
+        }
+        private let state: OSAllocatedUnfairLock<State>
+
+        init(status: StoreIndexStatus = .idle) {
+            self.state = OSAllocatedUnfairLock(initialState: State(status: status))
+        }
+
+        var currentStatus: StoreIndexStatus {
+            get async { state.withLock(\.status) }
+        }
+
+        var removedTokens: [UUID] {
+            state.withLock(\.removedTokens)
+        }
+
+        func setStatus(_ newStatus: StoreIndexStatus) {
+            let observers = state.withLock { state -> [@Sendable (StoreIndexStatus) -> Void] in
+                state.status = newStatus
+                return Array(state.observers.values)
+            }
+            for observer in observers {
+                observer(newStatus)
+            }
+        }
+
+        func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws {}
+        func pause() async {}
+        func resume() async {}
+        func stop() async {}
+
+        func addStatusObserver(_ observer: @escaping @Sendable (StoreIndexStatus) -> Void) -> UUID {
+            let token = UUID()
+            state.withLock { $0.observers[token] = observer }
+            return token
+        }
+
+        func removeStatusObserver(_ id: UUID) {
+            state.withLock { state in
+                state.observers.removeValue(forKey: id)
+                state.removedTokens.append(id)
+            }
+        }
+    }
+
+    private func renderContent(_ history: History, size: NSSize = NSSize(width: 680, height: 480)) async throws -> NSBitmapImageRep {
+        let hosting = NSHostingView(rootView: HistoryContent(history: history).frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(250))
+        let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        return bitmap
+    }
+
+    /// Counts pixels that differ between two equal-sized bitmaps within a vertical pixel row range (0 = top).
+    private func differingPixels(_ one: NSBitmapImageRep, _ other: NSBitmapImageRep, rows: Range<Int>? = nil) -> Int {
+        let rowRange = rows ?? (0..<one.pixelsHigh)
+        var count = 0
+        for y in rowRange {
+            for x in 0..<one.pixelsWide where one.colorAt(x: x, y: y) != other.colorAt(x: x, y: y) {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    @Test func unlicensedSearchDiscoveryNoteAppearsAcrossGridListAndZeroHitOnlyWhenEligible() async throws {
+        let temporary = try TemporaryStore()
+        let photo = temporary.directory.appending(path: "receipt.png")
+        try imageData(.png).write(to: photo)
+        let savedPhoto = try temporary.store.save(
+            Capture(content: .file(photo), pageTitle: "Grocery Receipt"),
+            reaction: reactions[0],
+            method: .drop,
+            date: start
+        )
+        try temporary.store.save(
+            Capture(content: .text("Plain note")),
+            reaction: reactions[0],
+            method: .clipboard,
+            date: start.addingTimeInterval(60)
+        )
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        #expect(HistoryContent.unlicensedSearchNote == "Text inside saved images, PDFs, and links is searchable with Pro.")
+
+        let unlicensed = MutableLicenseProvider(isConfigured: true, status: .unlicensed)
+        let licensed = MutableLicenseProvider(isConfigured: true, status: .licensed(edition: "Pro", email: "pro@example.com"))
+        let openSource = MutableLicenseProvider(isConfigured: false, status: .openSource)
+        let unconfiguredUnlicensed = MutableLicenseProvider(isConfigured: false, status: .unlicensed)
+
+        let history = History(store: temporary.store, catalog: catalog, license: unlicensed)
+        let licensedHistory = History(store: temporary.store, catalog: catalog, license: licensed)
+        let openHistory = History(store: temporary.store, catalog: catalog, license: openSource)
+        let unconfiguredHistory = History(store: temporary.store, catalog: catalog, license: unconfiguredUnlicensed)
+        #expect(history.items.count == 2 && savedPhoto.reactionIdentifier == reactions[0].id)
+        for instance in [history, licensedHistory, openHistory, unconfiguredHistory] {
+            _ = await instance.thumbnails.thumbnail(
+                of: temporary.store.fileURL(of: savedPhoto), side: ThumbnailView.side, scale: 2
+            )
+            _ = await instance.thumbnails.thumbnail(
+                of: temporary.store.fileURL(of: savedPhoto), side: ThumbnailView.rowSide, scale: 2
+            )
+        }
+
+        // Empty search text -> hidden.
+        #expect(!HistoryContent(history: history).showsUnlicensedSearchNote)
+
+        // .grid with matching search hit -> visible only for configured + unlicensed.
+        for instance in [history, licensedHistory, openHistory, unconfiguredHistory] {
+            instance.layout = .grid
+            instance.searchText = "Grocery"
+            #expect(instance.visibleItems.count == 1)
+        }
+        #expect(HistoryContent(history: history).showsUnlicensedSearchNote)
+        #expect(!HistoryContent(history: licensedHistory).showsUnlicensedSearchNote)
+        #expect(!HistoryContent(history: openHistory).showsUnlicensedSearchNote)
+        #expect(!HistoryContent(history: unconfiguredHistory).showsUnlicensedSearchNote)
+
+        let gridUnlicensed = try await renderContent(history)
+        let gridLicensed = try await renderContent(licensedHistory)
+        let gridOpenSource = try await renderContent(openHistory)
+        let gridUnconfigured = try await renderContent(unconfiguredHistory)
+        let footerBand = (gridUnlicensed.pixelsHigh - Int(60 * CGFloat(gridUnlicensed.pixelsHigh) / 480))..<gridUnlicensed.pixelsHigh
+        #expect(differingPixels(gridUnlicensed, gridLicensed, rows: footerBand) > 100)
+        #expect(differingPixels(gridLicensed, gridOpenSource) == 0)
+        #expect(differingPixels(gridLicensed, gridUnconfigured) == 0)
+
+        // .list with matching search hit -> visible only for configured + unlicensed.
+        for instance in [history, licensedHistory, openHistory] {
+            instance.layout = .list
+        }
+        #expect(HistoryContent(history: history).showsUnlicensedSearchNote)
+        let listUnlicensed = try await renderContent(history)
+        let listLicensed = try await renderContent(licensedHistory)
+        let listOpenSource = try await renderContent(openHistory)
+        #expect(differingPixels(listUnlicensed, listLicensed, rows: footerBand) > 100)
+        #expect(differingPixels(listLicensed, listOpenSource) == 0)
+
+        // Zero-hit search (ContentUnavailableView.search) -> visible only for configured + unlicensed.
+        for instance in [history, licensedHistory, openHistory] {
+            instance.searchText = "nonexistent-needle"
+            #expect(instance.visibleItems.isEmpty)
+        }
+        #expect(HistoryContent(history: history).showsUnlicensedSearchNote)
+        let emptyUnlicensed = try await renderContent(history)
+        let emptyLicensed = try await renderContent(licensedHistory)
+        let emptyOpenSource = try await renderContent(openHistory)
+        #expect(differingPixels(emptyUnlicensed, emptyLicensed, rows: footerBand) > 100)
+        #expect(differingPixels(emptyLicensed, emptyOpenSource) == 0)
+
+        // Live license activation hides the footer note immediately.
+        unlicensed.setStatus(.licensed(edition: "Pro", email: "pro@example.com"))
+        #expect(history.licenseStatus == .licensed(edition: "Pro", email: "pro@example.com"))
+        #expect(!HistoryContent(history: history).showsUnlicensedSearchNote)
+        let emptyAfterActivation = try await renderContent(history)
+        #expect(differingPixels(emptyAfterActivation, emptyLicensed) == 0)
+    }
+
+    @Test func unlicensedSearchDiscoveryNoteChecksForImagesLinksOrPDFsOnly() async throws {
+        // Store with only text and a video (not image/link/PDF) -> hidden.
+        let textAndVideoTemp = try TemporaryStore()
+        let video = textAndVideoTemp.directory.appending(path: "clip.mp4")
+        try Data([0, 0, 0, 0x18]).write(to: video)
+        try textAndVideoTemp.store.save(Capture(content: .file(video)), reaction: reactions[0], method: .drop, date: start)
+        try textAndVideoTemp.store.save(Capture(content: .text("text note")), reaction: reactions[0], method: .clipboard, date: start)
+
+        let unlicensed = MutableLicenseProvider(isConfigured: true, status: .unlicensed)
+        let licensed = MutableLicenseProvider(isConfigured: true, status: .licensed(edition: "Pro", email: nil))
+        let textVideoCatalog = ReactionCatalog(store: textAndVideoTemp.store, settings: textAndVideoTemp.settings)
+        let textVideoHistory = History(store: textAndVideoTemp.store, catalog: textVideoCatalog, license: unlicensed)
+        let textVideoLicensed = History(store: textAndVideoTemp.store, catalog: textVideoCatalog, license: licensed)
+        textVideoHistory.searchText = "missing"
+        textVideoLicensed.searchText = "missing"
+        #expect(!textVideoHistory.contents.hasEnrichableMedia)
+        #expect(!HistoryContent(history: textVideoHistory).showsUnlicensedSearchNote)
+        #expect(differingPixels(try await renderContent(textVideoHistory), try await renderContent(textVideoLicensed)) == 0)
+
+        // Store with a PDF only -> shown when searching while unlicensed.
+        let pdfTemp = try TemporaryStore()
+        let pdf = pdfTemp.directory.appending(path: "manual.PDF")
+        try Data("%PDF-1.4".utf8).write(to: pdf)
+        let savedPDF = try pdfTemp.store.save(Capture(content: .file(pdf)), reaction: reactions[0], method: .drop, date: start)
+        let pdfCatalog = ReactionCatalog(store: pdfTemp.store, settings: pdfTemp.settings)
+        let pdfHistory = History(store: pdfTemp.store, catalog: pdfCatalog, license: unlicensed)
+        let pdfLicensed = History(store: pdfTemp.store, catalog: pdfCatalog, license: licensed)
+        pdfHistory.searchText = "manual"
+        pdfLicensed.searchText = "manual"
+        #expect(pdfHistory.contents.hasEnrichableMedia)
+        #expect(HistoryContent(history: pdfHistory).showsUnlicensedSearchNote)
+        #expect(differingPixels(try await renderContent(pdfHistory), try await renderContent(pdfLicensed)) > 100)
+
+        // Removing the PDF clears hasEnrichableMedia and hides the note.
+        try pdfHistory.remove([savedPDF])
+        #expect(!pdfHistory.contents.hasEnrichableMedia)
+        #expect(!HistoryContent(history: pdfHistory).showsUnlicensedSearchNote)
+
+        // Store with a link only -> shown when searching while unlicensed.
+        let linkTemp = try TemporaryStore()
+        try linkTemp.store.save(
+            Capture(content: .link(URL(string: "https://example.com/guide")!)),
+            reaction: reactions[0],
+            method: .drop,
+            date: start
+        )
+        let linkCatalog = ReactionCatalog(store: linkTemp.store, settings: linkTemp.settings)
+        let linkHistory = History(store: linkTemp.store, catalog: linkCatalog, license: unlicensed)
+        let linkLicensed = History(store: linkTemp.store, catalog: linkCatalog, license: licensed)
+        linkHistory.searchText = "guide"
+        linkLicensed.searchText = "guide"
+        #expect(linkHistory.contents.hasEnrichableMedia)
+        #expect(HistoryContent(history: linkHistory).showsUnlicensedSearchNote)
+        #expect(differingPixels(try await renderContent(linkHistory), try await renderContent(linkLicensed)) > 100)
+    }
+
+    @Test func indexingProgressIndicatorRendersAcrossLayoutsWithoutLayoutJump() async throws {
+        let (temporary, _) = try storeOfNotes(2)
+        let indexer = MutableStoreIndexer(
+            status: StoreIndexStatus(
+                isIndexing: true,
+                catalogItemCount: 5,
+                ocrIndexedCount: 2,
+                pendingOCRCount: 3,
+                linkIndexedCount: 0,
+                pendingLinkCount: 0
+            )
+        )
+        let history = History(
+            store: temporary.store,
+            catalog: ReactionCatalog(store: temporary.store, settings: temporary.settings),
+            indexing: indexer
+        )
+        for _ in 0..<50 where !history.indexStatus.isIndexing {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(HistoryContent.indexingProgressText(for: history.indexStatus) == "Indexing 2/5…")
+
+        // In .grid, HistoryGridBar renders the progress without shifting the grid above it.
+        history.layout = .grid
+        let gridIndexing = try await renderContent(history)
+        // In .list, IndexingStatusPill renders as an overlay without shifting list rows.
+        history.layout = .list
+        let listIndexing = try await renderContent(history)
+
+        indexer.setStatus(
+            StoreIndexStatus(
+                isIndexing: false,
+                catalogItemCount: 5,
+                ocrIndexedCount: 5,
+                pendingOCRCount: 0,
+                linkIndexedCount: 0,
+                pendingLinkCount: 0
+            )
+        )
+        #expect(HistoryContent.indexingProgressText(for: history.indexStatus) == nil)
+        #expect(HistoryContent.indexingProgressText(for: StoreIndexStatus(isIndexing: true)) == "Indexing…")
+
+        let listIdle = try await renderContent(history)
+        history.layout = .grid
+        let gridIdle = try await renderContent(history)
+
+        let scale = CGFloat(gridIdle.pixelsHigh) / 480
+        let gridUpperBody = 0..<Int(400 * scale)
+        let gridBarBand = Int(440 * scale)..<gridIdle.pixelsHigh
+        #expect(differingPixels(gridIndexing, gridIdle, rows: gridUpperBody) == 0, "grid cells must not jump")
+        #expect(differingPixels(gridIndexing, gridIdle, rows: gridBarBand) > 20, "grid bar shows indexing indicator")
+
+        let listUpperRows = 0..<Int(360 * scale)
+        let listBottomCorner = Int(400 * scale)..<listIdle.pixelsHigh
+        #expect(differingPixels(listIndexing, listIdle, rows: listUpperRows) == 0, "list rows must not jump")
+        #expect(differingPixels(listIndexing, listIdle, rows: listBottomCorner) > 20, "list overlay shows indexing pill")
+    }
+
+    @Test func historyQueryInvalidatesOnEnrichmentGenerationAndLiveObservers() throws {
+        let temporary = try TemporaryStore()
+        let photo = temporary.directory.appending(path: "invoice.png")
+        try imageData(.png).write(to: photo)
+        let saved = try temporary.store.save(
+            Capture(content: .file(photo)),
+            reaction: reactions[0],
+            method: .drop,
+            date: start
+        )
+        let enrichment = MutableEnrichmentReader()
+        let license = MutableLicenseProvider(isConfigured: true, status: .unlicensed)
+        let indexer = MutableStoreIndexer()
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+
+        // Direct HistoryQuery cache invalidation when enrichmentGeneration changes.
+        let contents = HistoryContents(store: temporary.store, catalog: catalog)
+        let snapshot = temporary.store.snapshot(preparing: false)
+        contents.apply(snapshot, index: HistoryIndex(items: snapshot.items, externalReactionIDs: []))
+        let query = HistoryQuery(enrichment: enrichment)
+
+        #expect(query.visibleItems(
+            contents: contents, section: .all, searchText: "total",
+            layout: .grid, grouping: .day, sort: .newestFirst,
+            enrichmentGeneration: 0, licenseStatus: .unlicensed
+        ).isEmpty)
+
+        enrichment.setOCR("Invoice total $99", for: saved.id)
+        // Same enrichmentGeneration=0 serves cached empty result.
+        #expect(query.visibleItems(
+            contents: contents, section: .all, searchText: "total",
+            layout: .grid, grouping: .day, sort: .newestFirst,
+            enrichmentGeneration: 0, licenseStatus: .unlicensed
+        ).isEmpty)
+        // Bumping enrichmentGeneration invalidates query cache immediately.
+        #expect(query.visibleItems(
+            contents: contents, section: .all, searchText: "total",
+            layout: .grid, grouping: .day, sort: .newestFirst,
+            enrichmentGeneration: 1, licenseStatus: .unlicensed
+        ).map(\.id) == [saved.id])
+
+        // Live History observer updates bump enrichmentGeneration and refresh visibleItems.
+        let liveEnrichment = MutableEnrichmentReader()
+        do {
+            let activeHistory = History(
+                store: temporary.store,
+                catalog: catalog,
+                enrichment: liveEnrichment,
+                license: license,
+                indexing: indexer
+            )
+            activeHistory.searchText = "quarterly"
+            #expect(activeHistory.visibleItems.isEmpty)
+            #expect(activeHistory.enrichmentGeneration == 0)
+
+            liveEnrichment.setOCR("Quarterly report", for: saved.id)
+            // Toggling isIndexing without indexed count change updates status without bumping enrichmentGeneration.
+            indexer.setStatus(StoreIndexStatus(isIndexing: true, catalogItemCount: 1, ocrIndexedCount: 0, pendingOCRCount: 1))
+            #expect(activeHistory.indexStatus.isIndexing)
+            #expect(activeHistory.enrichmentGeneration == 0)
+
+            // Indexing count change bumps enrichmentGeneration and refreshes search results live.
+            indexer.setStatus(StoreIndexStatus(isIndexing: false, catalogItemCount: 1, ocrIndexedCount: 1, pendingOCRCount: 0))
+            #expect(activeHistory.enrichmentGeneration == 1)
+            #expect(activeHistory.visibleItems.map(\.id) == [saved.id])
+
+            // License activation bumps enrichmentGeneration too.
+            license.setStatus(.licensed(edition: "Pro", email: "user@example.com"))
+            #expect(activeHistory.licenseStatus == .licensed(edition: "Pro", email: "user@example.com"))
+            #expect(activeHistory.enrichmentGeneration == 2)
+
+            // Link indexed count change also bumps enrichmentGeneration.
+            indexer.setStatus(StoreIndexStatus(isIndexing: false, catalogItemCount: 1, ocrIndexedCount: 1, linkIndexedCount: 1))
+            #expect(activeHistory.enrichmentGeneration == 3)
+        }
+
+        // Deinit cleans up observer registrations.
+        #expect(license.removedTokens.count == 1)
+        #expect(indexer.removedTokens.count == 1)
+    }
+
+    @Test func incrementalHistoryContentsApplyingMatchesFullHistoryIndexParity() throws {
+        let temporary = try TemporaryStore()
+        let externalRecord = Item(
+            id: "x-like/2027-01-15 00.00 post.webloc",
+            reactionIdentifier: "x-like",
+            payload: .link(URL(string: "https://x.com/NASA/status/1")!),
+            provenance: Provenance(
+                method: .externalReaction,
+                externalReaction: ExternalReaction.likeOnX.rawValue,
+                pageURL: URL(string: "https://x.com/NASA/status/1"),
+                pageTitle: "NASA on X"
+            ),
+            captureDate: start
+        )
+        let sessionItem1 = Item(
+            id: "like/2027-01-15 00.05 first.txt",
+            reactionIdentifier: "like",
+            payload: .text("Café résumé first"),
+            provenance: Provenance(method: .clipboard, pageURL: URL(string: "https://www.Example.com/one")),
+            captureDate: start.addingTimeInterval(5 * 60)
+        )
+        let sessionItem2 = Item(
+            id: "like/2027-01-15 00.25 second.pdf",
+            reactionIdentifier: "like",
+            payload: .file(fileName: "second.pdf"),
+            provenance: Provenance(method: .drop, title: "Second Report"),
+            captureDate: start.addingTimeInterval(25 * 60)
+        )
+        let sessionItem3 = Item(
+            id: "star/2027-01-15 00.45 third.png",
+            reactionIdentifier: "star",
+            payload: .image(fileName: "third.png"),
+            provenance: Provenance(method: .browserExtension, pageURL: URL(string: "https://x.com/post")),
+            captureDate: start.addingTimeInterval(45 * 60)
+        )
+        let archivedItem = Item(
+            id: "heart/2027-01-15 02.00 imported.webloc",
+            reactionIdentifier: "heart",
+            payload: .link(URL(string: "https://swift.org")!),
+            provenance: Provenance(method: .archiveImport, title: "Swift.org"),
+            captureDate: start.addingTimeInterval(120 * 60)
+        )
+
+        let externalReaction = Reaction(
+            id: "x-like",
+            emoji: "🤍",
+            title: "Liked on X",
+            icon: ReactionIcon(name: "brand-x", tint: .gray),
+            folderName: "x-like",
+            externalIdentifier: ExternalReaction.likeOnX.rawValue
+        )
+        let groups = [ReactionGroup(id: "g-social", members: ["x-like", "star"])]
+        let initialItems = [archivedItem, sessionItem3, sessionItem2, sessionItem1, externalRecord]
+        let snapshot = StoreSnapshot(
+            reactions: reactions + [externalReaction],
+            groups: groups,
+            items: initialItems
+        )
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings, snapshot: snapshot)
+        let contents = HistoryContents(store: temporary.store, catalog: catalog)
+        contents.apply(snapshot, index: HistoryIndex(items: initialItems, externalReactionIDs: ["x-like"]))
+
+        func assertParity(file: StaticString = #filePath, line: UInt = #line) {
+            let actual = contents.index
+            let expected = HistoryIndex(items: actual.items, externalReactionIDs: actual.externalReactionIDs)
+            #expect(actual.items == expected.items)
+            #expect(actual.listedItems == expected.listedItems)
+            #expect(actual.itemsByID == expected.itemsByID)
+            #expect(actual.countsByReaction == expected.countsByReaction)
+            #expect(actual.countsByKind == expected.countsByKind)
+            #expect(actual.sites == expected.sites)
+            #expect(actual.siteCounts == expected.siteCounts)
+            #expect(actual.sessionsByID == expected.sessionsByID)
+            #expect(actual.searchableTextByID == expected.searchableTextByID)
+            #expect(actual.foldedSearchableTextByID == expected.foldedSearchableTextByID)
+            #expect(actual.titlesByID == expected.titlesByID)
+
+            let sections: [HistorySection] = [
+                .all,
+                .reaction("like"),
+                .reaction("star"),
+                .reaction("x-like"),
+                .group("g-social"),
+                .kind(.images),
+                .kind(.links),
+                .kind(.text),
+                .kind(.files),
+                .site("x.com"),
+                .site("example.com"),
+                .site("swift.org"),
+            ]
+            for section in sections {
+                #expect(actual.items(in: section, groups: groups) == expected.items(in: section, groups: groups))
+                #expect(actual.count(in: section, groups: groups) == expected.count(in: section, groups: groups))
+            }
+        }
+
+        assertParity()
+
+        // 1. Move an item between reactions (1-to-1 session remap path).
+        let movedSessionItem1 = Item(
+            id: "star/2027-01-15 00.05 first.txt",
+            reactionIdentifier: "star",
+            payload: sessionItem1.payload,
+            provenance: sessionItem1.provenance,
+            captureDate: sessionItem1.captureDate
+        )
+        contents.applying(removedIDs: [sessionItem1.id], addedItems: [movedSessionItem1])
+        assertParity()
+
+        // 2. Remove middle bridge item (splits the 0..45 min session into two sessions).
+        contents.applying(removedIDs: [sessionItem2.id], addedItems: [])
+        assertParity()
+
+        // 3. Re-add PDF item (merges sessions back together & restores pdfItemCount).
+        contents.applying(removedIDs: [], addedItems: [sessionItem2])
+        #expect(contents.hasEnrichableMedia)
+        assertParity()
+
+        // 4. File an external reaction record into a button reaction (hides external record from listedItems).
+        let filedCopy = Item(
+            id: "star/2027-01-15 00.00 post.webloc",
+            reactionIdentifier: "star",
+            payload: externalRecord.payload,
+            provenance: externalRecord.provenance,
+            captureDate: externalRecord.captureDate
+        )
+        contents.applying(removedIDs: [], addedItems: [filedCopy])
+        #expect(!contents.listedItems.contains(externalRecord))
+        assertParity()
+
+        // 5. Undo the filed copy (reveals external record again).
+        contents.applying(removedIDs: [filedCopy.id], addedItems: [])
+        #expect(contents.listedItems.contains(externalRecord))
+        assertParity()
+    }
+
+    @Test func setStoreLoadsOffMainAsynchronouslyAndIgnoresStaleCompletions() async throws {
+        let storeA = try TemporaryStore()
+        let storeB = try TemporaryStore()
+        let storeC = try TemporaryStore()
+
+        try storeA.store.save(Capture(content: .text("in A")), reaction: reactions[0], method: .drop, date: start)
+        for index in 0..<8 {
+            try storeB.store.save(
+                Capture(content: .text("in B \(index)")),
+                reaction: reactions[0],
+                method: .drop,
+                date: start.addingTimeInterval(Double(index))
+            )
+        }
+        try storeC.store.save(Capture(content: .text("in C")), reaction: reactions[1], method: .drop, date: start)
+
+        let history = History(store: storeA.store)
+        #expect(texts(history.items) == ["in A"])
+
+        // Rapidly switch A -> B -> C; B's scan must never overwrite C.
+        history.setStore(storeB.store)
+        #expect(history.items.isEmpty)
+        history.setStore(storeC.store)
+        #expect(history.store.rootDirectory == storeC.store.rootDirectory)
+
+        for _ in 0..<100 where history.items.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Let any slower B scan finish to prove it does not overwrite C.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(history.store.rootDirectory == storeC.store.rootDirectory)
+        #expect(texts(history.items) == ["in C"])
     }
 }
