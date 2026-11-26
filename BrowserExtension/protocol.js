@@ -107,10 +107,13 @@ export function reactionFace(reaction, doc = globalThis.document) {
   return symbol;
 }
 
-/** Messages sent by `captureBar.js` to load reactions, save candidates, and mute hosts. */
+/** Messages sent between `captureBar.js` and the service worker. */
 export const CAPTURE_BAR_REACTIONS_MESSAGE_TYPE = "capture-bar-reactions";
 export const CAPTURE_BAR_SAVE_MESSAGE_TYPE = "capture-bar-save";
 export const CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE = "capture-bar-hide-host";
+export const CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE = "capture-bar-open-keyboard";
+export const OPEN_CAPTURE_BAR_COMMAND = "open-capture-bar";
+export const CAPTURE_BAR_INJECTION_FILES = ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"];
 
 /**
  * Every context menu item to create for the given reactions, parents before their
@@ -310,7 +313,7 @@ export function captureBarScript(manifest) {
     id: CAPTURE_BAR_SCRIPT_IDENTIFIER,
     matches: ALL_SITES,
     excludeMatches: bundledSiteMatches(manifest),
-    js: ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"],
+    js: [...CAPTURE_BAR_INJECTION_FILES],
     runAt: "document_idle",
   };
 }

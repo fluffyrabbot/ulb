@@ -7,7 +7,9 @@ import { imageBehindLink } from "./imageBehindLink.js";
 import {
   ALL_SITES,
   CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
+  CAPTURE_BAR_INJECTION_FILES,
   CAPTURE_BAR_MENUS,
+  CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE,
   CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
   CAPTURE_BAR_SAVE_MESSAGE_TYPE,
   CAPTURE_BAR_SCRIPT_IDENTIFIER,
@@ -21,6 +23,7 @@ import {
   MAXIMUM_COPY_COUNT,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
+  OPEN_CAPTURE_BAR_COMMAND,
   PAGE_COPY_MESSAGE_TYPE,
   PAGE_COPY_SCRIPT_IDENTIFIER,
   POSTS_SEEN_MESSAGE_TYPE,
@@ -660,4 +663,36 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   const target = menuItemTarget(info.menuItemId);
   if (!target) return;
   await trackInFlight(saveFromMenuClick(info, tab, target));
+});
+
+/** Opens the pointer capture bar in `tab` via keyboard shortcut, injecting on demand via `activeTab` when absent. */
+async function openCaptureBarInTab(tab) {
+  if (!tab?.id || tab.incognito || !isWebAddress(tab.url)) return { ok: false };
+  const openMessage = { type: CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE };
+  try {
+    const reply = await api.tabs.sendMessage(tab.id, openMessage);
+    if (reply?.ok) return reply;
+  } catch {
+    // Content script is not yet injected in this tab; inject on demand using temporary `activeTab` permission.
+  }
+  try {
+    await api.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: CAPTURE_BAR_INJECTION_FILES,
+    });
+    return (await api.tabs.sendMessage(tab.id, openMessage)) ?? { ok: false };
+  } catch (error) {
+    console.warn("Could not open keyboard capture bar:", error);
+    return { ok: false };
+  }
+}
+
+api.commands?.onCommand?.addListener(async (command) => {
+  if (command !== OPEN_CAPTURE_BAR_COMMAND) return;
+  try {
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    await openCaptureBarInTab(tab);
+  } catch (error) {
+    console.warn("Keyboard capture bar command failed:", error);
+  }
 });

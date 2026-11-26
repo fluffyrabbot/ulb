@@ -12,6 +12,7 @@
     api,
     CAPTURE_BAR_DEFAULTS,
     CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
+    CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE,
     CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
     CAPTURE_BAR_SAVE_MESSAGE_TYPE,
     CAPTURE_BAR_SETTING_KEY,
@@ -19,7 +20,7 @@
     normalizeHost,
     reactionFace,
   } = globalThis.universalLikeButtonCommon;
-  const { resolveCandidates } = globalThis.universalLikeButtonCaptureDetectors;
+  const { resolveCandidates, resolveKeyboardCandidates } = globalThis.universalLikeButtonCaptureDetectors;
 
   if (api.extension?.inIncognitoContext) return;
   const isLive = () => Boolean(api.runtime?.id);
@@ -250,33 +251,39 @@
    * Chromium flips its native OS context menu leftward), aligning the reaction strip with
    * the pointer vertically and clamping inside the viewport.
    */
-  function place(bar, group, x, y) {
+  function place(bar, group, x, y, placementHint = "pointer") {
     bar.style.left = "0px";
     bar.style.top = "0px";
     const { width, height } = bar.getBoundingClientRect();
     const right = document.documentElement.clientWidth;
     const bottom = document.documentElement.clientHeight;
-    const nearRightEdge = right >= NATIVE_MENU_WIDTH + 120 && right - x < NATIVE_MENU_WIDTH;
     const reactionsOffset = group ? group.offsetTop : 0;
 
     let left;
     let top;
-    if (nearRightEdge) {
+    if (placementHint === "center") {
       left = Math.max(MARGIN, Math.min(x - width / 2, right - MARGIN - width));
-      const aboveTop = y - MARGIN - height;
-      if (aboveTop >= MARGIN) {
-        top = aboveTop;
-        bar.dataset.placement = "above";
-      } else {
-        top = Math.max(MARGIN, Math.min(y + MARGIN, bottom - MARGIN - height));
-        bar.dataset.placement = "below";
-      }
-    } else {
-      left = x - MARGIN - width;
-      if (left < MARGIN) left = x + MARGIN;
-      left = Math.max(MARGIN, Math.min(left, right - MARGIN - width));
       top = Math.max(MARGIN, Math.min(y - reactionsOffset - CELL_SIZE / 2, bottom - MARGIN - height));
-      bar.dataset.placement = left + width <= x ? "left" : "right";
+      bar.dataset.placement = "center";
+    } else {
+      const nearRightEdge = right >= NATIVE_MENU_WIDTH + 120 && right - x < NATIVE_MENU_WIDTH;
+      if (nearRightEdge) {
+        left = Math.max(MARGIN, Math.min(x - width / 2, right - MARGIN - width));
+        const aboveTop = y - MARGIN - height;
+        if (aboveTop >= MARGIN) {
+          top = aboveTop;
+          bar.dataset.placement = "above";
+        } else {
+          top = Math.max(MARGIN, Math.min(y + MARGIN, bottom - MARGIN - height));
+          bar.dataset.placement = "below";
+        }
+      } else {
+        left = x - MARGIN - width;
+        if (left < MARGIN) left = x + MARGIN;
+        left = Math.max(MARGIN, Math.min(left, right - MARGIN - width));
+        top = Math.max(MARGIN, Math.min(y - reactionsOffset - CELL_SIZE / 2, bottom - MARGIN - height));
+        bar.dataset.placement = left + width <= x ? "left" : "right";
+      }
     }
     bar.style.left = `${left}px`;
     bar.style.top = `${top}px`;
@@ -296,10 +303,13 @@
     }
   }
 
-  function open(candidates, x, y) {
+  function open(candidates, x, y, { focusFirstReaction = false, placementHint = "pointer" } = {}) {
     close();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     let activeIndex = 0;
     const activeCandidate = () => candidates[activeIndex];
+    let renderedButtons = [];
+    let focusedOnce = false;
 
     const host = document.createElement("universal-like-button-bar");
     const root = host.attachShadow({ mode: "open" });
@@ -341,7 +351,7 @@
           activeIndex = index;
           bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
           renderCandidates();
-          place(bar, group, x, y);
+          place(bar, group, x, y, placementHint);
         });
         candidateGroup.append(chip);
       });
@@ -389,7 +399,7 @@
     const showMessage = (text, kind = "information") => {
       message.textContent = text;
       message.dataset.kind = kind;
-      place(bar, group, x, y);
+      place(bar, group, x, y, placementHint);
     };
 
     const onPointerDown = (event) => {
@@ -398,15 +408,17 @@
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         close();
+        if (focusFirstReaction && previousFocus?.isConnected) {
+          previousFocus.focus({ preventScroll: true });
+        }
         return;
       }
       if (!event.isTrusted || !event.composedPath().includes(host)) return;
       if (/^[1-9]$/.test(event.key)) {
-        const buttons = [...group.querySelectorAll("button")];
-        const chosen = buttons[Number(event.key) - 1];
-        if (chosen && !chosen.disabled) {
+        const entry = renderedButtons[Number(event.key) - 1];
+        if (entry && !entry.button.disabled) {
           event.preventDefault();
-          chosen.click();
+          save(entry.reaction, entry.button);
         }
       }
     };
@@ -466,6 +478,7 @@
     };
 
     const fill = (list) => {
+      renderedButtons = [];
       for (const reaction of list) {
         const button = document.createElement("button");
         button.type = "button";
@@ -475,10 +488,15 @@
         button.addEventListener("click", (event) => {
           if (event.isTrusted) save(reaction, button);
         });
+        renderedButtons.push({ reaction, button });
         group.append(button);
       }
       arrange(bar, group);
-      place(bar, group, x, y);
+      place(bar, group, x, y, placementHint);
+      if (focusFirstReaction && !focusedOnce && renderedButtons.length > 0) {
+        focusedOnce = true;
+        renderedButtons[0].button.focus({ preventScroll: true });
+      }
     };
 
     const cached = reactions;
@@ -503,7 +521,7 @@
       if (!changed) {
         if (turned) {
           arrange(bar, group);
-          place(bar, group, x, y);
+          place(bar, group, x, y, placementHint);
         }
         return;
       }
@@ -525,4 +543,17 @@
     else close();
   };
   window.addEventListener("contextmenu", onContextMenu, { capture: true, passive: true });
+
+  api.runtime?.onMessage?.addListener?.((message, _sender, sendResponse) => {
+    if (!isLive()) return;
+    if (message?.type !== CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE) return;
+    const resolved = resolveKeyboardCandidates(configuration);
+    if (resolved.candidates.length > 0) {
+      open(resolved.candidates, resolved.x, resolved.y, { focusFirstReaction: true, placementHint: "center" });
+      sendResponse?.({ ok: true, count: resolved.candidates.length });
+    } else {
+      sendResponse?.({ ok: false });
+    }
+    return true;
+  });
 })();

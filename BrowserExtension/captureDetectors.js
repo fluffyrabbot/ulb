@@ -384,22 +384,78 @@
     return dataLang ? collapsed(dataLang) : "";
   }
 
-  /** Semantic unselected blocks: `<pre>` code, `<blockquote>`, embedded `<iframe>`, generic `<article>` card. */
+  /** Wraps code in a Markdown fence longer than any backtick run inside `code`. */
+  function formatFencedCode(code, language = "") {
+    let longestRun = 0;
+    for (const match of code.matchAll(/`+/g)) {
+      if (match[0].length > longestRun) longestRun = match[0].length;
+    }
+    const fence = "`".repeat(Math.max(3, longestRun + 1));
+    const info = collapsed(language);
+    return `${fence}${info}\n${code}\n${fence}`;
+  }
+
+  /** Extracts quote text and optional citation from a `<blockquote>` and enclosing `<figure>`. */
+  function extractBlockquote(blockquote) {
+    const raw = (blockquote.innerText ?? blockquote.textContent ?? "").trim();
+    if (!raw) return null;
+
+    const citeAttr = blockquote.getAttribute("cite");
+    const parsedCite = citeAttr ? parseURL(citeAttr, document.baseURI) : null;
+    let citeURL = parsedCite && isWebAddress(parsedCite.href) ? parsedCite.href : null;
+
+    const innerCite = blockquote.querySelector("footer, cite");
+    const figureCite = !innerCite ? blockquote.closest("figure")?.querySelector("figcaption") : null;
+    const citationElement = innerCite ?? figureCite ?? null;
+
+    let body = raw;
+    let citationLabel = "";
+    if (citationElement) {
+      const citationRaw = (citationElement.innerText ?? citationElement.textContent ?? "").trim();
+      citationLabel = collapsed(citationRaw).replace(/^[\u2014\u2013-]+\s*/, "");
+      if (innerCite && citationRaw && body.endsWith(citationRaw)) {
+        const stripped = body.slice(0, body.length - citationRaw.length).trim();
+        if (stripped) body = stripped;
+      }
+      if (!citeURL) {
+        const link = citationElement.querySelector("a[href]");
+        const linkURL = link ? parseURL(link.getAttribute("href"), document.baseURI) : null;
+        if (linkURL && isWebAddress(linkURL.href)) citeURL = linkURL.href;
+      }
+    }
+
+    let formatted = body;
+    if (citationLabel && citeURL) formatted = `${body}\n— ${citationLabel} (${citeURL})`;
+    else if (citationLabel) formatted = `${body}\n— ${citationLabel}`;
+    else if (citeURL) formatted = `${body}\n— ${citeURL}`;
+
+    return {
+      text: formatted,
+      detail: citationLabel ? shortened(citationLabel, 24) : wordCountDetail(body),
+      title: citationLabel
+        ? `Quote by ${shortened(citationLabel, 120)}`
+        : (document.title ? `Quote — ${collapsed(document.title)}` : "Quote"),
+    };
+  }
+
+  const ARTICLE_CARD_SELECTOR = "article, [itemscope][itemtype*='Article'], [itemscope][itemtype*='BlogPosting'], [itemscope][itemtype*='NewsArticle']";
+
+  /** Semantic unselected blocks: `<pre>` fenced code, `<blockquote>` with citations, `<iframe>`, `<article>` / Schema.org cards. */
   function blockCandidatesAt(path, hasSitePost) {
     const results = [];
     const pre = path.find((node) => node instanceof Element && node.localName === "pre");
     if (pre) {
-      const text = (pre.innerText ?? pre.textContent ?? "").trim();
-      if (text) {
+      const code = (pre.innerText ?? pre.textContent ?? "").trim();
+      if (code) {
         const language = codeLanguageOf(pre);
-        const lines = text.split(/\r?\n/).length;
+        const lines = code.split(/\r?\n/).length;
         results.push({
           family: "blocks",
           kind: "text",
           source: "generic",
           label: "Code",
           detail: language || (lines === 1 ? "1 line" : `${lines} lines`),
-          text,
+          text: formatFencedCode(code, language),
           title: language
             ? `${language} snippet${document.title ? ` — ${collapsed(document.title)}` : ""}`
             : (document.title ? `Code — ${collapsed(document.title)}` : "Code snippet"),
@@ -409,16 +465,16 @@
 
     const blockquote = path.find((node) => node instanceof Element && node.localName === "blockquote");
     if (blockquote) {
-      const text = (blockquote.innerText ?? blockquote.textContent ?? "").trim();
-      if (text) {
+      const quote = extractBlockquote(blockquote);
+      if (quote) {
         results.push({
           family: "blocks",
           kind: "text",
           source: "generic",
           label: "Quote",
-          detail: wordCountDetail(text),
-          text,
-          title: document.title ? `Quote — ${collapsed(document.title)}` : "Quote",
+          detail: quote.detail,
+          text: quote.text,
+          title: quote.title,
         });
       }
     }
@@ -437,12 +493,18 @@
     }
 
     if (!hasSitePost) {
-      const article = path.find((node) => node instanceof Element && node.localName === "article");
+      const article = path.find((node) => node instanceof Element && node.matches(ARTICLE_CARD_SELECTOR));
       if (article) {
-        const headingLink = article.querySelector("h1 a[href], h2 a[href], h3 a[href], a[rel='bookmark'][href]");
-        const href = headingLink ? parseURL(headingLink.getAttribute("href"), document.baseURI)?.href : null;
+        const cardLink = article.querySelector(
+          "a[itemprop='url'][href], a[rel='bookmark'][href], h1 a[href], h2 a[href], h3 a[href], header a[href]",
+        );
+        const href = cardLink ? parseURL(cardLink.getAttribute("href"), document.baseURI)?.href : null;
         if (href && isWebAddress(href) && href !== location.href) {
-          const headingText = collapsed(headingLink.textContent) || collapsed(headingLink.getAttribute("aria-label"));
+          const headline =
+            collapsed(article.querySelector("[itemprop='headline']")?.textContent) ||
+            collapsed(cardLink.textContent) ||
+            collapsed(article.querySelector("h1, h2, h3")?.textContent) ||
+            collapsed(cardLink.getAttribute("aria-label"));
           results.push({
             family: "posts-and-cards",
             kind: "link",
@@ -450,7 +512,7 @@
             label: "Article",
             detail: hostDetail(href),
             address: href,
-            title: headingText ? shortened(headingText, 200) : undefined,
+            title: headline ? shortened(headline, 200) : undefined,
           });
         }
       }
@@ -461,7 +523,9 @@
 
   function pageCandidate() {
     if (!isWebAddress(location.href)) return null;
-    const ogTitle = collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content"));
+    const ogTitle =
+      collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
+      collapsed(document.querySelector("meta[name='twitter:title']")?.getAttribute("content"));
     const title = ogTitle || collapsed(document.title) || undefined;
     return {
       family: "page",
@@ -565,7 +629,14 @@
       if (!post && extractor.identifier === "github") {
         post = document.body;
       } else if (!post && extractor.identifier === "youtube") {
-        post = document.querySelector(extractor.postSelector);
+        const inComments = path.some(
+          (node) =>
+            node instanceof Element &&
+            node.closest?.("ytd-comments, ytd-comment-view-model, ytd-comment-thread-renderer"),
+        );
+        if (!inComments) {
+          post = document.querySelector(extractor.postSelector);
+        }
       }
       if (!post) continue;
       const extracted = extractor.extractPost(post);
@@ -574,9 +645,16 @@
       if (extractor.identifier === "bluesky") {
         const pointedImage =
           path.find((el) => el instanceof HTMLImageElement) ??
-          document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement);
-        if (pointedImage?.src?.startsWith("https://cdn.bsky.app/img/feed_thumbnail/")) {
-          const fullSize = "https://cdn.bsky.app/img/feed_fullsize/" + pointedImage.src.slice("https://cdn.bsky.app/img/feed_thumbnail/".length);
+          document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement) ??
+          smallestAt([...post.querySelectorAll("img")].filter(isVisibleElement), x, y);
+        const pointedSrc = pointedImage?.currentSrc || pointedImage?.src || "";
+        if (
+          pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/") ||
+          pointedSrc.startsWith("https://cdn.bsky.app/img/feed_fullsize/")
+        ) {
+          const fullSize = pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/")
+            ? "https://cdn.bsky.app/img/feed_fullsize/" + pointedSrc.slice("https://cdn.bsky.app/img/feed_thumbnail/".length)
+            : pointedSrc;
           candidates.push({
             family: "media",
             kind: "image",
@@ -608,7 +686,8 @@
         if (Array.isArray(extracted.media) && extracted.media.length === 1 && extracted.media[0].kind === "image") {
           const pointedImage =
             path.find((el) => el instanceof HTMLImageElement) ??
-            document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement);
+            document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement) ??
+            smallestAt([...post.querySelectorAll("img")].filter(isVisibleElement), x, y);
           if (pointedImage) {
             candidates.push({
               family: "media",
@@ -794,9 +873,100 @@
     return rankCandidates([...siteCandidates, ...generic], config);
   }
 
+  function ancestorPathOf(node) {
+    const path = [];
+    let current = node instanceof Element ? node : node?.parentElement ?? null;
+    while (current) {
+      path.push(current);
+      current = current.parentElement ?? current.getRootNode?.()?.host ?? null;
+    }
+    return path;
+  }
+
+  function clampedAnchor(box) {
+    const width = document.documentElement.clientWidth || window.innerWidth || 1024;
+    const height = document.documentElement.clientHeight || window.innerHeight || 768;
+    if (box && area(box) > 0 && box.bottom >= 0 && box.top <= height && box.right >= 0 && box.left <= width) {
+      return {
+        x: Math.round(Math.max(24, Math.min(box.left + box.width / 2, width - 24))),
+        y: Math.round(Math.max(24, Math.min(box.top + box.height / 2, height - 24))),
+      };
+    }
+    return { x: Math.round(width / 2), y: Math.round(height / 2) };
+  }
+
+  /**
+   * Resolves candidates and an anchor point for an explicit keyboard shortcut invocation.
+   * Targets the active selection first, then the focused element (including links, media,
+   * semantic blocks, and site posts), and always falls back to the current page.
+   */
+  function resolveKeyboardCandidates(rawConfig) {
+    const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
+    const selection = document.getSelection();
+    const selectedText = selection && !selection.isCollapsed ? selection.toString().trim() : "";
+
+    let anchorNode = null;
+    let anchorRect = null;
+    const generic = [];
+
+    if (selectedText) {
+      generic.push({
+        family: "selection",
+        kind: "text",
+        source: "generic",
+        label: "Selection",
+        detail: wordCountDetail(selectedText),
+        text: selectedText,
+      });
+      if (selection.rangeCount > 0) {
+        anchorRect = selection.getRangeAt(0).getBoundingClientRect();
+      }
+      anchorNode = selection.anchorNode;
+    } else if (
+      document.activeElement &&
+      document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement
+    ) {
+      anchorNode = document.activeElement;
+      anchorRect = anchorNode.getBoundingClientRect?.() ?? null;
+    } else {
+      anchorNode = document.body ?? document.documentElement;
+    }
+
+    const { x, y } = clampedAnchor(anchorRect);
+    const path = ancestorPathOf(anchorNode);
+    const editable = !selectedText && isEditablePath(path);
+
+    const siteCandidates = editable ? [] : siteCandidatesAt({ clientX: x, clientY: y }, path, x, y);
+    const hasSiteMedia = siteCandidates.some((candidate) => candidate.family === "media");
+    const hasSitePost = siteCandidates.some((candidate) => candidate.family === "posts-and-cards");
+
+    if (!editable) {
+      if (!hasSiteMedia && anchorNode instanceof Element && anchorNode !== document.body && anchorNode !== document.documentElement) {
+        const media = mediaCandidateAt(x, y, path);
+        if (media) generic.push(media);
+      }
+      const link = linkCandidateAt(path);
+      if (link) generic.push(link);
+      generic.push(...blockCandidatesAt(path, hasSitePost));
+    }
+
+    const page = pageCandidate();
+    if (page) generic.push(page);
+
+    const combined = [...siteCandidates, ...generic];
+    let ranked = rankCandidates(combined, config);
+    if (ranked.length === 0) {
+      ranked = rankCandidates(combined, CAPTURE_BAR_DEFAULTS);
+    }
+    return { candidates: ranked, x, y };
+  }
+
   globalThis.universalLikeButtonCaptureDetectors = {
     isEditablePath,
     bestImageAddress,
+    formatFencedCode,
+    extractBlockquote,
     selectionCandidateAt,
     mediaCandidateAt,
     linkCandidateAt,
@@ -805,6 +975,7 @@
     siteCandidatesAt,
     rankCandidates,
     resolveCandidates,
+    resolveKeyboardCandidates,
     normalizeHost,
   };
 })();

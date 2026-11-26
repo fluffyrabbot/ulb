@@ -6,6 +6,7 @@ import {
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
+  OPEN_CAPTURE_BAR_COMMAND,
   PAGE_COPY_MESSAGE_TYPE,
   bundledSiteMatches,
   captureBarScript,
@@ -362,6 +363,8 @@ test("the manifest's standing site access bundles the capture bar across all six
   const pinterest = manifest.content_scripts.at(-1).matches;
   assert.ok(pinterest.includes("https://*.pinterest.com/*") && pinterest.includes("https://pinterest.co.uk/*"));
   assert.ok(pinterest.every((pattern) => /^https:\/\/(\*\.)?pinterest\.[a-z]{2,3}(\.[a-z]{2})?\/\*$/.test(pattern)));
+  assert.ok(manifest.commands?.[OPEN_CAPTURE_BAR_COMMAND]?.description);
+  assert.ok(manifest.commands?.[OPEN_CAPTURE_BAR_COMMAND]?.suggested_key?.default);
 });
 
 test("a like a page reports becomes a request to record it, and one taken back a request to withdraw it", () => {

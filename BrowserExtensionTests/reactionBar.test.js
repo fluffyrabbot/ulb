@@ -49,7 +49,16 @@ const ARTICLE_PAGE = `<!doctype html>
 <p><a id="link" href="/next">The next article</a></p>
 <p id="words">Words worth keeping, said plainly.</p>
 <pre id="snippet"><code class="language-swift">let answer = 42</code></pre>
+<pre id="fenced-snippet"><code class="language-markdown">Use \`\`\`js for blocks</code></pre>
 <blockquote id="quote">Simple things should be simple.</blockquote>
+<figure id="cited-figure">
+  <blockquote id="cited-quote" cite="https://example.com/alan-kay">Simple things should be simple, complex things should be possible.</blockquote>
+  <figcaption>— Alan Kay</figcaption>
+</figure>
+<div id="article-card" itemscope itemtype="https://schema.org/Article">
+  <h2 itemprop="headline"><a itemprop="url" href="/deep-dive">Deep Dive into Local Archives</a></h2>
+  <p id="card-body">A summary inside an article card.</p>
+</div>
 <p id="plain">Words no one selected.</p>
 <input id="field" value="Typed">
 <script>
@@ -280,7 +289,7 @@ test("a link preserves its visible label as title, and linked images let you swi
   }
 });
 
-test("selected text, code blocks, and blockquotes are saved as text with contextual titles", { skip }, async () => {
+test("selected text, fenced code blocks, cited blockquotes, and article cards are saved with rich context", { skip }, async () => {
   await standIn();
   const article = await openArticle();
   try {
@@ -298,13 +307,30 @@ test("selected text, code blocks, and blockquotes are saved as text with context
     await article.evaluate(() => getSelection().removeAllRanges());
     const codeRequest = await saveWithLove(article, "#snippet", "Save code with reaction");
     assert.equal(codeRequest.kind, "text");
-    assert.equal(codeRequest.text, "let answer = 42");
+    assert.equal(codeRequest.text, "```swift\nlet answer = 42\n```");
     assert.equal(codeRequest.title, "swift snippet — An article");
+
+    const nestedFenceRequest = await saveWithLove(article, "#fenced-snippet", "Save code with reaction");
+    assert.equal(nestedFenceRequest.kind, "text");
+    assert.equal(nestedFenceRequest.text, "````markdown\nUse ```js for blocks\n````");
 
     const quoteRequest = await saveWithLove(article, "#quote", "Save quote with reaction");
     assert.equal(quoteRequest.kind, "text");
     assert.equal(quoteRequest.text, "Simple things should be simple.");
     assert.equal(quoteRequest.title, "Quote — An article");
+
+    const citedQuoteRequest = await saveWithLove(article, "#cited-quote", "Save quote with reaction");
+    assert.equal(citedQuoteRequest.kind, "text");
+    assert.equal(
+      citedQuoteRequest.text,
+      "Simple things should be simple, complex things should be possible.\n— Alan Kay (https://example.com/alan-kay)",
+    );
+    assert.equal(citedQuoteRequest.title, "Quote by Alan Kay");
+
+    const cardRequest = await saveWithLove(article, "#card-body", "Save link with reaction");
+    assert.equal(cardRequest.kind, "link");
+    assert.equal(cardRequest.url, "https://example.com/deep-dive");
+    assert.equal(cardRequest.title, "Deep Dive into Local Archives");
   } finally {
     await article.close();
   }

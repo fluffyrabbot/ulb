@@ -1,0 +1,446 @@
+// Tier 1 site-capture integration tests across Bluesky, Reddit (modern shreddit-post
+// and old.reddit.com), YouTube (watch and Shorts), and Pinterest (grid and closeup)
+// without ALL_SITES host permission, plus keyboard-command capture (`open-capture-bar`)
+// including on-demand injection and 1-9 direct reaction saves.
+
+import assert from "node:assert/strict";
+import test, { after, before } from "node:test";
+
+import {
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_SETTING_KEY,
+  OPEN_CAPTURE_BAR_COMMAND,
+} from "../BrowserExtension/protocol.js";
+import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
+
+const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
+
+const REACTIONS = [
+  { id: "thumbs-up", symbol: "👍", title: "Like" },
+  { id: "heart", symbol: "❤️", title: "Love" },
+  { id: "star", symbol: "⭐️", title: "Favorite" },
+];
+
+const BLUESKY_URL = "https://bsky.app/profile/alice.bsky.social/post/3k7abc";
+const BLUESKY_THUMB = "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:alice/bafkrei123@jpeg";
+const BLUESKY_FULL = "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:alice/bafkrei123@jpeg";
+const BLUESKY_PAGE = `<!doctype html>
+<title>Alice on Bluesky</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+  .post { width: 320px; margin: 0 auto; }
+  .photo-wrap { position: relative; width: 300px; height: 180px; }
+  .photo-wrap img { width: 100%; height: 100%; display: block; pointer-events: none; }
+  .photo-wrap .overlay { position: absolute; inset: 0; }
+</style>
+<div class="post" data-testid="feedItem-by-alice.bsky.social">
+  <a href="/profile/alice.bsky.social">Alice Example @alice.bsky.social</a>
+  <a href="/profile/alice.bsky.social/post/3k7abc">2h</a>
+  <div data-testid="postText">Morning mist over the ridge.</div>
+  <div class="photo-wrap" id="bsky-photo">
+    <img src="${BLUESKY_THUMB}" alt="Misty ridge">
+    <div class="overlay"></div>
+  </div>
+</div>`;
+
+const REDDIT_MODERN_URL = "https://www.reddit.com/r/swift/comments/abc123/local_first_archives/";
+const REDDIT_PREVIEW_IMG = "https://preview.redd.it/ridge-preview.jpg?width=640";
+const REDDIT_FULL_IMG = "https://i.redd.it/ridge-full.jpg";
+const REDDIT_MODERN_PAGE = `<!doctype html>
+<title>Local-first archives : r/swift</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+  shreddit-post { display: block; width: 320px; margin: 0 auto; }
+  shreddit-post img { display: block; width: 300px; height: 180px; }
+</style>
+<shreddit-post
+  permalink="/r/swift/comments/abc123/local_first_archives/"
+  post-title="Local-first archives"
+  subreddit-prefixed-name="r/swift"
+  post-type="image"
+  content-href="${REDDIT_FULL_IMG}">
+  <div slot="text-body">Plain files outlive every SaaS database.</div>
+  <img id="shreddit-img" src="${REDDIT_PREVIEW_IMG}" alt="Archive diagram">
+</shreddit-post>`;
+
+const REDDIT_OLD_URL = "https://old.reddit.com/r/programming/";
+const REDDIT_OLD_THUMB = "https://b.thumbs.redditmedia.com/tiny.jpg";
+const REDDIT_OLD_FULL = "https://i.redd.it/old-full.png";
+const REDDIT_OLD_PAGE = `<!doctype html>
+<title>programming</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+  .thing.link { width: 360px; margin: 0 auto; }
+  .thing.link img { display: block; width: 140px; height: 100px; }
+</style>
+<div class="thing link"
+  data-permalink="/r/programming/comments/xyz789/simple_tools/"
+  data-subreddit-prefixed="r/programming"
+  data-url="${REDDIT_OLD_FULL}">
+  <a class="thumbnail" href="${REDDIT_OLD_FULL}"><img id="old-reddit-img" src="${REDDIT_OLD_THUMB}" alt=""></a>
+  <a class="title" href="/r/programming/comments/xyz789/simple_tools/">Simple tools last longer</a>
+  <div class="expando"><div class="usertext-body">Write less code, test the edges.</div></div>
+</div>`;
+
+const YOUTUBE_WATCH_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s";
+const YOUTUBE_SHORTS_URL = "https://www.youtube.com/shorts/AbCdEf12345";
+const YOUTUBE_PAGE = `<!doctype html>
+<title>(3) Architecture Walkthrough - YouTube</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+  #movie_player { width: 420px; height: 240px; margin: 0 auto; background: #111; color: #fff; }
+  video { width: 100%; height: 100%; display: block; }
+  ytd-comments { display: block; width: 420px; margin: 20px auto; }
+</style>
+<div id="movie_player"><video id="yt-video" src="blob:https://www.youtube.com/1234"></video></div>
+<ytd-watch-metadata><h1 id="yt-title">Architecture Walkthrough</h1></ytd-watch-metadata>
+<ytd-comments><a id="comment-link" href="https://example.com/reference">Reference notes</a></ytd-comments>`;
+
+const PINTEREST_GRID_URL = "https://www.pinterest.com/ideas/";
+const PINTEREST_CLOSEUP_URL = "https://www.pinterest.com/pin/9876543210/";
+const PINTEREST_SMALL = "https://i.pinimg.com/236x/aa/bb/pin.jpg";
+const PINTEREST_ORIG = "https://i.pinimg.com/originals/aa/bb/pin.jpg";
+const PINTEREST_GRID_PAGE = `<!doctype html>
+<title>Pinterest</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+  [data-test-id='pin'] { width: 240px; margin: 0 auto; }
+  img { width: 240px; height: 300px; display: block; }
+</style>
+<div data-test-id="pin">
+  <a href="/pin/9876543210/" aria-label="Cedar Desk Lamp pin page">
+    <img id="grid-pin-img" src="${PINTEREST_SMALL}" srcset="${PINTEREST_SMALL} 236w, ${PINTEREST_ORIG} 1200w" alt="Cedar Desk Lamp">
+  </a>
+</div>`;
+
+const PINTEREST_CLOSEUP_PAGE = `<!doctype html>
+<title>(1) Cedar Desk Lamp</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+  [data-test-id='closeup-body'] { width: 320px; margin: 0 auto; }
+  img { width: 300px; height: 360px; display: block; }
+</style>
+<div data-test-id="closeup-body">
+  <h1 data-test-id="pinTitle">Cedar Desk Lamp</h1>
+  <div data-test-id="closeup-image-main">
+    <img id="closeup-pin-img" src="${PINTEREST_SMALL}" srcset="${PINTEREST_SMALL} 236w, ${PINTEREST_ORIG} 1200w" alt="Cedar Desk Lamp">
+  </div>
+</div>`;
+
+const NOTES_URL = "https://example.com/notes";
+const NOTES_PAGE = `<!doctype html>
+<title>Local Notes</title>
+<style>
+  body { margin: 0; padding: 40px; font: 15px system-ui; }
+</style>
+<p id="selection-target">Keyboard-first capture keeps hands on home row.</p>
+<p><a id="focused-link" href="/spec">Architecture Specification</a></p>`;
+
+let browser;
+let worker;
+
+before(async () => {
+  if (skip) return;
+  // Launch WITHOUT ALL_SITES host permission to prove all bundled site adapters work out of the box.
+  browser = await launchExtension({ registerHost: false });
+  worker = browser.worker;
+  await browser.context.route(/^https:\/\/bsky\.app\//, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: BLUESKY_PAGE }),
+  );
+  await browser.context.route(/^https:\/\/www\.reddit\.com\//, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: REDDIT_MODERN_PAGE }),
+  );
+  await browser.context.route(/^https:\/\/old\.reddit\.com\//, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: REDDIT_OLD_PAGE }),
+  );
+  await browser.context.route(/^https:\/\/www\.youtube\.com\//, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: YOUTUBE_PAGE }),
+  );
+  await browser.context.route(/^https:\/\/www\.pinterest\.com\//, (route) => {
+    const body = route.request().url().includes("/pin/") ? PINTEREST_CLOSEUP_PAGE : PINTEREST_GRID_PAGE;
+    return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body });
+  });
+  await browser.context.route(/^https:\/\/(cdn\.bsky\.app|preview\.redd\.it|i\.redd\.it|b\.thumbs\.redditmedia\.com|i\.pinimg\.com)\//, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
+  );
+});
+
+after(async () => {
+  await browser?.close();
+});
+
+async function standIn(targetWorker = worker, captureBar = {}) {
+  const config = {
+    ...CAPTURE_BAR_DEFAULTS,
+    ...captureBar,
+    hostRules: { ...(captureBar.hostRules ?? {}) },
+  };
+  await targetWorker.evaluate(
+    ({ key, value }) => chrome.storage.local.set({ [key]: value }),
+    { key: CAPTURE_BAR_SETTING_KEY, value: config },
+  );
+  await targetWorker.evaluate(
+    ({ reactions, config }) => {
+      globalThis.siteRecorded = [];
+      globalThis.universalLikeButtonTestHostHandler = async (request) => {
+        globalThis.siteRecorded.push(request);
+        const state = { revision: "first", captureBar: config };
+        if (request.action === "list-reactions") return { ok: true, reactions, state };
+        return { ok: true, saved: request.kind === "video" ? "file" : request.kind, state };
+      };
+    },
+    { reactions: REACTIONS, config },
+  );
+  await installMockNativeTransport(targetWorker);
+}
+
+const savesFrom = (targetWorker = worker) =>
+  targetWorker.evaluate(() => globalThis.siteRecorded.filter((request) => request.action === "save"));
+
+const barCount = (page) => page.evaluate(() => document.querySelectorAll("universal-like-button-bar").length);
+const dialog = (page) => page.getByRole("dialog");
+
+async function rightClick(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+}
+
+test("Bluesky upgrades covered feed_thumbnail images to feed_fullsize and switches cleanly to Post", { skip }, async () => {
+  await standIn();
+  const page = await browser.context.newPage();
+  try {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(BLUESKY_URL);
+
+    // 1. Default Image candidate upgrades feed_thumbnail -> feed_fullsize even under pointer-events: none.
+    await rightClick(page, "#bsky-photo");
+    await dialog(page).and(page.getByRole("dialog", { name: "Save image with reaction" })).waitFor();
+    await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+    await waitFor(async () => (await barCount(page)) === 0, "bar to close after Bluesky image save");
+
+    const imageSave = (await savesFrom()).at(-1);
+    assert.equal(imageSave.kind, "image");
+    assert.equal(imageSave.url, BLUESKY_FULL);
+
+    // 2. Switching candidate chip to Post saves kind: "post" with full-size media and post words.
+    await rightClick(page, "#bsky-photo");
+    await dialog(page).locator(".candidates").getByRole("button", { name: /^Post/ }).click();
+    await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+    await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
+    await waitFor(async () => (await barCount(page)) === 0, "bar to close after Bluesky post save");
+
+    const postSave = (await savesFrom()).at(-1);
+    assert.equal(postSave.kind, "post");
+    assert.equal(postSave.url, BLUESKY_URL);
+    assert.equal(postSave.text, "Morning mist over the ridge.");
+    assert.deepEqual(postSave.media, [{ kind: "image", url: BLUESKY_FULL }]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Reddit shreddit-post and old.reddit.com upgrade previews to i.redd.it and switch to Post", { skip }, async () => {
+  await standIn();
+  const modern = await browser.context.newPage();
+  try {
+    await modern.setViewportSize({ width: 1024, height: 768 });
+    await modern.goto(REDDIT_MODERN_URL);
+
+    await rightClick(modern, "#shreddit-img");
+    await dialog(modern).and(modern.getByRole("dialog", { name: "Save image with reaction" })).waitFor();
+    await dialog(modern).locator(".reactions").getByRole("button", { name: "Like" }).click();
+    await waitFor(async () => (await barCount(modern)) === 0, "modern Reddit image bar to close");
+    assert.equal((await savesFrom()).at(-1).url, REDDIT_FULL_IMG);
+
+    await rightClick(modern, "#shreddit-img");
+    await dialog(modern).locator(".candidates").getByRole("button", { name: /^Post/ }).click();
+    await dialog(modern).locator(".reactions").getByRole("button", { name: "Love" }).click();
+    await waitFor(async () => (await barCount(modern)) === 0, "modern Reddit post bar to close");
+    const modernPost = (await savesFrom()).at(-1);
+    assert.equal(modernPost.kind, "post");
+    assert.equal(modernPost.url, REDDIT_MODERN_URL);
+    assert.equal(modernPost.title, "Local-first archives : r/swift");
+    assert.equal(modernPost.text, "Plain files outlive every SaaS database.");
+    assert.deepEqual(modernPost.media, [{ kind: "image", url: REDDIT_FULL_IMG }]);
+  } finally {
+    await modern.close();
+  }
+
+  const oldPage = await browser.context.newPage();
+  try {
+    await oldPage.setViewportSize({ width: 1024, height: 768 });
+    await oldPage.goto(REDDIT_OLD_URL);
+
+    await rightClick(oldPage, "#old-reddit-img");
+    await dialog(oldPage).and(oldPage.getByRole("dialog", { name: "Save image with reaction" })).waitFor();
+    await dialog(oldPage).locator(".reactions").getByRole("button", { name: "Like" }).click();
+    await waitFor(async () => (await barCount(oldPage)) === 0, "old Reddit image bar to close");
+    assert.equal((await savesFrom()).at(-1).url, REDDIT_OLD_FULL);
+
+    await rightClick(oldPage, "#old-reddit-img");
+    await dialog(oldPage).locator(".candidates").getByRole("button", { name: /^Post/ }).click();
+    await dialog(oldPage).locator(".reactions").getByRole("button", { name: "Love" }).click();
+    await waitFor(async () => (await barCount(oldPage)) === 0, "old Reddit post bar to close");
+    const oldPost = (await savesFrom()).at(-1);
+    assert.equal(oldPost.kind, "post");
+    assert.equal(oldPost.url, "https://www.reddit.com/r/programming/comments/xyz789/simple_tools/");
+    assert.equal(oldPost.title, "Simple tools last longer : r/programming");
+    assert.equal(oldPost.text, "Write less code, test the edges.");
+    assert.deepEqual(oldPost.media, [{ kind: "image", url: REDDIT_OLD_FULL }]);
+  } finally {
+    await oldPage.close();
+  }
+});
+
+test("YouTube watch and Shorts capture canonical video URLs while comment links stay links", { skip }, async () => {
+  await standIn();
+  const watch = await browser.context.newPage();
+  try {
+    await watch.setViewportSize({ width: 1024, height: 768 });
+    await watch.goto(YOUTUBE_WATCH_URL);
+
+    // Clicking the blob: video player resolves the canonical YouTube watch URL & cleaned title.
+    await rightClick(watch, "#yt-video");
+    await dialog(watch).and(watch.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+    await dialog(watch).locator(".reactions").getByRole("button", { name: "Love" }).click();
+    await waitFor(async () => (await barCount(watch)) === 0, "YouTube watch bar to close");
+    const watchSave = (await savesFrom()).at(-1);
+    assert.equal(watchSave.kind, "link");
+    assert.equal(watchSave.url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    assert.equal(watchSave.title, "Architecture Walkthrough");
+
+    // Clicking a link inside comments captures that comment's link instead of forcing the video over it.
+    await rightClick(watch, "#comment-link");
+    await dialog(watch).and(watch.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+    await dialog(watch).locator(".reactions").getByRole("button", { name: "Like" }).click();
+    await waitFor(async () => (await barCount(watch)) === 0, "YouTube comment link bar to close");
+    const commentSave = (await savesFrom()).at(-1);
+    assert.equal(commentSave.url, "https://example.com/reference");
+    assert.equal(commentSave.title, "Reference notes");
+  } finally {
+    await watch.close();
+  }
+
+  const shorts = await browser.context.newPage();
+  try {
+    await shorts.setViewportSize({ width: 1024, height: 768 });
+    await shorts.goto(YOUTUBE_SHORTS_URL);
+
+    await rightClick(shorts, "#yt-title");
+    await dialog(shorts).locator(".reactions").getByRole("button", { name: "Love" }).click();
+    await waitFor(async () => (await barCount(shorts)) === 0, "YouTube shorts bar to close");
+    const shortsSave = (await savesFrom()).at(-1);
+    assert.equal(shortsSave.kind, "link");
+    assert.equal(shortsSave.url, "https://www.youtube.com/watch?v=AbCdEf12345");
+  } finally {
+    await shorts.close();
+  }
+});
+
+test("Pinterest grid pins and closeup pages resolve highest-res srcset images and switch to Pin", { skip }, async () => {
+  await standIn();
+  for (const [url, selector] of [
+    [PINTEREST_GRID_URL, "#grid-pin-img"],
+    [PINTEREST_CLOSEUP_URL, "#closeup-pin-img"],
+  ]) {
+    const page = await browser.context.newPage();
+    try {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto(url);
+
+      await rightClick(page, selector);
+      await dialog(page).and(page.getByRole("dialog", { name: "Save image with reaction" })).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Pinterest image bar to close");
+      const imageSave = (await savesFrom()).at(-1);
+      assert.equal(imageSave.kind, "image");
+      assert.equal(imageSave.url, PINTEREST_ORIG);
+      assert.equal(imageSave.title, "Cedar Desk Lamp");
+
+      await rightClick(page, selector);
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Pin/ }).click();
+      await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Pinterest pin bar to close");
+      const pinSave = (await savesFrom()).at(-1);
+      assert.equal(pinSave.kind, "link");
+      assert.equal(pinSave.url, PINTEREST_CLOSEUP_URL);
+      assert.equal(pinSave.title, "Cedar Desk Lamp");
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("open-capture-bar keyboard command injects on demand, targets selection or focused element, and saves via 1-9 keys", { skip }, async () => {
+  // Launch with host permissions so programmatic executeScript mirrors Chrome's activeTab grant,
+  // while siteScope is integrated-sites-only so captureBar.js is NOT pre-injected on example.com.
+  const isolated = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
+  try {
+    await standIn(isolated.worker, {
+      siteScope: "integrated-sites-only",
+      hostRules: { "example.com": "excluded" },
+    });
+    await isolated.context.route(/^https:\/\/example\.com\//, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: NOTES_PAGE }),
+    );
+    const page = await isolated.context.newPage();
+    try {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto(NOTES_URL);
+      await page.bringToFront();
+
+      // Confirm captureBar.js is NOT pre-loaded on example.com under integrated-sites-only.
+      assert.equal(await page.evaluate(() => Boolean(globalThis.universalLikeButtonBar)), false);
+
+      // Select text and trigger the keyboard command: injects on demand even on a muted host.
+      await page.evaluate(() => {
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById("selection-target"));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await isolated.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+
+      await dialog(page).and(page.getByRole("dialog", { name: "Save selected text with reaction" })).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).waitFor();
+      assert.equal(
+        await page.evaluate(() => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.placement),
+        "center",
+      );
+
+      // Press "2" directly to save under the second reaction ("heart") with zero mouse clicks.
+      await page.keyboard.press("2");
+      await waitFor(async () => (await barCount(page)) === 0, "bar to close after pressing 2");
+      const selectionSave = (await savesFrom(isolated.worker)).at(-1);
+      assert.equal(selectionSave.reaction, "heart");
+      assert.equal(selectionSave.kind, "text");
+      assert.equal(selectionSave.text, "Keyboard-first capture keeps hands on home row.");
+
+      // Clear selection, focus a link, trigger keyboard command, press Escape (restoring focus), then re-open and press "1".
+      await page.evaluate(() => {
+        getSelection().removeAllRanges();
+        document.getElementById("focused-link").focus();
+      });
+      await isolated.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+      await page.keyboard.press("Escape");
+      await waitFor(async () => (await barCount(page)) === 0, "Escape to dismiss keyboard capture bar");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "focused-link");
+
+      await isolated.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+      await page.keyboard.press("1");
+      await waitFor(async () => (await barCount(page)) === 0, "bar to close after pressing 1");
+      const linkSave = (await savesFrom(isolated.worker)).at(-1);
+      assert.equal(linkSave.reaction, "thumbs-up");
+      assert.equal(linkSave.kind, "link");
+      assert.equal(linkSave.url, "https://example.com/spec");
+      assert.equal(linkSave.title, "Architecture Specification");
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await isolated.close();
+  }
+});
