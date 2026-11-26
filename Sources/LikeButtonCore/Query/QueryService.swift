@@ -17,6 +17,7 @@ public enum MatchField: String, Codable, Sendable, Hashable, CaseIterable {
     case application
     case textBody
     case ocr
+    case linkText
 }
 
 /// A single matching item returned by `QueryService` with matched fields and excerpts.
@@ -108,7 +109,10 @@ public struct QueryService: Sendable {
 
         var allMatches: [QueryMatch] = []
         let ocrCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
-            ids.formUnion(enrichment.matchingItemIDs(forWords: [word]))
+            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .ocr))
+        }
+        let linkCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
+            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .linkMarkdown))
         }
         allMatches.reserveCapacity(candidates.count)
 
@@ -134,44 +138,68 @@ public struct QueryService: Sendable {
 
             let rawSearchable = rawSearchTextByID[item.id] ?? item.searchableText
             let prefolded = prefoldedSearchTextByID[item.id] ?? SearchTextFolding.fold(rawSearchable)
-            if foldedWords.allSatisfy({ prefolded.contains($0) }) {
-                let (fields, snippets) = matchDetails(for: item, words: query.words, foldedWords: foldedWords, textOverride: nil)
-                allMatches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets))
-                continue
+            let matchesMetadata = foldedWords.allSatisfy { prefolded.contains($0) }
+
+            let ocrText = ocrCandidateIDs.contains(item.id) ? enrichment.ocrText(for: item.id) : nil
+            let linkText = linkCandidateIDs.contains(item.id) ? enrichment.linkText(for: item.id) : nil
+
+            var fullText: String?
+            if !matchesMetadata {
+                if case .text(let preview) = item.payload,
+                   let store,
+                   (fileSizes[item.id] ?? Int.max) > preview.utf8.count
+                {
+                    fullText = store.fullText(of: item)
+                }
+
+                let hasOCR = ocrText.map { !$0.isEmpty } ?? false
+                let hasLink = linkText.map { !$0.isEmpty } ?? false
+                guard fullText != nil || hasOCR || hasLink else { continue }
+
+                var combinedParts = [rawSearchable]
+                if let fullText { combinedParts.append(fullText) }
+                if let ocrText, !ocrText.isEmpty { combinedParts.append(ocrText) }
+                if let linkText, !linkText.isEmpty { combinedParts.append(linkText) }
+                let combinedFolded = SearchTextFolding.fold(combinedParts.joined(separator: "\n"))
+                guard foldedWords.allSatisfy({ combinedFolded.contains($0) }) else { continue }
             }
 
-            if case .text(let preview) = item.payload,
-               let store,
-               (fileSizes[item.id] ?? Int.max) > preview.utf8.count,
-               let fullText = store.fullText(of: item)
-            {
-                let combinedFolded = SearchTextFolding.fold(rawSearchable + "\n" + fullText)
-                if foldedWords.allSatisfy({ combinedFolded.contains($0) }) {
-                    var (fields, snippets) = matchDetails(for: item, words: query.words, foldedWords: foldedWords, textOverride: fullText)
-                    if fields.isEmpty {
-                        fields.insert(.textBody)
-                    }
-                    if snippets[.textBody] == nil, let excerpt = Self.centeredSnippet(in: fullText, matching: query.words) {
+            var (fields, snippets) = matchDetails(
+                for: item,
+                words: query.words,
+                foldedWords: foldedWords,
+                textOverride: fullText
+            )
+            if let fullText, !fullText.isEmpty {
+                let foldedFullText = SearchTextFolding.fold(fullText)
+                if foldedWords.contains(where: { foldedFullText.contains($0) }) {
+                    fields.insert(.textBody)
+                    if snippets[.textBody] == nil,
+                       let excerpt = Self.centeredSnippet(in: fullText, matching: query.words) {
                         snippets[.textBody] = excerpt
                     }
-                    allMatches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets))
-                    continue
                 }
             }
-
-            if ocrCandidateIDs.contains(item.id),
-               let ocrText = enrichment.ocrText(for: item.id)
-            {
-                let combinedFolded = SearchTextFolding.fold(rawSearchable + "\n" + ocrText)
-                if foldedWords.allSatisfy({ combinedFolded.contains($0) }) {
-                    var (fields, snippets) = matchDetails(for: item, words: query.words, foldedWords: foldedWords, textOverride: nil)
+            if let ocrText, !ocrText.isEmpty {
+                let foldedOCR = SearchTextFolding.fold(ocrText)
+                if foldedWords.contains(where: { foldedOCR.contains($0) }) {
                     fields.insert(.ocr)
                     if let excerpt = Self.centeredSnippet(in: ocrText, matching: query.words) {
                         snippets[.ocr] = excerpt
                     }
-                    allMatches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets))
                 }
             }
+            if let linkText, !linkText.isEmpty {
+                let foldedLink = SearchTextFolding.fold(linkText)
+                if foldedWords.contains(where: { foldedLink.contains($0) }) {
+                    fields.insert(.linkText)
+                    if let excerpt = Self.centeredSnippet(in: linkText, matching: query.words) {
+                        snippets[.linkText] = excerpt
+                    }
+                }
+            }
+
+            allMatches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets))
         }
 
         let start = min(max(0, offset), allMatches.count)

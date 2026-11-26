@@ -1,17 +1,6 @@
 import Foundation
 import LikeButtonCore
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#elseif os(Windows)
-import CWindowsHost
-#endif
+import SafeFetch
 
 /// What a fetch produced.
 enum DownloadedMedia: Sendable, Equatable {
@@ -48,11 +37,29 @@ struct MediaDownloader: Sendable {
     }
 
     static func downloadLive(_ download: BrowserMediaDownload, allowLoopback: Bool) async -> DownloadedMedia? {
+        await downloadLive(
+            download,
+            allowLoopback: allowLoopback,
+            resolveAddresses: SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
+            executeHop: nil
+        )
+    }
+
+    package static func downloadLive(
+        _ download: BrowserMediaDownload,
+        allowLoopback: Bool,
+        resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
+        executeHop: SafeHTTPTransport.HopExecutor? = nil
+    ) async -> DownloadedMedia? {
         guard isAllowedAddress(
-            download.url, externalReaction: download.externalReaction, media: download.media, allowLoopback: allowLoopback
-        ), resolvesOnlyToAllowedAddresses(download.url, allowLoopback: allowLoopback) else {
+            download.url,
+            externalReaction: download.externalReaction,
+            media: download.media,
+            allowLoopback: allowLoopback
+        ) else {
             return nil
         }
+
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "LikeButtonDownload-\(UUID().uuidString)", directoryHint: .isDirectory)
         guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else {
@@ -63,18 +70,50 @@ struct MediaDownloader: Sendable {
 
         let maximumSize = maximumSize(of: download.media)
         let file = directory.appending(path: "download")
-        guard let response = await DownloadSession.shared.run(
-            download: download, to: file, maximumSize: maximumSize, timeout: totalTimeout, allowLoopback: allowLoopback
-        ),
-              (200..<300).contains(response.statusCode),
+        let sink = FileDownloadSink(destination: file, maximumSize: Int64(maximumSize))
+
+        let policy = SafeHTTPFetchPolicy(
+            allowLoopback: allowLoopback,
+            requireHTTPSForNonLoopback: false,
+            externalReaction: download.externalReaction,
+            media: download.media,
+            maximumBytes: Int64(maximumSize),
+            maximumRedirects: 5,
+            timeout: totalTimeout,
+            acceptEncodingIdentity: true,
+            initialReferer: download.referrer,
+            redirectReferer: { nextURL in ReferrerPolicy.referrer(for: nextURL, from: download.pageURL) },
+            allowedMIMETypes: nil,
+            bodylessSuccessStatuses: []
+        )
+
+        let result: SafeHTTPFetchResult
+        do {
+            result = try await SafeHTTPTransport.run(
+                url: download.url,
+                policy: policy,
+                onBodyChunk: { chunk in try sink.append(chunk) },
+                resetBody: { sink.reset() },
+                resolveAddresses: resolveAddresses,
+                executeHop: executeHop
+            )
+        } catch {
+            sink.close()
+            return nil
+        }
+        sink.close()
+
+        guard result.receivedBody,
+              (200..<300).contains(result.head.statusCode),
               let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size > 0, size <= maximumSize
         else { return nil }
 
+        let mimeType = result.head.contentTypeComponents.mimeType
         switch download.media {
         case .image:
             guard let data = try? Data(contentsOf: file),
-                  let typeIdentifier = imageType(of: data, mimeType: response.mimeType)
+                  let typeIdentifier = imageType(of: data, mimeType: mimeType)
             else { return nil }
             return .image(data, typeIdentifier: typeIdentifier)
         case .video:
@@ -96,289 +135,12 @@ struct MediaDownloader: Sendable {
     static func isAllowedAddress(
         _ url: URL, externalReaction: ExternalReaction? = nil, media: BrowserMedia = .image, allowLoopback: Bool = false
     ) -> Bool {
-        if let externalReaction {
-            return externalReaction.copy(of: media, at: url) != nil
-        }
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let rawHost = url.host()?.lowercased(), !rawHost.isEmpty
-        else { return false }
-
-        let stripped = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawHost
-        let host = stripped.hasSuffix(".") ? String(stripped.dropLast()) : stripped
-        guard !host.isEmpty else { return false }
-
-        if let ipv4 = parseIPv4(host) {
-            if isLoopbackIPv4(ipv4) { return allowLoopback }
-            return !isPrivateOrReservedIPv4(ipv4)
-        }
-        if host.contains(":") {
-            guard let ipv6 = parseIPv6(host) else { return false }
-            if isLoopbackIPv6(ipv6) { return allowLoopback }
-            return !isPrivateOrReservedIPv6(ipv6)
-        }
-        if host == "localhost" || host.hasSuffix(".localhost") {
-            return allowLoopback
-        }
-        if host.hasSuffix(".local") || host.hasSuffix(".internal") {
-            return false
-        }
-        return true
-    }
-
-    private static func isLoopbackIPv4(_ bytes: [UInt8]) -> Bool {
-        bytes[0] == 127
-    }
-
-    private static func isPrivateOrReservedIPv4(_ bytes: [UInt8]) -> Bool {
-        let b0 = bytes[0], b1 = bytes[1], b2 = bytes[2]
-        if b0 == 0 || b0 == 10 || b0 == 127 { return true }
-        if b0 == 100 && (b1 & 0xC0) == 64 { return true }
-        if b0 == 169 && b1 == 254 { return true }
-        if b0 == 172 && (16...31).contains(b1) { return true }
-        if b0 == 192 && b1 == 0 && b2 == 0 { return true }
-        if b0 == 192 && b1 == 168 { return true }
-        if b0 == 198 && (b1 == 18 || b1 == 19) { return true }
-        if b0 >= 224 { return true }
-        return false
-    }
-
-    private static func isLoopbackIPv6(_ bytes: [UInt8]) -> Bool {
-        if bytes.dropLast().allSatisfy({ $0 == 0 }) && bytes[15] == 1 { return true }
-        if isIPv4Mapped(bytes) {
-            return isLoopbackIPv4(Array(bytes[12..<16]))
-        }
-        return false
-    }
-
-    private static func isPrivateOrReservedIPv6(_ bytes: [UInt8]) -> Bool {
-        if bytes.allSatisfy({ $0 == 0 }) { return true }
-        if isLoopbackIPv6(bytes) { return true }
-        if (bytes[0] & 0xFE) == 0xFC { return true } // fc00::/7 ULA
-        if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true } // fe80::/10 link-local
-        if bytes[0] == 0xFF { return true } // ff00::/8 multicast
-        if bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && bytes[3] == 0x00 { return true } // 2001:0000::/32 Teredo
-        if bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0D && bytes[3] == 0xB8 { return true } // 2001:db8::/32 documentation
-        if bytes[0] == 0x00 && bytes[1] == 0x64 && bytes[2] == 0xFF && bytes[3] == 0x9B {
-            if bytes[4] == 0x00 && bytes[5] == 0x01 { return true } // 64:ff9b:1::/48 local-use NAT64
-            if bytes[4..<12].allSatisfy({ $0 == 0 }) {
-                return isPrivateOrReservedIPv4(Array(bytes[12..<16])) // 64:ff9b::/96 well-known NAT64
-            }
-        }
-        if bytes[0] == 0x20 && bytes[1] == 0x02 {
-            return isPrivateOrReservedIPv4(Array(bytes[2..<6])) // 2002::/16 6to4
-        }
-        if isIPv4Mapped(bytes) || isIPv4Compatible(bytes) || isIPv4Translated(bytes) {
-            return isPrivateOrReservedIPv4(Array(bytes[12..<16]))
-        }
-        return false
-    }
-
-    private static func isIPv4Mapped(_ bytes: [UInt8]) -> Bool {
-        bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF
-    }
-
-    private static func isIPv4Compatible(_ bytes: [UInt8]) -> Bool {
-        bytes[0..<12].allSatisfy({ $0 == 0 })
-    }
-
-    private static func isIPv4Translated(_ bytes: [UInt8]) -> Bool {
-        bytes[0..<8].allSatisfy({ $0 == 0 }) && bytes[8] == 0xFF && bytes[9] == 0xFF && bytes[10] == 0 && bytes[11] == 0
-    }
-
-    private static func normalizedHost(of url: URL) -> String? {
-        guard let rawHost = url.host()?.lowercased(), !rawHost.isEmpty else { return nil }
-        let stripped = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawHost
-        let host = stripped.hasSuffix(".") ? String(stripped.dropLast()) : stripped
-        return host.isEmpty ? nil : host
-    }
-
-    fileprivate static func isAllowedPeerAddress(_ rawAddress: String, allowLoopback: Bool) -> Bool {
-        let stripped = rawAddress.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawAddress
-        if let ipv4 = parseIPv4(stripped) {
-            return isLoopbackIPv4(ipv4) ? allowLoopback : !isPrivateOrReservedIPv4(ipv4)
-        }
-        if let ipv6 = parseIPv6(stripped) {
-            return isLoopbackIPv6(ipv6) ? allowLoopback : !isPrivateOrReservedIPv6(ipv6)
-        }
-        return false
-    }
-
-    fileprivate static func resolvesOnlyToAllowedAddresses(_ url: URL, allowLoopback: Bool) -> Bool {
-        guard let host = normalizedHost(of: url) else { return false }
-        if let ipv4 = parseIPv4(host) {
-            return isLoopbackIPv4(ipv4) ? allowLoopback : !isPrivateOrReservedIPv4(ipv4)
-        }
-        if host.contains(":") {
-            guard let ipv6 = parseIPv6(host) else { return false }
-            return isLoopbackIPv6(ipv6) ? allowLoopback : !isPrivateOrReservedIPv6(ipv6)
-        }
-
-        #if os(Windows)
-        var packed = [UInt8](repeating: 0, count: 4096)
-        let total = host.withCString(encodedAs: UTF16.self) { pointer in
-            windows_resolve_host_addresses(pointer, &packed, UInt32(packed.count))
-        }
-        guard total > 0 else { return false }
-        var index = 0
-        var resolvedAny = false
-        while index < Int(total) {
-            let family = packed[index]
-            index += 1
-            if family == 4, index + 4 <= Int(total) {
-                let ipv4 = Array(packed[index..<(index + 4)])
-                index += 4
-                resolvedAny = true
-                if isLoopbackIPv4(ipv4) {
-                    if !allowLoopback { return false }
-                } else if isPrivateOrReservedIPv4(ipv4) {
-                    return false
-                }
-            } else if family == 6, index + 16 <= Int(total) {
-                let ipv6 = Array(packed[index..<(index + 16)])
-                index += 16
-                resolvedAny = true
-                if isLoopbackIPv6(ipv6) {
-                    if !allowLoopback { return false }
-                } else if isPrivateOrReservedIPv6(ipv6) {
-                    return false
-                }
-            } else {
-                return false
-            }
-        }
-        return resolvedAny
-        #else
-        var hints = addrinfo()
-        hints.ai_family = AF_UNSPEC
-        var results: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &results) == 0, let first = results else { return false }
-        defer { freeaddrinfo(first) }
-
-        var resolvedAny = false
-        var cursor: UnsafeMutablePointer<addrinfo>? = first
-        while let current = cursor {
-            defer { cursor = current.pointee.ai_next }
-            guard let sockaddrPointer = current.pointee.ai_addr else { continue }
-            if current.pointee.ai_family == AF_INET,
-               current.pointee.ai_addrlen >= socklen_t(MemoryLayout<sockaddr_in>.size) {
-                let ipv4 = sockaddrPointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { pointer in
-                    withUnsafeBytes(of: pointer.pointee.sin_addr) { Array($0) }
-                }
-                resolvedAny = true
-                if isLoopbackIPv4(ipv4) {
-                    if !allowLoopback { return false }
-                } else if isPrivateOrReservedIPv4(ipv4) {
-                    return false
-                }
-            } else if current.pointee.ai_family == AF_INET6,
-                      current.pointee.ai_addrlen >= socklen_t(MemoryLayout<sockaddr_in6>.size) {
-                let ipv6 = sockaddrPointer.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { pointer in
-                    withUnsafeBytes(of: pointer.pointee.sin6_addr) { Array($0) }
-                }
-                resolvedAny = true
-                if isLoopbackIPv6(ipv6) {
-                    if !allowLoopback { return false }
-                } else if isPrivateOrReservedIPv6(ipv6) {
-                    return false
-                }
-            }
-        }
-        return resolvedAny
-        #endif
-    }
-
-    private static func parseIPv4(_ host: String) -> [UInt8]? {
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...4).contains(parts.count) else { return nil }
-        var values: [UInt64] = []
-        values.reserveCapacity(parts.count)
-        for part in parts {
-            guard !part.isEmpty else { return nil }
-            let value: UInt64?
-            if part.hasPrefix("0x") || part.hasPrefix("0X") {
-                let hex = part.dropFirst(2)
-                value = !hex.isEmpty && hex.allSatisfy(\.isHexDigit) ? UInt64(hex, radix: 16) : nil
-            } else if part.hasPrefix("0") && part.count > 1 {
-                let oct = part.dropFirst()
-                value = oct.allSatisfy({ ("0"..."7").contains($0) }) ? UInt64(oct, radix: 8) : nil
-            } else {
-                value = part.allSatisfy({ $0.isASCII && $0.isNumber }) ? UInt64(part, radix: 10) : nil
-            }
-            guard let value else { return nil }
-            values.append(value)
-        }
-        let address: UInt32
-        switch values.count {
-        case 1:
-            guard values[0] <= 0xFFFF_FFFF else { return nil }
-            address = UInt32(values[0])
-        case 2:
-            guard values[0] <= 0xFF, values[1] <= 0xFF_FFFF else { return nil }
-            address = UInt32((values[0] << 24) | values[1])
-        case 3:
-            guard values[0] <= 0xFF, values[1] <= 0xFF, values[2] <= 0xFFFF else { return nil }
-            address = UInt32((values[0] << 24) | (values[1] << 16) | values[2])
-        case 4:
-            guard values.allSatisfy({ $0 <= 0xFF }) else { return nil }
-            address = UInt32((values[0] << 24) | (values[1] << 16) | (values[2] << 8) | values[3])
-        default:
-            return nil
-        }
-        return [
-            UInt8((address >> 24) & 0xFF),
-            UInt8((address >> 16) & 0xFF),
-            UInt8((address >> 8) & 0xFF),
-            UInt8(address & 0xFF),
-        ]
-    }
-
-    private static func parseIPv6(_ host: String) -> [UInt8]? {
-        let halves = host.components(separatedBy: "::")
-        guard halves.count <= 2 else { return nil }
-        let hasCompression = halves.count == 2
-
-        func parseGroup(_ segment: String, allowTrailingIPv4: Bool) -> [UInt16]? {
-            if segment.isEmpty { return [] }
-            let parts = segment.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-            var result: [UInt16] = []
-            for (index, part) in parts.enumerated() {
-                guard !part.isEmpty else { return nil }
-                if allowTrailingIPv4 && index == parts.count - 1 && part.contains(".") {
-                    guard let v4 = parseIPv4(part) else { return nil }
-                    result.append((UInt16(v4[0]) << 8) | UInt16(v4[1]))
-                    result.append((UInt16(v4[2]) << 8) | UInt16(v4[3]))
-                } else {
-                    guard part.count <= 4, part.allSatisfy(\.isHexDigit), let value = UInt16(part, radix: 16) else {
-                        return nil
-                    }
-                    result.append(value)
-                }
-            }
-            return result
-        }
-
-        let left: [UInt16]
-        let right: [UInt16]
-        if hasCompression {
-            guard let l = parseGroup(halves[0], allowTrailingIPv4: false),
-                  let r = parseGroup(halves[1], allowTrailingIPv4: true),
-                  l.count + r.count <= 7
-            else { return nil }
-            left = l
-            right = r
-        } else {
-            guard let l = parseGroup(halves[0], allowTrailingIPv4: true), l.count == 8 else { return nil }
-            left = l
-            right = []
-        }
-
-        let zeros = hasCompression ? Array(repeating: UInt16(0), count: 8 - left.count - right.count) : []
-        let words = left + zeros + right
-        guard words.count == 8 else { return nil }
-        return words.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] }
+        SafeAddressValidator.isAllowedAddress(
+            url,
+            externalReaction: externalReaction,
+            media: media,
+            allowLoopback: allowLoopback
+        )
     }
 
     /// The image format of the bytes, judged from the signature they start with. A
@@ -477,164 +239,51 @@ struct MediaDownloader: Sendable {
     }
 }
 
-/// Shared ephemeral download session enforcing redirect limits, address policy, early
-/// status rejection, size limits, and cancellation.
-private final class DownloadSession: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    static let shared = DownloadSession()
-    static let maximumRedirects = 5
-
-    private final class ActiveDownload {
-        let download: BrowserMediaDownload
-        let destination: URL
-        let maximumSize: Int64
-        let allowLoopback: Bool
-        var continuation: CheckedContinuation<HTTPURLResponse?, Never>?
-        var file: FileHandle?
-        var byteCount: Int64 = 0
-        var redirectCount = 0
-        var didFail = false
-
-        init(download: BrowserMediaDownload, destination: URL, maximumSize: Int64, allowLoopback: Bool) {
-            self.download = download
-            self.destination = destination
-            self.maximumSize = maximumSize
-            self.allowLoopback = allowLoopback
-        }
-    }
-
+private final class FileDownloadSink: @unchecked Sendable {
     private let lock = NSLock()
-    private var activeByTaskID: [Int: ActiveDownload] = [:]
-    private let queue: OperationQueue
-    private var session: URLSession!
+    private let destination: URL
+    private let maximumSize: Int64
+    private var file: FileHandle?
+    private var writtenBytes: Int64 = 0
 
-    private override init() {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        self.queue = queue
-        super.init()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = min(10, MediaDownloader.totalTimeout)
-        configuration.timeoutIntervalForResource = MediaDownloader.totalTimeout
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+    init(destination: URL, maximumSize: Int64) {
+        self.destination = destination
+        self.maximumSize = maximumSize
     }
 
-    func run(
-        download: BrowserMediaDownload, to destination: URL, maximumSize: Int, timeout: TimeInterval, allowLoopback: Bool
-    ) async -> HTTPURLResponse? {
-        var request = URLRequest(url: download.url, timeoutInterval: min(10, timeout))
-        if let referrer = download.referrer {
-            request.setValue(referrer, forHTTPHeaderField: "Referer")
-        }
-        let active = ActiveDownload(
-            download: download, destination: destination, maximumSize: Int64(maximumSize), allowLoopback: allowLoopback
-        )
-        let task = session.dataTask(with: request)
-        let taskID = task.taskIdentifier
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                lock.withLock {
-                    active.continuation = continuation
-                    activeByTaskID[taskID] = active
+    func append(_ chunk: Data) throws {
+        try lock.withLock {
+            let proposed = writtenBytes + Int64(chunk.count)
+            guard proposed <= maximumSize else {
+                throw SafeFetchError.responseTooLarge(maximumBytes: maximumSize)
+            }
+            if file == nil {
+                let path = destination.path(percentEncoded: false)
+                guard FileManager.default.createFile(atPath: path, contents: nil),
+                      let opened = try? FileHandle(forWritingTo: destination)
+                else {
+                    throw SafeFetchError.invalidResponse
                 }
-                task.resume()
+                file = opened
             }
-        } onCancel: {
-            task.cancel()
+            try file?.write(contentsOf: chunk)
+            writtenBytes = proposed
         }
     }
 
-    private func lookup(_ taskID: Int) -> ActiveDownload? {
-        lock.withLock { activeByTaskID[taskID] }
-    }
-
-    private func remove(_ taskID: Int) -> ActiveDownload? {
-        lock.withLock { activeByTaskID.removeValue(forKey: taskID) }
-    }
-
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        guard let active = lookup(task.taskIdentifier),
-              !active.didFail,
-              active.redirectCount < Self.maximumRedirects,
-              let nextURL = request.url,
-              MediaDownloader.isAllowedAddress(
-                  nextURL, externalReaction: active.download.externalReaction,
-                  media: active.download.media, allowLoopback: active.allowLoopback
-              ),
-              MediaDownloader.resolvesOnlyToAllowedAddresses(nextURL, allowLoopback: active.allowLoopback)
-        else {
-            if let active = lookup(task.taskIdentifier) { active.didFail = true }
-            completionHandler(nil)
-            return
-        }
-        active.redirectCount += 1
-        var redirected = request
-        redirected.timeoutInterval = min(10, MediaDownloader.totalTimeout)
-        if let referrer = ReferrerPolicy.referrer(for: nextURL, from: active.download.pageURL) {
-            redirected.setValue(referrer, forHTTPHeaderField: "Referer")
-        } else {
-            redirected.setValue(nil, forHTTPHeaderField: "Referer")
-        }
-        completionHandler(redirected)
-    }
-
-    func urlSession(
-        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
-    ) {
-        guard let active = lookup(dataTask.taskIdentifier),
-              !active.didFail,
-              let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode),
-              response.expectedContentLength <= active.maximumSize,
-              FileManager.default.createFile(atPath: active.destination.path(percentEncoded: false), contents: nil),
-              let file = try? FileHandle(forWritingTo: active.destination)
-        else {
-            lookup(dataTask.taskIdentifier)?.didFail = true
-            completionHandler(.cancel)
-            // Foundation outside Apple's platforms disregards that answer and goes on
-            // reading, so the task is cancelled as well: a body that never ends would
-            // otherwise hold the fetch until its time runs out.
-            dataTask.cancel()
-            return
-        }
-        active.file = file
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let active = lookup(dataTask.taskIdentifier), !active.didFail else { return }
-        active.byteCount += Int64(data.count)
-        guard active.byteCount <= active.maximumSize, (try? active.file?.write(contentsOf: data)) != nil else {
-            active.didFail = true
-            dataTask.cancel()
-            return
+    func reset() {
+        lock.withLock {
+            try? file?.close()
+            file = nil
+            writtenBytes = 0
+            try? FileManager.default.removeItem(at: destination)
         }
     }
 
-    #if canImport(Darwin)
-    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
-        guard let active = lookup(task.taskIdentifier), !active.didFail else { return }
-        for transaction in metrics.transactionMetrics {
-            if let remoteAddress = transaction.remoteAddress,
-               !MediaDownloader.isAllowedPeerAddress(remoteAddress, allowLoopback: active.allowLoopback) {
-                active.didFail = true
-                return
-            }
+    func close() {
+        lock.withLock {
+            try? file?.close()
+            file = nil
         }
-    }
-    #endif
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        guard let active = remove(task.taskIdentifier) else { return }
-        try? active.file?.close()
-        active.file = nil
-        let response = error == nil && !active.didFail ? task.response as? HTTPURLResponse : nil
-        active.continuation?.resume(returning: response)
-        active.continuation = nil
     }
 }

@@ -43,6 +43,55 @@ import Testing
         #expect(whole.isTextShortened == nil)
     }
 
+    @Test func encodesOCRAndExtractedLinkTextWithOptionalLimitAndOmitsNilFields() throws {
+        let temporary = try TemporaryStore()
+        let link = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://example.com/article")!), title: "Article"),
+            reaction: like,
+            method: .browserExtension,
+            date: date
+        )
+
+        let baseline = ItemDescription(item: link, reaction: like, store: temporary.store, fileSize: nil)
+        #expect(baseline.ocrText == nil)
+        #expect(baseline.extractedLinkText == nil)
+        #expect(baseline.isLinkTextShortened == nil)
+        let baselineData = try JSONEncoder().encode(baseline)
+        let baselineJSON = try #require(try JSONSerialization.jsonObject(with: baselineData) as? [String: Any])
+        #expect(baselineJSON["ocrText"] == nil)
+        #expect(baselineJSON["extractedLinkText"] == nil)
+        #expect(baselineJSON["isLinkTextShortened"] == nil)
+
+        let wholeLink = ItemDescription(
+            item: link,
+            reaction: like,
+            store: temporary.store,
+            fileSize: nil,
+            ocrText: "ocr words",
+            extractedLinkText: "abcdef",
+            linkTextLimit: 6
+        )
+        #expect(wholeLink.ocrText == "ocr words")
+        #expect(wholeLink.extractedLinkText == "abcdef")
+        #expect(wholeLink.isLinkTextShortened == nil)
+
+        let shortenedLink = ItemDescription(
+            item: link,
+            reaction: like,
+            store: temporary.store,
+            fileSize: nil,
+            ocrText: "ocr words",
+            extractedLinkText: "abcdef",
+            linkTextLimit: 4
+        )
+        #expect(shortenedLink.extractedLinkText == "abcd")
+        #expect(shortenedLink.isLinkTextShortened == true)
+
+        let encoded = try JSONEncoder().encode(shortenedLink)
+        let decoded = try JSONDecoder().decode(ItemDescription.self, from: encoded)
+        #expect(decoded == shortenedLink)
+    }
+
     @Test func describesALinkByItsAddressAndARecordByItsExternalReaction() throws {
         let temporary = try TemporaryStore()
         let link = try temporary.store.save(

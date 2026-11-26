@@ -56,12 +56,30 @@ public struct ItemDescription: Codable, Sendable, Equatable {
     public var isTextShortened: Bool?
     /// The size of the item's file in bytes; not given for a folder.
     public var fileSize: Int?
+    /// Text extracted via OCR from an image item, when available.
+    public var ocrText: String?
+    /// Markdown/text extracted from a link item's fetched page, whole or up to `linkTextLimit`.
+    public var extractedLinkText: String?
+    /// Present, and true, when `extractedLinkText` stops short of the full extracted link text.
+    public var isLinkTextShortened: Bool?
 
     /// Describes an item under one of the store's reactions.
     ///
-    /// - Parameter textLimit: the most characters of a text item's text given, or nil
-    ///   for all of it.
-    public init(item: Item, reaction: Reaction, store: ItemStore, fileSize: Int?, textLimit: Int? = nil) {
+    /// - Parameters:
+    ///   - textLimit: the most characters of a text item's text given, or nil for all of it.
+    ///   - ocrText: optional OCR text extracted for the item.
+    ///   - extractedLinkText: optional extracted markdown/text for a link item.
+    ///   - linkTextLimit: the most characters of `extractedLinkText` given, or nil for all of it.
+    public init(
+        item: Item,
+        reaction: Reaction,
+        store: ItemStore,
+        fileSize: Int?,
+        textLimit: Int? = nil,
+        ocrText: String? = nil,
+        extractedLinkText: String? = nil,
+        linkTextLimit: Int? = nil
+    ) {
         id = item.id.rawValue
         file = store.fileURL(of: item).nativePath
         self.reaction = ReactionName(reaction)
@@ -103,6 +121,15 @@ public struct ItemDescription: Codable, Sendable, Equatable {
             break
         }
         self.fileSize = fileSize
+        self.ocrText = ocrText
+        if let extractedLinkText {
+            if let linkTextLimit, extractedLinkText.count > linkTextLimit {
+                self.extractedLinkText = String(extractedLinkText.prefix(max(0, linkTextLimit)))
+                self.isLinkTextShortened = true
+            } else {
+                self.extractedLinkText = extractedLinkText
+            }
+        }
     }
 
     /// A date as a description gives it: ISO 8601 with milliseconds, in UTC.

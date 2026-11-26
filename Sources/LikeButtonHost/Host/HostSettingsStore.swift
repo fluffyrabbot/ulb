@@ -18,6 +18,7 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var countsPostsSeen: Bool = false
     package var reactionBarOrientation: Orientation = .horizontal
     package var notesClipboardOrigin: Bool = false
+    package var linkIndexingEnabled: Bool = false
 
     package init() {}
 
@@ -35,6 +36,7 @@ package struct HostSettings: Codable, Equatable, Sendable {
         reactionBarOrientation = (try? container.decodeIfPresent(String.self, forKey: .reactionBarOrientation))
             .flatMap(Orientation.init(rawValue:)) ?? .horizontal
         notesClipboardOrigin = try container.decodeIfPresent(Bool.self, forKey: .notesClipboardOrigin) ?? false
+        linkIndexingEnabled = try container.decodeIfPresent(Bool.self, forKey: .linkIndexingEnabled) ?? false
     }
 
     package var recordingChoice: RecordingChoice {

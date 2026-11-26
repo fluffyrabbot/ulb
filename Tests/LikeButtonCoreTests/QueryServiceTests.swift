@@ -25,6 +25,36 @@ import Testing
         }
     }
 
+    private struct DualStageEnrichmentReader: EnrichmentReading {
+        let ocrByID: [Item.ID: String]
+        let linkByID: [Item.ID: String]
+
+        func ocrText(for itemID: Item.ID) -> String? {
+            ocrByID[itemID]
+        }
+
+        func linkText(for itemID: Item.ID) -> String? {
+            linkByID[itemID]
+        }
+
+        func matchingItemIDs(forWords words: [String]) -> Set<Item.ID> {
+            matchingItemIDs(forWords: words, stage: .ocr)
+        }
+
+        func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<Item.ID> {
+            let folded = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
+            guard !folded.isEmpty else { return [] }
+            let source = switch stage {
+            case .ocr: ocrByID
+            case .linkMarkdown: linkByID
+            }
+            return Set(source.compactMap { itemID, text in
+                let foldedText = SearchTextFolding.fold(text)
+                return folded.allSatisfy({ foldedText.contains($0) }) ? itemID : nil
+            })
+        }
+    }
+
     @Test func foldsWidthDiacriticsAndCaseUniformly() {
         #expect(SearchTextFolding.fold("ＣＡＦÉ Ｔｅｓｔ") == SearchTextFolding.fold("cafe test"))
     }
@@ -118,6 +148,70 @@ import Testing
         let crossField = service.execute(ItemQuery(words: ["favorite", "boat"]), in: snapshot)
         #expect(crossField.matches.map(\.item.id) == [imageStar.id])
         _ = imageLove
+    }
+
+    @Test func linkMarkdownMatchesOCREmptyLinksAndCrossFieldQueries() throws {
+        let temporary = try TemporaryStore()
+        let nilOCRLink = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://swift.org/concurrency")!), title: "Swift Guide"),
+            reaction: like, method: .browserExtension, date: start
+        )
+        let emptyOCRLink = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://example.org/rust-book")!), title: "Systems Note"),
+            reaction: love, method: .browserExtension, date: start.addingTimeInterval(60)
+        )
+        let hybridImage = try temporary.store.save(
+            Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47]), typeIdentifier: "public.png"), title: "Diagram"),
+            reaction: star, method: .drop, date: start.addingTimeInterval(120)
+        )
+
+        let enrichment = DualStageEnrichmentReader(
+            ocrByID: [emptyOCRLink.id: "", hybridImage.id: "Actor mailbox diagram"],
+            linkByID: [
+                nilOCRLink.id: "Structured concurrency with task groups and actors.",
+                emptyOCRLink.id: "Ownership and borrowing semantics explained clearly.",
+                hybridImage.id: "Linked specification notes on isolation.",
+            ]
+        )
+        let service = QueryService(store: temporary.store, enrichment: enrichment)
+        let snapshot = temporary.store.snapshot()
+
+        // Link with nil OCR matches `.linkMarkdown` without dropping hit.
+        let concurrencyHits = service.execute(ItemQuery(words: ["task", "groups"]), in: snapshot)
+        #expect(concurrencyHits.matches.map(\.item.id) == [nilOCRLink.id])
+        let nilMatch = try #require(concurrencyHits.matches.first)
+        #expect(nilMatch.matchedFields == [.linkText])
+        #expect(nilMatch.snippets[.linkText]?.contains("task groups") == true)
+        #expect(nilMatch.snippets[.ocr] == nil)
+
+        // Link with empty OCR string `""` still matches `.linkMarkdown`.
+        let borrowingHits = service.execute(ItemQuery(words: ["borrowing"]), in: snapshot)
+        #expect(borrowingHits.matches.map(\.item.id) == [emptyOCRLink.id])
+        let emptyMatch = try #require(borrowingHits.matches.first)
+        #expect(emptyMatch.matchedFields == [.linkText])
+        #expect(emptyMatch.snippets[.linkText]?.contains("borrowing") == true)
+
+        // Cross-field query across title (`Guide`) and link markdown (`actors`).
+        let titleAndLink = service.execute(ItemQuery(words: ["guide", "actors"]), in: snapshot)
+        #expect(titleAndLink.matches.map(\.item.id) == [nilOCRLink.id])
+        let crossMatch = try #require(titleAndLink.matches.first)
+        #expect(crossMatch.matchedFields.isSuperset(of: [.title, .linkText]))
+        #expect(crossMatch.snippets[.linkText]?.contains("actors") == true)
+
+        // Cross-field query across URL (`concurrency`) and link markdown (`actors`).
+        let urlAndLink = service.execute(ItemQuery(words: ["concurrency", "actors"]), in: snapshot)
+        #expect(urlAndLink.matches.map(\.item.id) == [nilOCRLink.id])
+        let urlCrossMatch = try #require(urlAndLink.matches.first)
+        #expect(urlCrossMatch.matchedFields == [.url, .linkText])
+        #expect(urlCrossMatch.snippets[.linkText]?.contains("actors") == true)
+
+        // Cross-field query across OCR (`mailbox`) and link markdown (`isolation`).
+        let ocrAndLink = service.execute(ItemQuery(words: ["mailbox", "isolation"]), in: snapshot)
+        #expect(ocrAndLink.matches.map(\.item.id) == [hybridImage.id])
+        let hybridMatch = try #require(ocrAndLink.matches.first)
+        #expect(hybridMatch.matchedFields == [.ocr, .linkText])
+        #expect(hybridMatch.snippets[.ocr]?.contains("mailbox") == true)
+        #expect(hybridMatch.snippets[.linkText]?.contains("isolation") == true)
     }
 
     @Test func sessionClusteringGroupsWithinThirtyMinuteGap() throws {

@@ -4,9 +4,9 @@ import Darwin
 #endif
 
 /// Detects iCloud Drive placeholders / dataless evicted files and requests non-blocking downloads.
-package enum FileAvailability: Sendable {
+public enum FileAvailability: Sendable {
     /// Returns true when the filesystem entry has the APFS/FileProvider `SF_DATALESS` flag set.
-    package static func hasDatalessFlag(_ url: URL) -> Bool {
+    public static func hasDatalessFlag(_ url: URL) -> Bool {
         #if canImport(Darwin)
         url.withUnsafeFileSystemRepresentation { path -> Bool in
             guard let path else { return false }
@@ -20,7 +20,7 @@ package enum FileAvailability: Sendable {
     }
 
     /// Returns true when `url` is evicted/not downloaded and reading its contents would block or fault in cloud bytes.
-    package static func isDataless(_ url: URL) -> Bool {
+    public static func isDataless(_ url: URL) -> Bool {
         #if canImport(Darwin)
         if hasDatalessFlag(url) { return true }
         let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
@@ -31,7 +31,7 @@ package enum FileAvailability: Sendable {
     }
 
     /// Returns true when `url` lives inside a ubiquitous (iCloud Drive / FileProvider) container.
-    package static func isUbiquitous(_ url: URL) -> Bool {
+    public static func isUbiquitous(_ url: URL) -> Bool {
         #if canImport(Darwin)
         if FileManager.default.isUbiquitousItem(at: url) { return true }
         let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey])
@@ -42,17 +42,17 @@ package enum FileAvailability: Sendable {
     }
 
     /// Returns the legacy `.filename.icloud` placeholder URL corresponding to `file`.
-    package static func cloudPlaceholderURL(for file: URL) -> URL {
+    public static func cloudPlaceholderURL(for file: URL) -> URL {
         file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).icloud")
     }
 
     /// Returns true when a legacy `.icloud` placeholder exists alongside where `file` would materialize.
-    package static func hasCloudPlaceholder(for file: URL) -> Bool {
+    public static func hasCloudPlaceholder(for file: URL) -> Bool {
         FileManager.default.fileExists(atPath: cloudPlaceholderURL(for: file).path(percentEncoded: false))
     }
 
     /// Triggers an asynchronous download when `url` is ubiquitous, evicted, or backed by a `.icloud` placeholder.
-    package static func requestDownloadIfUbiquitous(_ url: URL) {
+    public static func requestDownloadIfUbiquitous(_ url: URL) {
         #if canImport(Darwin)
         guard isUbiquitous(url) || hasCloudPlaceholder(for: url) || hasDatalessFlag(url) else { return }
         try? FileManager.default.startDownloadingUbiquitousItem(at: url)

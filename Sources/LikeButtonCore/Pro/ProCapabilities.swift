@@ -1,5 +1,80 @@
 import Foundation
 
+/// Errors raised by unconfigured default Pro capability implementations.
+public enum ProCapabilityError: Error, LocalizedError, Equatable, Sendable {
+    case unconfigured
+
+    public var errorDescription: String? {
+        switch self {
+        case .unconfigured:
+            "This Pro capability is not configured in this build."
+        }
+    }
+}
+
+/// Validates embedded Ed25519 public keys configured at build time or runtime.
+public enum Ed25519PublicKeyValidation: Sendable {
+    /// Returns the trimmed base64 string when it is non-empty, contains no unresolved `$(`
+    /// build-setting placeholder, and decodes via Base64 to exactly 32 bytes.
+    public static func validPublicKeyBase64(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("$("),
+              let decoded = Data(base64Encoded: trimmed),
+              decoded.count == 32
+        else { return nil }
+        return trimmed
+    }
+}
+
+/// Indexing stage contributing searchable extracted text for an item.
+public enum IndexedTextStage: String, Codable, Sendable, Hashable, CaseIterable {
+    case ocr
+    case linkMarkdown = "link_markdown"
+}
+
+/// Live progress and backlog summary reported by a `StoreIndexing` implementation.
+public struct StoreIndexStatus: Sendable, Equatable {
+    public var isIndexing: Bool
+    public var catalogItemCount: Int
+    public var ocrIndexedCount: Int
+    public var pendingOCRCount: Int
+    public var linkIndexedCount: Int
+    public var pendingLinkCount: Int
+
+    public static let idle = StoreIndexStatus()
+
+    public init(
+        isIndexing: Bool = false,
+        catalogItemCount: Int = 0,
+        ocrIndexedCount: Int = 0,
+        pendingOCRCount: Int = 0,
+        linkIndexedCount: Int = 0,
+        pendingLinkCount: Int = 0
+    ) {
+        self.isIndexing = isIndexing
+        self.catalogItemCount = catalogItemCount
+        self.ocrIndexedCount = ocrIndexedCount
+        self.pendingOCRCount = pendingOCRCount
+        self.linkIndexedCount = linkIndexedCount
+        self.pendingLinkCount = pendingLinkCount
+    }
+}
+
+/// Summary returned after exporting a store as a Markdown vault.
+public struct MarkdownExportReport: Sendable, Equatable {
+    public var writtenCount: Int
+    public var mediaCopiedCount: Int
+    public var destinationDirectory: URL
+
+    public init(writtenCount: Int, mediaCopiedCount: Int, destinationDirectory: URL) {
+        self.writtenCount = writtenCount
+        self.mediaCopiedCount = mediaCopiedCount
+        self.destinationDirectory = destinationDirectory
+    }
+}
+
 /// The license a build holds, as General settings shows it.
 public enum LicenseStatus: Sendable, Equatable {
     case openSource
@@ -7,11 +82,34 @@ public enum LicenseStatus: Sendable, Equatable {
     case licensed(edition: String, email: String?)
 }
 
-/// Text found in the content of items, such as the words in a picture, that a search
-/// matches besides an item's own words. The open build finds none.
+/// Text found in the content of items, such as the words in a picture or linked page,
+/// that a search matches besides an item's own words. The open build finds none.
 public protocol EnrichmentReading: Sendable {
     func ocrText(for itemID: ItemID) -> String?
+    func linkText(for itemID: ItemID) -> String?
     func matchingItemIDs(forWords words: [String]) -> Set<ItemID>
+    func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID>
+    func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)]
+}
+
+extension EnrichmentReading {
+    public func linkText(for itemID: ItemID) -> String? { nil }
+
+    public func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
+        switch stage {
+        case .ocr: matchingItemIDs(forWords: words)
+        case .linkMarkdown: []
+        }
+    }
+
+    public func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)] {
+        var result: [ItemID: (ocrText: String?, linkText: String?)] = [:]
+        result.reserveCapacity(itemIDs.count)
+        for itemID in itemIDs {
+            result[itemID] = (ocrText(for: itemID), linkText(for: itemID))
+        }
+        return result
+    }
 }
 
 public struct NoOpEnrichmentReader: EnrichmentReading {
@@ -24,6 +122,31 @@ public struct NoOpEnrichmentReader: EnrichmentReading {
 public protocol LicenseProviding: Sendable {
     var isConfigured: Bool { get }
     var status: LicenseStatus { get }
+    func preview(key: String) throws -> LicenseStatus
+    @discardableResult func activate(key: String) throws -> LicenseStatus
+    func deactivate() throws
+    @discardableResult func addStatusObserver(_ observer: @escaping @Sendable (LicenseStatus) -> Void) -> UUID
+    func removeStatusObserver(_ id: UUID)
+}
+
+extension LicenseProviding {
+    public func preview(key: String) throws -> LicenseStatus {
+        throw ProCapabilityError.unconfigured
+    }
+
+    @discardableResult
+    public func activate(key: String) throws -> LicenseStatus {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func deactivate() throws {}
+
+    @discardableResult
+    public func addStatusObserver(_ observer: @escaping @Sendable (LicenseStatus) -> Void) -> UUID {
+        UUID()
+    }
+
+    public func removeStatusObserver(_ id: UUID) {}
 }
 
 public struct NoOpLicenseProvider: LicenseProviding {
@@ -33,7 +156,7 @@ public struct NoOpLicenseProvider: LicenseProviding {
 }
 
 /// An index of what the store holds, kept up to date with it, as the words a paid
-/// build reads in pictures are. The open build keeps none.
+/// build reads in pictures or linked pages are. The open build keeps none.
 public protocol StoreIndexing: Sendable {
     /// Brings the index up to what `store` holds now, as `snapshot` reads it. It is
     /// called after every reading of the store.
@@ -43,6 +166,22 @@ public protocol StoreIndexing: Sendable {
     func resume() async
     /// Stops indexing for good, as when the application quits.
     func stop() async
+    func refreshPolicy() async
+    var currentStatus: StoreIndexStatus { get async }
+    @discardableResult func addStatusObserver(_ observer: @escaping @Sendable (StoreIndexStatus) -> Void) -> UUID
+    func removeStatusObserver(_ id: UUID)
+}
+
+extension StoreIndexing {
+    public func refreshPolicy() async {}
+    public var currentStatus: StoreIndexStatus { get async { .idle } }
+
+    @discardableResult
+    public func addStatusObserver(_ observer: @escaping @Sendable (StoreIndexStatus) -> Void) -> UUID {
+        UUID()
+    }
+
+    public func removeStatusObserver(_ id: UUID) {}
 }
 
 public struct NoOpStoreIndexer: StoreIndexing {
@@ -53,37 +192,78 @@ public struct NoOpStoreIndexer: StoreIndexing {
     public func stop() async {}
 }
 
+/// Exports items or an entire store snapshot to Markdown files.
+public protocol MarkdownExporting: Sendable {
+    var isAvailable: Bool { get }
+    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String?
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport
+}
+
+public struct NoOpMarkdownExporter: MarkdownExporting {
+    public init() {}
+    public var isAvailable: Bool { false }
+
+    public func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? {
+        nil
+    }
+
+    public func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport {
+        throw ProCapabilityError.unconfigured
+    }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
-/// the application keeps its settings in, and the store's folder as the settings
-/// name it at the moment of asking.
+/// the application keeps its settings in, the store's folder as the settings name it
+/// at the moment of asking, and whether link indexing is enabled.
 public struct ProContext: Sendable {
     public let supportDirectory: URL
     public let storeDirectory: @Sendable () -> URL
+    public let isLinkIndexingEnabled: @Sendable () -> Bool
 
-    public init(supportDirectory: URL, storeDirectory: @escaping @Sendable () -> URL) {
+    public init(
+        supportDirectory: URL,
+        storeDirectory: @escaping @Sendable () -> URL,
+        isLinkIndexingEnabled: @escaping @Sendable () -> Bool = { false }
+    ) {
         self.supportDirectory = supportDirectory
         self.storeDirectory = storeDirectory
+        self.isLinkIndexingEnabled = isLinkIndexingEnabled
     }
 }
 
 /// What a private build adds to the application and to its headless commands: the
-/// text it finds in items, the index it keeps of them, and its license. It is given
-/// at the composition root (`runApplication(makeProCapabilities:)`); the open build
-/// gives none of them.
+/// text it finds in items, the index it keeps of them, its license, and Markdown export.
+/// It is given at the composition root (`runApplication(makeProCapabilities:)`); the open
+/// build gives none of them.
 public struct ProCapabilities: Sendable {
     public var enrichment: any EnrichmentReading
     public var indexing: any StoreIndexing
     public var license: any LicenseProviding
+    public var markdownExport: any MarkdownExporting
 
     public static let openSource = ProCapabilities()
 
     public init(
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
-        license: any LicenseProviding = NoOpLicenseProvider()
+        license: any LicenseProviding = NoOpLicenseProvider(),
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
         self.license = license
+        self.markdownExport = markdownExport
     }
 }

@@ -5,6 +5,7 @@ import PackageDescription
 // where AppKit is, so it is declared only when the package is built on a Mac.
 var products: [Product] = [
     .library(name: "LikeButtonCore", targets: ["LikeButtonCore"]),
+    .library(name: "SafeFetch", targets: ["SafeFetch"]),
     .executable(name: "like-button-host", targets: ["LikeButtonHostCommand"]),
     .executable(name: "like-button-page-assets", targets: ["LikeButtonPageAssetsCommand"]),
 ]
@@ -34,9 +35,17 @@ var targets: [Target] = [
         resources: [.copy("Resources/TablerIcons"), .copy("Resources/FluentEmoji")]
     ),
     .target(
+        name: "SafeFetch",
+        dependencies: [
+            "LikeButtonCore",
+            .target(name: "CWindowsHost", condition: .when(platforms: [.windows])),
+        ]
+    ),
+    .target(
         name: "LikeButtonHost",
         dependencies: [
             "LikeButtonCore",
+            "SafeFetch",
             .target(name: "CWindowsHost", condition: .when(platforms: [.windows])),
         ]
     ),
@@ -58,7 +67,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "LikeButtonHostTests",
-        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonPageAssets"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonPageAssets", "SafeFetch"]
     ),
 ]
 
