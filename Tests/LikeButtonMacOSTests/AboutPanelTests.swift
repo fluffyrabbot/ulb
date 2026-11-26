@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 @Suite struct AboutPanelTests {
-    @Test func optionsCarryApplicationNameVersionBuildAndTablerAttribution() throws {
+    @Test func optionsCarryApplicationNameVersionBuildAndThirdPartyAttribution() throws {
         let options = AboutPanel.options()
         #expect(options[.applicationName] as? String == "Universal Like Button")
 
@@ -14,7 +14,11 @@ import Testing
         #expect(!buildVersion.isEmpty)
 
         let credits = try #require(options[.credits] as? NSAttributedString)
-        #expect(credits.string.contains("Tabler"))
+        #expect(credits == AboutPanel.credits())
+        #expect(credits.string.contains("Tabler Icons"))
+        #expect(credits.string.contains("Fluent UI Emoji"))
+        #expect(credits.string.contains("Sparkle"))
         #expect(credits.string.contains("MIT"))
+        #expect(credits.string.contains("2-clause BSD"))
     }
 }

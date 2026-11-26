@@ -15,7 +15,7 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
   | --- | --- | --- | --- |
   | X | Like (heart or `L`), Bookmark (`B`) | `🤍 Liked on X`, `📑 Bookmarked on X` | Full-size images, best MP4 within 250 MB, or post `.txt` |
   | Bluesky | Like, Save (53 locales) | `🩵 Liked on Bluesky`, `🦋 Saved on Bluesky` | Full-size images or post `.txt` |
-  | Reddit | Post upvote; post save on `old.reddit.com` | `⬆️ Upvoted on Reddit`, `📥 Saved on Reddit` | Post image, post `.txt`, or link |
+  | Reddit | Post upvote, post save | `⬆️ Upvoted on Reddit`, `📥 Saved on Reddit` | Post image, post `.txt`, or link |
   | Pinterest | Quick Save (English UI) | `📍 Saved on Pinterest` | Pin image (or link fallback) |
   | YouTube | Video or Short like | `▶️ Liked on YouTube` | Link with video title and URL |
   | GitHub | Repository star | `🌟 Starred on GitHub` | Link with repository title and description |
@@ -139,3 +139,11 @@ claude mcp add universal-like-button -- \
 | `docs` | Dependency-free interactive product demo and documentation site served directly from `docs/`. |
 | `Scripts` | Packaging, code-signing, appcast, icon/label import, and platform verification scripts (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
 | `Tests`, `BrowserExtensionTests`, `PageTests`, `TestSupport` | Swift unit/UI-rendering suites, Node + Playwright Chromium extension suites, 320px/desktop web page + text-fragment suites, and shared cross-language parity fixtures. |
+
+## License and Trademarks
+
+- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/SafeFetch/` (when added), `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
+- **`GPL-3.0-only`** ([`LICENSE`](LICENSE)) covers `Sources/LikeButtonMacOS/` and `Application/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor licensing terms and [Application/LICENSES.txt](Application/LICENSES.txt) for bundled third-party notices.
+
+**Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.
+Redistributed forks or modified builds must rename themselves and use a distinct bundle identifier and app icon.
