@@ -1,7 +1,7 @@
 import Foundation
 
 /// Cross-folder deduplicator checking external `(ExternalReaction, Subject.key)` records
-/// across all reaction folders plus canonicalized URLs stripped of tracking parameters.
+/// across all reaction folders plus canonicalized bookmark URLs stripped of tracking parameters.
 public struct ImportDeduplicator: Sendable {
     private static let trackingQueryNames: Set<String> = [
         "fbclid", "gclid", "dclid", "mc_cid", "mc_eid", "ref_src", "ref_url", "igshid",
@@ -11,8 +11,10 @@ public struct ImportDeduplicator: Sendable {
     private var seenCanonicalURLs: Set<String> = []
 
     public init(store: ItemStore) throws {
-        seenExternalKeys = try store.existingExternalSubjectKeys()
         for item in try store.items() {
+            if let recorded = ExternalReaction.recordedSubject(of: item) {
+                seenExternalKeys[recorded.reaction, default: []].insert(recorded.subject.key)
+            }
             recordURLs(from: item)
         }
     }
@@ -30,18 +32,13 @@ public struct ImportDeduplicator: Sendable {
     }
 
     public func isDuplicate(_ entry: ImportedEntry) -> Bool {
-        if let external = entry.external?.reaction, let key = entry.external?.subject.key {
-            if let keys = seenExternalKeys[external], keys.contains(key) {
-                return true
+        if let external = entry.external {
+            guard let keys = seenExternalKeys[external.reaction] else { return false }
+            if keys.contains(external.subject.key) { return true }
+            if external.reaction.site == .bluesky {
+                return keys.contains { external.reaction.matchesSubjectKey($0, external.subject.key) }
             }
-            // Bluesky subject keys may use `<did>/<rkey>` or `<handle>/<rkey>`. Match rkey too if a matching record is present.
-            if (external == .likeOnBluesky || external == .saveOnBluesky),
-               let rkey = key.split(separator: "/").last,
-               let keys = seenExternalKeys[external],
-               keys.contains(where: { $0.hasSuffix("/\(rkey)") })
-            {
-                return true
-            }
+            return false
         }
         return seenCanonicalURLs.contains(entry.canonicalURL)
     }
@@ -49,8 +46,9 @@ public struct ImportDeduplicator: Sendable {
     public mutating func markImported(_ entry: ImportedEntry) {
         if let external = entry.external {
             seenExternalKeys[external.reaction, default: []].insert(external.subject.key)
+        } else {
+            seenCanonicalURLs.insert(entry.canonicalURL)
         }
-        seenCanonicalURLs.insert(entry.canonicalURL)
     }
 
     /// Canonicalizes HTTP(S) URLs for deduplication: lowercases scheme & host, strips leading `www.`,

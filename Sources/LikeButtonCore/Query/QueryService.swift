@@ -107,9 +107,9 @@ public struct QueryService: Sendable {
             .filter { !$0.isEmpty }
 
         var allMatches: [QueryMatch] = []
-        let ocrCandidateIDs: Set<Item.ID> = foldedWords.isEmpty
-            ? []
-            : enrichment.matchingItemIDs(forWords: query.words)
+        let ocrCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
+            ids.formUnion(enrichment.matchingItemIDs(forWords: [word]))
+        }
         allMatches.reserveCapacity(candidates.count)
 
         for item in candidates {
@@ -135,7 +135,7 @@ public struct QueryService: Sendable {
             let rawSearchable = rawSearchTextByID[item.id] ?? item.searchableText
             let prefolded = prefoldedSearchTextByID[item.id] ?? SearchTextFolding.fold(rawSearchable)
             if foldedWords.allSatisfy({ prefolded.contains($0) }) {
-                let (fields, snippets) = matchDetails(for: item, words: query.words, textOverride: nil)
+                let (fields, snippets) = matchDetails(for: item, words: query.words, foldedWords: foldedWords, textOverride: nil)
                 allMatches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets))
                 continue
             }
@@ -147,7 +147,7 @@ public struct QueryService: Sendable {
             {
                 let combinedFolded = SearchTextFolding.fold(rawSearchable + "\n" + fullText)
                 if foldedWords.allSatisfy({ combinedFolded.contains($0) }) {
-                    var (fields, snippets) = matchDetails(for: item, words: query.words, textOverride: fullText)
+                    var (fields, snippets) = matchDetails(for: item, words: query.words, foldedWords: foldedWords, textOverride: fullText)
                     if fields.isEmpty {
                         fields.insert(.textBody)
                     }
@@ -164,7 +164,7 @@ public struct QueryService: Sendable {
             {
                 let combinedFolded = SearchTextFolding.fold(rawSearchable + "\n" + ocrText)
                 if foldedWords.allSatisfy({ combinedFolded.contains($0) }) {
-                    var (fields, snippets) = matchDetails(for: item, words: query.words, textOverride: nil)
+                    var (fields, snippets) = matchDetails(for: item, words: query.words, foldedWords: foldedWords, textOverride: nil)
                     fields.insert(.ocr)
                     if let excerpt = Self.centeredSnippet(in: ocrText, matching: query.words) {
                         snippets[.ocr] = excerpt
@@ -185,9 +185,9 @@ public struct QueryService: Sendable {
     private func matchDetails(
         for item: Item,
         words: [String],
+        foldedWords: [String],
         textOverride: String?
     ) -> (fields: Set<MatchField>, snippets: [MatchField: String]) {
-        let foldedWords = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
         var fields: Set<MatchField> = []
         var snippets: [MatchField: String] = [:]
 

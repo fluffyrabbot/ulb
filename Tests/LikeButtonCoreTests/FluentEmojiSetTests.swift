@@ -116,9 +116,10 @@ import Testing
     }
 
     @Test func aReactionMadeByHandWithAnAnimalsEmojiIsSuggestedItsPicture() {
-        #expect(ReactionIcon.suggestion(emoji: "🦊", title: "Foxes") == ReactionIcon(name: "fluent-fox", tint: .brown))
+        #expect(ReactionIcon.suggestion(emoji: "🦊", title: "Foxes") == ReactionIcon(name: "fluent-fox", tint: .orange))
         #expect(ReactionIcon.suggestion(emoji: "🐱", title: "Kittens") == ReactionIcon(name: "fluent-cat", tint: .brown))
         #expect(ReactionIcon.suggestion(emoji: "❤️", title: "Adore") == ReactionIcon(name: "heart", tint: .red))
+        #expect(ReactionIcon.suggestion(emoji: "🤔", title: "Thoughts") == ReactionIcon(name: "brain", tint: .purple))
         #expect(ReactionIcon.suggestion(emoji: "🦓", title: "Zebra") == ReactionIcon(name: "mood-smile", tint: .blue))
     }
 }

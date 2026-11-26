@@ -112,7 +112,7 @@ struct StoreRelocationTests {
         let store = temporary.store
         let saved = try saveText("kept", in: store)
         let reactions = store.reactions()
-        try store.writeMoveMarker(naming: temporary.directory.appending(path: "elsewhere"))
+        try store.writeMoveMarker()
         #expect(store.isBeingMoved())
 
         let refused = ItemStore.StoreError.beingMoved
@@ -147,7 +147,7 @@ struct StoreRelocationTests {
         let temporary = try TemporaryStore()
         let root = try makeFolder(temporary, "emptied")
         let store = ItemStore(rootDirectory: root)
-        try store.writeMoveMarker(naming: temporary.directory.appending(path: "elsewhere"))
+        try store.writeMoveMarker()
 
         #expect(throws: ItemStore.StoreError.beingMoved) { try store.prepareReactions() }
         #expect(temporary.names(in: root) == [ItemStore.moveMarkerName])
@@ -156,7 +156,7 @@ struct StoreRelocationTests {
     @Test func aMarkerNotWrittenForAWhileWasLeftByAProcessThatDied() throws {
         let temporary = try TemporaryStore()
         let store = temporary.store
-        try store.writeMoveMarker(naming: temporary.directory.appending(path: "elsewhere"))
+        try store.writeMoveMarker()
         let written = Date()
 
         #expect(store.isBeingMoved(now: written.addingTimeInterval(ItemStore.staleMoveMarkerAge - 2)))
@@ -166,10 +166,9 @@ struct StoreRelocationTests {
     @Test func aStoreIsMarkedForAsLongAsItsMoveTakesAndNoLonger() throws {
         let temporary = try TemporaryStore()
         let store = temporary.store
-        let destination = temporary.directory.appending(path: "elsewhere")
         // A marker written again very often: it must still be gone once the move ends.
         for _ in 0..<20 {
-            try store.whileMarkedAsBeingMoved(to: destination, refreshingEvery: 0.001) {
+            try store.whileMarkedAsBeingMoved(refreshingEvery: 0.001) {
                 #expect(store.isBeingMoved())
                 #expect(throws: ItemStore.StoreError.beingMoved) { try saveText("late", in: store) }
                 Thread.sleep(forTimeInterval: 0.005)
@@ -186,7 +185,7 @@ struct StoreRelocationTests {
         struct Failure: Error {}
 
         #expect(throws: Failure.self) {
-            try store.whileMarkedAsBeingMoved(to: temporary.directory.appending(path: "elsewhere")) { throw Failure() }
+            try store.whileMarkedAsBeingMoved { throw Failure() }
         }
         #expect(!store.isBeingMoved())
         _ = try saveText("after", in: store)

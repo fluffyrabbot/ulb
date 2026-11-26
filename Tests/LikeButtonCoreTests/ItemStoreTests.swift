@@ -393,7 +393,7 @@ final class TemporaryStore {
         )
         let moved = try temporary.store.move(earlier, to: like.id)
         #expect(moved.id == "👍 Like/put in by hand.pdf")
-        #expect(moved.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
+        #expect(moved.captureDate == Date.fromUnixMilliseconds(date.unixMilliseconds))
         #expect(moved.provenance == read.provenance)
         #expect(try temporary.store.items() == [moved])
     }
@@ -564,7 +564,36 @@ final class TemporaryStore {
         let trashed = try #require(try temporary.store.remove(earlier))
         let restored = try temporary.store.restore(earlier, from: trashed)
         #expect(restored.id == read.id)
-        #expect(restored.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
+        #expect(restored.captureDate == Date.fromUnixMilliseconds(date.unixMilliseconds))
+    }
+
+    @Test func linkFileRejectsDangerousSchemesRemoteUNCAndOversizedPayloads() throws {
+        let temporary = try TemporaryStore()
+        let folder = temporary.store.folder(of: love)
+        try PropertyListSerialization.data(fromPropertyList: ["URL": "ssh://user@host"], format: .xml, options: 0)
+            .write(to: folder.appending(path: "ssh.webloc"))
+        try Data("[InternetShortcut]\r\nURL=javascript:alert(1)\r\n".utf8)
+            .write(to: folder.appending(path: "js.url"))
+        try Data("[InternetShortcut]\r\nURL=file://attacker.example/share/payload\r\n".utf8)
+            .write(to: folder.appending(path: "unc.url"))
+        let oversized = "[InternetShortcut]\r\nURL=https://example.com/\r\n" + String(repeating: "x", count: LinkFile.maximumFileSize + 1)
+        try Data(oversized.utf8).write(to: folder.appending(path: "huge.url"))
+
+        let payloads = Dictionary(uniqueKeysWithValues: try temporary.store.items().map { ($0.id, $0.payload) })
+        #expect(payloads["❤️ Love/ssh.webloc"] == .file(fileName: "ssh.webloc"))
+        #expect(payloads["❤️ Love/js.url"] == .file(fileName: "js.url"))
+        #expect(payloads["❤️ Love/unc.url"] == .file(fileName: "unc.url"))
+        #expect(payloads["❤️ Love/huge.url"] == .file(fileName: "huge.url"))
+
+        let traversal = Item(
+            id: ItemID("../outside.txt"),
+            reactionIdentifier: love.id,
+            payload: .text("x"),
+            provenance: Provenance(method: nil),
+            captureDate: date
+        )
+        #expect(temporary.store.fileURL(of: traversal).standardizedFileURL.path(percentEncoded: false)
+            .hasPrefix(temporary.store.rootDirectory.standardizedFileURL.path(percentEncoded: false)))
     }
 
     @Test func abandonedStagingOlderThanTheAgeIsRemovedAndRecentStagingIsLeft() throws {

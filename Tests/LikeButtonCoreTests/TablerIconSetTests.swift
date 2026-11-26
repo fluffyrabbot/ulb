@@ -17,8 +17,8 @@ import Testing
 
     @Test func everyIconTheApplicationSuggestsExists() {
         let suggested = Reaction.standard.map(\.icon.name)
-            + ReactionIcon.byEmoji.values.map(\.name)
-            + ReactionIcon.byWord.values.map(\.name)
+            + ReactionIcon.supplementalByEmoji.values.map(\.name)
+            + ReactionIcon.supplementalByWord.values.map(\.name)
             + ["mood-smile"]
         for name in suggested {
             #expect(TablerIconSet.byName[name] != nil, "\(name)")

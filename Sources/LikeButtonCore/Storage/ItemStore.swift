@@ -9,7 +9,6 @@ public struct ItemStore: Sendable {
     public typealias StoreError = LikeButtonCore.StoreError
 
     public static let recordAttributeName = StoreCodec.recordAttributeName
-    public static let legacyRecordAttributeName = StoreCodec.legacyRecordAttributeName
     public static let recordVersion = StoreCodec.recordVersion
     static let incomingDirectoryName = StoreLock.incomingDirectoryName
     static let storeLockFileName = StoreLock.storeLockFileName
@@ -225,13 +224,8 @@ public struct ItemStore: Sendable {
     public func existingExternalSubjectKeys() throws -> [ExternalReaction: Set<String>] {
         var byReaction: [ExternalReaction: Set<String>] = [:]
         for item in try items() {
-            guard let raw = item.provenance.externalReaction,
-                  let external = ExternalReaction(rawValue: raw)
-            else { continue }
-            if case .link(let url) = item.payload, let key = external.subject(at: url)?.key {
-                byReaction[external, default: []].insert(key)
-            } else if let pageURL = item.provenance.pageURL, let key = external.subject(at: pageURL)?.key {
-                byReaction[external, default: []].insert(key)
+            if let recorded = ExternalReaction.recordedSubject(of: item) {
+                byReaction[recorded.reaction, default: []].insert(recorded.subject.key)
             }
         }
         return byReaction
@@ -285,15 +279,15 @@ public struct ItemStore: Sendable {
     func withStoreLock<Result>(_ body: () throws -> Result) throws -> Result { try lock.withLock(body) }
     func itemFiles(of reaction: Reaction) -> [URL] { itemRepository.itemFiles(of: reaction) }
     static func isOrderedBefore(_ one: String, _ other: String) -> Bool { ReactionRepository.isOrderedBefore(one, other) }
-    func writeMoveMarker(naming destination: URL) throws { try lock.writeMoveMarker(naming: destination) }
+    func writeMoveMarker() throws { try lock.writeMoveMarker() }
     func moveEntries(to destination: URL, isOnSameVolume: Bool) throws {
         try relocator.moveEntries(to: destination, isOnSameVolume: isOnSameVolume)
     }
     func whileMarkedAsBeingMoved<Result>(
-        to destination: URL, refreshingEvery interval: TimeInterval = StoreLock.moveMarkerRefreshInterval,
+        refreshingEvery interval: TimeInterval = StoreLock.moveMarkerRefreshInterval,
         _ body: () throws -> Result
     ) throws -> Result {
-        try lock.whileMarkedAsBeingMoved(to: destination, refreshingEvery: interval, body)
+        try lock.whileMarkedAsBeingMoved(refreshingEvery: interval, body)
     }
     static func copyRecords(from source: URL, to copy: URL) throws { try StoreRelocator.copyRecords(from: source, to: copy) }
     static func copyWhatArrivedLater(in original: URL, to copy: URL) throws {
@@ -302,9 +296,4 @@ public struct ItemStore: Sendable {
     static func datePrefix(of date: Date) -> String { ItemRepository.datePrefix(of: date) }
     static func title(of capture: Capture) -> String { ItemRepository.title(of: capture) }
     static func fileNameSafe(_ string: String) -> String { ItemRepository.fileNameSafe(string) }
-    static func newIdentifier(title: String, used: inout Set<ReactionID>) -> ReactionID {
-        UniqueNameAllocator.reactionIdentifier(title: title, used: &used)
-    }
-    static func milliseconds(of date: Date) -> Int64 { date.unixMilliseconds }
-    static func date(milliseconds: Int64) -> Date { Date.fromUnixMilliseconds(milliseconds) }
 }

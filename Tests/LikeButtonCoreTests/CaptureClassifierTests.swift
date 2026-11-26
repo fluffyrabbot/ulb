@@ -62,5 +62,7 @@ import Testing
         #expect(CaptureClassifier.capture(from: [representation("public.utf8-plain-text", "  \n")]) == nil)
         #expect(CaptureClassifier.capture(from: [representation("public.html", "<b>bold</b>")]) == nil)
         #expect(CaptureClassifier.capture(from: [Representation(typeIdentifier: "public.png", data: Data())]) == nil)
+        #expect(CaptureClassifier.capture(from: [representation("public.url", "javascript:alert(1)")]) == nil)
+        #expect(CaptureClassifier.capture(from: [representation("public.url", "ssh://example.com")]) == nil)
     }
 }

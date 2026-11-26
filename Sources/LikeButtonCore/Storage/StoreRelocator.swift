@@ -42,7 +42,7 @@ package struct StoreRelocator: Sendable {
         ".DS_Store",
     ]
     static var carriedAttributeNames: [String] {
-        StoreCodec.recordAttributeNames + WhereFrom.attributeNames
+        [StoreCodec.recordAttributeName] + WhereFrom.attributeNames
     }
 
     let rootDirectory: URL
@@ -57,8 +57,10 @@ package struct StoreRelocator: Sendable {
         guard StoreFolderContents.of(destination) == .empty else {
             throw CocoaError(.fileWriteFileExists, userInfo: [NSURLErrorKey: destination])
         }
-        try lock.whileMarkedAsBeingMoved(to: destination) {
-            try moveEntries(to: destination, isOnSameVolume: sameVolume ?? Self.isOnSameVolume(rootDirectory, destination))
+        try lock.withLock {
+            try lock.whileMarkedAsBeingMoved {
+                try moveEntries(to: destination, isOnSameVolume: sameVolume ?? Self.isOnSameVolume(rootDirectory, destination))
+            }
         }
         removeRootIfLeftEmpty()
     }

@@ -19,7 +19,7 @@ public enum CaptureClassifier {
 
     public static func capture(from representations: [Representation]) -> Capture? {
         let fileURL = url(ofType: fileURLType, in: representations).map(\.resolvedFilePathURL)
-        let webURL = url(ofType: urlType, in: representations).flatMap { $0.isFileURL ? nil : $0 }
+        let webURL = url(ofType: urlType, in: representations).flatMap { WebURL($0)?.url }
         let title = string(ofType: urlNameType, in: representations)
         let text = string(ofType: plainTextType, in: representations)
 

@@ -1,16 +1,20 @@
 import Foundation
 
 /// Saves an archive's entries into the store's folders, leaving out those already
-/// saved. A bookmark goes into the store's first reaction of its own; a reaction
-/// given on a site is recorded as the browser records one, in that reaction's folder.
+/// saved. Bookmarks go into the store's first non-external reaction; external site
+/// reactions are recorded into their dedicated external reaction folders in `O(N)`.
 public struct ArchiveImportCoordinator: Sendable {
     public init() {}
 
-    /// - Parameter dryRun: counts what would be saved and saves nothing, as a preview.
+    /// - Parameter dryRun: counts what would be saved without mutating disk state.
     public func run(_ archive: ParsedArchive, in store: ItemStore, dryRun: Bool = false) throws -> ImportReport {
         var deduplicator = try ImportDeduplicator(store: store)
         var report = ImportReport(totalCandidates: archive.entries.count, leftOutCount: archive.leftOutCount)
-        let bookmarkReaction = store.reactions().first { !$0.isExternal }
+        let currentReactions = dryRun
+            ? (store.reactionsIfPrepared() ?? Reaction.standard)
+            : ((try? store.prepareReactions()) ?? store.reactions())
+        let bookmarkReaction = currentReactions.first { !$0.isExternal }
+        var externalState: [ExternalReaction: (reaction: Reaction, keys: Set<String>)] = [:]
 
         for entry in archive.entries {
             if deduplicator.isDuplicate(entry) {
@@ -26,9 +30,13 @@ public struct ArchiveImportCoordinator: Sendable {
                 continue
             }
             do {
-                let saved = try save(entry, in: store, bookmarkReaction: bookmarkReaction)
+                let saved = try save(
+                    entry,
+                    in: store,
+                    bookmarkReaction: bookmarkReaction,
+                    externalState: &externalState
+                )
                 if saved.isEmpty {
-                    // Recorded since the store was read, as by the browser meanwhile.
                     report.skippedDuplicateCount += 1
                 } else {
                     report.importedCount += 1
@@ -41,22 +49,41 @@ public struct ArchiveImportCoordinator: Sendable {
         return report
     }
 
-    /// The items `entry` is saved as; none when its reaction on a site is already on record.
-    private func save(_ entry: ImportedEntry, in store: ItemStore, bookmarkReaction: Reaction?) throws -> [Item] {
+    private func save(
+        _ entry: ImportedEntry,
+        in store: ItemStore,
+        bookmarkReaction: Reaction?,
+        externalState: inout [ExternalReaction: (reaction: Reaction, keys: Set<String>)]
+    ) throws -> [Item] {
         if let external = entry.external {
-            return try store.record(
-                external.reaction,
-                givenTo: external.subject,
-                title: entry.title,
-                copies: entry.text.map { [.words($0)] } ?? [],
-                method: .archiveImport,
-                date: entry.captureDate
-            )
+            return try store.withStoreLock {
+                var cached = externalState[external.reaction]
+                if cached == nil {
+                    let reaction = try store.externalLedger.reaction(holding: external.reaction)
+                        ?? store.externalLedger.makeReaction(holding: external.reaction)
+                    let keys = store.externalLedger.subjectKeys(in: reaction, of: external.reaction)
+                    cached = (reaction, keys)
+                }
+                var state = cached!
+                let saved = try store.externalLedger.recordInBatch(
+                    external.reaction,
+                    in: state.reaction,
+                    knownKeys: &state.keys,
+                    givenTo: external.subject,
+                    title: entry.title,
+                    copies: entry.text.map { [.words($0)] } ?? [],
+                    method: .archiveImport,
+                    date: entry.captureDate
+                )
+                externalState[external.reaction] = state
+                return saved
+            }
         }
         guard let bookmarkReaction else { throw ArchiveImportError.noReactionsInStore }
-        return [try store.save(
+        return [try store.itemRepository.save(
             Capture(content: .link(entry.url), title: entry.title),
             reaction: bookmarkReaction,
+            verifiedReaction: bookmarkReaction,
             method: .archiveImport,
             date: entry.captureDate
         )]

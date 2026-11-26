@@ -11,9 +11,8 @@ import Darwin
     private let date = Date(timeIntervalSince1970: 1_800_000_000.25)
 
     #if canImport(Darwin)
-    @Test func primaryRecordAttributeUsesSyncableSuffixAndFallsBackToLegacy() throws {
+    @Test func primaryRecordAttributeUsesSyncableSuffixWithoutLegacyFallback() throws {
         #expect(ItemStore.recordAttributeName == "com.memorysynchub.universal-like-button.record#S")
-        #expect(ItemStore.legacyRecordAttributeName == "com.memorysynchub.universal-like-button.record")
 
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(
@@ -24,46 +23,10 @@ import Darwin
         )
         let savedURL = temporary.store.fileURL(of: saved)
         #expect(ExtendedAttribute.value(ItemStore.recordAttributeName, of: savedURL) != nil)
-        #expect(ExtendedAttribute.value(ItemStore.legacyRecordAttributeName, of: savedURL) == nil)
 
-        // Legacy-only item (written without #S) is read via fallback and kept as legacy on move.
-        let legacyFile = temporary.store.folder(of: like).appending(path: "legacy-only.txt")
-        try Data("legacy".utf8).write(to: legacyFile)
-        let legacyRecord = StoreCodec.Record(
-            version: StoreCodec.recordVersion,
-            captureDate: date.unixMilliseconds,
-            provenance: Provenance(method: .browserExtension, title: "Legacy Note", pageURL: URL(string: "https://example.com/legacy"))
-        )
-        try ExtendedAttribute.set(
-            ItemStore.legacyRecordAttributeName,
-            to: try StoreCodec.encoder.encode(legacyRecord),
-            on: legacyFile
-        )
-
-        let items = try temporary.store.items()
-        let readLegacy = try #require(items.first { $0.id == "👍 Like/legacy-only.txt" })
-        #expect(readLegacy.provenance == legacyRecord.provenance)
-        #expect(readLegacy.captureDate == Date.fromUnixMilliseconds(legacyRecord.captureDate))
-
-        let movedLegacy = try temporary.store.move(readLegacy, to: love.id)
-        let movedURL = temporary.store.fileURL(of: movedLegacy)
-        #expect(movedLegacy.provenance == legacyRecord.provenance)
-        #expect(ExtendedAttribute.value(ItemStore.legacyRecordAttributeName, of: movedURL) != nil)
-
-        // When #S is also present, #S wins over legacy.
-        let primaryRecord = StoreCodec.Record(
-            version: StoreCodec.recordVersion,
-            captureDate: date.addingTimeInterval(60).unixMilliseconds,
-            provenance: Provenance(method: .drop, title: "Syncable Wins")
-        )
-        try ExtendedAttribute.set(ItemStore.recordAttributeName, to: try StoreCodec.encoder.encode(primaryRecord), on: movedURL)
-        let refreshed = try #require(temporary.store.item(id: movedLegacy.id)?.item)
-        #expect(refreshed.provenance.title == "Syncable Wins")
-        #expect(refreshed.provenance.method == .drop)
-
-        // Corrupt #S must not silently resurrect an older legacy attribute.
-        try ExtendedAttribute.set(ItemStore.recordAttributeName, to: Data("corrupt".utf8), on: movedURL)
-        let damaged = try #require(temporary.store.item(id: movedLegacy.id)?.item)
+        // Corrupt #S yields clean nil provenance without resurrecting stale attributes.
+        try ExtendedAttribute.set(ItemStore.recordAttributeName, to: Data("corrupt".utf8), on: savedURL)
+        let damaged = try #require(temporary.store.item(id: saved.id)?.item)
         #expect(damaged.provenance.method == nil)
         #expect(damaged.provenance.title == nil)
     }
@@ -85,7 +48,6 @@ import Darwin
         file.withUnsafeFileSystemRepresentation { path in
             guard let path else { return }
             _ = removexattr(path, ItemStore.recordAttributeName, XATTR_NOFOLLOW)
-            _ = removexattr(path, ItemStore.legacyRecordAttributeName, XATTR_NOFOLLOW)
             _ = removexattr(path, WhereFrom.attributeName, XATTR_NOFOLLOW)
         }
         #expect(ExtendedAttribute.value(ItemStore.recordAttributeName, of: file) == nil)
@@ -274,15 +236,17 @@ import Darwin
         let readImage = try #require(byID[imageItem.id])
         let readExternal = try #require(byID[externalItem.id])
 
-        // Text and link files are not opened while dataless (classified cleanly as `.file`), while image extension stays `.image`.
-        #expect(readText.payload == .file(fileName: temporary.store.fileURL(of: textItem).lastPathComponent))
+        // Evicted text and link files are not opened while dataless, yet retain their true ItemKind via `#S` xattr metadata.
+        #expect(readText.payload == .text(""))
+        #expect(ItemKind(of: readText) == .text)
         #expect(readText.provenance.title == "Evicted Note")
         #expect(readText.captureDate == Date.fromUnixMilliseconds(date.unixMilliseconds))
 
         #expect(readImage.payload == .image(fileName: temporary.store.fileURL(of: imageItem).lastPathComponent))
         #expect(readImage.provenance.title == "Evicted Image")
 
-        #expect(readExternal.payload == .file(fileName: temporary.store.fileURL(of: externalItem).lastPathComponent))
+        #expect(readExternal.payload == .link(postURL))
+        #expect(ItemKind(of: readExternal) == .links)
         #expect(readExternal.provenance.pageURL == postURL)
 
         // Calling `fullText` on an item already holding its `.text(preview)` returns the preview if evicted on disk.
@@ -291,5 +255,28 @@ import Darwin
         // External reaction ledger deduplication still matches the evicted `.webloc` via its xattr provenance.
         let subject = try #require(ExternalReaction.likeOnX.subject(at: postURL))
         #expect(cloudStore.isOnRecord(subject, of: .likeOnX))
+
+        // Imported bookmarks that become dataless retain `linkURL` in `#S` xattr and do not duplicate on re-import.
+        let bookmarkArchive = ParsedArchive(entries: [
+            ImportedEntry(url: URL(string: "https://example.com/evicted-bookmark")!, title: "Evicted Bookmark", captureDate: date)
+        ])
+        let firstImport = try ArchiveImportCoordinator().run(bookmarkArchive, in: temporary.store)
+        #expect(firstImport.importedCount == 1)
+        let bookmarkURL = temporary.store.fileURL(of: try #require(temporary.store.item(id: firstImport.importedItemIDs[0])?.item)).standardizedFileURL
+        let evictedBookmarkStore = ItemStore(
+            rootDirectory: temporary.store.rootDirectory,
+            isFileDataless: { $0.standardizedFileURL == bookmarkURL }
+        )
+        let secondImport = try ArchiveImportCoordinator().run(bookmarkArchive, in: evictedBookmarkStore)
+        #expect(secondImport.importedCount == 0)
+        #expect(secondImport.skippedDuplicateCount == 1)
+    }
+
+    @Test func strictMetadataWriteThrowsOnMissingTargetInsteadOfSwallowingError() {
+        let missing = FileManager.default.temporaryDirectory.appending(path: "ulb-missing-\(UUID().uuidString).txt")
+        let record = StoreCodec.Record(version: StoreCodec.recordVersion, captureDate: 0, provenance: Provenance(method: nil))
+        #expect(throws: (any Error).self) {
+            try StoreCodec.writeMetadata(record: record, on: missing, allowLackOfRoom: false)
+        }
     }
 }

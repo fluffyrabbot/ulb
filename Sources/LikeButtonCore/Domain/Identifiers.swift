@@ -13,20 +13,20 @@ private struct RawStringCodingKey: CodingKey {
     }
 }
 
-/// Stable identifier of a reaction folder (for example `"heart"` or `"x-like"`).
-public struct ReactionID: RawRepresentable, Hashable, Comparable, Codable, CodingKeyRepresentable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {
-    public let rawValue: String
+/// Shared string-backed identifier conformances for domain IDs serialized as bare JSON strings and dictionary keys.
+public protocol StringIdentifier:
+    RawRepresentable, Hashable, Comparable, Codable, CodingKeyRepresentable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral
+where RawValue == String, StringLiteralType == String {
+    init(rawValue: String)
+}
 
-    public init(rawValue: String) {
-        self.rawValue = rawValue
-    }
-
+extension StringIdentifier {
     public init(_ rawValue: String) {
-        self.rawValue = rawValue
+        self.init(rawValue: rawValue)
     }
 
     public init(stringLiteral value: String) {
-        self.rawValue = value
+        self.init(rawValue: value)
     }
 
     public var isEmpty: Bool { rawValue.isEmpty }
@@ -37,7 +37,7 @@ public struct ReactionID: RawRepresentable, Hashable, Comparable, Codable, Codin
     }
 
     public init(from decoder: any Decoder) throws {
-        rawValue = try decoder.singleValueContainer().decode(String.self)
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -51,87 +51,32 @@ public struct ReactionID: RawRepresentable, Hashable, Comparable, Codable, Codin
 
     public init?(codingKey: any CodingKey) {
         self.init(rawValue: codingKey.stringValue)
+    }
+}
+
+/// Stable identifier of a reaction folder (for example `"heart"` or `"x-like"`).
+public struct ReactionID: StringIdentifier {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
     }
 }
 
 /// Stable relative identifier of a stored item (`"<reactionFolder>/<fileName>"`).
-public struct ItemID: RawRepresentable, Hashable, Comparable, Codable, CodingKeyRepresentable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {
+public struct ItemID: StringIdentifier {
     public let rawValue: String
 
     public init(rawValue: String) {
         self.rawValue = rawValue
-    }
-
-    public init(_ rawValue: String) {
-        self.rawValue = rawValue
-    }
-
-    public init(stringLiteral value: String) {
-        self.rawValue = value
-    }
-
-    public var isEmpty: Bool { rawValue.isEmpty }
-    public var description: String { rawValue }
-
-    public static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-
-    public init(from decoder: any Decoder) throws {
-        rawValue = try decoder.singleValueContainer().decode(String.self)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
-    }
-
-    public var codingKey: any CodingKey {
-        RawStringCodingKey(stringValue: rawValue)!
-    }
-
-    public init?(codingKey: any CodingKey) {
-        self.init(rawValue: codingKey.stringValue)
     }
 }
 
 /// Stable identifier of a visual reaction group (for example `"group-..."`).
-public struct ReactionGroupID: RawRepresentable, Hashable, Comparable, Codable, CodingKeyRepresentable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {
+public struct ReactionGroupID: StringIdentifier {
     public let rawValue: String
 
     public init(rawValue: String) {
         self.rawValue = rawValue
-    }
-
-    public init(_ rawValue: String) {
-        self.rawValue = rawValue
-    }
-
-    public init(stringLiteral value: String) {
-        self.rawValue = value
-    }
-
-    public var isEmpty: Bool { rawValue.isEmpty }
-    public var description: String { rawValue }
-
-    public static func < (lhs: Self, rhs: Self) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-
-    public init(from decoder: any Decoder) throws {
-        rawValue = try decoder.singleValueContainer().decode(String.self)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
-    }
-
-    public var codingKey: any CodingKey {
-        RawStringCodingKey(stringValue: rawValue)!
-    }
-
-    public init?(codingKey: any CodingKey) {
-        self.init(rawValue: codingKey.stringValue)
     }
 }

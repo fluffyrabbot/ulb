@@ -173,6 +173,20 @@ import Testing
         let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
         #expect(report.importedCount == 0)
         #expect(report.skippedDuplicateCount == 1)
+
+        // Saving a URL manually under a button reaction does not prevent importing its GitHub Star record.
+        _ = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://github.com/apple/swift")!)),
+            reaction: like,
+            method: .drop,
+            date: start
+        )
+        let appleStar = try GitHubStarsParser.parse(
+            Data(#"[{"repo":{"full_name":"apple/swift","html_url":"https://github.com/apple/swift"}}]"#.utf8),
+            defaultDate: start
+        )
+        let starReport = try ArchiveImportCoordinator().run(appleStar, in: temporary.store)
+        #expect(starReport.importedCount == 1)
     }
 
     @Test func aReactionOnASiteIsImportedIntoItsFolderAsTheBrowserRecordsIt() throws {

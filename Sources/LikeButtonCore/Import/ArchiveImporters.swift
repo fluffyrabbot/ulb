@@ -28,19 +28,28 @@ public enum ArchiveImporter: Sendable {
         if lower.hasSuffix(".js") || lower.contains("like.js") {
             return .xLikesJS
         }
-        guard let text = String(data: data, encoding: .utf8) else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("window.YTD.like") {
+        let sample = String(decoding: data.prefix(8192), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if sample.hasPrefix("window.YTD.like") {
             return .xLikesJS
         }
-        if trimmed.hasPrefix("<!DOCTYPE NETSCAPE-Bookmark-file") || trimmed.localizedCaseInsensitiveContains("<DL>") {
+        if sample.hasPrefix("<!DOCTYPE NETSCAPE-Bookmark-file") || sample.localizedCaseInsensitiveContains("<DL>") {
             return .bookmarksHTML
         }
-        if let json = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8)) {
-            if let dict = json as? [String: Any] {
-                if dict["feed"] != nil || dict["records"] != nil {
-                    return .blueskyLikesJSON
-                }
+        if sample.hasPrefix("{") {
+            if sample.contains("\"feed\"") || sample.contains("\"records\"") {
+                return .blueskyLikesJSON
+            }
+        } else if sample.hasPrefix("[") {
+            if sample.contains("\"like\"") || sample.contains("\"tweetId\"") {
+                return .xLikesJS
+            }
+            if sample.contains("\"repo\"") || sample.contains("\"full_name\"") {
+                return .githubStarsJSON
+            }
+        }
+        if let json = try? JSONSerialization.jsonObject(with: data) {
+            if let dict = json as? [String: Any], dict["feed"] != nil || dict["records"] != nil {
+                return .blueskyLikesJSON
             }
             if let array = json as? [[String: Any]], let first = array.first {
                 if first["like"] != nil || first["tweetId"] != nil {
@@ -66,8 +75,16 @@ public enum ArchiveImporter: Sendable {
 /// Parses Chrome, Safari, and Firefox Netscape Bookmark HTML exports.
 public enum NetscapeBookmarkParser: Sendable {
     private static let anchorExpression = try! NSRegularExpression(
-        pattern: #"<a\b([^>]*)>(.*?)</a>"#,
+        pattern: #"<a\b((?:"[^"]*"|'[^']*'|[^'">])*)>(.*?)</a>"#,
         options: [.caseInsensitive, .dotMatchesLineSeparators]
+    )
+    private static let hrefExpression = try! NSRegularExpression(
+        pattern: #"\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#,
+        options: [.caseInsensitive]
+    )
+    private static let addDateExpression = try! NSRegularExpression(
+        pattern: #"\badd_date\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#,
+        options: [.caseInsensitive]
     )
     private static let entityExpression = try! NSRegularExpression(pattern: #"&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);"#)
     private static let namedEntities: [String: String] = [
@@ -85,17 +102,15 @@ public enum NetscapeBookmarkParser: Sendable {
         for match in matches {
             let attrs = nsHTML.substring(with: match.range(at: 1))
             let rawTitle = nsHTML.substring(with: match.range(at: 2))
-            guard let rawHref = attributeValue("href", in: attrs),
-                  let url = URL(string: unescapeHTML(rawHref)),
-                  let scheme = url.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https"
+            guard let rawHref = attributeValue(matching: hrefExpression, in: attrs),
+                  let url = WebURL(string: unescapeHTML(rawHref), trimWhitespace: true)?.url
             else {
                 archive.leftOutCount += 1
                 continue
             }
 
             let captureDate: Date
-            if let rawAddDate = attributeValue("add_date", in: attrs),
+            if let rawAddDate = attributeValue(matching: addDateExpression, in: attrs),
                let seconds = Double(rawAddDate)
             {
                 captureDate = Date(timeIntervalSince1970: seconds)
@@ -116,11 +131,7 @@ public enum NetscapeBookmarkParser: Sendable {
         return archive
     }
 
-    private static func attributeValue(_ name: String, in attributes: String) -> String? {
-        let pattern = #"\b\#(name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
-            return nil
-        }
+    private static func attributeValue(matching regex: NSRegularExpression, in attributes: String) -> String? {
         let nsAttrs = attributes as NSString
         guard let match = regex.firstMatch(in: attributes, range: NSRange(location: 0, length: nsAttrs.length)) else {
             return nil
@@ -162,8 +173,7 @@ public enum NetscapeBookmarkParser: Sendable {
 
 /// Reads X's `like.js` export (`window.YTD.like.partN = [...]`) or the same JSON array alone.
 public enum XLikeArchiveParser: Sendable {
-    /// X numbers its posts by time since this moment, in milliseconds, in all but the
-    /// number's lowest 22 bits.
+    /// X post Snowflake epoch (milliseconds encoded in bits above the lower 22 bits).
     private static let postNumberEpoch = Date(timeIntervalSince1970: 1_288_834_974.657)
 
     /// The export gives no date a like was given, so each is dated as its post was,
@@ -326,7 +336,7 @@ public enum BlueskyLikesParser: Sendable {
     private static func parseAtURI(_ uri: String) -> (repo: String, rkey: String)? {
         guard uri.hasPrefix("at://") else { return nil }
         let parts = uri.dropFirst("at://".count).split(separator: "/").map(String.init)
-        guard parts.count >= 3 else { return nil }
+        guard parts.count >= 3, parts[1] == "app.bsky.feed.post" else { return nil }
         return (parts[0], parts[2])
     }
 }

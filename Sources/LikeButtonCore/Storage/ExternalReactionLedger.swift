@@ -89,23 +89,96 @@ package struct ExternalReactionLedger: Sendable {
         return try lock.withLock {
             let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
             guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
-            let captures = copies.isEmpty
-                ? [Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)]
-                : copies.map { $0.capture(of: subject, titled: title) }
-            var saved: [Item] = []
-            do {
-                for capture in captures {
-                    saved.append(try items.save(
-                        capture, reaction: reaction, method: method, externalReaction: external, application: application, date: date
-                    ))
-                }
-                return saved
-            } catch {
-                for partial in saved {
-                    try? FileManager.default.removeItem(at: items.fileURL(of: partial))
-                }
-                throw error
+            return try saveCaptures(
+                of: external,
+                in: reaction,
+                givenTo: subject,
+                title: title,
+                pageURL: pageURL,
+                pageTitle: pageTitle,
+                copies: copies,
+                application: application,
+                method: method,
+                date: date
+            )
+        }
+    }
+
+    /// Saves an external reaction entry into an already-ensured `reaction` folder while
+    /// maintaining `knownKeys` in `O(1)` per entry during batch archive imports.
+    func recordInBatch(
+        _ external: ExternalReaction,
+        in reaction: Reaction,
+        knownKeys: inout Set<String>,
+        givenTo subject: ExternalReaction.Subject,
+        title: String? = nil,
+        copies: [ExternalReaction.Copy] = [],
+        method: Provenance.Method = .archiveImport,
+        date: Date = Date()
+    ) throws -> [Item] {
+        let alreadyPresent = knownKeys.contains(subject.key)
+            || (external.site == .bluesky && knownKeys.contains { external.matchesSubjectKey($0, subject.key) })
+        guard !alreadyPresent else { return [] }
+        let saved = try saveCaptures(
+            of: external,
+            in: reaction,
+            givenTo: subject,
+            title: title,
+            pageURL: nil,
+            pageTitle: nil,
+            copies: copies,
+            application: nil,
+            method: method,
+            date: date
+        )
+        knownKeys.insert(subject.key)
+        return saved
+    }
+
+    func subjectKeys(in reaction: Reaction, of external: ExternalReaction) -> Set<String> {
+        var keys = Set<String>()
+        for file in items.itemFiles(of: reaction) {
+            if let key = subjectKey(of: file, for: external) {
+                keys.insert(key)
             }
+        }
+        return keys
+    }
+
+    private func saveCaptures(
+        of external: ExternalReaction,
+        in reaction: Reaction,
+        givenTo subject: ExternalReaction.Subject,
+        title: String?,
+        pageURL: URL?,
+        pageTitle: String?,
+        copies: [ExternalReaction.Copy],
+        application: SourceApplication?,
+        method: Provenance.Method,
+        date: Date
+    ) throws -> [Item] {
+        let captures = copies.isEmpty
+            ? [Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)]
+            : copies.map { $0.capture(of: subject, titled: title) }
+        var saved: [Item] = []
+        do {
+            for capture in captures {
+                saved.append(try items.save(
+                    capture,
+                    reaction: reaction,
+                    verifiedReaction: reaction,
+                    method: method,
+                    externalReaction: external,
+                    application: application,
+                    date: date
+                ))
+            }
+            return saved
+        } catch {
+            for partial in saved {
+                try? FileManager.default.removeItem(at: items.fileURL(of: partial))
+            }
+            throw error
         }
     }
 
@@ -117,29 +190,35 @@ package struct ExternalReactionLedger: Sendable {
     @discardableResult
     func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
         try lock.ensureNotBeingMoved()
-        guard let reaction = reaction(holding: external) else { return 0 }
-        let matchedFiles = files(under: reaction, recording: subject, of: external)
-        for file in matchedFiles {
-            _ = try moveToTrash(file)
+        return try lock.withLock {
+            guard let reaction = reaction(holding: external) else { return 0 }
+            let matchedFiles = files(under: reaction, recording: subject, of: external)
+            for file in matchedFiles {
+                _ = try moveToTrash(file)
+            }
+            return matchedFiles.count
         }
-        return matchedFiles.count
     }
 
     func files(under reaction: Reaction, recording subject: ExternalReaction.Subject, of external: ExternalReaction) -> [URL] {
         items.itemFiles(of: reaction).filter { file in
-            if !isFileDataless(file), let link = LinkFile.url(in: file) {
-                return external.subject(at: link)?.key == subject.key
-            }
-            guard let record = StoreCodec.readRecord(of: file),
-                  record.provenance.externalReaction == external.rawValue
-            else { return false }
-            if let page = record.provenance.pageURL, external.subject(at: page)?.key == subject.key {
-                return true
-            }
-            if let source = record.provenance.sourceURL, external.subject(at: source)?.key == subject.key {
-                return true
-            }
-            return false
+            guard let key = subjectKey(of: file, for: external) else { return false }
+            return external.matchesSubjectKey(key, subject.key)
         }
+    }
+
+    private func subjectKey(of file: URL, for external: ExternalReaction) -> String? {
+        if !isFileDataless(file), let link = LinkFile.url(in: file), let found = external.subject(at: link) {
+            return found.key
+        }
+        guard let record = StoreCodec.readRecord(of: file),
+              record.provenance.externalReaction == external.rawValue
+        else { return nil }
+        for candidate in [record.linkURL, record.provenance.pageURL, record.provenance.sourceURL].compactMap({ $0 }) {
+            if let found = external.subject(at: candidate) {
+                return found.key
+            }
+        }
+        return nil
     }
 }

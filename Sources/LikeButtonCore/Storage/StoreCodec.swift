@@ -2,19 +2,11 @@ import Foundation
 
 /// Shared JSON encoders/decoder, item metadata codecs, and bounded UTF-8 text readers.
 package enum StoreCodec {
-    static let legacyRecordAttributeName = "com.memorysynchub.universal-like-button.record"
     #if canImport(Darwin)
     static let recordAttributeName = "com.memorysynchub.universal-like-button.record#S"
     #else
-    static let recordAttributeName = legacyRecordAttributeName
+    static let recordAttributeName = "com.memorysynchub.universal-like-button.record"
     #endif
-    static var recordAttributeNames: [String] {
-        #if canImport(Darwin)
-        [recordAttributeName, legacyRecordAttributeName]
-        #else
-        [recordAttributeName]
-        #endif
-    }
     static let recordVersion = 1
     static let textPreviewByteLimit = 4096
     static let maximumTextSize = 1024 * 1024
@@ -23,6 +15,7 @@ package enum StoreCodec {
         var version: Int
         var captureDate: Int64
         var provenance: Provenance
+        var linkURL: URL? = nil
     }
 
     struct ReactionRecord: Codable, Equatable {
@@ -58,33 +51,26 @@ package enum StoreCodec {
     static let decoder = JSONDecoder()
 
     static func readRecord(of file: URL) -> Record? {
-        if let data = ExtendedAttribute.value(recordAttributeName, of: file) {
-            return try? decoder.decode(Record.self, from: data)
-        }
-        guard legacyRecordAttributeName != recordAttributeName,
-              let legacyData = ExtendedAttribute.value(legacyRecordAttributeName, of: file)
-        else { return nil }
-        return try? decoder.decode(Record.self, from: legacyData)
+        guard let data = ExtendedAttribute.value(recordAttributeName, of: file) else { return nil }
+        return try? decoder.decode(Record.self, from: data)
     }
 
     static func hasRecordAttribute(on file: URL) -> Bool {
-        recordAttributeNames.contains { ExtendedAttribute.value($0, of: file) != nil }
+        ExtendedAttribute.value(recordAttributeName, of: file) != nil
     }
 
-    static func writeMetadata(record: Record, on file: URL, allowOnlyLackOfRoom: Bool) throws {
+    static func writeMetadata(record: Record, on file: URL, allowLackOfRoom: Bool) throws {
         do {
             try ExtendedAttribute.set(recordAttributeName, to: encoder.encode(record), on: file)
-        } catch ExtendedAttribute.Failure.lackOfRoom where allowOnlyLackOfRoom {
+        } catch ExtendedAttribute.Failure.lackOfRoom where allowLackOfRoom {
             // Keep content even when filesystem lacks extended-attribute room.
-        } catch {
-            if allowOnlyLackOfRoom { throw error }
         }
         let whereFrom = [record.provenance.sourceURL, record.provenance.pageURL].compactMap { $0?.absoluteString }
         if !whereFrom.isEmpty { try? WhereFrom.write(whereFrom, on: file) }
     }
 
     static func provenanceFromWhereFrom(of file: URL) -> Provenance {
-        let urls = WhereFrom.addresses(of: file).compactMap { URL(string: $0) }
+        let urls = WhereFrom.addresses(of: file).compactMap { WebURL(string: $0, trimWhitespace: true)?.url }
         return Provenance(method: nil, sourceURL: urls.first, pageURL: urls.dropFirst().first)
     }
 

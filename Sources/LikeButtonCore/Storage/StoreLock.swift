@@ -48,20 +48,19 @@ package struct StoreLock: Sendable {
         if isBeingMoved() { throw StoreError.beingMoved }
     }
 
-    func writeMoveMarker(naming destination: URL) throws {
-        try Data("\(destination.path(percentEncoded: false))\n".utf8).write(to: moveMarker)
+    func writeMoveMarker() throws {
+        try Data("moving\n".utf8).write(to: moveMarker)
     }
 
     func whileMarkedAsBeingMoved<Result>(
-        to destination: URL,
         refreshingEvery interval: TimeInterval = StoreLock.moveMarkerRefreshInterval,
         _ body: () throws -> Result
     ) throws -> Result {
-        try writeMoveMarker(naming: destination)
+        try writeMoveMarker()
         let queue = DispatchQueue(label: "\(StoreLocation.reverseDomainName).move-marker")
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + interval, repeating: interval)
-        timer.setEventHandler { [self] in try? writeMoveMarker(naming: destination) }
+        timer.setEventHandler { [self] in try? writeMoveMarker() }
         timer.resume()
         defer {
             queue.sync {

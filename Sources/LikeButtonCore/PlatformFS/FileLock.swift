@@ -18,8 +18,13 @@ package enum FileLock {
     /// Runs `body` while holding an exclusive advisory lock on `lockFile`.
     /// Synchronous re-entrant acquisitions on the same thread share the held lock.
     package static func withLock<Result>(at lockFile: URL, _ body: () throws -> Result) throws -> Result {
-        try FileManager.default.createDirectory(at: lockFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let key = lockFile.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+        let parentDirectory = lockFile.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parentDirectory, withIntermediateDirectories: true)
+        let key = parentDirectory
+            .resolvingSymlinksInPath()
+            .appending(path: lockFile.lastPathComponent)
+            .standardizedFileURL
+            .path(percentEncoded: false)
         let threadDictionary = Thread.current.threadDictionary
         var held = (threadDictionary[heldLocksKey] as? Set<String>) ?? []
         if held.contains(key) {
@@ -36,7 +41,7 @@ package enum FileLock {
                 errno = EINVAL
                 return -1
             }
-            return open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            return open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
         }
         guard descriptor >= 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

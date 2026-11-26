@@ -10,6 +10,8 @@ import Foundation
 enum LinkFile {
     static let propertyListExtension = "webloc"
     static let internetShortcutExtension = "url"
+    static let maximumFileSize = 64 * 1024
+    static let maximumURLByteLength = 8192
 
     enum ProvenanceKey {
         static let recordedAt = "ULBRecordedAt"
@@ -76,28 +78,52 @@ enum LinkFile {
         Data("[InternetShortcut]\r\nURL=\(url.absoluteString)\r\n".utf8)
     }
 
-    /// Reads a link file's URL and any embedded `.webloc` provenance metadata in one pass.
+    /// Reads a link file's URL and any embedded `.webloc` provenance metadata in one bounded pass.
     static func read(from file: URL) -> Contents? {
         let fileExtension = file.pathExtension.lowercased()
         switch fileExtension {
         case propertyListExtension:
-            guard let data = try? Data(contentsOf: file),
+            guard let data = readBoundedData(from: file),
                   let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   let address = list["URL"] as? String,
-                  let target = URL(string: address)
+                  let target = allowedTargetURL(from: address)
             else { return nil }
             let (provenance, captureDate) = readMetadata(from: list)
             return Contents(url: target, provenance: provenance, captureDate: captureDate)
         case internetShortcutExtension:
-            guard let data = try? Data(contentsOf: file),
+            guard let data = readBoundedData(from: file),
                   let text = String(data: data, encoding: .utf8),
                   let address = INIParser.value(forKey: "URL", inSection: "InternetShortcut", of: text),
-                  let target = URL(string: address)
+                  let target = allowedTargetURL(from: address)
             else { return nil }
             return Contents(url: target, provenance: nil, captureDate: nil)
         default:
             return nil
         }
+    }
+
+    private static func readBoundedData(from file: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maximumFileSize + 1),
+              data.count <= maximumFileSize
+        else { return nil }
+        return data
+    }
+
+    /// Permits `http`/`https` web addresses and local-only `file:` references (for dropped folders),
+    /// rejecting dangerous custom schemes (`ssh:`, `smb:`, `vnc:`, `javascript:`) and UNC remote file hosts.
+    static func allowedTargetURL(from raw: String) -> URL? {
+        if let web = WebURL(string: raw, maximumByteLength: maximumURLByteLength, trimWhitespace: true)?.url {
+            return web
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= maximumURLByteLength,
+              let url = URL(string: trimmed), url.isFileURL
+        else { return nil }
+        let host = url.host(percentEncoded: false)?.lowercased() ?? ""
+        guard host.isEmpty || host == "localhost" else { return nil }
+        return url
     }
 
     /// The address a link file holds, read in the form its extension names; nil when
@@ -111,8 +137,8 @@ enum LinkFile {
         let method = (plist[ProvenanceKey.method] as? String).flatMap(Provenance.Method.init(rawValue:))
         let externalReaction = nonEmptyString(plist[ProvenanceKey.externalReaction])
         let title = nonEmptyString(plist[ProvenanceKey.title])
-        let sourceURL = nonEmptyString(plist[ProvenanceKey.sourceURL]).flatMap(URL.init(string:))
-        let pageURL = nonEmptyString(plist[ProvenanceKey.pageURL]).flatMap(URL.init(string:))
+        let sourceURL = nonEmptyString(plist[ProvenanceKey.sourceURL]).flatMap { WebURL(string: $0, trimWhitespace: true)?.url }
+        let pageURL = nonEmptyString(plist[ProvenanceKey.pageURL]).flatMap { WebURL(string: $0, trimWhitespace: true)?.url }
         let pageTitle = nonEmptyString(plist[ProvenanceKey.pageTitle])
         let applicationIdentifier = nonEmptyString(plist[ProvenanceKey.applicationIdentifier])
         let applicationName = nonEmptyString(plist[ProvenanceKey.applicationName])

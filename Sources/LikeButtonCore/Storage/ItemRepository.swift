@@ -28,16 +28,23 @@ package struct ItemRepository: Sendable {
     func save(
         _ capture: Capture,
         reaction: Reaction,
+        verifiedReaction: Reaction? = nil,
         method: Provenance.Method?,
         externalReaction: ExternalReaction? = nil,
         application: SourceApplication? = nil,
         date: Date = Date()
     ) throws -> Item {
         try lock.ensureNotBeingMoved()
-        guard let reaction = reactions.reactions().first(where: { $0.id == reaction.id }) else {
-            throw StoreError.unknownReaction(reaction.id)
+        let resolvedReaction: Reaction
+        if let verifiedReaction {
+            resolvedReaction = verifiedReaction
+        } else {
+            guard let found = reactions.reactions().first(where: { $0.id == reaction.id }) else {
+                throw StoreError.unknownReaction(reaction.id)
+            }
+            resolvedReaction = found
         }
-        let record = StoreCodec.Record(
+        var record = StoreCodec.Record(
             version: StoreCodec.recordVersion,
             captureDate: date.unixMilliseconds,
             provenance: Provenance(
@@ -51,10 +58,11 @@ package struct ItemRepository: Sendable {
             )
         )
         return try lock.withStagingDirectory { staging in
-            let (file, fileExtension) = try stage(capture.content, record: record, in: staging)
-            try StoreCodec.writeMetadata(record: record, on: file, allowOnlyLackOfRoom: true)
+            let (file, fileExtension, stagedLinkURL) = try stage(capture.content, record: &record, in: staging)
+            record.linkURL = stagedLinkURL
+            try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
 
-            let folder = reactions.folder(of: reaction)
+            let folder = reactions.folder(of: resolvedReaction)
             let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
             try lock.ensureNotBeingMoved()
             let placed = try UniqueNameAllocator.place(
@@ -64,36 +72,37 @@ package struct ItemRepository: Sendable {
                 fileExtension: fileExtension,
                 coordinate: FileAvailability.isUbiquitous(rootDirectory)
             )
-            return try item(at: placed, reaction: reaction)
+            return try item(at: placed, reaction: resolvedReaction)
         }
     }
 
-    private func stage(_ content: Capture.Content, record: StoreCodec.Record, in staging: URL) throws -> (URL, String) {
+    private func stage(_ content: Capture.Content, record: inout StoreCodec.Record, in staging: URL) throws -> (URL, String, URL?) {
         switch content {
         case .image(let data, let typeIdentifier):
             let fileExtension = ImageFormat.filenameExtension(ofTypeIdentifier: typeIdentifier) ?? "image"
             let file = staging.appending(path: "item.\(fileExtension)")
             try data.write(to: file)
-            return (file, fileExtension)
+            return (file, fileExtension, nil)
 
         case .file(let url):
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
             else { throw StoreError.fileNotFound(url) }
-            if isDirectory.boolValue { return try stage(.link(url), record: record, in: staging) }
+            if isDirectory.boolValue { return try stage(.link(url), record: &record, in: staging) }
             let file = staging.appending(path: url.lastPathComponent)
             try FileManager.default.copyItem(at: url, to: file)
-            return (file, Self.fileNameSafe(url.pathExtension))
+            return (file, Self.fileNameSafe(url.pathExtension), nil)
 
         case .link(let url):
+            record.linkURL = url
             let file = staging.appending(path: "item.\(LinkFile.filenameExtension)")
             try LinkFile.contents(linkingTo: url, record: record).write(to: file)
-            return (file, LinkFile.filenameExtension)
+            return (file, LinkFile.filenameExtension, url)
 
         case .text(let text):
             let file = staging.appending(path: "item.txt")
             try Data(text.utf8).write(to: file)
-            return (file, "txt")
+            return (file, "txt", nil)
         }
     }
 
@@ -174,7 +183,13 @@ package struct ItemRepository: Sendable {
         let item = Item(
             id: ItemID("\(reaction.folderName)/\(name)"),
             reactionIdentifier: reaction.id,
-            payload: Self.payload(of: file, isDirectory: metadata.isDirectory, isDataless: metadata.isDataless, linkContents: linkContents),
+            payload: Self.payload(
+                of: file,
+                isDirectory: metadata.isDirectory,
+                isDataless: metadata.isDataless,
+                record: record,
+                linkContents: linkContents
+            ),
             provenance: provenance,
             captureDate: captureDate
         )
@@ -186,6 +201,7 @@ package struct ItemRepository: Sendable {
             of: file,
             isDirectory: isDirectory,
             isDataless: false,
+            record: nil,
             linkContents: isDirectory ? nil : LinkFile.read(from: file)
         )
     }
@@ -194,18 +210,30 @@ package struct ItemRepository: Sendable {
         of file: URL,
         isDirectory: Bool,
         isDataless: Bool,
+        record: StoreCodec.Record?,
         linkContents: LinkFile.Contents?
     ) -> Item.Payload {
         let name = file.lastPathComponent
         if isDirectory { return .file(fileName: name) }
+        let ext = file.pathExtension.lowercased()
         if isDataless {
-            return ImageFormat.isImage(filenameExtension: file.pathExtension)
-                ? .image(fileName: name)
-                : .file(fileName: name)
+            switch ext {
+            case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension:
+                if let url = record?.linkURL ?? record?.provenance.sourceURL {
+                    return .link(url)
+                }
+                return .file(fileName: name)
+            case "txt":
+                return .text("")
+            default:
+                return ImageFormat.isImage(filenameExtension: file.pathExtension)
+                    ? .image(fileName: name)
+                    : .file(fileName: name)
+            }
         }
-        switch file.pathExtension.lowercased() {
+        switch ext {
         case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension:
-            if let url = linkContents?.url { return .link(url) }
+            if let url = linkContents?.url ?? record?.linkURL { return .link(url) }
         case "txt":
             if let text = StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.textPreviewByteLimit) {
                 return .text(text)
@@ -226,7 +254,16 @@ package struct ItemRepository: Sendable {
     }
 
     func fileURL(of item: Item) -> URL {
-        rootDirectory.appending(path: item.id.rawValue)
+        let parts = item.id.rawValue.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2,
+              !parts[0].isEmpty, parts[0] != ".", parts[0] != "..",
+              !parts[1].isEmpty, parts[1] != ".", parts[1] != ".."
+        else {
+            return rootDirectory.appending(path: ".invalid-item-id", directoryHint: .notDirectory)
+        }
+        return rootDirectory
+            .appending(path: parts[0], directoryHint: .isDirectory)
+            .appending(path: parts[1], directoryHint: .notDirectory)
     }
 
     func payloadFileURL(of item: Item) -> URL? {
@@ -250,10 +287,12 @@ package struct ItemRepository: Sendable {
 
     func move(_ file: URL, of item: Item, into destination: Reaction, named fileName: String? = nil) throws -> URL {
         if !StoreCodec.hasRecordAttribute(on: file) {
+            let linkURL: URL? = if case .link(let url) = item.payload { url } else { nil }
             let record = StoreCodec.Record(
                 version: StoreCodec.recordVersion,
                 captureDate: item.captureDate.unixMilliseconds,
-                provenance: item.provenance
+                provenance: item.provenance,
+                linkURL: linkURL
             )
             try? ExtendedAttribute.set(StoreCodec.recordAttributeName, to: StoreCodec.encoder.encode(record), on: file)
         }
@@ -277,12 +316,14 @@ package struct ItemRepository: Sendable {
         return try lock.withStagingDirectory { staging in
             let copied = staging.appending(path: file.lastPathComponent)
             try fileManager.copyItem(at: file, to: copied)
+            let linkURL: URL? = if case .link(let url) = item.payload { url } else { nil }
             let record = StoreCodec.Record(
                 version: StoreCodec.recordVersion,
                 captureDate: item.captureDate.unixMilliseconds,
-                provenance: item.provenance
+                provenance: item.provenance,
+                linkURL: linkURL
             )
-            try StoreCodec.writeMetadata(record: record, on: copied, allowOnlyLackOfRoom: false)
+            try StoreCodec.writeMetadata(record: record, on: copied, allowLackOfRoom: false)
             let name = file.lastPathComponent as NSString
             try lock.ensureNotBeingMoved()
             let placed = try UniqueNameAllocator.place(

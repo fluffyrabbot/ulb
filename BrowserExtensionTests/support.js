@@ -125,8 +125,8 @@ export async function runHost(storeDirectory, input) {
   return { status, output: Buffer.concat(output), errors: Buffer.concat(errors).toString("utf8") };
 }
 
-const legacyRecordAttributeName = "com.memorysynchub.universal-like-button.record";
-const syncableRecordAttributeName = "com.memorysynchub.universal-like-button.record#S";
+const posixRecordAttributeName = "com.memorysynchub.universal-like-button.record";
+const darwinRecordAttributeName = "com.memorysynchub.universal-like-button.record#S";
 const reactionRecordFileName = ".reaction.json";
 
 /** The identifier recorded in a reaction's folder, or null when it has none. */
@@ -162,24 +162,13 @@ async function readExtendedAttribute(name, file) {
 
 /**
  * The record the application wrote on a file, or null when it has none. It is read
- * by the platform's own means, not the application's: on macOS `#S` syncable attributes
- * are read first with a fallback to the bare legacy key, on Linux the attribute is in
- * the `user` namespace, and on Windows it is a stream of the file, read as `file:name`.
+ * by the platform's own means: `#S` syncable extended attribute on macOS, `user.`
+ * namespace extended attribute on Linux, and NTFS stream on Windows.
  */
 async function recordOf(file) {
-  if (process.platform === "darwin") {
-    try {
-      return JSON.parse(await readExtendedAttribute(syncableRecordAttributeName, file));
-    } catch {
-      try {
-        return JSON.parse(await readExtendedAttribute(legacyRecordAttributeName, file));
-      } catch {
-        return null;
-      }
-    }
-  }
+  const attributeName = process.platform === "darwin" ? darwinRecordAttributeName : posixRecordAttributeName;
   try {
-    return JSON.parse(await readExtendedAttribute(legacyRecordAttributeName, file));
+    return JSON.parse(await readExtendedAttribute(attributeName, file));
   } catch {
     return null;
   }

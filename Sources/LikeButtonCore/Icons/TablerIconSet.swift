@@ -63,13 +63,14 @@ public enum TablerIconSet: VectorIconSet {
     /// The character the font draws each icon for, by the icon's name.
     static let codePoints: [String: UInt32] = byName.mapValues(\.codePoint)
 
-    /// Icons offered before any search: `first`, then those the application suggests for
-    /// emoji and titles, then a few more for common reactions, each once.
+    /// Icons offered before any search: `first`, then standard reaction icons, common
+    /// registry icons, supplemental suggestion icons, and common general-purpose symbols.
     public static func suggested(first: String? = nil) -> [TablerIcon] {
         let names = [first].compactMap { $0 }
             + Reaction.standard.map(\.icon.name)
-            + ReactionIcon.byEmoji.values.map(\.name).sorted()
-            + ReactionIcon.byWord.values.map(\.name).sorted()
+            + ReactionRegistry.entries.filter(\.isCommon).map(\.reaction.icon.name)
+            + ReactionIcon.supplementalByEmoji.values.map(\.name).sorted()
+            + ReactionIcon.supplementalByWord.values.map(\.name).sorted()
             + ["mood-smile", "mood-heart", "mood-crazy-happy", "mood-sick", "trophy", "gift", "flag", "check", "x", "question-mark", "alert-triangle", "clock", "calendar", "map-pin", "home", "user", "users", "message", "mail", "link", "photo", "file-text", "archive", "trash", "tag", "sparkles", "diamond", "crown", "sun", "moon", "cloud", "leaf", "paw", "coffee", "beer", "plant", "bolt", "target"]
         var seen = Set<String>()
         return names.compactMap { name in

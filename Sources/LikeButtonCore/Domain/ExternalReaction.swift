@@ -137,6 +137,35 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         ExternalSiteDescriptor.descriptor(for: site).keepsWords
     }
 
+    /// Extracts the canonical `(ExternalReaction, Subject)` recorded by `item`, if any.
+    public static func recordedSubject(of item: Item) -> (reaction: ExternalReaction, subject: Subject)? {
+        guard let raw = item.provenance.externalReaction,
+              let external = ExternalReaction(rawValue: raw)
+        else { return nil }
+        let candidateURLs: [URL] = switch item.payload {
+        case .link(let url): [url, item.provenance.pageURL, item.provenance.sourceURL].compactMap { $0 }
+        case .text, .image, .file: [item.provenance.pageURL, item.provenance.sourceURL].compactMap { $0 }
+        }
+        for url in candidateURLs {
+            if let subject = external.subject(at: url) {
+                return (external, subject)
+            }
+        }
+        return nil
+    }
+
+    /// Whether `existingKey` and `candidateKey` identify the same subject for `self`,
+    /// accounting for Bluesky `<did>/<rkey>` versus `<handle>/<rkey>` representations.
+    public func matchesSubjectKey(_ existingKey: String, _ candidateKey: String) -> Bool {
+        if existingKey == candidateKey { return true }
+        guard site == .bluesky,
+              existingKey.hasPrefix("did:") || candidateKey.hasPrefix("did:"),
+              let existingRkey = existingKey.split(separator: "/").last,
+              let candidateRkey = candidateKey.split(separator: "/").last
+        else { return false }
+        return !existingRkey.isEmpty && existingRkey == candidateRkey
+    }
+
     /// Returns `items` less external reaction records that were copied into a non-external reaction.
     ///
     /// A copy keeps the record's millisecond capture date and provenance, so the two match by
@@ -147,7 +176,7 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
             let content = switch item.payload {
             case .link(let url): url.absoluteString
             case .text(let text): text
-            case .image, .file: item.provenance.sourceURL?.absoluteString ?? ""
+            case .image, .file: item.provenance.sourceURL?.absoluteString ?? item.provenance.pageURL?.absoluteString ?? ""
             }
             return "\(external)\n\(item.captureDate.unixMilliseconds)\n\(content)"
         }

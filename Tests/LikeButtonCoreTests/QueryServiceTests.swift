@@ -113,6 +113,10 @@ import Testing
         #expect(scoped.matches.map(\.item.id) == [imageStar.id])
         let none = service.execute(ItemQuery(words: ["invoice"], reactionIdentifier: love.id), in: snapshot)
         #expect(none.matches.isEmpty)
+
+        // Cross-field multi-word query: reaction folder name ("Star" / "Favorite") or filename + OCR word ("boat").
+        let crossField = service.execute(ItemQuery(words: ["favorite", "boat"]), in: snapshot)
+        #expect(crossField.matches.map(\.item.id) == [imageStar.id])
         _ = imageLove
     }
 

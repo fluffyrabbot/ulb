@@ -64,7 +64,7 @@ import Testing
         #expect(item.id.rawValue == "🤍 Liked on X/\(ItemStore.datePrefix(of: date)) NASA on X.\(LinkFile.filenameExtension)")
         #expect(item.reactionIdentifier == "x-like")
         #expect(item.payload == .link(post.address))
-        #expect(item.captureDate == ItemStore.date(milliseconds: ItemStore.milliseconds(of: date)))
+        #expect(item.captureDate == Date.fromUnixMilliseconds(date.unixMilliseconds))
         #expect(item.provenance == Provenance(
             method: .externalReaction, externalReaction: "x-like", title: "NASA on X", pageURL: timeline, pageTitle: "Home / X"
         ))

@@ -37,83 +37,73 @@ public struct ReactionIcon: Codable, Hashable, Sendable {
         self.tint = tint
     }
 
-    /// The icon a reaction gets when none was chosen: the picture of its emoji if the
-    /// application has one, else an icon matching its emoji, else one matching a word
-    /// of its title, else a smiling face.
+    /// Suggested icon for a reaction when none was explicitly selected: matches
+    /// `ReactionRegistry` by emoji first, then supplemental emoji/Fluent mappings,
+    /// then registry/supplemental title words, falling back to `mood-smile`.
     public static func suggestion(emoji: String?, title: String) -> ReactionIcon {
         let plain = emoji?.replacingOccurrences(of: "\u{FE0F}", with: "")
-        if let plain, let picture = FluentEmojiSet.byEmoji[plain] {
-            return ReactionIcon(name: picture.name, tint: byEmoji[plain]?.tint ?? .brown)
+        if let plain {
+            if let registryMatch = registryByEmoji[plain] { return registryMatch }
+            if let picture = FluentEmojiSet.byEmoji[plain] {
+                return ReactionIcon(name: picture.name, tint: supplementalByEmoji[plain]?.tint ?? .brown)
+            }
+            if let match = supplementalByEmoji[plain] { return match }
         }
-        if let plain, let match = byEmoji[plain] { return match }
         let words = title.lowercased().split(whereSeparator: { !$0.isLetter })
         for word in words {
-            if let match = byWord[String(word)] { return match }
+            let key = String(word)
+            if let match = supplementalByWord[key] ?? registryByWord[key] { return match }
         }
         return ReactionIcon(name: "mood-smile", tint: .blue)
     }
 
-    /// Emoji, without variation selectors, and the icon drawn for each.
-    public static let byEmoji: [String: ReactionIcon] = [
-        "👍": .init(name: "thumb-up", tint: .blue),
-        "👎": .init(name: "thumb-down", tint: .gray),
-        "❤": .init(name: "heart", tint: .red),
-        "⭐": .init(name: "star", tint: .yellow),
+    private static let registryByEmoji: [String: ReactionIcon] = {
+        var map: [String: ReactionIcon] = [:]
+        for entry in ReactionRegistry.entries {
+            if let emoji = entry.reaction.emoji?.replacingOccurrences(of: "\u{FE0F}", with: ""), map[emoji] == nil {
+                map[emoji] = entry.reaction.icon
+            }
+        }
+        return map
+    }()
+
+    private static let registryByWord: [String: ReactionIcon] = {
+        var map: [String: ReactionIcon] = [:]
+        for entry in ReactionRegistry.entries {
+            for word in entry.titleWords where map[word] == nil {
+                map[word] = entry.reaction.icon
+            }
+        }
+        return map
+    }()
+
+    /// Supplemental emoji variants not present as standalone `ReactionRegistry` entries.
+    static let supplementalByEmoji: [String: ReactionIcon] = [
         "🌟": .init(name: "sparkles", tint: .yellow),
-        "🔖": .init(name: "bookmark", tint: .orange),
-        "😂": .init(name: "mood-happy", tint: .yellow),
         "😄": .init(name: "mood-happy", tint: .yellow),
-        "🙂": .init(name: "mood-smile", tint: .yellow),
-        "😢": .init(name: "mood-sad", tint: .blue),
-        "😮": .init(name: "mood-surprised", tint: .orange),
-        "🔥": .init(name: "flame", tint: .orange),
-        "💡": .init(name: "bulb", tint: .yellow),
-        "📌": .init(name: "pin", tint: .red),
-        "🎉": .init(name: "confetti", tint: .pink),
-        "👀": .init(name: "eye", tint: .indigo),
-        "✅": .init(name: "circle-check", tint: .green),
-        "🎵": .init(name: "music", tint: .purple),
         "🎶": .init(name: "music", tint: .purple),
         "📷": .init(name: "camera", tint: .gray),
         "🍕": .init(name: "pizza", tint: .orange),
-        "🐱": .init(name: "cat", tint: .brown),
-        "🐶": .init(name: "dog", tint: .brown),
-        "🚀": .init(name: "rocket", tint: .indigo),
         "🧠": .init(name: "brain", tint: .pink),
-        "📚": .init(name: "books", tint: .brown),
         "💰": .init(name: "coin", tint: .yellow),
-        "🛒": .init(name: "shopping-cart", tint: .green),
-        "✈": .init(name: "plane", tint: .cyan),
-        "🎮": .init(name: "device-gamepad-2", tint: .purple),
     ]
 
-    /// Words of a title and the icon drawn for each.
-    public static let byWord: [String: ReactionIcon] = [
-        "like": .init(name: "thumb-up", tint: .blue),
-        "love": .init(name: "heart", tint: .red),
-        "favorite": .init(name: "star", tint: .yellow),
+    /// Supplemental title-word synonyms complementing `ReactionRegistry` entry titles.
+    static let supplementalByWord: [String: ReactionIcon] = [
         "later": .init(name: "bookmark", tint: .orange),
         "read": .init(name: "book", tint: .orange),
-        "funny": .init(name: "mood-happy", tint: .yellow),
-        "music": .init(name: "music", tint: .purple),
         "idea": .init(name: "bulb", tint: .yellow),
         "ideas": .init(name: "bulb", tint: .yellow),
         "recipe": .init(name: "tools-kitchen-2", tint: .orange),
-        "recipes": .init(name: "tools-kitchen-2", tint: .orange),
         "food": .init(name: "tools-kitchen-2", tint: .orange),
         "work": .init(name: "briefcase", tint: .brown),
-        "travel": .init(name: "plane", tint: .cyan),
-        "art": .init(name: "palette", tint: .pink),
         "photo": .init(name: "camera", tint: .gray),
         "photos": .init(name: "camera", tint: .gray),
         "video": .init(name: "movie", tint: .indigo),
         "videos": .init(name: "movie", tint: .indigo),
         "shopping": .init(name: "shopping-cart", tint: .green),
         "buy": .init(name: "shopping-cart", tint: .green),
-        "news": .init(name: "news", tint: .gray),
-        "code": .init(name: "code", tint: .indigo),
         "game": .init(name: "device-gamepad-2", tint: .purple),
-        "games": .init(name: "device-gamepad-2", tint: .purple),
     ]
 }
 
