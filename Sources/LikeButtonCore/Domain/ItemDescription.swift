@@ -29,8 +29,9 @@ public struct ItemDescription: Codable, Sendable, Equatable {
 
     /// The item's path relative to the store's root: its reaction's folder and its file name.
     public var id: String
-    /// The item's file, as a path in the platform's own form.
-    public var file: String
+    /// The item's file, as a path in the platform's own form, omitted by MCP if its
+    /// hand-placed filename contains prompt-injection delimiter markers.
+    public var file: String?
     public var reaction: ReactionName
     /// What one item of its kind is called (see `ItemKind.name`).
     public var kind: String

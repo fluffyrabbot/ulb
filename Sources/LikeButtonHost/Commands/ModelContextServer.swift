@@ -905,7 +905,9 @@ package struct ModelContextServer: Sendable {
 
     private static func neutralizeUntrustedFields(in description: inout ItemDescription) {
         description.id = neutralizeUntrustedMarkers(description.id)
-        description.file = neutralizeUntrustedMarkers(description.file)
+        if let file = description.file, neutralizeUntrustedMarkers(file) != file {
+            description.file = nil
+        }
         if let title = description.title {
             description.title = neutralizeUntrustedMarkers(title)
         }

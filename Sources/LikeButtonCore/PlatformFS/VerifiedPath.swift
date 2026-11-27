@@ -117,12 +117,12 @@ package enum VerifiedPath {
             throw POSIXError(.EFBIG)
         }
         #if canImport(Darwin)
-        let metadataBytes = try xattrByteCount(of: sourceDescriptor, limit: maximumBytes)
-        guard sourceInfo.st_size <= Int64(maximumBytes - metadataBytes) else {
+        let preflightMetadataBytes = try xattrByteCount(of: sourceDescriptor, limit: maximumBytes, allowMissingAttribute: true)
+        guard sourceInfo.st_size <= Int64(maximumBytes - preflightMetadataBytes) else {
             throw POSIXError(.EFBIG)
         }
         #else
-        let metadataBytes = 0
+        let preflightMetadataBytes = 0
         #endif
 
         try ensureDirectory(directoryURL, create: true)
@@ -157,7 +157,7 @@ package enum VerifiedPath {
             if bytesRead < 0 {
                 throw systemError
             }
-            if totalWritten + metadataBytes + bytesRead > maximumBytes {
+            if totalWritten + preflightMetadataBytes + bytesRead > maximumBytes {
                 throw POSIXError(.EFBIG)
             }
 
@@ -183,7 +183,16 @@ package enum VerifiedPath {
         guard fcopyfile(sourceDescriptor, destinationDescriptor, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
             throw systemError
         }
+        let copiedMetadataBytes = try xattrByteCount(
+            of: destinationDescriptor,
+            limit: max(0, maximumBytes - totalWritten),
+            allowMissingAttribute: false
+        )
+        guard totalWritten + copiedMetadataBytes <= maximumBytes else {
+            throw POSIXError(.EFBIG)
+        }
         #else
+        let copiedMetadataBytes = 0
         let times = [sourceInfo.st_atim, sourceInfo.st_mtim]
         guard futimens(destinationDescriptor, times) == 0 else {
             throw systemError
@@ -195,24 +204,76 @@ package enum VerifiedPath {
         }
 
         shouldRemoveDestination = false
-        return (destinationURL, totalWritten + metadataBytes)
+        return (destinationURL, totalWritten + copiedMetadataBytes)
+    }
+
+    /// Reads up to `maximumBytes` from a regular non-symlink local file, throwing `EFBIG`
+    /// before allocating the full buffer if `fstat` or streamed bytes exceed the limit.
+    package static func readRegularData(_ sourceURL: URL, maximumBytes: Int) throws -> Data {
+        guard sourceURL.isFileURL, maximumBytes >= 0 else {
+            throw POSIXError(.EINVAL)
+        }
+        let descriptor = try openFile(sourceURL, flags: O_RDONLY)
+        defer { close(descriptor) }
+
+        var info = stat()
+        guard fstat(descriptor, &info) == 0,
+              info.st_mode & S_IFMT == S_IFREG
+        else {
+            throw POSIXError(.EINVAL)
+        }
+        guard info.st_size <= Int64(maximumBytes) else {
+            throw POSIXError(.EFBIG)
+        }
+
+        let chunkSize = 64 * 1024
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        var data = Data()
+        data.reserveCapacity(max(0, Int(info.st_size)))
+
+        while true {
+            let bytesRead: Int = buffer.withUnsafeMutableBytes { rawBuffer in
+                guard let baseAddress = rawBuffer.baseAddress else { return -1 }
+                while true {
+                    let count = read(descriptor, baseAddress, chunkSize)
+                    if count < 0 && errno == EINTR { continue }
+                    return count
+                }
+            }
+            if bytesRead == 0 {
+                break
+            }
+            if bytesRead < 0 {
+                throw systemError
+            }
+            if data.count + bytesRead > maximumBytes {
+                throw POSIXError(.EFBIG)
+            }
+            data.append(buffer, count: bytesRead)
+        }
+        return data
     }
 
     private static func truncatedFileNamePreservingExtension(_ fileName: String, maximumLength: Int) -> String {
+        let fullSafe = PortableFileName.safe(fileName, maximumLength: maximumLength + 1)
+        if !fullSafe.isEmpty && fullSafe.count <= maximumLength {
+            return fullSafe
+        }
         if let dotIndex = fileName.lastIndex(of: "."), dotIndex > fileName.startIndex {
-            let rawExtension = fileName[fileName.index(after: dotIndex)...]
-            let cleanExtension = String(String.UnicodeScalarView(
-                rawExtension.unicodeScalars.filter {
-                    ($0 >= "a" && $0 <= "z") || ($0 >= "A" && $0 <= "Z") || ($0 >= "0" && $0 <= "9")
+            let rawExtension = String(fileName[fileName.index(after: dotIndex)...])
+            let hasInvalidSeparator = rawExtension.unicodeScalars.contains {
+                $0 == "/" || $0 == "\\" || $0 == "." || $0.properties.isWhitespace || $0.properties.generalCategory == .control
+            }
+            if !hasInvalidSeparator {
+                let cleanExtension = PortableFileName.safe(rawExtension, maximumLength: 24)
+                if !cleanExtension.isEmpty && !cleanExtension.contains(" ") {
+                    let extensionSuffix = ".\(cleanExtension)"
+                    let rawStem = String(fileName[..<dotIndex])
+                    let stemBudget = max(1, maximumLength - extensionSuffix.count)
+                    let cleanStem = PortableFileName.safe(rawStem, maximumLength: stemBudget)
+                    let resolvedStem = cleanStem.isEmpty ? "Item" : cleanStem
+                    return resolvedStem + extensionSuffix
                 }
-            ).prefix(24))
-            if !cleanExtension.isEmpty {
-                let extensionSuffix = ".\(cleanExtension)"
-                let rawStem = String(fileName[..<dotIndex])
-                let stemBudget = max(1, maximumLength - extensionSuffix.count)
-                let cleanStem = PortableFileName.safe(rawStem, maximumLength: stemBudget)
-                let resolvedStem = cleanStem.isEmpty ? "Item" : cleanStem
-                return resolvedStem + extensionSuffix
             }
         }
         let sanitized = PortableFileName.safe(fileName, maximumLength: maximumLength)
@@ -220,7 +281,7 @@ package enum VerifiedPath {
     }
 
     #if canImport(Darwin)
-    private static func xattrByteCount(of descriptor: Int32, limit: Int) throws -> Int {
+    private static func xattrByteCount(of descriptor: Int32, limit: Int, allowMissingAttribute: Bool) throws -> Int {
         let listLength = flistxattr(descriptor, nil, 0, 0)
         if listLength < 0 {
             if errno == ENOTSUP || errno == EPERM {
@@ -248,11 +309,16 @@ package enum VerifiedPath {
                     guard let base = slice.baseAddress else { return -1 }
                     return fgetxattr(descriptor, base, nil, 0, 0, 0)
                 }
-                if valueSize > 0 {
-                    total += valueSize
-                    if total > limit {
-                        throw POSIXError(.EFBIG)
+                if valueSize < 0 {
+                    if allowMissingAttribute && errno == ENOATTR {
+                        offset = end + 1
+                        continue
                     }
+                    throw systemError
+                }
+                total += valueSize
+                if total > limit {
+                    throw POSIXError(.EFBIG)
                 }
             }
             offset = end + 1

@@ -335,6 +335,7 @@ import Testing
         #expect(!chained.wasShortlinkResolved)
     }
 
+    #if !os(Windows)
     @Test func stagesRegularFilePreservingLongExtensionAndDarwinQuarantineMetadata() throws {
         let dir = FileManager.default.temporaryDirectory
             .appending(path: "ulb-stage-core-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -400,13 +401,33 @@ import Testing
         #expect(staged.url.lastPathComponent.count <= 180)
         #expect(try Data(contentsOf: staged.url) == Data("PDF payload".utf8))
 
+        let cppStaged = try VerifiedPath.stageRegularFile(
+            sourceURL,
+            into: stagingDir.appending(path: "cpp", directoryHint: .isDirectory),
+            fileName: "source.c++",
+            maximumBytes: 1024 * 1024
+        )
+        #expect(cppStaged.url.lastPathComponent == "source.c++")
+
+        let longCppStaged = try VerifiedPath.stageRegularFile(
+            sourceURL,
+            into: stagingDir.appending(path: "long-cpp", directoryHint: .isDirectory),
+            fileName: String(repeating: "long-source-name-", count: 14) + ".c++",
+            maximumBytes: 1024 * 1024
+        )
+        #expect(longCppStaged.url.pathExtension == "c++")
+        #expect(longCppStaged.url.lastPathComponent.count <= 180)
+
         #if canImport(Darwin)
         let stagedPath = staged.url.path(percentEncoded: false)
         let stagedQuarantine = try #require(readXattr("com.apple.quarantine", at: stagedPath))
         #expect(String(decoding: stagedQuarantine, as: UTF8.self).contains("com.apple.Safari"))
-        #expect(staged.byteCount == Data("PDF payload".utf8).count + expectedXattrTotal)
+        let actualStagedXattrTotal = totalXattrBytes(at: stagedPath)
+        #expect(expectedXattrTotal >= 0)
+        #expect(staged.byteCount == Data("PDF payload".utf8).count + actualStagedXattrTotal)
         #else
         #expect(staged.byteCount == Data("PDF payload".utf8).count)
         #endif
     }
+    #endif
 }

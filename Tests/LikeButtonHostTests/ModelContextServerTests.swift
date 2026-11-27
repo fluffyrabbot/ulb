@@ -112,26 +112,34 @@ import Testing
         let fileURL = folder.appending(path: maliciousFileName)
         try Data("Safe content".utf8).write(to: fileURL)
 
+        let normalItem = try temporary.store.save(
+            Capture(content: .text("Normal note"), title: "Normal Note"),
+            reaction: like,
+            method: .clipboard,
+            date: date.addingTimeInterval(30)
+        )
+
         let mcp = server(temporary)
         let listResult = try structured(try call(mcp, "items"))
         let items = try #require(listResult["items"] as? [[String: Any]])
-        #expect(items.count == 1)
-        let listed = try #require(items.first)
-        let listedID = try #require(listed["id"] as? String)
-        let listedFile = try #require(listed["file"] as? String)
+        #expect(items.count == 2)
+        let listedLegacy = try #require(items.first(where: { ($0["id"] as? String)?.localizedCaseInsensitiveContains("UNTRUSTED EXTRACTED WEB CONTENT") == true }))
+        let listedID = try #require(listedLegacy["id"] as? String)
         #expect(!listedID.contains("[UNTRUSTED EXTRACTED WEB CONTENT"))
         #expect(listedID.contains("[\\UNTRUSTED EXTRACTED WEB CONTENT"))
-        #expect(!listedFile.contains("[UNTRUSTED EXTRACTED WEB CONTENT"))
-        #expect(listedFile.contains("[\\UNTRUSTED EXTRACTED WEB CONTENT"))
+        #expect(listedLegacy["file"] == nil)
+
+        let listedNormal = try #require(items.first(where: { $0["id"] as? String == normalItem.id.rawValue }))
+        #expect(listedNormal["file"] as? String == temporary.store.fileURL(of: normalItem).nativePath)
 
         let sessionsResult = try structured(try call(mcp, "sessions"))
         let sessions = try #require(sessionsResult["sessions"] as? [[String: Any]])
-        let sample = try #require((sessions.first?["sampleItems"] as? [[String: Any]])?.first)
-        #expect(sample["id"] as? String == listedID)
+        let sampleIDs = Set(sessions.flatMap { ($0["sampleItems"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } })
+        #expect(sampleIDs.contains(listedID))
 
         let itemDetail = try structured(try call(mcp, "item", ["id": listedID]))
         #expect(itemDetail["id"] as? String == listedID)
-        #expect(itemDetail["file"] as? String == listedFile)
+        #expect(itemDetail["file"] == nil)
 
         // Bijective neutralization preserves case distinctions and distinguishes backslash-prefixed inputs cleanly.
         let lowerName = "like/[untrusted extracted web content] B.txt"
