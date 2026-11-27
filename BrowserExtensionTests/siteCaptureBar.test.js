@@ -1251,7 +1251,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
               name: "Linen Shirt",
               brand: "North Loom",
               sku: "SHIRT-RED",
-              url: "https://shop.example/products/shirt?variant=red",
+              url: "https://shop.example/products/shirt?variant=red&preview_id=example",
               offers: { "@type": "Offer", price: "39.00", priceCurrency: "USD" },
             })}</script>
 <h1 id="generic-variant-title">Linen Shirt</h1>`,
@@ -1264,7 +1264,75 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(genericVariantSaved.product?.price, undefined);
         assert.equal(genericVariantSaved.product?.brand, "North Loom");
 
-        // Inline-rich generic <article> (>256 inline spans) preserves visible text while omitting aria-hidden descendants.
+        // hasVariant prefers an exact URL match over an earlier different listing sharing ?variant=, and conflicting node.url drops listing-level offer price.
+        const multiVariantShirtURL = "https://shop.example/products/shirt?variant=42";
+        await allSites.context.route(multiVariantShirtURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Tailored Shirt</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Product Group",
+              hasVariant: [
+                {
+                  "@type": "Product",
+                  name: "Silk Scarf",
+                  sku: "SCARF-42",
+                  url: "https://shop.example/products/scarf?variant=42",
+                  offers: { "@type": "Offer", price: "120.00", priceCurrency: "USD" },
+                },
+                {
+                  "@type": "Product",
+                  name: "Tailored Shirt",
+                  sku: "SHIRT-42",
+                  url: "https://shop.example/products/shirt?variant=42",
+                  offers: { "@type": "Offer", price: "75.00", priceCurrency: "USD" },
+                },
+              ],
+            })}</script>
+<h1 id="shirt-variant-title">Tailored Shirt</h1>`,
+          }),
+        );
+        await page.goto(multiVariantShirtURL);
+        const exactVariantSaved = await saveProduct("#shirt-variant-title", "$75.00 · shop.example");
+        assert.equal(exactVariantSaved.url, multiVariantShirtURL);
+        assert.equal(exactVariantSaved.product?.sku, "SHIRT-42");
+        assert.equal(exactVariantSaved.product?.price, "$75.00");
+
+        const maskedConflictURL = "https://shop.example/products/shirt?variant=blue";
+        await allSites.context.route(maskedConflictURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Oxford Shirt</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Oxford Shirt",
+              brand: "North Loom",
+              sku: "SHIRT-RED",
+              url: "https://shop.example/products/shirt?variant=red",
+              offers: {
+                "@type": "Offer",
+                url: "https://shop.example/products/shirt",
+                price: "39.00",
+                priceCurrency: "USD",
+              },
+            })}</script>
+<h1 id="masked-conflict-title">Oxford Shirt</h1>`,
+          }),
+        );
+        await page.goto(maskedConflictURL);
+        const maskedConflictSaved = await saveProduct("#masked-conflict-title", "North Loom");
+        assert.equal(maskedConflictSaved.url, maskedConflictURL);
+        assert.equal(maskedConflictSaved.product?.sku, undefined);
+        assert.equal(maskedConflictSaved.product?.price, undefined);
+
+        // Inline-rich generic <article> (>256 inline spans) and leaf <li> with nested excluded paywall/form/comments preserve only visible prose.
         const richArticleURL = "https://shop.example/journal/inline-rich";
         const spanWords = Array.from({ length: 280 }, (_, index) => `<span>word${index}</span>`).join(" ");
         await allSites.context.route(richArticleURL, (route) =>
@@ -1276,6 +1344,9 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
 <article id="rich-article">
   <h1>Inline Rich Article</h1>
   <p id="rich-paragraph">${spanWords}<span aria-hidden="true"> HIDDEN</span></p>
+  <ul>
+    <li>Leaf prose preserved cleanly across excluded children.<div class="paywall"><p>PAYWALL_SECRET</p></div><form><p>FORM_SECRET</p></form><div class="comments-section"><p>COMMENT_SECRET</p></div></li>
+  </ul>
 </article>`,
           }),
         );
@@ -1288,7 +1359,8 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         await waitFor(async () => (await barCount(page)) === 0, "Rich article bar to close");
         const richSaved = (await savesFrom(allSites.worker)).at(-1);
         assert.match(richSaved.text, /word279/);
-        assert.doesNotMatch(richSaved.text, /HIDDEN/);
+        assert.match(richSaved.text, /Leaf prose preserved cleanly/);
+        assert.doesNotMatch(richSaved.text, /HIDDEN|PAYWALL_SECRET|FORM_SECRET|COMMENT_SECRET/);
 
         const searchStoreURL = "https://shop.example/products/wool-coat?keywords=coat&source=collection&utm_source=ig";
         await allSites.context.route(searchStoreURL, (route) =>
