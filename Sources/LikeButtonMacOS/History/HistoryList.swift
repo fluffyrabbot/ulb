@@ -142,6 +142,16 @@ struct ItemRow: View {
             HStack(spacing: 6) {
                 icon.frame(width: Self.iconSide, height: Self.iconSide)
                 Text(history.text(in: column, of: item) ?? "").lineLimit(1).truncationMode(.middle)
+                if let badge = ItemFormatter.productListBadge(of: item) {
+                    Text(badge)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                        .fixedSize()
+                }
             }
         case .reaction:
             HStack(spacing: 4) {

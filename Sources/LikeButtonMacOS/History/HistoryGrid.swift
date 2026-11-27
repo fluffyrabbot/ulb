@@ -179,6 +179,22 @@ struct ItemCell: View {
                             .padding(4)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if let price = ItemFormatter.productPriceBadge(of: item) {
+                        let patch = Capsule()
+                        Text(price)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(nsColor: .controlBackgroundColor), in: patch)
+                            .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
+                            .padding(4)
+                            .accessibilityLabel("Price \(price)")
+                    }
+                }
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: Self.previewCornerRadius + Self.selectionRingOutset)
@@ -209,6 +225,13 @@ struct ItemCell: View {
                     .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.middle)
+            }
+            if let productSubtitle = ItemFormatter.productSubtitle(of: item) {
+                Text(productSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             HStack(spacing: 4) {
                 if let reaction = history.reaction(of: item) {

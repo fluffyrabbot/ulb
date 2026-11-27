@@ -153,6 +153,10 @@ struct ReviewControls: View {
                     .accessibilityLabel("Next Item")
                     .disabled(history.reviewPosition.map { $0.place == $0.count } ?? true)
             }
+            let productFields = ItemFormatter.productMetadataItems(of: item)
+            if !productFields.isEmpty {
+                ProductMetadataStrip(items: productFields)
+            }
             // With their names where there is room for every one, else by face alone:
             // nine fit that way beside the sidebar at the window's narrowest.
             ViewThatFits(in: .horizontal) {
@@ -288,5 +292,32 @@ struct ReviewReactionButton: View {
         .help(isCurrent ? "Keep under \(reaction.title) and go on (\(number))" : "Move to \(reaction.title) and go on (\(number))")
         .accessibilityLabel(isCurrent ? "Keep under \(reaction.title)" : "Move to \(reaction.title)")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+
+/// Compact capsule strip showing captured product price, brand, store, availability, and SKU in Review.
+private struct ProductMetadataStrip: View {
+    let items: [ItemFormatter.ProductMetadataField]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(items) { field in
+                    HStack(spacing: 4) {
+                        Text(field.label)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(field.value)
+                            .font(.caption.weight(.medium).monospacedDigit())
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.1), in: Capsule())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(field.label): \(field.value)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MIT
+
+import AppKit
+import Foundation
+import LikeButtonCore
+@testable import LikeButtonMacOS
+import Testing
+
+@MainActor
+@Suite struct ProductHistoryUITests {
+    private let reactions = Reaction.standard
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func itemFormatterFormatsProductBadgesMetadataStripAndDetailLines() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        calendar.locale = Locale(identifier: "en_US")
+        let formatter = ItemFormatter()
+
+        let fullProduct = ProductSnapshot(
+            price: "$249.00",
+            currency: "USD",
+            brand: "North Loom",
+            merchant: "North Loom Store",
+            sku: "NL-COAT-42",
+            availability: "In stock"
+        )
+        let productItem = Item(
+            id: "like/coat.png",
+            reactionIdentifier: "like",
+            payload: .image(fileName: "coat.png"),
+            provenance: Provenance(
+                method: .browserExtension,
+                sourceURL: URL(string: "https://cdn.shop.example/coat.png"),
+                title: "Merino Wool Coat — $249.00",
+                pageURL: URL(string: "https://shop.example/products/wool-coat?variant=42"),
+                product: fullProduct
+            ),
+            captureDate: start
+        )
+
+        #expect(ItemFormatter.productPriceBadge(of: productItem) == "$249.00")
+        #expect(ItemFormatter.productSubtitle(of: productItem) == "North Loom · In stock")
+        #expect(ItemFormatter.productListBadge(of: productItem) == "$249.00")
+        #expect(ItemFormatter.productMetadataItems(of: productItem) == [
+            ItemFormatter.ProductMetadataField(id: "price", label: "Price", value: "$249.00"),
+            ItemFormatter.ProductMetadataField(id: "brand", label: "Brand", value: "North Loom"),
+            ItemFormatter.ProductMetadataField(id: "merchant", label: "Store", value: "North Loom Store"),
+            ItemFormatter.ProductMetadataField(id: "availability", label: "Availability", value: "In stock"),
+            ItemFormatter.ProductMetadataField(id: "sku", label: "SKU", value: "NL-COAT-42"),
+        ])
+
+        // Avoids repeating the price in `productDetailText` when the title already includes it.
+        #expect(ItemFormatter.productDetailText(of: productItem, excludingTitle: "Merino Wool Coat — $249.00") == "North Loom · In stock · NL-COAT-42")
+        #expect(ItemFormatter.productDetailText(of: productItem, excludingTitle: "Merino Wool Coat") == "$249.00 · North Loom · In stock · NL-COAT-42")
+
+        let details = formatter.details(
+            of: productItem,
+            resolvedTitle: nil,
+            reactionTitle: reactions[0].title,
+            now: start.addingTimeInterval(3600),
+            calendar: calendar
+        ).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(details == "Merino Wool Coat — $249.00 · North Loom · In stock · NL-COAT-42 · Like · shop.example · Today, 8:00 AM")
+
+        // Deduplicates Store when brand and merchant match case-insensitively.
+        let sameMerchantItem = Item(
+            id: "like/mug.webloc",
+            reactionIdentifier: "like",
+            payload: .link(URL(string: "https://shop.example/products/mug")!),
+            provenance: Provenance(
+                method: .shareSheet,
+                product: ProductSnapshot(brand: "Etsy", merchant: "etsy", availability: "Low stock")
+            ),
+            captureDate: start
+        )
+        #expect(ItemFormatter.productPriceBadge(of: sameMerchantItem) == nil)
+        #expect(ItemFormatter.productListBadge(of: sameMerchantItem) == "Low stock")
+        #expect(ItemFormatter.productMetadataItems(of: sameMerchantItem) == [
+            ItemFormatter.ProductMetadataField(id: "brand", label: "Brand", value: "Etsy"),
+            ItemFormatter.ProductMetadataField(id: "availability", label: "Availability", value: "Low stock"),
+        ])
+
+        // Plain item without ProductSnapshot keeps details unchanged.
+        let plainItem = Item(
+            id: "like/note.txt",
+            reactionIdentifier: "like",
+            payload: .text("plain note"),
+            provenance: Provenance(method: .clipboard),
+            captureDate: start
+        )
+        #expect(ItemFormatter.productPriceBadge(of: plainItem) == nil)
+        #expect(ItemFormatter.productSubtitle(of: plainItem) == nil)
+        #expect(ItemFormatter.productListBadge(of: plainItem) == nil)
+        #expect(ItemFormatter.productMetadataItems(of: plainItem).isEmpty)
+        let plainDetails = formatter.details(
+            of: plainItem,
+            resolvedTitle: nil,
+            reactionTitle: reactions[0].title,
+            now: start.addingTimeInterval(3600),
+            calendar: calendar
+        ).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(plainDetails == "note · Like · Clipboard · Today, 8:00 AM")
+    }
+
+    @Test func historySearchesAndRendersProductItemsAcrossGridListAndReview() async throws {
+        let temporary = try TemporaryStore()
+        let product = ProductSnapshot(
+            price: "$249.00",
+            currency: "USD",
+            brand: "North Loom",
+            merchant: "North Loom Store",
+            sku: "NL-COAT-42",
+            availability: "In stock"
+        )
+        let photoURL = temporary.directory.appending(path: "coat.png")
+        try imageData(.png).write(to: photoURL)
+
+        let imageItem = try temporary.store.save(
+            Capture(
+                content: .file(photoURL),
+                sourceURL: URL(string: "https://cdn.shop.example/coat.png"),
+                title: "Merino Wool Coat",
+                pageURL: URL(string: "https://shop.example/products/wool-coat?variant=42"),
+                product: product
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start
+        )
+        let linkItem = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://www.etsy.com/listing/987654321"))),
+                title: "Walnut Standing Desk",
+                product: ProductSnapshot(price: "$189.00", currency: "USD", brand: "Grovemade", merchant: "Etsy", sku: "GM-DESK-9")
+            ),
+            reaction: reactions[1],
+            method: .shareSheet,
+            date: start.addingTimeInterval(60)
+        )
+        _ = try temporary.store.save(
+            Capture(content: .text("Unrelated reading note"), title: "Note"),
+            reaction: reactions[2],
+            method: .clipboard,
+            date: start.addingTimeInterval(120)
+        )
+
+        let history = History(store: temporary.store)
+        _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: imageItem), side: ThumbnailView.side, scale: 2)
+
+        // Searches match SKU, brand, merchant, price, and availability in Grid and List.
+        for term in ["NL-COAT-42", "North Loom", "$249", "In stock"] {
+            history.layout = .grid
+            history.searchText = term
+            #expect(history.visibleItems.map(\.id) == [imageItem.id], "grid query: \(term)")
+            history.layout = .list
+            #expect(history.visibleItems.map(\.id) == [imageItem.id], "list query: \(term)")
+        }
+        history.searchText = "Grovemade"
+        #expect(history.visibleItems.map(\.id) == [linkItem.id])
+        history.searchText = ""
+
+        // Grid rendering: standard + narrow + dark appearance.
+        history.layout = .grid
+        let gridBitmap = try await render(history, size: NSSize(width: 770, height: 520), named: "product-grid-wide")
+        #expect(gridBitmap.pixelsWide > 0)
+        let gridNarrowDark = try await render(
+            history,
+            size: NSSize(width: 430, height: 380),
+            appearance: NSAppearance(named: .darkAqua),
+            named: "product-grid-narrow-dark"
+        )
+        #expect(gridNarrowDark.pixelsWide > 0)
+
+        // List rendering: wide + narrow.
+        history.layout = .list
+        let listWide = try await render(history, size: NSSize(width: 900, height: 340), named: "product-list-wide")
+        #expect(listWide.pixelsWide > 0)
+        let listNarrow = try await render(history, size: NSSize(width: 430, height: 340), named: "product-list-narrow")
+        #expect(listNarrow.pixelsWide > 0)
+
+        // Review rendering with product metadata strip (770x520 and narrow 430x380 with 9 reactions).
+        history.layout = .grid
+        history.beginReview(at: imageItem)
+        let reviewBitmap = try await render(history, size: NSSize(width: 770, height: 520), named: "product-review-wide")
+        #expect(reviewBitmap.pixelsWide > 0)
+
+        for index in 0..<4 {
+            _ = try temporary.store.addReaction(emoji: nil, title: "Extra \(index)", icon: Reaction.standard[0].icon)
+        }
+        history.catalog.reload()
+        #expect(history.reactions.count == 9)
+        let reviewNarrow = try await render(history, size: NSSize(width: 430, height: 380), named: "product-review-narrow")
+        #expect(reviewNarrow.pixelsWide > 0)
+    }
+}

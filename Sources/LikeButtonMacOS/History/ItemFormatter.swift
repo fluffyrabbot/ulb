@@ -6,6 +6,12 @@ import LikeButtonCore
 /// Formats item titles, dates, byte counts, and detail lines for history views.
 @MainActor
 final class ItemFormatter {
+    struct ProductMetadataField: Equatable, Identifiable, Sendable {
+        let id: String
+        let label: String
+        let value: String
+    }
+
     private struct DateTextCache {
         struct ContextKey: Equatable {
             let dayStart: Date
@@ -141,8 +147,71 @@ final class ItemFormatter {
         }
     }
 
-    /// All that a cell's caption would say of an item, on one line: its name, its
-    /// reaction, where it came from, and when it was saved.
+    /// What an item's product badge shows on a grid thumbnail, when present.
+    nonisolated static func productPriceBadge(of item: Item) -> String? {
+        item.provenance.product?.sanitized()?.price
+    }
+
+    /// Compact brand/merchant and availability subtitle under a grid cell's title.
+    nonisolated static func productSubtitle(of item: Item) -> String? {
+        guard let product = item.provenance.product?.sanitized() else { return nil }
+        let vendor = product.brand ?? product.merchant
+        let parts = [vendor, product.availability].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Single-token product highlight rendered beside the title in the list view.
+    nonisolated static func productListBadge(of item: Item) -> String? {
+        guard let product = item.provenance.product?.sanitized() else { return nil }
+        return product.price ?? product.availability ?? product.brand ?? product.merchant
+    }
+
+    /// Ordered product fields for the Review metadata strip.
+    nonisolated static func productMetadataItems(of item: Item) -> [ProductMetadataField] {
+        guard let product = item.provenance.product?.sanitized() else { return [] }
+        var fields: [ProductMetadataField] = []
+        if let price = product.price {
+            fields.append(ProductMetadataField(id: "price", label: "Price", value: price))
+        }
+        if let brand = product.brand {
+            fields.append(ProductMetadataField(id: "brand", label: "Brand", value: brand))
+        }
+        if let merchant = product.merchant {
+            let matchesBrand = product.brand.map { merchant.caseInsensitiveCompare($0) == .orderedSame } ?? false
+            if !matchesBrand {
+                fields.append(ProductMetadataField(id: "merchant", label: "Store", value: merchant))
+            }
+        }
+        if let availability = product.availability {
+            fields.append(ProductMetadataField(id: "availability", label: "Availability", value: availability))
+        }
+        if let sku = product.sku {
+            fields.append(ProductMetadataField(id: "sku", label: "SKU", value: sku))
+        }
+        return fields
+    }
+
+    /// Concise product text appended to hover tooltips and bottom summary lines, avoiding duplicate prices.
+    nonisolated static func productDetailText(of item: Item, excludingTitle title: String?) -> String? {
+        guard let product = item.provenance.product?.sanitized() else { return nil }
+        var parts: [String] = []
+        if let price = product.price, title?.localizedCaseInsensitiveContains(price) != true {
+            parts.append(price)
+        }
+        if let vendor = product.brand ?? product.merchant {
+            parts.append(vendor)
+        }
+        if let availability = product.availability {
+            parts.append(availability)
+        }
+        if let sku = product.sku {
+            parts.append(sku)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// All that a cell's caption would say of an item, on one line: its name, optional product
+    /// summary, reaction, where it came from, and when it was saved.
     func details(
         of item: Item,
         resolvedTitle: String?,
@@ -152,7 +221,8 @@ final class ItemFormatter {
     ) -> String {
         let origin = HistoryGrouping.site(of: item) ?? HistoryGrouping.application(of: item)
         let title = resolvedTitle ?? Self.title(of: item)
-        return [title, reactionTitle, origin, Self.savedText(of: item.captureDate, now: now, calendar: calendar)]
+        let productDetail = Self.productDetailText(of: item, excludingTitle: title)
+        return [title, productDetail, reactionTitle, origin, Self.savedText(of: item.captureDate, now: now, calendar: calendar)]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
