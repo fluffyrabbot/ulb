@@ -233,14 +233,16 @@ async function makeExternalSwitches() {
   recordingSwitch.addEventListener("change", () => setSwitch(recordingSwitch, setRecordingRequest(recordingSwitch.checked)));
   const sites = new Map();
   for (const reaction of EXTERNAL_REACTIONS) {
-    let group = sites.get(reaction.site);
-    if (!group) {
-      group = document.createElement("fieldset");
+    let gestures = sites.get(reaction.site);
+    if (!gestures) {
+      const group = document.createElement("fieldset");
       const legend = document.createElement("legend");
       legend.textContent = `On ${reaction.site}`;
-      group.append(legend);
+      gestures = document.createElement("div");
+      gestures.className = "site-gestures";
+      group.append(legend, gestures);
       switches.append(group);
-      sites.set(reaction.site, group);
+      sites.set(reaction.site, gestures);
     }
     const label = document.createElement("label");
     const box = document.createElement("input");
@@ -251,7 +253,7 @@ async function makeExternalSwitches() {
     const text = document.createElement("span");
     text.textContent = reaction.label;
     label.append(box, text);
-    group.append(label);
+    gestures.append(label);
     externalSwitches.set(reaction.identifier, box);
   }
 }

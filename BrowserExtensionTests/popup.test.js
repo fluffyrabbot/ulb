@@ -596,6 +596,36 @@ for (const width of widths) {
       assert.deepEqual(await page.evaluate(() => window.setting.excluded), ["reddit-upvote", "bluesky-like"]);
       assert.equal(await underX(page, "Likes").isChecked(), true);
       await assertFitsWidth(page, width);
+      const layout = await page.locator("#external-switches fieldset").evaluateAll((fieldsets) =>
+        fieldsets.map((fieldset) => {
+          const legend = fieldset.querySelector("legend").getBoundingClientRect();
+          const labels = [...fieldset.querySelectorAll("label")].map((label) => {
+            const box = label.getBoundingClientRect();
+            return { x: box.x, y: box.y, width: box.width, height: box.height };
+          });
+          return { legend: { x: legend.x, y: legend.y, width: legend.width, height: legend.height }, labels };
+        }),
+      );
+      assert.equal(layout.length, 6);
+      const legendX = layout[0].legend.x;
+      const firstX = layout[0].labels[0].x;
+      const secondRows = layout.filter((row) => row.labels.length > 1);
+      assert.equal(secondRows.length, 3);
+      const secondX = secondRows[0].labels[1].x;
+      for (const row of layout) {
+        assert.ok(Math.abs(row.legend.x - legendX) <= 1, "all site legends share one column");
+        assert.ok(Math.abs(row.labels[0].x - firstX) <= 1, "all first gestures share one column");
+        assert.ok(row.labels[0].x >= row.legend.x + row.legend.width, "first gesture sits right of legend");
+        for (const labelBox of row.labels) {
+          assert.ok(Math.abs(labelBox.y - row.legend.y) <= 2, "gesture sits on the same row as legend");
+          assert.ok(labelBox.height >= 32 && labelBox.height <= 40, "gesture label stays single-line height");
+          assert.ok(labelBox.x + labelBox.width <= width, "gesture label fits within popup width");
+        }
+        if (row.labels.length > 1) {
+          assert.ok(Math.abs(row.labels[1].x - secondX) <= 1, "all second gestures share one column");
+          assert.ok(row.labels[1].x > row.labels[0].x, "second gesture sits right of first gesture");
+        }
+      }
     } finally {
       await page.close();
     }
