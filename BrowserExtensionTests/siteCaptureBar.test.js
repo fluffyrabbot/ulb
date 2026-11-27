@@ -736,3 +736,216 @@ test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, S
     await allSites.close();
   }
 });
+
+test("Batch 1 reading recognizers save site-specific captures", { skip }, async (suite) => {
+  const wikiURL = "https://en.wikipedia.org/wiki/Personal_archive";
+  const rasterThumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/320px-Example.jpg";
+  const vectorThumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.svg/320px-Example.svg.png";
+  const tropeURL = "https://tvtropes.org/pmwiki/pmwiki.php/Main/HiddenBackup";
+  const questionURL = "https://stackoverflow.com/questions/42/reading-local-files";
+  const topicURL = "https://forums.swift.org/t/local-archive-tools/42";
+  const pages = new Map([
+    [wikiURL, `<!doctype html>
+<meta name="generator" content="MediaWiki 1.43">
+<meta property="og:site_name" content="Wikipedia">
+<link rel="canonical" href="${wikiURL}#old">
+<h1 id="firstHeading">Personal archive</h1>
+<div id="mw-content-text"><div class="mw-parser-output">
+  <p>Opening prose explains why a personal archive benefits from simple formats and a documented directory layout.</p>
+  <img id="wiki-raster" src="${rasterThumb}" alt="An archive box" width="64" height="64">
+  <img id="wiki-vector" src="${vectorThumb}" alt="An archive diagram" width="64" height="64">
+  <div class="mw-heading mw-heading2"><h2 id="Section_id">Storage</h2><span class="mw-editsection">[edit]</span></div>
+  <p id="wiki-section">Store backups on independent disks<sup class="reference">[1]</sup> and verify that each copy can be read.</p>
+  <div class="infobox"><p>Infobox chrome</p></div>
+  <h3><span class="mw-headline" id="Verification">Verification</span><span class="mw-editsection">[edit]</span></h3>
+  <p id="wiki-subsection">A test restore checks that files can be recovered from the backup media.</p>
+  <div class="navbox"><p>Navbox chrome</p></div>
+  <div class="reflist"><ol><li>Reference list chrome</li></ol></div>
+  <h2><span class="mw-headline" id="Formats">Formats</span></h2>
+  <p>Plain text and widely supported image formats make the archive easier to read.</p>
+</div></div>`],
+    [tropeURL, `<!doctype html>
+<title>Hidden Backup - TV Tropes</title>
+<link rel="canonical" href="${tropeURL}">
+<h1 class="entry-title">Hidden Backup</h1>
+<div id="main-article">
+  <p id="trope-lead">The hero leaves a copy of the plans in a safe place before anyone realizes the originals are missing.
+    <span class="spoiler" style="color: black; background: black">The librarian kept a second copy.</span></p>
+  <div class="ad-unit"><p>Advertisement chrome</p></div>
+  <div class="sidebar"><p>Sidebar chrome</p></div>
+  <div class="folderlabel">Literature</div>
+  <div class="folder">
+    <p id="trope-folder">The detective restores the missing manuscript using the copy hidden inside the book jacket.
+      <span class="spoiler" style="color: black; background: black">The jacket belongs to the suspect.</span></p>
+    <div class="ad-unit"><p>Folder advertisement chrome</p></div>
+  </div>
+</div>`],
+    [questionURL, `<!doctype html>
+<meta property="og:site_name" content="Stack Overflow">
+<link rel="canonical" href="${questionURL}">
+<div id="question-header"><h1>How do I read local files in Swift?</h1></div>
+<div id="question"><div class="s-prose"><p>I need to read a UTF-8 text file without adding any dependencies.</p></div></div>
+<div class="answer" id="answer-73" data-answerid="73">
+  <div class="s-prose">
+    <p id="answer-body">Foundation can read the contents of a file URL using an explicit text encoding.</p>
+    <pre><code class="language-swift">let text = try String(contentsOf: url, encoding: .utf8)
+print(text)</code></pre>
+    <div class="js-voting-container"><p>Vote for this answer</p></div>
+    <div class="comments"><p>Comment chrome</p></div>
+  </div>
+  <div class="post-signature"><div class="user-details"><a href="/users/1">Ada</a></div></div>
+</div>`],
+    [`${topicURL}/4`, `<!doctype html>
+<meta name="discourse_theme_id" content="2">
+<link rel="canonical" href="${topicURL}/4">
+<div id="main-outlet">
+  <h1><a class="fancy-title" href="${topicURL}">Local archive tools</a></h1>
+  <div class="topic-post"><article data-post-id="81" data-post-number="1">
+    <div class="cooked"><p>The opening post asks which file formats are practical for a long-lived local archive.</p></div>
+  </article></div>
+  <div class="topic-post"><article data-post-id="84" data-post-number="4">
+    <div class="names"><span class="username"><a href="/u/grace">grace</a></span></div>
+    <div class="cooked">
+      <p id="discourse-reply">I use a plain directory and print the path before reading any files.</p>
+      <pre><code class="lang-swift">let directory = "Archive"
+print(directory)</code></pre>
+      <div class="post-controls"><p>Reply and share controls</p></div>
+    </div>
+  </article></div>
+</div>`],
+  ]);
+
+  const allSites = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
+  try {
+    await standIn(allSites.worker);
+    await allSites.context.route(/^https:\/\/upload\.wikimedia\.org\//, (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
+    );
+    for (const [url, body] of pages) {
+      await allSites.context.route(new URL(url).origin + "/**", (route) =>
+        route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body }),
+      );
+    }
+
+    const page = await allSites.context.newPage();
+    try {
+      await page.setViewportSize({ width: 320, height: 768 });
+      const chip = (label) => dialog(page).locator(".candidates").getByRole("button", { name: new RegExp(`^${label}\\b`) });
+      const save = async (selector, label, kind, detail) => {
+        const previousCount = (await savesFrom(allSites.worker)).length;
+        await page.locator(selector).scrollIntoViewIfNeeded();
+        await rightClick(page, selector);
+        if (label) await chip(label).click();
+        const target = kind === "text" ? label.toLowerCase() : kind;
+        await dialog(page).and(page.getByRole("dialog", { name: `Save ${target} with reaction` })).waitFor();
+        if (detail) assert.equal(await chip(label).locator(".candidate-detail").textContent(), `· ${detail}`);
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, `${label ?? kind} bar to close`);
+        const saves = await savesFrom(allSites.worker);
+        assert.equal(saves.length, previousCount + 1);
+        const saved = saves.at(-1);
+        assert.equal(saved.kind, kind);
+        return saved;
+      };
+
+      await suite.test("MediaWiki upgrades raster thumbnails and saves clean sections and articles", async () => {
+        await page.goto(wikiURL);
+        assert.equal((await save("#wiki-raster", "Image", "image")).url, "https://upload.wikimedia.org/wikipedia/commons/a/ab/Example.jpg");
+        assert.equal((await save("#wiki-vector", null, "image")).url, vectorThumb);
+
+        const wikiMarkup = page.locator(".mw-parser-output");
+        const before = await wikiMarkup.innerHTML();
+        const section = await save("#wiki-section", "Section", "post");
+        assert.equal(section.url, `${wikiURL}#Section_id`);
+        assert.equal(section.title, "Personal archive — Storage");
+        assert.match(section.text, /^Storage\n\nStore backups on independent disks and verify/);
+        assert.match(section.text, /A test restore checks/);
+        const wikiNoise = /\[edit\]|\[1\]|Infobox chrome|Navbox chrome|Reference list chrome/;
+        assert.doesNotMatch(section.text, wikiNoise);
+        assert.doesNotMatch(section.text, /Opening prose|Plain text and widely supported image formats/);
+
+        const subsection = await save("#wiki-subsection", "Section", "post");
+        assert.equal(subsection.url, `${wikiURL}#Verification`);
+        assert.equal(subsection.title, "Personal archive — Verification");
+        assert.equal(subsection.text, "Verification\n\nA test restore checks that files can be recovered from the backup media.");
+
+        const article = await save("#wiki-section", "Article", "post");
+        assert.equal(article.url, wikiURL);
+        assert.equal(article.title, "Personal archive");
+        assert.match(article.text, /Opening prose/);
+        assert.match(article.text, /Plain text and widely supported image formats/);
+        assert.doesNotMatch(article.text, wikiNoise);
+        assert.equal(await wikiMarkup.innerHTML(), before);
+      });
+
+      await suite.test("TV Tropes preserves spoilers and saves a folder alongside the trope", async () => {
+        await page.goto(tropeURL);
+        const trope = await save("#trope-lead", "Trope", "post");
+        assert.equal(trope.url, tropeURL);
+        assert.equal(trope.title, "Hidden Backup");
+        assert.match(trope.text, /The librarian kept a second copy\./);
+        assert.doesNotMatch(trope.text, /advertisement chrome|sidebar chrome/i);
+
+        const folder = await save("#trope-folder", "Folder", "text");
+        assert.equal(folder.url, undefined);
+        assert.equal(folder.title, "Hidden Backup — Literature");
+        assert.match(folder.text, /^Literature\n\nThe detective restores/);
+        assert.match(folder.text, /The jacket belongs to the suspect\./);
+        assert.doesNotMatch(folder.text, /advertisement chrome|The librarian/i);
+
+        const tropeFromFolder = await save("#trope-folder", "Trope", "post");
+        assert.equal(tropeFromFolder.url, tropeURL);
+        assert.equal(tropeFromFolder.text, trope.text);
+      });
+
+      await suite.test("Stack Exchange saves the answer permalink, code, and canonical question", async () => {
+        await page.goto(`${questionURL}#73`);
+        const answer = await save("#answer-body", "Answer", "post", "Ada · Stack Overflow");
+        assert.equal(answer.url, "https://stackoverflow.com/a/73");
+        assert.equal(answer.title, "Answer to How do I read local files in Swift?");
+        assert.equal(answer.text, [
+          "How do I read local files in Swift?",
+          "Answer by Ada",
+          "",
+          "Foundation can read the contents of a file URL using an explicit text encoding.",
+          "",
+          "```swift",
+          "let text = try String(contentsOf: url, encoding: .utf8)",
+          "print(text)",
+          "```",
+        ].join("\n"));
+
+        const question = await save("#answer-body", "Question", "post");
+        assert.equal(question.url, questionURL);
+        assert.equal(question.title, "How do I read local files in Swift?");
+        assert.equal(question.text, "How do I read local files in Swift?\n\nI need to read a UTF-8 text file without adding any dependencies.");
+      });
+
+      await suite.test("Discourse saves the reply permalink, code, and opening topic post", async () => {
+        await page.goto(`${topicURL}/4`);
+        const post = await save("#discourse-reply", "Post", "post", "@grace");
+        assert.equal(post.url, `${topicURL}/4`);
+        assert.equal(post.title, "grace on Local archive tools");
+        assert.equal(post.text, [
+          "Local archive tools — @grace",
+          "",
+          "I use a plain directory and print the path before reading any files.",
+          "",
+          "```swift",
+          'let directory = "Archive"',
+          "print(directory)",
+          "```",
+        ].join("\n"));
+
+        const topic = await save("#discourse-reply", "Topic", "post");
+        assert.equal(topic.url, topicURL);
+        assert.equal(topic.title, "Local archive tools");
+        assert.equal(topic.text, "Local archive tools\n\nThe opening post asks which file formats are practical for a long-lived local archive.");
+      });
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await allSites.close();
+  }
+});

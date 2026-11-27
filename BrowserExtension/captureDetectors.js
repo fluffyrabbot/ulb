@@ -45,6 +45,10 @@
 
   const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "wav", "flac", "ogg", "aac", "opus"]);
 
+  const STACK_EXCHANGE_HOSTS = new Set([
+    "stackoverflow.com", "superuser.com", "serverfault.com", "askubuntu.com", "stackapps.com", "mathoverflow.net",
+  ]);
+
   const EDITABLE_CONTAINER_SELECTOR = "[role='textbox'], [role='combobox'], .monaco-editor, .CodeMirror, .cm-editor, .ProseMirror";
 
   function area(box) {
@@ -407,37 +411,71 @@
     "nav, aside, footer, form, button, script, style, noscript, svg, template, [role='navigation'], [role='complementary'], [aria-hidden='true'], .subscription-widget, .subscription-widget-wrap, .paywall, .comments-section, .post-ufi";
   const LIVE_ARTICLE_BLOCK_SELECTOR = "h1, h2, h3, h4, p, li, blockquote, pre";
   const MAXIMUM_LIVE_ARTICLE_LENGTH = 100_000;
+  const MW_IGNORED = ".mw-editsection, .navbox, .vertical-navbox, .infobox, .sidebar, .toc, #toc, .hatnote, .mw-references-wrap, .reflist, .noprint, .mw-jump-link, .catlinks, table.ambox, table.mbox-small, .metadata";
+  const MW_STRIP_INLINE = ".mw-editsection, sup.reference, .noprint";
+  const TVT_IGNORED = ".folderlabel, .ad-unit, .proper-ad-unit, .article-buttons, .section-links, .sidebar, .watch-list, .acaptionright";
+  const SE_IGNORED = ".js-voting-container, .votecell, .post-menu, .js-post-menu, .comments, .js-comments-container, .post-signature, .user-info, .js-add-link";
+  const DISCOURSE_IGNORED = ".post-menu-area, .post-controls, .topic-map, .post-infos, .topic-meta-data, .lightbox-wrapper .meta, .cooked-selection-barrier";
+
+  function blockText(element, stripInlineSelector) {
+    if (!stripInlineSelector || !element.querySelector(stripInlineSelector)) {
+      return element.innerText ?? element.textContent ?? "";
+    }
+    const clone = element.cloneNode(true);
+    for (const descendant of matchingElements(clone, stripInlineSelector)) descendant.remove();
+    return clone.textContent ?? "";
+  }
+
+  function* liveArticleBlocks(roots, ignoredSelector) {
+    for (const root of roots) {
+      if (!(root instanceof Element) || root.matches(ignoredSelector)) continue;
+      const elements = matchingElements(root, LIVE_ARTICLE_BLOCK_SELECTOR);
+      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) elements.unshift(root);
+      for (const element of elements) {
+        if (root.contains(element.closest(ignoredSelector))) continue;
+        if (element !== root && root.contains(element.parentElement?.closest("pre") ?? null)) continue;
+        if (element.localName !== "pre" && element.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR)) continue;
+        if (isVisibleElement(element)) yield element;
+      }
+    }
+  }
 
   /**
    * Extracts clean readable prose from an already-rendered article or essay DOM container
    * without mutating the page or making network requests. Strips navigation, subscribe forms,
    * and hidden chrome, returning `null` when fewer than `minimumLength` characters remain.
    */
-  function extractLiveArticleText(
-    root,
-    { minimumLength = 200, maximumLength = MAXIMUM_LIVE_ARTICLE_LENGTH, leadingTitle = "" } = {},
-  ) {
-    if (!(root instanceof Element)) return null;
+  function extractLiveArticleText(root, options) {
+    return extractLiveArticleBlocks([root], options);
+  }
+
+  function extractLiveArticleBlocks(roots, {
+    minimumLength = 200,
+    maximumLength = MAXIMUM_LIVE_ARTICLE_LENGTH,
+    leadingTitle = "",
+    extraIgnoredSelector = "",
+    stripInlineSelector = "",
+    formatCode = false,
+  } = {}) {
     const blocks = [];
     const normalizedLeadingTitle = collapsed(leadingTitle).toLowerCase();
+    const ignoredSelector = extraIgnoredSelector
+      ? `${LIVE_ARTICLE_IGNORED_SELECTOR}, ${extraIgnoredSelector}`
+      : LIVE_ARTICLE_IGNORED_SELECTOR;
     let totalLength = 0;
 
-    for (const element of matchingElements(root, LIVE_ARTICLE_BLOCK_SELECTOR)) {
-      const ignored = element.closest(LIVE_ARTICLE_IGNORED_SELECTOR);
-      if (ignored && ignored !== root && root.contains(ignored)) continue;
-      if (element.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR)) continue;
-      if (!isVisibleElement(element)) continue;
-
-      const rawText =
-        element.localName === "pre"
-          ? (element.innerText ?? element.textContent ?? "").trim()
-          : collapsed(element.innerText ?? element.textContent);
+    for (const element of liveArticleBlocks(roots, ignoredSelector)) {
+      const isCode = element.localName === "pre";
+      const text = blockText(element, stripInlineSelector);
+      const rawText = isCode ? text.trim() : collapsed(text);
       if (!rawText) continue;
       if (blocks.length === 0 && normalizedLeadingTitle && rawText.toLowerCase() === normalizedLeadingTitle) {
         continue;
       }
 
-      const formatted = element.localName === "blockquote" ? `> ${rawText}` : rawText;
+      let formatted = rawText;
+      if (isCode && formatCode) formatted = formatFencedCode(rawText, codeLanguageOf(element));
+      else if (element.localName === "blockquote") formatted = `> ${rawText}`;
       const separatorLength = blocks.length === 0 ? 0 : 2;
       if (totalLength + separatorLength >= maximumLength) break;
       const remaining = maximumLength - totalLength - separatorLength;
@@ -807,18 +845,80 @@
     }
 
     if (candidates.length === 0) {
-      candidates.push(...readingSiteCandidatesAt(path));
+      candidates.push(...readingSiteCandidatesAt(path, x, y));
     }
 
     return candidates;
   }
 
-  /**
-   * Built-in zero-permission recognizers for high-signal reading & research surfaces:
-   * Hacker News (articles, discussions, comments), arXiv & Highwire Press scholarly papers,
-   * direct PDF viewer tabs, and Substack essays/cards/notes.
-   */
-  function readingSiteCandidatesAt(path) {
+  function upgradeWikimediaImageAddress(address) {
+    const url = parseURL(address);
+    if (url?.protocol !== "https:" || url.hostname !== "upload.wikimedia.org") return null;
+    const segments = url.pathname.split("/");
+    const [, namespace, project, directory, hash1, hash2, fileName, thumbName] = segments;
+    if (segments.length !== 8 || namespace !== "wikipedia" || directory !== "thumb" ||
+        !/^[a-z0-9_-]{1,32}$/i.test(project) || !/^[0-9a-f]$/i.test(hash1) ||
+        !/^[0-9a-f]{2}$/i.test(hash2) || !/\.(?:png|jpe?g|gif|webp)$/i.test(fileName) || !thumbName) {
+      return null;
+    }
+    const original = `https://upload.wikimedia.org/wikipedia/${project}/${hash1}/${hash2}/${fileName}`;
+    return isWebAddress(original) ? original : null;
+  }
+
+  function canonicalPageURL() {
+    const href = document.querySelector("link[rel='canonical']")?.getAttribute("href");
+    return parseURL(href, document.baseURI)?.href ?? location.href;
+  }
+
+  const MEDIAWIKI_SECTION_HEADING_SELECTOR = "h2, h3, h4";
+
+  function mediaWikiSectionHeading(element) {
+    if (element.matches(MEDIAWIKI_SECTION_HEADING_SELECTOR)) return element;
+    return element.matches(".mw-heading") ? element.querySelector(MEDIAWIKI_SECTION_HEADING_SELECTOR) : null;
+  }
+
+  function* mediaWikiSectionSiblings(start, headingLevel) {
+    for (let sibling = start.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      const heading = mediaWikiSectionHeading(sibling);
+      if (heading && Number(heading.localName[1]) <= headingLevel) break;
+      yield sibling;
+    }
+  }
+
+  function mediaWikiSectionAt(root, path, articleBaseURL, articleTitle, extractionOptions) {
+    let sibling = path.find((node) => node instanceof Element && node !== root && root.contains(node));
+    if (!sibling) return null;
+    while (sibling.parentElement !== root) sibling = sibling.parentElement;
+    for (; sibling; sibling = sibling.previousElementSibling) {
+      const heading = mediaWikiSectionHeading(sibling);
+      if (!heading) continue;
+      const sectionId = heading.id || heading.querySelector(".mw-headline[id]")?.id;
+      if (!sectionId) return null;
+      const address = `${articleBaseURL}#${encodeURIComponent(sectionId.toWellFormed())}`;
+      if (!isWebAddress(address)) return null;
+      const sectionTitle = collapsed(blockText(heading, MW_STRIP_INLINE));
+      const sectionText = extractLiveArticleBlocks(
+        mediaWikiSectionSiblings(sibling, Number(heading.localName[1])),
+        { ...extractionOptions, minimumLength: 40 },
+      );
+      if (!sectionText) return null;
+      return {
+        family: "posts-and-cards",
+        kind: "post",
+        source: "site",
+        site: "mediawiki",
+        label: "Section",
+        detail: shortened(sectionTitle, 24),
+        address,
+        title: (articleTitle ? `${articleTitle} — ${sectionTitle}` : sectionTitle).slice(0, 300),
+        text: `${sectionTitle}\n\n${sectionText}`.slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH),
+      };
+    }
+    return null;
+  }
+
+  /** Built-in zero-permission recognizers for reading and research sites. */
+  function readingSiteCandidatesAt(path, x = null, y = null) {
     const host = normalizeHost(location.hostname) ?? "";
     const results = [];
 
@@ -1092,6 +1192,212 @@
       }
     }
 
+    const generator = document.querySelector("meta[name='generator']")?.getAttribute("content") ?? "";
+
+    // 5. MediaWiki
+    const wikiRoot = document.querySelector("#mw-content-text .mw-parser-output");
+    if (/mediawiki/i.test(generator) || wikiRoot) {
+      const pointedImage = path.find((node) => node instanceof HTMLImageElement) ??
+        (typeof x === "number" && typeof y === "number"
+          ? document.elementsFromPoint(x, y).find((node) => node instanceof HTMLImageElement)
+          : null);
+      const upgraded = upgradeWikimediaImageAddress(bestImageAddress(pointedImage) || pointedImage?.currentSrc || pointedImage?.src);
+      if (upgraded) {
+        results.push({
+          family: "media",
+          kind: "image",
+          source: "site",
+          site: "mediawiki",
+          label: "Image",
+          detail: dimensionsDetail(pointedImage) || "Wikimedia",
+          address: upgraded,
+          title: collapsed(pointedImage.alt).slice(0, 300) || undefined,
+        });
+      }
+
+      const articleBaseURL = canonicalPageURL().split("#")[0];
+      if (isWebAddress(articleBaseURL)) {
+        const articleTitle = collapsed(document.querySelector("#firstHeading, h1.firstHeading, h1.page-header__title")?.textContent) ||
+          collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
+          collapsed(document.title);
+        const wikiName = collapsed(document.querySelector("meta[property='og:site_name']")?.getAttribute("content")) ||
+          hostDetail(location.href);
+        const extractionOptions = { extraIgnoredSelector: MW_IGNORED, stripInlineSelector: MW_STRIP_INLINE, formatCode: true };
+        const section = wikiRoot && mediaWikiSectionAt(wikiRoot, path, articleBaseURL, articleTitle, extractionOptions);
+        if (section) results.push(section);
+        const fullText = extractLiveArticleText(wikiRoot, { ...extractionOptions, minimumLength: 140, leadingTitle: articleTitle });
+        results.push({
+          family: "posts-and-cards",
+          kind: fullText ? "post" : "link",
+          source: "site",
+          site: "mediawiki",
+          label: "Article",
+          detail: fullText ? wordCountDetail(fullText) : shortened(wikiName, 24),
+          address: articleBaseURL,
+          title: articleTitle.slice(0, 300) || undefined,
+          ...(fullText ? { text: fullText } : {}),
+        });
+      }
+      return results;
+    }
+
+    // 6. TV Tropes
+    if (host === "tvtropes.org" || host.endsWith(".tvtropes.org")) {
+      const article = document.querySelector("#main-article");
+      if (article) {
+        const canonicalURL = canonicalPageURL();
+        const pageTitle = collapsed(document.querySelector("h1.entry-title, h1[itemprop='headline'], h1")?.textContent) ||
+          collapsed(document.title.replace(/\s*-\s*TV Tropes$/i, ""));
+        const isMainTrope = /\/pmwiki\/pmwiki\.php\/Main\//i.test(location.pathname);
+        const folder = path.find((node) => node instanceof Element && node.matches(".folder") && article.contains(node));
+        const folderText = extractLiveArticleText(folder, { minimumLength: 40, extraIgnoredSelector: TVT_IGNORED });
+        if (folderText) {
+          const labelElement = folder.previousElementSibling;
+          const folderLabel = labelElement?.matches(".folderlabel") ? collapsed(labelElement.textContent) : "";
+          results.push({
+            family: "posts-and-cards",
+            kind: "text",
+            source: "site",
+            site: "tvtropes",
+            label: "Folder",
+            detail: folderLabel ? shortened(folderLabel, 24) : wordCountDetail(folderText),
+            title: (pageTitle && folderLabel ? `${pageTitle} — ${folderLabel}` : (folderLabel || pageTitle || "TV Tropes folder")).slice(0, 300),
+            text: (folderLabel ? `${folderLabel}\n\n${folderText}` : folderText).slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH),
+          });
+        }
+
+        if (isWebAddress(canonicalURL)) {
+          const fullText = extractLiveArticleText(article, { minimumLength: 140, leadingTitle: pageTitle, extraIgnoredSelector: TVT_IGNORED });
+          results.push({
+            family: "posts-and-cards",
+            kind: fullText ? "post" : "link",
+            source: "site",
+            site: "tvtropes",
+            label: isMainTrope ? "Trope" : "Article",
+            detail: fullText ? wordCountDetail(fullText) : "TV Tropes",
+            address: canonicalURL,
+            title: pageTitle.slice(0, 300) || undefined,
+            ...(fullText ? { text: fullText } : {}),
+          });
+        }
+        return results;
+      }
+    }
+
+    // 7. Stack Exchange
+    if ((STACK_EXCHANGE_HOSTS.has(host) || host.endsWith(".stackexchange.com")) && document.querySelector("#question, .answer")) {
+      const canonicalURL = canonicalPageURL();
+      const questionTitle = collapsed(document.querySelector("#question-header h1, h1[itemprop='name']")?.textContent) ||
+        collapsed(document.title);
+      const siteLabel = collapsed(document.querySelector("meta[property='og:site_name']")?.getAttribute("content")) ||
+        hostDetail(location.href);
+      const extractionOptions = { minimumLength: 20, extraIgnoredSelector: SE_IGNORED, formatCode: true };
+      const answer = path.find((node) => node instanceof Element && node.matches(".answer"));
+      if (answer) {
+        const datasetId = answer.dataset?.answerid ?? "";
+        const answerId = /^\d+$/.test(datasetId) ? datasetId : /^answer-(\d+)$/.exec(answer.id)?.[1];
+        const shareLink = answer.querySelector("a.js-share-link[href]")?.getAttribute("href");
+        const answerURL = parseURL(shareLink, location.href)?.href ?? (answerId ? `${location.origin}/a/${answerId}` : null);
+        const answerBody = extractLiveArticleText(answer.querySelector(".s-prose, .js-post-body"), extractionOptions);
+        const author = collapsed((answer.querySelector(".post-signature:last-of-type .user-details a") ??
+          answer.querySelector(".user-details a"))?.textContent);
+        if (isWebAddress(answerURL) && answerBody) {
+          const text = `${questionTitle ? `${questionTitle}\n` : ""}${author ? `Answer by ${author}\n\n` : ""}${answerBody}`;
+          results.push({
+            family: "posts-and-cards",
+            kind: "post",
+            source: "site",
+            site: "stackexchange",
+            label: "Answer",
+            detail: shortened(author ? `${author} · ${siteLabel}` : siteLabel, 24),
+            address: answerURL,
+            title: (questionTitle ? `Answer to ${questionTitle}` : "Stack Exchange answer").slice(0, 300),
+            text: text.slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH),
+          });
+        }
+      }
+
+      if (isWebAddress(canonicalURL)) {
+        const questionBody = extractLiveArticleText(document.querySelector("#question .s-prose, #question .js-post-body"), extractionOptions);
+        const fullQuestionText = questionBody && (questionTitle ? `${questionTitle}\n\n${questionBody}` : questionBody)
+          .slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
+        results.push({
+          family: "posts-and-cards",
+          kind: questionBody ? "post" : "link",
+          source: "site",
+          site: "stackexchange",
+          label: "Question",
+          detail: fullQuestionText ? wordCountDetail(fullQuestionText) : shortened(siteLabel, 24),
+          address: canonicalURL,
+          title: questionTitle.slice(0, 300) || undefined,
+          ...(fullQuestionText ? { text: fullQuestionText } : {}),
+        });
+      }
+      return results;
+    }
+
+    // 8. Discourse
+    if (/discourse/i.test(generator) || document.querySelector("meta[name='discourse_theme_id'], #main-outlet .topic-post article[data-post-id]")) {
+      const topicTitle = collapsed(document.querySelector("h1 a.fancy-title, .fancy-title, h1.topic-title")?.textContent) ||
+        collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
+        collapsed(document.title);
+      const topicURL = parseURL(canonicalPageURL());
+      if (!topicURL) return results;
+      topicURL.pathname = topicURL.pathname.replace(/^(\/t\/[^/]+\/\d+)\/\d+$/, "$1");
+      const canonicalTopicURL = topicURL.href;
+      const extractionOptions = { minimumLength: 20, extraIgnoredSelector: DISCOURSE_IGNORED, formatCode: true };
+      const post = path.find((node) => node instanceof Element && node.matches("article[data-post-id], .topic-post"));
+      if (post) {
+        const postArticle = post.matches("article[data-post-id]") ? post : post.querySelector("article[data-post-id]") ?? post;
+        const postNumber = postArticle.getAttribute("data-post-number");
+        const permalink = postArticle.querySelector("a.post-date[href], a.post-info[href], .post-infos a[href*='/t/']")?.getAttribute("href");
+        let postURL = parseURL(permalink, location.href)?.href;
+        if (!postURL) {
+          const fallback = new URL(canonicalTopicURL);
+          if (postNumber && /^\d+$/.test(postNumber) && postNumber !== "1") {
+            fallback.pathname = `${fallback.pathname.replace(/\/$/, "")}/${postNumber}`;
+          }
+          postURL = fallback.href;
+        }
+        const author = collapsed(postArticle.querySelector(".names .username a, .names .first a")?.textContent);
+        const postBody = extractLiveArticleText(postArticle.querySelector(".cooked"), extractionOptions);
+        if (isWebAddress(postURL) && postBody) {
+          const text = topicTitle ? `${topicTitle}${author ? ` — @${author}` : ""}\n\n${postBody}` : postBody;
+          results.push({
+            family: "posts-and-cards",
+            kind: "post",
+            source: "site",
+            site: "discourse",
+            label: "Post",
+            detail: author ? shortened(`@${author}`, 24) : shortened(hostDetail(postURL), 80),
+            address: postURL,
+            title: (author && topicTitle ? `${author} on ${topicTitle}` : (topicTitle || "Forum post")).slice(0, 300),
+            text: text.slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH),
+          });
+        }
+      }
+
+      if (isWebAddress(canonicalTopicURL)) {
+        const topicRoot = document.querySelector("article[data-post-number='1'] .cooked") ??
+          document.querySelector(".topic-post:first-of-type .cooked");
+        const topicBody = extractLiveArticleText(topicRoot, { ...extractionOptions, minimumLength: 40 });
+        const fullTopicText = topicBody && (topicTitle ? `${topicTitle}\n\n${topicBody}` : topicBody)
+          .slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
+        results.push({
+          family: "posts-and-cards",
+          kind: topicBody ? "post" : "link",
+          source: "site",
+          site: "discourse",
+          label: "Topic",
+          detail: fullTopicText ? wordCountDetail(fullTopicText) : shortened(hostDetail(canonicalTopicURL), 80),
+          address: canonicalTopicURL,
+          title: topicTitle.slice(0, 300) || undefined,
+          ...(fullTopicText ? { text: fullTopicText } : {}),
+        });
+      }
+      return results;
+    }
+
     return results;
   }
 
@@ -1103,7 +1409,7 @@
     if (address.startsWith("https://cdn.bsky.app/img/feed_fullsize/")) {
       return "bsky:" + address.slice("https://cdn.bsky.app/img/feed_fullsize/".length);
     }
-    return withoutQuery(address) ?? address;
+    return upgradeWikimediaImageAddress(address) ?? withoutQuery(address) ?? address;
   }
 
   function candidateDeduplicationKey(candidate) {
@@ -1294,6 +1600,7 @@
   globalThis.universalLikeButtonCaptureDetectors = {
     isEditablePath,
     bestImageAddress,
+    upgradeWikimediaImageAddress,
     formatFencedCode,
     extractBlockquote,
     extractLiveArticleText,
