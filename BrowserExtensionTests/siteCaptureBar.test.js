@@ -1200,7 +1200,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
               "@context": "https://schema.org",
               "@type": "Product",
               name: "Wool Cardigan",
-              url: "https://www.ebay.com/itm/334455667788",
+              url: "https://www.ebay.com/itm/334455667788?var=19",
               offers: { "@type": "Offer", price: "85.00", priceCurrency: "GBP" },
             })}</script>
 <link rel="canonical" href="https://m.ebay.com/itm/999999999999">

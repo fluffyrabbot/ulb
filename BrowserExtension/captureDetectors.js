@@ -558,12 +558,15 @@
     for (let count = 0; count < 4096; count++) {
       const node = walker.nextNode();
       if (stopped || !node) break;
-      const chunk = node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? "");
+      const rawChunk = node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? "");
+      const remainingLength = MAXIMUM_LIVE_ARTICLE_LENGTH - totalLength;
+      if (remainingLength <= 0) break;
+      const chunk = rawChunk.length > remainingLength ? rawChunk.slice(0, remainingLength) : rawChunk;
       parts.push(chunk);
       totalLength += chunk.length;
       if (totalLength >= MAXIMUM_LIVE_ARTICLE_LENGTH) break;
     }
-    return parts.join("").slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
+    return parts.join("");
   }
 
   function blockText(element, stripInlineSelector) {
@@ -582,7 +585,7 @@
       if (!child) return false;
       if (child.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) return true;
     }
-    return false;
+    return true;
   }
 
   function* liveArticleBlocks(roots, ignoredSelector) {
@@ -1513,9 +1516,10 @@
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
-    const preservesVariantParam = ["variant", "var"].some((param) =>
-      currentParsed?.searchParams.get(param) && !addressParsed?.searchParams.get(param),
-    );
+    const preservesVariantParam = ["variant", "var"].some((param) => {
+      const currentValue = currentParsed?.searchParams.get(param);
+      return Boolean(currentValue && currentValue !== addressParsed?.searchParams.get(param));
+    });
     if (
       preservesVariantParam &&
       addressParsed &&
