@@ -269,6 +269,13 @@ struct GettingStartedView: View {
             }
             browserStep(number: 3, showsRecordingToggle: false)
             locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .visualCapture))
+        case .shoppingWishlists:
+            Step(number: 2, title: "Save products from any store") {
+                Text("Right-click any product page or press Control-Shift-L to save its photo, price snapshot and clean link. Checkout and payment pages are excluded automatically, and History groups items by store.")
+                    .foregroundStyle(.secondary)
+            }
+            browserStep(number: 3, showsRecordingToggle: false)
+            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .shoppingWishlists))
         case nil, .reactionsAndCard:
             dragStep(number: 2, description: "Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
             browserStep(number: 3, showsRecordingToggle: false)

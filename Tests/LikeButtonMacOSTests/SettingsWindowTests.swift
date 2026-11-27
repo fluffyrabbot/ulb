@@ -628,6 +628,7 @@ import LikeButtonHost
         #expect(GettingStartedView.showsArchiveImport(for: .manualFolders) == false)
         #expect(GettingStartedView.showsArchiveImport(for: .browserAndImport) == false)
         #expect(GettingStartedView.showsArchiveImport(for: .visualCapture) == false)
+        #expect(GettingStartedView.showsArchiveImport(for: .shoppingWishlists) == false)
         #expect(GettingStartedView.showsArchiveImport(for: .reactionsAndCard) == false)
 
         let temporary = try TemporaryStore()
@@ -692,6 +693,23 @@ import LikeButtonHost
         devContent.layoutSubtreeIfNeeded()
         #expect(devContent.fittingSize.width == GettingStartedView.width)
         #expect(devContent.fittingSize.height > 300)
+
+        let shoppingProfile = try #require(ArchiveProfile.profile(identifiedBy: "shopping-wishlists"))
+        #expect(profileController.apply(shoppingProfile))
+        let shoppingWindow = GettingStartedWindow(
+            catalog: catalog,
+            chooseReactions: {},
+            connection: connection,
+            recording: recording,
+            storeLocation: storeLocation,
+            profileController: profileController,
+            openArchiveSettings: {}
+        )
+        defer { shoppingWindow.close() }
+        let shoppingContent = try #require(shoppingWindow.contentView)
+        shoppingContent.layoutSubtreeIfNeeded()
+        #expect(shoppingContent.fittingSize.width == GettingStartedView.width)
+        #expect(shoppingContent.fittingSize.height > 300)
     }
 
     private func waitUntil(condition: @escaping @Sendable () async -> Bool) async throws {

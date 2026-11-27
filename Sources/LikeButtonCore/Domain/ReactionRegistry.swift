@@ -126,6 +126,7 @@ public enum ReactionRegistry {
         public static let inspiration = Entry(20, "💡", "Inspiration", "bulb", .yellow, .purpose, "idea ideas inspo moodboard")
         public static let toDo = Entry(21, "✅", "To Do", "circle-check", .green, .purpose, "todo task check")
         public static let toBuy = Entry(22, "🛒", "To Buy", "shopping-cart", .green, .purpose, "shopping wishlist want cart")
+        public static let giftIdeas = Entry(77, "🎁", "Gift Ideas", "gift", .pink, .purpose, "present presents gifts birthday", isCommon: false)
 
         public static let receipts = Entry(27, "🧾", "Receipts", "receipt", .brown, .verdict, "evidence proof screenshot record")
         public static let redFlag = Entry(28, "🚩", "Red Flag", "flag", .red, .verdict, "warning suspicious problem", isCommon: false)
@@ -143,6 +144,7 @@ public enum ReactionRegistry {
         public static let code = Entry(86, "💻", "Code", "code", .indigo, .topic, "programming software developer", isCommon: false)
         public static let games = Entry(87, "🎮", "Games", "device-gamepad-2", .purple, .topic, "game gaming play", isCommon: false)
         public static let books = Entry(89, "📚", "Books", "books", .brown, .topic, "book novel literature", isCommon: false)
+        public static let home = Entry(91, "🏠", "Home", "home", .teal, .topic, "house interior decor furniture", isCommon: false)
 
         public static let cat = Entry(41, "🐱", "Cat", "fluent-cat", .brown, .animal, "kitten kitty")
         public static let dog = Entry(42, "🐶", "Dog", "fluent-dog", .brown, .animal, "puppy doggo")
@@ -217,7 +219,7 @@ public enum ReactionRegistry {
         .toDo,
         .toBuy,
         Entry(23, "📤", "To Share", "share", .blue, .purpose, "send show forward"),
-        Entry(77, "🎁", "Gift Ideas", "gift", .pink, .purpose, "present presents gifts birthday", isCommon: false),
+        .giftIdeas,
         Entry(78, "🎧", "Listen Later", "headphones", .purple, .purpose, "podcast audio queue", isCommon: false),
         Entry(79, "🧪", "To Try", "flask", .green, .purpose, "experiment test attempt", isCommon: false),
 
@@ -246,7 +248,7 @@ public enum ReactionRegistry {
         Entry(88, "💼", "Work", "briefcase", .brown, .topic, "job career office", isCommon: false),
         .books,
         Entry(90, "👗", "Fashion", "shirt", .pink, .topic, "style outfit clothes clothing", isCommon: false),
-        Entry(91, "🏠", "Home", "home", .teal, .topic, "house interior decor furniture", isCommon: false),
+        .home,
         Entry(92, "💪", "Fitness", "barbell", .red, .topic, "workout gym exercise health", isCommon: false),
         Entry(93, "💰", "Money", "coin", .yellow, .topic, "finance investing savings", isCommon: false),
         Entry(94, "🔬", "Science", "microscope", .green, .topic, "research study physics biology", isCommon: false),

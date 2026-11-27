@@ -551,7 +551,7 @@ for (const engine of engines) {
 
     test(`starting setups adapt the live button, folders and history (${label})`, { skip }, async () => {
       const page = await openPage(width);
-      assert.equal(await page.locator(".profile-card").count(), 6);
+      assert.equal(await page.locator(".profile-card").count(), 7);
       assert.ok(await page.locator("#profile-detail").isHidden());
 
       const visualCard = page.locator('.profile-card[data-profile="visual-library"]');
@@ -571,6 +571,14 @@ for (const engine of engines) {
       assert.equal(await page.locator(".reaction-cell").count(), 4);
       assert.equal(await page.locator(".history-list-row").count(), 3);
       assert.ok(!(await page.locator("#profile-detail-note").isHidden()));
+      await assertFitsWidth(page, width);
+
+      const shoppingCard = page.locator('.profile-card[data-profile="shopping-wishlists"]');
+      await shoppingCard.click();
+      assert.equal(await page.locator("#profile-detail-title").textContent(), "Shopping & Wishlists");
+      assert.equal(await page.locator("#profile-apply-app").getAttribute("href"), "universal-like-button://profile/shopping-wishlists");
+      assert.equal(await page.locator(".reaction-cell .symbol[data-symbol-style='icons'] svg").count(), 5);
+      assert.ok(await page.locator("#profile-detail-note").isHidden());
       await assertFitsWidth(page, width);
 
       await page.locator("#profile-reset").click();

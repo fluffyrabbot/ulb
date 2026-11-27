@@ -30,6 +30,7 @@ public enum OnboardingEmphasis: String, Codable, CaseIterable, Hashable, Sendabl
     case clipboardAndReview
     case modelContextServer
     case reactionsAndCard
+    case shoppingWishlists
     case manualFolders
 }
 
@@ -209,6 +210,24 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
             historyGrouping: .month,
             historyDensity: .standard,
             onboardingEmphasis: .manualFolders
+        ),
+        ArchiveProfile(
+            id: "shopping-wishlists",
+            title: "Shopping & Wishlists",
+            summary: "Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.",
+            behaviorSummary: "All-sites capture bar · Pinterest saves · Grid by site",
+            reactionSet: ReactionSet(entries: [.toBuy, .giftIdeas, .inspiration, .home, .receipts]),
+            symbolStyle: .icons,
+            showsFloatingButton: true,
+            buttonOrientation: .horizontal,
+            clickBehavior: .openHistory,
+            recordingChoice: .recording(only: [.saveOnPinterest]),
+            captureBar: CaptureBarConfiguration(siteScope: .allSites, availability: .contentOnly, orientation: .horizontal),
+            notesClipboardOrigin: true,
+            historyLayout: .grid,
+            historyGrouping: .site,
+            historyDensity: .standard,
+            onboardingEmphasis: .shoppingWishlists
         ),
     ]
 

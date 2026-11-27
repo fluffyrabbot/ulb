@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct ArchiveProfileTests {
     @Test func curatedProfilesAreUniqueAndValid() {
-        #expect(ArchiveProfile.all.count == 6)
+        #expect(ArchiveProfile.all.count == 7)
         let identifiers = Set(ArchiveProfile.all.map(\.id))
         #expect(identifiers.count == ArchiveProfile.all.count)
 
@@ -44,6 +44,17 @@ import Testing
         #expect(!manual.recordingChoice.isRecording)
         #expect(manual.recordedSites.isEmpty)
         #expect(!manual.notesClipboardOrigin)
+
+        let shopping = try #require(ArchiveProfile.profile(identifiedBy: "shopping-wishlists"))
+        #expect(shopping.showsFloatingButton)
+        #expect(shopping.notesClipboardOrigin)
+        #expect(shopping.historyLayout == .grid)
+        #expect(shopping.historyGrouping == .site)
+        #expect(shopping.captureBar.siteScope == .allSites)
+        #expect(shopping.captureBar.availability == .contentOnly)
+        #expect(shopping.recordingChoice.records(.saveOnPinterest))
+        #expect(!shopping.recordingChoice.records(.likeOnX))
+        #expect(shopping.onboardingEmphasis == .shoppingWishlists)
     }
 
     @Test func urlAndFragmentCodecsRoundTripAndRejectInvalidLinks() throws {

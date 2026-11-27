@@ -14,7 +14,7 @@ package enum PageAssetGenerator {
     package static let pageIconNames: [String] = [
         "thumb-up", "heart", "star", "bookmark", "mood-happy", "mood-smile", "flame", "bulb", "pin",
         "confetti", "eye", "circle-check", "music", "rocket", "books", "plane", "camera", "pizza",
-        "palette", "diamond", "shopping-cart", "code", "receipt",
+        "palette", "diamond", "shopping-cart", "gift", "home", "code", "receipt",
         "download", "photo", "movie", "link", "file", "file-text", "folder", "search", "plus", "trash",
         "puzzle", "chevron-right", "lock", "cloud-off", "hand-move", "layout-grid", "terminal", "share",
         "brand-github", "brand-chrome",

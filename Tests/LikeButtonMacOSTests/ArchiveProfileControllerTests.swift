@@ -107,6 +107,22 @@ import Testing
         #expect(fixture.recordingController.isRecording == false)
         #expect(fixture.clipboardOrigin.isNoting == false)
         #expect(fixture.history.grouping == .month)
+
+        let shopping = try #require(ArchiveProfile.profile(identifiedBy: "shopping-wishlists"))
+        #expect(fixture.controller.previewSummary(for: shopping).contains("records 1 site"))
+        #expect(fixture.controller.apply(shopping))
+        #expect(fixture.controller.lastAppliedProfileID == shopping.id)
+        #expect(fixture.catalog.symbolStyle == .icons)
+        #expect(fixture.recordingController.isRecording == true)
+        #expect(fixture.recordingController.includes(.saveOnPinterest))
+        #expect(!fixture.recordingController.includes(.likeOnX))
+        #expect(fixture.temporary.settings.read().captureBar.siteScope == .allSites)
+        #expect(fixture.temporary.settings.read().captureBar.availability == .contentOnly)
+        #expect(fixture.clipboardOrigin.isNoting == true)
+        #expect(fixture.history.layout == .grid)
+        #expect(fixture.history.grouping == .site)
+        let reactionIdentifiers = Set(fixture.catalog.reactions.map(\.id))
+        #expect(Set(["to-buy", "gift-ideas", "inspiration", "home", "receipts"]).isSubset(of: reactionIdentifiers))
     }
 
     @Test func aProfileWhoseReactionsCannotBeMadeChangesNothingAndSaysWhy() throws {
