@@ -8,7 +8,7 @@ Universal Like Button is a native macOS floating drag-and-drop reaction button a
 
 > **Interactive demo & walkthrough:** Try the live button, folder preview, and History in [docs/index.html](docs/index.html) ([hosted demo](https://fluffyrabbot.github.io/ulb/)) or watch the 35-second walkthrough video in [docs/demo.mp4](docs/demo.mp4).
 
-The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, and security invariants, [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release verification, and [SECURITY.md](SECURITY.md) for the threat model and vulnerability reporting.
+The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, and security invariants, [SCALING_AND_EXPANSION_ARCHITECTURE.md](SCALING_AND_EXPANSION_ARCHITECTURE.md) for scale caching, multiplexed IPC, and Safari/iOS/multimodal expansion, [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release verification, and [SECURITY.md](SECURITY.md) for the threat model and vulnerability reporting.
 
 ## Capabilities
 
@@ -122,9 +122,10 @@ claude mcp add universal-like-button -- \
   "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp
 ```
 
-`serve-mcp` exposes three read-only tools over stdio JSON-RPC 2.0 and marks saved web content as untrusted data rather than instructions:
+`serve-mcp` exposes four read-only tools over stdio JSON-RPC 2.0 and marks saved web content as untrusted data rather than instructions:
 - `reactions`: lists button and external reactions with item counts plus *Given Elsewhere* groups.
-- `items`: searches items newest-first by `words`, `reaction` or `group`, `kind`, `site`, `application`, `since`, `until`, `limit` (default 25, max 200), and `offset`, returning `total`, `matchedFields`, and match `snippet` (including OCR and opt-in extracted link text when Pro enrichment is active).
+- `sessions`: summarizes contiguous 30-minute saving sittings newest-first (with time bounds, item counts, top reactions, top sites, kind counts, and sample items, excluding bulk archive imports by default).
+- `items`: searches items newest-first (or ranked by `relevance`) by `words`, `reaction` or `group`, `kind`, `site`, `application`, `since`, `until`, `limit` (default 25, max 200), and `offset`, returning `total`, `matchedFields`, and match `snippet` (including OCR and opt-in extracted link text when Pro enrichment is active).
 - `item`: reads a single item by `id`, returning full text, optional `ocrText` and bounded delimited `extractedLinkText` when available, and inline image bytes (PNG/JPEG/GIF/WebP up to 3 MB unless `includeImage` is `false` or the image is evicted/dataless in cloud storage).
 
 ## Repository Layout
