@@ -198,8 +198,8 @@ import Testing
         let crowdedNarrow = try await render(history, size: NSSize(width: 320, height: 340), named: "product-list-crowded-320")
         #expect(crowdedNarrow.pixelsWide > 0)
 
-        // Differential 320px render verifies item title text still renders visibly alongside a bounded 200-char badge.
-        func renderNarrowRow(title: String, named: String) async throws -> Data {
+        // Differential 320px render verifies pixels specifically within the leading title column differ cleanly.
+        func leadingTitlePixels(title: String, named: String) async throws -> Data {
             let temp = try TemporaryStore()
             _ = try temp.store.save(
                 Capture(
@@ -214,11 +214,27 @@ import Testing
             let isolatedHistory = History(store: temp.store)
             isolatedHistory.layout = .list
             let bitmap = try await render(isolatedHistory, size: NSSize(width: 320, height: 340), named: named)
-            return try #require(bitmap.tiffRepresentation)
+            let cgImage = try #require(bitmap.cgImage)
+            let scale = max(1, Int((Double(cgImage.width) / 320.0).rounded()))
+            let cropRect = CGRect(x: 20 * scale, y: 0, width: 120 * scale, height: cgImage.height)
+            let cropped = try #require(cgImage.cropping(to: cropRect))
+            let bytesPerRow = cropped.width * 4
+            var pixels = [UInt8](repeating: 0, count: bytesPerRow * cropped.height)
+            let context = try #require(CGContext(
+                data: &pixels,
+                width: cropped.width,
+                height: cropped.height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+            return Data(pixels)
         }
-        let tiffA = try await renderNarrowRow(title: "Alpha Coat Title", named: "product-list-diff-a")
-        let tiffB = try await renderNarrowRow(title: "Omega Lamp Title", named: "product-list-diff-b")
-        #expect(tiffA != tiffB)
+        let titleRegionA = try await leadingTitlePixels(title: "Alpha Coat Title", named: "product-list-diff-a")
+        let titleRegionB = try await leadingTitlePixels(title: "Omega Lamp Title", named: "product-list-diff-b")
+        #expect(titleRegionA != titleRegionB)
 
         // Review rendering with product metadata strip (770x520 and narrow 430x380 with 9 reactions).
         history.layout = .grid

@@ -275,22 +275,41 @@ import UniformTypeIdentifiers
         #expect(hungProvider.dataRepresentationCallCount == 1)
         #expect(hungProvider.fallbackLoadItemCount == 0)
 
-        // 4b. Oversized Progress.totalUnitCount cancels immediately without calling fallback or allocating image data.
+        // 4b. Oversized Progress.fileTotalCount cancels immediately without calling fallback or allocating image data,
+        // while non-byte progress units (e.g. totalUnitCount = 100 or arbitrary percent scale) do not trigger false cancellation.
         final class ProgressQuotaProvider: NSItemProvider, @unchecked Sendable {
-            let progress = Progress(totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 4096))
+            let progress: Progress
             var fallbackLoadItemCount = 0
+            private let responseData: Data?
+
+            init(fileTotalCount: Int?, totalUnitCount: Int64, responseData: Data? = nil) {
+                let p = Progress(totalUnitCount: totalUnitCount)
+                if let fileTotalCount {
+                    p.kind = .file
+                    p.fileTotalCount = fileTotalCount
+                }
+                self.progress = p
+                self.responseData = responseData
+                super.init()
+            }
             override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
                 typeIdentifier == UTType.png.identifier
             }
             override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
-                progress
+                if let responseData {
+                    completionHandler(responseData, nil)
+                }
+                return progress
             }
             override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
                 fallbackLoadItemCount += 1
                 completionHandler?(nil, nil)
             }
         }
-        let quotaProvider = ProgressQuotaProvider()
+        let quotaProvider = ProgressQuotaProvider(
+            fileTotalCount: ShareExtensionAdapter.maximumImageBytes + 4096,
+            totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 4096)
+        )
         let quotaItem = NSExtensionItem()
         quotaItem.attachments = [quotaProvider]
         let quotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [quotaItem], providerLoadTimeout: .seconds(5))
@@ -299,16 +318,44 @@ import UniformTypeIdentifiers
         #expect(quotaProvider.progress.isCancelled)
         #expect(quotaProvider.fallbackLoadItemCount == 0)
 
-        // 5. Two independent URL providers inside one NSExtensionItem preserve both URLs as separate payloads.
+        let unitScaleProvider = ProgressQuotaProvider(
+            fileTotalCount: nil,
+            totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 9999),
+            responseData: imageData(.png)
+        )
+        let unitScaleItem = NSExtensionItem()
+        unitScaleItem.attachments = [unitScaleProvider]
+        let unitScaleBatch = await ShareExtensionAdapter.stagedPayloads(from: [unitScaleItem], providerLoadTimeout: .seconds(5))
+        defer { unitScaleBatch.cleanup() }
+        #expect(unitScaleBatch.payloads.first?.image != nil)
+        #expect(!unitScaleProvider.progress.isCancelled)
+
+        // 5. Two independent URL providers inside one NSExtensionItem preserve both URLs and deduplicate repeated second URLs.
+        let secondURL = try #require(URL(string: "https://shop.example/products/second"))
         let dualURLItem = NSExtensionItem()
         dualURLItem.attachments = [
             NSItemProvider(object: try #require(URL(string: "https://shop.example/products/first")) as NSURL),
-            NSItemProvider(object: try #require(URL(string: "https://shop.example/products/second")) as NSURL),
+            NSItemProvider(object: secondURL as NSURL),
+            NSItemProvider(object: secondURL as NSURL),
         ]
         let dualBatch = await ShareExtensionAdapter.stagedPayloads(from: [dualURLItem])
         defer { dualBatch.cleanup() }
         #expect(dualBatch.payloads.count == 2)
         #expect(dualBatch.payloads.map(\.urls.first?.path) == ["/products/first", "/products/second"])
+
+        // Title-only items are never admitted as standalone payloads, and non-normalizable payloads count as failures in saveBatch.
+        let titleOnlyItem = NSExtensionItem()
+        titleOnlyItem.attributedTitle = NSAttributedString(string: "Lonely Title Only")
+        let titleOnlyBatch = await ShareExtensionAdapter.stagedPayloads(from: [titleOnlyItem])
+        defer { titleOnlyBatch.cleanup() }
+        #expect(titleOnlyBatch.payloads.isEmpty)
+
+        var emptyPayloadBatch = await ShareExtensionAdapter.stagedPayloads(from: [])
+        emptyPayloadBatch.payloads = [SharePayload()]
+        let emptyOutcome = await ShareExtensionAdapter.saveBatch(emptyPayloadBatch, reaction: like, in: try TemporaryStore().store)
+        #expect(emptyOutcome.savedItems.isEmpty)
+        #expect(emptyOutcome.failedCount == 1)
+        #expect(emptyOutcome.firstError != nil)
 
         // 6. Partial batch save preserves successful items, counts failures accurately, and cleans up staging.
         let batchTemp = try TemporaryStore()
@@ -382,5 +429,22 @@ import UniformTypeIdentifiers
         var emptyError: NSString?
         controller.saveFromService(emptyPasteboard, userData: nil, error: &emptyError)
         #expect(emptyError != nil)
+    }
+
+    @Test func stagedPayloadsRejectsOversizedSparseImageFileViaFileRepresentation() async throws {
+        let temporary = try TemporaryStore()
+        let sparseURL = temporary.directory.appending(path: "oversized-sparse.png")
+        try imageData(.png).write(to: sparseURL)
+        let handle = try FileHandle(forUpdating: sparseURL)
+        try handle.truncate(atOffset: 70 * 1024 * 1024)
+        try handle.close()
+
+        let provider = try #require(NSItemProvider(contentsOf: sparseURL))
+        let item = NSExtensionItem()
+        item.attachments = [provider]
+        let batch = await ShareExtensionAdapter.stagedPayloads(from: [item], providerLoadTimeout: .seconds(5))
+        defer { batch.cleanup() }
+        #expect(batch.payloads.isEmpty)
+        #expect(batch.payloads.allSatisfy { $0.image == nil })
     }
 }

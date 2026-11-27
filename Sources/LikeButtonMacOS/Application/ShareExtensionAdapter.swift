@@ -95,8 +95,11 @@ public enum ShareExtensionAdapter: Sendable {
 
         func setProgress(_ progress: Progress?) {
             let cancelImmediately = lock.withLock { state -> Progress? in
-                if state.cancelled || state.finished {
+                if state.cancelled {
                     return progress
+                }
+                if state.finished {
+                    return nil
                 }
                 state.progress = progress
                 return nil
@@ -142,6 +145,11 @@ public enum ShareExtensionAdapter: Sendable {
     ) async -> StagedShareBatch {
         let stagingRoot = makeStagingDirectoryURL()
         var createdStagingDir = false
+        defer {
+            if !createdStagingDir {
+                try? FileManager.default.removeItem(at: stagingRoot)
+            }
+        }
         var remainingBytes = maximumTotalShareBytes
         var processedAttachments = 0
         var stagedIndex = 0
@@ -150,6 +158,7 @@ public enum ShareExtensionAdapter: Sendable {
         for item in items.prefix(maximumAttachmentsPerShare) {
             guard remainingBytes > 0 else { break }
             var itemURLs: [URL] = []
+            var seenURLs: Set<URL> = []
             let itemTitle = boundedText(item.attributedTitle?.string, maximumBytes: min(maximumTextBytes, remainingBytes))
             if let itemTitle {
                 remainingBytes = max(0, remainingBytes - itemTitle.utf8.count)
@@ -190,14 +199,20 @@ public enum ShareExtensionAdapter: Sendable {
                 // Multi-representation providers often publish both a web URL and an image or text;
                 // inspect every representation on the provider under the shared deadline.
                 var providerWebURL: URL?
+                var isDuplicateProviderURL = false
                 if ContinuousClock.now < providerDeadline,
                    remainingBytes > 0,
                    let webURL = await loadWebURL(from: provider, deadline: providerDeadline)
                 {
-                    let urlBytes = webURL.absoluteString.utf8.count
-                    if urlBytes <= remainingBytes {
-                        remainingBytes -= urlBytes
-                        providerWebURL = webURL
+                    if seenURLs.contains(webURL) {
+                        isDuplicateProviderURL = true
+                    } else {
+                        let urlBytes = webURL.absoluteString.utf8.count
+                        if urlBytes <= remainingBytes {
+                            remainingBytes -= urlBytes
+                            seenURLs.insert(webURL)
+                            providerWebURL = webURL
+                        }
                     }
                 }
 
@@ -233,11 +248,11 @@ public enum ShareExtensionAdapter: Sendable {
                     }
                 }
 
-                let isDistinctAdditionalURL = if let providerWebURL {
-                    !itemURLs.isEmpty && !itemURLs.contains(providerWebURL)
-                } else {
-                    false
+                if isDuplicateProviderURL && providerFileURL == nil && providerImage == nil && providerText == nil {
+                    continue
                 }
+
+                let isDistinctAdditionalURL = providerWebURL != nil && !itemURLs.isEmpty
 
                 if isDistinctAdditionalURL, let providerWebURL {
                     extraPayloads.append(SharePayload(
@@ -263,7 +278,7 @@ public enum ShareExtensionAdapter: Sendable {
                         continue
                     }
                 }
-                if let providerWebURL, !itemURLs.contains(providerWebURL) {
+                if let providerWebURL {
                     itemURLs.append(providerWebURL)
                 }
                 if let providerImage {
@@ -275,12 +290,18 @@ public enum ShareExtensionAdapter: Sendable {
                     }
                 }
                 if let providerText, !textParts.contains(providerText) {
-                    textParts.append(providerText)
+                    let newlineByte = textParts.isEmpty ? 0 : 1
+                    if newlineByte <= remainingBytes {
+                        remainingBytes -= newlineByte
+                        textParts.append(providerText)
+                    } else if let trimmed = boundedText(providerText, maximumBytes: max(0, providerText.utf8.count - newlineByte)) {
+                        textParts.append(trimmed)
+                    }
                 }
             }
 
             let combinedText = combinedUniqueText(textParts, maximumBytes: maximumTextBytes)
-            if !itemURLs.isEmpty || combinedText != nil || itemTitle != nil || itemImage != nil || itemFileURL != nil {
+            if !itemURLs.isEmpty || combinedText != nil || itemImage != nil || itemFileURL != nil {
                 payloads.append(SharePayload(
                     urls: itemURLs,
                     text: combinedText,
@@ -341,6 +362,11 @@ public enum ShareExtensionAdapter: Sendable {
 
         let stagingRoot = makeStagingDirectoryURL()
         var createdStagingDir = false
+        defer {
+            if !createdStagingDir {
+                try? FileManager.default.removeItem(at: stagingRoot)
+            }
+        }
         var remainingBytes = maximumTotalShareBytes
         var stagedIndex = 0
         var payloads: [SharePayload] = []
@@ -407,7 +433,7 @@ public enum ShareExtensionAdapter: Sendable {
             }
 
             let combinedText = combinedUniqueText(textParts, maximumBytes: maximumTextBytes)
-            if !urls.isEmpty || title != nil || combinedText != nil || image != nil || fileURL != nil {
+            if !urls.isEmpty || combinedText != nil || image != nil || fileURL != nil {
                 payloads.append(SharePayload(
                     urls: urls,
                     text: combinedText,
@@ -550,6 +576,11 @@ public enum ShareExtensionAdapter: Sendable {
                     notifyHost: false
                 ) {
                     savedItems.append(saved)
+                } else {
+                    failedCount += 1
+                    if firstError == nil {
+                        firstError = CocoaError(.fileReadCorruptFile)
+                    }
                 }
             } catch {
                 failedCount += 1
@@ -595,6 +626,11 @@ public enum ShareExtensionAdapter: Sendable {
                     notifyHost: false
                 ) {
                     savedItems.append(saved)
+                } else {
+                    failedCount += 1
+                    if firstError == nil {
+                        firstError = CocoaError(.fileReadCorruptFile)
+                    }
                 }
             } catch {
                 failedCount += 1
@@ -747,18 +783,36 @@ public enum ShareExtensionAdapter: Sendable {
         for typeIdentifier in imageTypeOrder {
             guard ContinuousClock.now < deadline else { return (nil, true) }
             guard provider.hasItemConformingToTypeIdentifier(typeIdentifier) else { continue }
-            let outcome = await loadDataRepresentation(
-                from: provider,
-                typeIdentifier: typeIdentifier,
-                maximumBytes: maximumBytes,
-                deadline: deadline
-            )
+            let hasRegisteredTypes = !provider.registeredTypeIdentifiers.isEmpty
+            var outcome = if hasRegisteredTypes {
+                await loadFileRepresentationData(
+                    from: provider,
+                    typeIdentifier: typeIdentifier,
+                    maximumBytes: maximumBytes,
+                    deadline: deadline
+                )
+            } else {
+                await loadDataRepresentation(
+                    from: provider,
+                    typeIdentifier: typeIdentifier,
+                    maximumBytes: maximumBytes,
+                    deadline: deadline
+                )
+            }
+            if hasRegisteredTypes, case .unavailable = outcome, ContinuousClock.now < deadline {
+                outcome = await loadDataRepresentation(
+                    from: provider,
+                    typeIdentifier: typeIdentifier,
+                    maximumBytes: maximumBytes,
+                    deadline: deadline
+                )
+            }
             let rawData: Data?
             switch outcome {
             case .loaded(let data):
                 rawData = data
             case .tooLarge:
-                // Never retry via loadItem when loadDataRepresentation already observed an oversized payload.
+                // Never retry via loadItem when a file/data representation already observed an oversized payload.
                 return (nil, false)
             case .timedOut:
                 return (nil, true)
@@ -785,6 +839,47 @@ public enum ShareExtensionAdapter: Sendable {
     }
 
     @MainActor
+    private static func loadFileRepresentationData(
+        from provider: NSItemProvider,
+        typeIdentifier: String,
+        maximumBytes: Int,
+        deadline: ContinuousClock.Instant
+    ) async -> ImageLoadResult {
+        let loaded = await loadWithDeadline(deadline: deadline) { completion in
+            let progress = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+                if let error {
+                    Self.logger.debug("Share attachment file representation failed: \(String(describing: error), privacy: .public)")
+                }
+                guard let url else {
+                    completion(ImageLoadResult.unavailable)
+                    return
+                }
+                do {
+                    let data = try VerifiedPath.readRegularData(url, maximumBytes: maximumBytes)
+                    completion(data.isEmpty ? ImageLoadResult.unavailable : ImageLoadResult.loaded(data))
+                } catch let posix as POSIXError where posix.code == .EFBIG {
+                    completion(ImageLoadResult.tooLarge)
+                } catch {
+                    completion(ImageLoadResult.unavailable)
+                }
+            }
+            if let fileTotal = progress.fileTotalCount, Int64(fileTotal) > Int64(maximumBytes) {
+                progress.cancel()
+                completion(ImageLoadResult.tooLarge)
+                return nil
+            }
+            return progress
+        }
+        guard let loaded else {
+            return .timedOut
+        }
+        if case .unavailable = loaded, ContinuousClock.now >= deadline {
+            return .timedOut
+        }
+        return loaded
+    }
+
+    @MainActor
     private static func loadDataRepresentation(
         from provider: NSItemProvider,
         typeIdentifier: String,
@@ -806,7 +901,7 @@ public enum ShareExtensionAdapter: Sendable {
                 }
                 completion(ImageLoadResult.loaded(data))
             }
-            if progress.totalUnitCount > Int64(maximumBytes) {
+            if let fileTotal = progress.fileTotalCount, Int64(fileTotal) > Int64(maximumBytes) {
                 progress.cancel()
                 completion(ImageLoadResult.tooLarge)
                 return nil
@@ -834,12 +929,9 @@ public enum ShareExtensionAdapter: Sendable {
                 if let raw = item as? Data, !raw.isEmpty, raw.count <= maximumBytes {
                     completion(raw)
                 } else if let image = item as? NSImage,
-                          withinImagePixelLimits(image),
-                          let tiff = image.tiffRepresentation,
-                          !tiff.isEmpty,
-                          tiff.count <= maximumBytes
+                          let png = pngData(from: image, maximumBytes: maximumBytes)
                 {
-                    completion(tiff)
+                    completion(png)
                 } else {
                     completion(nil)
                 }
@@ -997,11 +1089,17 @@ public enum ShareExtensionAdapter: Sendable {
         let reps = image.representations
         if !reps.isEmpty {
             var sawMeasuredRep = false
+            var cumulativePixels = 0
             for rep in reps where rep.pixelsWide > 0 && rep.pixelsHigh > 0 {
                 sawMeasuredRep = true
-                if !fitsImagePixelLimits(width: rep.pixelsWide, height: rep.pixelsHigh) {
+                guard fitsImagePixelLimits(width: rep.pixelsWide, height: rep.pixelsHigh) else {
                     return false
                 }
+                let (nextTotal, overflow) = cumulativePixels.addingReportingOverflow(rep.pixelsWide * rep.pixelsHigh)
+                if overflow || nextTotal > maximumImagePixelCount {
+                    return false
+                }
+                cumulativePixels = nextTotal
             }
             if sawMeasuredRep {
                 return true
@@ -1016,6 +1114,23 @@ public enum ShareExtensionAdapter: Sendable {
             width: Int(image.size.width.rounded(.up)),
             height: Int(image.size.height.rounded(.up))
         )
+    }
+
+    private nonisolated static func pngData(from image: NSImage, maximumBytes: Int) -> Data? {
+        guard withinImagePixelLimits(image),
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              fitsImagePixelLimits(width: cgImage.width, height: cgImage.height),
+              let mutableData = CFDataCreateMutable(nil, 0),
+              let destination = CGImageDestinationCreateWithData(mutableData, UTType.png.identifier as CFString, 1, nil)
+        else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            return nil
+        }
+        let data = mutableData as Data
+        return (!data.isEmpty && data.count <= maximumBytes) ? data : nil
     }
 
     private nonisolated static func withinImagePixelLimits(_ data: Data) -> Bool {
