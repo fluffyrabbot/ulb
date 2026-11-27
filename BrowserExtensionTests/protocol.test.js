@@ -710,12 +710,32 @@ test("internal messages validate their sender, fields, media bounds and tab cont
   const valid = { type: "capture-bar-save", reaction: "like", candidate: { kind: "page" }, version: "1.0" };
   const accepts = (message, origin = sender) => validInternalMessage(message, origin, runtime);
   assert.equal(accepts(valid), true);
+  assert.equal(accepts({
+    ...valid,
+    candidate: {
+      kind: "post",
+      address: "https://shop.example/products/wool-coat?variant=42",
+      title: "Merino Wool Coat — $249.00",
+      product: {
+        price: "$249.00",
+        currency: "USD",
+        brand: "North Loom",
+        merchant: "North Loom",
+        sku: "NL-COAT-42",
+        availability: "In stock",
+      },
+    },
+  }), true);
   assert.equal(accepts(valid, { ...sender, id: "foreign" }), false);
   assert.equal(accepts(valid, { ...sender, tab: { ...sender.tab, incognito: true } }), false);
   for (const message of [
     null, [], { type: "constructor" }, { ...valid, action: "save" },
     { ...valid, candidate: { kind: "page", extensionData: true } },
     { ...valid, candidate: { kind: "post", address: sender.tab.url, media: Array(5).fill({ kind: "image", address: sender.tab.url }) } },
+    { ...valid, candidate: { kind: "page", product: { unknownField: "x" } } },
+    { ...valid, candidate: { kind: "page", product: { currency: "U".repeat(17) } } },
+    { ...valid, candidate: { kind: "page", product: { price: "9".repeat(201) } } },
+    { ...valid, candidate: { kind: "page", product: { price: 249 } } },
     { type: "reaction-counted", externalReaction: "x-like", given: "true", address: sender.tab.url },
     { type: "capture-bar-hide-host", host: "another.example", version: "1.0" },
     { type: "capture-bar-reactions" },
@@ -742,6 +762,44 @@ test("messages from page scripts of another extension version are told apart", (
     assert.equal(isFromAnotherVersion(message, runtime), false, JSON.stringify(message));
   }
   assert.match(ANOTHER_VERSION_REPLY.error, /Reload the page/);
+});
+
+test("saveRequestForCandidate forwards sanitized product metadata on product post and link saves", () => {
+  const tab = { url: "https://shop.example/products/wool-coat?variant=42", title: "Wool Coat", incognito: false };
+  const overlongBrand = "B".repeat(250);
+  const request = saveRequestForCandidate(tab, "like", {
+    kind: "post",
+    address: "https://shop.example/products/wool-coat?variant=42",
+    title: "Merino Wool Coat — $249.00",
+    text: "Merino Wool Coat",
+    product: {
+      price: "  $249.00\u0007 ",
+      currency: "usdollarsarewaytoolong",
+      brand: overlongBrand,
+      merchant: "North\nLoom",
+      sku: "NL-COAT-42",
+      availability: "In stock",
+      extraIgnored: "should not appear",
+    },
+  }, {
+    media: [{ kind: "image", url: "https://cdn.shop.example/coat-hero.jpg" }],
+  });
+  assert.deepEqual(request.product, {
+    price: "$249.00",
+    currency: "USDOLLARSAREWAYT",
+    brand: "B".repeat(200),
+    merchant: "North Loom",
+    sku: "NL-COAT-42",
+    availability: "In stock",
+  });
+
+  const linkProduct = saveRequestForCandidate(tab, "like", {
+    kind: "link",
+    address: "https://shop.example/products/wool-coat?variant=42",
+    title: "Minimal Product",
+    product: { price: "   ", currency: "", brand: null },
+  });
+  assert.equal("product" in linkProduct, false);
 });
 
 test("count and reaction messages must name a site matching both tab and subject", async () => {

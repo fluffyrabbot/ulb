@@ -87,7 +87,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             text: String?,
             pageURL: String?,
             pageTitle: String?,
-            media: [Media]? = nil
+            media: [Media]? = nil,
+            product: ProductSnapshot? = nil
         )
         case recordExternalReaction(
             externalReaction: String?, url: String?, title: String?, pageURL: String?, pageTitle: String?,
@@ -169,6 +170,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case title
         /// Pictures and videos attached to a saved post or external reaction.
         case media
+        /// Point-in-time structured product metadata attached to a saved item.
+        case product
         /// Multiple daily/per-site counts sent together in one `count-seen` batch request.
         case counts
         /// Whether posts seen are to be counted; required for `set-counting-seen`.
@@ -201,7 +204,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
                 text: try container.decodeIfPresent(String.self, forKey: .text),
                 pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
                 pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle),
-                media: try container.decodeIfPresent([Media].self, forKey: .media)
+                media: try container.decodeIfPresent([Media].self, forKey: .media),
+                product: try container.decodeIfPresent(ProductSnapshot.self, forKey: .product)
             )
         case .recordExternalReaction:
             payload = .recordExternalReaction(
@@ -256,7 +260,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         switch payload {
         case .listReactions(let knownRevision):
             try container.encodeIfPresent(knownRevision, forKey: .knownRevision)
-        case .save(let reaction, let kind, let url, let title, let text, let pageURL, let pageTitle, let media):
+        case .save(let reaction, let kind, let url, let title, let text, let pageURL, let pageTitle, let media, let product):
             try container.encodeIfPresent(reaction, forKey: .reaction)
             try container.encodeIfPresent(kind, forKey: .kind)
             try container.encodeIfPresent(url, forKey: .url)
@@ -265,6 +269,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(pageURL, forKey: .pageURL)
             try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
             try container.encodeIfPresent(media, forKey: .media)
+            try container.encodeIfPresent(product, forKey: .product)
         case .recordExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle, let media, let text):
             try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
             try container.encodeIfPresent(url, forKey: .url)

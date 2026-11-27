@@ -13,6 +13,8 @@ package struct BrowserMediaDownload: Sendable, Equatable {
     package let pageTitle: String?
     /// The external reaction whose CDN allowlist governs redirects, if this fetch is for one.
     package let externalReaction: ExternalReaction?
+    /// Point-in-time structured product metadata attached to this capture, if any.
+    package let product: ProductSnapshot?
 
     package init(
         media: BrowserMedia,
@@ -20,7 +22,8 @@ package struct BrowserMediaDownload: Sendable, Equatable {
         title: String? = nil,
         pageURL: URL?,
         pageTitle: String?,
-        externalReaction: ExternalReaction? = nil
+        externalReaction: ExternalReaction? = nil,
+        product: ProductSnapshot? = nil
     ) {
         self.media = media
         self.url = url
@@ -28,6 +31,7 @@ package struct BrowserMediaDownload: Sendable, Equatable {
         self.pageURL = pageURL
         self.pageTitle = pageTitle
         self.externalReaction = externalReaction
+        self.product = product
     }
 
     /// The referrer to send when fetching, so the server answers as it did for
@@ -40,7 +44,7 @@ package struct BrowserMediaDownload: Sendable, Equatable {
     /// The capture for a fetched video. `file` is one the application itself wrote:
     /// a request never names a file.
     package func capture(file: URL) -> Capture {
-        Capture(content: .file(file), sourceURL: url, title: title, pageURL: pageURL, pageTitle: pageTitle)
+        Capture(content: .file(file), sourceURL: url, title: title, pageURL: pageURL, pageTitle: pageTitle, product: product)
     }
 
     /// The capture for a fetched image's bytes.
@@ -50,13 +54,14 @@ package struct BrowserMediaDownload: Sendable, Equatable {
             sourceURL: url,
             title: title,
             pageURL: pageURL,
-            pageTitle: pageTitle
+            pageTitle: pageTitle,
+            product: product
         )
     }
 
     /// The capture stored when the image or video cannot be fetched: a link to it.
     package var fallback: Capture {
-        Capture(content: .link(url), title: title, pageURL: pageURL, pageTitle: pageTitle)
+        Capture(content: .link(url), title: title, pageURL: pageURL, pageTitle: pageTitle, product: product)
     }
 }
 
@@ -69,6 +74,7 @@ package struct BrowserPostCapture: Sendable, Equatable {
     package let pageTitle: String?
     package let media: [BrowserMediaDownload]
     package let text: String?
+    package let product: ProductSnapshot?
 
     package init(
         url: URL,
@@ -76,7 +82,8 @@ package struct BrowserPostCapture: Sendable, Equatable {
         pageURL: URL? = nil,
         pageTitle: String? = nil,
         media: [BrowserMediaDownload] = [],
-        text: String? = nil
+        text: String? = nil,
+        product: ProductSnapshot? = nil
     ) {
         self.url = url
         self.title = title
@@ -84,6 +91,7 @@ package struct BrowserPostCapture: Sendable, Equatable {
         self.pageTitle = pageTitle
         self.media = media
         self.text = text
+        self.product = product
     }
 }
 

@@ -16,6 +16,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         package let pageURL: URL?
         package let pageTitle: String?
         package let externalReactionRawValue: String?
+        package let product: ProductSnapshot?
 
         package init(
             mediaRawValue: String,
@@ -23,7 +24,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
             title: String? = nil,
             pageURL: URL? = nil,
             pageTitle: String? = nil,
-            externalReactionRawValue: String? = nil
+            externalReactionRawValue: String? = nil,
+            product: ProductSnapshot? = nil
         ) {
             self.mediaRawValue = mediaRawValue
             self.url = url
@@ -31,6 +33,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
             self.pageURL = pageURL
             self.pageTitle = pageTitle
             self.externalReactionRawValue = externalReactionRawValue
+            self.product = product
         }
 
         package init(_ download: BrowserMediaDownload) {
@@ -40,7 +43,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
                 title: download.title,
                 pageURL: download.pageURL,
                 pageTitle: download.pageTitle,
-                externalReactionRawValue: download.externalReaction?.rawValue
+                externalReactionRawValue: download.externalReaction?.rawValue,
+                product: download.product
             )
         }
 
@@ -53,6 +57,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
             let validatedPageURL = pageURL.flatMap { BrowserCapturePlanner.webAddress($0.absoluteString) }
             let validatedTitle = title.flatMap(BrowserCapturePlanner.title)
             let validatedPageTitle = pageTitle.flatMap(BrowserCapturePlanner.title)
+            let validatedProduct = product?.sanitized()
 
             if let expectedExternalReaction {
                 guard externalReactionRawValue == expectedExternalReaction.rawValue,
@@ -64,7 +69,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
                     title: validatedTitle,
                     pageURL: validatedPageURL,
                     pageTitle: validatedPageTitle,
-                    externalReaction: expectedExternalReaction
+                    externalReaction: expectedExternalReaction,
+                    product: validatedProduct
                 )
             }
 
@@ -75,7 +81,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
                 title: validatedTitle,
                 pageURL: validatedPageURL,
                 pageTitle: validatedPageTitle,
-                externalReaction: nil
+                externalReaction: nil,
+                product: validatedProduct
             )
         }
     }
@@ -92,6 +99,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
     package let pageURL: URL?
     package let pageTitle: String?
     package let application: SourceApplication?
+    package let product: ProductSnapshot?
     package let downloads: [Download]
     package let enqueuedAtMilliseconds: Int64
     package var attempts: Int
@@ -110,6 +118,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         pageURL: URL? = nil,
         pageTitle: String? = nil,
         application: SourceApplication? = nil,
+        product: ProductSnapshot? = nil,
         downloads: [Download],
         enqueuedAtMilliseconds: Int64,
         attempts: Int = 0,
@@ -127,6 +136,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         self.pageURL = pageURL
         self.pageTitle = pageTitle
         self.application = application
+        self.product = product
         self.downloads = downloads
         self.enqueuedAtMilliseconds = enqueuedAtMilliseconds
         self.attempts = attempts

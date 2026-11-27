@@ -624,7 +624,8 @@ package struct BrowserRequestDispatcher: Sendable {
                         sourceURL: post.url,
                         title: post.title,
                         pageURL: post.url,
-                        pageTitle: nil
+                        pageTitle: nil,
+                        product: post.product
                     ))
                 } else {
                     postCaptures.append(Capture(
@@ -632,7 +633,8 @@ package struct BrowserRequestDispatcher: Sendable {
                         sourceURL: post.url,
                         title: post.title,
                         pageURL: post.pageURL,
-                        pageTitle: post.pageTitle
+                        pageTitle: post.pageTitle,
+                        product: post.product
                     ))
                 }
             }
@@ -656,6 +658,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 title: failedDownloads.first?.title,
                 pageURL: failedDownloads.first?.pageURL,
                 pageTitle: failedDownloads.first?.pageTitle,
+                product: failedDownloads.first?.product,
                 downloads: failedDownloads
             )
         }
@@ -673,6 +676,7 @@ package struct BrowserRequestDispatcher: Sendable {
         title: String?,
         pageURL: URL?,
         pageTitle: String?,
+        product: ProductSnapshot? = nil,
         downloads: [BrowserMediaDownload]
     ) {
         guard !downloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return }
@@ -689,6 +693,7 @@ package struct BrowserRequestDispatcher: Sendable {
             pageURL: pageURL,
             pageTitle: pageTitle,
             application: application,
+            product: product,
             downloads: downloads.map(PendingMediaJob.Download.init),
             enqueuedAtMilliseconds: now.unixMilliseconds
         )

@@ -1103,6 +1103,14 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(saved.url, "https://shop.example/products/wool-coat?variant=42");
         assert.equal(saved.title, "Merino Wool Coat — $249.00");
         assert.deepEqual(saved.media, [{ kind: "image", url: "https://cdn.shop.example/coat-hero.jpg" }]);
+        assert.deepEqual(saved.product, {
+          price: "$249.00",
+          currency: "USD",
+          brand: "North Loom",
+          merchant: "North Loom",
+          sku: "NL-COAT-42",
+          availability: "In stock",
+        });
         assert.match(saved.text, /Brand: North Loom/);
         assert.match(saved.text, /Price: \$249\.00/);
         assert.match(saved.text, /Availability: In stock/);
@@ -1123,6 +1131,11 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(saved.url, "https://www.etsy.com/listing/1234567890");
         assert.equal(saved.title, "Handmade Ceramic Mug — $38.00");
         assert.deepEqual(saved.media, [{ kind: "image", url: "https://i.etsystatic.com/mug.jpg" }]);
+        assert.deepEqual(saved.product, {
+          price: "$38.00",
+          currency: "USD",
+          merchant: "Etsy",
+        });
       });
 
       await suite.test("Amazon DOM fallback extracts ASIN canonical URL, cleaned brand, price, and high-res image", async () => {
@@ -1132,6 +1145,12 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(saved.url, "https://www.amazon.com/dp/B09XS7JWHH");
         assert.equal(saved.title, "Studio Wireless Headphones — $348.00");
         assert.deepEqual(saved.media, [{ kind: "image", url: "https://m.media-amazon.com/images/I/hero.jpg" }]);
+        assert.deepEqual(saved.product, {
+          price: "$348.00",
+          brand: "Sony",
+          merchant: "amazon.com",
+          availability: "In Stock",
+        });
       });
 
       await suite.test("ItemList collection ignores page-level Product while Microdata cards capture hovered eBay items", async () => {
@@ -1147,6 +1166,12 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(cardSaved.url, "https://www.ebay.com/itm/334455667788");
         assert.equal(cardSaved.title, "Wool Cardigan — £85.00");
         assert.deepEqual(cardSaved.media, [{ kind: "image", url: "https://i.ebayimg.com/cardigan.jpg" }]);
+        assert.deepEqual(cardSaved.product, {
+          price: "£85.00",
+          currency: "GBP",
+          brand: "Pendleton",
+          merchant: "ebay.com",
+        });
       });
 
       await suite.test("Checkout, cart, and payment URLs suppress both pointer and keyboard capture bars", async () => {

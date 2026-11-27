@@ -329,6 +329,27 @@ function validReactionId(value) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= 256;
 }
 
+const PRODUCT_FIELD_LIMITS = [
+  ["price", 200],
+  ["currency", 16],
+  ["brand", 200],
+  ["merchant", 200],
+  ["sku", 200],
+  ["availability", 200],
+];
+
+function sanitizeProduct(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const sanitized = {};
+  for (const [key, limit] of PRODUCT_FIELD_LIMITS) {
+    if (typeof raw[key] !== "string") continue;
+    const cleaned = raw[key].replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+    if (!cleaned) continue;
+    sanitized[key] = (key === "currency" ? cleaned.toUpperCase() : cleaned).slice(0, limit);
+  }
+  return Object.keys(sanitized).length > 0 ? sanitized : null;
+}
+
 export function saveRequestForCandidate(tab, reactionId, candidate, resolved = null) {
   if (!isWebAddress(tab?.url) || !validReactionId(reactionId)) return null;
   if (!candidate || typeof candidate.kind !== "string" || !Object.hasOwn(CAPTURE_BAR_MENUS, candidate.kind)) return null;
@@ -344,6 +365,10 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
   const trimmedTitle = typeof candidate.title === "string" ? candidate.title.trim() : "";
   if (trimmedTitle && (candidate.kind !== "page" || trimmedTitle !== tab?.title?.trim())) {
     base.title = trimmedTitle.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
+  }
+  const product = sanitizeProduct(candidate.product);
+  if (product) {
+    base.product = product;
   }
 
   switch (candidate.kind) {
@@ -662,7 +687,7 @@ export function isFromAnotherVersion(message, runtime) {
   return VERSIONED_MESSAGE_TYPES.includes(message.type) && message.version !== runtime.getManifest().version;
 }
 
-const candidateFields = ["id", "kind", "family", "source", "site", "label", "detail", "title", "text", "address", "media", "videoDescriptor"];
+const candidateFields = ["id", "kind", "family", "source", "site", "label", "detail", "title", "text", "address", "media", "videoDescriptor", "product"];
 const onlyFields = (value, fields) => value !== null && typeof value === "object" && !Array.isArray(value) &&
   Object.keys(value).every(key => fields.includes(key));
 const optionalText = (value, limit) => value === undefined || (typeof value === "string" && value.length <= limit);
@@ -678,6 +703,14 @@ function validMediaDescriptor(media) {
 
 function validMediaList(media) {
   return media === undefined || (Array.isArray(media) && media.length <= MAXIMUM_COPY_COUNT && media.every(validMediaDescriptor));
+}
+
+const productFields = PRODUCT_FIELD_LIMITS.map(([key]) => key);
+
+function validProductSnapshot(product) {
+  if (product === undefined) return true;
+  if (!onlyFields(product, productFields)) return false;
+  return PRODUCT_FIELD_LIMITS.every(([key, limit]) => optionalText(product[key], limit));
 }
 
 function siteAddressMatcher(runtime, site) {
@@ -730,7 +763,7 @@ export function validInternalMessage(message, sender, runtime) {
           !optionalText(candidate.id, 256) || !optionalText(candidate.family, 32) || !optionalText(candidate.site, 32) ||
           !optionalText(candidate.label, 80) || !optionalText(candidate.detail, 80) || !optionalText(candidate.source, 32) ||
           !optionalText(candidate.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) || !optionalText(candidate.text, MAXIMUM_WORDS_LENGTH) ||
-          !validMediaList(candidate.media)) return false;
+          !validMediaList(candidate.media) || !validProductSnapshot(candidate.product)) return false;
       if (candidate.videoDescriptor !== undefined) {
         const url = new URL(tab.url);
         return candidate.kind === "video" && url.protocol === "https:" && /^(mobile\.)?(x|twitter)\.com$/.test(url.hostname) &&

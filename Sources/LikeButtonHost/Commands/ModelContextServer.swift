@@ -453,7 +453,7 @@ package struct ModelContextServer: Sendable {
                     "properties": .object([
                         "words": .object([
                             "type": .string("string"),
-                            "description": .string("Words separated by spaces, each of which an item's name, title, page, application, web addresses or text holds, whatever their case."),
+                            "description": .string("Words separated by spaces, each of which an item's name, title, page, application, web addresses, product details, or text holds, whatever their case."),
                         ]),
                         "reaction": .object([
                             "type": .string("string"),
@@ -885,7 +885,7 @@ package struct ModelContextServer: Sendable {
     }
 
     private static func preferredSnippet(for match: QueryMatch) -> String? {
-        for field in [MatchField.textBody, .ocr, .linkText, .title, .pageTitle] {
+        for field in [MatchField.textBody, .ocr, .product, .linkText, .title, .pageTitle] {
             if let snippet = match.snippets[field] { return snippet }
         }
         return nil
@@ -917,6 +917,15 @@ package struct ModelContextServer: Sendable {
         }
         if let ocrText = description.ocrText {
             description.ocrText = neutralizeUntrustedMarkers(ocrText)
+        }
+        if var product = description.product {
+            product.price = product.price.map(neutralizeUntrustedMarkers)
+            product.currency = product.currency.map(neutralizeUntrustedMarkers)
+            product.brand = product.brand.map(neutralizeUntrustedMarkers)
+            product.merchant = product.merchant.map(neutralizeUntrustedMarkers)
+            product.sku = product.sku.map(neutralizeUntrustedMarkers)
+            product.availability = product.availability.map(neutralizeUntrustedMarkers)
+            description.product = product
         }
     }
 

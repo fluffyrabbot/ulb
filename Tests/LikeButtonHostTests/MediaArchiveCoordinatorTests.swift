@@ -407,4 +407,76 @@ import Testing
         try missingPipe.fileHandleForWriting.close()
         #expect(missingStatus == 1)
     }
+
+    @Test func productPostFallbackAndDeferredMediaUpgradePreserveProductSnapshot() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        let product = ProductSnapshot(
+            price: "$249.00",
+            currency: "USD",
+            brand: "North Loom",
+            merchant: "North Loom",
+            sku: "NL-COAT-42",
+            availability: "In stock"
+        )
+        let productURL = "https://shop.example/products/wool-coat?variant=42"
+        let heroImageURL = "https://cdn.shop.example/coat-hero.jpg"
+        let defaultReaction = try #require(workspace.store.reactions().first)
+
+        let failingDispatcher = BrowserRequestDispatcher(
+            store: workspace.store,
+            settings: workspace.settings,
+            downloader: MediaDownloader { _ in nil },
+            rates: workspace.rates,
+            application: SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome"),
+            pendingMediaQueue: workspace.queue
+        )
+
+        let request = BrowserRequest(
+            version: BrowserRequest.currentVersion,
+            payload: .save(
+                reaction: defaultReaction.id.rawValue,
+                kind: .post,
+                url: productURL,
+                title: "Merino Wool Coat — $249.00",
+                text: "Merino Wool Coat\nBrand: North Loom\nPrice: $249.00",
+                pageURL: productURL,
+                pageTitle: "Merino Wool Coat",
+                media: [BrowserRequest.Media(kind: .image, url: heroImageURL)],
+                product: product
+            )
+        )
+
+        let reply = await failingDispatcher.dispatch(request)
+        #expect(reply.ok)
+        #expect(reply.saved == "text")
+
+        let beforeItems = try workspace.store.items()
+        let placeholder = try #require(beforeItems.first)
+        #expect(placeholder.provenance.product == product)
+        #expect(workspace.queue.jobs().first?.product == product)
+        #expect(workspace.queue.jobs().first?.downloads.first?.product == product)
+
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { download in
+                #expect(download.url.absoluteString == heroImageURL)
+                #expect(download.product == product)
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            allowLoopback: false,
+            resolveStore: { _ in workspace.store }
+        )
+
+        let report = await coordinator.drain()
+        #expect(report.upgradedCount == 1)
+        let afterItems = try workspace.store.items()
+        let upgraded = try #require(afterItems.first)
+        if case .image = upgraded.payload {
+            #expect(upgraded.provenance.product == product)
+        } else {
+            Issue.record("Expected deferred post upgrade to store hero image")
+        }
+    }
 }

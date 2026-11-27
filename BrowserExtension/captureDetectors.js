@@ -1371,6 +1371,28 @@
     }
     const text = summaryLines.join("\n").slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
 
+    const currency = collapsed(product.priceCurrency)?.toUpperCase().slice(0, 16) || "";
+    const rawSnapshot = {
+      price: formattedPrice || collapsed(product.price),
+      currency,
+      brand: collapsed(product.brand),
+      merchant,
+      sku: collapsed(product.sku),
+      availability: collapsed(product.availability),
+    };
+    const structuredProduct = {};
+    for (const [key, limit] of [
+      ["price", 200],
+      ["currency", 16],
+      ["brand", 200],
+      ["merchant", 200],
+      ["sku", 200],
+      ["availability", 200],
+    ]) {
+      const value = rawSnapshot[key];
+      if (value) structuredProduct[key] = value.slice(0, limit);
+    }
+
     return {
       family: "posts-and-cards",
       kind,
@@ -1382,6 +1404,7 @@
       title,
       media: product.heroImage ? [{ kind: "image", address: product.heroImage }] : [],
       text,
+      ...(Object.keys(structuredProduct).length > 0 ? { product: structuredProduct } : {}),
     };
   }
 

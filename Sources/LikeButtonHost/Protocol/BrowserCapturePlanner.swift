@@ -30,7 +30,7 @@ package enum BrowserCapturePlanner {
             guard (knownRevision?.utf8.count ?? 0) <= maximumAddressLength else { throw BrowserRequestError.unreadable }
             return .listReactions(knownRevision: knownRevision)
 
-        case .save(let identifier, let kind, let url, let rawTitle, let text, let pageURL, let pageTitle, let media):
+        case .save(let identifier, let kind, let url, let rawTitle, let text, let pageURL, let pageTitle, let media, let product):
             // Nothing is saved by hand under an external reaction: it is no one's to choose.
             let chosen = try reaction(named: identifier, among: reactions().filter { !$0.isExternal })
             return .save(
@@ -42,7 +42,8 @@ package enum BrowserCapturePlanner {
                     text: text,
                     pageURL: pageURL,
                     pageTitle: pageTitle,
-                    media: media
+                    media: media,
+                    product: product
                 )
             )
 
@@ -121,23 +122,25 @@ package enum BrowserCapturePlanner {
         text: String?,
         pageURL rawPageURL: String?,
         pageTitle rawPageTitle: String?,
-        media sentMedia: [BrowserRequest.Media]?
+        media sentMedia: [BrowserRequest.Media]?,
+        product rawProduct: ProductSnapshot? = nil
     ) throws -> BrowserCapturePlan {
         guard let kind else { throw BrowserRequestError.missingKind }
         let pageURL = rawPageURL.flatMap(webAddress)
         let pageTitle = rawPageTitle.flatMap(title)
         let explicitTitle = rawTitle.flatMap(title)
+        let product = rawProduct?.sanitized()
 
         switch kind {
         case .page:
             let destination = url.flatMap(webAddress) ?? pageURL
             guard let destination else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(destination), sourceURL: destination, title: explicitTitle ?? pageTitle))
+            return .capture(Capture(content: .link(destination), sourceURL: destination, title: explicitTitle ?? pageTitle, product: product))
 
         case .link:
             guard let string = url else { throw BrowserRequestError.missingContent }
             guard let parsedURL = webAddress(string) else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(parsedURL), title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle))
+            return .capture(Capture(content: .link(parsedURL), title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle, product: product))
 
         case .text:
             let trimmed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -147,7 +150,8 @@ package enum BrowserCapturePlanner {
                     content: .text(String(trimmed.prefix(maximumTextLength))),
                     title: explicitTitle,
                     pageURL: pageURL,
-                    pageTitle: pageTitle
+                    pageTitle: pageTitle,
+                    product: product
                 )
             )
 
@@ -155,7 +159,7 @@ package enum BrowserCapturePlanner {
             guard let string = url else { throw BrowserRequestError.missingContent }
             if let parsedURL = webAddress(string) {
                 return .download(BrowserMediaDownload(
-                    media: .image, url: parsedURL, title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle
+                    media: .image, url: parsedURL, title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle, product: product
                 ))
             }
             if let inline = inlineImage(string) {
@@ -164,25 +168,26 @@ package enum BrowserCapturePlanner {
                         content: .image(inline.data, typeIdentifier: inline.typeIdentifier),
                         title: explicitTitle,
                         pageURL: pageURL,
-                        pageTitle: pageTitle
+                        pageTitle: pageTitle,
+                        product: product
                     )
                 )
             }
             // An image the application cannot reach, such as a `blob:` address: keep the page instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: explicitTitle ?? pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: explicitTitle ?? pageTitle, product: product))
 
         case .video:
             guard let string = url else { throw BrowserRequestError.missingContent }
             if let parsedURL = webAddress(string) {
                 return .download(BrowserMediaDownload(
-                    media: .video, url: parsedURL, title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle
+                    media: .video, url: parsedURL, title: explicitTitle, pageURL: pageURL, pageTitle: pageTitle, product: product
                 ))
             }
             // A streamed video has a `blob:` address, which names nothing outside the
             // browser: keep the page it plays on instead.
             guard let pageURL else { throw BrowserRequestError.unsupportedAddress }
-            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: explicitTitle ?? pageTitle))
+            return .capture(Capture(content: .link(pageURL), sourceURL: pageURL, title: explicitTitle ?? pageTitle, product: product))
 
         case .post:
             guard let string = url else { throw BrowserRequestError.missingContent }
@@ -199,7 +204,7 @@ package enum BrowserCapturePlanner {
                       !downloads.contains(where: { $0.url == mediaURL })
                 else { continue }
                 downloads.append(BrowserMediaDownload(
-                    media: mediaKind, url: mediaURL, title: explicitTitle, pageURL: postURL, pageTitle: nil
+                    media: mediaKind, url: mediaURL, title: explicitTitle, pageURL: postURL, pageTitle: nil, product: product
                 ))
             }
             let trimmedText = text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -211,7 +216,8 @@ package enum BrowserCapturePlanner {
                 pageURL: referringPageURL,
                 pageTitle: referringPageURL == nil ? nil : pageTitle,
                 media: downloads,
-                text: trimmedText
+                text: trimmedText,
+                product: product
             ))
         }
     }
