@@ -178,5 +178,21 @@ import Testing
         let firstMatch = try #require(results.matches.first)
         #expect(firstMatch.matchedFields.contains(.product))
         #expect(firstMatch.snippets[.product]?.contains("NL-COAT-42") == true)
+
+        // 5. `.shareSheet` method persists across `.webloc` + cache v2 and labels origin as "Share Sheet".
+        let shareURL = try #require(URL(string: "https://www.etsy.com/listing/987654321"))
+        let shareSaved = try temporary.store.save(
+            Capture(content: .link(shareURL), title: "Desk Shelf", product: product),
+            reaction: like,
+            method: .shareSheet,
+            date: date.addingTimeInterval(60)
+        )
+        #expect(shareSaved.provenance.method == .shareSheet)
+        #expect(shareSaved.sourceApplicationLabel == "Share Sheet")
+        try Self.stripAllExtendedAttributes(at: temporary.store.fileURL(of: shareSaved))
+        let reloadedShare = try #require(try ItemStore(rootDirectory: temporary.store.rootDirectory).items().first(where: { $0.id == shareSaved.id }))
+        #expect(reloadedShare.provenance.method == .shareSheet)
+        #expect(reloadedShare.sourceApplicationLabel == "Share Sheet")
+        #expect(reloadedShare.provenance.product == product)
     }
 }

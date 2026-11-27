@@ -6,6 +6,7 @@ import LikeButtonCore
 import LikeButtonHost
 import os
 import OSLog
+import SafeFetch
 
 /// Builds the `ProContext` passed to `makeProCapabilities`, reading `linkIndexingEnabled`
 /// dynamically so toggling it in Settings takes effect without restarting.
@@ -194,6 +195,69 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             let isPerformed = MainActor.assumeIsolated { self?.perform(shortcut) ?? false }
             return isPerformed ? nil : event
         }
+        NSApplication.shared.servicesProvider = self
+    }
+
+    /// Saves selected URLs, text, files, or images handed in via macOS Services under the primary reaction.
+    @objc func saveFromService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
+        guard let reaction = defaultServiceReaction,
+              let payload = ShareExtensionAdapter.payload(fromServicePasteboard: pasteboard)
+        else {
+            error?.pointee = "Nothing to save from the selected content."
+            NSSound.beep()
+            return
+        }
+        _ = handleServicePayload(payload, under: reaction)
+    }
+
+    private var defaultServiceReaction: Reaction? {
+        parts.catalog.buttonReactions.first ?? parts.catalog.reactions.first
+    }
+
+    /// Normalizes a Service pasteboard payload (including retail shortlink resolution) and saves it.
+    @discardableResult
+    func handleServicePasteboard(
+        _ pasteboard: NSPasteboard,
+        resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
+            await SafeRedirectResolver().resolveRetailShortlink($0)
+        }
+    ) -> Task<Item?, Never> {
+        guard let reaction = defaultServiceReaction,
+              let payload = ShareExtensionAdapter.payload(fromServicePasteboard: pasteboard)
+        else {
+            NSSound.beep()
+            return Task { nil }
+        }
+        return handleServicePayload(payload, under: reaction, resolveShortlink: resolveShortlink)
+    }
+
+    private func handleServicePayload(
+        _ payload: SharePayload,
+        under reaction: Reaction,
+        resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
+            await SafeRedirectResolver().resolveRetailShortlink($0)
+        }
+    ) -> Task<Item?, Never> {
+        let store = parts.store
+        return Task { @MainActor [weak self] in
+            do {
+                guard let saved = try await ShareExtensionAdapter.normalizeAndSave(
+                    payload: payload,
+                    reaction: reaction,
+                    in: store,
+                    resolveShortlink: resolveShortlink,
+                    notifyHost: false
+                ) else {
+                    NSSound.beep()
+                    return nil
+                }
+                self?.parts.requestStoreReload(preparing: false, confirming: reaction.id)
+                return saved
+            } catch {
+                self?.windows.tell(of: SaveFailure(reaction: reaction, failedCount: 1, captureCount: 1, error: error))
+                return nil
+            }
+        }
     }
 
     /// Opens the settings at the reactions, as the history's sidebar asks via the responder chain.
@@ -245,6 +309,9 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if (NSApplication.shared.servicesProvider as AnyObject?) === self {
+            NSApplication.shared.servicesProvider = nil
+        }
         hostAnnouncements?.stop()
         hostAnnouncements = nil
         if let shortcutMonitor {

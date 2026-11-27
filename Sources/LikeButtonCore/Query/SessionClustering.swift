@@ -42,9 +42,13 @@ public enum SessionClustering: Sendable {
 
 public extension Item {
     /// The application an item came from, falling back to `"Clipboard"` for clipboard saves
-    /// whose origin application was not recorded.
+    /// or `"Share Sheet"` for share/service saves whose origin application was not recorded.
     var sourceApplicationLabel: String? {
         if let name = provenance.application?.name, !name.isEmpty { return name }
-        return provenance.method == .clipboard ? "Clipboard" : nil
+        switch provenance.method {
+        case .clipboard: return "Clipboard"
+        case .shareSheet: return "Share Sheet"
+        default: return nil
+        }
     }
 }

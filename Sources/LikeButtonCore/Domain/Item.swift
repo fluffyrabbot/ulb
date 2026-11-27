@@ -39,6 +39,8 @@ public struct Provenance: Codable, Sendable, Equatable {
         case externalReaction = "external-reaction"
         /// Imported from a user's personal bookmarks HTML or platform export archive.
         case archiveImport = "archive-import"
+        /// Content was received from the system Share Sheet or Services menu.
+        case shareSheet = "share-sheet"
     }
 
     /// How the item was captured, or nil for a file put into the store by other means,

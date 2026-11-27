@@ -39,6 +39,18 @@ targets:
         SUFeedURL: $(SPARKLE_FEED_URL)
         SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
         SUEnableAutomaticChecks: true
+        NSServices:
+          - NSMenuItem:
+              default: Save to Universal Like Button
+            NSMessage: saveFromService
+            NSPortName: Universal Like Button
+            NSSendTypes:
+              - public.url
+              - public.plain-text
+              - public.file-url
+              - public.png
+              - public.jpeg
+              - public.tiff
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button

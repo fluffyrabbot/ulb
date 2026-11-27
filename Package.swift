@@ -78,7 +78,7 @@ products += [
 targets += [
     .target(
         name: "LikeButtonMacOS",
-        dependencies: ["LikeButtonCore", "LikeButtonHost"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "SafeFetch"]
     ),
     .testTarget(
         name: "LikeButtonMacOSTests",
