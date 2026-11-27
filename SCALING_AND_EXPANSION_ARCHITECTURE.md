@@ -49,29 +49,22 @@ Universal Like Button optimizes a constrained lexicographic objective:
 
 ---
 
-## Milestone 3: Detached App-Owned Async Media Archival and Durable Provenance
+## Milestone 3: Detached App-Owned Async Media Archival, Live-DOM Capture, and Portable Provenance *(Implemented)*
 
-### Problem
+### Implemented Components
 
-Even with multiplexed native messaging, Chromium MV3 terminates idle extension service workers after 30 seconds, which kills any child `like-button-host` process still downloading large videos or slow CDN images. Additionally, YouTube likes and GitHub stars currently store only `.webloc` links, and non-iCloud cloud sync services (Dropbox, Google Drive, OneDrive) strip extended attributes.
-
-### Architecture
-
-1. **Instant-ACK write + atomic upgrade pipeline:**
-   - When `save` or `record-external-reaction` includes remote media URLs and the desktop app's background transfer coordinator is active:
-     1. Write an immediate durable `.webloc` link (or post `.txt`) with full provenance metadata and return `{ ok: true, saved: "link", archivalState: "queued" }` in `< 50 ms`.
-     2. Enqueue a bounded job (`storePath`, `itemID`, `mediaURLs`, `externalReaction`, `pageURL`) in an OS-Cache-backed transfer queue (`~/Library/Caches/.../pending-downloads.json`, protected by `FileLock`).
-     3. The desktop application (or a detached short-lived `like-button-host drain-downloads` worker on Linux/Windows) runs `SafeFetch` independent of the browser service worker's lifecycle.
-     4. On success, stage the downloaded media in `.incoming/<uuid>/`, copy provenance metadata, place via `ExclusiveRename`, and trash/replace the initial placeholder atomically if unchanged.
-   - *Decision rationale:* Keeps extension saves instantaneous and immune to MV3 kills while leaving a valid, usable item on disk even if the download later fails or the machine sleeps.
-2. **In-browser rendered-DOM text capture (opt-in for articles and posts):**
-   - For `posts-and-cards` and `article` candidates in `captureDetectors.js`, extract bounded clean text/Markdown directly from the live DOM (including YouTube title/channel/description and GitHub repository description/topics) and send it as `text` in `save` / `record-external-reaction`.
-   - *Decision rationale:* Captures content behind user logins and client-rendered SPAs with zero extra network roundtrips and zero host SSRF exposure.
-3. **Portable embedded provenance fallback:**
-   - Continue writing `StoreCodec.Record` to platform extended attributes as the primary fast metadata path.
-   - For saved JPEG/PNG/WebP images, write compact JSON provenance (`sourceURL`, `pageURL`, `captureDate`, `externalReaction`) into a standard XMP/EXIF `UserComment` / `tEXt` chunk using `ImageIO` on Darwin (or lightweight chunk framing cross-platform).
-   - When `StoreCodec.readRecord(of:)` finds no extended attribute on an image, fall back to reading embedded provenance once on cache miss.
-   - *Decision rationale:* Preserves provenance across Dropbox, Google Drive, OneDrive, Git, and external drives without creating sidecar clutter inside Finder folders.
+1. **Detached app-owned async media upgrade queue (`PendingMediaQueue` + `MediaArchiveCoordinator` + `HeadlessCommand` `drain-media`):**
+   - Inline browser captures keep their fast 20-second MV3-safe fetch path and immediately persist a durable `.webloc` link or `.txt` fallback when a slow video or CDN image fails or times out.
+   - Whenever an inline media fetch falls back to a placeholder in a non-temporary store, `BrowserRequestDispatcher` enqueues a bounded `PendingMediaJob` (max 500 entries, 4 MB cap, 24-hour TTL, 3 attempts with 15 s / 60 s / 300 s backoff) into a strictly disposable OS-cache queue file (`pending-media.json`, serialized via `FileLock` and atomic `O_NOFOLLOW` `0o600` `VerifiedPath` writes) and posts `NativeMessagingHost.pendingMediaDidChangeNotification` scoped to `settingsFile`.
+   - `ApplicationParts` on macOS drains queued jobs on app launch, store switch, and host announcements (zero periodic timers) using `MediaDownloader.background` (120-second timeout); Linux and Windows users can invoke `like-button-host drain-media [--store <folder>]`.
+   - Every queued URL and external-reaction CDN target is re-validated fail-closed through `BrowserCapturePlanner` and `SafeAddressValidator` before fetching; before committing, `MediaArchiveCoordinator` re-checks that the placeholder item still exists unchanged, saves the downloaded media with the original `captureDate`, `provenance`, `externalReaction`, and `application`, and then trashes the placeholder atomically.
+   - `like-button-host` now reuses `NativeMessagingHost.live`'s cached `ItemStore` and `StoreCatalogCache` rather than bypassing store caching on Linux and Windows.
+2. **Live-DOM rendered prose capture (`BrowserExtension/captureDetectors.js`):**
+   - Adds `extractLiveArticleText`, stripping navigation, footer, form, button, subscribe-widget, paywall, and hidden chrome directly from the already-rendered DOM without extra network fetches.
+   - Upgrades full Substack essays (`.body.markup` / `.available-content` with substantial rendered prose) and generic full-page `<article>` / Schema.org `Article` views to `kind: "post"` captures with durable offline text alongside canonical source URLs, while leaving short or paywalled preview stubs as links.
+3. **Lossless embedded PNG and JPEG provenance (`ImageMetadata` + `ItemRepository` + `ExternalReactionLedger`):**
+   - Pure-Swift `Foundation`-only framing embeds compact `StoreCodec.Record` JSON losslessly into PNG `iTXt` chunks (keyword `com.memorysynchub.universal-like-button.record`, IEEE CRC-32 verified, placed directly after `IHDR`) and JPEG `COM` (`0xFF 0xFE`) segments (`ULB1:` prefix, placed after `SOI` / leading `APP0`) without re-encoding image pixels.
+   - `ItemRepository` and `ExternalReactionLedger` fall back to reading a bounded 64 KB prefix via `ImageMetadata.readRecord(of:)` only when platform extended attributes are absent on non-dataless image files, preserving provenance and external-reaction deduplication across Dropbox, Google Drive, OneDrive, Git, and FAT volumes without creating sidecar files.
 
 ---
 
@@ -117,7 +110,7 @@ Extend the existing `ProCapabilities` boundary (`EnrichmentReading` + `StoreInde
 ```mermaid
 flowchart LR
     M1["M1: Disposable Catalog + O(1) External Index + Trigram Search (Done)"] --> M2["M2: Multiplexed IPC + MCP Sessions Tool (Done)"]
-    M2 --> M3["M3: Detached Async Media Queue + Live-DOM Snapshot + Portable Provenance"]
+    M2 --> M3["M3: Detached Async Media Queue + Live-DOM Snapshot + Portable Provenance (Done)"]
     M1 --> M4["M4: Bundled Safari Web Extension + Thin iOS Share Sheet"]
     M1 --> M5["M5: Pro Multimodal Embeddings + RRF Hybrid Search + Related MCP Tool"]
     M2 --> M5
