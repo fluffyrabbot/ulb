@@ -37,7 +37,7 @@ package struct ReactionGroupRepository: Sendable {
             FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: reactionGroupsFile))
             return []
         }
-        guard let data = try? Data(contentsOf: reactionGroupsFile),
+        guard let data = try? VerifiedPath.data(reactionGroupsFile, limit: StoreCodec.maximumTextSize),
               let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionGroupsRecord.self, from: data),
               record.version == Self.reactionGroupsVersion
         else { return [] }
@@ -68,7 +68,7 @@ package struct ReactionGroupRepository: Sendable {
     @discardableResult
     func groupReactions(_ identifiers: [ReactionID], with target: ReactionID) throws -> ReactionGroup? {
         try lock.ensureNotBeingMoved()
-        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             let external = Set(reactions.reactions().filter(\.isExternal).map(\.id))
             guard external.contains(target) else { throw StoreError.unknownReaction(target) }
@@ -102,7 +102,7 @@ package struct ReactionGroupRepository: Sendable {
 
     func removeReactionFromGroup(_ identifier: ReactionID) throws {
         try lock.ensureNotBeingMoved()
-        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         try lock.withLock {
             var groups = recordedReactionGroups()
             guard groups.contains(where: { $0.members.contains(identifier) }) else { return }
@@ -113,7 +113,7 @@ package struct ReactionGroupRepository: Sendable {
 
     func removeReactionGroup(_ identifier: ReactionGroupID) throws {
         try lock.ensureNotBeingMoved()
-        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         try lock.withLock {
             let groups = recordedReactionGroups()
             guard groups.contains(where: { $0.id == identifier }) else { return }

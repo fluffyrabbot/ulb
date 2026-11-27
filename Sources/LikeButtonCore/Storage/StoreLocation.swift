@@ -69,6 +69,36 @@ public enum StoreLocation {
         comparablePath(of: directory) == comparablePath(of: defaultDirectory)
     }
 
+    package static func createStoreDirectory(_ directory: URL) throws {
+        guard isSelectableDirectory(directory.deletingLastPathComponent()), VerifiedPath.isComponent(directory.lastPathComponent)
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        try VerifiedPath.ensureDirectory(directory, create: true)
+    }
+
+    package static func prepareExportDirectory(_ url: URL, outside store: URL) throws {
+        try VerifiedPath.validate(url)
+        guard VerifiedPath.isComponent(url.lastPathComponent),
+              isSelectableDirectory(url.deletingLastPathComponent())
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        let path = comparablePath(of: url)
+        let root = comparablePath(of: store)
+        guard path != root, !path.hasPrefix(root + "/"), !root.hasPrefix(path + "/")
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        try VerifiedPath.ensureDirectory(url, create: true)
+        guard isSelectableDirectory(url) else { throw CocoaError(.fileWriteInvalidFileName) }
+    }
+
+    package static func isSelectableDirectory(_ directory: URL) -> Bool {
+        guard (try? VerifiedPath.ensureDirectory(directory)) != nil else { return false }
+        let path = comparablePath(of: directory.resolvingSymlinksInPath()).lowercased()
+        let protected = ["/system", "/library", "/usr", "/bin", "/sbin", "/dev", "/applications", "/private/etc"]
+        if path == "/private" || path == "/private/var" || path == "/var" { return false }
+        for base in ["/private/var/", "/var/"] where path.hasPrefix(base) && !path.hasPrefix(base + "folders/") {
+            return false
+        }
+        return path != "/" && !protected.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
     /// A folder's path in the one form two folders are compared in: standardized, with
     /// no separator at its end.
     public static func comparablePath(of directory: URL) -> String {

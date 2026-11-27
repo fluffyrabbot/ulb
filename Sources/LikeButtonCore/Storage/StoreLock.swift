@@ -21,7 +21,10 @@ package struct StoreLock: Sendable {
     }
 
     func withLock<Result>(_ body: () throws -> Result) throws -> Result {
-        try FileLock.withLock(at: storeLockFile, body)
+        try FileLock.withLock(at: storeLockFile) {
+            try ensureNotBeingMoved()
+            return try body()
+        }
     }
 
     func withStagingDirectory<T>(_ body: (URL) throws -> T) throws -> T {
@@ -35,8 +38,9 @@ package struct StoreLock: Sendable {
             return try body(replacement)
         }
         let staging = incomingDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
-        defer { try? fileManager.removeItem(at: staging) }
+        try VerifiedPath.ensureDirectory(incomingDirectory, create: true)
+        try VerifiedPath.createDirectory(staging)
+        defer { try? VerifiedPath.removeTree(staging) }
         return try body(staging)
     }
 
@@ -51,29 +55,39 @@ package struct StoreLock: Sendable {
     }
 
     func writeMoveMarker() throws {
-        try Data("moving\n".utf8).write(to: moveMarker)
+        try VerifiedPath.write(Data("moving\n".utf8), to: moveMarker)
     }
 
     func whileMarkedAsBeingMoved<Result>(
         refreshingEvery interval: TimeInterval = StoreLock.moveMarkerRefreshInterval,
         _ body: () throws -> Result
     ) throws -> Result {
+        guard interval.isFinite && interval > 0 else { throw CocoaError(.fileWriteInvalidFileName) }
         try writeMoveMarker()
         let queue = DispatchQueue(label: "\(StoreLocation.reverseDomainName).move-marker")
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + interval, repeating: interval)
-        timer.setEventHandler { [self] in try? writeMoveMarker() }
-        timer.resume()
-        defer {
-            queue.sync {
-                timer.cancel()
-                try? FileManager.default.removeItem(at: moveMarker)
-            }
+        let heartbeat = MoveHeartbeat()
+        timer.setEventHandler { [self] in
+            do { try writeMoveMarker() } catch { heartbeat.error = error }
         }
-        return try body()
+        timer.resume()
+        let result = Swift.Result { try body() }
+        try queue.sync {
+            timer.cancel()
+            try VerifiedPath.removeFile(moveMarker)
+            if let error = heartbeat.error { throw error }
+        }
+        return try result.get()
+    }
+
+    // All accesses are confined to the timer queue, including the final synchronous read.
+    private final class MoveHeartbeat: @unchecked Sendable {
+        var error: (any Error)?
     }
 
     func removeAbandonedStaging(olderThan age: TimeInterval, now: Date = Date()) -> Int {
+        guard (try? VerifiedPath.ensureDirectory(incomingDirectory)) != nil else { return 0 }
         let entries = (try? FileManager.default.contentsOfDirectory(
             at: incomingDirectory, includingPropertiesForKeys: [.contentModificationDateKey]
         )) ?? []
@@ -81,7 +95,7 @@ package struct StoreLock: Sendable {
         for entry in entries {
             let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             guard let modified, now.timeIntervalSince(modified) > age else { continue }
-            if (try? FileManager.default.removeItem(at: entry)) != nil { removed += 1 }
+            if (try? VerifiedPath.removeTree(entry)) != nil { removed += 1 }
         }
         return removed
     }

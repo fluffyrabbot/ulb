@@ -12,6 +12,8 @@ public enum Trash {
     /// platform that says; the Recycle Bin does not, and there the answer is nil.
     @discardableResult
     public static func move(_ file: URL) throws -> URL? {
+        try VerifiedPath.validate(file)
+        try VerifiedPath.ensureDirectory(file.deletingLastPathComponent())
         #if canImport(Darwin)
         var trashed: NSURL?
         try FileManager.default.trashItem(at: file, resultingItemURL: &trashed)
@@ -61,10 +63,11 @@ struct FreedesktopTrash {
     @discardableResult
     func move(_ file: URL, date: Date = Date()) throws -> URL {
         let fileManager = FileManager.default
-        let onlyOwner: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         for directory in [filesDirectory, infoDirectory] {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: onlyOwner)
+            try VerifiedPath.ensureDirectory(directory, create: true)
         }
+        try VerifiedPath.validate(file)
+        try VerifiedPath.ensureDirectory(file.deletingLastPathComponent())
         let original = file.standardizedFileURL
         let record = Data("[Trash Info]\nPath=\(original.path(percentEncoded: true))\nDeletionDate=\(Self.deletionDate(date))\n".utf8)
         let name = original.lastPathComponent as NSString

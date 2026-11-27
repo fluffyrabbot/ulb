@@ -59,6 +59,7 @@ public enum ItemExport {
         store: ItemStore,
         texts: (ocrText: String?, linkText: String?)?
     ) -> Data? {
+        guard (try? store.itemRepository.validatedFileURL(of: item)) != nil else { return nil }
         let ocrText = texts?.ocrText.flatMap { $0.isEmpty ? nil : $0 }
         let extractedLinkText = texts?.linkText.flatMap { $0.isEmpty ? nil : $0 }
         let description = ItemDescription(

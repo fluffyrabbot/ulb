@@ -90,27 +90,36 @@ package struct ItemRepository: Sendable {
         case .image(let data, let typeIdentifier):
             let fileExtension = ImageFormat.filenameExtension(ofTypeIdentifier: typeIdentifier) ?? "image"
             let file = staging.appending(path: "item.\(fileExtension)")
-            try data.write(to: file)
+            try VerifiedPath.write(data, to: file)
             return (file, fileExtension, nil)
 
         case .file(let url):
+            try VerifiedPath.validate(url)
+            try VerifiedPath.ensureDirectory(url.deletingLastPathComponent())
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
             else { throw StoreError.fileNotFound(url) }
-            if isDirectory.boolValue { return try stage(.link(url), record: &record, in: staging) }
+            if isDirectory.boolValue {
+                try VerifiedPath.ensureDirectory(url)
+                return try stage(.link(url), record: &record, in: staging)
+            }
+            guard VerifiedPath.isComponent(url.lastPathComponent) else { throw CocoaError(.fileReadInvalidFileName) }
             let file = staging.appending(path: url.lastPathComponent)
-            try FileManager.default.copyItem(at: url, to: file)
+            try VerifiedPath.copyEntry(url, to: file)
+            if LinkFile.isLink(filenameExtension: file.pathExtension), LinkFile.url(in: file) == nil {
+                throw CocoaError(.fileReadCorruptFile)
+            }
             return (file, Self.fileNameSafe(url.pathExtension), nil)
 
         case .link(let url):
             record.linkURL = url
             let file = staging.appending(path: "item.\(LinkFile.filenameExtension)")
-            try LinkFile.contents(linkingTo: url, record: record).write(to: file)
+            try VerifiedPath.write(LinkFile.contents(linkingTo: url, record: record), to: file)
             return (file, LinkFile.filenameExtension, url)
 
         case .text(let text):
             let file = staging.appending(path: "item.txt")
-            try Data(text.utf8).write(to: file)
+            try VerifiedPath.write(Data(text.utf8), to: file)
             return (file, "txt", nil)
         }
     }
@@ -120,7 +129,7 @@ package struct ItemRepository: Sendable {
     }
 
     func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] {
-        let cachedEntries = snapshotCache.snapshotEntries()
+        let (revision, cachedEntries) = snapshotCache.snapshotEntries()
         var updatedEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
         updatedEntries.reserveCapacity(cachedEntries.count)
         var entries: [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] = []
@@ -133,7 +142,7 @@ package struct ItemRepository: Sendable {
             for reaction in reactionList {
                 let folder = reactions.folder(of: reaction)
                 let folderPath = folder.path(percentEncoded: false)
-                guard let names = try? fileManager.contentsOfDirectory(atPath: folderPath) else { continue }
+                guard (try? VerifiedPath.ensureDirectory(folder)) != nil, let names = try? fileManager.contentsOfDirectory(atPath: folderPath) else { continue }
                 let prefix = folderPath.hasSuffix("/") ? folderPath : "\(folderPath)/"
                 for name in names {
                     guard !Self.isHiddenItemName(name) else { continue }
@@ -181,7 +190,7 @@ package struct ItemRepository: Sendable {
                     }
                 }
             }
-            snapshotCache.replaceAll(with: updatedEntries)
+            snapshotCache.replaceAll(with: updatedEntries, from: revision)
             return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
         }
         #endif
@@ -217,7 +226,7 @@ package struct ItemRepository: Sendable {
                 }
             }
         }
-        snapshotCache.replaceAll(with: updatedEntries)
+        snapshotCache.replaceAll(with: updatedEntries, from: revision)
         return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
     }
 
@@ -240,7 +249,7 @@ package struct ItemRepository: Sendable {
     }
 
     private static func isHiddenItemName(_ name: String) -> Bool {
-        name.hasPrefix(".") || name == "Icon\r"
+        name.hasPrefix(".") || !VerifiedPath.isComponent(name)
     }
 
     func item(at file: URL, reaction: Reaction) throws -> Item {
@@ -320,9 +329,9 @@ package struct ItemRepository: Sendable {
         let ext = file.pathExtension.lowercased()
         if isDataless {
             switch ext {
-            case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension:
+            case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension, "desktop":
                 if let url = record?.linkURL ?? record?.provenance.sourceURL {
-                    return .link(url)
+                    if let allowed = LinkFile.allowedTargetURL(from: url.absoluteString) { return .link(allowed) }
                 }
                 return .file(fileName: name)
             case "txt":
@@ -334,8 +343,8 @@ package struct ItemRepository: Sendable {
             }
         }
         switch ext {
-        case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension:
-            if let url = linkContents?.url ?? record?.linkURL { return .link(url) }
+        case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension, "desktop":
+            if let url = linkContents?.url { return .link(url) }
         case "txt":
             if let text = StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.textPreviewByteLimit) {
                 return .text(text)
@@ -350,27 +359,37 @@ package struct ItemRepository: Sendable {
 
     func fullText(of item: Item) -> String? {
         guard case .text(let preview) = item.payload else { return nil }
-        let file = fileURL(of: item)
+        guard let file = try? validatedFileURL(of: item) else { return preview }
         if isFileDataless(file) { return preview }
         return StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.maximumTextSize) ?? preview
     }
 
     func fileURL(of item: Item) -> URL {
+        (try? validatedFileURL(of: item, requireExisting: false)) ?? lock.storeLockFile.appending(path: "invalid-item-id")
+    }
+
+    func validatedFileURL(of item: Item, requireExisting: Bool = true) throws -> URL {
         let parts = item.id.rawValue.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2,
-              !parts[0].isEmpty, parts[0] != ".", parts[0] != "..",
-              !parts[1].isEmpty, parts[1] != ".", parts[1] != ".."
+              parts.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") })
         else {
-            return rootDirectory.appending(path: ".invalid-item-id", directoryHint: .notDirectory)
+            throw CocoaError(.fileReadInvalidFileName)
         }
-        return rootDirectory
+        let file = rootDirectory
             .appending(path: parts[0], directoryHint: .isDirectory)
             .appending(path: parts[1], directoryHint: .notDirectory)
+        try VerifiedPath.ensureDirectory(file.deletingLastPathComponent())
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.nativePath)
+            guard let type = attributes[.type] as? FileAttributeType, type == .typeRegular || type == .typeDirectory
+            else { throw CocoaError(.fileReadInvalidFileName) }
+        } catch CocoaError.fileReadNoSuchFile where !requireExisting { }
+        return file
     }
 
     func payloadFileURL(of item: Item) -> URL? {
         switch item.payload {
-        case .image, .file: fileURL(of: item)
+        case .image, .file: try? validatedFileURL(of: item)
         case .link, .text: nil
         }
     }
@@ -380,7 +399,7 @@ package struct ItemRepository: Sendable {
         try lock.ensureNotBeingMoved()
         let destination = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
         guard item.reactionIdentifier != destination.id else { return item }
-        let file = fileURL(of: item)
+        let file = try validatedFileURL(of: item, requireExisting: false)
         guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
             throw StoreError.fileNotFound(file)
         }
@@ -412,12 +431,12 @@ package struct ItemRepository: Sendable {
     func copy(_ item: Item, to reactionIdentifier: ReactionID) throws -> Item {
         try lock.ensureNotBeingMoved()
         let destination = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
-        let file = fileURL(of: item)
+        let file = try validatedFileURL(of: item, requireExisting: false)
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { throw StoreError.fileNotFound(file) }
         return try lock.withStagingDirectory { staging in
             let copied = staging.appending(path: file.lastPathComponent)
-            try fileManager.copyItem(at: file, to: copied)
+            try VerifiedPath.copyEntry(file, to: copied)
             let linkURL: URL? = if case .link(let url) = item.payload { url } else { nil }
             let record = StoreCodec.Record(
                 version: StoreCodec.recordVersion,
@@ -442,7 +461,7 @@ package struct ItemRepository: Sendable {
     @discardableResult
     func remove(_ item: Item) throws -> URL? {
         try lock.ensureNotBeingMoved()
-        return try moveToTrash(fileURL(of: item))
+        return try moveToTrash(validatedFileURL(of: item))
     }
 
     @discardableResult
@@ -452,7 +471,11 @@ package struct ItemRepository: Sendable {
         guard FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) else {
             throw StoreError.fileNotFound(trashed)
         }
-        let name = (item.id.rawValue as NSString).lastPathComponent
+        let parts = item.id.rawValue.components(separatedBy: "/")
+        guard parts.count == 2, parts.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") }) else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let name = parts[1]
         let placed = try move(trashed, of: item, into: reaction, named: name)
         Trash.discardRecord(of: trashed)
         return try self.item(at: placed, reaction: reaction)

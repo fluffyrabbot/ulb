@@ -20,7 +20,9 @@ public enum CaptureClassifier {
     public static let leastPreferredImageType = "public.tiff"
 
     public static func capture(from representations: [Representation]) -> Capture? {
-        let fileURL = url(ofType: fileURLType, in: representations).map(\.resolvedFilePathURL)
+        let fileURL = url(ofType: fileURLType, in: representations).flatMap { url in
+            (try? VerifiedPath.validate(url)) != nil ? url.resolvedFilePathURL : nil
+        }
         let webURL = url(ofType: urlType, in: representations).flatMap { WebURL($0)?.url }
         let title = string(ofType: urlNameType, in: representations)
         let text = string(ofType: plainTextType, in: representations)
@@ -72,6 +74,7 @@ public enum CaptureClassifier {
 
     private static func string(ofType typeIdentifier: String, in representations: [Representation]) -> String? {
         guard let data = representations.first(where: { $0.typeIdentifier == typeIdentifier })?.data,
+              data.count <= StoreCodec.maximumTextSize, !data.contains(0),
               let string = String(data: data, encoding: .utf8)
         else { return nil }
         return string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : string

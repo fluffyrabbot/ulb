@@ -34,6 +34,7 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
             updaterDelegate: self,
             userDriverDelegate: self
         )
+        try controller.updater.start()
         updaterController = controller
         observations = [
             controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] _, _ in
@@ -47,7 +48,6 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
                 }
             },
         ]
-        try controller.updater.start()
     }
 
     func checkForUpdates() {

@@ -12,9 +12,9 @@
 #define RENAME_NOREPLACE 1U
 #endif
 
-int linux_rename_without_replacing(const char *source, const char *destination) {
+int linux_rename_without_replacing(int source_parent, const char *source, int destination_parent, const char *destination) {
     // The system call itself: not every C library has a function for it.
-    return (int)syscall(SYS_renameat2, AT_FDCWD, source, AT_FDCWD, destination, (unsigned int)RENAME_NOREPLACE);
+    return (int)syscall(SYS_renameat2, source_parent, source, destination_parent, destination, (unsigned int)RENAME_NOREPLACE);
 }
 #else
 // Nothing on other platforms; the declaration keeps the file from being empty.

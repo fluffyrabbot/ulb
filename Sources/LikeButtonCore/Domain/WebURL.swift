@@ -28,7 +28,7 @@ public struct WebURL: Hashable, Codable, Sendable, CustomStringConvertible {
 
     public init?(string: String, maximumByteLength: Int? = nil, trimWhitespace: Bool = false) {
         let candidate = trimWhitespace ? string.trimmingCharacters(in: .whitespacesAndNewlines) : string
-        guard !candidate.isEmpty else { return nil }
+        guard candidate.rangeOfCharacter(from: .controlCharacters) == nil, !candidate.isEmpty else { return nil }
         if trimWhitespace, candidate.contains(where: \.isWhitespace) { return nil }
         if let maximumByteLength, candidate.utf8.count > maximumByteLength { return nil }
         guard let url = URL(string: candidate) else { return nil }

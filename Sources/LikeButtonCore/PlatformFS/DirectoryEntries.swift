@@ -43,6 +43,7 @@ package struct PlatformFileMetadata: Sendable, Equatable {
         isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
     ) throws -> PlatformFileMetadata {
         let values = try url.resourceValues(forKeys: Self.itemResourceKeys)
+        guard values.isDirectory == true || values.isRegularFile == true else { throw CocoaError(.fileReadInvalidFileName) }
         return PlatformFileMetadata(values: values, isDataless: isFileDataless(url))
     }
 
@@ -58,14 +59,14 @@ package struct PlatformFileMetadata: Sendable, Equatable {
         #if canImport(Darwin)
         [
             .isDirectoryKey,
-            .fileSizeKey,
+            .isRegularFileKey, .fileSizeKey,
             .addedToDirectoryDateKey,
             .creationDateKey,
             .contentModificationDateKey,
             .ubiquitousItemDownloadingStatusKey,
         ]
         #else
-        [.isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
+        [.isDirectoryKey, .isRegularFileKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         #endif
     }
 }
@@ -85,23 +86,41 @@ extension FileManager {
     /// Outside Apple's platforms Foundation's listing of a directory with properties
     /// looks at every entry and gives up the whole directory when one has gone.
     func visibleDirectoryEntries(of directory: URL, properties: Set<URLResourceKey> = PlatformFileMetadata.folderResourceKeys) -> [VisibleEntry] {
+        guard (try? VerifiedPath.ensureDirectory(directory)) != nil else { return [] }
         #if canImport(Darwin)
-        let requested = properties.union([.isDirectoryKey, .isPackageKey])
-        let entries = (try? contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: Array(requested), options: [.skipsHiddenFiles]
-        )) ?? []
-        return entries.map { entry in
-            let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-            return VisibleEntry(
-                url: entry,
-                isDirectory: values?.isDirectory ?? false,
-                isPackage: values?.isPackage ?? false
-            )
+        guard let descriptor = try? VerifiedPath.directory(directory, readable: true) else { return [] }
+        guard let stream = fdopendir(descriptor) else { close(descriptor); return [] }
+        defer { closedir(stream) }
+        var entries: [VisibleEntry] = []
+        while let entry = readdir(stream) {
+            let name = withUnsafeBytes(of: &entry.pointee.d_name) {
+                String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            guard let name, !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
+            var metadata = stat()
+            guard fstatat(descriptor, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
+                  metadata.st_flags & UInt32(UF_HIDDEN) == 0 else { continue }
+            let isDirectory = metadata.st_mode & S_IFMT == S_IFDIR
+            guard isDirectory || metadata.st_mode & S_IFMT == S_IFREG else { continue }
+            let url = directory.appending(path: name, directoryHint: isDirectory ? .isDirectory : .notDirectory)
+            let isPackage: Bool
+            if !isDirectory {
+                isPackage = false
+            } else if url.pathExtension.isEmpty {
+                // Finder marks extensionless bundles in the big-endian Finder flags field.
+                let finderInfo = ExtendedAttribute.value("com.apple.FinderInfo", of: url)
+                isPackage = finderInfo.map { $0.count >= 10 && $0[8] & 0x20 != 0 } ?? false
+            } else {
+                isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) == true
+            }
+            entries.append(VisibleEntry(url: url, isDirectory: isDirectory, isPackage: isPackage))
         }
+        return entries
         #else
         // The names alone are read here, which asks nothing of any entry.
         guard let names = try? contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return [] }
         return names.compactMap { name -> VisibleEntry? in
+            guard VerifiedPath.isComponent(name) else { return nil }
             #if os(Windows)
             // Windows hides by a mark on the entry, which also says whether it is a folder.
             let entry = directory.appending(path: name, directoryHint: .notDirectory)
@@ -121,8 +140,9 @@ extension FileManager {
             // Everywhere else a name that starts with a dot is what hides an entry.
             guard !name.hasPrefix(".") else { return nil }
             let entry = directory.appending(path: name, directoryHint: .checkFileSystem)
-            let values = try? entry.resourceValues(forKeys: properties.union([.isDirectoryKey]))
-            return VisibleEntry(url: entry, isDirectory: values?.isDirectory ?? false, isPackage: false)
+            guard let values = try? entry.resourceValues(forKeys: properties.union([.isDirectoryKey, .isRegularFileKey])),
+                  values.isDirectory == true || values.isRegularFile == true else { return nil }
+            return VisibleEntry(url: entry, isDirectory: values.isDirectory ?? false, isPackage: false)
             #endif
         }
         #endif
@@ -133,21 +153,10 @@ extension FileManager {
         in directory: URL,
         isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
     ) -> [VisibleItemEntry] {
-        #if canImport(Darwin)
-        let keys = Array(PlatformFileMetadata.itemResourceKeys)
-        let entries = (try? contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        )) ?? []
-        return entries.compactMap { entry in
-            guard let metadata = try? PlatformFileMetadata.of(entry, isFileDataless: isFileDataless) else { return nil }
-            return VisibleItemEntry(url: entry, metadata: metadata)
+        visibleDirectoryEntries(of: directory, properties: PlatformFileMetadata.itemResourceKeys).compactMap { entry in
+            guard let metadata = try? PlatformFileMetadata.of(entry.url, isFileDataless: isFileDataless) else { return nil }
+            return VisibleItemEntry(url: entry.url, metadata: metadata)
         }
-        #else
-        return visibleEntries(of: directory, properties: PlatformFileMetadata.itemResourceKeys).compactMap { entry in
-            guard let metadata = try? PlatformFileMetadata.of(entry, isFileDataless: isFileDataless) else { return nil }
-            return VisibleItemEntry(url: entry, metadata: metadata)
-        }
-        #endif
     }
 
     /// The entries of a directory that the platform does not hide; none when the

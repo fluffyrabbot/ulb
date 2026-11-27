@@ -19,7 +19,7 @@ public struct ReactionRateFile: Sendable {
     /// The counts as the file holds them. A file that is missing or cannot be read
     /// holds none.
     public func tally() -> ReactionRateTally {
-        guard let data = try? Data(contentsOf: url),
+        guard let data = try? VerifiedPath.data(url, limit: StoreCodec.maximumTextSize),
               let file = try? StoreCodec.decoder.decode(FileContents.self, from: data)
         else { return ReactionRateTally() }
         return file.tally
@@ -57,8 +57,7 @@ public struct ReactionRateFile: Sendable {
     }
 
     private func write(_ tally: ReactionRateTally) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try StoreCodec.prettyEncoder.encode(FileContents(tally)).write(to: url, options: .atomic)
+        try VerifiedPath.write(StoreCodec.prettyEncoder.encode(FileContents(tally)), to: url)
     }
 
     /// An environment variable that names the file in place of where it is kept. The

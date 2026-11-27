@@ -127,6 +127,7 @@ final class ApplicationParts {
             }
             self.requestStoreReload(preparing: true)
         }
+        if storeWatcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
     }
 
     /// Switches the running application in-process to `directory` without relaunching.

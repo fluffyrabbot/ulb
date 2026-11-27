@@ -66,7 +66,7 @@ public enum FileAvailability: Sendable {
 package enum FileCoordination: Sendable {
     package static func write(_ data: Data, to url: URL, coordinate: Bool) throws {
         guard coordinate else {
-            try data.write(to: url, options: .atomic)
+            try VerifiedPath.write(data, to: url)
             return
         }
         #if canImport(Darwin)
@@ -75,7 +75,7 @@ package enum FileCoordination: Sendable {
         let coordinator = NSFileCoordinator(filePresenter: nil)
         coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinatorError) { coordinatedURL in
             do {
-                try data.write(to: coordinatedURL, options: .atomic)
+                try VerifiedPath.write(data, to: coordinatedURL)
             } catch {
                 writeError = error
             }
@@ -83,7 +83,7 @@ package enum FileCoordination: Sendable {
         if let writeError { throw writeError }
         if let coordinatorError { throw coordinatorError }
         #else
-        try data.write(to: url, options: .atomic)
+        try VerifiedPath.write(data, to: url)
         #endif
     }
 

@@ -12,7 +12,7 @@
 /// Renames `source` to `destination` in one step, unless something is already at
 /// `destination`: then nothing moves, -1 is returned and `errno` is `EEXIST`.
 /// Returns 0 when the rename was made.
-int linux_rename_without_replacing(const char *source, const char *destination);
+int linux_rename_without_replacing(int source_parent, const char *source, int destination_parent, const char *destination);
 #endif
 
 #endif

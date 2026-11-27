@@ -91,6 +91,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             var info = stat()
             guard lstat(cPath, &info) == 0 else { return nil }
             let isDirectory = (info.st_mode & S_IFMT) == S_IFDIR
+            guard isDirectory || (info.st_mode & S_IFMT) == S_IFREG else { return nil }
             #if canImport(Darwin)
             let mtimeNs = Int64(info.st_mtimespec.tv_sec) &* 1_000_000_000 &+ Int64(info.st_mtimespec.tv_nsec)
             let ctimeNs = Int64(info.st_ctimespec.tv_sec) &* 1_000_000_000 &+ Int64(info.st_ctimespec.tv_nsec)
@@ -149,6 +150,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private var revision: UInt64 = 0
     private var entries: [Key: Entry] = [:]
 
     package init() {}
@@ -158,14 +160,16 @@ package final class SnapshotEntryCache: @unchecked Sendable {
     }
 
     /// Returns a copy-on-write snapshot of all currently cached entries.
-    package func snapshotEntries() -> [Key: Entry] {
-        lock.withLock { entries }
+    package func snapshotEntries() -> (UInt64, [Key: Entry]) {
+        lock.withLock { (revision, entries) }
     }
 
     /// Replaces the cache contents with the entries seen during the latest snapshot pass,
     /// pruning any keys for files that were deleted, moved, or renamed.
-    package func replaceAll(with updatedEntries: [Key: Entry]) {
+    package func replaceAll(with updatedEntries: [Key: Entry], from previous: UInt64) {
         lock.withLock {
+            guard revision == previous else { return }
+            revision &+= 1
             entries = updatedEntries
         }
     }
@@ -173,6 +177,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
     /// Removes all cached entries.
     package func removeAll() {
         lock.withLock {
+            revision &+= 1
             entries.removeAll()
         }
     }

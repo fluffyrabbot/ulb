@@ -34,7 +34,7 @@ package struct ExternalReactionLedger: Sendable {
     func makeReaction(holding external: ExternalReaction) throws -> Reaction {
         try lock.ensureNotBeingMoved()
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             let current = reactions.reactions()
             if let existing = current.first(where: { $0.externalIdentifier == external.rawValue }) { return existing }
@@ -53,7 +53,7 @@ package struct ExternalReactionLedger: Sendable {
                         externalIdentifier: external.rawValue
                     )
                     let made = staging.appending(path: reaction.folderName, directoryHint: .isDirectory)
-                    try fileManager.createDirectory(at: made, withIntermediateDirectories: true)
+                    try VerifiedPath.createDirectory(made)
                     try reactions.writeRecord(of: reaction, in: made)
                     do {
                         try FileCoordination.coordinateMove(
@@ -87,7 +87,7 @@ package struct ExternalReactionLedger: Sendable {
         date: Date = Date()
     ) throws -> [Item] {
         try lock.ensureNotBeingMoved()
-        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
             guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }

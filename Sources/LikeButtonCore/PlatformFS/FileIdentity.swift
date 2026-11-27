@@ -30,7 +30,7 @@ package struct PlatformFileIdentity: Equatable, Hashable, Sendable {
         return url.withUnsafeFileSystemRepresentation { path -> PlatformFileIdentity? in
             guard let path else { return nil }
             var info = stat()
-            guard stat(path, &info) == 0 else { return nil }
+            guard lstat(path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK else { return nil }
             return PlatformFileIdentity(
                 volume: UInt64(bitPattern: Int64(info.st_dev)),
                 file: UInt64(info.st_ino)

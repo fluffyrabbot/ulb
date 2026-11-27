@@ -21,7 +21,9 @@ package enum FileLock {
     /// Synchronous re-entrant acquisitions on the same thread share the held lock.
     package static func withLock<Result>(at lockFile: URL, _ body: () throws -> Result) throws -> Result {
         let parentDirectory = lockFile.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: parentDirectory, withIntermediateDirectories: true)
+        #if os(Windows)
+        try VerifiedPath.ensureDirectory(parentDirectory, create: true)
+        #endif
         let key = parentDirectory
             .resolvingSymlinksInPath()
             .appending(path: lockFile.lastPathComponent)
@@ -38,24 +40,30 @@ package enum FileLock {
         guard handle != 0 else { throw POSIXError(.EIO) }
         defer { windows_unlock_file(handle) }
         #else
-        let descriptor = lockFile.withUnsafeFileSystemRepresentation { path -> Int32 in
-            guard let path else {
-                errno = EINVAL
-                return -1
-            }
-            return open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        }
-        guard descriptor >= 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        let descriptor = try VerifiedPath.openFile(lockFile, flags: O_CREAT | O_RDWR)
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0, metadata.st_nlink == 1 else {
+            close(descriptor)
+            throw POSIXError(.EINVAL)
         }
         defer { close(descriptor) }
 
-        while flock(descriptor, LOCK_EX) != 0 {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
             let code = errno
+            guard ContinuousClock.now < deadline else { throw POSIXError(.ETIMEDOUT) }
             if code == EINTR { continue }
+            if code == EWOULDBLOCK { Thread.sleep(forTimeInterval: 0.01); continue }
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         defer { _ = flock(descriptor, LOCK_UN) }
+        let parent = try VerifiedPath.directory(parentDirectory)
+        defer { close(parent) }
+        var current = stat()
+        guard fstatat(parent, lockFile.lastPathComponent, &current, AT_SYMLINK_NOFOLLOW) == 0,
+              current.st_dev == metadata.st_dev, current.st_ino == metadata.st_ino else {
+            throw POSIXError(.ESTALE)
+        }
         #endif
 
         held.insert(key)

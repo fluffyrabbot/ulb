@@ -2,6 +2,7 @@
 
 import CoreServices
 import Foundation
+import LikeButtonCore
 import os
 
 /// Reports changes anywhere under the store's folder, whoever makes them: this
@@ -36,6 +37,7 @@ final class StoreWatcher {
     ///   - latency: how long changes are gathered before they are reported, in seconds.
     ///   - handler: receives non-internal changed paths relative to `directory` (`""` for the root itself).
     init?(directory: URL, latency: TimeInterval = 0.3, handler: @MainActor @escaping ([String]) -> Void) {
+        guard StoreLocation.isSelectableDirectory(directory) else { return nil }
         let rawRoot = directory.standardizedFileURL.path(percentEncoded: false)
         let resolvedRoot = directory.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
         let rootPaths = rawRoot == resolvedRoot ? [rawRoot] : [rawRoot, resolvedRoot]

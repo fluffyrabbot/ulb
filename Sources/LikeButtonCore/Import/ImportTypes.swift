@@ -72,7 +72,7 @@ public struct ImportedEntry: Sendable, Equatable {
     /// A reaction given on a site to what is at `address`; nil when the address is
     /// not one of what that reaction is given to.
     public init?(recording reaction: ExternalReaction, at address: URL, title: String? = nil, text: String? = nil, captureDate: Date) {
-        guard let subject = reaction.subject(at: address) else { return nil }
+        guard WebURL(address) != nil, let subject = reaction.subject(at: address) else { return nil }
         self.init(
             external: External(reaction: reaction, subject: subject),
             url: subject.address, title: title, text: text, captureDate: captureDate
@@ -82,8 +82,8 @@ public struct ImportedEntry: Sendable, Equatable {
     private init(external: External?, url: URL, title: String?, text: String?, captureDate: Date) {
         self.external = external
         self.url = url
-        self.title = title
-        self.text = text
+        self.title = title?.components(separatedBy: .controlCharacters).joined(separator: " ")
+        self.text = text?.components(separatedBy: CharacterSet.controlCharacters.subtracting(.newlines)).joined(separator: " ")
         self.captureDate = captureDate
         self.canonicalURL = ImportDeduplicator.canonicalURLString(for: url)
     }

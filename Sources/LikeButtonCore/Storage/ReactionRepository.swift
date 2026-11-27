@@ -36,11 +36,29 @@ package struct ReactionRepository: Sendable {
     }
 
     func folder(of reaction: Reaction) -> URL {
-        rootDirectory.appending(path: reaction.folderName, directoryHint: .isDirectory)
+        let invalid = lock.storeLockFile.appending(path: "invalid-reaction")
+        guard VerifiedPath.isComponent(reaction.folderName), !reaction.folderName.hasPrefix(".") else { return invalid }
+        let folder = rootDirectory.appending(path: reaction.folderName, directoryHint: .isDirectory)
+        do {
+            try VerifiedPath.ensureDirectory(folder)
+        } catch let error as POSIXError where error.code == .ENOENT {
+            return folder
+        } catch {
+            #if os(Windows)
+            if !FileManager.default.fileExists(atPath: folder.nativePath) { return folder }
+            #endif
+            return invalid
+        }
+        return folder
     }
 
     func imageFile(of reaction: Reaction) -> URL {
-        folder(of: reaction).appending(path: Self.reactionImageFileName)
+        let file = folder(of: reaction).appending(path: Self.reactionImageFileName)
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: file.nativePath),
+           attributes[.type] as? FileAttributeType != .typeRegular {
+            return lock.storeLockFile.appending(path: "invalid-image")
+        }
+        return file
     }
 
     func reactionRecordFile(in folder: URL) -> URL {
@@ -55,7 +73,7 @@ package struct ReactionRepository: Sendable {
                 return .unavailable
             }
             do {
-                let data = try Data(contentsOf: file)
+                let data = try VerifiedPath.data(file, limit: StoreCodec.maximumTextSize)
                 guard let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionRecord.self, from: data),
                       !record.id.isEmpty
                 else { return .damaged }
@@ -127,7 +145,7 @@ package struct ReactionRepository: Sendable {
                 emoji: emoji,
                 title: title,
                 icon: record?.icon ?? ReactionIcon.suggestion(emoji: emoji, title: title),
-                hasImage: FileManager.default.fileExists(atPath: folder.appending(path: Self.reactionImageFileName).path(percentEncoded: false)),
+                hasImage: (try? FileManager.default.attributesOfItem(atPath: folder.appending(path: Self.reactionImageFileName).nativePath)[.type] as? FileAttributeType) == .typeRegular,
                 folderName: name,
                 externalIdentifier: record?.external
             ))
@@ -146,7 +164,7 @@ package struct ReactionRepository: Sendable {
             FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: reactionOrderFile))
             return []
         }
-        guard let text = try? String(contentsOf: reactionOrderFile, encoding: .utf8) else { return [] }
+        guard let data = try? VerifiedPath.data(reactionOrderFile, limit: StoreCodec.maximumTextSize), let text = String(data: data, encoding: .utf8) else { return [] }
         return text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
@@ -192,7 +210,7 @@ package struct ReactionRepository: Sendable {
     func prepareReactions() throws -> [Reaction] {
         if let reactions = reactionsIfPrepared() { return reactions }
         try lock.ensureNotBeingMoved()
-        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             try reactionsIfPrepared() ?? makeReactionsReady()
         }
@@ -208,11 +226,10 @@ package struct ReactionRepository: Sendable {
     }
 
     func makeReactionsReady() throws -> [Reaction] {
-        let fileManager = FileManager.default
         let folders = reactionFolders()
         if folders.isEmpty {
             for reaction in Reaction.standard {
-                try fileManager.createDirectory(at: folder(of: reaction), withIntermediateDirectories: true)
+                try VerifiedPath.ensureDirectory(folder(of: reaction), create: true)
                 try writeRecord(of: reaction)
             }
             try writeReactionOrder(Reaction.standard.map(\.id))
@@ -241,6 +258,7 @@ package struct ReactionRepository: Sendable {
 
     static func renameFolder(_ folder: URL, to name: String) throws {
         let fileManager = FileManager.default
+        guard VerifiedPath.isComponent(name) else { throw CocoaError(.fileWriteInvalidFileName) }
         let destination = folder.deletingLastPathComponent().appending(path: name, directoryHint: .isDirectory)
         do {
             try fileManager.renameWithoutReplacing(folder, to: destination)
@@ -271,7 +289,7 @@ package struct ReactionRepository: Sendable {
             )
             let createdFolder = folder(of: reaction)
             do {
-                try FileManager.default.createDirectory(at: createdFolder, withIntermediateDirectories: false)
+                try VerifiedPath.createDirectory(createdFolder)
             } catch CocoaError.fileWriteFileExists {
                 throw StoreError.nameTaken(reaction.folderName)
             }
@@ -354,14 +372,14 @@ package struct ReactionRepository: Sendable {
 
     func apply(_ set: ReactionSet, itemCount: (Reaction) -> Int) throws -> ReactionSetChange {
         try lock.ensureNotBeingMoved()
-        try FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             try prepareReactions()
             let change = ReactionSetChange(applying: set, to: reactions(), itemCount: itemCount)
             guard !change.isEmpty else { return change }
             for entry in change.added {
                 do {
-                    try FileManager.default.createDirectory(at: folder(of: entry.reaction), withIntermediateDirectories: false)
+                    try VerifiedPath.createDirectory(folder(of: entry.reaction))
                 } catch CocoaError.fileWriteFileExists {
                     throw StoreError.nameTaken(entry.reaction.folderName)
                 }

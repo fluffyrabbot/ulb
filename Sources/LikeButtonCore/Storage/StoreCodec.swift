@@ -77,19 +77,10 @@ package enum StoreCodec {
     }
 
     static func readUTF8Text(from file: URL, maxBytes: Int) -> String? {
-        guard maxBytes >= 0, let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? handle.close() }
-        do {
-            guard let data = try handle.read(upToCount: maxBytes + 1) else {
-                return ""
-            }
-            if data.count <= maxBytes {
-                return String(data: data, encoding: .utf8)
-            }
-            return decodeUTF8Prefix(data.prefix(maxBytes))
-        } catch {
-            return nil
-        }
+        guard (0..<Int.max).contains(maxBytes), let data = try? VerifiedPath.prefix(file, count: maxBytes + 1)
+        else { return nil }
+        if data.count <= maxBytes { return String(data: data, encoding: .utf8) }
+        return decodeUTF8Prefix(data.prefix(maxBytes))
     }
 
     private static func decodeUTF8Prefix(_ data: Data) -> String? {

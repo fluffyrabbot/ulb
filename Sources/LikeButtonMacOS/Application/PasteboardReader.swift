@@ -31,6 +31,7 @@ enum PasteboardReader {
         return item.types.compactMap { type in
             let isImage = UTType(type.rawValue)?.conforms(to: .image) ?? false
             guard textTypes.contains(type.rawValue) || isImage, let data = item.data(forType: type) else { return nil }
+            guard data.count <= (isImage ? 64 << 20 : 1 << 20) else { return nil }
             return Representation(typeIdentifier: type.rawValue, data: data)
         }
     }
@@ -69,7 +70,8 @@ final class PromisedFiles {
         for receiver in receivers {
             receiver.receivePromisedFiles(atDestination: directory, options: [:], operationQueue: .main) { url, error in
                 MainActor.assumeIsolated {
-                    self.record(error == nil ? url : nil)
+                    let parent = url.deletingLastPathComponent().standardizedFileURL
+                    self.record(error == nil && parent == directory.standardizedFileURL ? url : nil)
                 }
             }
         }

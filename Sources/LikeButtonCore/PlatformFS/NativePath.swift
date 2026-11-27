@@ -31,7 +31,9 @@ extension URL {
     #if os(Windows)
     /// Calls `body` with the path as Windows' own calls take it: UTF-16 ending with a zero.
     package func withWindowsPath<Result>(_ body: (UnsafePointer<UInt16>) throws -> Result) rethrows -> Result {
-        try nativePath.withCString(encodedAs: UTF16.self, body)
+        var path = nativePath
+        while path.count > 3 && path.hasSuffix("\\") { path.removeLast() }
+        return try path.withCString(encodedAs: UTF16.self, body)
     }
     #endif
 
@@ -39,7 +41,7 @@ extension URL {
     /// and rethrowing any other I/O or permission error.
     package func dataIfPresent() throws -> Data? {
         do {
-            return try Data(contentsOf: self)
+            return try VerifiedPath.data(self, limit: 16 * 1024 * 1024)
         } catch {
             if Self.isMissingFileError(error) { return nil }
             throw error

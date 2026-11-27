@@ -23,6 +23,7 @@ package enum UniqueNameAllocator {
     ) throws -> URL {
         for number in 1...maximumAttempts {
             let name = fileName(stem: stem, copyNumber: number, fileExtension: fileExtension)
+            guard VerifiedPath.isComponent(name) else { throw CocoaError(.fileWriteInvalidFileName) }
             let destination = folder.appending(path: name)
             do {
                 try FileCoordination.coordinateMove(from: file, to: destination, coordinate: coordinate) { source, target in
@@ -36,6 +37,7 @@ package enum UniqueNameAllocator {
         for _ in 0..<16 {
             let suffix = " \(UUID().uuidString.prefix(8).lowercased())"
             let name = PortableFileName.name(stem: stem, suffix: suffix, fileExtension: fileExtension)
+            guard VerifiedPath.isComponent(name) else { throw CocoaError(.fileWriteInvalidFileName) }
             let destination = folder.appending(path: name)
             do {
                 try FileCoordination.coordinateMove(from: file, to: destination, coordinate: coordinate) { source, target in

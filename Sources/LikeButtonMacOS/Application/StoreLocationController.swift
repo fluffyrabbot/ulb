@@ -16,6 +16,7 @@ enum StoreLocationChange: Equatable {
     /// an item or a reaction; the store is offered a folder of its own inside it.
     case holdsOtherFiles(proposed: URL)
     /// The folder chosen holds a store already, which is used as it is.
+    case unsafeDirectory
     case existingStore(URL)
     /// The folder chosen holds nothing: the items can be moved into it, or a new
     /// store made there.
@@ -24,6 +25,7 @@ enum StoreLocationChange: Equatable {
     static func of(chosen: URL, current: URL) -> StoreLocationChange {
         let chosenPath = StoreLocation.comparablePath(of: chosen)
         let currentPath = StoreLocation.comparablePath(of: current)
+        guard StoreLocation.isSelectableDirectory(chosen) else { return .unsafeDirectory }
         if chosenPath == currentPath { return .unchanged }
         if chosenPath.hasPrefix(currentPath + "/") { return .insideStore }
         switch StoreFolderContents.of(chosen) {
@@ -97,6 +99,8 @@ final class StoreLocationController {
 
     private func apply(_ chosen: URL) {
         switch StoreLocationChange.of(chosen: chosen, current: directory) {
+        case .unsafeDirectory:
+            StoreFolderPanel.tell("That folder cannot hold the store.", "Choose a writable folder outside system directories and symbolic links.")
         case .unchanged:
             return
         case .insideStore:
@@ -107,7 +111,7 @@ final class StoreLocationController {
         case .holdsOtherFiles(let proposed):
             guard StoreFolderPanel.confirmsFolderInside(chosen, proposed: proposed) else { return }
             do {
-                try FileManager.default.createDirectory(at: proposed, withIntermediateDirectories: true)
+                try StoreLocation.createStoreDirectory(proposed)
             } catch {
                 StoreFolderPanel.tell("The folder could not be made.", error.localizedDescription)
                 return
@@ -122,13 +126,13 @@ final class StoreLocationController {
             apply(proposed)
         case .existingStore(let store):
             guard StoreFolderPanel.confirmsExistingStore(store, current: displayedPath) else { return }
-            keepAndSwitch(store)
+            keepAndSwitch(store, expecting: .store)
         case .empty(let destination):
             switch StoreFolderPanel.choiceForEmptyFolder(destination, current: displayedPath) {
             case .move:
                 move(to: destination)
             case .startEmpty:
-                keepAndSwitch(destination)
+                keepAndSwitch(destination, expecting: .empty)
             case .cancel:
                 return
             }
@@ -136,7 +140,11 @@ final class StoreLocationController {
     }
 
     /// Notes `destination` as the store's folder and switches the running application to it.
-    private func keepAndSwitch(_ destination: URL) {
+    private func keepAndSwitch(_ destination: URL, expecting contents: StoreFolderContents) {
+        guard StoreLocation.isSelectableDirectory(destination), StoreFolderContents.of(destination) == contents else {
+            StoreFolderPanel.tell("That folder changed while it was being selected.", "Choose the folder again.")
+            return
+        }
         do {
             try setting.keep(destination)
         } catch {
@@ -174,7 +182,7 @@ final class StoreLocationController {
                 Self.logger.error("The store could not be moved: \(String(describing: error), privacy: .public)")
                 StoreFolderPanel.tell(
                     "Your items could not be moved.",
-                    "They are still in \(displayedPath). \(error.localizedDescription)"
+                    "\(error.localizedDescription)"
                 )
             }
         }
@@ -254,9 +262,13 @@ enum StoreFolderPanel {
                 if case .found(let directory) = setting.resolve() { return directory }
             case .alertSecondButtonReturn:
                 guard let chosen = chosenFolder(startingAt: nil) else { continue }
+                guard StoreLocation.isSelectableDirectory(chosen) else { tell("Choose another folder.", "This location cannot hold the store."); continue }
                 var directory = chosen
                 if case .holdsOtherFiles(let proposed) = StoreLocationChange.of(chosen: chosen, current: missing) {
                     guard confirmsFolderInside(chosen, proposed: proposed) else { continue }
+                    do { try StoreLocation.createStoreDirectory(proposed) }
+                    catch { tell("The folder could not be made.", error.localizedDescription); continue }
+                    guard StoreLocation.isSelectableDirectory(proposed), StoreFolderContents.of(proposed) != .other else { continue }
                     directory = proposed
                 }
                 do {

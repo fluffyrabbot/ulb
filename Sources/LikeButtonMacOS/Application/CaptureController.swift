@@ -142,7 +142,12 @@ final class CaptureController {
         // image bytes the same drag also carries.
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "LikeButtonPromises-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch {
+            saveDidFail(SaveFailure(reaction: reaction, failedCount: receivers.count, captureCount: receivers.count, error: error))
+            return Task { [] }
+        }
         let promised = PromisedFiles(receivers: receivers, directory: directory)
         return Task {
             let files = await promised.urls()

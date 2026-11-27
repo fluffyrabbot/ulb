@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#elseif os(Windows)
+import CWindowsSystem
+#endif
+
+enum VerifiedPath {
+    static func isComponent(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
+            && !name.contains("\\") && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
+    }
+
+    static func validate(_ url: URL) throws {
+        guard url.isFileURL, ["", "localhost"].contains(url.host()?.lowercased() ?? ""),
+              !url.pathComponents.contains(".."), !url.pathComponents.contains("."),
+              !url.path(percentEncoded: false).unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+        else { throw CocoaError(.fileReadInvalidFileName) }
+    }
+
+    #if !os(Windows)
+    static var systemError: POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+
+    static func directory(_ url: URL, create: Bool = false, readable: Bool = false) throws -> Int32 {
+        try validate(url)
+        var parts = Array(url.pathComponents.dropFirst())
+        #if canImport(Darwin)
+        let access: Int32 = readable ? O_RDONLY : O_SEARCH
+        // These system-owned aliases are how Foundation spells temporary paths.
+        if let first = parts.first, ["tmp", "var", "etc"].contains(first) { parts.insert("private", at: 0) }
+        if !create {
+            let descriptor = open("/" + parts.joined(separator: "/"), access | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
+            guard descriptor >= 0 else { throw systemError }
+            return descriptor
+        }
+        let flags = access | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        #else
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        #endif
+        var current = open("/", flags)
+        guard current >= 0 else { throw systemError }
+        for part in parts {
+            var next = openat(current, part, flags)
+            if next < 0 && errno == ENOENT && create {
+                if mkdirat(current, part, 0o700) == 0 || errno == EEXIST {
+                    next = openat(current, part, flags)
+                }
+            }
+            let failure = next < 0 ? systemError : nil
+            close(current)
+            if let failure { throw failure }
+            current = next
+        }
+        return current
+    }
+
+    static func openFile(_ url: URL, flags: Int32 = O_RDONLY, allowDirectory: Bool = false) throws -> Int32 {
+        try validate(url)
+        let parent = try directory(url.deletingLastPathComponent(), create: flags & O_CREAT != 0)
+        defer { close(parent) }
+        let name = url.lastPathComponent
+        let options = flags | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC
+        var descriptor = openat(parent, name, options, 0o600)
+        // A competing creator can change the name during the kernel's no-follow lookup.
+        if descriptor < 0 && errno == ENOENT && flags & O_CREAT != 0 {
+            descriptor = openat(parent, name, options, 0o600)
+        }
+        guard descriptor >= 0 else { throw systemError }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0,
+              info.st_mode & S_IFMT == S_IFREG || (allowDirectory && info.st_mode & S_IFMT == S_IFDIR)
+        else {
+            close(descriptor)
+            throw POSIXError(.EINVAL)
+        }
+        return descriptor
+    }
+    #endif
+
+    static func ensureDirectory(_ url: URL, create: Bool = false) throws {
+        #if os(Windows)
+        try validate(url)
+        guard url.withWindowsPath({ windows_ensure_directory($0, create ? 1 : 0) }) != 0 else { throw CocoaError(.fileReadInvalidFileName) }
+        #else
+        close(try directory(url, create: create))
+        #endif
+    }
+
+    static func createDirectory(_ url: URL) throws {
+        try validate(url)
+        #if os(Windows)
+        try ensureDirectory(url.deletingLastPathComponent())
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        #else
+        let parent = try directory(url.deletingLastPathComponent())
+        defer { close(parent) }
+        guard mkdirat(parent, url.lastPathComponent, 0o700) == 0 else {
+            if errno == EEXIST { throw CocoaError(.fileWriteFileExists) }
+            throw systemError
+        }
+        #endif
+    }
+
+    static func write(_ data: Data, to url: URL) throws {
+        try validate(url)
+        #if os(Windows)
+        try ensureDirectory(url.deletingLastPathComponent())
+        try data.write(to: url, options: .atomic)
+        #else
+        let parent = try directory(url.deletingLastPathComponent())
+        defer { close(parent) }
+        let temporary = ".writing-" + UUID().uuidString
+        let descriptor = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw systemError }
+        defer { unlinkat(parent, temporary, 0) }
+        let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        try output.write(contentsOf: data)
+        try output.close()
+        guard renameat(parent, temporary, parent, url.lastPathComponent) == 0 else { throw systemError }
+        #endif
+    }
+
+    static func copyEntry(_ source: URL, to destination: URL) throws {
+        try validate(source)
+        try validate(destination)
+        if (try? ensureDirectory(source)) != nil {
+            try createDirectory(destination)
+            #if os(Windows)
+            let names = try FileManager.default.contentsOfDirectory(atPath: source.nativePath)
+            #else
+            let descriptor = try directory(source, readable: true)
+            guard let stream = fdopendir(descriptor) else {
+                let error = systemError
+                close(descriptor)
+                throw error
+            }
+            defer { closedir(stream) }
+            var names: [String] = []
+            while true {
+                errno = 0
+                guard let entry = readdir(stream) else {
+                    if errno != 0 { throw systemError }
+                    break
+                }
+                guard let name = withUnsafeBytes(of: &entry.pointee.d_name, {
+                    String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+                }) else { throw CocoaError(.fileReadInvalidFileName) }
+                if name != "." && name != ".." { names.append(name) }
+            }
+            #endif
+            for name in names {
+                guard isComponent(name) else { throw CocoaError(.fileReadInvalidFileName) }
+                try copyEntry(source.appending(path: name), to: destination.appending(path: name))
+            }
+            #if canImport(Darwin)
+            let target = try directory(destination, readable: true)
+            defer { close(target) }
+            guard fcopyfile(descriptor, target, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else { throw systemError }
+            #endif
+            return
+        }
+        #if os(Windows)
+        let status = source.withWindowsPath { sourcePath in
+            destination.withWindowsPath { windows_copy_regular_file(sourcePath, $0) }
+        }
+        guard status == 0 else { throw CocoaError(.fileWriteUnknown) }
+        #else
+        let input = try reader(source)
+        defer { try? input.close() }
+        let descriptor = try openFile(destination, flags: O_CREAT | O_EXCL | O_WRONLY)
+        let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        #if canImport(Darwin)
+        guard fcopyfile(input.fileDescriptor, output.fileDescriptor, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 else {
+            throw systemError
+        }
+        #else
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+        }
+        var info = stat()
+        guard fstat(input.fileDescriptor, &info) == 0, fchmod(output.fileDescriptor, info.st_mode & 0o777) == 0
+        else { throw systemError }
+        let times = [info.st_atim, info.st_mtim]
+        guard futimens(output.fileDescriptor, times) == 0 else { throw systemError }
+        #endif
+        try output.close()
+        #endif
+    }
+
+    static func removeFile(_ url: URL) throws {
+        try validate(url)
+        #if os(Windows)
+        guard url.withWindowsPath({ windows_remove_file($0) }) != 0 else { throw CocoaError(.fileWriteUnknown) }
+        #else
+        let parent = try directory(url.deletingLastPathComponent())
+        defer { close(parent) }
+        guard unlinkat(parent, url.lastPathComponent, 0) == 0 else { throw systemError }
+        #endif
+    }
+
+    static func removeTree(_ url: URL) throws {
+        try validate(url)
+        #if os(Windows)
+        try ensureDirectory(url.deletingLastPathComponent())
+        try FileManager.default.removeItem(at: url)
+        #else
+        let parent = try directory(url.deletingLastPathComponent())
+        defer { close(parent) }
+        try removeEntry(url.lastPathComponent, in: parent)
+        #endif
+    }
+
+    #if !os(Windows)
+    private static func removeEntry(_ name: String, in parent: Int32) throws {
+        guard isComponent(name) else { throw CocoaError(.fileWriteInvalidFileName) }
+        var before = stat()
+        guard fstatat(parent, name, &before, AT_SYMLINK_NOFOLLOW) == 0 else { throw systemError }
+        if before.st_mode & S_IFMT == S_IFDIR {
+            let descriptor = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard descriptor >= 0 else { throw systemError }
+            guard let stream = fdopendir(descriptor) else {
+                let error = systemError
+                close(descriptor)
+                throw error
+            }
+            defer { closedir(stream) }
+            var opened = stat()
+            guard fstat(descriptor, &opened) == 0, opened.st_dev == before.st_dev, opened.st_ino == before.st_ino
+            else { throw POSIXError(.ESTALE) }
+            while let entry = readdir(stream) {
+                let child = withUnsafeBytes(of: &entry.pointee.d_name) {
+                    String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+                }
+                guard let child else { throw CocoaError(.fileReadInvalidFileName) }
+                if child != "." && child != ".." { try removeEntry(child, in: descriptor) }
+            }
+            guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw systemError }
+        } else {
+            guard unlinkat(parent, name, 0) == 0 else { throw systemError }
+        }
+    }
+    #endif
+
+    static func removeEmptyDirectory(_ url: URL) {
+        #if os(Windows)
+        url.withWindowsPath { windows_remove_empty_directory($0) }
+        #else
+        guard let parent = try? directory(url.deletingLastPathComponent()) else { return }
+        defer { close(parent) }
+        _ = unlinkat(parent, url.lastPathComponent, AT_REMOVEDIR)
+        #endif
+    }
+
+    static func reader(_ url: URL) throws -> FileHandle {
+        #if os(Windows)
+        try validate(url)
+        let descriptor = url.withWindowsPath { windows_open_regular_file($0) }
+        if descriptor == -2 { throw CocoaError(.fileReadNoSuchFile) }
+        guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
+        #else
+        let descriptor = try openFile(url)
+        #endif
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    }
+
+    static func prefix(_ url: URL, count: Int) throws -> Data {
+        #if os(Windows)
+        let handle = try reader(url)
+        defer { try? handle.close() }
+        return try handle.read(upToCount: count) ?? Data()
+        #else
+        let descriptor = try openFile(url)
+        defer { close(descriptor) }
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: min(count, 16 * 1024))
+        while result.count < count {
+            let requested = min(count - result.count, buffer.count)
+            let size = read(descriptor, &buffer, requested)
+            if size == 0 { break }
+            if size < 0 {
+                if errno == EINTR { continue }
+                throw systemError
+            }
+            result.append(contentsOf: buffer.prefix(size))
+        }
+        return result
+        #endif
+    }
+
+    static func data(_ url: URL, limit: Int) throws -> Data {
+        let data = try prefix(url, count: limit + 1)
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        return data
+    }
+}

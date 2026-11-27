@@ -27,19 +27,17 @@ extension FileManager {
         if status == WINDOWS_SYSTEM_EXISTS { throw POSIXError(.EEXIST) }
         if status != 0 { throw POSIXError(.EIO) }
         #else
-        let result = source.withUnsafeFileSystemRepresentation { from -> Int32 in
-            destination.withUnsafeFileSystemRepresentation { to -> Int32 in
-                guard let from, let to else {
-                    errno = EINVAL
-                    return -1
-                }
-                #if canImport(Darwin)
-                return renamex_np(from, to, UInt32(RENAME_EXCL))
-                #else
-                return linux_rename_without_replacing(from, to)
-                #endif
-            }
-        }
+        let sourceParent = try VerifiedPath.directory(source.deletingLastPathComponent())
+        defer { close(sourceParent) }
+        let targetParent = try VerifiedPath.directory(destination.deletingLastPathComponent())
+        defer { close(targetParent) }
+        guard VerifiedPath.isComponent(source.lastPathComponent), VerifiedPath.isComponent(destination.lastPathComponent)
+        else { throw POSIXError(.EINVAL) }
+        #if canImport(Darwin)
+        let result = renameatx_np(sourceParent, source.lastPathComponent, targetParent, destination.lastPathComponent, UInt32(RENAME_EXCL))
+        #else
+        let result = linux_rename_without_replacing(sourceParent, source.lastPathComponent, targetParent, destination.lastPathComponent)
+        #endif
         if result != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         #endif
     }

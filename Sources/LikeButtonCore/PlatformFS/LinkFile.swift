@@ -10,6 +10,7 @@ import Foundation
 /// both forms are read on every platform, so a store carried from one to another keeps
 /// its links.
 enum LinkFile {
+    private static let appleDeclaration = #"<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">"#
     static let propertyListExtension = "webloc"
     static let internetShortcutExtension = "url"
     static let maximumFileSize = 64 * 1024
@@ -44,12 +45,13 @@ enum LinkFile {
 
     /// Whether files with this extension, in any case, are read as links.
     static func isLink(filenameExtension: String) -> Bool {
-        [propertyListExtension, internetShortcutExtension].contains(filenameExtension.lowercased())
+        [propertyListExtension, internetShortcutExtension, "desktop"].contains(filenameExtension.lowercased())
     }
 
     /// The contents of a new link file, in the form `filenameExtension` names, carrying
     /// native top-level provenance keys when encoded as `.webloc`.
     static func contents(linkingTo url: URL, record: StoreCodec.Record? = nil) throws -> Data {
+        guard allowedTargetURL(from: url.absoluteString) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
         #if canImport(Darwin)
         var plist: [String: String] = ["URL": url.absoluteString]
         if let record {
@@ -69,15 +71,27 @@ enum LinkFile {
                 plist[ProvenanceKey.applicationName] = applicationName
             }
         }
-        return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        guard plist.values.allSatisfy({ value in
+            value.unicodeScalars.allSatisfy { scalar in
+                switch scalar.value {
+                case 9, 10, 13, 0x20...0xD7FF, 0xE000...0xFFFD, 0x10000...0x10FFFF: true
+                default: false
+                }
+            }
+        }) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
+        let xml = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let data = Data(String(decoding: xml, as: UTF8.self).replacingOccurrences(of: appleDeclaration, with: "").utf8)
+        guard data.count <= maximumFileSize else { throw CocoaError(.fileWriteOutOfSpace) }
+        return data
         #else
-        return internetShortcut(linkingTo: url)
+        return try internetShortcut(linkingTo: url)
         #endif
     }
 
     /// An Internet shortcut: an `InternetShortcut` section whose `URL` key is the address.
-    static func internetShortcut(linkingTo url: URL) -> Data {
-        Data("[InternetShortcut]\r\nURL=\(url.absoluteString)\r\n".utf8)
+    static func internetShortcut(linkingTo url: URL) throws -> Data {
+        guard allowedTargetURL(from: url.absoluteString) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        return Data("[InternetShortcut]\r\nURL=\(url.absoluteString)\r\n".utf8)
     }
 
     /// Reads a link file's URL and any embedded `.webloc` provenance metadata in one bounded pass.
@@ -86,16 +100,16 @@ enum LinkFile {
         switch fileExtension {
         case propertyListExtension:
             guard let data = readBoundedData(from: file),
-                  let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                  let list = propertyList(data),
                   let address = list["URL"] as? String,
                   let target = allowedTargetURL(from: address)
             else { return nil }
             let (provenance, captureDate) = readMetadata(from: list)
             return Contents(url: target, provenance: provenance, captureDate: captureDate)
-        case internetShortcutExtension:
+        case internetShortcutExtension, "desktop":
             guard let data = readBoundedData(from: file),
                   let text = String(data: data, encoding: .utf8),
-                  let address = INIParser.value(forKey: "URL", inSection: "InternetShortcut", of: text),
+                  let address = shortcutAddress(text, desktop: fileExtension == "desktop"),
                   let target = allowedTargetURL(from: address)
             else { return nil }
             return Contents(url: target, provenance: nil, captureDate: nil)
@@ -105,17 +119,62 @@ enum LinkFile {
     }
 
     private static func readBoundedData(from file: URL) -> Data? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: maximumFileSize + 1),
-              data.count <= maximumFileSize
-        else { return nil }
-        return data
+        try? VerifiedPath.data(file, limit: maximumFileSize)
+    }
+
+    private static func propertyList(_ data: Data) -> [String: Any]? {
+        var input = data
+        if !data.starts(with: Data("bplist00".utf8)) {
+            guard var xml = String(data: data, encoding: .utf8), !xml.contains("\0"),
+                  xml.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<")
+            else { return nil }
+            // Strip Apple's inert header before parsing legacy Finder shortcuts.
+            xml = xml.replacingOccurrences(of: appleDeclaration, with: "")
+            guard !xml.localizedCaseInsensitiveContains("<!DOCTYPE"),
+                  !xml.localizedCaseInsensitiveContains("<!ENTITY")
+            else { return nil }
+            input = Data(xml.utf8)
+        }
+        return try? PropertyListSerialization.propertyList(from: input, options: [], format: nil) as? [String: Any]
+    }
+
+    private static func shortcutAddress(_ text: String, desktop: Bool) -> String? {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let section = desktop ? "[desktop entry]" : "[internetshortcut]"
+        var found = false
+        var address: String?
+        var isLink = !desktop
+        for line in normalized.components(separatedBy: "\n") {
+            guard line.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            let field = line.trimmingCharacters(in: .whitespaces)
+            if field.hasPrefix("[") {
+                if found { return nil }
+                found = field.lowercased() == section
+            } else if found && !field.isEmpty {
+                let pair = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                guard pair.count == 2 else { return nil }
+                switch pair[0].trimmingCharacters(in: .whitespaces).lowercased() {
+                case "url":
+                    guard address == nil else { return nil }
+                    address = String(pair[1])
+                case "type" where desktop:
+                    guard !isLink, pair[1] == "Link" else { return nil }
+                    isLink = true
+                case "idlist", "iconindex":
+                    guard !desktop, address == nil else { return nil }
+                case "name", "comment", "icon": guard desktop else { return nil }
+                default: return nil
+                }
+            }
+        }
+        return isLink ? address : nil
     }
 
     /// Permits `http`/`https` web addresses and local-only `file:` references (for dropped folders),
     /// rejecting dangerous custom schemes (`ssh:`, `smb:`, `vnc:`, `javascript:`) and UNC remote file hosts.
     static func allowedTargetURL(from raw: String) -> URL? {
+        guard raw.rangeOfCharacter(from: .controlCharacters) == nil,
+              raw.removingPercentEncoding?.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         if let web = WebURL(string: raw, maximumByteLength: maximumURLByteLength, trimWhitespace: true)?.url {
             return web
         }
@@ -124,7 +183,9 @@ enum LinkFile {
               let url = URL(string: trimmed), url.isFileURL
         else { return nil }
         let host = url.host(percentEncoded: false)?.lowercased() ?? ""
-        guard host.isEmpty || host == "localhost" else { return nil }
+        let path = url.path(percentEncoded: false)
+        guard host.isEmpty || host == "localhost", path.hasPrefix("/"), !path.hasPrefix("//"),
+              !path.contains("\\") else { return nil }
         return url
     }
 

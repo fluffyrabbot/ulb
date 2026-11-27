@@ -4,6 +4,55 @@ import Foundation
 
 /// Reads the entries of a bookmarks file or of a site's export of one's reactions.
 public enum ArchiveImporter: Sendable {
+    package static let maximumBytes = 16 * 1024 * 1024
+    static let maximumRecords = 50_000
+
+    package static func readFile(_ url: URL) throws -> Data {
+        try VerifiedPath.data(url, limit: maximumBytes)
+    }
+
+    fileprivate static func checkSize(_ data: Data) throws {
+        guard data.count <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
+    }
+
+    fileprivate static func checkRecords(_ count: Int) throws {
+        guard count <= maximumRecords else { throw ArchiveImportError.malformedArchive("Too many records.") }
+    }
+
+    private static func validJSONStructure(_ data: Data) -> Bool {
+        var quoted = false
+        var escaped = false
+        var depth = 0
+        var separators = 0
+        for byte in data {
+            if quoted {
+                if escaped { escaped = false }
+                else if byte == 92 { escaped = true }
+                else if byte == 34 { quoted = false }
+            } else {
+                switch byte {
+                case 34: quoted = true
+                case 91, 123:
+                    depth += 1
+                    if depth > 64 { return false }
+                case 93, 125:
+                    depth -= 1
+                    if depth < 0 { return false }
+                case 44:
+                    separators += 1
+                    if separators > maximumRecords * 32 { return false }
+                default: break
+                }
+            }
+        }
+        return depth == 0 && !quoted
+    }
+
+    fileprivate static func json(_ data: Data) throws -> Any {
+        guard validJSONStructure(data) else { throw ArchiveImportError.malformedArchive("Invalid or excessive JSON nesting or size.") }
+        return try JSONSerialization.jsonObject(with: data)
+    }
+
     /// - Parameter defaultDate: the date of an entry whose record gives none.
     public static func parse(
         _ data: Data,
@@ -23,6 +72,7 @@ public enum ArchiveImporter: Sendable {
     }
 
     public static func detectFormat(fileName: String, data: Data) -> ArchiveImportFormat? {
+        guard data.count <= maximumBytes else { return nil }
         let lower = fileName.lowercased()
         if lower.hasSuffix(".html") || lower.hasSuffix(".htm") {
             return .bookmarksHTML
@@ -49,7 +99,7 @@ public enum ArchiveImporter: Sendable {
                 return .githubStarsJSON
             }
         }
-        if let json = try? JSONSerialization.jsonObject(with: data) {
+        if let json = try? ArchiveImporter.json(data) {
             if let dict = json as? [String: Any], dict["feed"] != nil || dict["records"] != nil {
                 return .blueskyLikesJSON
             }
@@ -80,6 +130,7 @@ public enum NetscapeBookmarkParser: Sendable {
         pattern: #"<a\b((?:"[^"]*"|'[^']*'|[^'">])*)>(.*?)</a>"#,
         options: [.caseInsensitive, .dotMatchesLineSeparators]
     )
+    private static let folderTag = try! NSRegularExpression(pattern: #"<(/?)DL\b[^>]*>"#, options: [.caseInsensitive])
     private static let hrefExpression = try! NSRegularExpression(
         pattern: #"\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#,
         options: [.caseInsensitive]
@@ -95,17 +146,31 @@ public enum NetscapeBookmarkParser: Sendable {
 
     /// The file's links to web pages; a link to anything else, as a bookmarklet, is left out.
     public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
+        try ArchiveImporter.checkSize(data)
         guard let html = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
         let nsHTML = html as NSString
-        let matches = anchorExpression.matches(in: html, range: NSRange(location: 0, length: nsHTML.length))
+        let range = NSRange(location: 0, length: nsHTML.length)
+        var depth = 0
+        folderTag.enumerateMatches(in: html, range: range) { match, _, stop in
+            guard let match else { return }
+            depth = match.range(at: 1).length == 0 ? depth + 1 : max(0, depth - 1)
+            if depth > 64 { stop.pointee = true }
+        }
+        guard depth <= 64 else { throw ArchiveImportError.malformedArchive("Excessive bookmark folder nesting.") }
+        var matches: [NSTextCheckingResult] = []
+        anchorExpression.enumerateMatches(in: html, range: range) { match, _, stop in
+            if let match { matches.append(match) }
+            if matches.count > ArchiveImporter.maximumRecords { stop.pointee = true }
+        }
         var archive = ParsedArchive()
+        try ArchiveImporter.checkRecords(matches.count)
         for match in matches {
             let attrs = nsHTML.substring(with: match.range(at: 1))
             let rawTitle = nsHTML.substring(with: match.range(at: 2))
             guard let rawHref = attributeValue(matching: hrefExpression, in: attrs),
-                  let url = WebURL(string: unescapeHTML(rawHref), trimWhitespace: true)?.url
+                  let url = WebURL(string: unescapeHTML(rawHref), maximumByteLength: LinkFile.maximumURLByteLength, trimWhitespace: true)?.url
             else {
                 archive.leftOutCount += 1
                 continue
@@ -113,7 +178,7 @@ public enum NetscapeBookmarkParser: Sendable {
 
             let captureDate: Date
             if let rawAddDate = attributeValue(matching: addDateExpression, in: attrs),
-               let seconds = Double(rawAddDate)
+               let seconds = Double(rawAddDate), abs(seconds) < 9e15
             {
                 captureDate = Date(timeIntervalSince1970: seconds)
             } else {
@@ -182,6 +247,7 @@ public enum XLikeArchiveParser: Sendable {
     /// which the post's number says; a post numbered before X numbered them by time is
     /// dated `defaultDate`.
     public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
+        try ArchiveImporter.checkSize(data)
         guard var raw = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
@@ -192,13 +258,14 @@ public enum XLikeArchiveParser: Sendable {
                 raw.removeLast()
             }
         }
-        guard let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)),
+        guard let object = try? ArchiveImporter.json(Data(raw.utf8)),
               let array = object as? [[String: Any]]
         else {
             throw ArchiveImportError.malformedArchive("Expected X likes JSON array.")
         }
 
         var archive = ParsedArchive()
+        try ArchiveImporter.checkRecords(array.count)
         for element in array {
             let payload = (element["like"] as? [String: Any]) ?? element
             let postNumber = (payload["tweetId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -237,16 +304,18 @@ public enum XLikeArchiveParser: Sendable {
 /// without the date of each star (`application/vnd.github.star+json`).
 public enum GitHubStarsParser: Sendable {
     public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
+        try ArchiveImporter.checkSize(data)
         guard let _ = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
-        guard let object = try? JSONSerialization.jsonObject(with: data),
+        guard let object = try? ArchiveImporter.json(data),
               let array = object as? [[String: Any]]
         else {
             throw ArchiveImportError.malformedArchive("Expected GitHub stars JSON array.")
         }
 
         var archive = ParsedArchive()
+        try ArchiveImporter.checkRecords(array.count)
         for element in array {
             let repo = (element["repo"] as? [String: Any]) ?? element
             let fullName = (repo["full_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -273,15 +342,17 @@ public enum GitHubStarsParser: Sendable {
 /// `com.atproto.repo.listRecords` gives it.
 public enum BlueskyLikesParser: Sendable {
     public static func parse(_ data: Data, defaultDate: Date = Date()) throws -> ParsedArchive {
+        try ArchiveImporter.checkSize(data)
         guard let _ = String(data: data, encoding: .utf8) else {
             throw ArchiveImportError.invalidEncoding
         }
-        guard let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        guard let dict = (try? ArchiveImporter.json(data)) as? [String: Any] else {
             throw ArchiveImportError.malformedArchive("Expected Bluesky likes JSON object.")
         }
 
         var archive = ParsedArchive()
         if let feed = dict["feed"] as? [[String: Any]] {
+            try ArchiveImporter.checkRecords(feed.count)
             for item in feed {
                 guard let post = item["post"] as? [String: Any],
                       let uri = post["uri"] as? String,
@@ -313,6 +384,7 @@ public enum BlueskyLikesParser: Sendable {
         }
 
         if let records = dict["records"] as? [[String: Any]] {
+            try ArchiveImporter.checkRecords(records.count)
             for record in records {
                 let value = record["value"] as? [String: Any]
                 let subject = value?["subject"] as? [String: Any]

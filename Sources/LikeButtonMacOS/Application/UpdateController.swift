@@ -19,9 +19,10 @@ public struct UpdateConfiguration: Equatable, Sendable {
     public static func validFeedURL(from raw: String?) -> URL? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty,
-              !trimmed.contains("$("),
+              !trimmed.contains("$("), trimmed.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
               let url = URL(string: trimmed),
               url.scheme?.lowercased() == "https",
+              url.user == nil, url.password == nil,
               let host = url.host,
               !host.isEmpty
         else { return nil }

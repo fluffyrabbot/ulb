@@ -45,9 +45,9 @@ enum ExtendedAttribute {
     }
 
     static func set(_ name: String, to data: Data, on file: URL) throws {
+        guard data.count <= maximumSize else { throw Failure.lackOfRoom }
         let name = platformName(name)
         #if os(Windows)
-        guard data.count <= maximumSize else { throw Failure.lackOfRoom }
         let status = data.withUnsafeBytes { bytes in
             file.withWindowsPath { path in
                 name.withCString(encodedAs: UTF16.self) { name in
@@ -61,15 +61,16 @@ enum ExtendedAttribute {
         default: throw Failure.other(status)
         }
         #else
+        let descriptor: Int32
+        do { descriptor = try VerifiedPath.openFile(file, allowDirectory: true) }
+        catch let error as POSIXError { throw Failure.other(error.code.rawValue) }
+        defer { close(descriptor) }
         let result = data.withUnsafeBytes { bytes in
-            file.withUnsafeFileSystemRepresentation { path -> Int32 in
-                guard let path else { return -1 }
-                #if canImport(Darwin)
-                return setxattr(path, name, bytes.baseAddress, bytes.count, 0, XATTR_NOFOLLOW)
-                #else
-                return lsetxattr(path, name, bytes.baseAddress, bytes.count, 0)
-                #endif
-            }
+            #if canImport(Darwin)
+            fsetxattr(descriptor, name, bytes.baseAddress, bytes.count, 0, 0)
+            #else
+            fsetxattr(descriptor, name, bytes.baseAddress, bytes.count, 0)
+            #endif
         }
         guard result != 0 else { return }
         let number = errno
@@ -97,13 +98,14 @@ enum ExtendedAttribute {
             }
         }
         #else
-        return file.withUnsafeFileSystemRepresentation { path -> Data? in
-            guard let path else { return nil }
+        guard let descriptor = try? VerifiedPath.openFile(file, allowDirectory: true) else { return nil }
+        defer { close(descriptor) }
+        do {
             func read(into buffer: UnsafeMutableRawPointer?, _ size: Int) -> Int {
                 #if canImport(Darwin)
-                getxattr(path, name, buffer, size, 0, XATTR_NOFOLLOW)
+                fgetxattr(descriptor, name, buffer, size, 0, 0)
                 #else
-                lgetxattr(path, name, buffer, size)
+                fgetxattr(descriptor, name, buffer, size)
                 #endif
             }
             return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: fastBufferSize) { buffer -> Data? in
@@ -210,6 +212,7 @@ enum WhereFrom {
     /// What Windows keeps on a file that came from the internet: the zone it came from,
     /// then the page that referred to it and the address of the content itself.
     static func zoneIdentifier(_ addresses: [String]) -> String {
+        guard addresses.allSatisfy({ $0.rangeOfCharacter(from: .controlCharacters) == nil }) else { return "" }
         var lines = ["[ZoneTransfer]", "ZoneId=\(internetZone)"]
         if let page = addresses.dropFirst().first { lines.append("ReferrerUrl=\(page)") }
         if let content = addresses.first { lines.append("HostUrl=\(content)") }

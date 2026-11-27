@@ -219,7 +219,7 @@ final class ArchiveSettingsController {
         lastImportReport = nil
         selectedFileURL = url
         do {
-            let data = try Data(contentsOf: url)
+            let data = try ArchiveImporter.readFile(url)
             if let detected = ArchiveImporter.detectFormat(fileName: url.lastPathComponent, data: data) {
                 selectedFormat = detected
             }
@@ -244,7 +244,7 @@ final class ArchiveSettingsController {
             onResumeWatcher(shouldFlushWatcher)
         }
         do {
-            let data = try Data(contentsOf: url)
+            let data = try ArchiveImporter.readFile(url)
             let archive = try ArchiveImporter.parse(data, format: selectedFormat)
             lastImportReport = try ArchiveImportCoordinator().run(archive, in: store)
             previewReport = nil
@@ -278,6 +278,7 @@ final class ArchiveSettingsController {
         let copyMedia = self.copyMediaOnExport
         do {
             let report = try await Task.detached(priority: .userInitiated) {
+                try StoreLocation.prepareExportDirectory(destination, outside: store.rootDirectory)
                 let snapshot = store.snapshot(preparing: false)
                 return try markdownExport.exportVault(
                     snapshot: snapshot,

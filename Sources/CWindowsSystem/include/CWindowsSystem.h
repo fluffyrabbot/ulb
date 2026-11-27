@@ -20,6 +20,11 @@
 /// Any other failure.
 #define WINDOWS_SYSTEM_FAILED 4
 
+int32_t windows_remove_file(const uint16_t *path);
+void windows_remove_empty_directory(const uint16_t *path);
+int32_t windows_ensure_directory(const uint16_t *path, int32_t create);
+int32_t windows_open_regular_file(const uint16_t *path);
+
 /// Writes `count` bytes as the alternate data stream `name` of the existing file or
 /// directory at `path` without following reparse points.
 int32_t windows_write_stream(const uint16_t *path, const uint16_t *name, const void *bytes, uint32_t count);
@@ -27,6 +32,9 @@ int32_t windows_write_stream(const uint16_t *path, const uint16_t *name, const v
 /// Reads up to `capacity` bytes of the alternate data stream `name` of `path` into
 /// `buffer`, returning the stream byte length, or -1 if absent or a reparse point.
 int64_t windows_read_stream(const uint16_t *path, const uint16_t *name, void *buffer, uint32_t capacity);
+
+/// Copies a regular file and its alternate streams to a new file.
+int32_t windows_copy_regular_file(const uint16_t *source, const uint16_t *destination);
 
 /// Atomically renames `source` to `destination` unless `destination` already exists.
 int32_t windows_rename_without_replacing(const uint16_t *source, const uint16_t *destination);

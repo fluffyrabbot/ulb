@@ -85,7 +85,11 @@ import Testing
         let file = ReactionRateFile(url: directory.appending(path: "reaction-rates.json"))
         let day = day
         DispatchQueue.concurrentPerform(iterations: 24) { _ in
-            try? file.add(SeenCount(day: day, site: .bluesky, seen: 1, given: [.likeOnBluesky: 1]))
+            do {
+                try file.add(SeenCount(day: day, site: .bluesky, seen: 1, given: [.likeOnBluesky: 1]))
+            } catch {
+                Issue.record(error)
+            }
         }
         #expect(file.tally().entries == [.init(day: day, site: .bluesky, seen: 24, given: [.likeOnBluesky: 24])])
     }
