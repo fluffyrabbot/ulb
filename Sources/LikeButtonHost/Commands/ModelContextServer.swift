@@ -785,8 +785,8 @@ package struct ModelContextServer: Sendable {
                     title: rawTitle.map(Self.neutralizeUntrustedMarkers),
                     kind: ItemKind(of: item).name,
                     reaction: item.reactionIdentifier.rawValue,
-                    site: item.site,
-                    url: linkURL
+                    site: item.site.map(Self.neutralizeUntrustedMarkers),
+                    url: linkURL.map(Self.neutralizeUntrustedMarkers)
                 )
             }
 
@@ -908,18 +908,17 @@ package struct ModelContextServer: Sendable {
         if let file = description.file, neutralizeUntrustedMarkers(file) != file {
             description.file = nil
         }
-        if let title = description.title {
-            description.title = neutralizeUntrustedMarkers(title)
-        }
-        if let pageTitle = description.pageTitle {
-            description.pageTitle = neutralizeUntrustedMarkers(pageTitle)
-        }
-        if let text = description.text {
-            description.text = neutralizeUntrustedMarkers(text)
-        }
-        if let ocrText = description.ocrText {
-            description.ocrText = neutralizeUntrustedMarkers(ocrText)
-        }
+        description.externalReaction = description.externalReaction.map(neutralizeUntrustedMarkers)
+        description.applicationName = description.applicationName.map(neutralizeUntrustedMarkers)
+        description.applicationIdentifier = description.applicationIdentifier.map(neutralizeUntrustedMarkers)
+        description.title = description.title.map(neutralizeUntrustedMarkers)
+        description.sourceURL = description.sourceURL.map(neutralizeUntrustedMarkers)
+        description.pageURL = description.pageURL.map(neutralizeUntrustedMarkers)
+        description.pageTitle = description.pageTitle.map(neutralizeUntrustedMarkers)
+        description.site = description.site.map(neutralizeUntrustedMarkers)
+        description.url = description.url.map(neutralizeUntrustedMarkers)
+        description.text = description.text.map(neutralizeUntrustedMarkers)
+        description.ocrText = description.ocrText.map(neutralizeUntrustedMarkers)
         if var product = description.product {
             product.price = product.price.map(neutralizeUntrustedMarkers)
             product.currency = product.currency.map(neutralizeUntrustedMarkers)

@@ -347,6 +347,7 @@ import Testing
 
         #if canImport(Darwin)
         let quarantineValue = Data("0081;00000000;Safari;|com.apple.Safari".utf8)
+        let customNote = Data("receipt-meta".utf8)
         let sourcePath = sourceURL.path(percentEncoded: false)
         let setResult = sourcePath.withCString { path in
             quarantineValue.withUnsafeBytes { raw in
@@ -354,7 +355,13 @@ import Testing
             }
         }
         #expect(setResult == 0)
-        // macOS normalizes `com.apple.quarantine` and may add `com.apple.provenance`; compare against actual source attributes.
+        let noteResult = sourcePath.withCString { path in
+            customNote.withUnsafeBytes { raw in
+                setxattr(path, "com.example.note", raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+            }
+        }
+        #expect(noteResult == 0)
+        // macOS normalizes `com.apple.quarantine` and may add `com.apple.provenance`; compare against actual attributes.
         func readXattr(_ name: String, at path: String) -> Data? {
             let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
             guard size > 0 else { return nil }
@@ -386,7 +393,6 @@ import Testing
         }
         let expectedQuarantine = try #require(readXattr("com.apple.quarantine", at: sourcePath))
         #expect(String(decoding: expectedQuarantine, as: UTF8.self).contains("com.apple.Safari"))
-        let expectedXattrTotal = totalXattrBytes(at: sourcePath)
         #endif
 
         let stagingDir = dir.appending(path: "staged", directoryHint: .isDirectory)
@@ -400,6 +406,25 @@ import Testing
         #expect(staged.url.pathExtension == "pdf")
         #expect(staged.url.lastPathComponent.count <= 180)
         #expect(try Data(contentsOf: staged.url) == Data("PDF payload".utf8))
+
+        let spacedLongStaged = try VerifiedPath.stageRegularFile(
+            sourceURL,
+            into: stagingDir.appending(path: "spaced", directoryHint: .isDirectory),
+            fileName: String(repeating: "a", count: 180) + " report.pdf",
+            maximumBytes: 1024 * 1024
+        )
+        #expect(spacedLongStaged.url.pathExtension == "pdf")
+        #expect(spacedLongStaged.url.lastPathComponent.count <= 180)
+
+        let multibyteLongStaged = try VerifiedPath.stageRegularFile(
+            sourceURL,
+            into: stagingDir.appending(path: "multibyte", directoryHint: .isDirectory),
+            fileName: String(repeating: "漢", count: 100) + ".pdf",
+            maximumBytes: 1024 * 1024
+        )
+        #expect(multibyteLongStaged.url.pathExtension == "pdf")
+        #expect(multibyteLongStaged.url.lastPathComponent.utf8.count <= 255)
+        #expect(multibyteLongStaged.url.lastPathComponent.count <= 180)
 
         let cppStaged = try VerifiedPath.stageRegularFile(
             sourceURL,
@@ -422,9 +447,60 @@ import Testing
         let stagedPath = staged.url.path(percentEncoded: false)
         let stagedQuarantine = try #require(readXattr("com.apple.quarantine", at: stagedPath))
         #expect(String(decoding: stagedQuarantine, as: UTF8.self).contains("com.apple.Safari"))
+        #expect(readXattr("com.example.note", at: stagedPath) == customNote)
         let actualStagedXattrTotal = totalXattrBytes(at: stagedPath)
-        #expect(expectedXattrTotal >= 0)
         #expect(staged.byteCount == Data("PDF payload".utf8).count + actualStagedXattrTotal)
+
+        // Short xattr value with a long attribute name must not be rejected by value-byte headroom.
+        let longNameFile = dir.appending(path: "long-xattr-name.txt")
+        let bodyData = Data("hello".utf8)
+        try bodyData.write(to: longNameFile)
+        let longAttrName = "com.example." + String(repeating: "attribute_", count: 8)
+        let tinyValue = Data("ok".utf8)
+        #expect(longNameFile.path(percentEncoded: false).withCString { path in
+            tinyValue.withUnsafeBytes { raw in
+                setxattr(path, longAttrName, raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+            }
+        } == 0)
+        let baselineTotal = totalXattrBytes(at: longNameFile.path(percentEncoded: false))
+        #expect(longAttrName.utf8.count > baselineTotal)
+        let longNameStaged = try VerifiedPath.stageRegularFile(
+            longNameFile,
+            into: stagingDir.appending(path: "long-xattr", directoryHint: .isDirectory),
+            fileName: "long-xattr.txt",
+            maximumBytes: bodyData.count + baselineTotal + 32
+        )
+        #expect(readXattr(longAttrName, at: longNameStaged.url.path(percentEncoded: false)) == tinyValue)
+
+        // Multi-chunk com.apple.ResourceFork copies intact within budget and fails cleanly without leaving files over budget.
+        let resourceSource = dir.appending(path: "with-rsrc.bin")
+        let resourceBody = Data("data-fork".utf8)
+        try resourceBody.write(to: resourceSource)
+        let resourcePayload = Data((0..<(96 * 1024)).map { UInt8($0 & 0xFF) })
+        #expect(resourceSource.path(percentEncoded: false).withCString { path in
+            resourcePayload.withUnsafeBytes { raw in
+                setxattr(path, XATTR_RESOURCEFORK_NAME, raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+            }
+        } == 0)
+        let rsrcStagedDir = stagingDir.appending(path: "rsrc-ok", directoryHint: .isDirectory)
+        let rsrcStaged = try VerifiedPath.stageRegularFile(
+            resourceSource,
+            into: rsrcStagedDir,
+            fileName: "with-rsrc.bin",
+            maximumBytes: resourceBody.count + totalXattrBytes(at: resourceSource.path(percentEncoded: false)) + 256
+        )
+        #expect(readXattr(XATTR_RESOURCEFORK_NAME, at: rsrcStaged.url.path(percentEncoded: false)) == resourcePayload)
+
+        let rsrcFailDir = stagingDir.appending(path: "rsrc-fail", directoryHint: .isDirectory)
+        #expect(throws: POSIXError(.EFBIG)) {
+            _ = try VerifiedPath.stageRegularFile(
+                resourceSource,
+                into: rsrcFailDir,
+                fileName: "too-big.bin",
+                maximumBytes: resourceBody.count + 70 * 1024
+            )
+        }
+        #expect(!FileManager.default.fileExists(atPath: rsrcFailDir.appending(path: "too-big.bin").path))
         #else
         #expect(staged.byteCount == Data("PDF payload".utf8).count)
         #endif
