@@ -501,6 +501,18 @@ import Testing
             )
         }
         #expect(!FileManager.default.fileExists(atPath: rsrcFailDir.appending(path: "too-big.bin").path))
+
+        // Direct mid-copy resource-fork budget enforcement rejects past 70 KiB without relying on preflight.
+        try FileManager.default.createDirectory(at: rsrcFailDir, withIntermediateDirectories: true)
+        let directDst = rsrcFailDir.appending(path: "direct-stream.bin")
+        try Data("hdr".utf8).write(to: directDst)
+        let srcFD = try VerifiedPath.openFile(resourceSource, flags: O_RDONLY)
+        defer { close(srcFD) }
+        let dstFD = try VerifiedPath.openFile(directDst, flags: O_WRONLY)
+        defer { close(dstFD) }
+        #expect(throws: POSIXError(.EFBIG)) {
+            try VerifiedPath.copyExtendedAttributes(from: srcFD, to: dstFD, remainingBudget: 70 * 1024)
+        }
         #else
         #expect(staged.byteCount == Data("PDF payload".utf8).count)
         #endif

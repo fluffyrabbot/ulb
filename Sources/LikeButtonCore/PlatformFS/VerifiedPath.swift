@@ -372,7 +372,7 @@ package enum VerifiedPath {
         return entries
     }
 
-    private static func copyExtendedAttributes(
+    package static func copyExtendedAttributes(
         from sourceDescriptor: Int32,
         to destinationDescriptor: Int32,
         remainingBudget: Int
@@ -397,7 +397,10 @@ package enum VerifiedPath {
                     }
                     if bytesRead < 0 {
                         if errno == ENOATTR {
-                            break
+                            if offset == 0 {
+                                break
+                            }
+                            throw POSIXError(.ENOATTR)
                         }
                         throw systemError
                     }
