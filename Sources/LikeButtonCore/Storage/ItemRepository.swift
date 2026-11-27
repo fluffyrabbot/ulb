@@ -90,7 +90,8 @@ package struct ItemRepository: Sendable {
         case .image(let data, let typeIdentifier):
             let fileExtension = ImageFormat.filenameExtension(ofTypeIdentifier: typeIdentifier) ?? "image"
             let file = staging.appending(path: "item.\(fileExtension)")
-            try VerifiedPath.write(data, to: file)
+            let enriched = ImageMetadata.embedding(record: record, into: data, typeIdentifier: typeIdentifier)
+            try VerifiedPath.write(enriched, to: file)
             return (file, fileExtension, nil)
 
         case .file(let url):
@@ -292,7 +293,14 @@ package struct ItemRepository: Sendable {
         reaction: Reaction
     ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool) {
         let name = file.lastPathComponent
-        let record = StoreCodec.readRecord(of: file)
+        let xattrRecord = StoreCodec.readRecord(of: file)
+        let embeddedImageRecord: StoreCodec.Record?
+        if xattrRecord == nil, !metadata.isDataless, !metadata.isDirectory {
+            embeddedImageRecord = ImageMetadata.readRecord(of: file)
+        } else {
+            embeddedImageRecord = nil
+        }
+        let record = xattrRecord ?? embeddedImageRecord
         let linkContents: LinkFile.Contents?
         if !metadata.isDataless, !metadata.isDirectory, LinkFile.isLink(filenameExtension: file.pathExtension) {
             linkContents = LinkFile.read(from: file)

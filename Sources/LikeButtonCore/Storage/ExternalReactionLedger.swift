@@ -438,7 +438,8 @@ package struct ExternalReactionLedger: Sendable {
         if !isDataless, let link = LinkFile.url(in: file), let found = external.subject(at: link) {
             return found.key
         }
-        guard let record = StoreCodec.readRecord(of: file),
+        let record = StoreCodec.readRecord(of: file) ?? (isDataless ? nil : ImageMetadata.readRecord(of: file))
+        guard let record,
               record.provenance.externalReaction == external.rawValue
         else { return nil }
         for candidate in [record.linkURL, record.provenance.pageURL, record.provenance.sourceURL].compactMap({ $0 }) {
