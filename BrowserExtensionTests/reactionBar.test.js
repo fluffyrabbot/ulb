@@ -212,6 +212,7 @@ test("with every site allowed, the capture bar script is registered on all sites
   ]) {
     assert.ok(script.excludeMatches.includes(hostPattern), `expected ${hostPattern} in excludeMatches`);
   }
+  assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), "");
 });
 
 test("an image on any site is saved by its address, and the right-click is left alone", { skip }, async () => {
@@ -427,6 +428,11 @@ test("without all-sites permission, dynamic registration stays off, bundled site
       (await fresh.worker.evaluate((id) => chrome.scripting.getRegisteredContentScripts({ ids: [id] }), CAPTURE_BAR_SCRIPT_IDENTIFIER)).length,
       0,
     );
+    await waitFor(
+      async () => (await fresh.worker.evaluate(() => chrome.action.getBadgeText({}))) === "?",
+      "permission-needed badge on the toolbar button",
+    );
+    assert.match(await fresh.worker.evaluate(() => chrome.action.getTitle({})), /grant browser access for all sites/i);
     const welcome = fresh.welcome;
     await welcome.getByRole("button", { name: "Show reactions on every site" }).waitFor();
     assert.equal(await welcome.locator("main > p").first().evaluate((element) => getComputedStyle(element).fontSize), "15px");

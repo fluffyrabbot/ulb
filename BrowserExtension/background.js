@@ -177,6 +177,30 @@ function showOutcome(reply, menuName, tab) {
   return showOutcomeTitle(reply, outcomeTitle(reply, menuName), tab);
 }
 
+const DEFAULT_ACTION_TITLE = "React to this page";
+const ALL_SITES_ACCESS_BADGE_TEXT = "?";
+const ALL_SITES_ACCESS_BADGE_COLOR = "#d97706";
+const ALL_SITES_ACCESS_ACTION_TITLE = "Universal Like Button — open to grant browser access for all sites";
+
+let allSitesPermissionNeeded = false;
+
+async function syncPermissionBadge(granted, config) {
+  allSitesPermissionNeeded = !granted && config.siteScope === "all-sites";
+  if (!api.action?.setBadgeText || !api.action?.setTitle) return;
+  try {
+    if (allSitesPermissionNeeded) {
+      await api.action.setBadgeBackgroundColor?.({ color: ALL_SITES_ACCESS_BADGE_COLOR });
+      await api.action.setBadgeText({ text: ALL_SITES_ACCESS_BADGE_TEXT });
+      await api.action.setTitle({ title: ALL_SITES_ACCESS_ACTION_TITLE });
+    } else {
+      await api.action.setBadgeText({ text: "" });
+      await api.action.setTitle({ title: DEFAULT_ACTION_TITLE });
+    }
+  } catch {
+    // Ignore when action API is unavailable in restricted contexts.
+  }
+}
+
 const outcomeTimers = new Map();
 
 async function showOutcomeTitle(reply, title, tab) {
@@ -193,8 +217,14 @@ async function showOutcomeTitle(reply, title, tab) {
   }
   const timer = setTimeout(() => {
     outcomeTimers.delete(key);
+    if (tabId === undefined && allSitesPermissionNeeded) {
+      Promise.resolve(api.action.setBadgeBackgroundColor?.({ color: ALL_SITES_ACCESS_BADGE_COLOR })).catch(() => {});
+      Promise.resolve(api.action.setBadgeText({ text: ALL_SITES_ACCESS_BADGE_TEXT })).catch(() => {});
+      Promise.resolve(api.action.setTitle({ title: ALL_SITES_ACCESS_ACTION_TITLE })).catch(() => {});
+      return;
+    }
     Promise.resolve(api.action.setBadgeText({ text: "", tabId })).catch(() => {});
-    Promise.resolve(api.action.setTitle({ title: "React to this page", tabId })).catch(() => {});
+    Promise.resolve(api.action.setTitle({ title: DEFAULT_ACTION_TITLE, tabId })).catch(() => {});
   }, 2000);
   outcomeTimers.set(key, timer);
 }
@@ -259,16 +289,17 @@ async function addSiteScriptsToOpenTabs() {
   }
 }
 
-function initializeExtension() {
+function initializeExtension({ reinjectOpenTabs = false } = {}) {
   scheduleUpdateCheck().catch((error) => console.warn("Update check was not started:", error));
-  syncCaptureBar();
+  syncCaptureBar({ reinjectOpenTabs });
   syncPageCopyScript();
   rebuildMenus().catch((error) => console.warn("The context menu could not be built:", error));
 }
 
 api.runtime.onInstalled.addListener((details) => {
-  initializeExtension();
-  if (details.reason === "install" || details.reason === "update") {
+  const reinjectOpenTabs = details.reason === "install" || details.reason === "update";
+  initializeExtension({ reinjectOpenTabs });
+  if (reinjectOpenTabs) {
     addSiteScriptsToOpenTabs().catch((error) => console.warn("Site scripts could not be added to open tabs:", error));
   }
   if (details.reason === "install") {
@@ -317,7 +348,7 @@ async function storedCaptureBarConfig() {
   return normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
 }
 
-async function applyCaptureBar() {
+async function applyCaptureBar({ reinjectOpenTabs = false } = {}) {
   const manifest = api.runtime.getManifest();
   const script = captureBarScript(manifest);
   const [granted, config, registered] = await Promise.all([
@@ -334,20 +365,23 @@ async function applyCaptureBar() {
     if (registered.length > 0) await api.scripting.unregisterContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] });
     await api.scripting.registerContentScripts([script]);
     await addCaptureBarToOpenTabs(script);
+  } else if (wanted && reinjectOpenTabs) {
+    await addCaptureBarToOpenTabs(script);
   } else if (!wanted && registered.length > 0) {
     await api.scripting.unregisterContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] });
   }
+  await syncPermissionBadge(granted, config);
   return wanted;
 }
 
 const runCaptureBarSync = createSerialQueue();
 
-function syncCaptureBar() {
-  return runCaptureBarSync(applyCaptureBar).catch((error) => console.warn("The capture bar could not be registered:", error));
+function syncCaptureBar(options = {}) {
+  return runCaptureBarSync(() => applyCaptureBar(options)).catch((error) => console.warn("The capture bar could not be registered:", error));
 }
 
-api.permissions.onAdded.addListener(syncCaptureBar);
-api.permissions.onRemoved.addListener(syncCaptureBar);
+api.permissions.onAdded.addListener(() => syncCaptureBar());
+api.permissions.onRemoved.addListener(() => syncCaptureBar());
 
 // MARK: Clipboard origin attribution
 

@@ -124,19 +124,37 @@
       white-space: nowrap;
       padding: 0 4px;
     }
+    .context-actions {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
     .hide-host {
       all: unset;
       box-sizing: border-box;
-      margin-left: auto;
       padding: 2px 6px;
       border-radius: 8px;
       font-size: 11px;
       line-height: 1.2;
       color: rgb(29 29 31 / 0.55);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .dismiss-bar {
+      all: unset;
+      box-sizing: border-box;
+      padding: 2px 6px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.2;
+      color: rgb(29 29 31 / 0.55);
       cursor: pointer;
     }
     .hide-host:hover,
-    .hide-host:focus-visible {
+    .hide-host:focus-visible,
+    .dismiss-bar:hover,
+    .dismiss-bar:focus-visible {
       background: rgb(0 0 0 / 0.08);
       color: #1d1d1f;
     }
@@ -206,8 +224,8 @@
       .candidate:hover, .candidate:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
       .candidate[aria-pressed="true"] { background: rgb(10 132 255 / 0.35); color: #9ecbff; }
       .kbd-hint { color: rgb(245 245 247 / 0.55); }
-      .hide-host { color: rgb(245 245 247 / 0.55); }
-      .hide-host:hover, .hide-host:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
+      .hide-host, .dismiss-bar { color: rgb(245 245 247 / 0.55); }
+      .hide-host:hover, .hide-host:focus-visible, .dismiss-bar:hover, .dismiss-bar:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
       .message[data-kind="error"] { color: #f2b8b5; }
     }
   `;
@@ -276,22 +294,24 @@
    * the pointer vertically and clamping inside the viewport.
    */
   function place(bar, group, x, y, placementHint = "pointer") {
-    bar.style.left = "0px";
-    bar.style.top = "0px";
-    const { width, height } = bar.getBoundingClientRect();
     const right = document.documentElement.clientWidth;
     const bottom = document.documentElement.clientHeight;
-    const reactionsOffset = group ? group.offsetTop : 0;
+    bar.style.maxWidth = `${Math.max(0, right - 2 * MARGIN)}px`;
+    bar.style.left = "0px";
+    bar.style.top = "0px";
+    let { width, height } = bar.getBoundingClientRect();
 
     let left;
     let top;
     if (placementHint === "center") {
+      const reactionsOffset = group ? group.offsetTop : 0;
       left = Math.max(MARGIN, Math.min(x - width / 2, right - MARGIN - width));
       top = Math.max(MARGIN, Math.min(y - reactionsOffset - CELL_SIZE / 2, bottom - MARGIN - height));
       bar.dataset.placement = "center";
     } else {
       const nearRightEdge = right >= NATIVE_MENU_WIDTH + 120 && right - x < NATIVE_MENU_WIDTH;
       if (nearRightEdge) {
+        const reactionsOffset = group ? group.offsetTop : 0;
         left = Math.max(MARGIN, Math.min(x - width / 2, right - MARGIN - width));
         const aboveTop = y - MARGIN - height;
         if (aboveTop >= MARGIN) {
@@ -303,7 +323,15 @@
         }
       } else {
         left = x - MARGIN - width;
-        if (left < MARGIN) left = x + MARGIN;
+        if (left < MARGIN) {
+          const availableRight = right - MARGIN - (x + MARGIN);
+          if (availableRight >= Math.min(width, 220) && availableRight < width) {
+            bar.style.maxWidth = `${availableRight}px`;
+            ({ width, height } = bar.getBoundingClientRect());
+          }
+          left = x + MARGIN;
+        }
+        const reactionsOffset = group ? group.offsetTop : 0;
         left = Math.max(MARGIN, Math.min(left, right - MARGIN - width));
         top = Math.max(MARGIN, Math.min(y - reactionsOffset - CELL_SIZE / 2, bottom - MARGIN - height));
         bar.dataset.placement = left + width <= x ? "left" : "right";
@@ -412,12 +440,14 @@
       contextStrip.append(hint);
     }
 
+    const actions = document.createElement("div");
+    actions.className = "context-actions";
     const normalizedHost = normalizeHost(location.hostname);
     if (normalizedHost) {
       const hideButton = document.createElement("button");
       hideButton.type = "button";
       hideButton.className = "hide-host";
-      hideButton.textContent = "×";
+      hideButton.textContent = "Hide on site";
       hideButton.title = `Hide on ${normalizedHost}`;
       hideButton.setAttribute("aria-label", `Hide on ${normalizedHost}`);
       hideButton.addEventListener("click", async (event) => {
@@ -429,8 +459,20 @@
         close();
         await ask({ type: CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE, host: normalizedHost });
       });
-      contextStrip.append(hideButton);
+      actions.append(hideButton);
     }
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "dismiss-bar";
+    closeButton.textContent = "×";
+    closeButton.title = "Close";
+    closeButton.setAttribute("aria-label", "Close");
+    closeButton.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      close();
+    });
+    actions.append(closeButton);
+    contextStrip.append(actions);
 
     const group = document.createElement("div");
     group.className = "reactions";

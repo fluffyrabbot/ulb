@@ -60,6 +60,7 @@ async function react(reaction, tab, button) {
 // MARK: Unified pointer capture bar controls
 
 const scopeSelect = document.getElementById("capture-bar-scope");
+const permissionWarning = document.getElementById("capture-bar-permission-warning");
 const grantAllSitesButton = document.getElementById("grant-all-sites");
 const availabilitySelect = document.getElementById("capture-bar-availability");
 const orientationChoice = document.getElementById("capture-bar-orientation");
@@ -78,6 +79,7 @@ function renderCaptureBarControls() {
   scopeSelect.disabled = !hostConnectedForCaptureBar;
 
   const needsPermissionGrant = hostConnectedForCaptureBar && captureBarConfig.siteScope === "all-sites" && !hasAllSitesPermission;
+  if (permissionWarning) permissionWarning.hidden = !needsPermissionGrant;
   grantAllSitesButton.hidden = !needsPermissionGrant;
   grantAllSitesButton.disabled = false;
 

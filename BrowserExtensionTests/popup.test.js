@@ -243,6 +243,7 @@ for (const width of widths) {
       const scope = page.locator("#capture-bar-scope");
       await page.waitForFunction(() => !document.getElementById("capture-bar-scope").disabled);
       assert.equal(await scope.inputValue(), "integrated-sites-only");
+      assert.equal(await page.locator("#capture-bar-permission-warning").isVisible(), false);
       assert.equal(await page.locator("#grant-all-sites").isVisible(), false);
       const note = await page.locator("#capture-bar-note").boundingBox();
       assert.ok(note.x >= 0 && note.x + note.width <= width, "the note is cut off");
@@ -287,11 +288,16 @@ for (const width of widths) {
       readsEverySite: false,
     });
     try {
+      const warning = page.locator("#capture-bar-permission-warning");
       const grant = page.locator("#grant-all-sites");
+      await warning.waitFor({ state: "visible" });
       await grant.waitFor({ state: "visible" });
+      const warningBox = await warning.boundingBox();
+      assert.ok(warningBox.x >= 0 && warningBox.x + warningBox.width <= width, "permission warning is cut off");
       await assertFitsWidth(page, width);
       await grant.click();
       await grant.waitFor({ state: "hidden" });
+      await warning.waitFor({ state: "hidden" });
       assert.deepEqual(await page.evaluate(() => window.permissionRequests), [["http://*/*", "https://*/*"]]);
     } finally {
       await page.close();
@@ -384,6 +390,7 @@ for (const width of widths) {
       await missing.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
       assert.equal(await missing.locator("#capture-bar-scope").isDisabled(), true);
       assert.equal(await missing.getByRole("radio", { name: "In a column" }).isDisabled(), true);
+      assert.equal(await missing.locator("#capture-bar-permission-warning").isVisible(), false);
       assert.equal(await missing.locator("#grant-all-sites").isVisible(), false);
     } finally {
       await missing.close();

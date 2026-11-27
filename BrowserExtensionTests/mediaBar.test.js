@@ -385,13 +385,21 @@ test("bare text opens the Page candidate in everywhere mode, hides in media-and-
   }
 });
 
-test("holding Option suppresses the bar once, and clicking Hide on x.com mutes the host", { skip }, async () => {
+test("holding Option suppresses the bar once, Close dismisses without muting, and clicking Hide on x.com mutes the host", { skip }, async () => {
   await standIns();
   const page = await openPost();
   try {
     await rightClick(page, "#photo", { x: 0.5, y: 0.5 }, { modifiers: ["Alt"] });
     await new Promise((resolve) => setTimeout(resolve, 250));
     assert.equal(await barBox(page), null);
+
+    await rightClick(page, "#photo");
+    await reactionButton(page, "Like").waitFor();
+    const hideButton = page.getByRole("dialog").getByRole("button", { name: "Hide on x.com" });
+    assert.equal(await hideButton.innerText(), "Hide on site");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await waitFor(async () => (await barBox(page)) === null, "close button to dismiss the bar");
+    assert.equal((await recorded()).application.some((request) => request.action === "set-capture-bar-configuration"), false);
 
     await rightClick(page, "#photo");
     await reactionButton(page, "Like").waitFor();

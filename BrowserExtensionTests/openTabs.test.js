@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
+import { CAPTURE_BAR_DEFAULTS, CAPTURE_BAR_SETTING_KEY } from "../BrowserExtension/protocol.js";
+import { inspectCaptureBar } from "./closedShadowRoot.test.js";
 import { openWatchedPage, requestsTo, standIn } from "./reactionStandIn.js";
-import { chromiumExecutable, enableDeveloperMode, launchExtension, waitFor } from "./support.js";
+import { chromiumExecutable, enableDeveloperMode, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -75,5 +77,87 @@ test("a page open while the extension is reloaded goes on recording its reaction
     assert.equal(first.url, "https://www.reddit.com/r/swift/comments/1abc2d/a_title_of_words/");
   } finally {
     await page.close();
+  }
+});
+
+test("a non-bundled page open while the extension is reloaded keeps a working pointer capture bar", { skip }, async () => {
+  const allSites = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
+  try {
+    await enableDeveloperMode(allSites.context);
+    await allSites.context.route(/^https:\/\/example\.com\//, (route) => {
+      if (route.request().url().endsWith(".png")) {
+        return route.fulfill({ status: 200, contentType: "image/png", body: pngBytes });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: `<!doctype html><title>An article</title><img id="picture" src="https://example.com/picture.png" alt="" width="200" height="100">`,
+      });
+    });
+
+    const installBarStandIn = async (targetWorker) => {
+      await targetWorker.evaluate(
+        async ({ key, config }) => {
+          await chrome.storage.local.set({ [key]: config });
+          globalThis.barSaves = [];
+          globalThis.universalLikeButtonTestHostHandler = async (request) => {
+            const state = { revision: "first", captureBar: config };
+            if (request.action === "list-reactions") {
+              return {
+                ok: true,
+                reactions: [
+                  { id: "thumbs-up", symbol: "👍", title: "Like" },
+                  { id: "heart", symbol: "❤️", title: "Love" },
+                ],
+                state,
+              };
+            }
+            globalThis.barSaves.push(request);
+            return { ok: true, saved: request.kind, state };
+          };
+        },
+        { key: CAPTURE_BAR_SETTING_KEY, config: CAPTURE_BAR_DEFAULTS },
+      );
+      await installMockNativeTransport(targetWorker);
+    };
+
+    await installBarStandIn(allSites.worker);
+    await waitFor(
+      () => allSites.worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts({ ids: ["capture-bar"] })).length === 1),
+      "capture-bar content script registration",
+    );
+
+    const page = await allSites.context.newPage();
+    try {
+      await page.goto("https://example.com/article");
+      await page.waitForLoadState("load");
+      const box = await page.locator("#picture").boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+      await inspectCaptureBar(page, { required: true });
+      await page.getByRole("dialog").locator(".reactions").getByRole("button", { name: "Love" }).waitFor();
+      await page.keyboard.press("Escape");
+      await waitFor(async () => (await page.getByRole("dialog").count()) === 0, "bar to close before reload");
+
+      const replaced = allSites.context.waitForEvent("serviceworker", { timeout: 20000 });
+      await allSites.worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
+      const nextWorker = await replaced;
+      await installBarStandIn(nextWorker);
+
+      await waitFor(async () => {
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+        await inspectCaptureBar(page);
+        return (await page.getByRole("dialog").count()) === 1;
+      }, "open non-bundled page to reopen the capture bar after reload", 20000);
+
+      await page.getByRole("dialog").locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(async () => (await page.getByRole("dialog").count()) === 0, "bar to close after saving");
+      const saves = await nextWorker.evaluate(() => globalThis.barSaves);
+      assert.equal(saves.length, 1);
+      assert.equal(saves[0].url, "https://example.com/picture.png");
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await allSites.close();
   }
 });
