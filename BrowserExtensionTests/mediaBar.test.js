@@ -185,9 +185,16 @@ async function openPost(viewport = { width: 1024, height: 768 }) {
 async function barBox(page) {
   const dialog = page.getByRole("dialog");
   if ((await dialog.count()) === 0) return null;
-  const box = await dialog.boundingBox();
-  if (!box) return null;
-  const placement = await dialog.getAttribute("data-placement");
+  let box;
+  let placement;
+  try {
+    box = await dialog.boundingBox({ timeout: 2500 });
+    if (!box) return null;
+    placement = await dialog.getAttribute("data-placement", { timeout: 2500 });
+  } catch {
+    if ((await dialog.count()) === 0) return null;
+    throw new Error("Capture bar dialog remained attached without a readable bounding box.");
+  }
   return { left: box.x, top: box.y, width: box.width, height: box.height, placement };
 }
 

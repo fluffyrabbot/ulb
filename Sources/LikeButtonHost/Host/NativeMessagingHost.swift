@@ -184,9 +184,22 @@ package struct NativeMessagingHost: Sendable {
         if let resolveStore {
             storeResolver = { _ in resolveStore() }
         } else if let storeDirectory {
-            storeResolver = { _ in (ItemStore(rootDirectory: storeDirectory), isStoreMissing) }
+            let store = ItemStore(
+                rootDirectory: storeDirectory,
+                catalogCacheFile: StoreCatalogCache.defaultFile(for: storeDirectory)
+            )
+            storeResolver = { _ in (store, isStoreMissing) }
         } else {
-            storeResolver = { loaded in (ItemStore(rootDirectory: settings.resolvedStoreDirectory(settings: loaded)), isStoreMissing) }
+            let cache = StoreCommand.StoreCache { directory in
+                ItemStore(
+                    rootDirectory: directory,
+                    catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+                )
+            }
+            storeResolver = { loaded in
+                let directory = settings.resolvedStoreDirectory(settings: loaded)
+                return (cache.store(at: directory), isStoreMissing)
+            }
         }
         return NativeMessagingHost(
             resolveStoreWithSettings: storeResolver,
@@ -363,37 +376,114 @@ package struct NativeMessagingHost: Sendable {
         }
     }
 
+    private struct MultiplexEnvelope: Decodable {
+        let requestId: String?
+        let action: String?
+    }
+
+    private final class FramedOutputWriter: @unchecked Sendable {
+        private let lock = NSLock()
+        private let output: FileHandle
+        private var failed = false
+
+        init(output: FileHandle) {
+            self.output = output
+        }
+
+        var hasFailed: Bool {
+            lock.withLock { failed }
+        }
+
+        func write(_ replyData: Data) {
+            lock.withLock {
+                guard !failed else { return }
+                do {
+                    let framed = try NativeMessageFraming.frame(replyData)
+                    try output.write(contentsOf: framed)
+                } catch {
+                    failed = true
+                    HostLog.error("Native messaging write failed: \(String(describing: error))")
+                }
+            }
+        }
+    }
+
+    /// Maximum concurrent multiplexed requests and media-fetching requests handled on one stdio port.
+    /// Reserving half of the total budget for non-media actions ensures slow downloads never starve
+    /// fast control requests (`list-reactions`, settings updates, clipboard origin notes).
+    static let maximumConcurrentRequests = 8
+    static let maximumConcurrentMediaRequests = 4
+
     /// Answers every message on `input` until it ends. Returns the process exit status.
     ///
     /// Blocking stdio reads and writes run on a dedicated POSIX `Thread` so Swift Concurrency's
     /// cooperative thread pool stays free while waiting for browser input or pipe writes.
+    /// Requests carrying a valid `requestId` dispatch concurrently across bounded fast/media lanes;
+    /// requests without `requestId` execute sequentially in strict FIFO order.
     package func run(input: FileHandle, output: FileHandle) async -> Int32 {
         let inputBox = UncheckedSendableBox(value: input)
-        let outputBox = UncheckedSendableBox(value: output)
+        let writer = FramedOutputWriter(output: output)
         let dispatcher = dispatcher
         return await withCheckedContinuation { continuation in
             let thread = Thread {
-                let semaphore = DispatchSemaphore(value: 0)
-                let status: Int32
+                let totalSlots = DispatchSemaphore(value: Self.maximumConcurrentRequests)
+                let mediaSlots = DispatchSemaphore(value: Self.maximumConcurrentMediaRequests)
+                let inFlight = DispatchGroup()
+                let sequentialSemaphore = DispatchSemaphore(value: 0)
+                var status: Int32 = 0
+
                 do {
-                    while let message = try NativeMessageFraming.readMessage(from: inputBox.value) {
-                        let slot = ReplyDataSlot()
+                    while !writer.hasFailed, let message = try NativeMessageFraming.readMessage(from: inputBox.value) {
+                        let envelope = try? JSONDecoder().decode(MultiplexEnvelope.self, from: message)
+                        let requestId = BrowserRequest.validRequestId(envelope?.requestId)
+
+                        if requestId == nil {
+                            // Drain prior multiplexed work before answering an uncorrelated FIFO message.
+                            inFlight.wait()
+                            guard !writer.hasFailed else { break }
+                            let slot = ReplyDataSlot()
+                            Task.detached {
+                                let encoded = await dispatcher.dispatch(
+                                    data: message,
+                                    maximumReplySize: NativeMessageFraming.maximumReplySize
+                                )
+                                slot.store(encoded)
+                                sequentialSemaphore.signal()
+                            }
+                            sequentialSemaphore.wait()
+                            guard let replyData = slot.take() else {
+                                throw CocoaError(.coderValueNotFound)
+                            }
+                            writer.write(replyData)
+                            continue
+                        }
+
+                        let isMediaAction = envelope?.action == BrowserRequest.Action.save.rawValue
+                            || envelope?.action == BrowserRequest.Action.recordExternalReaction.rawValue
+                        if isMediaAction {
+                            mediaSlots.wait()
+                        }
+                        totalSlots.wait()
+                        inFlight.enter()
                         Task.detached {
                             let encoded = await dispatcher.dispatch(
                                 data: message,
                                 maximumReplySize: NativeMessageFraming.maximumReplySize
                             )
-                            slot.store(encoded)
-                            semaphore.signal()
+                            writer.write(encoded)
+                            totalSlots.signal()
+                            if isMediaAction {
+                                mediaSlots.signal()
+                            }
+                            inFlight.leave()
                         }
-                        semaphore.wait()
-                        guard let replyData = slot.take() else {
-                            throw CocoaError(.coderValueNotFound)
-                        }
-                        try outputBox.value.write(contentsOf: NativeMessageFraming.frame(replyData))
                     }
-                    status = 0
+                    inFlight.wait()
+                    if writer.hasFailed {
+                        status = 1
+                    }
                 } catch {
+                    inFlight.wait()
                     HostLog.error("Native messaging failed: \(String(describing: error))")
                     status = 1
                 }

@@ -1432,4 +1432,78 @@ extension NativeMessagingHostTests {
         #expect(try first.store.items().isEmpty)
         #expect(try second.store.items().count == 1)
     }
+
+    @Test func multiplexedHostAnswersFastRequestBeforeSlowMediaDownloadOverSinglePipe() async throws {
+        actor AsyncGate {
+            private var opened = false
+            private var waiters: [CheckedContinuation<Void, Never>] = []
+
+            func wait() async {
+                guard !opened else { return }
+                await withCheckedContinuation { continuation in
+                    waiters.append(continuation)
+                }
+            }
+
+            func open() {
+                opened = true
+                let pending = waiters
+                waiters.removeAll()
+                for waiter in pending {
+                    waiter.resume()
+                }
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let downloadStarted = AsyncGate()
+        let releaseDownload = AsyncGate()
+
+        let host = NativeMessagingHost(
+            store: temporary.store,
+            settings: settingsStore(temporary),
+            symbolStyle: { .emoji },
+            downloader: MediaDownloader(fetch: { _ in
+                await downloadStarted.open()
+                await releaseDownload.wait()
+                return nil
+            }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _ in }
+        )
+
+        let inputPipe = Pipe()
+        let outputPipe = Pipe()
+        let runTask = Task {
+            await host.run(input: inputPipe.fileHandleForReading, output: outputPipe.fileHandleForWriting)
+        }
+
+        let slowSave = Data(#"{"version":2,"requestId":"slow-1","action":"save","reaction":"heart","kind":"image","url":"https://example.com/slow.png"}"#.utf8)
+        let fastList = Data(#"{"version":2,"requestId":"fast-2","action":"list-reactions"}"#.utf8)
+        try inputPipe.fileHandleForWriting.write(contentsOf: try NativeMessageFraming.frame(slowSave))
+        await downloadStarted.wait()
+
+        // While the slow media download is blocked, a fast request with its own requestId arrives and completes first.
+        try inputPipe.fileHandleForWriting.write(contentsOf: try NativeMessageFraming.frame(fastList))
+
+        let firstReplyData = try #require(try NativeMessageFraming.readMessage(from: outputPipe.fileHandleForReading))
+        let firstReply = try JSONDecoder().decode(BrowserReply.self, from: firstReplyData)
+        #expect(firstReply.requestId == "fast-2")
+        #expect(firstReply.ok)
+        #expect(firstReply.reactions?.isEmpty == false)
+
+        // Release the blocked media download and close stdin; the slow reply completes cleanly.
+        await releaseDownload.open()
+        try inputPipe.fileHandleForWriting.close()
+
+        let secondReplyData = try #require(try NativeMessageFraming.readMessage(from: outputPipe.fileHandleForReading))
+        let secondReply = try JSONDecoder().decode(BrowserReply.self, from: secondReplyData)
+        #expect(secondReply.requestId == "slow-1")
+        #expect(secondReply.ok)
+        #expect(secondReply.saved == "link")
+
+        let exitStatus = await runTask.value
+        #expect(exitStatus == 0)
+    }
 }

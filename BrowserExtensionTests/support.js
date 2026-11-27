@@ -475,12 +475,24 @@ export async function installMockNativeTransport(worker) {
         },
         postMessage: (request) => {
           if (disconnected) throw new Error("Attempting to use a disconnected port object");
+          const requestId = request?.requestId;
+          const cleaned = request && typeof request === "object" && "requestId" in request
+            ? (() => {
+                const copy = { ...request };
+                delete copy.requestId;
+                return copy;
+              })()
+            : request;
           Promise.resolve()
-            .then(() => invoke(request))
+            .then(() => invoke(cleaned))
             .then(
               (reply) => {
                 if (disconnected) return;
-                for (const fn of [...messageListeners]) fn(reply);
+                const correlated =
+                  requestId !== undefined && reply && typeof reply === "object" && !Array.isArray(reply)
+                    ? { ...reply, requestId }
+                    : reply;
+                for (const fn of [...messageListeners]) fn(correlated);
               },
               (error) => {
                 if (disconnected) return;

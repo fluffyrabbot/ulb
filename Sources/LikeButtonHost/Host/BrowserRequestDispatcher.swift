@@ -114,9 +114,22 @@ package struct BrowserRequestDispatcher: Sendable {
         if let resolveStore {
             storeResolver = { _ in resolveStore() }
         } else if let storeDirectory {
-            storeResolver = { _ in (ItemStore(rootDirectory: storeDirectory), isStoreMissing) }
+            let store = ItemStore(
+                rootDirectory: storeDirectory,
+                catalogCacheFile: StoreCatalogCache.defaultFile(for: storeDirectory)
+            )
+            storeResolver = { _ in (store, isStoreMissing) }
         } else {
-            storeResolver = { loaded in (ItemStore(rootDirectory: settings.resolvedStoreDirectory(settings: loaded)), isStoreMissing) }
+            let cache = StoreCommand.StoreCache { directory in
+                ItemStore(
+                    rootDirectory: directory,
+                    catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+                )
+            }
+            storeResolver = { loaded in
+                let directory = settings.resolvedStoreDirectory(settings: loaded)
+                return (cache.store(at: directory), isStoreMissing)
+            }
         }
         return BrowserRequestDispatcher(
             resolveStore: storeResolver,
@@ -201,7 +214,16 @@ package struct BrowserRequestDispatcher: Sendable {
             currentSettings = answered.settings
         }
 
-        return attachState(to: reply, settings: currentSettings, revision: currentRevision)
+        return attachState(
+            to: reply,
+            requestId: BrowserRequest.validRequestId(request.requestId),
+            settings: currentSettings,
+            revision: currentRevision
+        )
+    }
+
+    private struct RequestIdentifierEnvelope: Decodable {
+        let requestId: String?
     }
 
     /// Decodes a raw JSON message and dispatches it, returning a `BrowserReply`.
@@ -209,6 +231,13 @@ package struct BrowserRequestDispatcher: Sendable {
         if !message.isEmpty, message.count <= NativeMessageFraming.maximumMessageSize,
            let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
             return await dispatch(request)
+        }
+        let fallbackRequestId: String?
+        if !message.isEmpty, message.count <= NativeMessageFraming.maximumMessageSize,
+           let envelope = try? JSONDecoder().decode(RequestIdentifierEnvelope.self, from: message) {
+            fallbackRequestId = BrowserRequest.validRequestId(envelope.requestId)
+        } else {
+            fallbackRequestId = nil
         }
         browserDidConnect(application)
         let currentSettings = settings.read()
@@ -221,7 +250,7 @@ package struct BrowserRequestDispatcher: Sendable {
         } else {
             reply = .failure(.unreadable)
         }
-        return attachState(to: reply, settings: currentSettings, revision: nil)
+        return attachState(to: reply, requestId: fallbackRequestId, settings: currentSettings, revision: nil)
     }
 
     /// Decodes a raw JSON request payload, dispatches it, and returns the encoded JSON reply.
@@ -285,14 +314,20 @@ package struct BrowserRequestDispatcher: Sendable {
             }
         }
         HostLog.error("Native reply exceeded \(maximumSize) bytes (\(encoded.count)).")
-        let tooLarge = BrowserReply(ok: false, error: "The reply was too large for the browser.")
+        let tooLarge = BrowserReply(ok: false, requestId: reply.requestId, error: "The reply was too large for the browser.")
         return (try? encoder.encode(tooLarge)) ?? Data(#"{"ok":false,"error":"The reply was too large for the browser."}"#.utf8)
     }
 
     // MARK: - Private Helpers
 
-    private func attachState(to reply: BrowserReply, settings currentSettings: HostSettings, revision: String?) -> BrowserReply {
+    private func attachState(
+        to reply: BrowserReply,
+        requestId: String? = nil,
+        settings currentSettings: HostSettings,
+        revision: String?
+    ) -> BrowserReply {
         var result = reply
+        result.requestId = requestId ?? reply.requestId
         let choice = currentSettings.recordingChoice
         result.state = HostState(
             revision: revision,

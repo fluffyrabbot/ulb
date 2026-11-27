@@ -122,16 +122,31 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
     }
 
     package var version: Int
+    package var requestId: String?
     package var payload: Payload
     package var action: Action { payload.action }
 
-    package init(version: Int = BrowserRequest.currentVersion, payload: Payload) {
+    /// Validates an optional client-assigned correlation identifier for multiplexed native messaging.
+    package static func validRequestId(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty, raw.count <= 64 else { return nil }
+        let valid = raw.unicodeScalars.allSatisfy { scalar in
+            (scalar.value >= 48 && scalar.value <= 57) // 0-9
+                || (scalar.value >= 65 && scalar.value <= 90) // A-Z
+                || (scalar.value >= 97 && scalar.value <= 122) // a-z
+                || scalar == "-" || scalar == "_" || scalar == "."
+        }
+        return valid ? raw : nil
+    }
+
+    package init(version: Int = BrowserRequest.currentVersion, requestId: String? = nil, payload: Payload) {
         self.version = version
+        self.requestId = requestId
         self.payload = payload
     }
 
     private enum CodingKeys: String, CodingKey {
         case version
+        case requestId
         case action
         /// The last reaction revision already known by the browser for `list-reactions`.
         case knownRevision
@@ -171,6 +186,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let version = try container.decode(Int.self, forKey: .version)
+        let requestId = Self.validRequestId(try container.decodeIfPresent(String.self, forKey: .requestId))
         let action = try container.decode(Action.self, forKey: .action)
         let payload: Payload
         switch action {
@@ -229,12 +245,13 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case .setNotingClipboardOrigin:
             payload = .setNotingClipboardOrigin(noting: try container.decodeIfPresent(Bool.self, forKey: .noting))
         }
-        self.init(version: version, payload: payload)
+        self.init(version: version, requestId: requestId, payload: payload)
     }
 
     package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(version, forKey: .version)
+        try container.encodeIfPresent(requestId, forKey: .requestId)
         try container.encode(payload.action, forKey: .action)
         switch payload {
         case .listReactions(let knownRevision):

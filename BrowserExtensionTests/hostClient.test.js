@@ -1,6 +1,6 @@
-// Pooled connectNative host client tests: reuse, FIFO serialization, idle teardown,
-// idempotent retry on reused-port drops, and safe failure without retry on fresh or
-// non-idempotent requests.
+// Pooled multiplexed connectNative host client tests: port reuse, concurrent fast/media
+// lanes with requestId correlation, idle teardown, idempotent retry on reused-port drops,
+// per-request timeouts, and safe failure without retry on fresh or non-idempotent requests.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -59,30 +59,32 @@ function makeFakeAPI(handlers) {
   return { api, ports };
 }
 
-test("hostClient reuses one port for queued requests and disconnects after idle timeout", async () => {
-  const inOrder = [];
+test("hostClient multiplexes fast requests past slow media requests over one port and disconnects when idle", async () => {
+  const completionOrder = [];
   const { api, ports } = makeFakeAPI([
     (_port, request, { reply }) => {
       const delay = request.delay ?? 0;
       setTimeout(() => {
-        inOrder.push(request.id);
-        reply({ ok: true, id: request.id });
+        completionOrder.push(request.id);
+        reply({ ok: true, id: request.id, requestId: request.requestId });
       }, delay);
     },
-    (_port, request, { reply }) => reply({ ok: true, id: request.id, reopened: true }),
+    (_port, request, { reply }) => reply({ ok: true, id: request.id, requestId: request.requestId, reopened: true }),
   ]);
 
   const client = createHostClient(api, "host.example", { idleTimeoutMs: 40 });
-  const first = client.send({ action: "list-reactions", id: 1, delay: 20 });
-  const second = client.send({ action: "save", id: 2, delay: 0 });
-  const third = client.send({ action: "set-recording", id: 3, delay: 0 });
+  const slowMedia = client.send({ action: "save", id: "slow-save", delay: 40 });
+  const fastList = client.send({ action: "list-reactions", id: "fast-list", delay: 0 });
+  const fastSetting = client.send({ action: "set-recording", id: "fast-setting", delay: 5 });
 
-  assert.deepEqual(await Promise.all([first, second, third]), [
-    { ok: true, id: 1 },
-    { ok: true, id: 2 },
-    { ok: true, id: 3 },
+  const results = await Promise.all([slowMedia, fastList, fastSetting]);
+  assert.deepEqual(results, [
+    { ok: true, id: "slow-save" },
+    { ok: true, id: "fast-list" },
+    { ok: true, id: "fast-setting" },
   ]);
-  assert.deepEqual(inOrder, [1, 2, 3], "requests are serialized strictly FIFO");
+  assert.equal(completionOrder[0], "fast-list", "fast control request completes before slow media save");
+  assert.equal(completionOrder[2], "slow-save");
   assert.equal(ports.length, 1);
   assert.equal(ports[0].disconnectedByClient, false);
 
@@ -95,6 +97,40 @@ test("hostClient reuses one port for queued requests and disconnects after idle 
   client.disconnect();
 });
 
+test("media concurrency limit reserves immediate slots for fast actions", async () => {
+  const dispatched = [];
+  const pendingReplies = new Map();
+  const { api } = makeFakeAPI([
+    (_port, request, { reply }) => {
+      dispatched.push(request.id);
+      pendingReplies.set(request.id, () => reply({ ok: true, id: request.id, requestId: request.requestId }));
+    },
+  ]);
+
+  const client = createHostClient(api, "host.example", { maxInFlight: 4, maxConcurrentMedia: 2 });
+  const m1 = client.send({ action: "save", id: "m1" });
+  const m2 = client.send({ action: "record-external-reaction", id: "m2" });
+  const m3 = client.send({ action: "save", id: "m3" });
+  const fast = client.send({ action: "list-reactions", id: "fast" });
+
+  assert.deepEqual(dispatched, ["m1", "m2", "fast"], "third media save waits while fast action dispatches immediately");
+
+  pendingReplies.get("fast")();
+  assert.deepEqual(await fast, { ok: true, id: "fast" });
+
+  pendingReplies.get("m1")();
+  assert.deepEqual(await m1, { ok: true, id: "m1" });
+  assert.deepEqual(dispatched, ["m1", "m2", "fast", "m3"], "queued media save starts once a media slot frees");
+
+  pendingReplies.get("m2")();
+  pendingReplies.get("m3")();
+  assert.deepEqual(await Promise.all([m2, m3]), [
+    { ok: true, id: "m2" },
+    { ok: true, id: "m3" },
+  ]);
+  client.disconnect();
+});
+
 test("reused port disconnect retries idempotent requests once but does not retry save", async () => {
   const { api, ports } = makeFakeAPI([
     (_port, request, { reply, drop }) => {
@@ -102,11 +138,9 @@ test("reused port disconnect retries idempotent requests once but does not retry
         setTimeout(() => drop("Native host has exited."), 5);
         return;
       }
-      setTimeout(() => reply({ ok: true, id: request.id }), 5);
+      setTimeout(() => reply({ ok: true, id: request.id, requestId: request.requestId }), 5);
     },
-    (_port, request, { reply }) => setTimeout(() => reply({ ok: true, retried: true, id: request.id }), 5),
-    (_port, request, { drop }) => setTimeout(() => drop("Broken pipe"), 5),
-    () => assert.fail("save must not be retried after port disconnect"),
+    (_port, request, { reply }) => setTimeout(() => reply({ ok: true, retried: true, id: request.id, requestId: request.requestId }), 5),
   ]);
 
   const client = createHostClient(api, "host.example", { idleTimeoutMs: 500 });
@@ -117,12 +151,11 @@ test("reused port disconnect retries idempotent requests once but does not retry
   assert.deepEqual(retried, { ok: true, retried: true, id: "drop" });
   assert.equal(ports.length, 2);
 
-  // Use port #2 so it is marked reused, then drop a non-idempotent `save` on port #3.
-  const client2 = createHostClient(api, "host.example", { idleTimeoutMs: 500 });
+  // Use port #1 so it is marked reused, then drop a non-idempotent `save`.
   const { api: api2, ports: ports2 } = makeFakeAPI([
     (_port, request, { reply, drop }) => {
       if (request.action === "save") setTimeout(() => drop("Host crashed mid-save"), 5);
-      else setTimeout(() => reply({ ok: true }), 5);
+      else setTimeout(() => reply({ ok: true, requestId: request.requestId }), 5);
     },
     () => assert.fail("non-idempotent save must not auto-retry"),
   ]);
@@ -131,7 +164,6 @@ test("reused port disconnect retries idempotent requests once but does not retry
   await assert.rejects(clientNonIdempotent.send({ action: "save" }), /Host crashed mid-save/);
   assert.equal(ports2.length, 1);
   client.disconnect();
-  client2.disconnect();
   clientNonIdempotent.disconnect();
 });
 
@@ -139,9 +171,10 @@ test("synchronous postMessage failure on a reused port reconnects and retries ev
   const { api, ports } = makeFakeAPI([
     (_port, request, { reply }) => {
       if (request.action === "save") throw new Error("Attempting to use a disconnected port object");
-      reply({ ok: true });
+      reply({ ok: true, requestId: request.requestId });
     },
-    (_port, request, { reply }) => reply({ ok: true, saved: "text", onFreshPort: true, action: request.action }),
+    (_port, request, { reply }) =>
+      reply({ ok: true, saved: "text", onFreshPort: true, action: request.action, requestId: request.requestId }),
   ]);
 
   const client = createHostClient(api, "host.example", { idleTimeoutMs: 500 });
@@ -190,21 +223,46 @@ test("unknown actions never open a native port and malformed replies fail cleanl
   client.disconnect();
 });
 
-test("a request the application does not answer in time fails, closes its port, and lets the next go on a fresh one", async () => {
+test("a slow media request that times out ignores late replies without breaking healthy requests on the same port", async () => {
+  const repliesByRequest = new Map();
+  const { api, ports } = makeFakeAPI([
+    (_port, request, { reply }) => {
+      repliesByRequest.set(request.id, () => reply({ ok: true, id: request.id, requestId: request.requestId }));
+    },
+  ]);
+
+  const client = createHostClient(api, "host.example", {
+    timeLimit: (action) => (action === "save" ? 20 : 200),
+  });
+  const stalledSave = client.send({ action: "save", id: "stalled" });
+  const healthyList = client.send({ action: "list-reactions", id: "healthy" });
+
+  await assert.rejects(stalledSave, HostTimeoutError);
+  assert.equal(ports[0].disconnectedByClient, false, "healthy concurrent request keeps the multiplexed port open");
+
+  // A late reply for the timed-out save is ignored and never steals the healthy request's answer.
+  repliesByRequest.get("stalled")();
+  repliesByRequest.get("healthy")();
+  assert.deepEqual(await healthyList, { ok: true, id: "healthy" });
+  client.disconnect();
+});
+
+test("a stalled non-media request closes its port and lets the next request open a fresh one", async () => {
   const { api, ports } = makeFakeAPI([
     (port, request, { reply }) => {
-      port.reply = reply;
+      port.lateReply = () => reply({ ok: true, id: request.id, requestId: request.requestId, late: true });
     },
-    (_port, request, { reply }) => reply({ ok: true, id: request.id }),
+    (_port, request, { reply }) => reply({ ok: true, id: request.id, requestId: request.requestId }),
   ]);
   const client = createHostClient(api, "host.example", { timeLimit: () => 20 });
-  const unanswered = client.send({ action: "save", id: 1 });
-  const next = client.send({ action: "list-reactions", id: 2 });
+  const unanswered = client.send({ action: "list-reactions", id: 1 });
   await assert.rejects(unanswered, HostTimeoutError);
   assert.equal(ports[0].disconnectedByClient, true);
-  assert.deepEqual(await next, { ok: true, id: 2 });
+
+  const next = await client.send({ action: "list-reactions", id: 2 });
+  assert.deepEqual(next, { ok: true, id: 2 });
   assert.equal(ports[1].sent[0].id, 2);
-  ports[0].reply({ ok: true, id: 1, late: true });
+  ports[0].lateReply();
   client.disconnect();
 });
 

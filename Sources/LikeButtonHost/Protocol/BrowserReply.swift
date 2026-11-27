@@ -67,6 +67,8 @@ package struct BrowserReaction: Codable, Sendable, Equatable {
 /// The application's answer to a browser request.
 package struct BrowserReply: Codable, Sendable, Equatable {
     package var ok: Bool
+    /// Echoed correlation identifier when the browser request carried a valid `requestId`.
+    package var requestId: String?
     /// The reactions to offer, in answer to `list-reactions` when the revision changed.
     package var reactions: [BrowserReaction]?
     /// What was stored, in answer to `save`: `image`, `file` (a video), `link` or `text`.
@@ -81,6 +83,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
 
     package init(
         ok: Bool,
+        requestId: String? = nil,
         reactions: [BrowserReaction]? = nil,
         saved: String? = nil,
         removed: Int? = nil,
@@ -88,6 +91,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         state: HostState? = nil
     ) {
         self.ok = ok
+        self.requestId = requestId
         self.reactions = reactions
         self.saved = saved
         self.removed = removed
