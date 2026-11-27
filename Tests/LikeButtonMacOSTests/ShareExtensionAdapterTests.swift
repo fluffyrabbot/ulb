@@ -731,6 +731,95 @@ import UniformTypeIdentifiers
         #expect(reportedFailures.count == 1)
         #expect(reportedFailures.first?.failedCount == 1)
         #expect(reportedFailures.first?.captureCount == 1)
+
+        // 5. Synchronous .unavailable callback BEFORE returning an oversized .file Progress must still reject as .payloadTooLarge without falling back.
+        final class EarlyUnavailableQuotaProvider: NSItemProvider, @unchecked Sendable {
+            let progress: Progress
+            let fallbackPNG: Data
+            var dataRepresentationCallCount = 0
+            var loadItemCallCount = 0
+
+            init(fallbackPNG: Data) {
+                let p = Progress(totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 4096))
+                p.kind = .file
+                self.progress = p
+                self.fallbackPNG = fallbackPNG
+                super.init()
+            }
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.png.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadFileRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void) -> Progress {
+                completionHandler(nil, nil)
+                return progress
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                dataRepresentationCallCount += 1
+                completionHandler(fallbackPNG, nil)
+                return Progress(totalUnitCount: 1)
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                loadItemCallCount += 1
+                completionHandler?(nil, nil)
+            }
+        }
+        let earlyProvider = EarlyUnavailableQuotaProvider(fallbackPNG: imageData(.png))
+        let earlyItem = NSExtensionItem()
+        earlyItem.attachments = [earlyProvider]
+        let earlyBatch = await ShareExtensionAdapter.stagedPayloads(from: [earlyItem], providerLoadTimeout: .seconds(5))
+        defer { earlyBatch.cleanup() }
+        #expect(earlyBatch.payloads.isEmpty)
+        #expect(earlyBatch.rejectedCount == 1)
+        #expect(earlyBatch.firstRejection == .payloadTooLarge)
+        #expect(earlyProvider.progress.isCancelled)
+        #expect(earlyProvider.dataRepresentationCallCount == 0)
+        #expect(earlyProvider.loadItemCallCount == 0)
+
+        // 6. Compressed Services TIFF exceeding raster budget preserves .payloadTooLarge even when encoded bytes fit budget.
+        let tiffRep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 64,
+            pixelsHigh: 64,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: tiffRep)
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 64, height: 64).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let compactTIFF = try #require(tiffRep.tiffRepresentation(using: .lzw, factor: 1.0))
+        #expect(compactTIFF.count <= 2048)
+        let tiffPasteboard = temporaryPasteboard([
+            (.tiff, compactTIFF),
+        ])
+        let rasterRejectedBatch = try #require(ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: tiffPasteboard, maximumTotalBytes: 2048))
+        #expect(rasterRejectedBatch.payloads.isEmpty)
+        #expect(rasterRejectedBatch.rejectedCount == 1)
+        #expect(rasterRejectedBatch.firstRejection == .payloadTooLarge)
+
+        // 7. Outer budget-exhaustion loop respects maximumAttachmentsPerShare across later items.
+        let fillerURL = try #require(URL(string: "https://shop.example/a"))
+        let firstBudgetItem = NSExtensionItem()
+        firstBudgetItem.attachments = [NSItemProvider(object: fillerURL as NSURL)]
+        let overflowingItem = NSExtensionItem()
+        overflowingItem.attachments = (0..<40).map { _ in NSItemProvider(object: urlB as NSURL) }
+        let cappedBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [firstBudgetItem, overflowingItem],
+            maximumTotalBytes: fillerURL.absoluteString.utf8.count
+        )
+        defer { cappedBatch.cleanup() }
+        #expect(cappedBatch.payloads.count == 1)
+        #expect(cappedBatch.rejectedCount == ShareExtensionAdapter.maximumAttachmentsPerShare - 1)
+        #expect(cappedBatch.firstRejection == .payloadTooLarge)
     }
 }
 

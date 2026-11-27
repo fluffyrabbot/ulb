@@ -120,6 +120,9 @@ public enum ShareExtensionAdapter: Sendable {
             var progress: Progress?
             var observations: [NSKeyValueObservation] = []
             var continuation: CheckedContinuation<Value?, Never>?
+            var startFinished = false
+            var hasPendingResult = false
+            var pendingResult: Value?
             var finished = false
             var cancelled = false
         }
@@ -193,8 +196,56 @@ public enum ShareExtensionAdapter: Sendable {
             cancelImmediately?.cancel()
         }
 
+        func finishStart() {
+            let (observations, continuation, bufferedValue) = lock.withLock {
+                state -> ([NSKeyValueObservation], CheckedContinuation<Value?, Never>?, Value?) in
+                state.startFinished = true
+                guard !state.finished, !state.cancelled, state.hasPendingResult else {
+                    return ([], nil, nil)
+                }
+                state.hasPendingResult = false
+                let resolved = state.pendingResult
+                state.pendingResult = nil
+                state.finished = true
+                state.progress = nil
+                let activeObservations = state.observations
+                state.observations.removeAll()
+                let existing = state.continuation
+                state.continuation = nil
+                return (activeObservations, existing, resolved)
+            }
+            observations.forEach { $0.invalidate() }
+            continuation?.resume(returning: bufferedValue)
+        }
+
         func complete(_ value: Value?) {
             let (observations, continuation) = lock.withLock { state -> ([NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
+                guard !state.finished, !state.cancelled else {
+                    let activeObservations = state.observations
+                    state.observations.removeAll()
+                    return (activeObservations, nil)
+                }
+                if !state.startFinished {
+                    state.hasPendingResult = true
+                    state.pendingResult = value
+                    return ([], nil)
+                }
+                state.finished = true
+                state.progress = nil
+                let activeObservations = state.observations
+                state.observations.removeAll()
+                let existing = state.continuation
+                state.continuation = nil
+                return (activeObservations, existing)
+            }
+            observations.forEach { $0.invalidate() }
+            continuation?.resume(returning: value)
+        }
+
+        func completeImmediately(_ value: Value?) {
+            let (observations, continuation) = lock.withLock { state -> ([NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
+                state.hasPendingResult = false
+                state.pendingResult = nil
                 let activeObservations = state.observations
                 state.observations.removeAll()
                 guard !state.finished else { return (activeObservations, nil) }
@@ -209,14 +260,16 @@ public enum ShareExtensionAdapter: Sendable {
         }
 
         func completeExceeding(_ value: Value, cancelling progress: Progress) {
-            // Claim terminal outcome before cancelling progress so synchronous cancellation handlers cannot overwrite it.
-            complete(value)
+            // Claim terminal outcome before cancelling progress so early or synchronous callbacks cannot overwrite it.
+            completeImmediately(value)
             progress.cancel()
         }
 
         func cancel() {
             let (progress, observations, continuation) = lock.withLock { state -> (Progress?, [NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
                 state.cancelled = true
+                state.hasPendingResult = false
+                state.pendingResult = nil
                 let activeProgress = state.progress
                 state.progress = nil
                 let activeObservations = state.observations
@@ -282,10 +335,15 @@ public enum ShareExtensionAdapter: Sendable {
 
         let boundedItems = Array(items.prefix(maximumAttachmentsPerShare))
         for (itemOffset, item) in boundedItems.enumerated() {
+            guard processedAttachments < maximumAttachmentsPerShare else { break }
             guard remainingBytes > 0 else {
                 for skippedItem in boundedItems[itemOffset...] {
-                    let count = skippedItem.attachments?.count ?? 0
-                    for _ in 0..<max(1, count) {
+                    guard processedAttachments < maximumAttachmentsPerShare else { break }
+                    let count = max(1, skippedItem.attachments?.count ?? 0)
+                    let budgetLeft = maximumAttachmentsPerShare - processedAttachments
+                    let counted = min(count, budgetLeft)
+                    processedAttachments += counted
+                    for _ in 0..<counted {
                         noteFailure(.payloadTooLarge)
                     }
                 }
@@ -612,6 +670,14 @@ public enum ShareExtensionAdapter: Sendable {
     /// materializing unneeded TIFF/image representations across items.
     @MainActor
     public static func stagedPayloads(fromServicePasteboard pasteboard: NSPasteboard) -> StagedShareBatch? {
+        stagedPayloads(fromServicePasteboard: pasteboard, maximumTotalBytes: maximumTotalShareBytes)
+    }
+
+    @MainActor
+    package static func stagedPayloads(
+        fromServicePasteboard pasteboard: NSPasteboard,
+        maximumTotalBytes: Int
+    ) -> StagedShareBatch? {
         let items = Array((pasteboard.pasteboardItems ?? []).prefix(maximumAttachmentsPerShare))
         guard !items.isEmpty else { return nil }
 
@@ -622,7 +688,7 @@ public enum ShareExtensionAdapter: Sendable {
                 try? FileManager.default.removeItem(at: stagingRoot)
             }
         }
-        var remainingBytes = maximumTotalShareBytes
+        var remainingBytes = max(0, maximumTotalBytes)
         var stagedIndex = 0
         var payloads: [SharePayload] = []
         var rejectedCount = 0
@@ -1047,6 +1113,7 @@ public enum ShareExtensionAdapter: Sendable {
                     state.attachProgress(progress, fileByteLimit: limit, exceedingValue: exceedingValue)
                 }
                 start(complete, isInactive, attach)
+                state.finishStart()
             }
         } onCancel: {
             timeoutTask.cancel()
@@ -1159,12 +1226,17 @@ public enum ShareExtensionAdapter: Sendable {
                     continue
                 }
             }
-            if let converted = convertedImageRepresentation(
+            switch convertedImageRepresentation(
                 data: rawData,
                 typeIdentifier: typeIdentifier,
                 maximumBytes: maximumBytes
             ) {
+            case .converted(let converted):
                 return .loaded(converted)
+            case .tooLarge:
+                return .tooLarge
+            case .unsupported:
+                continue
             }
         }
         return ContinuousClock.now >= deadline ? .timedOut : .unavailable
@@ -1281,9 +1353,12 @@ public enum ShareExtensionAdapter: Sendable {
                         completion(.unavailable)
                     }
                 } else if let image = item as? NSImage {
-                    if let png = pngData(from: image, maximumBytes: maximumBytes) {
+                    switch pngData(from: image, maximumBytes: maximumBytes) {
+                    case .encoded(let png):
                         completion(.loaded(png))
-                    } else {
+                    case .tooLarge:
+                        completion(.tooLarge)
+                    case .failed:
                         completion(.unavailable)
                     }
                 } else {
@@ -1377,14 +1452,18 @@ public enum ShareExtensionAdapter: Sendable {
                 guard data.count <= maximumBytes else {
                     return .tooLarge
                 }
-                if let representation = convertedImageRepresentation(
+                switch convertedImageRepresentation(
                     data: data,
                     typeIdentifier: typeIdentifier,
                     maximumBytes: maximumBytes
                 ) {
+                case .converted(let representation):
                     return .loaded(representation)
+                case .tooLarge:
+                    return .tooLarge
+                case .unsupported:
+                    return nil
                 }
-                return nil
             }
             if let outcome {
                 return outcome
@@ -1485,6 +1564,24 @@ public enum ShareExtensionAdapter: Sendable {
         return !bOverflow && rgbaBytes <= maximumRasterBytes(for: maximumBytes)
     }
 
+    private enum PNGEncodeResult: Sendable {
+        case encoded(Data)
+        case tooLarge
+        case failed
+    }
+
+    private enum ImageConversionResult: Sendable {
+        case converted(Representation)
+        case tooLarge
+        case unsupported
+    }
+
+    private enum PixelLimitCheck: Sendable {
+        case withinLimits
+        case tooLarge
+        case invalid
+    }
+
     private final class BoundedPNGSink {
         let maximumBytes: Int
         var data = Data()
@@ -1495,15 +1592,18 @@ public enum ShareExtensionAdapter: Sendable {
         }
     }
 
-    private nonisolated static func encodePNG(_ cgImage: CGImage, maximumBytes: Int) -> Data? {
+    private nonisolated static func encodePNG(_ cgImage: CGImage, maximumBytes: Int) -> PNGEncodeResult {
+        guard cgImage.width > 0, cgImage.height > 0 else {
+            return .failed
+        }
         guard maximumBytes > 0,
               fitsRasterBudget(width: cgImage.width, height: cgImage.height, maximumBytes: maximumBytes)
         else {
-            return nil
+            return .tooLarge
         }
         let (rowTotal, overflow) = cgImage.bytesPerRow.multipliedReportingOverflow(by: cgImage.height)
         guard !overflow, rowTotal <= maximumRasterBytes(for: maximumBytes) else {
-            return nil
+            return .tooLarge
         }
         let sink = BoundedPNGSink(maximumBytes: maximumBytes)
         return withExtendedLifetime(sink) {
@@ -1533,17 +1633,21 @@ public enum ShareExtensionAdapter: Sendable {
                       nil
                   )
             else {
-                return nil
+                return .failed
             }
             CGImageDestinationAddImage(destination, cgImage, nil)
-            guard CGImageDestinationFinalize(destination), !sink.exceededLimit, !sink.data.isEmpty else {
-                return nil
+            let finalized = CGImageDestinationFinalize(destination)
+            if sink.exceededLimit {
+                return .tooLarge
             }
-            return sink.data
+            guard finalized, !sink.data.isEmpty else {
+                return .failed
+            }
+            return .encoded(sink.data)
         }
     }
 
-    private nonisolated static func withinImagePixelLimits(_ image: NSImage, maximumBytes: Int) -> Bool {
+    private nonisolated static func checkImagePixelLimits(_ image: NSImage, maximumBytes: Int) -> PixelLimitCheck {
         let rasterLimit = maximumRasterBytes(for: maximumBytes)
         let reps = image.representations
         if !reps.isEmpty {
@@ -1553,88 +1657,116 @@ public enum ShareExtensionAdapter: Sendable {
             for rep in reps where rep.pixelsWide > 0 && rep.pixelsHigh > 0 {
                 sawMeasuredRep = true
                 guard fitsImagePixelLimits(width: rep.pixelsWide, height: rep.pixelsHigh) else {
-                    return false
+                    return .tooLarge
                 }
                 let pixels = rep.pixelsWide * rep.pixelsHigh
                 let (nextTotal, overflow) = cumulativePixels.addingReportingOverflow(pixels)
                 let (rgbaBytes, bOverflow) = pixels.multipliedReportingOverflow(by: 4)
                 let (nextBytes, rOverflow) = cumulativeBytes.addingReportingOverflow(rgbaBytes)
                 if overflow || bOverflow || rOverflow || nextTotal > maximumImagePixelCount || nextBytes > rasterLimit {
-                    return false
+                    return .tooLarge
                 }
                 cumulativePixels = nextTotal
                 cumulativeBytes = nextBytes
             }
             if sawMeasuredRep {
-                return true
+                return .withinLimits
             }
         }
         guard image.size.width.isFinite, image.size.height.isFinite,
-              image.size.width > 0, image.size.height > 0,
-              image.size.width <= Double(maximumImageDimension),
-              image.size.height <= Double(maximumImageDimension)
-        else { return false }
-        return fitsRasterBudget(
-            width: Int(image.size.width.rounded(.up)),
-            height: Int(image.size.height.rounded(.up)),
-            maximumBytes: maximumBytes
-        )
+              image.size.width > 0, image.size.height > 0
+        else {
+            return .invalid
+        }
+        guard image.size.width <= Double(maximumImageDimension),
+              image.size.height <= Double(maximumImageDimension),
+              fitsRasterBudget(
+                  width: Int(image.size.width.rounded(.up)),
+                  height: Int(image.size.height.rounded(.up)),
+                  maximumBytes: maximumBytes
+              )
+        else {
+            return .tooLarge
+        }
+        return .withinLimits
     }
 
-    private nonisolated static func pngData(from image: NSImage, maximumBytes: Int) -> Data? {
-        guard maximumBytes > 0,
-              withinImagePixelLimits(image, maximumBytes: maximumBytes),
-              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        else {
-            return nil
+    private nonisolated static func pngData(from image: NSImage, maximumBytes: Int) -> PNGEncodeResult {
+        switch checkImagePixelLimits(image, maximumBytes: maximumBytes) {
+        case .withinLimits:
+            break
+        case .tooLarge:
+            return .tooLarge
+        case .invalid:
+            return .failed
+        }
+        guard maximumBytes > 0 else {
+            return .tooLarge
+        }
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return .failed
         }
         return encodePNG(cgImage, maximumBytes: maximumBytes)
     }
 
-    private nonisolated static func withinImagePixelLimits(_ data: Data) -> Bool {
+    private nonisolated static func checkImagePixelLimits(_ data: Data) -> PixelLimitCheck {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options) else {
-            return false
+            return .invalid
         }
         let frameCount = CGImageSourceGetCount(source)
-        guard frameCount > 0, frameCount <= maximumImageFrameCount else {
-            return false
+        guard frameCount > 0 else {
+            return .invalid
+        }
+        guard frameCount <= maximumImageFrameCount else {
+            return .tooLarge
         }
         var cumulativePixels = 0
         for index in 0..<frameCount {
             guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options) as? [CFString: Any],
                   let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
                   let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-                  fitsImagePixelLimits(width: width, height: height)
+                  width > 0, height > 0
             else {
-                return false
+                return .invalid
+            }
+            guard fitsImagePixelLimits(width: width, height: height) else {
+                return .tooLarge
             }
             let (nextTotal, overflow) = cumulativePixels.addingReportingOverflow(width * height)
             if overflow || nextTotal > maximumImagePixelCount {
-                return false
+                return .tooLarge
             }
             cumulativePixels = nextTotal
         }
-        return true
+        return .withinLimits
     }
 
     private static func convertedImageRepresentation(
         data: Data,
         typeIdentifier: String,
         maximumBytes: Int
-    ) -> Representation? {
-        guard !data.isEmpty, data.count <= maximumBytes else { return nil }
+    ) -> ImageConversionResult {
+        guard !data.isEmpty else { return .unsupported }
         let resolvedType: String
         if let sniffed = ImageFormat.typeIdentifier(ofFileStartingWith: data) {
             resolvedType = sniffed
         } else if typeIdentifier != UTType.image.identifier, ImageFormat.isImage(typeIdentifier: typeIdentifier) {
             resolvedType = typeIdentifier
         } else {
-            return nil
+            return .unsupported
         }
+        guard maximumBytes > 0, data.count <= maximumBytes else { return .tooLarge }
 
-        if resolvedType != "public.svg-image" && !withinImagePixelLimits(data) {
-            return nil
+        if resolvedType != "public.svg-image" {
+            switch checkImagePixelLimits(data) {
+            case .withinLimits:
+                break
+            case .tooLarge:
+                return .tooLarge
+            case .invalid:
+                return .unsupported
+            }
         }
 
         if resolvedType == CaptureClassifier.leastPreferredImageType {
@@ -1643,14 +1775,25 @@ public enum ShareExtensionAdapter: Sendable {
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
                   let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
                   let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-                  fitsRasterBudget(width: width, height: height, maximumBytes: maximumBytes),
-                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, options),
-                  let png = encodePNG(cgImage, maximumBytes: maximumBytes)
+                  width > 0, height > 0
             else {
-                return nil
+                return .unsupported
             }
-            return Representation(typeIdentifier: UTType.png.identifier, data: png)
+            guard fitsRasterBudget(width: width, height: height, maximumBytes: maximumBytes) else {
+                return .tooLarge
+            }
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, options) else {
+                return .unsupported
+            }
+            switch encodePNG(cgImage, maximumBytes: maximumBytes) {
+            case .encoded(let png):
+                return .converted(Representation(typeIdentifier: UTType.png.identifier, data: png))
+            case .tooLarge:
+                return .tooLarge
+            case .failed:
+                return .unsupported
+            }
         }
-        return Representation(typeIdentifier: resolvedType, data: data)
+        return .converted(Representation(typeIdentifier: resolvedType, data: data))
     }
 }
