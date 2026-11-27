@@ -27,7 +27,7 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
   | GitHub | Repository star | `🌟 Starred on GitHub` | Link with repository title and description |
 
   Un-reacting on a site moves its record to the Trash while leaving any copy you filed under your own button reactions untouched. Dragging one external reaction onto another in the sidebar groups them visually without merging folders on disk.
-- **Starting setups and shareable reaction sets:** Choose from six non-destructive `ArchiveProfile` presets in Getting Started (`universal-like-button://profile/<id>`) or build a custom button from the 142-entry `ReactionRegistry` (`#set=<code>` / `universal-like-button://set/<code>`). Deep links only preview choices and never mutate your store until confirmed.
+- **Starting setups and shareable reaction sets:** Choose from seven non-destructive `ArchiveProfile` presets in Getting Started (`universal-like-button://profile/<id>`) or build a custom button from the 142-entry `ReactionRegistry` (`#set=<code>` / `universal-like-button://set/<code>`). Deep links only preview choices and never mutate your store until confirmed.
 - **Personal Archive Import and Export:** Settings → Import & Export imports browser bookmarks HTML, X `like.js`, GitHub Stars JSON, and Bluesky Likes JSON with dry-run previews and single-pass URL/subject deduplication, and hosts optional Pro Markdown/Obsidian export and opt-in link/README indexing controls.
 - **Local AI and CLI access:** Export your history as JSON Lines (`export`) or expose read-only tools over stdio Model Context Protocol (`serve-mcp`) for Claude Desktop, Claude Code, Cursor, or local scripts.
 

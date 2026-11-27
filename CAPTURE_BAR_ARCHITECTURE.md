@@ -40,6 +40,7 @@ Shared enum raw values, preset mappings, default excluded hosts, and defaults ar
 1. Editable DOM targets (`input`, `textarea`, `isContentEditable`, `[role="textbox"]`, `[role="combobox"]`, `.monaco-editor`, `.CodeMirror`, `.cm-editor`, `.ProseMirror`) always suppress the bar.
 2. `hostRules[normalizedHost]` takes precedence over `defaultExcludedHosts` (including parent-domain suffix matching on built-in editor hosts is intentionally avoided; exact normalized host matching prevents accidental suppression on unrelated subdomains).
 3. Incognito/private contexts never inject or open the bar.
+4. Checkout, cart, billing, and payment pages (`isCheckoutOrPaymentURL` matching dedicated hosts such as `checkout.stripe.com`, `pay.google.com`, `pay.shopify.com`, `checkout.shopify.com`, `checkout.paypal.com`, plus `/checkout`, `/checkouts`, `/cart`, `/basket`, `/bag`, `/payment`, `/billing`, `/order-confirmation`, Shopify `/\d+/checkouts`, Amazon `/gp/buy`/`/gp/cart`, and PayPal `/checkoutnow`) suppress both right-click and keyboard capture so sensitive payment surfaces are never touched.
 
 ## 2. Candidate Resolution Pipeline
 
@@ -60,7 +61,7 @@ flowchart LR
 | `id` | `string` | Stable per-click deduplication key (canonical kind + URL/content digest). |
 | `family` | `TargetFamily` | Configuration target family (`media`, `selection`, `posts-and-cards`, `links`, `blocks`, `page`). |
 | `kind` | `BrowserRequest.Kind` | Host save kind (`image`, `video`, `link`, `text`, `page`, `post`). |
-| `label` | `string` | Short literal chip title (`Selection`, `Image`, `Video`, `Post`, `Repository`, `Pin`, `Link`, `Document`, `Code`, `Quote`, `Embed`, `Article`, `Page`). |
+| `label` | `string` | Short literal chip title (`Selection`, `Image`, `Video`, `Post`, `Repository`, `Pin`, `Link`, `Document`, `Code`, `Quote`, `Embed`, `Article`, `Section`, `Trope`, `Folder`, `Question`, `Answer`, `Topic`, `Product`, `Page`). |
 | `detail` | `string?` | Concise discriminator (`1600×900`, `@nasa`, `24 words`, `swift`, `github.com`). |
 | `source` | `"site"` \| `"generic"` | Site-adapter candidates supersede generic candidates with the same canonical target. |
 | `address` | `string?` | Canonical `http(s):` or `data:image/*;base64,*` URL for `image`, `video`, `link`, `page`, or `post`. |
@@ -75,7 +76,7 @@ Candidates passing `enabledTargets` are deduplicated (site adapter over generic)
 
 1. `selection` (explicit highlighted text under the pointer)
 2. Direct `media` (`video`, `image`, CSS `background-image`, `data:image/*`, standalone `<svg>` ≥ 48×48px, untainted `<canvas>` ≥ 48×48px)
-3. `posts-and-cards` (site post/video/repository/pin from bundled adapters; built-in zero-permission reading/research recognizers for Hacker News articles/discussions/comments, arXiv & Highwire Press scholarly papers, direct PDF viewer pages, and Substack essays/cards/notes; or semantic `<article>` / Schema.org `Article`/`BlogPosting`/`NewsArticle` card)
+3. `posts-and-cards` (site post/video/repository/pin from bundled adapters; built-in zero-permission reading and research recognizers for Hacker News articles/discussions/comments, arXiv & Highwire Press scholarly papers, direct PDF viewer pages, Substack essays/cards/notes, MediaWiki sections/articles with Wikimedia raster image upgrades, TV Tropes tropes/articles/folders, Stack Exchange answers/questions, and Discourse forum posts/topics; zero-permission `Product` recognizer parsing hovered Microdata product cards, Schema.org JSON-LD `Product`/`ProductGroup`, OpenGraph product tags, and Amazon DOM fallback with marketplace URL canonicalization, single hero image capture, and structured price/brand/availability text fallback; or semantic `<article>` / Schema.org `Article`/`BlogPosting`/`NewsArticle` card)
 4. `links` (hyperlinks and downloadable document/audio/media links)
 5. `blocks` (`<pre>` fenced Markdown code blocks with auto-sized backtick fences and language detection, `<blockquote>` quotes with `<cite>`/`cite`/`<figcaption>` attribution, embedded media `<iframe>`)
 6. `page` (canonical page URL + `og:title` / `twitter:title` / `document.title` fallback)
@@ -123,3 +124,26 @@ At least one patch field must be present; `hostRule.policy: null` removes an exp
 ### `HostState.captureBar`
 
 Replaces `HostState.reactionBarOrientation`. Every `BrowserReply.state` carries the full normalized `captureBar` configuration object.
+
+## 5. Site Recognizer Architecture and Admission Criteria
+
+Universal Like Button separates active capture recognizers from passive external-reaction adapters to minimize browser host permissions and maintenance burden:
+
+- **Tier 1A — Bundled Passive + Active Site Adapters (`manifest.json` + Swift `ExternalReaction`):** Reserved for sites with high passive Save/Like/Bookmark/Upvote volume and high link-rot or purge risk where watching native controls adds immediate archival coverage. Requires static `host_permissions`, Swift CDN allowlists in `ValidatedBrowserRequest`, `ReferrerPolicy` rules where required, and cross-language contract entries.
+- **Tier 1B — Zero-Permission Live-DOM Recognizers (`BrowserExtension/captureDetectors.js`):** Runs strictly inside `readingSiteCandidatesAt` after Tier 1A site adapters yield no candidates. Requires zero additional `manifest.json` permissions, zero network calls, zero live-DOM mutations, bounded traversal (`TreeWalker` / `matchingElements` budgets), and same-origin validation for extracted permalinks and canonical URLs. Platform-engine fingerprints (`MediaWiki`, `Discourse`, `Stack Exchange`, Schema.org JSON-LD) are preferred over per-domain selectors when one recognizer covers an entire ecosystem.
+
+### Image-Upgrade Rules
+
+| Site / Origin | Pattern | Target Upgrade | Constraints |
+| --- | --- | --- | --- |
+| **X** (`pbs.twimg.com`) | `/media/...` | `?format=jpg&name=orig` (or native animated GIF / highest-bitrate MP4 via syndication) | Restricted to X media hosts. |
+| **Bluesky** (`cdn.bsky.app`) | `/img/feed_thumbnail/...` | `/img/feed_fullsize/...` | Preserves post media order; excludes avatar and link-card thumbnails. |
+| **Reddit** (`i.redd.it` / `preview.redd.it`) | Post `content-href` / `data-url` | Direct `i.redd.it` original when single-image post matches | Verified via `SafeFetch` allowlist. |
+| **Pinterest** (`i.pinimg.com`) | Highest-width `srcset` entry | Original image candidate | Bounded `srcset` parse (max 64 entries). |
+| **Wikimedia** (`upload.wikimedia.org`) | `https://upload.wikimedia.org/wikipedia/<project>/thumb/<h1>/<h2>/<file>/<thumb>` | `https://upload.wikimedia.org/wikipedia/<project>/<h1>/<h2>/<file>` | Raster originals only (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`); exact origin and MD5 prefix check (`h2` starts with `h1`); excludes `.svg`, `.pdf`, `.tif`, `.tiff`, `.djvu`, `.xcf`, and video thumbnails. |
+
+### Site Recognizer Catalog
+
+1. **Batch 1 — Shipped Zero-Permission Recognizers (Tier 1B):** Hacker News (articles, discussions, comments), arXiv & Highwire Press scholarly papers, direct PDF viewer tabs, Substack (essays, archive cards, notes), MediaWiki (sections, articles, Wikimedia raster upgrades across Wikipedia/Commons/ArchWiki/Wiki.gg/Miraheze/Fandom), TV Tropes (tropes, articles, folders with spoiler text preserved), Stack Exchange Network (answers with fenced code, questions), and Discourse forums (posts, opening topics).
+2. **Batch 2 — Planned Zero-Permission Recognizers (Tier 1B):** Archive of Our Own (works, chapters, EPUB/PDF download links), Schema.org `Recipe` JSON-LD, Are.na (blocks, channels), ArtStation, Bandcamp (albums, tracks, full-res cover art), Internet Archive / Wayback Machine (unwrapped snapshot metadata and file assets), and media catalogs (Letterboxd, IMDb, Goodreads).
+3. **Batch 3 — Planned Bundled Passive Adapters (Tier 1A):** Tumblr (Likes/Saves and `media.tumblr.com` high-res copies), Pixiv (Bookmarks/Likes with `Referer` policy for `i.pximg.net`), and Archive of Our Own passive Bookmark/Kudos recording.

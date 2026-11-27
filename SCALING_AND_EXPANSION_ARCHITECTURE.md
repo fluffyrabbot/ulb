@@ -79,12 +79,19 @@ Universal Like Button is a native macOS application whose browser extension curr
 1. **Bundled Safari Web Extension (`Application/SafariExtension`):**
    - Package the existing `BrowserExtension/` JavaScript files inside a `SafariWebExtension` target embedded in `Universal Like Button.app` via `project.yml`.
    - Implement `SafariWebExtensionHandler` (`NSExtensionRequestHandling`) delegating directly to `BrowserRequestDispatcher.live(...)` with an App Group container (`group.com.memorysynchub.universal-like-button`) sharing `settings.json` and bookmark-scoped store access.
+   - Reusing `captureDetectors.js` and `captureBar.js` carries all six social site adapters, reading recognizers, and the zero-permission `Product` recognizer (with checkout/payment exclusions) identically into Safari on macOS and iOS.
    - *Decision rationale:* Eliminates native-messaging manifest installation completely for Safari users (enabling the extension in Safari Settings connects immediately) while reusing 100% of `captureDetectors.js`, `captureBar.js`, and all six site adapters.
 2. **Thin iOS Companion and Share Extension (`iOS/`):**
    - Depend directly on `LikeButtonCore` (already `Foundation`-only; add `.iOS(.v17)` platform declaration to `Package.swift`).
    - Point `ItemStore` at the user's selected iCloud Drive folder (`NSFileCoordinator` path already implemented in `FileCoordination`).
-   - The Share Extension accepts URLs, images, videos, files, and selected text from X, Bluesky, Reddit, YouTube, Pinterest, Safari, and Photos, presenting the user's reaction strip (read from `.reaction-order` and `.reaction.json` without faulting item files) and writing directly into the matching reaction folder using `ExclusiveRename` + `StoreCodec` + embedded image provenance.
-   - *Decision rationale:* Captures mobile saves into the exact same folder layout with zero cloud backend, zero accounts, and zero new sync protocols.
+   - The Share Extension accepts URLs, images, videos, files, and selected text from X, Bluesky, Reddit, YouTube, Pinterest, Safari, Photos, and native iOS shopping apps (Amazon, Etsy, eBay, Shop, Depop, Target, IKEA), presenting the user's reaction strip (read from `.reaction-order` and `.reaction.json` without faulting item files) and writing directly into the matching reaction folder using `ExclusiveRename` + `StoreCodec` + embedded image provenance.
+   - **Shopping-App Share Sheet Capture (`SharePayloadNormalizer` in `LikeButtonCore`):**
+     - Native shopping apps commonly share compound `NSItemProvider` payloads combining a product title/blurb, shortlink (`a.co/d/...`, `amzn.to/...`, `etsy.me/...`, `ebay.us/...`) or referral-laden URL, and preview `UIImage` / `LPLinkMetadata`. `SharePayloadNormalizer` parses out clean titles, pairs any shared preview image as the primary visual payload alongside canonical `pageURL` provenance (falling back to `.webloc`/`.url` when no image is provided), and strips tracking/referral parameters while preserving variant identifiers.
+     - Opt-in shortlink resolution for known mobile retail shortlink hosts (`a.co`, `amzn.to`, `etsy.me`, `ebay.us`) routes strictly through `SafeFetch` (`SafeAddressValidator` SSRF/DNS pinning, max 5 redirects, no cookies or credentials, bounded timeout) and falls back cleanly to the original URL on failure, followed by marketplace canonicalization (`/dp/<ASIN>`, `/listing/<id>`, `/itm/<id>`, `/products/<handle>`).
+   - **Optional Backward-Compatible `ProductSnapshot` Metadata (`StoreCodec.Record`):**
+     - Store an optional `product: ProductSnapshot?` (`price`, `currency`, `brand`, `merchant`, `sku`, `availability`) on `StoreCodec.Record` (written into platform extended attributes and lossless PNG/JPEG `ImageMetadata`, indexed in the disposable `StoreCatalogCache`, included in `Item.searchableText`, and surfaced in `ItemExport` and `ModelContextServer` `items`/`item` tools with untrusted-content marker neutralization).
+     - Captures a point-in-time price snapshot at save time only: no authoritative store database, no sidecar files inside the folder store, and no periodic background price polling.
+   - *Decision rationale:* Captures mobile saves and native shopping-app wishlists into the exact same folder layout with zero cloud backend, zero accounts, and zero new sync protocols.
 
 ---
 
