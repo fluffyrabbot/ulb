@@ -518,7 +518,7 @@
 
   const ARTICLE_CARD_SELECTOR = "article, [itemscope][itemtype*='Article'], [itemscope][itemtype*='BlogPosting'], [itemscope][itemtype*='NewsArticle']";
   const LIVE_ARTICLE_IGNORED_SELECTOR =
-    "nav, aside, footer, form, button, script, style, noscript, svg, template, [role='navigation'], [role='complementary'], [aria-hidden='true'], .subscription-widget, .subscription-widget-wrap, .paywall, .comments-section, .post-ufi";
+    "nav, aside, footer, form, button, script, style, noscript, svg, template, [contenteditable]:not([contenteditable='false']), textarea, input, select, [role='navigation'], [role='complementary'], [aria-hidden='true'], .subscription-widget, .subscription-widget-wrap, .paywall, .comments-section, .post-ufi";
   const LIVE_ARTICLE_BLOCK_SELECTOR = "h1, h2, h3, h4, p, li, blockquote, pre";
   const MAXIMUM_LIVE_ARTICLE_LENGTH = 100_000;
   const MW_IGNORED = ".mw-editsection, .navbox, .vertical-navbox, .infobox, .sidebar, .toc, #toc, .hatnote, .mw-references-wrap, .reflist, .noprint, .mw-jump-link, .catlinks, table.ambox, table.mbox-small, .metadata";
@@ -704,6 +704,13 @@
     return joined.length >= minimumLength ? joined : null;
   }
 
+  function visibleHeadingText(element, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
+    if (!(element instanceof Element) || element.matches(excludeSelector) || isHiddenInlineElement(element)) {
+      return "";
+    }
+    return collapsed(blockText(element, excludeSelector, 300));
+  }
+
   /** Semantic unselected blocks: `<pre>` fenced code, `<blockquote>` with citations, `<iframe>`, `<article>` / Schema.org cards. */
   function blockCandidatesAt(path, hasSitePost) {
     const results = [];
@@ -765,9 +772,9 @@
         const href = cardLink ? parseURL(cardLink.getAttribute("href"), document.baseURI)?.href : null;
         if (href && isWebAddress(href) && href !== location.href) {
           const headline =
-            collapsed(article.querySelector("[itemprop='headline']")?.textContent) ||
-            collapsed(cardLink.textContent) ||
-            collapsed(article.querySelector("h1, h2, h3")?.textContent) ||
+            visibleHeadingText(article.querySelector("[itemprop='headline']")) ||
+            visibleHeadingText(cardLink) ||
+            visibleHeadingText(article.querySelector("h1, h2, h3")) ||
             collapsed(cardLink.getAttribute("aria-label"));
           results.push({
             family: "posts-and-cards",
@@ -780,8 +787,8 @@
           });
         } else if (isWebAddress(location.href)) {
           const headline =
-            collapsed(article.querySelector("[itemprop='headline']")?.textContent) ||
-            collapsed(article.querySelector("h1, h2")?.textContent) ||
+            visibleHeadingText(article.querySelector("[itemprop='headline']")) ||
+            visibleHeadingText(article.querySelector("h1, h2")) ||
             collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
             collapsed(document.title);
           const bodyText = extractLiveArticleText(article, { minimumLength: 200, leadingTitle: headline });
@@ -1152,6 +1159,15 @@
 
   const VARIANT_QUERY_PARAMS = ["variant", "var"];
 
+  function isDifferentListingURL(rawCandidateURL, currentCanonicalURL) {
+    if (typeof rawCandidateURL !== "string" || !currentCanonicalURL) return false;
+    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
+    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : parseURL(rawCandidateURL, document.baseURI);
+    const currentParsed = parseURL(currentCanonicalURL);
+    if (!candidateParsed || !currentParsed) return false;
+    return candidateParsed.origin !== currentParsed.origin || candidateParsed.pathname !== currentParsed.pathname;
+  }
+
   function hasConflictingVariantParam(rawCandidateURL, currentCanonicalURL) {
     const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
     const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
@@ -1195,7 +1211,10 @@
     }
     const eligible = chosen
       ? [chosen]
-      : list.filter((offer) => typeof offer.url !== "string" || !hasConflictingVariantParam(offer.url, currentCanonicalURL));
+      : list.filter((offer) => (
+          typeof offer.url !== "string" ||
+          (!isDifferentListingURL(offer.url, currentCanonicalURL) && !hasConflictingVariantParam(offer.url, currentCanonicalURL))
+        ));
     if (eligible.length === 0) return {};
 
     if (!chosen) {
@@ -1601,30 +1620,28 @@
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
     if (
+      candidateRawURL &&
       addressParsed &&
       currentParsed &&
       addressParsed.origin === currentParsed.origin &&
       addressParsed.pathname === currentParsed.pathname
     ) {
-      const differs = VARIANT_QUERY_PARAMS.some((param) => {
-        const currentValue = currentParsed.searchParams.get(param);
-        return Boolean(currentValue && currentValue !== addressParsed.searchParams.get(param));
-      });
-      if (differs) {
-        const rebuilt = new URL(`${addressParsed.origin}${addressParsed.pathname}`);
-        for (const [key, value] of addressParsed.searchParams.entries()) {
-          if (!VARIANT_QUERY_PARAMS.includes(key) && currentParsed.searchParams.get(key) === value) {
-            rebuilt.searchParams.set(key, value);
-          }
+      const rebuilt = new URL(`${addressParsed.origin}${addressParsed.pathname}`);
+      for (const [key, value] of addressParsed.searchParams.entries()) {
+        if (!VARIANT_QUERY_PARAMS.includes(key) && currentParsed.searchParams.get(key) === value) {
+          rebuilt.searchParams.set(key, value);
         }
-        for (const param of VARIANT_QUERY_PARAMS) {
-          const currentValue = currentParsed.searchParams.get(param);
-          if (currentValue) {
-            rebuilt.searchParams.set(param, currentValue);
-          }
-        }
-        address = canonicalizeProductURL(rebuilt.href, true) ?? currentCanonical;
       }
+      for (const param of VARIANT_QUERY_PARAMS) {
+        const currentValue = currentParsed.searchParams.get(param);
+        if (currentValue) {
+          rebuilt.searchParams.set(param, currentValue);
+        }
+      }
+      if (currentParsed.hash.startsWith("#/") || currentParsed.hash.startsWith("#!/")) {
+        rebuilt.hash = currentParsed.hash;
+      }
+      address = canonicalizeProductURL(rebuilt.href, true) ?? currentCanonical;
     }
 
     const candidate = buildProductCandidate(merged, address);
@@ -1678,7 +1695,7 @@
     if (!sectionId) return null;
     const address = `${articleBaseURL}#${encodeURIComponent(sectionId.toWellFormed())}`;
     if (!isWebAddress(address)) return null;
-    const sectionTitle = collapsed(blockText(heading, `${LIVE_ARTICLE_IGNORED_SELECTOR}, ${MW_STRIP_INLINE}`));
+    const sectionTitle = collapsed(blockText(heading, `${LIVE_ARTICLE_IGNORED_SELECTOR}, ${MW_IGNORED}, ${MW_STRIP_INLINE}`));
     if (!sectionTitle) return null;
     const sectionText = extractLiveArticleBlocks(
       mediaWikiSectionSiblings(start, Number(heading.localName[1])),
