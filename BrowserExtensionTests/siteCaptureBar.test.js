@@ -1080,12 +1080,12 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
     try {
       await page.setViewportSize({ width: 320, height: 768 });
       const chip = (label) => dialog(page).locator(".candidates").getByRole("button", { name: new RegExp(`^${label}\\b`) });
-      const saveProduct = async (selector, expectedDetail) => {
+      const saveProduct = async (selector, expectedDetail, expectedDialogName = "Save post with reaction") => {
         const previousCount = (await savesFrom(allSites.worker)).length;
         await page.locator(selector).scrollIntoViewIfNeeded();
         await rightClick(page, selector);
         await chip("Product").click();
-        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).and(page.getByRole("dialog", { name: expectedDialogName })).waitFor();
         if (expectedDetail) {
           assert.equal(await chip("Product").locator(".candidate-detail").textContent(), `· ${expectedDetail}`);
         }
@@ -1208,8 +1208,87 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           }),
         );
         await page.goto(ebayVariantURL);
-        const ebaySaved = await saveProduct("#ebay-variant-title");
+        const ebaySaved = await saveProduct("#ebay-variant-title", undefined, "Save link with reaction");
+        assert.equal(ebaySaved.kind, "link");
         assert.equal(ebaySaved.url, "https://www.ebay.com/itm/334455667788?var=551234567890");
+        assert.equal(ebaySaved.product?.price, undefined);
+
+        // Non-conflicting listing-level JSON-LD preserves both ?var= and listing price.
+        const ebayListingVariantURL = "https://www.ebay.com/itm/vintage-knit/334455667789?var=551234567891&mkcid=1";
+        await allSites.context.route(ebayListingVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Wool Cardigan — eBay</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Wool Cardigan",
+              url: "https://www.ebay.com/itm/334455667789",
+              offers: { "@type": "Offer", price: "85.00", priceCurrency: "GBP" },
+            })}</script>
+<h1 id="ebay-listing-variant-title">Wool Cardigan</h1>`,
+          }),
+        );
+        await page.goto(ebayListingVariantURL);
+        const ebayListingSaved = await saveProduct("#ebay-listing-variant-title", "£85.00 · ebay.com");
+        assert.equal(ebayListingSaved.url, "https://www.ebay.com/itm/334455667789?var=551234567891");
+        assert.equal(ebayListingSaved.product?.price, "£85.00");
+
+        // Conflicting generic storefront variant strips unrelated query params/fragments and drops mismatched variant SKU/price.
+        const genericVariantRequestURL = "https://shop.example/products/shirt?variant=blue&noise=1";
+        const genericVariantURL = `${genericVariantRequestURL}#reviews`;
+        await allSites.context.route(genericVariantRequestURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Linen Shirt</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Linen Shirt",
+              brand: "North Loom",
+              sku: "SHIRT-RED",
+              url: "https://shop.example/products/shirt?variant=red",
+              offers: { "@type": "Offer", price: "39.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="generic-variant-title">Linen Shirt</h1>`,
+          }),
+        );
+        await page.goto(genericVariantURL);
+        const genericVariantSaved = await saveProduct("#generic-variant-title", "North Loom");
+        assert.equal(genericVariantSaved.url, "https://shop.example/products/shirt?variant=blue");
+        assert.equal(genericVariantSaved.product?.sku, undefined);
+        assert.equal(genericVariantSaved.product?.price, undefined);
+        assert.equal(genericVariantSaved.product?.brand, "North Loom");
+
+        // Inline-rich generic <article> (>256 inline spans) preserves visible text while omitting aria-hidden descendants.
+        const richArticleURL = "https://shop.example/journal/inline-rich";
+        const spanWords = Array.from({ length: 280 }, (_, index) => `<span>word${index}</span>`).join(" ");
+        await allSites.context.route(richArticleURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Inline Rich Article</title>
+<article id="rich-article">
+  <h1>Inline Rich Article</h1>
+  <p id="rich-paragraph">${spanWords}<span aria-hidden="true"> HIDDEN</span></p>
+</article>`,
+          }),
+        );
+        await page.goto(richArticleURL);
+        await page.locator("#rich-paragraph").scrollIntoViewIfNeeded();
+        await rightClick(page, "#rich-paragraph");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Rich article bar to close");
+        const richSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.match(richSaved.text, /word279/);
+        assert.doesNotMatch(richSaved.text, /HIDDEN/);
 
         const searchStoreURL = "https://shop.example/products/wool-coat?keywords=coat&source=collection&utm_source=ig";
         await allSites.context.route(searchStoreURL, (route) =>

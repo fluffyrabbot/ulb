@@ -528,6 +528,7 @@
   const DISCOURSE_IGNORED = ".post-menu-area, .post-controls, .topic-map, .post-infos, .topic-meta-data, .lightbox-wrapper .meta, .cooked-selection-barrier";
 
   const NON_TEXT_TAGS = new Set(["script", "style", "noscript", "template", "svg"]);
+  const BLOCK_BREAK_TAGS = new Set(["br", "div", "tr", "dt", "dd", "figcaption"]);
 
   function isHiddenInlineElement(element) {
     if (element.hidden || element.getAttribute("aria-hidden") === "true") return true;
@@ -535,10 +536,13 @@
     return style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0;
   }
 
-  function visibleTextExcluding(element, stripInlineSelector) {
+  function visibleTextExcluding(element, stripInlineSelector, maximumLength = MAXIMUM_LIVE_ARTICLE_LENGTH) {
+    const budget = Math.max(0, Math.min(maximumLength, MAXIMUM_LIVE_ARTICLE_LENGTH));
+    if (budget === 0) return "";
     const parts = [];
     let inspected = 0;
     let totalLength = 0;
+    let endsWithNewline = false;
     let stopped = false;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -547,10 +551,14 @@
           return NodeFilter.FILTER_ACCEPT;
         }
         if (node.nodeType === Node.ELEMENT_NODE) {
-          if (node !== element && (NON_TEXT_TAGS.has(node.localName) || node.matches(stripInlineSelector) || isHiddenInlineElement(node))) {
+          if (node !== element && (
+            NON_TEXT_TAGS.has(node.localName) ||
+            (stripInlineSelector && node.matches(stripInlineSelector)) ||
+            isHiddenInlineElement(node)
+          )) {
             return NodeFilter.FILTER_REJECT;
           }
-          return node.localName === "br" ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+          return BLOCK_BREAK_TAGS.has(node.localName) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
         }
         return NodeFilter.FILTER_ACCEPT;
       },
@@ -558,34 +566,31 @@
     for (let count = 0; count < 4096; count++) {
       const node = walker.nextNode();
       if (stopped || !node) break;
-      const rawChunk = node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? "");
-      const remainingLength = MAXIMUM_LIVE_ARTICLE_LENGTH - totalLength;
+      const remainingLength = budget - totalLength;
       if (remainingLength <= 0) break;
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.localName !== "br" && (totalLength === 0 || endsWithNewline)) {
+          continue;
+        }
+        parts.push("\n");
+        totalLength += 1;
+        endsWithNewline = true;
+        if (totalLength >= budget) break;
+        continue;
+      }
+      const rawChunk = node.nodeValue ?? "";
+      if (!rawChunk) continue;
       const chunk = rawChunk.length > remainingLength ? rawChunk.slice(0, remainingLength) : rawChunk;
       parts.push(chunk);
       totalLength += chunk.length;
-      if (totalLength >= MAXIMUM_LIVE_ARTICLE_LENGTH) break;
+      endsWithNewline = chunk.endsWith("\n");
+      if (totalLength >= budget) break;
     }
     return parts.join("");
   }
 
-  function blockText(element, stripInlineSelector) {
-    if (stripInlineSelector) {
-      return visibleTextExcluding(element, stripInlineSelector);
-    }
-    return (element.innerText ?? element.textContent ?? "").slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
-  }
-
-  function hasNestedLiveArticleBlock(element) {
-    let remaining = 256;
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
-    while (remaining > 0) {
-      remaining -= 1;
-      const child = walker.nextNode();
-      if (!child) return false;
-      if (child.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) return true;
-    }
-    return true;
+  function blockText(element, stripInlineSelector, maximumLength = MAXIMUM_LIVE_ARTICLE_LENGTH) {
+    return visibleTextExcluding(element, stripInlineSelector, maximumLength);
   }
 
   function* liveArticleBlocks(roots, ignoredSelector) {
@@ -595,20 +600,24 @@
     for (const root of roots) {
       if (rootCount++ >= 1024 || remainingVisited <= 0 || remainingMatches <= 0) break;
       if (!(root instanceof Element) || root.matches(ignoredSelector)) continue;
-      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
-        const hasNestedBlock = root.localName !== "pre" && hasNestedLiveArticleBlock(root);
-        if (!hasNestedBlock) {
-          if (isVisibleElement(root)) {
-            remainingMatches -= 1;
-            yield root;
-          }
-          continue;
+      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR) && root.localName === "pre") {
+        if (isVisibleElement(root)) {
+          remainingMatches -= 1;
+          yield root;
         }
+        continue;
+      }
+      const matched = [];
+      const stack = [];
+      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
+        const rootEntry = { element: root, hasNestedBlock: false };
+        matched.push(rootEntry);
+        stack.push(rootEntry);
       }
       let budgetExhausted = false;
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
-          if (remainingVisited <= 0 || remainingMatches <= 0) {
+          if (remainingVisited <= 0) {
             budgetExhausted = true;
             return NodeFilter.FILTER_ACCEPT;
           }
@@ -619,13 +628,26 @@
           return node.matches(LIVE_ARTICLE_BLOCK_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
         },
       });
-      while (remainingVisited > 0 && remainingMatches > 0) {
+      while (remainingVisited > 0) {
         const element = walker.nextNode();
         if (budgetExhausted || !element) break;
-        if (element.localName !== "pre" && hasNestedLiveArticleBlock(element)) continue;
-        if (!isVisibleElement(element)) continue;
+        while (stack.length > 0 && !stack[stack.length - 1].element.contains(element)) {
+          stack.pop();
+        }
+        if (stack.length > 0) {
+          stack[stack.length - 1].hasNestedBlock = true;
+        }
+        const entry = { element, hasNestedBlock: false };
+        matched.push(entry);
+        if (element.localName !== "pre") {
+          stack.push(entry);
+        }
+      }
+      for (const entry of matched) {
+        if (remainingMatches <= 0) break;
+        if (entry.hasNestedBlock || !isVisibleElement(entry.element)) continue;
         remainingMatches -= 1;
-        yield element;
+        yield entry.element;
       }
     }
   }
@@ -655,9 +677,12 @@
     let totalLength = 0;
 
     for (const element of liveArticleBlocks(roots, ignoredSelector)) {
+      const separatorLength = blocks.length === 0 ? 0 : 2;
+      if (totalLength + separatorLength >= maximumLength) break;
+      const remaining = maximumLength - totalLength - separatorLength;
       const isCode = element.localName === "pre";
-      const text = blockText(element, stripInlineSelector);
-      const rawText = (isCode ? text.trim() : collapsed(text)).slice(0, maximumLength);
+      const text = blockText(element, stripInlineSelector, remaining);
+      const rawText = (isCode ? text.trim() : collapsed(text)).slice(0, remaining);
       if (!rawText) continue;
       if (blocks.length === 0 && normalizedLeadingTitle && rawText.toLowerCase() === normalizedLeadingTitle) {
         continue;
@@ -666,9 +691,6 @@
       let formatted = rawText;
       if (isCode && formatCode) formatted = formatFencedCode(rawText, codeLanguageOf(element));
       else if (element.localName === "blockquote") formatted = `> ${rawText}`;
-      const separatorLength = blocks.length === 0 ? 0 : 2;
-      if (totalLength + separatorLength >= maximumLength) break;
-      const remaining = maximumLength - totalLength - separatorLength;
       const piece = formatted.length > remaining ? formatted.slice(0, remaining) : formatted;
       blocks.push(piece);
       totalLength += separatorLength + piece.length;
@@ -1125,6 +1147,34 @@
     return collapsed(raw.replace(/<[^>]{0,200}>/g, " "));
   }
 
+  const VARIANT_QUERY_PARAMS = ["variant", "var"];
+
+  function hasConflictingVariantParam(rawCandidateURL, currentCanonicalURL) {
+    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
+    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
+    const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
+    if (!candidateParsed || !currentParsed) return false;
+    if (candidateParsed.origin !== currentParsed.origin || candidateParsed.pathname !== currentParsed.pathname) {
+      return false;
+    }
+    return VARIANT_QUERY_PARAMS.some((param) => {
+      const currentValue = currentParsed.searchParams.get(param);
+      const candidateValue = candidateParsed.searchParams.get(param);
+      return Boolean(currentValue && candidateValue && currentValue !== candidateValue);
+    });
+  }
+
+  function matchingVariantParam(rawCandidateURL, currentCanonicalURL) {
+    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
+    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
+    const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
+    if (!candidateParsed || !currentParsed) return false;
+    return VARIANT_QUERY_PARAMS.some((param) => {
+      const currentValue = currentParsed.searchParams.get(param);
+      return Boolean(currentValue && candidateParsed.searchParams.get(param) === currentValue);
+    });
+  }
+
   function extractOfferDetails(offers, currentCanonicalURL) {
     if (!offers) return {};
     const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
@@ -1133,12 +1183,20 @@
     let chosen = null;
     if (currentCanonicalURL) {
       chosen = list.find((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === currentCanonicalURL) ?? null;
+      if (!chosen) {
+        chosen = list.find((offer) => typeof offer.url === "string" && matchingVariantParam(offer.url, currentCanonicalURL)) ?? null;
+      }
+    }
+    const eligible = chosen
+      ? [chosen]
+      : list.filter((offer) => typeof offer.url !== "string" || !hasConflictingVariantParam(offer.url, currentCanonicalURL));
+    if (eligible.length === 0) return {};
+
+    if (!chosen) {
+      chosen = eligible.find((offer) => /InStock/i.test(String(offer.availability ?? ""))) ?? null;
     }
     if (!chosen) {
-      chosen = list.find((offer) => /InStock/i.test(String(offer.availability ?? ""))) ?? null;
-    }
-    if (!chosen) {
-      chosen = list.find((offer) => offer.lowPrice !== undefined || offer.price !== undefined || offer.priceSpecification !== undefined) ?? list[0];
+      chosen = eligible.find((offer) => offer.lowPrice !== undefined || offer.price !== undefined || offer.priceSpecification !== undefined) ?? eligible[0];
     }
 
     const spec = Array.isArray(chosen.priceSpecification)
@@ -1159,19 +1217,20 @@
     let variant = null;
     if (Array.isArray(node.hasVariant) && node.hasVariant.length > 0) {
       const variants = node.hasVariant.filter((each) => each && typeof each === "object");
+      const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
+      const hasCurrentVariantParam = VARIANT_QUERY_PARAMS.some((param) => Boolean(currentParsed?.searchParams.get(param)));
       if (currentCanonicalURL) {
-        const currentVariantParam = parseURL(location.href)?.searchParams.get("variant");
         variant = variants.find((each) => {
           const offerURL = Array.isArray(each.offers) ? each.offers[0]?.url : each.offers?.url;
-          const candidateURL = canonicalizeProductURL(each.url ?? offerURL);
+          const rawCandidate = each.url ?? offerURL;
+          const candidateURL = canonicalizeProductURL(rawCandidate);
           if (candidateURL && candidateURL === currentCanonicalURL) return true;
-          if (currentVariantParam && candidateURL) {
-            return parseURL(candidateURL)?.searchParams.get("variant") === currentVariantParam;
-          }
-          return false;
+          return Boolean(candidateURL && matchingVariantParam(candidateURL, currentCanonicalURL));
         }) ?? null;
       }
-      variant ??= variants[0] ?? null;
+      if (!variant && !hasCurrentVariantParam) {
+        variant = variants[0] ?? null;
+      }
     }
 
     const offer = extractOfferDetails(variant?.offers ?? node.offers, currentCanonicalURL);
@@ -1495,15 +1554,19 @@
     if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
 
     const primary = jsonLd ?? microdata ?? amazon ?? {};
+    const primaryVariantConflict = Boolean(primary.url && hasConflictingVariantParam(primary.url, currentCanonical));
+    const ogVariantConflict = Boolean(og.url && hasConflictingVariantParam(og.url, currentCanonical));
+    const primarySource = primaryVariantConflict ? {} : primary;
+    const ogSource = ogVariantConflict ? {} : og;
     const merged = {
       name: primary.name || og.name || collapsed(document.title),
       brand: primary.brand || og.brand || amazon?.brand || "",
-      price: primary.price ?? (og.price || undefined) ?? amazon?.price,
-      highPrice: primary.highPrice,
-      priceCurrency: primary.priceCurrency || og.priceCurrency || "",
-      availability: primary.availability || amazon?.availability || "",
-      sku: primary.sku || "",
-      heroImage: primary.heroImage || og.heroImage || amazon?.heroImage || null,
+      price: primarySource.price ?? (ogSource.price || undefined) ?? amazon?.price,
+      highPrice: primarySource.highPrice,
+      priceCurrency: primarySource.priceCurrency || ogSource.priceCurrency || "",
+      availability: primarySource.availability || amazon?.availability || "",
+      sku: primarySource.sku || "",
+      heroImage: primarySource.heroImage || ogSource.heroImage || amazon?.heroImage || null,
       description: primary.description || og.description || "",
       merchant: og.merchant || amazon?.merchant || "",
     };
@@ -1516,17 +1579,23 @@
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
-    const preservesVariantParam = ["variant", "var"].some((param) => {
-      const currentValue = currentParsed?.searchParams.get(param);
-      return Boolean(currentValue && currentValue !== addressParsed?.searchParams.get(param));
-    });
     if (
-      preservesVariantParam &&
       addressParsed &&
+      currentParsed &&
       addressParsed.origin === currentParsed.origin &&
       addressParsed.pathname === currentParsed.pathname
     ) {
-      address = currentCanonical;
+      let updatedVariant = false;
+      for (const param of VARIANT_QUERY_PARAMS) {
+        const currentValue = currentParsed.searchParams.get(param);
+        if (currentValue && currentValue !== addressParsed.searchParams.get(param)) {
+          addressParsed.searchParams.set(param, currentValue);
+          updatedVariant = true;
+        }
+      }
+      if (updatedVariant) {
+        address = canonicalizeProductURL(addressParsed.href, true) ?? currentCanonical;
+      }
     }
 
     const candidate = buildProductCandidate(merged, address);
