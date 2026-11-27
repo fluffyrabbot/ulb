@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Copies the Tabler icon font and a catalog of its outline icons into the application.
 //
 // Usage:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Session-only deduplication and batching for daily seen-post and reaction-rate counts.
 //
 // Post URLs are hashed with 64-bit FNV-1a (`addressDigest`) before entering `storage.session`

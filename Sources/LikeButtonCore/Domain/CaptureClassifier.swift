@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Chooses the most faithful capture from the representations of one dragged or copied item.

@@ -530,7 +530,8 @@ for (const engine of engines) {
         `Version ${release.version} needs macOS ${minimumSystemLabel} or later. The signed build is not published yet.`,
       );
       assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
-      assert.equal(await page.locator('[data-release-link="sourceAddress"]').isVisible(), false);
+      assert.equal(await page.locator('[data-release-link="sourceAddress"]').isVisible(), true);
+      assert.equal(await page.locator('[data-release-link="sourceAddress"]').getAttribute("href"), release.sourceAddress);
       await closePage(page);
 
       const published = await openPage(width, publishedServer.origin);

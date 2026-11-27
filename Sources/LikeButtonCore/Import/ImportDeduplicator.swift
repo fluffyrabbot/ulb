@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Cross-folder deduplicator checking external `(ExternalReaction, Subject.key)` records

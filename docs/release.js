@@ -10,7 +10,7 @@ export const release = {
   /** The extension's page in the Chrome Web Store. */
   extensionAddress: null,
   /** The public source repository. */
-  sourceAddress: null,
+  sourceAddress: "https://github.com/fluffyrabbot/ulb",
   /** Where the Pro license checkout opens. */
   checkoutAddress: null,
 };

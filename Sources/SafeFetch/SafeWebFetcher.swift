@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Response returned by `SafeWebFetcher` for `2xx` pages and retryable `403`, `429`, and `5xx` statuses.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 import AppKit
 
 /// The application's image in the menu bar: one flat shape that the system colours for a

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Prints the identity a development build of the application is signed with, for
 // `xcodebuild ... APPLE_SIGNING_IDENTITY="$(node Scripts/signing-identity.mjs)"`:
 // APPLE_SIGNING_IDENTITY's certificate, or the keychain's first Apple Development one.

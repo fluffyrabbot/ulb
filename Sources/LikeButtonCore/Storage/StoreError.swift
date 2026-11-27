@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Errors thrown by the folder-backed `ItemStore` and its storage repositories.

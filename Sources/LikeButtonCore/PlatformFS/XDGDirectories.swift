@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// The folders of a person's account as the freedesktop.org specifications say to find

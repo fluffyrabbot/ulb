@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 import AppKit
 
 /// A key the application answers in whichever of its windows has the keyboard. Other

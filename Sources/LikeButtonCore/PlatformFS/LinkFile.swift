@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A link kept as a file that the platform's file manager opens in a browser.

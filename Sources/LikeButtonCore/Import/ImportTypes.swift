@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Supported personal archive file formats for `ArchiveImportCoordinator`.

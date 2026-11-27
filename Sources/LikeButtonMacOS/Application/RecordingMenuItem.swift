@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 import AppKit
 
 /// The menu bar menu's switch over every record of a reaction given on a site: the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Pure candidate-detection pipeline for the pointer capture bar.
 // Combines Tier 1 site adapters (`globalThis.universalLikeButtonSiteExtractors`) with
 // Tier 2 generic web detectors (selection, media/SVG/canvas/CSS background, links/documents,

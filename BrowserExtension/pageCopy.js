@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Tells the service worker when something is copied or cut on the page, so that the
 // application, while it notes where the clipboard's contents came from, knows the page
 // a copy was made on. Only the time is sent; the service worker adds the page's address

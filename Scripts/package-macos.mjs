@@ -1,9 +1,10 @@
-// Builds Universal Like Button.app (or a parameterized Pro target via --repo-dir,
+// SPDX-License-Identifier: MIT
+// Builds Universal Like Button.app (or a parameterized target via --repo-dir,
 // --project-name, --scheme, and --license-public-key), signs it inside out with the
 // Hardened Runtime, and packages it into a compressed macOS disk image (.dmg). A release
 // (`--release`) is signed with Developer ID, notarized and stapled, assessed via Gatekeeper
 // on both the `.dmg` and the mounted `.app`, and its Sparkle 2 appcast.xml is signed after
-// stapling, in the order of environment-configured Apple signing.
+// stapling.
 //
 // Signing comes from the environment: APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID and
 // APPLE_NOTARY_PROFILE. A development build signs with the keychain's first Apple

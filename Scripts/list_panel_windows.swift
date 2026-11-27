@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Prints every on-screen window owned by the application, without any privacy permission.
 import CoreGraphics
 import Foundation

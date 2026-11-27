@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A day of the calendar, as a person's clock names it: a year, a month and a day of

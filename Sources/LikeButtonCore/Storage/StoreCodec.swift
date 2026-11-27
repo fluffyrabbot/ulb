@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Shared JSON encoders/decoder, item metadata codecs, and bounded UTF-8 text readers.

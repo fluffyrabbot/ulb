@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // File-system primitives for LikeButtonCore on Windows: NTFS alternate data streams,
 // non-replacing rename, directory entry inspection, Recycle Bin deletion, advisory
 // locking, and file identity. Empty on every other platform.

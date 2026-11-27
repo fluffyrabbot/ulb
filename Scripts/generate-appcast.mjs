@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Generates a Sparkle 2 RSS appcast XML file for a packaged macOS release archive
 // (.dmg or .zip) signed with Ed25519 (EdDSA).
 //

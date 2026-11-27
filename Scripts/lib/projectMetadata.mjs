@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What the scripts read of the project: where the repository is, what `project.yml`
 // says of the application, and whether an address or a key of an update is well formed.
 

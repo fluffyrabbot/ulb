@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What the service worker needs to save an image or video from X (formerly Twitter).
 // X covers each image with a link and plays each video from a `blob:` address that only
 // its own page can read, so the browser's context menu offers nothing to save there.

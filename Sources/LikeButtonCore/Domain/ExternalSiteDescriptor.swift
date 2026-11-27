@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Declarative site specification governing subject canonicalization, copy CDN hosts, and word retention.

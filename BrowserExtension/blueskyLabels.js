@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What Bluesky's like and save controls say, in every language Bluesky ships: one
 // pattern to a language and state, matched against the whole of a control's label.
 // Written by Scripts/write-bluesky-labels.mjs from the translation catalogs of

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Whether reactions are drawn as their emoji or as their Tabler icons.

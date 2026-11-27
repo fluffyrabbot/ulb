@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A set of reactions made beforehand, which a person may take as it is or start

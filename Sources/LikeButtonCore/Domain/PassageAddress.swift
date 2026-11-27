@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// The address of a passage on a page: the page's own, with a text fragment that names

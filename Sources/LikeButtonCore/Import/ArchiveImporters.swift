@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Reads the entries of a bookmarks file or of a site's export of one's reactions.

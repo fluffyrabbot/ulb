@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Reactions the history shows as one: a group of the reactions that hold the records of

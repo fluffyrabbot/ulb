@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Reddit external-reaction adapter: watches post upvotes (`shreddit-post` and `old.reddit.com`
 // `.thing.link`) and post saves (`shreddit-post` and `old.reddit.com` `.thing.link`), ignoring
 // comment votes and comment saves (`shreddit-comment` and `.thing.comment`).

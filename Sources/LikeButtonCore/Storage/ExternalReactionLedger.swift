@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Records and withdraws external reactions (likes, bookmarks, upvotes, stars, saves) in their dedicated folders.

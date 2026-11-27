@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The options a script is given on its command line.
 
 import { parseArgs } from "node:util";

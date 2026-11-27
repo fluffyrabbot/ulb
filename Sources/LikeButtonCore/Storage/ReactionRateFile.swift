@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// The file the counts of reaction rates are kept in, which the browser's host adds to

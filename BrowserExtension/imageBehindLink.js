@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The search the extension runs inside a page, once, after a reaction is chosen under
 // "Save image behind link". The browser copies this function's text into the page, so it
 // must stand alone: it may use nothing declared outside its own body.

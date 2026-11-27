@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// The whole store written as JSON Lines: one item's description to a line, newest first.

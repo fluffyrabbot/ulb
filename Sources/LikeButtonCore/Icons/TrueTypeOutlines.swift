@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// The outlines of a TrueType font's glyphs, read from the font's own tables, so an

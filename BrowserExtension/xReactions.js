@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // X external-reaction adapter: watches post likes and bookmarks via `reactionWatcher.js`.
 //
 // Supports both `data-testid` controls (`like`/`unlike`, `bookmark`/`removeBookmark`) and

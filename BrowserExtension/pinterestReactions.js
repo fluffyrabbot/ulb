@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Pinterest external-reaction adapter: watches quick-save buttons on grid pins (`pin` /
 // `pinWrapper`) and closeup pin pages (`closeup-body`), extracting the highest-resolution
 // `i.pinimg.com` image candidate from `srcset`.

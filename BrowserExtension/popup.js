@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The toolbar popup: one button per reaction to save the active tab's page, unified
 // pointer capture bar controls (synchronized with HostSettings and browser permissions),
 // external-reaction recording switches, reaction-rate counting, clipboard origin attribution,

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Serializes structural/metadata writes via OS advisory file locks and manages staging and move markers.

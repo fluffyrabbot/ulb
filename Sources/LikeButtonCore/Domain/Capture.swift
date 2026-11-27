@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// One representation of dragged or copied content: a uniform type identifier and its bytes.

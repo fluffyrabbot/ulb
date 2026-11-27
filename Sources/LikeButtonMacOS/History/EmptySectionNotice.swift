@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 import LikeButtonCore
 
 /// What the window says in place of the items of a section that has none: what is

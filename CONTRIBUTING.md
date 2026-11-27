@@ -12,10 +12,12 @@ No Contributor License Agreement (CLA) is required for contributions limited to 
 - `Sources/LikeButtonHostCommand/`
 - `Sources/LikeButtonPageAssets/`
 - `Sources/LikeButtonPageAssetsCommand/`
-- `Sources/SafeFetch/` (when added)
+- `Sources/SafeFetch/`
 - `Sources/CLinuxFileSystem/`
 - `Sources/CWindowsSystem/`
 - `Sources/CWindowsHost/`
+- `Scripts/`
+- `Package.swift`, `project.yml`, `package.json`
 - `docs/`
 - `Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`
 
@@ -43,9 +45,13 @@ For pull requests touching `Sources/LikeButtonMacOS/**` or `Application/**`, inc
 
 Do not use the "Universal Like Button" name, the bundle identifier `com.memorysynchub.universal-like-button`, or the official app icon for unofficial redistributed builds. See the trademark notice in [README.md](README.md#license-and-trademarks).
 
+## Security
+
+Please report security issues privately according to [SECURITY.md](SECURITY.md) rather than opening a public issue.
+
 ## Verification
 
-Before submitting changes, run the relevant suites documented in [README.md](README.md#build-verify-and-package):
+Contributors building on macOS without an Apple Development certificate can pass `APPLE_SIGNING_IDENTITY=-` to `xcodebuild` for an ad-hoc local build (note that macOS folder permissions only persist across rebuilds with a stable certificate). Before submitting changes, run the relevant suites documented in [README.md](README.md#build-verify-and-package):
 
 ```bash
 swift test

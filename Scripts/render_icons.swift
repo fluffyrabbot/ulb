@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Renders the macOS application icon asset catalog, web page favicon, and browser
 // extension icons from the bundled Tabler "thumb-up" outline.
 // Usage: swift Scripts/render_icons.swift

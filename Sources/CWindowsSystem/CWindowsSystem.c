@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #if defined(_WIN32)
 #define COBJMACROS
 #include <windows.h>

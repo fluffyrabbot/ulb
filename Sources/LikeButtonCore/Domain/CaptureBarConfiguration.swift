@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Unified pointer capture bar configuration shared between the desktop application,

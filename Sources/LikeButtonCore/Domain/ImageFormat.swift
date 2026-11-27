@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// An image format, named by its uniform type identifier, with the file name extensions

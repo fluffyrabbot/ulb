@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Packages BrowserExtension/ into a Chrome Web Store zip with the development "key"
 // field removed, and validates the generated archive's entries and manifest.
 // Usage: node Scripts/package-extension.mjs [--output <zip-path>]

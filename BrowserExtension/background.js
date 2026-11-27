@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // MV3 service worker: manages the context menu, dispatches saves and external-reaction
 // events to the native messaging host, synchronizes optional content scripts against the
 // unified `CaptureBarConfiguration`, and flushes batched daily post counts when enabled.

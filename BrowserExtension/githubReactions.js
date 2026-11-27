@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // GitHub external-reaction adapter: watches repository stars on repository pages
 // (`button[data-testid='star-button' | 'unstar-button']`) and repository lists
 // (`.starring-container` forms), ignoring signed-out sign-in links.

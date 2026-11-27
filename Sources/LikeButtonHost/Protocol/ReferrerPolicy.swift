@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// HTTP referrer policy used by `MediaDownloader` when fetching media on behalf of the browser.

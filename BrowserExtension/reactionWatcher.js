@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // What notices a reaction given on a site's pages with the site's own control: a like,
 // a save, an upvote, a star. Unless the person has turned its record off, in the
 // application, a reaction they give or take back is reported to the service worker,

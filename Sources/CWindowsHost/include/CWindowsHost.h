@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Host-only Windows primitives for native messaging registration, parent process
 // inspection, and DNS address resolution. Empty on every other platform.
 #ifndef C_WINDOWS_HOST_H

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// What a set of reactions says of the person who chose it: a name for the kind of

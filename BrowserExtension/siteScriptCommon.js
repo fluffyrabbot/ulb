@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Shared classic-script utilities, protocol constants, and CaptureBarConfiguration normalization
 // exposed on `globalThis.universalLikeButtonCommon` so content scripts (`captureDetectors.js`,
 // `captureBar.js`, `reactionWatcher.js`, `pageCopy.js`, `xDom.js`, and per-site adapters)

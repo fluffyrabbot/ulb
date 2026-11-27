@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// The reactions of a button, as they can be told to anyone else: the entries of the

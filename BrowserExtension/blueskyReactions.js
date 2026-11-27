@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Bluesky external-reaction adapter: watches post likes (`likeBtn`) and saves
 // (`postBookmarkBtn`) inside `feedItem-by-…` and `postThreadItem-by-…` elements.
 //

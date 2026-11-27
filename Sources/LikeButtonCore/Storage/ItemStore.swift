@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Thin facade coordinating the folder-backed store repositories (`ReactionRepository`,

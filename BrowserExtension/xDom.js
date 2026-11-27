@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Shared DOM and URL helpers for X content scripts (`xReactions.js` and `captureDetectors.js`).
 // Runs as a classic content script before `xReactions.js` and `captureDetectors.js`, attaching to `globalThis.xDom`.
 

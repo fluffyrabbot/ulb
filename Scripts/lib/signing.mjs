@@ -1,9 +1,10 @@
-// Which identity signs the application, after environment-configured Apple signing:
-// APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID and APPLE_NOTARY_PROFILE from the environment.
-// A development build signs with APPLE_SIGNING_IDENTITY, or when it is unset with the
+// SPDX-License-Identifier: MIT
+// Which identity signs the application, configured from environment variables:
+// APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID, and APPLE_NOTARY_PROFILE.
+// A development build signs with APPLE_SIGNING_IDENTITY, or when unset with the
 // first Apple Development identity in the keychain; a release needs a Developer ID
 // Application identity of APPLE_TEAM_ID and a stored notarytool profile. Nothing is ever
-// signed ad hoc.
+// signed ad hoc unless APPLE_SIGNING_IDENTITY=- is explicitly passed for local dev.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

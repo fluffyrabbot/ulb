@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Runs, on a Windows machine, every suite that runs there: the core's and the host's
 # tests, then the browser extension's tests with a real Chromium talking to the host,
 # then the page's tests in Chromium and WebKit.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The pointer capture bar: on a right-click over any enabled web target (selection,
 // media/SVG/canvas/CSS background, site post/video/repo/pin, link/document, semantic
 // block, or page), opens a target-aware bar of the application's reactions beside the

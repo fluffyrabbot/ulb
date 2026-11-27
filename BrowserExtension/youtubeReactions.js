@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // YouTube external-reaction adapter: watches video and Short like controls
 // (`like-button-view-model button[aria-pressed]`), excluding comment and community-post likes.
 

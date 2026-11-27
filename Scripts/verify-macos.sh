@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Runs, on macOS, every suite that runs there, one after another and with every test
 # required (LIKE_BUTTON_EVERY_TEST_REQUIRED): the package's tests, a build of the
 # application, the browser extension's tests and the page's tests.

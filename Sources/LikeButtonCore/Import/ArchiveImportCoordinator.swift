@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Saves an archive's entries into the store's folders, leaving out those already

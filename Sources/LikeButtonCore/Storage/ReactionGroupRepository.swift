@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Persists visual groupings of external reactions in `.reaction-groups`.

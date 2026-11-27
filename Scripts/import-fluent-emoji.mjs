@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Copies the animals of Fluent UI Emoji, in its High Contrast style, into the application.
 //
 // Usage:

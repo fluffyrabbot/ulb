@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A named vector icon searchable by keywords and renderable to SVG.

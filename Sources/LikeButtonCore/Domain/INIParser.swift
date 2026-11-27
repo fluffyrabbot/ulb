@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Minimal case-insensitive INI parser shared by `.url` Internet shortcuts and Windows `Zone.Identifier` streams.

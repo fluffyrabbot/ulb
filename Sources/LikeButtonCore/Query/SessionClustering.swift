@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Groups items into contiguous saving sittings across reactions and normalizes

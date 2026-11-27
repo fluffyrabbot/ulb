@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A colour a reaction's icon is drawn in: one of the system's named colours, so it

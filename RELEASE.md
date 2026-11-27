@@ -1,0 +1,80 @@
+# Release, Packaging, and Verification
+
+This document covers reproducible builds, code signing, packaging, and Chrome Web Store distribution for Universal Like Button (`ulb`).
+
+## Open-Source & Official Builds
+
+- Everything in the core desktop application, browser extension, CLI/MCP host, and storage core builds directly from this repository (`ProCapabilities.openSource`).
+- Official signed macOS releases can optionally link external `ProCapabilities` modules via `runApplication(makeProCapabilities:)` using `Scripts/package-macos.mjs` (`--repo-dir`, `--project-name`, `--scheme`, `--license-public-key`).
+- Built directly from this repository, the app has no license UI, no background OCR/link indexing, and no external license-server dependencies.
+
+## macOS Code Signing, Notarization, and Packaging
+
+`project.yml`, `Scripts/signing-identity.mjs`, and `Scripts/package-macos.mjs` read `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, and `APPLE_NOTARY_PROFILE` from environment variables and store no team IDs or certificates in the repository.
+
+- **Local contributor builds:** `Scripts/signing-identity.mjs` selects `APPLE_SIGNING_IDENTITY` if set, or the keychain's first `Apple Development` identity when unset. Contributors without an Apple certificate can pass `APPLE_SIGNING_IDENTITY=-` to `xcodebuild` for an ad-hoc local build (note that macOS folder permissions only persist across rebuilds when signed with a stable certificate).
+- **Hardened Runtime & Sparkle:** Release builds enable `ENABLE_HARDENED_RUNTIME: true` with no entitlements. Sparkle 2 updates activate only when both `SUFeedURL` and `SUPublicEDKey` are non-empty, and never activate during native-messaging or CLI invocations.
+- **Automated DMG & Appcast:** `Scripts/package-macos.mjs` builds `.app`, verifies embedded `Sparkle.framework` and nested bundles, signs inside out (never `codesign --deep`), and builds a compressed `.dmg` via `ditto` + `hdiutil`.
+- **Full Release Flow:** Export `APPLE_SIGNING_IDENTITY` (`Developer ID Application: ...`), `APPLE_TEAM_ID`, and `APPLE_NOTARY_PROFILE`, then run:
+
+```bash
+node Scripts/package-macos.mjs --release \
+  --copyright "© 2026 Memory Sync Hub LLC" \
+  --feed-url "https://<host>/appcast.xml" \
+  --download-url "https://<host>/UniversalLikeButton-1.0.0.dmg"
+```
+
+The script validates signing credentials, checks the keychain Sparkle Ed25519 key against `SPARKLE_PUBLIC_ED_KEY` in `project.yml`, signs inside out, packages and signs the `.dmg`, notarizes and staples it, signs the Sparkle appcast (`build/release/appcast.xml`), and verifies both artifacts with `spctl --assess`.
+
+If notarization rejects an artifact, inspect the log with:
+
+```bash
+xcrun notarytool log <submission-id> --keychain-profile "$APPLE_NOTARY_PROFILE"
+```
+
+## Linux and Windows Host Packaging
+
+On Linux, `sh Scripts/package-linux.sh` builds `like-button-host` with `--static-swift-stdlib`, bundles `UniversalLikeButton_LikeButtonCore` resources (`TablerIcons` and `FluentEmoji`) alongside the binary, and copies `BrowserExtension/` into `build/linux/universal-like-button-<version>-linux-<arch>.tar.gz`.
+
+To verify cross-platform hosts:
+
+```bash
+sh Scripts/verify-linux.sh
+powershell -ExecutionPolicy Bypass -File Scripts\verify-windows.ps1
+```
+
+## Chrome Web Store Extension Packaging
+
+`BrowserExtension/manifest.json` carries a pinned development `"key"` (`jbjfjeoghdlmejoehppmpbckijpiheoj`) for unpacked local runs alongside the Chrome Web Store ID `ebolahjpimdoggellhhphincnkkgnfaj` listed in `BrowserIntegration.storeExtensionIdentifier`.
+
+Package the store archive with:
+
+```bash
+npm run package-extension
+```
+
+`Scripts/package-extension.mjs` strips `"key"`, excludes hidden/test/`.pem` files, validates the 132-character Chrome Web Store description limit, creates `build/cws/universal-like-button-extension-<version>.zip`, and verifies every manifest-declared and runtime-imported file inside the zip.
+
+### Chrome Web Store Permission Reference
+
+- **Single-purpose statement:** Save images, videos, links, text, and pages—along with posts you react to on supported sites—into your local Universal Like Button folders on your own computer.
+
+| Permission / Host | Justification |
+| --- | --- |
+| `contextMenus` | Adds the right-click **Save with reaction** menu for images, videos, selections, links, and pages. |
+| `nativeMessaging` | Communicates directly with the local `Universal Like Button` / `like-button-host` process on the user's computer; no remote backend exists. |
+| `activeTab` | Reads the active tab URL/title from the popup, injects the on-demand helper for **Save image behind link**, and supports on-demand keyboard capture (`⌃⇧L` / `Alt+Shift+S`). |
+| `scripting` | Injects **Save image behind link**, on-demand keyboard capture (`activeTab`), optional all-sites pointer capture bar when granted, and `pageCopy.js` only when clipboard-origin attribution is enabled in the local app. |
+| `alarms` | Flushes batched daily post counts (when enabled), retries native host connection while disconnected, and checks unpacked `manifest.json` updates only in `development` installs. |
+| `storage` | Mirrors local app toggles (`storage.local`) and caches menu reactions plus volatile daily post-impression FNV-1a digests (`storage.session`, when enabled). |
+| `https://cdn.syndication.twimg.com/*` | Resolves direct MP4 URLs when the user explicitly saves or reacts to a video on X. |
+| `http://*/*`, `https://*/*` (`optional_host_permissions`) | Optional and off until granted on the welcome page or popup; revoked via `chrome.permissions.remove` when switching away from **All sites**. Powers the right-click pointer capture bar across non-bundled sites. |
+| 6 static `content_scripts` sites (`x.com`/`twitter.com`, `youtube.com`, `reddit.com`, `github.com`, `bsky.app`, `pinterest.*`) | Watches trusted clicks/keys on native site reaction controls and powers the pointer capture bar; disabled in incognito windows. |
+
+## Full Verification Gate
+
+Run all unit, integration, and browser suites on macOS with:
+
+```bash
+sh Scripts/verify-macos.sh
+```

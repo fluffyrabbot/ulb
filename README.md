@@ -1,8 +1,14 @@
 # Universal Like Button
 
+<p align="left">
+  <img src="docs/icon.png" alt="Universal Like Button icon" width="72" height="72">
+</p>
+
 Universal Like Button is a native macOS floating drag-and-drop reaction button and local browser archive. Drag images, videos, files, links, or text onto a reaction on your desktop, or react with native site controls on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest — everything is saved as ordinary files in Finder (`~/Universal Like Button` or any folder you choose), with no database, no account, and no lock-in.
 
-The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, and security invariants, and [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release gates.
+> **Interactive demo & walkthrough:** Try the live button, folder preview, and History in [docs/index.html](docs/index.html) ([hosted demo](https://fluffyrabbot.github.io/ulb/)) or watch the 35-second walkthrough video in [docs/demo.mp4](docs/demo.mp4).
+
+The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, and security invariants, [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release verification, and [SECURITY.md](SECURITY.md) for the threat model and vulnerability reporting.
 
 ## Capabilities
 
@@ -27,16 +33,16 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
 
 ## Privacy and Permission Model
 
-- **Local files only:** Items live in `~/Universal Like Button` (or your chosen folder). Shared host settings live in `settings.json`, per-browser connection timestamps in `browser-contacts.json`, optional daily rate tallies in `reaction-rates.json`, and (when an offline Pro license is activated) the rebuildable `enrichment.sqlite` index under Application Support (`~/.config/universal-like-button` on Linux, `%LOCALAPPDATA%\UniversalLikeButton` on Windows), strictly outside your store folder. No analytics or telemetry exist; network access occurs only when downloading media you saved or reacted to, when you explicitly opt in to link/README indexing (off by default), or for Sparkle appcast checks in signed release builds (toggleable in Settings → General).
+- **Local files only:** Items live in `~/Universal Like Button` (or your chosen folder). Shared host settings live in `settings.json`, per-browser connection timestamps in `browser-contacts.json`, and optional daily rate tallies in `reaction-rates.json` under Application Support (`~/.config/universal-like-button` on Linux, `%LOCALAPPDATA%\UniversalLikeButton` on Windows). When an offline Pro license is activated on macOS, the rebuildable `enrichment.sqlite` search index lives in your Mac's Caches folder (`~/Library/Caches/...`), strictly outside your store folder. No analytics or telemetry exist; network access occurs only when downloading media you saved or reacted to, when you explicitly opt in to link/README indexing (off by default), or for Sparkle appcast checks in signed release builds (toggleable in Settings → General).
 - **Explicit browser registration:** Launching the app never writes browser manifests behind your back. Click **Register with Browsers** in Getting Started or **Register** in Settings → Browser to install native messaging manifests for installed Chromium browsers, and **Unregister** (or `like-button-host uninstall`) to remove them. If an already-registered `.app` moves on disk, launch refreshes its manifest path automatically.
 - **Scoped extension access:** Static content scripts run only on X, YouTube, Reddit, GitHub, Bluesky, and Pinterest (providing both external-reaction recording and the unified right-click pointer capture bar), and never run in Incognito/private windows. Enabling the pointer capture bar across **All sites** uses `optional_host_permissions` (`http://*/*`, `https://*/*`), requested only when you opt in on the welcome page or popup; switching away from **All sites** in the popup revokes that host permission via `chrome.permissions.remove`. Interactive canvas/editor hosts (such as Figma, Google Docs, and Miro) are excluded by default and can be toggled per host from the bar or popup. Without all-sites access, right-click context menus and the on-demand keyboard capture shortcut (`⌃⇧L` on macOS, `Alt+Shift+S` elsewhere) still work everywhere via `contextMenus` and `activeTab`.
-- **No background polling:** Neither the macOS app nor the browser extension runs periodic polling loops while idle. **Note where copies come from** (off by default) checks `NSPasteboard.changeCount` only when application focus changes or a clipboard save occurs, never reading clipboard contents until you save. **Count posts seen** (off by default) deduplicates daily impressions in volatile `storage.session` using 64-bit FNV-1a digests (capped at 10,000 keys/day) rather than storing post URLs, flushing only aggregate daily counts to `reaction-rates.json`.
+- **Minimal background alarms:** Released store builds run no periodic polling while connected. Unpacked (`development`) extension installs check `manifest.json` every 30 seconds for live reload, and disconnected hosts retry every 30 seconds until reconnected. **Note where copies come from** (off by default) checks `NSPasteboard.changeCount` only when application focus changes or a clipboard save occurs, never reading clipboard contents until you save. **Count posts seen** (off by default) deduplicates daily impressions in volatile `storage.session` using 64-bit FNV-1a digests (capped at 10,000 keys/day) rather than storing post URLs, flushing only aggregate daily counts to `reaction-rates.json`.
 
 ## Build, Verify, and Package
 
 ### macOS
 
-Generate `UniversalLikeButton.xcodeproj` from `project.yml` with XcodeGen and build signed with your `Apple Development` (or `APPLE_SIGNING_IDENTITY`) certificate — builds are never signed ad hoc so macOS folder permissions persist across rebuilds:
+Generate `UniversalLikeButton.xcodeproj` from `project.yml` with XcodeGen and build signed with your `Apple Development` (or `APPLE_SIGNING_IDENTITY`) certificate so macOS folder permissions persist across rebuilds. Contributors without an Apple certificate can pass `APPLE_SIGNING_IDENTITY=-` for an ad-hoc local build (folder permissions will re-prompt across rebuilds):
 
 ```bash
 xcodegen generate
@@ -143,7 +149,9 @@ claude mcp add universal-like-button -- \
 
 ## License and Trademarks
 
-- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/SafeFetch/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
+Source files carry explicit `SPDX-License-Identifier` headers matching the directory split below (see [SECURITY.md](SECURITY.md) for security reporting):
+
+- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/SafeFetch/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `Scripts/`, `Package.swift`, `project.yml`, `package.json`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
 - **`GPL-3.0-only`** ([`LICENSE`](LICENSE)) covers `Sources/LikeButtonMacOS/` and `Application/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor licensing terms and [Application/LICENSES.txt](Application/LICENSES.txt) for bundled third-party notices.
 
 **Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.

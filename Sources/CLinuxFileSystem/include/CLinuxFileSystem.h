@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The file system calls of Linux that the Swift module of its C library leaves out:
 // those that read and write extended attributes, and the rename that never replaces.
 // Empty on every other platform.

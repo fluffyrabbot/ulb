@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Run on Linux with Swift, or inside the Swift container used by verify-linux.sh.
 set -eu
 

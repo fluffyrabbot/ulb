@@ -45,10 +45,9 @@ targets:
         PRODUCT_NAME: Universal Like Button
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "6.0"
-        # Signing follows environment-configured Apple signing: the identity and team
-        # come from APPLE_SIGNING_IDENTITY and APPLE_TEAM_ID in the environment, and an
-        # unset identity is the keychain's Apple Development one. Without such an
-        # identity the build fails; it is never signed ad hoc.
+        # Signing is configured from APPLE_SIGNING_IDENTITY and APPLE_TEAM_ID in the
+        # environment; an unset identity defaults to the keychain's Apple Development one.
+        # Pass APPLE_SIGNING_IDENTITY=- for an ad-hoc local build.
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=Apple Development)"
         DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"

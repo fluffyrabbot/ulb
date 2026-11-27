@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Reads and writes stored items inside reaction folders, using a per-store stat-validated

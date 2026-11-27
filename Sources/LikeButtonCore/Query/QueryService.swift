@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Canonical text folding shared across macOS History search and `ModelContextServer`.

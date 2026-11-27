@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The requests this extension sends to the application, and the names it shares with it.
 // Everything here is a pure function, so it runs unchanged under Node for tests.
 

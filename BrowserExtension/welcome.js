@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The page opened when the extension is added: it asks, once, for browser permission
 // to run the pointer capture bar across all sites outside the six statically bundled sites.
 

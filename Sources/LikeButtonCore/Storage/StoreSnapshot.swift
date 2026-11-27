@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A single-pass view of the store's reactions, reaction groups, items, and file metadata.

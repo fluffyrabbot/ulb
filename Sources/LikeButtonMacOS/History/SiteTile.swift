@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 import SwiftUI
 
 /// A site's mark: its first letter on a colour of its own, so one site is told from the

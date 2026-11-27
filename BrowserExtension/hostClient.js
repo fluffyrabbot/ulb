@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A short-lived pooled native messaging client shared across extension requests.
 // Lazily opens one `connectNative` port, serializes requests FIFO over it, closes it
 // after an idle period, and automatically retries once on a fresh port if a reused

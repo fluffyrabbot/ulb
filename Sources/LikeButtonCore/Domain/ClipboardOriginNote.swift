@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// A copy made on a page in a browser, as the browser extension reports it: where and

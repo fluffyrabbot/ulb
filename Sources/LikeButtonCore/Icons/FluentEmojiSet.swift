@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// One picture of Fluent UI Emoji in its High Contrast style: an emoji drawn in one

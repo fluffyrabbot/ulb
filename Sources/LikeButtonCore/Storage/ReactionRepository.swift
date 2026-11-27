@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// Manages reaction folders, `.reaction.json` records, `.reaction-order`, and `.reaction.png` artwork.

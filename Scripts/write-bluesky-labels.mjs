@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Writes BrowserExtension/blueskyLabels.js: what Bluesky's like and save controls say,
 // in every language Bluesky ships, read from its translation catalogs.
 //

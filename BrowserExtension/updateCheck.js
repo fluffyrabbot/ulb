@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Keeps an unpacked copy of the extension current. A browser reads an unpacked
 // extension's files only when it is loaded or reloaded, so a copy loaded from a working
 // directory goes on running old code after the files change. The worker therefore looks

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import Foundation
 
 /// What giving a store a set of reactions changes: which reactions it gains, which it
