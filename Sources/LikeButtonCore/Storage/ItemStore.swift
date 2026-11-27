@@ -35,26 +35,30 @@ public struct ItemStore: Sendable {
 
     public init(
         rootDirectory: URL,
-        moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) }
+        moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
+        catalogCacheFile: URL? = nil
     ) {
         self.init(
             rootDirectory: rootDirectory,
             moveToTrash: moveToTrash,
             isFileDataless: FileAvailability.isDataless,
-            usesDefaultDatalessCheck: true
+            usesDefaultDatalessCheck: true,
+            catalogCacheFile: catalogCacheFile
         )
     }
 
     package init(
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
-        isFileDataless: @escaping @Sendable (URL) -> Bool
+        isFileDataless: @escaping @Sendable (URL) -> Bool,
+        catalogCacheFile: URL? = nil
     ) {
         self.init(
             rootDirectory: rootDirectory,
             moveToTrash: moveToTrash,
             isFileDataless: isFileDataless,
-            usesDefaultDatalessCheck: false
+            usesDefaultDatalessCheck: false,
+            catalogCacheFile: catalogCacheFile
         )
     }
 
@@ -62,11 +66,13 @@ public struct ItemStore: Sendable {
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL?,
         isFileDataless: @escaping @Sendable (URL) -> Bool,
-        usesDefaultDatalessCheck: Bool
+        usesDefaultDatalessCheck: Bool,
+        catalogCacheFile: URL?
     ) {
         self.rootDirectory = rootDirectory
         let lock = StoreLock(rootDirectory: rootDirectory)
-        let snapshotCache = SnapshotEntryCache()
+        let comparableStorePath = StoreLocation.comparablePath(of: rootDirectory.resolvingSymlinksInPath())
+        let snapshotCache = SnapshotEntryCache(cacheFile: catalogCacheFile, storePath: comparableStorePath)
         let reactions = ReactionRepository(
             rootDirectory: rootDirectory, lock: lock, moveToTrash: moveToTrash, isFileDataless: isFileDataless
         )
@@ -83,7 +89,14 @@ public struct ItemStore: Sendable {
             rootDirectory: rootDirectory, lock: lock, reactions: reactions, isFileDataless: isFileDataless
         )
         let ledger = ExternalReactionLedger(
-            rootDirectory: rootDirectory, lock: lock, reactions: reactions, items: items, moveToTrash: moveToTrash, isFileDataless: isFileDataless
+            rootDirectory: rootDirectory,
+            lock: lock,
+            reactions: reactions,
+            items: items,
+            moveToTrash: moveToTrash,
+            isFileDataless: isFileDataless,
+            usesDefaultDatalessCheck: usesDefaultDatalessCheck,
+            snapshotCache: snapshotCache
         )
         let relocator = StoreRelocator(rootDirectory: rootDirectory, lock: lock)
         self.lock = lock

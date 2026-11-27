@@ -22,7 +22,12 @@ struct HistoryIndex: Sendable {
 
     static let empty = HistoryIndex(items: [], externalReactionIDs: [])
 
-    init(items: [Item], externalReactionIDs: Set<ReactionID>) {
+    init(
+        items: [Item],
+        externalReactionIDs: Set<ReactionID>,
+        precomputedSearchableTextByID: [Item.ID: String] = [:],
+        precomputedFoldedSearchableTextByID: [Item.ID: String] = [:]
+    ) {
         self.items = items
         self.externalReactionIDs = externalReactionIDs
         let listed = ExternalReaction.withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
@@ -41,9 +46,9 @@ struct HistoryIndex: Sendable {
             reactionCounts[item.reactionIdentifier, default: 0] += 1
             if byID[item.id] == nil {
                 byID[item.id] = item
-                let raw = Self.searchableText(of: item)
+                let raw = precomputedSearchableTextByID[item.id] ?? Self.searchableText(of: item)
                 searchable[item.id] = raw
-                foldedSearchable[item.id] = Self.foldForSearch(raw)
+                foldedSearchable[item.id] = precomputedFoldedSearchableTextByID[item.id] ?? Self.foldForSearch(raw)
                 titles[item.id] = History.title(of: item)
             }
         }

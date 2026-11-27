@@ -4,6 +4,30 @@ import Foundation
 
 /// A single-pass view of the store's reactions, reaction groups, items, and file metadata.
 public struct StoreSnapshot: Sendable, Equatable {
+    private final class LazySearchIndexBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cached: SearchIndex?
+
+        func index(
+            items: [Item],
+            fileSizes: [ItemID: Int],
+            rawSearchTextByID: [ItemID: String],
+            foldedSearchTextByID: [ItemID: String]
+        ) -> SearchIndex {
+            lock.withLock {
+                if let cached { return cached }
+                let built = SearchIndex(
+                    items: items,
+                    fileSizes: fileSizes,
+                    rawTextByID: rawSearchTextByID,
+                    foldedTextByID: foldedSearchTextByID
+                )
+                cached = built
+                return built
+            }
+        }
+    }
+
     public let reactions: [Reaction]
     public let groups: [ReactionGroup]
     public let items: [Item]
@@ -14,13 +38,22 @@ public struct StoreSnapshot: Sendable, Equatable {
     /// Item identifiers whose underlying file is currently evicted/dataless in cloud storage.
     public let datalessItems: Set<ItemID>
 
+    /// Precomputed raw searchable text for items read from the stat-validated cache.
+    public let rawSearchTextByID: [ItemID: String]
+    /// Precomputed folded searchable text for items read from the stat-validated cache.
+    public let foldedSearchTextByID: [ItemID: String]
+
+    private let searchIndexBox: LazySearchIndexBox
+
     public init(
         reactions: [Reaction],
         groups: [ReactionGroup],
         items: [Item],
         fileSizes: [ItemID: Int] = [:],
         modificationDates: [ItemID: Date] = [:],
-        datalessItems: Set<ItemID> = []
+        datalessItems: Set<ItemID> = [],
+        rawSearchTextByID: [ItemID: String] = [:],
+        foldedSearchTextByID: [ItemID: String] = [:]
     ) {
         self.reactions = reactions
         self.groups = groups
@@ -28,6 +61,28 @@ public struct StoreSnapshot: Sendable, Equatable {
         self.fileSizes = fileSizes
         self.modificationDates = modificationDates
         self.datalessItems = datalessItems
+        self.rawSearchTextByID = rawSearchTextByID
+        self.foldedSearchTextByID = foldedSearchTextByID
+        self.searchIndexBox = LazySearchIndexBox()
+    }
+
+    /// Lazily constructed trigram search index shared across queries on this snapshot.
+    public var searchIndex: SearchIndex {
+        searchIndexBox.index(
+            items: items,
+            fileSizes: fileSizes,
+            rawSearchTextByID: rawSearchTextByID,
+            foldedSearchTextByID: foldedSearchTextByID
+        )
+    }
+
+    public static func == (lhs: StoreSnapshot, rhs: StoreSnapshot) -> Bool {
+        lhs.reactions == rhs.reactions
+            && lhs.groups == rhs.groups
+            && lhs.items == rhs.items
+            && lhs.fileSizes == rhs.fileSizes
+            && lhs.modificationDates == rhs.modificationDates
+            && lhs.datalessItems == rhs.datalessItems
     }
 }
 
@@ -40,13 +95,22 @@ extension ItemStore {
         var items: [Item] = []
         items.reserveCapacity(entries.count)
         var fileSizes: [ItemID: Int] = [:]
+        fileSizes.reserveCapacity(entries.count)
         var modificationDates: [ItemID: Date] = [:]
+        modificationDates.reserveCapacity(entries.count)
         var datalessItems: Set<ItemID> = []
+        var rawSearchTextByID: [ItemID: String] = [:]
+        rawSearchTextByID.reserveCapacity(entries.count)
+        var foldedSearchTextByID: [ItemID: String] = [:]
+        foldedSearchTextByID.reserveCapacity(entries.count)
         for entry in entries {
+            let id = entry.item.id
             items.append(entry.item)
-            if let fileSize = entry.fileSize { fileSizes[entry.item.id] = fileSize }
-            if let modificationDate = entry.modificationDate { modificationDates[entry.item.id] = modificationDate }
-            if entry.isDataless { datalessItems.insert(entry.item.id) }
+            if let fileSize = entry.fileSize { fileSizes[id] = fileSize }
+            if let modificationDate = entry.modificationDate { modificationDates[id] = modificationDate }
+            if entry.isDataless { datalessItems.insert(id) }
+            rawSearchTextByID[id] = entry.rawSearchableText
+            foldedSearchTextByID[id] = entry.foldedSearchableText
         }
         return StoreSnapshot(
             reactions: reactions,
@@ -54,7 +118,9 @@ extension ItemStore {
             items: items,
             fileSizes: fileSizes,
             modificationDates: modificationDates,
-            datalessItems: datalessItems
+            datalessItems: datalessItems,
+            rawSearchTextByID: rawSearchTextByID,
+            foldedSearchTextByID: foldedSearchTextByID
         )
     }
 }

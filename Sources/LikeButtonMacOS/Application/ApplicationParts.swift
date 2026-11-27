@@ -58,7 +58,10 @@ final class ApplicationParts {
         self.desktop = desktop
         self.capabilities = capabilities
 
-        let store = ItemStore(rootDirectory: storeDirectory)
+        let store = ItemStore(
+            rootDirectory: storeDirectory,
+            catalogCacheFile: StoreCatalogCache.defaultFile(for: storeDirectory)
+        )
         self.store = store
         Self.prepare(store)
 
@@ -142,7 +145,10 @@ final class ApplicationParts {
             await indexing.stop()
         }
 
-        let nextStore = ItemStore(rootDirectory: directory)
+        let nextStore = ItemStore(
+            rootDirectory: directory,
+            catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+        )
         store = nextStore
         Self.prepare(nextStore)
         storeLocation.setDirectory(directory)

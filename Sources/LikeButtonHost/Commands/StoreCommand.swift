@@ -85,7 +85,12 @@ package enum StoreCommand {
             writeError("Usage:\n\(usage(programName: programName))", to: errorOutput)
             return 64
         }
-        let cache = StoreCache()
+        let cache = StoreCache { directory in
+            ItemStore(
+                rootDirectory: directory,
+                catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+            )
+        }
         let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool) = {
             let resolved = location()
             return (cache.store(at: resolved.directory), resolved.isMissing)

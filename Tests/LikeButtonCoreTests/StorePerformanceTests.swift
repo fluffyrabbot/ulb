@@ -96,14 +96,24 @@ import Testing
             }
         }
 
+        let cacheFile = temporary.directory.appending(path: "disposable-benchmark.catalog")
+
         // Use a fresh ItemStore instance so the first snapshot is genuinely cold.
-        let store = ItemStore(rootDirectory: temporary.store.rootDirectory)
+        let store = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
         let clock = ContinuousClock()
 
         let coldStart = clock.now
         let coldSnapshot = store.snapshot(preparing: false)
         let coldDuration = clock.now - coldStart
         #expect(coldSnapshot.items.count == itemCount)
+        store.snapshotCache.flushPersistence()
+
+        // Fresh process simulation reading from the disposable on-disk catalog cache.
+        let persistedStore = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let persistedColdStart = clock.now
+        let persistedColdSnapshot = persistedStore.snapshot(preparing: false)
+        let persistedColdDuration = clock.now - persistedColdStart
+        #expect(persistedColdSnapshot == coldSnapshot)
 
         // Add 1 new item, then measure warm snapshot.
         try store.save(
@@ -121,28 +131,114 @@ import Testing
         let warmDuration = clock.now - warmStart
         #expect(warmSnapshot.items.count == itemCount + 1)
 
-        // Measure multi-word QueryService execution across the snapshot.
+        // Measure multi-word QueryService execution across the snapshot (first query builds lazy SearchIndex, second uses warm index).
         let queryService = QueryService(store: store)
-        let queryStart = clock.now
+        let firstQueryStart = clock.now
         let queryResult = queryService.execute(
             ItemQuery(words: ["architecture", "benchmark"]),
             in: warmSnapshot
         )
-        let queryDuration = clock.now - queryStart
+        let firstQueryDuration = clock.now - firstQueryStart
         #expect(queryResult.totalCount == (itemCount / 25) + 1)
 
+        let indexedQueryStart = clock.now
+        let indexedResult = queryService.execute(
+            ItemQuery(words: ["architecture", "benchmark"]),
+            in: warmSnapshot,
+            ranking: .relevance
+        )
+        let indexedQueryDuration = clock.now - indexedQueryStart
+        #expect(indexedResult.totalCount == queryResult.totalCount)
+
         let coldMs = Self.milliseconds(of: coldDuration)
+        let persistedColdMs = Self.milliseconds(of: persistedColdDuration)
         let warmMs = Self.milliseconds(of: warmDuration)
-        let queryMs = Self.milliseconds(of: queryDuration)
+        let firstQueryMs = Self.milliseconds(of: firstQueryDuration)
+        let indexedQueryMs = Self.milliseconds(of: indexedQueryDuration)
         let speedup = warmMs > 0 ? coldMs / warmMs : 0
+        let persistedSpeedup = persistedColdMs > 0 ? coldMs / persistedColdMs : 0
 
         print(String(
-            format: "[BENCHMARK] items=%d coldSnapshotMs=%.2f warmSnapshotAfterOneAddMs=%.2f queryMs=%.2f speedup=%.2fx",
+            format: "[BENCHMARK] items=%d coldMs=%.2f persistedColdMs=%.2f warmAfterAddMs=%.2f firstQueryMs=%.2f indexedQueryMs=%.2f warmSpeedup=%.2fx persistedSpeedup=%.2fx",
             warmSnapshot.items.count,
             coldMs,
+            persistedColdMs,
             warmMs,
-            queryMs,
-            speedup
+            firstQueryMs,
+            indexedQueryMs,
+            speedup,
+            persistedSpeedup
+        ))
+    }
+
+    @Test func benchmarkExternalReactionLookupAtScale() throws {
+        let temporary = try TemporaryStore()
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let configuredCount = ProcessInfo.processInfo.environment["LIKE_BUTTON_STRESS_ITEM_COUNT"].flatMap(Int.init)
+        let existingCount = max(100, configuredCount ?? 1_500)
+        let reaction = try temporary.store.ensureReactionFolder(holding: .likeOnX)
+        var knownKeys: Set<String> = []
+        knownKeys.reserveCapacity(existingCount)
+
+        for index in 0..<existingCount {
+            let subject = ExternalReaction.Subject(
+                address: URL(string: "https://x.com/author/status/\(1_000_000 + index)")!,
+                key: "\(1_000_000 + index)"
+            )
+            _ = try temporary.store.externalLedger.recordInBatch(
+                .likeOnX,
+                in: reaction,
+                knownKeys: &knownKeys,
+                givenTo: subject,
+                title: "Post \(index)",
+                method: .externalReaction,
+                date: baseDate.addingTimeInterval(Double(index))
+            )
+        }
+
+        let store = ItemStore(rootDirectory: temporary.store.rootDirectory)
+        let clock = ContinuousClock()
+        let existingSubject = ExternalReaction.Subject(
+            address: URL(string: "https://x.com/author/status/\(1_000_000 + existingCount / 2)")!,
+            key: "\(1_000_000 + existingCount / 2)"
+        )
+        let freshSubject = ExternalReaction.Subject(
+            address: URL(string: "https://x.com/author/status/999999999")!,
+            key: "999999999"
+        )
+
+        let firstLookupStart = clock.now
+        let firstFound = store.isOnRecord(existingSubject, of: .likeOnX)
+        let firstLookupMs = Self.milliseconds(of: clock.now - firstLookupStart)
+        #expect(firstFound)
+
+        let secondLookupStart = clock.now
+        let secondFound = store.isOnRecord(existingSubject, of: .likeOnX)
+        let secondLookupMs = Self.milliseconds(of: clock.now - secondLookupStart)
+        #expect(secondFound)
+
+        let recordStart = clock.now
+        let saved = try store.record(
+            .likeOnX,
+            givenTo: freshSubject,
+            title: "Fresh Post",
+            date: baseDate.addingTimeInterval(Double(existingCount + 1))
+        )
+        let recordMs = Self.milliseconds(of: clock.now - recordStart)
+        #expect(saved.count == 1)
+
+        let withdrawStart = clock.now
+        let removed = try store.withdraw(.likeOnX, from: freshSubject)
+        let withdrawMs = Self.milliseconds(of: clock.now - withdrawStart)
+        #expect(removed == 1)
+
+        print(String(
+            format: "[BENCHMARK-EXTERNAL] existing=%d firstLookupMs=%.2f warmLookupMs=%.2f recordMs=%.2f withdrawMs=%.2f",
+            existingCount,
+            firstLookupMs,
+            secondLookupMs,
+            recordMs,
+            withdrawMs
         ))
     }
 
@@ -404,5 +500,158 @@ import Testing
         let restoredSnapshot = store.snapshot(preparing: false)
         #expect(restoredSnapshot.items.first(where: { $0.id == saved.id })?.payload == .text("cloud document contents"))
         #expect(restoredSnapshot.datalessItems.isEmpty)
+    }
+
+    @Test func persistentDisposableCatalogCacheHandlesCorruptionDeletionAndTempExclusion() throws {
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try temporary.store.save(
+            Capture(content: .text("Persistent cache verification note"), title: "Cache Note"),
+            reaction: like,
+            method: .clipboard,
+            date: date
+        )
+        _ = try temporary.store.record(
+            .likeOnX,
+            givenTo: ExternalReaction.Subject(address: URL(string: "https://x.com/nasa/status/4242")!, key: "4242"),
+            title: "NASA Post",
+            date: date
+        )
+
+        // Temporary store paths and disabled env never resolve a default user cache file.
+        #expect(StoreCatalogCache.defaultFile(for: temporary.store.rootDirectory) == nil)
+        let nonTempPath = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Universal Like Button", directoryHint: .isDirectory)
+        #expect(StoreCatalogCache.defaultFile(for: nonTempPath) != nil)
+        #expect(StoreCatalogCache.defaultFile(
+            for: nonTempPath,
+            environment: [StoreCatalogCache.disableEnvironmentKey: "1"]
+        ) == nil)
+
+        let cacheFile = temporary.directory.appending(path: "isolated.catalog")
+        let writer = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let expected = writer.snapshot(preparing: false)
+        #expect(writer.isOnRecord(ExternalReaction.Subject(address: URL(string: "https://x.com/nasa/status/4242")!, key: "4242"), of: .likeOnX))
+        writer.snapshotCache.flushPersistence()
+        #expect(FileManager.default.fileExists(atPath: cacheFile.path(percentEncoded: false)))
+
+        // Fresh reader loads persisted entries and matches uncached snapshot exactly.
+        let reader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        #expect(reader.snapshot(preparing: false) == expected)
+        #expect(reader.isOnRecord(ExternalReaction.Subject(address: URL(string: "https://x.com/nasa/status/4242")!, key: "4242"), of: .likeOnX))
+
+        // Corrupting or deleting the disposable cache file falls back cleanly without losing data.
+        try Data("not a valid binary plist".utf8).write(to: cacheFile)
+        let recovered = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        #expect(recovered.snapshot(preparing: false) == expected)
+
+        try FileManager.default.removeItem(at: cacheFile)
+        let rebuilt = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        #expect(rebuilt.snapshot(preparing: false) == expected)
+    }
+
+    @Test func externalReactionCacheInvalidatesOnInPlaceEditAndMatchesBlueskyDIDHandle() throws {
+        let temporary = try TemporaryStore()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let originalSubject = ExternalReaction.Subject(address: URL(string: "https://x.com/alice/status/111")!, key: "111")
+        let editedSubject = ExternalReaction.Subject(address: URL(string: "https://x.com/alice/status/222")!, key: "222")
+        let recorded = try temporary.store.record(.likeOnX, givenTo: originalSubject, title: "Original", date: date)
+        let fileURL = try #require(recorded.first.map { temporary.store.fileURL(of: $0) })
+
+        #expect(temporary.store.isOnRecord(originalSubject, of: .likeOnX))
+        #expect(!temporary.store.isOnRecord(editedSubject, of: .likeOnX))
+
+        // Overwrite .webloc in place with another X post URL; mtime/ctime change must invalidate external cache immediately.
+        try LinkFile.contents(linkingTo: editedSubject.address, record: nil).write(to: fileURL)
+        #expect(!temporary.store.isOnRecord(originalSubject, of: .likeOnX))
+        #expect(temporary.store.isOnRecord(editedSubject, of: .likeOnX))
+
+        // Bluesky DID vs handle cross-matching via rkey index.
+        let handleSubject = ExternalReaction.Subject(
+            address: URL(string: "https://bsky.app/profile/alice.bsky.social/post/3kabc123")!,
+            key: "alice.bsky.social/3kabc123"
+        )
+        let didSubject = ExternalReaction.Subject(
+            address: URL(string: "https://bsky.app/profile/did:plc:xyz987/post/3kabc123")!,
+            key: "did:plc:xyz987/3kabc123"
+        )
+        _ = try temporary.store.record(.likeOnBluesky, givenTo: handleSubject, title: "Sky Post", date: date)
+        #expect(temporary.store.isOnRecord(handleSubject, of: .likeOnBluesky))
+        #expect(temporary.store.isOnRecord(didSubject, of: .likeOnBluesky))
+        #expect(try temporary.store.withdraw(.likeOnBluesky, from: didSubject) == 1)
+        #expect(!temporary.store.isOnRecord(handleSubject, of: .likeOnBluesky))
+    }
+
+    @Test func searchIndexMatchesLinearScanAcrossUnicodeOversizedTextAndCrossFieldEnrichment() throws {
+        struct StubEnrichment: EnrichmentReading {
+            let ocr: [Item.ID: String]
+            let link: [Item.ID: String]
+            func ocrText(for itemID: ItemID) -> String? { ocr[itemID] }
+            func linkText(for itemID: ItemID) -> String? { link[itemID] }
+            func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { matchingItemIDs(forWords: words, stage: .ocr) }
+            func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
+                let folded = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
+                let map = stage == .ocr ? ocr : link
+                return Set(map.compactMap { id, text in
+                    let f = SearchTextFolding.fold(text)
+                    return folded.allSatisfy({ f.contains($0) }) ? id : nil
+                })
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let cafe = try temporary.store.save(
+            Capture(content: .text("Résumé at Café Montréal — 日本語テスト"), title: "Café Note"),
+            reaction: like, method: .clipboard, date: date
+        )
+        let longBody = String(repeating: "filler text block ", count: 400) + "needle_beyond_preview_limit"
+        let oversized = try temporary.store.save(
+            Capture(content: .text(longBody), title: "Long Document"),
+            reaction: like, method: .clipboard, date: date.addingTimeInterval(60)
+        )
+        let crossFieldImage = try temporary.store.save(
+            Capture(content: .image(Self.minimalPNG, typeIdentifier: "public.png"), title: "Diagram Alpha"),
+            reaction: like, method: .drop, date: date.addingTimeInterval(120)
+        )
+
+        let snapshot = temporary.store.snapshot(preparing: false)
+        let enrichment = StubEnrichment(
+            ocr: [crossFieldImage.id: "Hidden OCR token: supercapacitor"],
+            link: [:]
+        )
+        let service = QueryService(store: temporary.store, enrichment: enrichment)
+        let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
+
+        let queries: [[String]] = [
+            ["cafe", "resume"],
+            ["日本語"],
+            ["needle_beyond_preview_limit"],
+            ["diagram", "supercapacitor"],
+            ["at"],
+            ["nonexistent_xyz"],
+        ]
+
+        for words in queries {
+            let query = ItemQuery(words: words)
+            let indexed = service.execute(query, in: snapshot, ranking: .relevance)
+            let linear = service.execute(
+                query,
+                among: snapshot.items,
+                externalReactionIDs: externalIDs,
+                fileSizes: snapshot.fileSizes,
+                searchIndex: nil,
+                ranking: .relevance
+            )
+            #expect(indexed == linear, "mismatch for words \(words)")
+        }
+
+        #expect(service.execute(ItemQuery(words: ["cafe", "resume"]), in: snapshot).matches.map(\.item.id) == [cafe.id])
+        #expect(service.execute(ItemQuery(words: ["needle_beyond_preview_limit"]), in: snapshot).matches.map(\.item.id) == [oversized.id])
+        #expect(service.execute(ItemQuery(words: ["diagram", "supercapacitor"]), in: snapshot).matches.map(\.item.id) == [crossFieldImage.id])
     }
 }

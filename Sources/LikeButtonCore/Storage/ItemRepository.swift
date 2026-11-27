@@ -128,12 +128,13 @@ package struct ItemRepository: Sendable {
         readEntries(for: reactions.reactions()).map(\.item)
     }
 
-    func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] {
+    func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
         let (revision, cachedEntries) = snapshotCache.snapshotEntries()
         var updatedEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
         updatedEntries.reserveCapacity(cachedEntries.count)
-        var entries: [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool)] = []
+        var entries: [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] = []
         entries.reserveCapacity(cachedEntries.count)
+        var didChange = false
 
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         let isUbiquitous = FileAvailability.isUbiquitous(rootDirectory)
@@ -152,7 +153,8 @@ package struct ItemRepository: Sendable {
                     }
                     let key = SnapshotEntryCache.Key(
                         reactionID: reaction.id,
-                        relativePath: "\(reaction.folderName)/\(name)"
+                        folderName: reaction.folderName,
+                        fileName: name
                     )
                     let fileURLIfNeeded: URL?
                     let isDataless: Bool
@@ -169,7 +171,7 @@ package struct ItemRepository: Sendable {
                        cached.fingerprint == fileStat.fingerprint,
                        cached.isDataless == isDataless
                     {
-                        entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless))
+                        entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless, cached.rawSearchableText, cached.foldedSearchableText))
                         updatedEntries[key] = cached
                         continue
                     }
@@ -179,18 +181,21 @@ package struct ItemRepository: Sendable {
                     if let metadata = try? PlatformFileMetadata.of(fileURL, isFileDataless: { _ in isDataless }),
                        let entry = try? itemEntry(at: fileURL, metadata: metadata, reaction: reaction)
                     {
-                        entries.append(entry)
-                        updatedEntries[key] = SnapshotEntryCache.Entry(
+                        didChange = true
+                        let cachedEntry = SnapshotEntryCache.Entry(
                             fingerprint: fileStat.fingerprint,
                             isDataless: entry.isDataless,
                             item: entry.item,
                             fileSize: entry.fileSize,
                             modificationDate: entry.modificationDate
                         )
+                        entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
+                        updatedEntries[key] = cachedEntry
                     }
                 }
             }
-            snapshotCache.replaceAll(with: updatedEntries, from: revision)
+            if updatedEntries.count != cachedEntries.count { didChange = true }
+            snapshotCache.replaceAll(with: updatedEntries, from: revision, changed: didChange)
             return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
         }
         #endif
@@ -199,7 +204,8 @@ package struct ItemRepository: Sendable {
             for visible in visibleItems(of: reaction) {
                 let key = SnapshotEntryCache.Key(
                     reactionID: reaction.id,
-                    relativePath: "\(reaction.folderName)/\(visible.url.lastPathComponent)"
+                    folderName: reaction.folderName,
+                    fileName: visible.url.lastPathComponent
                 )
                 let fingerprint = SnapshotEntryCache.FileFingerprint.of(visible.url)
                 if let fingerprint,
@@ -207,26 +213,32 @@ package struct ItemRepository: Sendable {
                    cached.fingerprint == fingerprint,
                    cached.isDataless == visible.metadata.isDataless
                 {
-                    entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless))
+                    entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless, cached.rawSearchableText, cached.foldedSearchableText))
                     updatedEntries[key] = cached
                     continue
                 }
 
                 if let entry = try? itemEntry(at: visible.url, metadata: visible.metadata, reaction: reaction) {
-                    entries.append(entry)
+                    didChange = true
+                    let raw = entry.item.searchableText
+                    let folded = SearchTextFolding.fold(raw)
+                    entries.append((entry.item, entry.fileSize, entry.modificationDate, entry.isDataless, raw, folded))
                     if let fingerprint {
                         updatedEntries[key] = SnapshotEntryCache.Entry(
                             fingerprint: fingerprint,
                             isDataless: entry.isDataless,
                             item: entry.item,
                             fileSize: entry.fileSize,
-                            modificationDate: entry.modificationDate
+                            modificationDate: entry.modificationDate,
+                            rawSearchableText: raw,
+                            foldedSearchableText: folded
                         )
                     }
                 }
             }
         }
-        snapshotCache.replaceAll(with: updatedEntries, from: revision)
+        if updatedEntries.count != cachedEntries.count { didChange = true }
+        snapshotCache.replaceAll(with: updatedEntries, from: revision, changed: didChange)
         return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
     }
 

@@ -83,13 +83,22 @@ public struct QueryService: Sendable {
         ranking: QueryRanking = .newestFirst
     ) -> QueryResult {
         let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
+        let hasWords = query.words.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let searchIndex: SearchIndex? = hasWords ? snapshot.searchIndex : nil
+        let effectivePrefolded = prefoldedSearchTextByID.isEmpty
+            ? (searchIndex?.foldedTextByID ?? snapshot.foldedSearchTextByID)
+            : prefoldedSearchTextByID
+        let effectiveRaw = rawSearchTextByID.isEmpty
+            ? (searchIndex?.rawTextByID ?? snapshot.rawSearchTextByID)
+            : rawSearchTextByID
         return execute(
             query,
             among: snapshot.items,
             externalReactionIDs: externalIDs,
             fileSizes: snapshot.fileSizes,
-            prefoldedSearchTextByID: prefoldedSearchTextByID,
-            rawSearchTextByID: rawSearchTextByID,
+            prefoldedSearchTextByID: effectivePrefolded,
+            rawSearchTextByID: effectiveRaw,
+            searchIndex: searchIndex,
             offset: offset,
             limit: limit,
             ranking: ranking
@@ -103,17 +112,54 @@ public struct QueryService: Sendable {
         fileSizes: [Item.ID: Int] = [:],
         prefoldedSearchTextByID: [Item.ID: String] = [:],
         rawSearchTextByID: [Item.ID: String] = [:],
+        searchIndex: SearchIndex? = nil,
         offset: Int = 0,
         limit: Int? = nil,
         ranking: QueryRanking = .newestFirst
     ) -> QueryResult {
+        let foldedWords = query.words
+            .map { SearchTextFolding.fold($0) }
+            .filter { !$0.isEmpty }
+
+        let ocrCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
+            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .ocr))
+        }
+        let linkCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
+            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .linkMarkdown))
+        }
+
+        let indexedSubset: [Item]?
+        if let searchIndex, !foldedWords.isEmpty {
+            let extraIDs = ocrCandidateIDs.union(linkCandidateIDs)
+            if let indices = searchIndex.candidateIndices(forFoldedWords: foldedWords, extraMatchingIDs: extraIDs) {
+                indexedSubset = indices.map { items[$0] }
+            } else {
+                indexedSubset = nil
+            }
+        } else {
+            indexedSubset = nil
+        }
+
         let candidates: [Item]
         if let reactionIdentifier = query.reactionIdentifier {
-            candidates = items.filter { $0.reactionIdentifier == reactionIdentifier }
+            let source = indexedSubset ?? items
+            candidates = source.filter { $0.reactionIdentifier == reactionIdentifier }
         } else if let reactionIdentifiers = query.reactionIdentifiers {
-            candidates = items.filter { reactionIdentifiers.contains($0.reactionIdentifier) }
+            let source = indexedSubset ?? items
+            candidates = source.filter { reactionIdentifiers.contains($0.reactionIdentifier) }
         } else if query.includeFiledExternalRecords == true {
-            candidates = items
+            candidates = indexedSubset ?? items
+        } else if let indexedSubset {
+            // Preserve exact filed-external-record exclusion semantics even when narrowed by the trigram index.
+            let allowedIDs = Set(indexedSubset.map(\.id))
+            if allowedIDs.isEmpty {
+                candidates = []
+            } else if indexedSubset.contains(where: { externalReactionIDs.contains($0.reactionIdentifier) }) {
+                candidates = ExternalReaction.withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
+                    .filter { allowedIDs.contains($0.id) }
+            } else {
+                candidates = indexedSubset
+            }
         } else {
             candidates = ExternalReaction.withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
         }
@@ -121,17 +167,8 @@ public struct QueryService: Sendable {
         let normalizedSite = query.site.map(WebURL.normalizeSiteHost)
         let normalizedExcludedSites = Set(query.excludedSites.map(WebURL.normalizeSiteHost))
         let foldedApplication = query.sourceApplication.map { SearchTextFolding.fold($0) }
-        let foldedWords = query.words
-            .map { SearchTextFolding.fold($0) }
-            .filter { !$0.isEmpty }
 
         var allMatches: [QueryMatch] = []
-        let ocrCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
-            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .ocr))
-        }
-        let linkCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
-            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .linkMarkdown))
-        }
         allMatches.reserveCapacity(candidates.count)
 
         for item in candidates {

@@ -44,6 +44,8 @@ final class HistoryQuery {
 
     private let enrichment: any EnrichmentReading
     private var cache = QueryCache()
+    private var cachedSearchIndexGeneration: Int?
+    private var cachedSearchIndex: SearchIndex?
 
     init(enrichment: any EnrichmentReading = NoOpEnrichmentReader()) {
         self.enrichment = enrichment
@@ -51,6 +53,8 @@ final class HistoryQuery {
 
     func invalidate() {
         cache = QueryCache()
+        cachedSearchIndexGeneration = nil
+        cachedSearchIndex = nil
     }
 
     func visibleItems(
@@ -197,6 +201,20 @@ final class HistoryQuery {
             case .site(let site):
                 sectionQuery.site = site
             }
+            let searchIndex: SearchIndex
+            if cachedSearchIndexGeneration == contents.generation, let existing = cachedSearchIndex {
+                searchIndex = existing
+            } else {
+                let built = SearchIndex(
+                    items: index.items,
+                    fileSizes: contents.fileSizes,
+                    rawTextByID: index.searchableTextByID,
+                    foldedTextByID: index.foldedSearchableTextByID
+                )
+                cachedSearchIndexGeneration = contents.generation
+                cachedSearchIndex = built
+                searchIndex = built
+            }
             let result = QueryService(store: contents.store, enrichment: enrichment).execute(
                 sectionQuery,
                 among: index.items,
@@ -204,6 +222,7 @@ final class HistoryQuery {
                 fileSizes: contents.fileSizes,
                 prefoldedSearchTextByID: index.foldedSearchableTextByID,
                 rawSearchTextByID: index.searchableTextByID,
+                searchIndex: searchIndex,
                 ranking: key.searchRanking
             )
             matching = result.matches.map(\.item)

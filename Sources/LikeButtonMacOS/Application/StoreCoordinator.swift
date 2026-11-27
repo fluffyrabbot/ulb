@@ -36,7 +36,12 @@ actor StoreCoordinator {
             await Task.detached(priority: .userInitiated) {
                 let snapshot = store.snapshot(preparing: preparing)
                 let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
-                let index = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+                let index = HistoryIndex(
+                    items: snapshot.items,
+                    externalReactionIDs: externalIDs,
+                    precomputedSearchableTextByID: snapshot.rawSearchTextByID,
+                    precomputedFoldedSearchableTextByID: snapshot.foldedSearchTextByID
+                )
                 return (snapshot, index)
             }.value
         }
