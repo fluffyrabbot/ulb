@@ -207,6 +207,22 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             NSSound.beep()
             return
         }
+        if batch.payloads.isEmpty {
+            if let failure = batch.firstRejection {
+                let totalCount = max(1, batch.rejectedCount)
+                error?.pointee = failure.localizedDescription as NSString
+                windows.tell(of: SaveFailure(
+                    reaction: reaction,
+                    failedCount: totalCount,
+                    captureCount: totalCount,
+                    error: failure
+                ))
+            } else {
+                error?.pointee = "Nothing to save from the selected content."
+                NSSound.beep()
+            }
+            return
+        }
         if batch.payloads.contains(where: ShareExtensionAdapter.requiresAsyncResolution(for:)) {
             _ = handleServiceBatch(batch, under: reaction)
             return
@@ -253,6 +269,20 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
               let batch = ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: pasteboard)
         else {
             NSSound.beep()
+            return Task { nil }
+        }
+        if batch.payloads.isEmpty {
+            if let failure = batch.firstRejection {
+                let totalCount = max(1, batch.rejectedCount)
+                windows.tell(of: SaveFailure(
+                    reaction: reaction,
+                    failedCount: totalCount,
+                    captureCount: totalCount,
+                    error: failure
+                ))
+            } else {
+                NSSound.beep()
+            }
             return Task { nil }
         }
         return handleServiceBatch(batch, under: reaction, resolveShortlink: resolveShortlink)

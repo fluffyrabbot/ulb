@@ -138,11 +138,14 @@ import UniformTypeIdentifiers
         try FileManager.default.createSymbolicLink(at: parentSymlink, withDestinationURL: realDir)
         let traversedFile = parentSymlink.appending(path: "notes.txt")
 
-        // Parent-directory symlink must be rejected in both Services and NSExtensionItem paths.
+        // Parent-directory symlink must be rejected in both Services and NSExtensionItem paths, preserving failure reason.
         let unsafePasteboard = temporaryPasteboard([
             (.fileURL, Data(traversedFile.absoluteString.utf8)),
         ])
-        #expect(ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: unsafePasteboard) == nil)
+        let unsafeServiceBatch = try #require(ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: unsafePasteboard))
+        #expect(unsafeServiceBatch.payloads.isEmpty)
+        #expect(unsafeServiceBatch.rejectedCount == 1)
+        #expect(unsafeServiceBatch.firstRejection == .fileUnreadable)
 
         let unsafeExtensionItem = NSExtensionItem()
         unsafeExtensionItem.attachments = [NSItemProvider(object: traversedFile as NSURL)]
@@ -572,4 +575,165 @@ import UniformTypeIdentifiers
         #expect(timedOutBatch.firstRejection == .providerTimedOut)
         delayedProvider.delayedCompletion?(sparseURL, nil)
     }
+
+    @Test func enforcesDuplicateURLOverflowBytesSynchronousCancelRaceWebURLTimeoutAndAllRejectedServices() async throws {
+        // 1. Synchronous cancellation handler firing during quota cancellation must not clobber .payloadTooLarge.
+        final class SyncCancelQuotaProvider: NSItemProvider, @unchecked Sendable {
+            let progress: Progress
+            var fallbackLoadItemCount = 0
+            private var storedCompletion: ((Data?, (any Error)?) -> Void)?
+
+            init(totalUnitCount: Int64) {
+                let p = Progress(totalUnitCount: totalUnitCount)
+                p.kind = .file
+                self.progress = p
+                super.init()
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                storedCompletion = completionHandler
+                progress.cancellationHandler = { [weak self] in
+                    self?.storedCompletion?(nil, nil)
+                }
+                return progress
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                fallbackLoadItemCount += 1
+                completionHandler?(nil, nil)
+            }
+        }
+        let syncCancelProvider = SyncCancelQuotaProvider(totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 4096))
+        let syncCancelItem = NSExtensionItem()
+        syncCancelItem.attachments = [syncCancelProvider]
+        let syncCancelBatch = await ShareExtensionAdapter.stagedPayloads(from: [syncCancelItem], providerLoadTimeout: .seconds(5))
+        defer { syncCancelBatch.cleanup() }
+        #expect(syncCancelBatch.payloads.isEmpty)
+        #expect(syncCancelBatch.rejectedCount == 1)
+        #expect(syncCancelBatch.firstRejection == .payloadTooLarge)
+        #expect(syncCancelSyncCancelled(syncCancelProvider.progress))
+        #expect(syncCancelProvider.fallbackLoadItemCount == 0)
+
+        // 2. Duplicate-URL overflow payloads charge URL bytes and count trailing attachments skipped at remainingBytes == 0.
+        final class URLAndPNGProvider: NSItemProvider, @unchecked Sendable {
+            private let webURL: URL
+            private let png: Data
+            init(webURL: URL, png: Data) {
+                self.webURL = webURL
+                self.png = png
+                super.init()
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.url.identifier || typeIdentifier == UTType.png.identifier
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                completionHandler?(typeIdentifier == UTType.url.identifier ? (webURL as NSURL) : nil, nil)
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                completionHandler(typeIdentifier == UTType.png.identifier ? png : nil, nil)
+                return Progress(totalUnitCount: 1)
+            }
+        }
+        let png = imageData(.png)
+        let urlA = try #require(URL(string: "https://shop.example/a"))
+        let urlB = try #require(URL(string: "https://shop.example/b"))
+        let singlePayloadCost = urlA.absoluteString.utf8.count + png.count
+
+        // Primary overflow: 1 byte short of second URL must reject overflow instead of leaking URL bytes past budget.
+        let primaryOverflowItem = NSExtensionItem()
+        primaryOverflowItem.attachments = [
+            URLAndPNGProvider(webURL: urlA, png: png),
+            URLAndPNGProvider(webURL: urlA, png: png),
+        ]
+        let shortPrimaryBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [primaryOverflowItem],
+            maximumTotalBytes: singlePayloadCost * 2 - 1
+        )
+        defer { shortPrimaryBatch.cleanup() }
+        #expect(shortPrimaryBatch.payloads.count == 1)
+        #expect(shortPrimaryBatch.rejectedCount == 1)
+        #expect(shortPrimaryBatch.firstRejection == .payloadTooLarge)
+
+        // Exact fit for 2 primary payloads + 3rd trailing attachment skipped when remainingBytes hits 0.
+        let cappedPrimaryItem = NSExtensionItem()
+        cappedPrimaryItem.attachments = [
+            URLAndPNGProvider(webURL: urlA, png: png),
+            URLAndPNGProvider(webURL: urlA, png: png),
+            URLAndPNGProvider(webURL: urlA, png: png),
+        ]
+        let exactPrimaryBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [cappedPrimaryItem],
+            maximumTotalBytes: singlePayloadCost * 2
+        )
+        defer { exactPrimaryBatch.cleanup() }
+        #expect(exactPrimaryBatch.payloads.count == 2)
+        #expect(exactPrimaryBatch.rejectedCount == 1)
+        #expect(exactPrimaryBatch.firstRejection == .payloadTooLarge)
+
+        // Secondary overflow (URL A, URL B + PNG, URL B + PNG) also charges URL B bytes on unmergeable emission.
+        let secondaryCostShort = urlA.absoluteString.utf8.count + (urlB.absoluteString.utf8.count + png.count) * 2 - 1
+        let secondaryItem = NSExtensionItem()
+        secondaryItem.attachments = [
+            NSItemProvider(object: urlA as NSURL),
+            URLAndPNGProvider(webURL: urlB, png: png),
+            URLAndPNGProvider(webURL: urlB, png: png),
+        ]
+        let secondaryBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [secondaryItem],
+            maximumTotalBytes: secondaryCostShort
+        )
+        defer { secondaryBatch.cleanup() }
+        #expect(secondaryBatch.payloads.count == 2)
+        #expect(secondaryBatch.rejectedCount == 1)
+        #expect(secondaryBatch.firstRejection == .payloadTooLarge)
+
+        // 3. Timed-out web-URL provider records .providerTimedOut instead of dropping silently.
+        final class HungWebURLProvider: NSItemProvider, @unchecked Sendable {
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.url.identifier
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                // Intentionally never invoke completionHandler.
+            }
+        }
+        let hungURLItem = NSExtensionItem()
+        hungURLItem.attachments = [HungWebURLProvider()]
+        let hungURLBatch = await ShareExtensionAdapter.stagedPayloads(from: [hungURLItem], providerLoadTimeout: .milliseconds(30))
+        defer { hungURLBatch.cleanup() }
+        #expect(hungURLBatch.payloads.isEmpty)
+        #expect(hungURLBatch.rejectedCount == 1)
+        #expect(hungURLBatch.firstRejection == .providerTimedOut)
+
+        // 4. All-rejected Services selection surfaces ExtractionFailure instead of "Nothing to save".
+        let temporary = try TemporaryStore()
+        let (preferences, removePreferences) = try temporaryPreferences()
+        defer { removePreferences() }
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory,
+            settings: temporary.settings,
+            preferences: preferences
+        )
+        let windows = ApplicationWindows(parts: parts)
+        var reportedFailures: [SaveFailure] = []
+        windows.presentSaveFailure = { reportedFailures.append($0) }
+        let controller = ApplicationController(parts: parts, windows: windows)
+        defer { parts.stop() }
+
+        let missingFileURL = temporary.directory.appending(path: "missing-service-file.txt")
+        let allRejectedPasteboard = temporaryPasteboard([
+            (.fileURL, Data(missingFileURL.absoluteString.utf8)),
+        ])
+        var allRejectedError: NSString?
+        controller.saveFromService(allRejectedPasteboard, userData: nil, error: &allRejectedError)
+        await Task.yield()
+        #expect(allRejectedError as String? == ShareExtensionAdapter.ExtractionFailure.fileUnreadable.localizedDescription)
+        #expect(reportedFailures.count == 1)
+        #expect(reportedFailures.first?.failedCount == 1)
+        #expect(reportedFailures.first?.captureCount == 1)
+    }
+}
+
+private func syncCancelSyncCancelled(_ progress: Progress) -> Bool {
+    progress.isCancelled
 }
