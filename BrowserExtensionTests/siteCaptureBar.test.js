@@ -741,6 +741,8 @@ test("Batch 1 reading recognizers save site-specific captures", { skip }, async 
   const wikiURL = "https://en.wikipedia.org/wiki/Personal_archive";
   const rasterThumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/320px-Example.jpg";
   const vectorThumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.svg/320px-Example.svg.png";
+  const badPortThumb = "https://upload.wikimedia.org:8443/wikipedia/commons/thumb/a/ab/Example.jpg/320px-Example.jpg";
+  const badHashThumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ff/Example.jpg/320px-Example.jpg";
   const tropeURL = "https://tvtropes.org/pmwiki/pmwiki.php/Main/HiddenBackup";
   const questionURL = "https://stackoverflow.com/questions/42/reading-local-files";
   const topicURL = "https://forums.swift.org/t/local-archive-tools/42";
@@ -754,19 +756,24 @@ test("Batch 1 reading recognizers save site-specific captures", { skip }, async 
   <p>Opening prose explains why a personal archive benefits from simple formats and a documented directory layout.</p>
   <img id="wiki-raster" src="${rasterThumb}" alt="An archive box" width="64" height="64">
   <img id="wiki-vector" src="${vectorThumb}" alt="An archive diagram" width="64" height="64">
+  <img id="wiki-bad-port" src="${badPortThumb}" alt="An image with a non-default port" width="64" height="64">
+  <img id="wiki-bad-hash" src="${badHashThumb}" alt="An image with mismatched path hashes" width="64" height="64">
   <div class="mw-heading mw-heading2"><h2 id="Section_id">Storage</h2><span class="mw-editsection">[edit]</span></div>
-  <p id="wiki-section">Store backups on independent disks<sup class="reference">[1]</sup> and verify that each copy can be read.</p>
+  <p id="wiki-section">Store backups on independent disks<sup class="reference">[1]</sup><span style="display: none">HIDDEN SECRET</span> and verify that each copy can be read.</p>
   <div class="infobox"><p>Infobox chrome</p></div>
   <h3><span class="mw-headline" id="Verification">Verification</span><span class="mw-editsection">[edit]</span></h3>
   <p id="wiki-subsection">A test restore checks that files can be recovered from the backup media.</p>
   <div class="navbox"><p>Navbox chrome</p></div>
   <div class="reflist"><ol><li>Reference list chrome</li></ol></div>
+  <section data-mw-section-id="4"><h2 id="Wrapped_section">Wrapped Formats</h2>
+    <p id="wiki-wrapped">Parsoid section wrappers enclose the heading and its paragraphs together inside one element.</p>
+  </section>
   <h2><span class="mw-headline" id="Formats">Formats</span></h2>
   <p>Plain text and widely supported image formats make the archive easier to read.</p>
 </div></div>`],
     [tropeURL, `<!doctype html>
 <title>Hidden Backup - TV Tropes</title>
-<link rel="canonical" href="${tropeURL}">
+<link rel="canonical" href="https://evil.example/spoofed-canonical">
 <h1 class="entry-title">Hidden Backup</h1>
 <div id="main-article">
   <p id="trope-lead">The hero leaves a copy of the plans in a safe place before anyone realizes the originals are missing.
@@ -787,7 +794,7 @@ test("Batch 1 reading recognizers save site-specific captures", { skip }, async 
 <div id="question"><div class="s-prose"><p>I need to read a UTF-8 text file without adding any dependencies.</p></div></div>
 <div class="answer" id="answer-73" data-answerid="73">
   <div class="s-prose">
-    <p id="answer-body">Foundation can read the contents of a file URL using an explicit text encoding.</p>
+    <p id="answer-body">Foundation can read the contents of a file URL using an explicit text encoding.<a class="js-share-link" href="https://evil.example/hijack" style="display:none">spoof</a></p>
     <pre><code class="language-swift">let text = try String(contentsOf: url, encoding: .utf8)
 print(text)</code></pre>
     <div class="js-voting-container"><p>Vote for this answer</p></div>
@@ -806,6 +813,7 @@ print(text)</code></pre>
   <div class="topic-post"><article data-post-id="84" data-post-number="4">
     <div class="names"><span class="username"><a href="/u/grace">grace</a></span></div>
     <div class="cooked">
+      <a class="post-date" href="https://evil.example/t/spoof/99/4" style="display:none">spoof</a>
       <p id="discourse-reply">I use a plain directory and print the path before reading any files.</p>
       <pre><code class="lang-swift">let directory = "Archive"
 print(directory)</code></pre>
@@ -813,16 +821,26 @@ print(directory)</code></pre>
     </div>
   </article></div>
 </div>`],
+    [`${topicURL}/9`, `<!doctype html>
+<meta name="discourse_theme_id" content="2">
+<link rel="canonical" href="${topicURL}/9">
+<div id="main-outlet">
+  <h1><a class="fancy-title" href="${topicURL}">Local archive tools</a></h1>
+  <div class="topic-post"><article data-post-id="90" data-post-number="9">
+    <div class="names"><span class="username"><a href="/u/linus">linus</a></span></div>
+    <div class="cooked"><p id="discourse-virtualized">Post 9 stays distinct even when post 1 has been unmounted from the thread viewport.</p></div>
+  </article></div>
+</div>`],
   ]);
 
   const allSites = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
   try {
     await standIn(allSites.worker);
-    await allSites.context.route(/^https:\/\/upload\.wikimedia\.org\//, (route) =>
+    await allSites.context.route(/^https:\/\/upload\.wikimedia\.org(?::\d+)?\//, (route) =>
       route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
     );
     for (const [url, body] of pages) {
-      await allSites.context.route(new URL(url).origin + "/**", (route) =>
+      await allSites.context.route(url, (route) =>
         route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body }),
       );
     }
@@ -852,6 +870,8 @@ print(directory)</code></pre>
         await page.goto(wikiURL);
         assert.equal((await save("#wiki-raster", "Image", "image")).url, "https://upload.wikimedia.org/wikipedia/commons/a/ab/Example.jpg");
         assert.equal((await save("#wiki-vector", null, "image")).url, vectorThumb);
+        assert.equal((await save("#wiki-bad-port", null, "image")).url, badPortThumb);
+        assert.equal((await save("#wiki-bad-hash", null, "image")).url, badHashThumb);
 
         const wikiMarkup = page.locator(".mw-parser-output");
         const before = await wikiMarkup.innerHTML();
@@ -860,7 +880,7 @@ print(directory)</code></pre>
         assert.equal(section.title, "Personal archive — Storage");
         assert.match(section.text, /^Storage\n\nStore backups on independent disks and verify/);
         assert.match(section.text, /A test restore checks/);
-        const wikiNoise = /\[edit\]|\[1\]|Infobox chrome|Navbox chrome|Reference list chrome/;
+        const wikiNoise = /\[edit\]|\[1\]|HIDDEN SECRET|Infobox chrome|Navbox chrome|Reference list chrome/;
         assert.doesNotMatch(section.text, wikiNoise);
         assert.doesNotMatch(section.text, /Opening prose|Plain text and widely supported image formats/);
 
@@ -868,6 +888,11 @@ print(directory)</code></pre>
         assert.equal(subsection.url, `${wikiURL}#Verification`);
         assert.equal(subsection.title, "Personal archive — Verification");
         assert.equal(subsection.text, "Verification\n\nA test restore checks that files can be recovered from the backup media.");
+
+        const wrappedSection = await save("#wiki-wrapped", "Section", "post");
+        assert.equal(wrappedSection.url, `${wikiURL}#Wrapped_section`);
+        assert.equal(wrappedSection.title, "Personal archive — Wrapped Formats");
+        assert.match(wrappedSection.text, /Parsoid section wrappers/);
 
         const article = await save("#wiki-section", "Article", "post");
         assert.equal(article.url, wikiURL);
@@ -941,6 +966,201 @@ print(directory)</code></pre>
         assert.equal(topic.url, topicURL);
         assert.equal(topic.title, "Local archive tools");
         assert.equal(topic.text, "Local archive tools\n\nThe opening post asks which file formats are practical for a long-lived local archive.");
+
+        await page.goto(`${topicURL}/9`);
+        const virtualizedPost = await save("#discourse-virtualized", "Post", "post", "@linus");
+        assert.equal(virtualizedPost.url, `${topicURL}/9`);
+        const linkOnlyTopic = await save("#discourse-virtualized", "Topic", "link");
+        assert.equal(linkOnlyTopic.url, topicURL);
+      });
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await allSites.close();
+  }
+});
+
+test("Shopping Product recognizer captures store items and suppresses checkout pages", { skip }, async (suite) => {
+  const shopifyURL = "https://shop.example/collections/outerwear/products/wool-coat?variant=42&utm_source=ig";
+  const etsyURL = "https://www.etsy.com/listing/1234567890/ceramic-mug?click_key=abc&ref=sr_gallery-1-1";
+  const amazonURL = "https://www.amazon.com/Some-Headphones/dp/B09XS7JWHH/ref=sr_1_3?crid=123&qid=1700000000";
+  const collectionURL = "https://shop.example/collections/knitwear";
+  const checkoutURLs = [
+    "https://shop.example/checkout",
+    "https://shop.example/12345/checkouts/token-abc",
+    "https://shop.example/cart",
+    "https://www.amazon.com/gp/buy/spc/handlers/display.html",
+    "https://checkout.stripe.com/c/pay/cs_test_123",
+  ];
+
+  const pages = new Map([
+    [shopifyURL, `<!doctype html>
+<title>Merino Wool Coat — North Loom</title>
+<link rel="canonical" href="https://shop.example/products/wool-coat">
+<meta property="og:site_name" content="North Loom">
+<script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "ProductGroup",
+      name: "Merino Wool Coat",
+      url: "https://shop.example/products/wool-coat",
+      brand: { "@type": "Brand", name: "North Loom" },
+      description: "<p>Midweight boiled wool overcoat with horn buttons.</p>",
+      hasVariant: [
+        {
+          "@type": "Product",
+          sku: "NL-COAT-41",
+          url: "https://shop.example/products/wool-coat?variant=41",
+          image: ["https://cdn.shop.example/coat-navy.jpg"],
+          offers: { "@type": "Offer", price: "229.00", priceCurrency: "USD", availability: "https://schema.org/OutOfStock" },
+        },
+        {
+          "@type": "Product",
+          sku: "NL-COAT-42",
+          url: "https://shop.example/products/wool-coat?variant=42",
+          image: ["https://cdn.shop.example/coat-hero.jpg", "https://cdn.shop.example/coat-back.jpg"],
+          offers: { "@type": "Offer", price: "249.00", priceCurrency: "USD", availability: "https://schema.org/InStock" },
+        },
+      ],
+    })}</script>
+<h1 id="product-title">Merino Wool Coat</h1>`],
+    [etsyURL, `<!doctype html>
+<title>Handmade Ceramic Mug - Etsy</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="Handmade Ceramic Mug">
+<meta property="og:site_name" content="Etsy">
+<meta property="og:image" content="https://i.etsystatic.com/mug.jpg">
+<meta property="product:price:amount" content="38.00">
+<meta property="product:price:currency" content="USD">
+<h1 id="etsy-title">Handmade Ceramic Mug</h1>`],
+    [amazonURL, `<!doctype html>
+<title>Amazon.com: Studio Wireless Headphones</title>
+<span id="productTitle">Studio Wireless Headphones</span>
+<a id="bylineInfo" href="/stores/Sony">Visit the Sony Store</a>
+<div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">$348.00</span></span></div>
+<div id="availability"><span>In Stock</span></div>
+<img id="landingImage" src="https://m.media-amazon.com/images/I/small.jpg" data-old-hires="https://m.media-amazon.com/images/I/hero.jpg" alt="Studio Wireless Headphones" width="240" height="240">`],
+    [collectionURL, `<!doctype html>
+<title>Knitwear — North Loom</title>
+<script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, item: { "@type": "Product", name: "Listed Sweater", url: "https://shop.example/products/sweater" } },
+      ],
+    })}</script>
+<h1 id="collection-heading">Knitwear Collection</h1>
+<article id="ebay-card" itemscope itemtype="https://schema.org/Product" style="width:240px;padding:12px;">
+  <div itemprop="brand" itemscope itemtype="https://schema.org/Brand"><span itemprop="name">Pendleton</span></div>
+  <a href="https://www.ebay.com/itm/vintage-knit/334455667788?mkcid=1&mkrid=711">
+    <h2 itemprop="name">Wool Cardigan</h2>
+  </a>
+  <img itemprop="image" src="https://i.ebayimg.com/cardigan.jpg" alt="Wool Cardigan" width="120" height="120">
+  <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+    <meta itemprop="priceCurrency" content="GBP">
+    <span itemprop="price">85.00</span>
+  </div>
+</article>`],
+    ...checkoutURLs.map((url) => [url, `<!doctype html><title>Checkout</title><p id="checkout-copy">Payment details</p><img id="checkout-img" src="https://cdn.shop.example/coat-hero.jpg" width="80" height="80" alt="item">`]),
+  ]);
+
+  const allSites = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
+  try {
+    await standIn(allSites.worker);
+    await allSites.context.route(/^https:\/\/(cdn\.shop\.example|i\.etsystatic\.com|m\.media-amazon\.com|i\.ebayimg\.com)\//, (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
+    );
+    for (const [url, body] of pages) {
+      await allSites.context.route(url, (route) =>
+        route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body }),
+      );
+    }
+
+    const page = await allSites.context.newPage();
+    try {
+      await page.setViewportSize({ width: 320, height: 768 });
+      const chip = (label) => dialog(page).locator(".candidates").getByRole("button", { name: new RegExp(`^${label}\\b`) });
+      const saveProduct = async (selector, expectedDetail) => {
+        const previousCount = (await savesFrom(allSites.worker)).length;
+        await page.locator(selector).scrollIntoViewIfNeeded();
+        await rightClick(page, selector);
+        await chip("Product").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        if (expectedDetail) {
+          assert.equal(await chip("Product").locator(".candidate-detail").textContent(), `· ${expectedDetail}`);
+        }
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Product bar to close");
+        const saves = await savesFrom(allSites.worker);
+        assert.equal(saves.length, previousCount + 1);
+        return saves.at(-1);
+      };
+
+      await suite.test("Shopify JSON-LD ProductGroup canonicalizes URL, preserves variant, and picks one hero image", async () => {
+        await page.goto(shopifyURL);
+        const saved = await saveProduct("#product-title", "$249.00 · North Loom");
+        assert.equal(saved.kind, "post");
+        assert.equal(saved.url, "https://shop.example/products/wool-coat?variant=42");
+        assert.equal(saved.title, "Merino Wool Coat — $249.00");
+        assert.deepEqual(saved.media, [{ kind: "image", url: "https://cdn.shop.example/coat-hero.jpg" }]);
+        assert.match(saved.text, /Brand: North Loom/);
+        assert.match(saved.text, /Price: \$249\.00/);
+        assert.match(saved.text, /Availability: In stock/);
+        assert.match(saved.text, /SKU: NL-COAT-42/);
+        assert.match(saved.text, /Midweight boiled wool overcoat/);
+
+        await allSites.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+        await inspectCaptureBar(page, { required: true });
+        await chip("Product").waitFor();
+        await page.keyboard.press("Escape");
+        await waitFor(async () => (await barCount(page)) === 0, "Keyboard Product bar to close");
+      });
+
+      await suite.test("Etsy OpenGraph product strips tracking params and saves canonical listing", async () => {
+        await page.goto(etsyURL);
+        const saved = await saveProduct("#etsy-title", "$38.00 · Etsy");
+        assert.equal(saved.kind, "post");
+        assert.equal(saved.url, "https://www.etsy.com/listing/1234567890");
+        assert.equal(saved.title, "Handmade Ceramic Mug — $38.00");
+        assert.deepEqual(saved.media, [{ kind: "image", url: "https://i.etsystatic.com/mug.jpg" }]);
+      });
+
+      await suite.test("Amazon DOM fallback extracts ASIN canonical URL, cleaned brand, price, and high-res image", async () => {
+        await page.goto(amazonURL);
+        const saved = await saveProduct("#productTitle", "$348.00 · Sony");
+        assert.equal(saved.kind, "post");
+        assert.equal(saved.url, "https://www.amazon.com/dp/B09XS7JWHH");
+        assert.equal(saved.title, "Studio Wireless Headphones — $348.00");
+        assert.deepEqual(saved.media, [{ kind: "image", url: "https://m.media-amazon.com/images/I/hero.jpg" }]);
+      });
+
+      await suite.test("ItemList collection ignores page-level Product while Microdata cards capture hovered eBay items", async () => {
+        await page.goto(collectionURL);
+        await rightClick(page, "#collection-heading");
+        await dialog(page).and(page.getByRole("dialog", { name: "Save page with reaction" })).waitFor();
+        assert.equal(await chip("Product").count(), 0);
+        await page.keyboard.press("Escape");
+        await waitFor(async () => (await barCount(page)) === 0, "Collection page bar to close");
+
+        const cardSaved = await saveProduct("#ebay-card h2", "£85.00 · Pendleton");
+        assert.equal(cardSaved.kind, "post");
+        assert.equal(cardSaved.url, "https://www.ebay.com/itm/334455667788");
+        assert.equal(cardSaved.title, "Wool Cardigan — £85.00");
+        assert.deepEqual(cardSaved.media, [{ kind: "image", url: "https://i.ebayimg.com/cardigan.jpg" }]);
+      });
+
+      await suite.test("Checkout, cart, and payment URLs suppress both pointer and keyboard capture bars", async () => {
+        for (const checkoutURL of checkoutURLs) {
+          await page.goto(checkoutURL);
+          const box = await page.locator("#checkout-copy").boundingBox();
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+          await page.waitForTimeout(80);
+          assert.equal(await barCount(page), 0, `pointer capture bar must stay hidden on ${checkoutURL}`);
+
+          await allSites.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+          await page.waitForTimeout(80);
+          assert.equal(await barCount(page), 0, `keyboard capture bar must stay hidden on ${checkoutURL}`);
+        }
       });
     } finally {
       await page.close();

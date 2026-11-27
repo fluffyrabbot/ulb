@@ -49,6 +49,128 @@
     "stackoverflow.com", "superuser.com", "serverfault.com", "askubuntu.com", "stackapps.com", "mathoverflow.net",
   ]);
 
+  const CHECKOUT_PAYMENT_HOSTS = new Set([
+    "checkout.stripe.com",
+    "pay.google.com",
+    "pay.shopify.com",
+    "checkout.shopify.com",
+    "checkout.paypal.com",
+  ]);
+  const CHECKOUT_PAYMENT_PATH_PATTERN =
+    /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/){0,2}(?:checkout|checkouts|cart|carts|basket|bag|payment|payments|pay|billing|order-confirmation|orders\/checkout)(?:\/|$)/i;
+  const SHOPIFY_CHECKOUT_PATH_PATTERN = /^\/\d+\/checkouts(?:\/|$)/i;
+  const AMAZON_CHECKOUT_PATH_PATTERN = /^\/gp\/(?:buy|cart|checkout|aw\/c)(?:\/|$)/i;
+  const PAYPAL_CHECKOUT_PATH_PATTERN = /^\/(?:checkoutnow|webapps\/hermes|cgi-bin\/webscr)(?:\/|$)/i;
+
+  const PRODUCT_TRACKING_PARAMS = new Set([
+    "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid",
+    "ref", "ref_", "ref_src", "ref_url", "referrer", "source", "srsltid",
+    "_pos", "_sid", "_ss", "tag", "linkcode", "camp", "creative", "creativeasin",
+    "psc", "qid", "sr", "keywords", "sprefix", "crid", "dib", "dib_tag",
+    "mkcid", "mkrid", "campid", "toolid", "customid", "click_key", "click_sum", "content-id",
+  ]);
+  const PRODUCT_CURRENCY_SYMBOLS = {
+    USD: "$",
+    EUR: "€",
+    GBP: "£",
+    JPY: "¥",
+    CAD: "CA$",
+    AUD: "A$",
+    CHF: "CHF ",
+    KRW: "₩",
+    INR: "₹",
+  };
+
+  /** Returns `true` when `rawURL` is a checkout, cart, billing, or payment page where the bar must stay hidden. */
+  function isCheckoutOrPaymentURL(rawURL) {
+    const url = parseURL(rawURL);
+    if (!url) return false;
+    const host = normalizeHost(url.hostname) ?? "";
+    if (CHECKOUT_PAYMENT_HOSTS.has(host)) return true;
+    if ((host === "paypal.com" || host === "www.paypal.com") && PAYPAL_CHECKOUT_PATH_PATTERN.test(url.pathname)) {
+      return true;
+    }
+    if (/^(?:www\.|m\.|smile\.)?amazon\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(host) && AMAZON_CHECKOUT_PATH_PATTERN.test(url.pathname)) {
+      return true;
+    }
+    return SHOPIFY_CHECKOUT_PATH_PATTERN.test(url.pathname) || CHECKOUT_PAYMENT_PATH_PATTERN.test(url.pathname);
+  }
+
+  /** Canonicalizes Amazon, Etsy, eBay, Shopify, and tracking-laden store product URLs while keeping variant parameters. */
+  function canonicalizeProductURL(rawURL) {
+    const url = parseURL(rawURL, document.baseURI);
+    if (!url) return null;
+    const host = normalizeHost(url.hostname) ?? "";
+
+    const amazonMatch = /^(?:www\.|m\.|smile\.)?amazon\.([a-z]{2,3}(?:\.[a-z]{2})?)$/.exec(host);
+    if (amazonMatch) {
+      const asinMatch = /(?:\/dp\/|\/gp\/product\/|\/gp\/aw\/d\/|\/d\/[^/]+\/)([A-Z0-9]{10})(?:\/|$)/i.exec(url.pathname);
+      if (asinMatch) {
+        return `https://www.amazon.${amazonMatch[1]}/dp/${asinMatch[1].toUpperCase()}`;
+      }
+    }
+
+    if (/^(?:www\.|m\.)?etsy\.com$/.test(host)) {
+      const etsyMatch = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?listing\/(\d+)(?:\/|$)/i.exec(url.pathname);
+      if (etsyMatch) {
+        return `https://www.etsy.com/listing/${etsyMatch[1]}`;
+      }
+    }
+
+    const ebayMatch = /^(?:www\.|m\.)?ebay\.([a-z]{2,3}(?:\.[a-z]{2})?)$/.exec(host);
+    if (ebayMatch) {
+      const ebayItem = /^\/itm\/(?:[^/]+\/)?(\d+)(?:\/|$)/i.exec(url.pathname);
+      if (ebayItem) {
+        return `https://www.ebay.${ebayMatch[1]}/itm/${ebayItem[1]}`;
+      }
+    }
+
+    url.pathname = url.pathname.replace(
+      /^(\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?)collections\/[^/]+\/(products\/[^/]+)\/?$/i,
+      "$1$2",
+    );
+    for (const key of [...url.searchParams.keys()]) {
+      const lower = key.toLowerCase();
+      if (PRODUCT_TRACKING_PARAMS.has(lower) || /^(?:utm_|pd_rd_|pf_rd_|ga_|pr_)/.test(lower)) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.hash = "";
+    return isWebAddress(url.href) ? url.href : null;
+  }
+
+  /** Formats a product price or price range with ISO 4217 symbol normalization. */
+  function formatProductPrice(rawPrice, rawCurrency, rawHighPrice) {
+    const code = typeof rawCurrency === "string" ? collapsed(rawCurrency).toUpperCase() : "";
+    const formatOne = (value) => {
+      if (value === null || value === undefined) return "";
+      const raw = typeof value === "number" ? (Number.isFinite(value) ? String(value) : "") : collapsed(String(value));
+      if (!raw) return "";
+      const hasLeadingSymbol = /^(?:CA\$|A\$|US\$|CHF\s+|[$€£¥₩₹])/i.test(raw);
+      if (hasLeadingSymbol) {
+        if (!code) return raw;
+        const expected = PRODUCT_CURRENCY_SYMBOLS[code];
+        if (expected && raw.toUpperCase().startsWith(expected.trim().toUpperCase())) return raw;
+      }
+      const stripped = raw.replace(/^(?:CA\$|A\$|US\$|CHF|[$€£¥₩₹])\s*/i, "").replace(/\s+/g, "");
+      const amountMatch = /^(\d[\d,]*(?:\.\d+)?)$/.exec(stripped);
+      if (!amountMatch) return raw;
+      const amount = amountMatch[1];
+      if (!code) return hasLeadingSymbol ? raw : amount;
+      const symbol = PRODUCT_CURRENCY_SYMBOLS[code];
+      if (symbol) return `${symbol}${amount}`;
+      return /^[A-Z]{3}$/.test(code) ? `${amount} ${code}` : amount;
+    };
+
+    const low = formatOne(rawPrice);
+    if (!low) return "";
+    if (rawHighPrice !== null && rawHighPrice !== undefined && String(rawHighPrice).trim() !== "") {
+      const high = formatOne(rawHighPrice);
+      if (high && high !== low) return `${low}–${high}`;
+    }
+    return low;
+  }
+
   const EDITABLE_CONTAINER_SELECTOR = "[role='textbox'], [role='combobox'], .monaco-editor, .CodeMirror, .cm-editor, .ProseMirror";
 
   function area(box) {
@@ -417,25 +539,78 @@
   const SE_IGNORED = ".js-voting-container, .votecell, .post-menu, .js-post-menu, .comments, .js-comments-container, .post-signature, .user-info, .js-add-link";
   const DISCOURSE_IGNORED = ".post-menu-area, .post-controls, .topic-map, .post-infos, .topic-meta-data, .lightbox-wrapper .meta, .cooked-selection-barrier";
 
+  const NON_TEXT_TAGS = new Set(["script", "style", "noscript", "template", "svg"]);
+
+  function isHiddenInlineElement(element) {
+    if (element.hidden || element.getAttribute("aria-hidden") === "true") return true;
+    const style = getComputedStyle(element);
+    return style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0;
+  }
+
+  function visibleTextExcluding(element, stripInlineSelector) {
+    const parts = [];
+    let inspected = 0;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (++inspected > 4096) return NodeFilter.FILTER_REJECT;
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          if (node !== element && (NON_TEXT_TAGS.has(node.localName) || node.matches(stripInlineSelector) || isHiddenInlineElement(node))) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return node.localName === "br" ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for (let count = 0; count < 4096; count++) {
+      const node = walker.nextNode();
+      if (!node) break;
+      parts.push(node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? ""));
+    }
+    return parts.join("");
+  }
+
   function blockText(element, stripInlineSelector) {
     if (!stripInlineSelector || !element.querySelector(stripInlineSelector)) {
       return element.innerText ?? element.textContent ?? "";
     }
-    const clone = element.cloneNode(true);
-    for (const descendant of matchingElements(clone, stripInlineSelector)) descendant.remove();
-    return clone.textContent ?? "";
+    return visibleTextExcluding(element, stripInlineSelector);
   }
 
   function* liveArticleBlocks(roots, ignoredSelector) {
+    let remainingVisited = 8192;
+    let remainingMatches = 1024;
+    let rootCount = 0;
     for (const root of roots) {
+      if (rootCount++ >= 1024 || remainingVisited <= 0 || remainingMatches <= 0) break;
       if (!(root instanceof Element) || root.matches(ignoredSelector)) continue;
-      const elements = matchingElements(root, LIVE_ARTICLE_BLOCK_SELECTOR);
-      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) elements.unshift(root);
-      for (const element of elements) {
-        if (root.contains(element.closest(ignoredSelector))) continue;
-        if (element !== root && root.contains(element.parentElement?.closest("pre") ?? null)) continue;
+      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
+        const hasNestedBlock = root.localName !== "pre" && Boolean(root.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR));
+        if (!hasNestedBlock) {
+          if (isVisibleElement(root)) {
+            remainingMatches -= 1;
+            yield root;
+          }
+          continue;
+        }
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode(node) {
+          if (remainingVisited <= 0 || remainingMatches <= 0) return NodeFilter.FILTER_REJECT;
+          remainingVisited -= 1;
+          if (node.matches(ignoredSelector)) return NodeFilter.FILTER_REJECT;
+          const enclosingPre = node.parentElement?.closest("pre");
+          if (enclosingPre && root.contains(enclosingPre)) return NodeFilter.FILTER_REJECT;
+          return node.matches(LIVE_ARTICLE_BLOCK_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        },
+      });
+      while (remainingVisited > 0 && remainingMatches > 0) {
+        const element = walker.nextNode();
+        if (!element) break;
         if (element.localName !== "pre" && element.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR)) continue;
-        if (isVisibleElement(element)) yield element;
+        if (!isVisibleElement(element)) continue;
+        remainingMatches -= 1;
+        yield element;
       }
     }
   }
@@ -467,7 +642,7 @@
     for (const element of liveArticleBlocks(roots, ignoredSelector)) {
       const isCode = element.localName === "pre";
       const text = blockText(element, stripInlineSelector);
-      const rawText = isCode ? text.trim() : collapsed(text);
+      const rawText = (isCode ? text.trim() : collapsed(text)).slice(0, maximumLength);
       if (!rawText) continue;
       if (blocks.length === 0 && normalizedLeadingTitle && rawText.toLowerCase() === normalizedLeadingTitle) {
         continue;
@@ -847,18 +1022,455 @@
     if (candidates.length === 0) {
       candidates.push(...readingSiteCandidatesAt(path, x, y));
     }
+    if (candidates.length === 0) {
+      candidates.push(...productCandidatesAt(path));
+    }
 
     return candidates;
   }
 
+  function storeHostKey(rawURL) {
+    const parsed = parseURL(rawURL, document.baseURI);
+    if (!parsed) return "";
+    return (normalizeHost(parsed.hostname) ?? "").replace(/^(?:www|m|smile)\./, "");
+  }
+
+  function isSameStoreHost(candidateURL, pageURL) {
+    const candidateHost = storeHostKey(candidateURL);
+    const pageHost = storeHostKey(pageURL);
+    return Boolean(candidateHost && pageHost && candidateHost === pageHost);
+  }
+
+  function schemaTypeNames(rawType) {
+    const list = Array.isArray(rawType) ? rawType : typeof rawType === "string" ? [rawType] : [];
+    return list
+      .filter((each) => typeof each === "string")
+      .map((each) => collapsed(each).replace(/^https?:\/\/schema\.org\//i, ""));
+  }
+
+  function isProductSchemaType(rawType) {
+    return schemaTypeNames(rawType).some((name) => /^(?:Individual)?Product(?:Group)?$/i.test(name));
+  }
+
+  function isItemListSchemaType(rawType) {
+    return schemaTypeNames(rawType).some((name) => /^ItemList$/i.test(name));
+  }
+
+  function extractProductImageValue(value) {
+    if (!value) return null;
+    if (typeof value === "string") {
+      const resolved = parseURL(value, document.baseURI)?.href ?? null;
+      return resolved && isSavableImageAddress(resolved) ? resolved : null;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value.slice(0, 8)) {
+        const resolved = extractProductImageValue(entry);
+        if (resolved) return resolved;
+      }
+      return null;
+    }
+    if (typeof value === "object") {
+      return extractProductImageValue(value.url ?? value.contentUrl ?? value.thumbnailUrl ?? value["@id"]);
+    }
+    return null;
+  }
+
+  function extractBrandName(brand) {
+    if (!brand) return "";
+    if (typeof brand === "string") return collapsed(brand);
+    if (Array.isArray(brand)) {
+      for (const entry of brand) {
+        const name = extractBrandName(entry);
+        if (name) return name;
+      }
+      return "";
+    }
+    if (typeof brand === "object") {
+      return collapsed(brand.name ?? brand.title ?? brand.legalName);
+    }
+    return "";
+  }
+
+  function humanizeAvailability(raw) {
+    const text = collapsed(typeof raw === "string" ? raw : "").replace(/^https?:\/\/schema\.org\//i, "");
+    if (!text) return "";
+    const mapped = {
+      InStock: "In stock",
+      OutOfStock: "Out of stock",
+      PreOrder: "Pre-order",
+      PreSale: "Pre-sale",
+      LimitedAvailability: "Limited availability",
+      BackOrder: "Backorder",
+      SoldOut: "Sold out",
+      OnlineOnly: "Online only",
+      InStoreOnly: "In store only",
+      Discontinued: "Discontinued",
+    };
+    return mapped[text] ?? text;
+  }
+
+  function cleanProductDescription(raw) {
+    if (typeof raw !== "string") return "";
+    return collapsed(raw.replace(/<[^>]{0,200}>/g, " "));
+  }
+
+  function extractOfferDetails(offers, currentCanonicalURL) {
+    if (!offers) return {};
+    const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
+    if (list.length === 0) return {};
+
+    let chosen = null;
+    if (currentCanonicalURL) {
+      chosen = list.find((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === currentCanonicalURL) ?? null;
+    }
+    if (!chosen) {
+      chosen = list.find((offer) => /InStock/i.test(String(offer.availability ?? ""))) ?? null;
+    }
+    if (!chosen) {
+      chosen = list.find((offer) => offer.lowPrice !== undefined || offer.price !== undefined || offer.priceSpecification !== undefined) ?? list[0];
+    }
+
+    const spec = Array.isArray(chosen.priceSpecification)
+      ? chosen.priceSpecification.find((entry) => entry && typeof entry === "object")
+      : (chosen.priceSpecification && typeof chosen.priceSpecification === "object" ? chosen.priceSpecification : null);
+
+    return {
+      price: chosen.lowPrice ?? chosen.price ?? spec?.price ?? spec?.minPrice,
+      highPrice: chosen.highPrice ?? spec?.maxPrice,
+      priceCurrency: chosen.priceCurrency ?? spec?.priceCurrency,
+      availability: humanizeAvailability(chosen.availability),
+      offerURL: typeof chosen.url === "string" ? chosen.url : null,
+    };
+  }
+
+  function normalizeJsonLdProductNode(node, currentCanonicalURL) {
+    if (!node || typeof node !== "object") return null;
+    let variant = null;
+    if (Array.isArray(node.hasVariant) && node.hasVariant.length > 0) {
+      const variants = node.hasVariant.filter((each) => each && typeof each === "object");
+      if (currentCanonicalURL) {
+        const currentVariantParam = parseURL(location.href)?.searchParams.get("variant");
+        variant = variants.find((each) => {
+          const offerURL = Array.isArray(each.offers) ? each.offers[0]?.url : each.offers?.url;
+          const candidateURL = canonicalizeProductURL(each.url ?? offerURL);
+          if (candidateURL && candidateURL === currentCanonicalURL) return true;
+          if (currentVariantParam && candidateURL) {
+            return parseURL(candidateURL)?.searchParams.get("variant") === currentVariantParam;
+          }
+          return false;
+        }) ?? null;
+      }
+      variant ??= variants[0] ?? null;
+    }
+
+    const offer = extractOfferDetails(variant?.offers ?? node.offers, currentCanonicalURL);
+    const rawURL = variant?.url ?? offer.offerURL ?? node.url ?? null;
+    const rawName = collapsed(variant?.name) || collapsed(node.name);
+    const heroImage = extractProductImageValue(variant?.image) ?? extractProductImageValue(node.image);
+    const brand = extractBrandName(variant?.brand ?? node.brand ?? node.manufacturer);
+    const sku = collapsed(variant?.sku ?? node.sku ?? variant?.mpn ?? node.mpn ?? variant?.gtin13 ?? node.gtin13 ?? variant?.gtin ?? node.gtin);
+    const description = cleanProductDescription(variant?.description ?? node.description);
+
+    return {
+      name: rawName,
+      brand,
+      price: offer.price,
+      highPrice: offer.highPrice,
+      priceCurrency: offer.priceCurrency,
+      availability: offer.availability,
+      sku,
+      heroImage,
+      description,
+      url: typeof rawURL === "string" ? rawURL : null,
+    };
+  }
+
+  function extractJsonLdProduct(currentCanonicalURL) {
+    const scripts = Array.prototype.slice.call(document.querySelectorAll("script[type='application/ld+json']"), 0, 16);
+    const found = [];
+    let sawItemList = false;
+    let visited = 0;
+
+    function visit(value, depth) {
+      if (!value || depth > 8 || visited >= 512) return;
+      visited += 1;
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item, depth + 1);
+        return;
+      }
+      if (typeof value !== "object") return;
+      if (isItemListSchemaType(value["@type"])) {
+        sawItemList = true;
+        return;
+      }
+      if (isProductSchemaType(value["@type"])) {
+        const normalized = normalizeJsonLdProductNode(value, currentCanonicalURL);
+        if (normalized?.name) found.push(normalized);
+        return;
+      }
+      for (const [key, child] of Object.entries(value)) {
+        if (key === "itemListElement") {
+          sawItemList = true;
+          continue;
+        }
+        if (child && typeof child === "object") visit(child, depth + 1);
+      }
+    }
+
+    for (const script of scripts) {
+      const raw = script.textContent ?? "";
+      if (!raw.trim() || raw.length > 262_144) continue;
+      try {
+        visit(JSON.parse(raw), 0);
+      } catch {
+        // Ignore malformed JSON-LD blocks.
+      }
+    }
+
+    if (found.length === 0) return { product: null, sawItemList };
+    const resolvedCanonical = (entry) => {
+      if (entry.url && isSameStoreHost(entry.url, location.href)) {
+        return canonicalizeProductURL(entry.url) ?? currentCanonicalURL;
+      }
+      return currentCanonicalURL;
+    };
+    const distinctURLs = new Set(found.map(resolvedCanonical).filter(Boolean));
+    if (distinctURLs.size > 1) {
+      return {
+        product: found.find((entry) => resolvedCanonical(entry) === currentCanonicalURL) ?? null,
+        sawItemList,
+      };
+    }
+    return {
+      product: found.find((entry) => resolvedCanonical(entry) === currentCanonicalURL) ?? found[0],
+      sawItemList,
+    };
+  }
+
+  function isProductMicrodataElement(element) {
+    return element instanceof Element &&
+      element.hasAttribute("itemscope") &&
+      /schema\.org\/(?:Individual)?Product(?:Group)?(?:\/|$)/i.test(element.getAttribute("itemtype") ?? "");
+  }
+
+  function readMicrodataPropValue(element) {
+    if (!element) return "";
+    if (element.localName === "meta") return collapsed(element.getAttribute("content"));
+    if (element.localName === "link" || element.localName === "a") {
+      return collapsed(element.getAttribute("href")) || collapsed(element.textContent);
+    }
+    if (element.localName === "img") return bestImageAddress(element) ?? "";
+    if (element.localName === "data") return collapsed(element.getAttribute("value")) || collapsed(element.textContent);
+    return collapsed(element.getAttribute("content")) || collapsed(element.textContent);
+  }
+
+  function extractMicrodataProduct(root, { isCard = false } = {}) {
+    if (!root) return null;
+    const propElement = (name, allowedScopeSelector = null) => {
+      for (const candidate of matchingElements(root, `[itemprop~='${name}']`)) {
+        const owner = candidate.parentElement?.closest("[itemscope]");
+        if (!owner || owner === root || (allowedScopeSelector && owner.matches(allowedScopeSelector))) {
+          return candidate;
+        }
+      }
+      return null;
+    };
+
+    const nameElement = propElement("name");
+    const name =
+      readMicrodataPropValue(nameElement) ||
+      (isCard ? collapsed(root.querySelector("h1, h2, h3, a[href]")?.textContent) : "");
+    const brandElement = propElement("brand") ?? propElement("manufacturer");
+    const brand = extractBrandName(
+      brandElement?.hasAttribute("itemscope")
+        ? (collapsed(brandElement.querySelector("[itemprop~='name']")?.textContent) || readMicrodataPropValue(brandElement))
+        : readMicrodataPropValue(brandElement),
+    );
+    const offerScopeSelector = "[itemprop~='offers'], [itemprop~='priceSpecification']";
+    const price = readMicrodataPropValue(propElement("price", offerScopeSelector)) ||
+      readMicrodataPropValue(propElement("lowPrice", offerScopeSelector));
+    const priceCurrency = readMicrodataPropValue(propElement("priceCurrency", offerScopeSelector)).toUpperCase();
+    const availability = humanizeAvailability(readMicrodataPropValue(propElement("availability", offerScopeSelector)));
+    const sku = readMicrodataPropValue(propElement("sku")) || readMicrodataPropValue(propElement("mpn"));
+    const description = cleanProductDescription(readMicrodataPropValue(propElement("description")));
+    const imageEl = propElement("image") ?? root.querySelector("img");
+    const heroImage = imageEl instanceof HTMLImageElement
+      ? bestImageAddress(imageEl)
+      : extractProductImageValue(readMicrodataPropValue(imageEl));
+
+    const nameLinkElement = nameElement
+      ? (nameElement.closest("a[href]") ?? nameElement.querySelector("a[href]"))
+      : null;
+    const urlElement = propElement("url") ?? nameLinkElement ?? (isCard ? (root.querySelector("a[href]") ?? root.closest("a[href]")) : null);
+    const rawURL = urlElement
+      ? (urlElement.getAttribute("href") ?? urlElement.getAttribute("content") ?? null)
+      : null;
+
+    if (!name && !price && !heroImage) return null;
+    return { name, brand, price, priceCurrency, availability, sku, heroImage, description, url: rawURL };
+  }
+
+  function extractOpenGraphProduct() {
+    const meta = (property) => collapsed(document.querySelector(`meta[property='${property}']`)?.getAttribute("content"));
+    const ogType = meta("og:type").toLowerCase();
+    const price = meta("product:price:amount") || meta("og:price:amount");
+    const priceCurrency = (meta("product:price:currency") || meta("og:price:currency")).toUpperCase();
+    const brand = meta("product:brand") || meta("og:brand");
+    const title = meta("og:title");
+    const rawImage = document.querySelector("meta[property='og:image:secure_url'], meta[property='og:image']")?.getAttribute("content");
+    const heroImage = extractProductImageValue(rawImage);
+    const merchant = meta("og:site_name");
+    const description = cleanProductDescription(
+      meta("og:description") || collapsed(document.querySelector("meta[name='description']")?.getAttribute("content")),
+    );
+    const url = meta("og:url") || null;
+    const hasSignal = /^product(?:\.item)?$|^og:product$/i.test(ogType) || Boolean(price);
+    return { hasSignal, name: title, brand, price, priceCurrency, heroImage, merchant, description, url };
+  }
+
+  function extractAmazonDomProduct(currentCanonicalURL) {
+    if (!/^https:\/\/www\.amazon\.[^/]+\/dp\/[A-Z0-9]{10}$/.test(currentCanonicalURL ?? "")) return null;
+    const name = collapsed(document.querySelector("#productTitle, #title")?.textContent);
+    const price = collapsed(
+      document.querySelector(
+        "#corePrice_feature_div .a-price .a-offscreen, #corePriceDisplay_desktop_feature_div .a-price .a-offscreen, #apex_desktop .a-price .a-offscreen, #priceblock_ourprice, #priceblock_dealprice, .a-price .a-offscreen",
+      )?.textContent,
+    );
+    const byline = collapsed(document.querySelector("#bylineInfo")?.textContent);
+    const brand = byline
+      .replace(/^Visit the\s+(.+?)\s+Store$/i, "$1")
+      .replace(/^Brand:\s*/i, "")
+      .trim();
+    const imageEl = document.querySelector("#landingImage, #imgBlkFront");
+    const hiResRaw = imageEl?.getAttribute("data-old-hires");
+    const heroImage = (hiResRaw ? extractProductImageValue(hiResRaw) : null) ?? bestImageAddress(imageEl);
+    const availability = collapsed(document.querySelector("#availability")?.textContent);
+    if (!name) return null;
+    return { name, brand, price, heroImage, availability, merchant: hostDetail(currentCanonicalURL), url: currentCanonicalURL };
+  }
+
+  function buildProductCandidate(product, address) {
+    const name = collapsed(product?.name);
+    if (!name || !address || !isWebAddress(address)) return null;
+    const merchant = collapsed(product.merchant) || hostDetail(address);
+    const formattedPrice = formatProductPrice(product.price, product.priceCurrency, product.highPrice);
+    const hasStructured = Boolean(formattedPrice || product.brand || product.availability || product.sku || product.description);
+    const kind = (product.heroImage || hasStructured) ? "post" : "link";
+    const detail = shortened([formattedPrice, product.brand || merchant].filter(Boolean).join(" · ") || hostDetail(address), 28);
+    const title = (formattedPrice && !name.includes(formattedPrice) ? `${name} — ${formattedPrice}` : name).slice(0, 300);
+
+    const summaryLines = [name];
+    if (product.brand) summaryLines.push(`Brand: ${product.brand}`);
+    if (formattedPrice) summaryLines.push(`Price: ${formattedPrice}`);
+    if (product.availability) summaryLines.push(`Availability: ${product.availability}`);
+    if (merchant) summaryLines.push(`Store: ${merchant}`);
+    if (product.sku) summaryLines.push(`SKU: ${product.sku}`);
+    if (product.description) {
+      summaryLines.push("");
+      summaryLines.push(product.description.slice(0, 2000));
+    }
+    const text = summaryLines.join("\n").slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
+
+    return {
+      family: "posts-and-cards",
+      kind,
+      source: "site",
+      site: "product",
+      label: "Product",
+      detail,
+      address,
+      title,
+      media: product.heroImage ? [{ kind: "image", address: product.heroImage }] : [],
+      text,
+    };
+  }
+
+  /** Recognizes products from hovered Microdata cards, JSON-LD, OpenGraph, and Amazon DOM with zero host permissions. */
+  function productCandidatesAt(path) {
+    const currentCanonical = canonicalizeProductURL(location.href);
+    if (!currentCanonical) return [];
+
+    // 1. Hovered Microdata product card linking to another product page.
+    const hoveredCard = path.find((node) => isProductMicrodataElement(node));
+    const microdataScopes = Array.prototype.slice
+      .call(document.querySelectorAll("[itemscope][itemtype*='Product']"), 0, 32)
+      .filter(isProductMicrodataElement);
+    if (hoveredCard) {
+      const cardData = extractMicrodataProduct(hoveredCard, { isCard: true });
+      const cardURL = cardData?.url ? canonicalizeProductURL(cardData.url) : null;
+      if (cardURL && (cardURL !== currentCanonical || microdataScopes.length > 1)) {
+        const candidate = buildProductCandidate(cardData, cardURL);
+        if (candidate) return [candidate];
+      }
+    }
+
+    // 2. Page-level JSON-LD, Microdata, OpenGraph, and Amazon DOM signals.
+    const { product: jsonLd, sawItemList } = extractJsonLdProduct(currentCanonical);
+    let microdata = null;
+    if (!jsonLd) {
+      for (const scope of microdataScopes) {
+        const parsed = extractMicrodataProduct(scope);
+        const scopedURL = parsed?.url ? canonicalizeProductURL(parsed.url) : null;
+        if (!scopedURL) {
+          if (microdataScopes.length === 1 && !sawItemList) microdata = parsed;
+          break;
+        }
+        if (scopedURL === currentCanonical) {
+          microdata = parsed;
+          break;
+        }
+      }
+    }
+    const og = extractOpenGraphProduct();
+    const amazon = (!jsonLd && !microdata) ? extractAmazonDomProduct(currentCanonical) : null;
+
+    if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
+
+    const primary = jsonLd ?? microdata ?? amazon ?? {};
+    const merged = {
+      name: primary.name || og.name || collapsed(document.title),
+      brand: primary.brand || og.brand || amazon?.brand || "",
+      price: primary.price ?? (og.price || undefined) ?? amazon?.price,
+      highPrice: primary.highPrice,
+      priceCurrency: primary.priceCurrency || og.priceCurrency || "",
+      availability: primary.availability || amazon?.availability || "",
+      sku: primary.sku || "",
+      heroImage: primary.heroImage || og.heroImage || amazon?.heroImage || null,
+      description: primary.description || og.description || "",
+      merchant: og.merchant || amazon?.merchant || "",
+    };
+
+    const candidateRawURL = [
+      primary.url,
+      og.url,
+      document.querySelector("link[rel='canonical']")?.getAttribute("href"),
+    ].find((raw) => raw && isSameStoreHost(raw, location.href));
+    let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
+    const currentParsed = parseURL(currentCanonical);
+    const addressParsed = parseURL(address);
+    if (
+      currentParsed?.searchParams.get("variant") &&
+      addressParsed &&
+      !addressParsed.searchParams.get("variant") &&
+      addressParsed.origin === currentParsed.origin &&
+      addressParsed.pathname === currentParsed.pathname
+    ) {
+      address = currentCanonical;
+    }
+
+    const candidate = buildProductCandidate(merged, address);
+    return candidate ? [candidate] : [];
+  }
+
   function upgradeWikimediaImageAddress(address) {
     const url = parseURL(address);
-    if (url?.protocol !== "https:" || url.hostname !== "upload.wikimedia.org") return null;
+    if (url?.origin !== "https://upload.wikimedia.org") return null;
     const segments = url.pathname.split("/");
     const [, namespace, project, directory, hash1, hash2, fileName, thumbName] = segments;
     if (segments.length !== 8 || namespace !== "wikipedia" || directory !== "thumb" ||
         !/^[a-z0-9_-]{1,32}$/i.test(project) || !/^[0-9a-f]$/i.test(hash1) ||
-        !/^[0-9a-f]{2}$/i.test(hash2) || !/\.(?:png|jpe?g|gif|webp)$/i.test(fileName) || !thumbName) {
+        !/^[0-9a-f]{2}$/i.test(hash2) || !hash2.toLowerCase().startsWith(hash1.toLowerCase()) ||
+        !/\.(?:png|jpe?g|gif|webp)$/i.test(fileName) || !/\.(?:png|jpe?g|gif|webp)$/i.test(thumbName)) {
       return null;
     }
     const original = `https://upload.wikimedia.org/wikipedia/${project}/${hash1}/${hash2}/${fileName}`;
@@ -867,52 +1479,74 @@
 
   function canonicalPageURL() {
     const href = document.querySelector("link[rel='canonical']")?.getAttribute("href");
-    return parseURL(href, document.baseURI)?.href ?? location.href;
+    const parsed = parseURL(href, location.href);
+    return parsed && parsed.origin === location.origin ? parsed.href : location.href;
   }
 
   const MEDIAWIKI_SECTION_HEADING_SELECTOR = "h2, h3, h4";
 
   function mediaWikiSectionHeading(element) {
     if (element.matches(MEDIAWIKI_SECTION_HEADING_SELECTOR)) return element;
-    return element.matches(".mw-heading") ? element.querySelector(MEDIAWIKI_SECTION_HEADING_SELECTOR) : null;
+    if (element.matches(".mw-heading")) return element.querySelector(MEDIAWIKI_SECTION_HEADING_SELECTOR);
+    if (element.localName === "section" && element.firstElementChild) {
+      const child = element.firstElementChild;
+      if (child.matches(MEDIAWIKI_SECTION_HEADING_SELECTOR)) return child;
+      if (child.matches(".mw-heading")) return child.querySelector(MEDIAWIKI_SECTION_HEADING_SELECTOR);
+    }
+    return null;
   }
 
   function* mediaWikiSectionSiblings(start, headingLevel) {
-    for (let sibling = start.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+    for (let sibling = start.nextElementSibling, count = 0; sibling && count < 1024; sibling = sibling.nextElementSibling, count++) {
       const heading = mediaWikiSectionHeading(sibling);
       if (heading && Number(heading.localName[1]) <= headingLevel) break;
       yield sibling;
     }
   }
 
+  function buildMediaWikiSection(start, heading, articleBaseURL, articleTitle, extractionOptions) {
+    const sectionId = heading.id || heading.querySelector(".mw-headline[id]")?.id;
+    if (!sectionId) return null;
+    const address = `${articleBaseURL}#${encodeURIComponent(sectionId.toWellFormed())}`;
+    if (!isWebAddress(address)) return null;
+    const sectionTitle = collapsed(blockText(heading, MW_STRIP_INLINE));
+    if (!sectionTitle) return null;
+    const sectionText = extractLiveArticleBlocks(
+      mediaWikiSectionSiblings(start, Number(heading.localName[1])),
+      { ...extractionOptions, minimumLength: 40 },
+    );
+    if (!sectionText) return null;
+    return {
+      family: "posts-and-cards",
+      kind: "post",
+      source: "site",
+      site: "mediawiki",
+      label: "Section",
+      detail: shortened(sectionTitle, 24),
+      address,
+      title: (articleTitle ? `${articleTitle} — ${sectionTitle}` : sectionTitle).slice(0, 300),
+      text: `${sectionTitle}\n\n${sectionText}`.slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH),
+    };
+  }
+
   function mediaWikiSectionAt(root, path, articleBaseURL, articleTitle, extractionOptions) {
-    let sibling = path.find((node) => node instanceof Element && node !== root && root.contains(node));
-    if (!sibling) return null;
+    const clicked = path.find((node) => node instanceof Element && node !== root && root.contains(node));
+    if (!clicked) return null;
+    const wrappedSection = path.find(
+      (node) => node instanceof Element && node !== root && root.contains(node) && node.localName === "section",
+    );
+    if (wrappedSection?.firstElementChild) {
+      const heading = mediaWikiSectionHeading(wrappedSection.firstElementChild);
+      if (heading) {
+        return buildMediaWikiSection(wrappedSection.firstElementChild, heading, articleBaseURL, articleTitle, extractionOptions);
+      }
+    }
+    let sibling = clicked;
     while (sibling.parentElement !== root) sibling = sibling.parentElement;
-    for (; sibling; sibling = sibling.previousElementSibling) {
+    for (let steps = 0; sibling && steps < 1024; sibling = sibling.previousElementSibling, steps++) {
       const heading = mediaWikiSectionHeading(sibling);
       if (!heading) continue;
-      const sectionId = heading.id || heading.querySelector(".mw-headline[id]")?.id;
-      if (!sectionId) return null;
-      const address = `${articleBaseURL}#${encodeURIComponent(sectionId.toWellFormed())}`;
-      if (!isWebAddress(address)) return null;
-      const sectionTitle = collapsed(blockText(heading, MW_STRIP_INLINE));
-      const sectionText = extractLiveArticleBlocks(
-        mediaWikiSectionSiblings(sibling, Number(heading.localName[1])),
-        { ...extractionOptions, minimumLength: 40 },
-      );
-      if (!sectionText) return null;
-      return {
-        family: "posts-and-cards",
-        kind: "post",
-        source: "site",
-        site: "mediawiki",
-        label: "Section",
-        detail: shortened(sectionTitle, 24),
-        address,
-        title: (articleTitle ? `${articleTitle} — ${sectionTitle}` : sectionTitle).slice(0, 300),
-        text: `${sectionTitle}\n\n${sectionText}`.slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH),
-      };
+      return buildMediaWikiSection(sibling, heading, articleBaseURL, articleTitle, extractionOptions);
     }
     return null;
   }
@@ -1197,10 +1831,17 @@
     // 5. MediaWiki
     const wikiRoot = document.querySelector("#mw-content-text .mw-parser-output");
     if (/mediawiki/i.test(generator) || wikiRoot) {
-      const pointedImage = path.find((node) => node instanceof HTMLImageElement) ??
-        (typeof x === "number" && typeof y === "number"
-          ? document.elementsFromPoint(x, y).find((node) => node instanceof HTMLImageElement)
-          : null);
+      const directMedia = path.find(
+        (node) => node instanceof HTMLImageElement || node instanceof HTMLVideoElement || node instanceof HTMLAudioElement,
+      );
+      let pointedImage = directMedia instanceof HTMLImageElement ? directMedia : null;
+      if (!pointedImage && !directMedia && typeof x === "number" && typeof y === "number" &&
+          !(path.length <= 2 && (path[0] === document.body || path[0] === document.documentElement))) {
+        const topMedia = document.elementsFromPoint(x, y).find(
+          (node) => node instanceof HTMLImageElement || node instanceof HTMLVideoElement || node instanceof HTMLAudioElement,
+        );
+        if (topMedia instanceof HTMLImageElement) pointedImage = topMedia;
+      }
       const upgraded = upgradeWikimediaImageAddress(bestImageAddress(pointedImage) || pointedImage?.currentSrc || pointedImage?.src);
       if (upgraded) {
         results.push({
@@ -1247,7 +1888,7 @@
       if (article) {
         const canonicalURL = canonicalPageURL();
         const pageTitle = collapsed(document.querySelector("h1.entry-title, h1[itemprop='headline'], h1")?.textContent) ||
-          collapsed(document.title.replace(/\s*-\s*TV Tropes$/i, ""));
+          collapsed(document.title).replace(/ - TV Tropes$/i, "");
         const isMainTrope = /\/pmwiki\/pmwiki\.php\/Main\//i.test(location.pathname);
         const folder = path.find((node) => node instanceof Element && node.matches(".folder") && article.contains(node));
         const folderText = extractLiveArticleText(folder, { minimumLength: 40, extraIgnoredSelector: TVT_IGNORED });
@@ -1296,8 +1937,13 @@
       if (answer) {
         const datasetId = answer.dataset?.answerid ?? "";
         const answerId = /^\d+$/.test(datasetId) ? datasetId : /^answer-(\d+)$/.exec(answer.id)?.[1];
-        const shareLink = answer.querySelector("a.js-share-link[href]")?.getAttribute("href");
-        const answerURL = parseURL(shareLink, location.href)?.href ?? (answerId ? `${location.origin}/a/${answerId}` : null);
+        const shareLink = answer.querySelector(".js-post-menu a.js-share-link[href], a.js-share-link[href]")?.getAttribute("href");
+        const parsedShare = parseURL(shareLink, location.href);
+        const validShare = parsedShare && parsedShare.origin === location.origin &&
+          /^\/(?:a\/\d+|questions\/\d+\/[^/]+\/\d+)/.test(parsedShare.pathname)
+          ? parsedShare.href
+          : null;
+        const answerURL = validShare ?? (answerId ? `${location.origin}/a/${answerId}` : null);
         const answerBody = extractLiveArticleText(answer.querySelector(".s-prose, .js-post-body"), extractionOptions);
         const author = collapsed((answer.querySelector(".post-signature:last-of-type .user-details a") ??
           answer.querySelector(".user-details a"))?.textContent);
@@ -1341,8 +1987,8 @@
       const topicTitle = collapsed(document.querySelector("h1 a.fancy-title, .fancy-title, h1.topic-title")?.textContent) ||
         collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
         collapsed(document.title);
-      const topicURL = parseURL(canonicalPageURL());
-      if (!topicURL) return results;
+      const topicURL = parseURL(canonicalPageURL(), location.href);
+      if (!topicURL || topicURL.origin !== location.origin) return results;
       topicURL.pathname = topicURL.pathname.replace(/^(\/t\/[^/]+\/\d+)\/\d+$/, "$1");
       const canonicalTopicURL = topicURL.href;
       const extractionOptions = { minimumLength: 20, extraIgnoredSelector: DISCOURSE_IGNORED, formatCode: true };
@@ -1350,18 +1996,20 @@
       if (post) {
         const postArticle = post.matches("article[data-post-id]") ? post : post.querySelector("article[data-post-id]") ?? post;
         const postNumber = postArticle.getAttribute("data-post-number");
-        const permalink = postArticle.querySelector("a.post-date[href], a.post-info[href], .post-infos a[href*='/t/']")?.getAttribute("href");
-        let postURL = parseURL(permalink, location.href)?.href;
-        if (!postURL) {
+        const permalinkEl = postArticle.querySelector(".post-infos a.post-date[href], .topic-meta-data a.post-date[href], a.post-date[href], a.post-info[href]");
+        const permalink = permalinkEl && !permalinkEl.closest(".cooked") ? permalinkEl.getAttribute("href") : null;
+        const parsedPermalink = parseURL(permalink, location.href);
+        let postURL = parsedPermalink && parsedPermalink.origin === location.origin && /^\/t\/(?:[^/]+\/)?\d+\/\d+/.test(parsedPermalink.pathname)
+          ? parsedPermalink.href
+          : null;
+        if (!postURL && postNumber && /^\d+$/.test(postNumber) && postNumber !== "1") {
           const fallback = new URL(canonicalTopicURL);
-          if (postNumber && /^\d+$/.test(postNumber) && postNumber !== "1") {
-            fallback.pathname = `${fallback.pathname.replace(/\/$/, "")}/${postNumber}`;
-          }
+          fallback.pathname = `${fallback.pathname.replace(/\/$/, "")}/${postNumber}`;
           postURL = fallback.href;
         }
         const author = collapsed(postArticle.querySelector(".names .username a, .names .first a")?.textContent);
         const postBody = extractLiveArticleText(postArticle.querySelector(".cooked"), extractionOptions);
-        if (isWebAddress(postURL) && postBody) {
+        if (postURL && postURL !== canonicalTopicURL && isWebAddress(postURL) && postBody) {
           const text = topicTitle ? `${topicTitle}${author ? ` — @${author}` : ""}\n\n${postBody}` : postBody;
           results.push({
             family: "posts-and-cards",
@@ -1378,8 +2026,7 @@
       }
 
       if (isWebAddress(canonicalTopicURL)) {
-        const topicRoot = document.querySelector("article[data-post-number='1'] .cooked") ??
-          document.querySelector(".topic-post:first-of-type .cooked");
+        const topicRoot = document.querySelector("article[data-post-number='1'] .cooked, .topic-post[data-post-number='1'] .cooked");
         const topicBody = extractLiveArticleText(topicRoot, { ...extractionOptions, minimumLength: 40 });
         const fullTopicText = topicBody && (topicTitle ? `${topicTitle}\n\n${topicBody}` : topicBody)
           .slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
@@ -1420,7 +2067,7 @@
       return `${candidate.kind}:${mediaIdentity(candidate.address)}`;
     }
     if (candidate.kind === "text") {
-      return `text:${collapsed(candidate.text).slice(0, 120)}`;
+      return `text:${collapsed(candidate.text)}`;
     }
     return `url:${candidate.address ?? ""}`;
   }
@@ -1477,6 +2124,7 @@
   /** Resolves all saveable candidates under a `contextmenu` event according to `rawConfig`. */
   function resolveCandidates(event, rawConfig) {
     if (!event || !(document.documentElement instanceof HTMLElement)) return [];
+    if (isCheckoutOrPaymentURL(location.href)) return [];
     const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
     if (config.siteScope === "disabled") return [];
     if (!isHostAllowedByCaptureBar(config, location.hostname)) return [];
@@ -1536,6 +2184,7 @@
    */
   function resolveKeyboardCandidates(rawConfig) {
     if (!(document.documentElement instanceof HTMLElement)) return { candidates: [], x: 0, y: 0 };
+    if (isCheckoutOrPaymentURL(location.href)) return { candidates: [], x: 0, y: 0 };
     const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
     const selection = document.getSelection();
     const selectedText = selection && !selection.isCollapsed ? selection.toString().trim() : "";
@@ -1599,6 +2248,9 @@
 
   globalThis.universalLikeButtonCaptureDetectors = {
     isEditablePath,
+    isCheckoutOrPaymentURL,
+    canonicalizeProductURL,
+    formatProductPrice,
     bestImageAddress,
     upgradeWikimediaImageAddress,
     formatFencedCode,
@@ -1611,6 +2263,7 @@
     pageCandidate,
     siteCandidatesAt,
     readingSiteCandidatesAt,
+    productCandidatesAt,
     rankCandidates,
     resolveCandidates,
     resolveKeyboardCandidates,
