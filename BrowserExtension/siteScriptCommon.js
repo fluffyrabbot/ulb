@@ -322,14 +322,37 @@
     return queryStart >= 0 ? fragment.slice(0, queryStart) : fragment;
   }
 
+  function safeDecodeURIComponent(value) {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+
+  function decodedHashRoutePath(hash) {
+    if (!hash || hash.length < 2) return "";
+    let fragment = safeDecodeURIComponent(hash.slice(1));
+    if (fragment.startsWith("!")) fragment = fragment.slice(1);
+    if (!fragment.startsWith("/")) return "";
+    const queryStart = fragment.indexOf("?");
+    return queryStart >= 0 ? fragment.slice(0, queryStart) : fragment;
+  }
+
   function isCheckoutOrPaymentURL(address) {
     const parsed = parseURL(address);
     if (!parsed || !isWebAddress(parsed.href)) return false;
     const host = normalizeHost(parsed.hostname);
     if (CHECKOUT_PAYMENT_HOSTS.has(host)) return true;
-    if (isCheckoutPath(parsed.pathname, host)) return true;
-    const fragmentRoute = hashRoutePath(parsed);
-    return fragmentRoute ? isCheckoutPath(fragmentRoute, host) : false;
+    const rawPath = parsed.pathname;
+    const decodedPath = safeDecodeURIComponent(rawPath);
+    if (isCheckoutPath(rawPath, host) || isCheckoutPath(decodedPath, host)) return true;
+    const rawFragmentRoute = hashRoutePath(parsed);
+    const decodedFragmentRoute = decodedHashRoutePath(parsed.hash);
+    return Boolean(
+      (rawFragmentRoute && isCheckoutPath(rawFragmentRoute, host))
+      || (decodedFragmentRoute && isCheckoutPath(decodedFragmentRoute, host)),
+    );
   }
 
   globalThis.universalLikeButtonCommon = {

@@ -538,6 +538,7 @@
   function visibleTextExcluding(element, stripInlineSelector) {
     const parts = [];
     let inspected = 0;
+    let totalLength = 0;
     let stopped = false;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -557,16 +558,31 @@
     for (let count = 0; count < 4096; count++) {
       const node = walker.nextNode();
       if (stopped || !node) break;
-      parts.push(node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? ""));
+      const chunk = node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? "");
+      parts.push(chunk);
+      totalLength += chunk.length;
+      if (totalLength >= MAXIMUM_LIVE_ARTICLE_LENGTH) break;
     }
-    return parts.join("");
+    return parts.join("").slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
   }
 
   function blockText(element, stripInlineSelector) {
-    if (!stripInlineSelector || !element.querySelector(stripInlineSelector)) {
-      return element.innerText ?? element.textContent ?? "";
+    if (stripInlineSelector) {
+      return visibleTextExcluding(element, stripInlineSelector);
     }
-    return visibleTextExcluding(element, stripInlineSelector);
+    return (element.innerText ?? element.textContent ?? "").slice(0, MAXIMUM_LIVE_ARTICLE_LENGTH);
+  }
+
+  function hasNestedLiveArticleBlock(element) {
+    let remaining = 256;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
+    while (remaining > 0) {
+      remaining -= 1;
+      const child = walker.nextNode();
+      if (!child) return false;
+      if (child.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) return true;
+    }
+    return false;
   }
 
   function* liveArticleBlocks(roots, ignoredSelector) {
@@ -577,7 +593,7 @@
       if (rootCount++ >= 1024 || remainingVisited <= 0 || remainingMatches <= 0) break;
       if (!(root instanceof Element) || root.matches(ignoredSelector)) continue;
       if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
-        const hasNestedBlock = root.localName !== "pre" && Boolean(root.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR));
+        const hasNestedBlock = root.localName !== "pre" && hasNestedLiveArticleBlock(root);
         if (!hasNestedBlock) {
           if (isVisibleElement(root)) {
             remainingMatches -= 1;
@@ -603,7 +619,7 @@
       while (remainingVisited > 0 && remainingMatches > 0) {
         const element = walker.nextNode();
         if (budgetExhausted || !element) break;
-        if (element.localName !== "pre" && element.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR)) continue;
+        if (element.localName !== "pre" && hasNestedLiveArticleBlock(element)) continue;
         if (!isVisibleElement(element)) continue;
         remainingMatches -= 1;
         yield element;
@@ -1025,23 +1041,12 @@
     return candidates;
   }
 
-  function marketplaceHostKey(parsed) {
-    if (!parsed) return "";
-    const host = normalizeHost(parsed.hostname) ?? "";
-    const match = /^(?:(?:www|m|smile)\.)?(amazon\.[a-z]{2,3}(?:\.[a-z]{2})?|etsy\.com|ebay\.[a-z]{2,3}(?:\.[a-z]{2})?)$/.exec(host);
-    return match ? match[1] : "";
-  }
-
   function isAllowedPageProductURL(candidateURL, pageURL) {
     const candidate = parseURL(candidateURL, document.baseURI);
     const page = parseURL(pageURL);
     if (!candidate || !page || !isWebAddress(candidate.href) || !isWebAddress(page.href)) return false;
     if (page.protocol === "https:" && candidate.protocol !== "https:") return false;
-    if (candidate.origin === page.origin) return true;
-    if (candidate.port !== page.port || candidate.protocol !== page.protocol) return false;
-    const candidateMarketplace = marketplaceHostKey(candidate);
-    const pageMarketplace = marketplaceHostKey(page);
-    return Boolean(candidateMarketplace && pageMarketplace && candidateMarketplace === pageMarketplace);
+    return candidate.origin === page.origin;
   }
 
   function schemaTypeNames(rawType) {
@@ -1191,9 +1196,9 @@
   function extractJsonLdProduct(currentCanonicalURL) {
     const allScripts = document.getElementsByTagName("script");
     const scripts = [];
-    const inspectLimit = Math.min(allScripts.length, 512);
-    for (let index = 0; index < inspectLimit && scripts.length < 16; index += 1) {
-      const script = allScripts[index];
+    for (let index = 0; index < 512 && scripts.length < 16; index += 1) {
+      const script = allScripts.item(index);
+      if (!script) break;
       if (script.type?.trim().toLowerCase() === "application/ld+json") {
         scripts.push(script);
       }
@@ -1508,10 +1513,12 @@
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
+    const preservesVariantParam = ["variant", "var"].some((param) =>
+      currentParsed?.searchParams.get(param) && !addressParsed?.searchParams.get(param),
+    );
     if (
-      currentParsed?.searchParams.get("variant") &&
+      preservesVariantParam &&
       addressParsed &&
-      !addressParsed.searchParams.get("variant") &&
       addressParsed.origin === currentParsed.origin &&
       addressParsed.pathname === currentParsed.pathname
     ) {

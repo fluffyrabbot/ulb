@@ -821,7 +821,9 @@ test("checkout and hash-routed payment URLs are rejected at save and internal me
   const productTab = { url: "https://shop.example/products/wool-coat", title: "Wool Coat" };
   const checkoutTabs = [
     { url: "https://shop.example/checkout", title: "Checkout" },
+    { url: "https://shop.example/%63heckout", title: "Encoded Checkout" },
     { url: "https://shop.example/#/checkout", title: "SPA Checkout" },
+    { url: "https://shop.example/#/%63art", title: "Encoded Hash Cart" },
     { url: "https://shop.example/#!/en-us/cart/1", title: "Hash Cart" },
     { url: "https://checkout.stripe.com/c/pay/cs_123", title: "Stripe" },
   ];

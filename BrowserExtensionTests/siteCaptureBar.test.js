@@ -1200,9 +1200,10 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
               "@context": "https://schema.org",
               "@type": "Product",
               name: "Wool Cardigan",
-              url: "http://shop.evil.example/downgraded",
+              url: "https://www.ebay.com/itm/334455667788",
               offers: { "@type": "Offer", price: "85.00", priceCurrency: "GBP" },
             })}</script>
+<link rel="canonical" href="https://m.ebay.com/itm/999999999999">
 <h1 id="ebay-variant-title">Wool Cardigan</h1>`,
           }),
         );
@@ -1219,7 +1220,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
 <title>Merino Wool Coat</title>
 <meta property="og:type" content="product">
 <meta property="og:title" content="Merino Wool Coat">
-<meta property="og:url" content="http://shop.example/products/wool-coat">
+<meta property="og:url" content="https://m.shop.example/products/other-coat">
 <meta property="product:price:amount" content="249.00">
 <meta property="product:price:currency" content="USD">
 <h1 id="search-title">Merino Wool Coat</h1>`,
