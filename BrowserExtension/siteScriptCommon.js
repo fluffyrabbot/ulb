@@ -288,6 +288,50 @@
     return text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
   }
 
+  const CHECKOUT_PAYMENT_HOSTS = new Set([
+    "checkout.stripe.com",
+    "pay.google.com",
+    "pay.shopify.com",
+    "checkout.shopify.com",
+    "checkout.paypal.com",
+  ]);
+  const CHECKOUT_PAYMENT_PATH_PATTERN =
+    /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/){0,2}(?:checkout|checkouts|cart|carts|basket|bag|payment|payments|pay|billing|order-confirmation|orders\/checkout)(?:\/|$)/i;
+  const SHOPIFY_CHECKOUT_PATH_PATTERN = /^\/\d+\/checkouts(?:\/|$)/i;
+  const AMAZON_CHECKOUT_PATH_PATTERN = /^\/gp\/(?:buy|cart|checkout|aw\/c)(?:\/|$)/i;
+  const PAYPAL_CHECKOUT_PATH_PATTERN = /^\/(?:checkoutnow|webapps\/hermes|cgi-bin\/webscr)(?:\/|$)/i;
+
+  function isCheckoutPath(path, host) {
+    if (!path) return false;
+    if ((host === "paypal.com" || host === "www.paypal.com") && PAYPAL_CHECKOUT_PATH_PATTERN.test(path)) {
+      return true;
+    }
+    if (/^(?:www\.|m\.|smile\.)?amazon\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(host) && AMAZON_CHECKOUT_PATH_PATTERN.test(path)) {
+      return true;
+    }
+    if (SHOPIFY_CHECKOUT_PATH_PATTERN.test(path)) return true;
+    return CHECKOUT_PAYMENT_PATH_PATTERN.test(path);
+  }
+
+  function hashRoutePath(parsed) {
+    if (!parsed || !parsed.hash || parsed.hash.length < 2) return "";
+    let fragment = parsed.hash.slice(1);
+    if (fragment.startsWith("!")) fragment = fragment.slice(1);
+    if (!fragment.startsWith("/")) return "";
+    const queryStart = fragment.indexOf("?");
+    return queryStart >= 0 ? fragment.slice(0, queryStart) : fragment;
+  }
+
+  function isCheckoutOrPaymentURL(address) {
+    const parsed = parseURL(address);
+    if (!parsed || !isWebAddress(parsed.href)) return false;
+    const host = normalizeHost(parsed.hostname);
+    if (CHECKOUT_PAYMENT_HOSTS.has(host)) return true;
+    if (isCheckoutPath(parsed.pathname, host)) return true;
+    const fragmentRoute = hashRoutePath(parsed);
+    return fragmentRoute ? isCheckoutPath(fragmentRoute, host) : false;
+  }
+
   globalThis.universalLikeButtonCommon = {
     api,
     EXTENSION_VERSION,
@@ -319,6 +363,7 @@
     parseURL,
     isWebAddress,
     isInlineImageAddress,
+    isCheckoutOrPaymentURL,
     withoutQuery,
     matchingElements,
     normalizeHost,

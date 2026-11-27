@@ -13,6 +13,7 @@
     MAXIMUM_COPY_COUNT,
     CAPTURE_BAR_DEFAULTS,
     collapsed,
+    isCheckoutOrPaymentURL,
     isHostAllowedByCaptureBar,
     isInlineImageAddress,
     isModifierSatisfied,
@@ -49,24 +50,13 @@
     "stackoverflow.com", "superuser.com", "serverfault.com", "askubuntu.com", "stackapps.com", "mathoverflow.net",
   ]);
 
-  const CHECKOUT_PAYMENT_HOSTS = new Set([
-    "checkout.stripe.com",
-    "pay.google.com",
-    "pay.shopify.com",
-    "checkout.shopify.com",
-    "checkout.paypal.com",
+  const UNIVERSAL_TRACKING_PARAMS = new Set([
+    "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "srsltid",
   ]);
-  const CHECKOUT_PAYMENT_PATH_PATTERN =
-    /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/){0,2}(?:checkout|checkouts|cart|carts|basket|bag|payment|payments|pay|billing|order-confirmation|orders\/checkout)(?:\/|$)/i;
-  const SHOPIFY_CHECKOUT_PATH_PATTERN = /^\/\d+\/checkouts(?:\/|$)/i;
-  const AMAZON_CHECKOUT_PATH_PATTERN = /^\/gp\/(?:buy|cart|checkout|aw\/c)(?:\/|$)/i;
-  const PAYPAL_CHECKOUT_PATH_PATTERN = /^\/(?:checkoutnow|webapps\/hermes|cgi-bin\/webscr)(?:\/|$)/i;
-
-  const PRODUCT_TRACKING_PARAMS = new Set([
-    "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid",
-    "ref", "ref_", "ref_src", "ref_url", "referrer", "source", "srsltid",
+  const RETAIL_TRACKING_PARAMS = new Set([
+    "ref", "ref_", "ref_src", "ref_url", "referrer",
     "_pos", "_sid", "_ss", "tag", "linkcode", "camp", "creative", "creativeasin",
-    "psc", "qid", "sr", "keywords", "sprefix", "crid", "dib", "dib_tag",
+    "psc", "qid", "sr", "sprefix", "crid", "dib", "dib_tag",
     "mkcid", "mkrid", "campid", "toolid", "customid", "click_key", "click_sum", "content-id",
   ]);
   const PRODUCT_CURRENCY_SYMBOLS = {
@@ -81,23 +71,8 @@
     INR: "₹",
   };
 
-  /** Returns `true` when `rawURL` is a checkout, cart, billing, or payment page where the bar must stay hidden. */
-  function isCheckoutOrPaymentURL(rawURL) {
-    const url = parseURL(rawURL);
-    if (!url) return false;
-    const host = normalizeHost(url.hostname) ?? "";
-    if (CHECKOUT_PAYMENT_HOSTS.has(host)) return true;
-    if ((host === "paypal.com" || host === "www.paypal.com") && PAYPAL_CHECKOUT_PATH_PATTERN.test(url.pathname)) {
-      return true;
-    }
-    if (/^(?:www\.|m\.|smile\.)?amazon\.[a-z]{2,3}(?:\.[a-z]{2})?$/.test(host) && AMAZON_CHECKOUT_PATH_PATTERN.test(url.pathname)) {
-      return true;
-    }
-    return SHOPIFY_CHECKOUT_PATH_PATTERN.test(url.pathname) || CHECKOUT_PAYMENT_PATH_PATTERN.test(url.pathname);
-  }
-
   /** Canonicalizes Amazon, Etsy, eBay, Shopify, and tracking-laden store product URLs while keeping variant parameters. */
-  function canonicalizeProductURL(rawURL) {
+  function canonicalizeProductURL(rawURL, stripFragment = false) {
     const url = parseURL(rawURL, document.baseURI);
     if (!url) return null;
     const host = normalizeHost(url.hostname) ?? "";
@@ -121,21 +96,34 @@
     if (ebayMatch) {
       const ebayItem = /^\/itm\/(?:[^/]+\/)?(\d+)(?:\/|$)/i.exec(url.pathname);
       if (ebayItem) {
-        return `https://www.ebay.${ebayMatch[1]}/itm/${ebayItem[1]}`;
+        const canonical = new URL(`https://www.ebay.${ebayMatch[1]}/itm/${ebayItem[1]}`);
+        const rawVar = url.searchParams.get("var")?.trim() ?? "";
+        if (/^[A-Za-z0-9_-]{1,32}$/.test(rawVar)) {
+          canonical.searchParams.set("var", rawVar);
+        }
+        return canonical.href;
       }
     }
 
-    url.pathname = url.pathname.replace(
-      /^(\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?)collections\/[^/]+\/(products\/[^/]+)\/?$/i,
-      "$1$2",
-    );
+    const shopifyPattern = /^(\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?)collections\/[^/]+\/(products\/[^/]+)\/?$/i;
+    const isShopifyCollectionProduct = shopifyPattern.test(url.pathname);
+    const isProductPath = isShopifyCollectionProduct
+      || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?products\/[^/]+\/?$/i.test(url.pathname);
+    if (isShopifyCollectionProduct) {
+      url.pathname = url.pathname.replace(shopifyPattern, "$1$2");
+    }
     for (const key of [...url.searchParams.keys()]) {
       const lower = key.toLowerCase();
-      if (PRODUCT_TRACKING_PARAMS.has(lower) || /^(?:utm_|pd_rd_|pf_rd_|ga_|pr_)/.test(lower)) {
+      const isUniversal = UNIVERSAL_TRACKING_PARAMS.has(lower) || /^(?:utm_|ga_)/.test(lower);
+      const isRetail = isProductPath && (RETAIL_TRACKING_PARAMS.has(lower) || /^(?:pd_rd_|pf_rd_|pr_)/.test(lower));
+      if (isUniversal || isRetail) {
         url.searchParams.delete(key);
       }
     }
-    url.hash = "";
+    const isHashRoute = url.hash.startsWith("#/") || url.hash.startsWith("#!/");
+    if (isShopifyCollectionProduct || (stripFragment && !isHashRoute)) {
+      url.hash = "";
+    }
     return isWebAddress(url.href) ? url.href : null;
   }
 
@@ -550,9 +538,13 @@
   function visibleTextExcluding(element, stripInlineSelector) {
     const parts = [];
     let inspected = 0;
+    let stopped = false;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
-        if (++inspected > 4096) return NodeFilter.FILTER_REJECT;
+        if (++inspected > 4096) {
+          stopped = true;
+          return NodeFilter.FILTER_ACCEPT;
+        }
         if (node.nodeType === Node.ELEMENT_NODE) {
           if (node !== element && (NON_TEXT_TAGS.has(node.localName) || node.matches(stripInlineSelector) || isHiddenInlineElement(node))) {
             return NodeFilter.FILTER_REJECT;
@@ -564,7 +556,7 @@
     });
     for (let count = 0; count < 4096; count++) {
       const node = walker.nextNode();
-      if (!node) break;
+      if (stopped || !node) break;
       parts.push(node.nodeType === Node.ELEMENT_NODE ? "\n" : (node.nodeValue ?? ""));
     }
     return parts.join("");
@@ -594,9 +586,13 @@
           continue;
         }
       }
+      let budgetExhausted = false;
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
-          if (remainingVisited <= 0 || remainingMatches <= 0) return NodeFilter.FILTER_REJECT;
+          if (remainingVisited <= 0 || remainingMatches <= 0) {
+            budgetExhausted = true;
+            return NodeFilter.FILTER_ACCEPT;
+          }
           remainingVisited -= 1;
           if (node.matches(ignoredSelector)) return NodeFilter.FILTER_REJECT;
           const enclosingPre = node.parentElement?.closest("pre");
@@ -606,7 +602,7 @@
       });
       while (remainingVisited > 0 && remainingMatches > 0) {
         const element = walker.nextNode();
-        if (!element) break;
+        if (budgetExhausted || !element) break;
         if (element.localName !== "pre" && element.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR)) continue;
         if (!isVisibleElement(element)) continue;
         remainingMatches -= 1;
@@ -1029,16 +1025,23 @@
     return candidates;
   }
 
-  function storeHostKey(rawURL) {
-    const parsed = parseURL(rawURL, document.baseURI);
+  function marketplaceHostKey(parsed) {
     if (!parsed) return "";
-    return (normalizeHost(parsed.hostname) ?? "").replace(/^(?:www|m|smile)\./, "");
+    const host = normalizeHost(parsed.hostname) ?? "";
+    const match = /^(?:(?:www|m|smile)\.)?(amazon\.[a-z]{2,3}(?:\.[a-z]{2})?|etsy\.com|ebay\.[a-z]{2,3}(?:\.[a-z]{2})?)$/.exec(host);
+    return match ? match[1] : "";
   }
 
-  function isSameStoreHost(candidateURL, pageURL) {
-    const candidateHost = storeHostKey(candidateURL);
-    const pageHost = storeHostKey(pageURL);
-    return Boolean(candidateHost && pageHost && candidateHost === pageHost);
+  function isAllowedPageProductURL(candidateURL, pageURL) {
+    const candidate = parseURL(candidateURL, document.baseURI);
+    const page = parseURL(pageURL);
+    if (!candidate || !page || !isWebAddress(candidate.href) || !isWebAddress(page.href)) return false;
+    if (page.protocol === "https:" && candidate.protocol !== "https:") return false;
+    if (candidate.origin === page.origin) return true;
+    if (candidate.port !== page.port || candidate.protocol !== page.protocol) return false;
+    const candidateMarketplace = marketplaceHostKey(candidate);
+    const pageMarketplace = marketplaceHostKey(page);
+    return Boolean(candidateMarketplace && pageMarketplace && candidateMarketplace === pageMarketplace);
   }
 
   function schemaTypeNames(rawType) {
@@ -1186,7 +1189,15 @@
   }
 
   function extractJsonLdProduct(currentCanonicalURL) {
-    const scripts = Array.prototype.slice.call(document.querySelectorAll("script[type='application/ld+json']"), 0, 16);
+    const allScripts = document.getElementsByTagName("script");
+    const scripts = [];
+    const inspectLimit = Math.min(allScripts.length, 512);
+    for (let index = 0; index < inspectLimit && scripts.length < 16; index += 1) {
+      const script = allScripts[index];
+      if (script.type?.trim().toLowerCase() === "application/ld+json") {
+        scripts.push(script);
+      }
+    }
     const found = [];
     let sawItemList = false;
     let visited = 0;
@@ -1219,7 +1230,7 @@
 
     for (const script of scripts) {
       const raw = script.textContent ?? "";
-      if (!raw.trim() || raw.length > 262_144) continue;
+      if (raw.length > 262_144 || !raw.trim()) continue;
       try {
         visit(JSON.parse(raw), 0);
       } catch {
@@ -1229,7 +1240,7 @@
 
     if (found.length === 0) return { product: null, sawItemList };
     const resolvedCanonical = (entry) => {
-      if (entry.url && isSameStoreHost(entry.url, location.href)) {
+      if (entry.url && isAllowedPageProductURL(entry.url, location.href)) {
         return canonicalizeProductURL(entry.url) ?? currentCanonicalURL;
       }
       return currentCanonicalURL;
@@ -1402,10 +1413,33 @@
       detail,
       address,
       title,
-      media: product.heroImage ? [{ kind: "image", address: product.heroImage }] : [],
+      media: isWebAddress(product.heroImage) ? [{ kind: "image", address: product.heroImage }] : [],
       text,
       ...(Object.keys(structuredProduct).length > 0 ? { product: structuredProduct } : {}),
     };
+  }
+
+  function collectMicrodataProductScopes(limit = 32) {
+    const root = document.body ?? document.documentElement;
+    if (!root) return [];
+    const scopes = [];
+    let inspected = 0;
+    let stopped = false;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+      acceptNode(node) {
+        if (++inspected > 32_768 || scopes.length >= limit) {
+          stopped = true;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        return isProductMicrodataElement(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    while (scopes.length < limit) {
+      const element = walker.nextNode();
+      if (stopped || !element) break;
+      scopes.push(element);
+    }
+    return scopes;
   }
 
   /** Recognizes products from hovered Microdata cards, JSON-LD, OpenGraph, and Amazon DOM with zero host permissions. */
@@ -1415,13 +1449,15 @@
 
     // 1. Hovered Microdata product card linking to another product page.
     const hoveredCard = path.find((node) => isProductMicrodataElement(node));
-    const microdataScopes = Array.prototype.slice
-      .call(document.querySelectorAll("[itemscope][itemtype*='Product']"), 0, 32)
-      .filter(isProductMicrodataElement);
+    let cachedScopes = null;
+    const getMicrodataScopes = () => {
+      if (!cachedScopes) cachedScopes = collectMicrodataProductScopes(32);
+      return cachedScopes;
+    };
     if (hoveredCard) {
       const cardData = extractMicrodataProduct(hoveredCard, { isCard: true });
       const cardURL = cardData?.url ? canonicalizeProductURL(cardData.url) : null;
-      if (cardURL && (cardURL !== currentCanonical || microdataScopes.length > 1)) {
+      if (cardURL && (cardURL !== currentCanonical || getMicrodataScopes().length > 1)) {
         const candidate = buildProductCandidate(cardData, cardURL);
         if (candidate) return [candidate];
       }
@@ -1431,6 +1467,7 @@
     const { product: jsonLd, sawItemList } = extractJsonLdProduct(currentCanonical);
     let microdata = null;
     if (!jsonLd) {
+      const microdataScopes = getMicrodataScopes();
       for (const scope of microdataScopes) {
         const parsed = extractMicrodataProduct(scope);
         const scopedURL = parsed?.url ? canonicalizeProductURL(parsed.url) : null;
@@ -1467,7 +1504,7 @@
       primary.url,
       og.url,
       document.querySelector("link[rel='canonical']")?.getAttribute("href"),
-    ].find((raw) => raw && isSameStoreHost(raw, location.href));
+    ].find((raw) => raw && isAllowedPageProductURL(raw, location.href));
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);

@@ -7,6 +7,8 @@ import {
   isFromAnotherVersion,
   ANOTHER_VERSION_REPLY,
   CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
+  CAPTURE_BAR_SAVE_MESSAGE_TYPE,
   CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
   OPEN_CAPTURE_BAR_COMMAND,
@@ -40,6 +42,7 @@ import {
   setRecordedRequest,
   setRecordingRequest,
   isWebAddress,
+  isCheckoutOrPaymentURL,
   listReactionsRequest,
   menuDefinitions,
   menuItemId,
@@ -810,4 +813,65 @@ test("count and reaction messages must name a site matching both tab and subject
   assert.equal(validInternalMessage(message, sender, runtime), true);
   assert.equal(validInternalMessage({ ...message, site: "github" }, sender, runtime), false);
   assert.equal(validInternalMessage({ ...message, addresses: ["https://x.com.example.org/"] }, sender, runtime), false);
+});
+
+test("checkout and hash-routed payment URLs are rejected at save and internal message boundaries", async () => {
+  const manifest = await readManifest();
+  const runtime = { id: "extension", getManifest: () => manifest };
+  const productTab = { url: "https://shop.example/products/wool-coat", title: "Wool Coat" };
+  const checkoutTabs = [
+    { url: "https://shop.example/checkout", title: "Checkout" },
+    { url: "https://shop.example/#/checkout", title: "SPA Checkout" },
+    { url: "https://shop.example/#!/en-us/cart/1", title: "Hash Cart" },
+    { url: "https://checkout.stripe.com/c/pay/cs_123", title: "Stripe" },
+  ];
+
+  for (const checkoutTab of checkoutTabs) {
+    assert.equal(isCheckoutOrPaymentURL(checkoutTab.url), true, checkoutTab.url);
+    assert.equal(
+      saveRequestForCandidate(checkoutTab, "like", { kind: "page", address: checkoutTab.url, title: checkoutTab.title }),
+      null,
+    );
+    assert.equal(
+      saveRequestForCandidate(checkoutTab, "like", { kind: "link", address: "https://shop.example/products/wool-coat", title: "Coat" }),
+      null,
+    );
+    const saveMessage = {
+      type: CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+      version: manifest.version,
+      reaction: "like",
+      candidate: { kind: "post", address: "https://shop.example/products/wool-coat", title: "Coat" },
+    };
+    assert.equal(validInternalMessage(saveMessage, { id: runtime.id, tab: checkoutTab }, runtime), false);
+    assert.equal(
+      validInternalMessage({ type: CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, version: manifest.version }, { id: runtime.id, tab: checkoutTab }, runtime),
+      false,
+    );
+  }
+
+  assert.equal(
+    saveRequestForCandidate(productTab, "like", { kind: "link", address: "https://shop.example/#/checkout", title: "Checkout" }),
+    null,
+  );
+  assert.equal(
+    saveRequestForCandidate(productTab, "like", { kind: "link", address: "https://shop.example/products/coat", title: "Coat" }, { address: "https://shop.example/cart" }),
+    null,
+  );
+  assert.equal(
+    validInternalMessage(
+      {
+        type: CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+        version: manifest.version,
+        reaction: "like",
+        candidate: {
+          kind: "video",
+          address: "https://x.com/user/status/1",
+          videoDescriptor: { kind: "video", post: "1" },
+        },
+      },
+      { id: runtime.id, tab: { url: "https://x.com/user/status/1#/checkout" } },
+      runtime,
+    ),
+    false,
+  );
 });

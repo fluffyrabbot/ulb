@@ -147,7 +147,7 @@ export function retryMenuDefinition() {
   };
 }
 
-export const { isWebAddress, isInlineImageAddress } = globalThis.universalLikeButtonCommon;
+export const { isCheckoutOrPaymentURL, isWebAddress, isInlineImageAddress } = globalThis.universalLikeButtonCommon;
 
 export function listReactionsRequest(knownRevision = undefined) {
   if (typeof knownRevision === "string" && knownRevision.length > 0) {
@@ -351,8 +351,10 @@ function sanitizeProduct(raw) {
 }
 
 export function saveRequestForCandidate(tab, reactionId, candidate, resolved = null) {
-  if (!isWebAddress(tab?.url) || !validReactionId(reactionId)) return null;
+  if (!isWebAddress(tab?.url) || isCheckoutOrPaymentURL(tab?.url) || !validReactionId(reactionId)) return null;
   if (!candidate || typeof candidate.kind !== "string" || !Object.hasOwn(CAPTURE_BAR_MENUS, candidate.kind)) return null;
+  if (candidate.address && isCheckoutOrPaymentURL(candidate.address)) return null;
+  if (resolved?.address && isCheckoutOrPaymentURL(resolved.address)) return null;
 
   const base = {
     version: PROTOCOL_VERSION,
@@ -758,7 +760,9 @@ export function validInternalMessage(message, sender, runtime) {
     case CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE:
       return Boolean(normalizeHost(message.host)) && normalizeHost(message.host) === normalizeHost(new URL(tab.url).hostname);
     case CAPTURE_BAR_SAVE_MESSAGE_TYPE: {
+      if (isCheckoutOrPaymentURL(tab.url)) return false;
       const candidate = message.candidate;
+      if (candidate?.address && isCheckoutOrPaymentURL(candidate.address)) return false;
       if (!validReactionId(message.reaction) || !onlyFields(candidate, candidateFields) || !SAVE_KINDS.includes(candidate.kind) ||
           !optionalText(candidate.id, 256) || !optionalText(candidate.family, 32) || !optionalText(candidate.site, 32) ||
           !optionalText(candidate.label, 80) || !optionalText(candidate.detail, 80) || !optionalText(candidate.source, 32) ||
@@ -771,6 +775,8 @@ export function validInternalMessage(message, sender, runtime) {
       }
       return saveRequestForCandidate(tab, message.reaction, candidate) !== null;
     }
+    case CAPTURE_BAR_REACTIONS_MESSAGE_TYPE:
+      return !isCheckoutOrPaymentURL(tab.url);
     default:
       return true;
   }

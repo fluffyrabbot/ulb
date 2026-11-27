@@ -1187,6 +1187,69 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           assert.equal(await barCount(page), 0, `keyboard capture bar must stay hidden on ${checkoutURL}`);
         }
       });
+
+      await suite.test("SPA checkout navigation closes open capture bar and preserves eBay ?var=, keywords, source, and origin checks", async () => {
+        const ebayVariantURL = "https://www.ebay.com/itm/vintage-knit/334455667788?var=551234567890&mkcid=1";
+        await allSites.context.route(ebayVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Wool Cardigan — eBay</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Wool Cardigan",
+              url: "http://shop.evil.example/downgraded",
+              offers: { "@type": "Offer", price: "85.00", priceCurrency: "GBP" },
+            })}</script>
+<h1 id="ebay-variant-title">Wool Cardigan</h1>`,
+          }),
+        );
+        await page.goto(ebayVariantURL);
+        const ebaySaved = await saveProduct("#ebay-variant-title");
+        assert.equal(ebaySaved.url, "https://www.ebay.com/itm/334455667788?var=551234567890");
+
+        const searchStoreURL = "https://shop.example/products/wool-coat?keywords=coat&source=collection&utm_source=ig";
+        await allSites.context.route(searchStoreURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Merino Wool Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="Merino Wool Coat">
+<meta property="og:url" content="http://shop.example/products/wool-coat">
+<meta property="product:price:amount" content="249.00">
+<meta property="product:price:currency" content="USD">
+<h1 id="search-title">Merino Wool Coat</h1>`,
+          }),
+        );
+        await page.goto(searchStoreURL);
+        const searchSaved = await saveProduct("#search-title");
+        assert.equal(searchSaved.url, "https://shop.example/products/wool-coat?keywords=coat&source=collection");
+
+        // Hash-route SPA checkout closes open capture bar cleanly.
+        await rightClick(page, "#search-title");
+        await chip("Product").waitFor();
+        await page.evaluate(() => {
+          location.hash = "#/checkout";
+        });
+        await waitFor(async () => (await barCount(page)) === 0, "Capture bar to close on hashchange to #/checkout");
+
+        // pushState into /checkout prevents open capture bar from saving on click.
+        await page.goto(shopifyURL);
+        await rightClick(page, "#product-title");
+        await chip("Product").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        const beforeCheckoutClick = (await savesFrom(allSites.worker)).length;
+        await page.evaluate(() => {
+          history.pushState({}, "", "/checkout");
+        });
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Capture bar to dismiss without saving after pushState to /checkout");
+        assert.equal((await savesFrom(allSites.worker)).length, beforeCheckoutClick);
+      });
     } finally {
       await page.close();
     }

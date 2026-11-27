@@ -18,6 +18,7 @@
     CAPTURE_BAR_SAVE_MESSAGE_TYPE,
     CAPTURE_BAR_SETTING_KEY,
     EXTENSION_VERSION,
+    isCheckoutOrPaymentURL,
     normalizeCaptureBarConfiguration,
     normalizeHost,
     reactionFace,
@@ -538,6 +539,8 @@
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
+    window.addEventListener("popstate", close);
+    window.addEventListener("hashchange", close);
 
     let disposed = false;
     shown = {
@@ -549,11 +552,17 @@
         window.removeEventListener("keydown", onKeyDown, true);
         window.removeEventListener("scroll", onScroll, true);
         window.removeEventListener("resize", close);
+        window.removeEventListener("popstate", close);
+        window.removeEventListener("hashchange", close);
         host.remove();
       },
     };
 
     const save = async (reaction, button) => {
+      if (isCheckoutOrPaymentURL(location.href)) {
+        close();
+        return;
+      }
       for (const each of group.querySelectorAll("button")) each.disabled = true;
       showMessage("Saving…");
       const reply = await ask({
