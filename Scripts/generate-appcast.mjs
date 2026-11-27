@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, constants, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, mkdtemp, readFile, lstat, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -21,16 +21,29 @@ import {
   isValidEdSignature,
   readProjectMetadata,
 } from "./lib/projectMetadata.mjs";
-import { parseCommandLineOptions } from "./lib/commandLine.mjs";
+import { packagePath, parsePackagingOptions } from "./package-extension.mjs";
 
 const execFileAsync = promisify(execFile);
 
 export { REPOSITORY_DIRECTORY, isValidEdSignature };
 export const DEFAULT_APPCAST_OUTPUT = path.join(REPOSITORY_DIRECTORY, "build", "release", "appcast.xml");
 
+export function assertAppcastUrl(value, field) {
+  assertValidHttpsUrl(value, field);
+  const url = new URL(value);
+  assert.ok(typeof value === "string" && /^https:\/\/[^/\\\s]/i.test(value) && !/[\s\\\x00-\x1f\x7f]/.test(value) &&
+    !url.username && !url.password, `${field} must be an absolute https:// URL without credentials`);
+}
+
+function xmlCharacters(value) {
+  const text = String(value);
+  assert.ok(!/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(text), "invalid XML character");
+  return text;
+}
+
 /** Escapes XML text and attribute special characters. */
 export function escapeXml(value) {
-  return String(value)
+  return xmlCharacters(value)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -71,13 +84,13 @@ export function buildAppcastItemXml({
     typeof minimumSystemVersion === "string" && minimumSystemVersion.trim().length > 0,
     "minimumSystemVersion must be a non-empty string",
   );
-  assertValidHttpsUrl(downloadUrl, "downloadUrl");
+  assertAppcastUrl(downloadUrl, "downloadUrl");
   assert.ok(Number.isInteger(length) && length > 0, "length must be a positive integer");
   assert.ok(isValidEdSignature(edSignature), "edSignature must be a valid 64-byte base64 Ed25519 signature");
 
   const itemTitle = title?.trim() ? title.trim() : `Version ${version.trim()}`;
   const trimmedNotes = releaseNotesHtml?.trim();
-  const safeCdataNotes = trimmedNotes ? trimmedNotes.replaceAll("]]>", "]]]]><![CDATA[>") : null;
+  const safeCdataNotes = trimmedNotes ? xmlCharacters(trimmedNotes).replaceAll("]]>", "]]]]><![CDATA[>") : null;
 
   const lines = [
     "    <item>",
@@ -97,7 +110,7 @@ export function buildAppcastItemXml({
   return lines.join("\n");
 }
 
-/** Wraps appcast `<item>` XML blocks inside a complete Sparkle 2 RSS `<rss>` document. */
+/** Renders appcast item records inside a complete Sparkle 2 RSS `<rss>` document. */
 export function renderAppcastXml({
   title = "Universal Like Button Updates",
   description = "Updates for Universal Like Button",
@@ -105,6 +118,7 @@ export function renderAppcastXml({
   language = "en",
   items,
 }) {
+  assertAppcastUrl(link, "channel link");
   assert.ok(Array.isArray(items) && items.length > 0, "items must be a non-empty array");
   return [
     '<?xml version="1.0" encoding="utf-8"?>',
@@ -114,7 +128,7 @@ export function renderAppcastXml({
     `    <link>${escapeXml(link)}</link>`,
     `    <description>${escapeXml(description)}</description>`,
     `    <language>${escapeXml(language)}</language>`,
-    ...items,
+    ...items.map(buildAppcastItemXml),
     "  </channel>",
     "</rss>",
     "",
@@ -152,7 +166,7 @@ export async function signArchiveWithSparkle({ archivePath, signUpdatePath, edKe
   const signArguments = [];
   if (account) signArguments.push("--account", account);
   if (edKeyFile) signArguments.push("--ed-key-file", edKeyFile);
-  signArguments.push(archivePath);
+  signArguments.push(path.resolve(archivePath));
 
   const { stdout } = await execFileAsync(resolvedTool, signArguments);
   return parseSignUpdateOutput(stdout);
@@ -180,10 +194,14 @@ export async function generateAppcast({
 } = {}) {
   if (!archivePath) throw new Error("archivePath is required");
   if (!url) throw new Error("url is required");
-  assertValidHttpsUrl(url, "url");
+  assertAppcastUrl(url, "url");
 
-  const resolvedArchive = path.resolve(archivePath);
-  const { size: length } = await stat(resolvedArchive);
+  assert.ok(!(notesFile && releaseNotesHtml !== undefined), "choose one release notes source");
+  assert.ok(!(edSignature && (signUpdatePath || edKeyFile || account)), "choose one signature source");
+  const resolvedArchive = await packagePath(archivePath);
+  const archive = await lstat(resolvedArchive);
+  assert.ok(archive.isFile(), "archive must be a regular file");
+  const length = archive.size;
   assert.ok(length > 0, `Archive file is empty: ${resolvedArchive}`);
 
   const defaults = !version || !build || !minimumSystemVersion ? await readProjectMetadata(REPOSITORY_DIRECTORY) : {};
@@ -213,7 +231,7 @@ export async function generateAppcast({
     resolvedNotesHtml = await readFile(path.resolve(notesFile), "utf8");
   }
 
-  const itemXml = buildAppcastItemXml({
+  const item = {
     version: resolvedVersion,
     build: resolvedBuild,
     minimumSystemVersion: resolvedMinOS,
@@ -223,18 +241,26 @@ export async function generateAppcast({
     pubDate,
     releaseNotesHtml: resolvedNotesHtml,
     title,
-  });
+  };
 
   const xml = renderAppcastXml({
     title: channelTitle,
     description: channelDescription,
     link: channelLink,
-    items: [itemXml],
+    items: [item],
   });
 
-  const resolvedOutput = path.resolve(outputPath);
+  const resolvedOutput = await packagePath(outputPath);
+  assert.notEqual(resolvedArchive, resolvedOutput, "appcast would overwrite its archive");
   await mkdir(path.dirname(resolvedOutput), { recursive: true });
-  await writeFile(resolvedOutput, xml, "utf8");
+  const staging = await mkdtemp(path.join(path.dirname(resolvedOutput), ".appcast-"));
+  try {
+    const file = path.join(staging, "appcast.xml");
+    await writeFile(file, xml, { flag: "wx" });
+    await rename(file, resolvedOutput);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 
   return {
     outputPath: resolvedOutput,
@@ -267,7 +293,7 @@ export const USAGE =
   "[--notes-html <html> | --notes-file <path>] [--pub-date <date>] [--output <path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const result = await generateAppcast(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
+  const result = await generateAppcast(parsePackagingOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
   console.log(
     `Generated appcast (${result.length} bytes enclosure)\n` +
       `  file: ${result.outputPath}\n` +

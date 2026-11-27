@@ -84,3 +84,43 @@ test("siteScriptCommon URL and text helpers handle valid and invalid inputs with
   assert.equal(span.tagName, "SPAN");
   assert.equal(span.textContent, "👍");
 });
+
+test("srcset filtering bounds its work and chooses the greatest valid web candidate", async () => {
+  const context = vm.createContext({ URL, document: { baseURI: "https://example.org/post" } });
+  for (const file of ["siteScriptCommon.js", "captureDetectors.js"]) {
+    vm.runInContext(await readFile(path.join(extensionDirectory, file), "utf8"), context);
+  }
+  const detect = context.universalLikeButtonCaptureDetectors.bestImageAddress;
+  const image = srcset => ({ src: "https://example.org/fallback.png", getAttribute: () => srcset });
+  assert.equal(detect(null), null);
+  assert.equal(detect(image("/small.png 1x, /large.png 2x, javascript:void(0) 4x")), "https://example.org/large.png");
+  assert.equal(detect(image("a".repeat(17000))), "https://example.org/fallback.png");
+  assert.equal(detect({ src: "data:image/svg+xml;base64,PHN2Zy8+" }), null);
+  assert.equal(detect({ src: "data:image/png;base64,PHN2Zy8+" }), null);
+});
+
+test("synthetic clipboard and context menu events and foreign keyboard messages are ignored", async () => {
+  const sent = [];
+  const listeners = new Map();
+  const addEventListener = (name, listener) => listeners.set(name, listener);
+  const context = vm.createContext({
+    URL,
+    window: { addEventListener },
+    document: { contentType: "text/html", addEventListener },
+    chrome: { runtime: {
+      id: "extension",
+      sendMessage: message => sent.push(message),
+      onMessage: { addListener: listener => listeners.set("message", listener) },
+    } },
+  });
+  for (const file of ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js", "pageCopy.js"]) {
+    vm.runInContext(await readFile(path.join(extensionDirectory, file), "utf8"), context);
+  }
+  listeners.get("contextmenu")({ isTrusted: false });
+  listeners.get("copy")({ isTrusted: false });
+  listeners.get("cut")({ isTrusted: false });
+  assert.equal(listeners.get("message")({ type: "capture-bar-open-keyboard" }, { id: "foreign" }, assert.fail), undefined);
+  assert.equal(sent.length, 0);
+  listeners.get("copy")({ isTrusted: true });
+  assert.equal(sent[0].type, "page-copy");
+});

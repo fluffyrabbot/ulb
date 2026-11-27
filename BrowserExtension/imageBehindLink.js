@@ -18,21 +18,28 @@
  */
 export function imageBehindLink(linkAddress) {
   const normalized = (address) => {
+    if (typeof address !== "string" || !address.trim() || address.length > 8192 || /[\\\x00-\x1f\x7f]/.test(address)) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(address) && !/^https?:\/\/[^/\s]/i.test(address)) return null;
     try {
-      return new URL(address, document.baseURI).href;
+      const url = new URL(address, document.baseURI);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
     } catch {
       return null;
     }
   };
+  if (!(document.documentElement instanceof HTMLElement)) return null;
   const wanted = normalized(linkAddress);
   if (!wanted) return null;
 
   /** Every element under a root, in document order, including those in open shadow trees. */
   const elementsIn = (root) => {
     const elements = [];
-    for (const element of root.querySelectorAll("*")) {
+    const stack = [root.firstElementChild];
+    while (stack.length && elements.length < 4096) {
+      const element = stack.pop();
+      if (!element) continue;
       elements.push(element);
-      if (element.shadowRoot) elements.push(...elementsIn(element.shadowRoot));
+      stack.push(element.nextElementSibling, element.firstElementChild, element.shadowRoot?.firstElementChild);
     }
     return elements;
   };
@@ -44,7 +51,7 @@ export function imageBehindLink(linkAddress) {
 
   const isImageElement = (element) => element.localName === "img";
   const imageAddress = (element) => {
-    if (isImageElement(element)) return element.currentSrc || element.src || null;
+    if (isImageElement(element)) return normalized(element.currentSrc || element.src);
     const background = /url\((["']?)(.*?)\1\)/.exec(getComputedStyle(element).backgroundImage);
     return background ? normalized(background[2]) : null;
   };
@@ -68,7 +75,7 @@ export function imageBehindLink(linkAddress) {
       consider(element, box.width * box.height, box);
     }
   };
-  for (const link of links) {
+  for (const link of links.slice(0, 32)) {
     const countBefore = candidates.length;
     const inside = elementsIn(link);
     considerByOwnArea(inside.filter(isImageElement));

@@ -8,7 +8,7 @@
 // excluding quoted-post and external link-card thumbnails.
 
 (() => {
-  const { MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
+  const { matchingElements, MAXIMUM_COPY_COUNT, MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
   const { wordsOf } = globalThis.externalReactionText;
 
   const POST = "[data-testid^='feedItem-by-'], [data-testid^='postThreadItem-by-']";
@@ -52,7 +52,7 @@
     const author = /-by-(.+)$/.exec(post.dataset.testid)?.[1]?.toLowerCase();
     if (!author) return null;
     let timeOfPosting = null;
-    for (const link of post.querySelectorAll("a[href*='/post/']")) {
+    for (const link of matchingElements(post, "a[href*='/post/']")) {
       const url = parseURL(link.getAttribute("href"), location.href);
       const match = url ? POST_PATH.exec(url.pathname) : null;
       if (!match || match[1].toLowerCase() !== author) continue;
@@ -68,7 +68,7 @@
   /** What a post is called: its author's name, or handle, then its text in quotation marks. */
   function titleOfPost(post, handle) {
     let author = "";
-    for (const link of post.querySelectorAll(`a[href='/profile/${handle}' i]`)) {
+    for (const link of matchingElements(post, `a[href='/profile/${CSS.escape(handle)}' i]`)) {
       // A link may say the name and the handle together.
       const text = collapsed(link.textContent).replace(/\s*@\S+$/, "");
       if (text && !text.startsWith("@")) {
@@ -87,7 +87,8 @@
   /** The post's own pictures, at the size they were posted, in the order it shows them. */
   function mediaOfPost(post) {
     const media = [];
-    for (const image of post.querySelectorAll(`img[src^='${THUMBNAIL}']`)) {
+    for (const image of matchingElements(post, `img[src^='${THUMBNAIL}']`)) {
+      if (media.length >= MAXIMUM_COPY_COUNT) break;
       const quote = image.closest("[data-testid^='quotePost'], [role='link'], [aria-label^='Post by ']");
       if (quote && quote !== post && post.contains(quote)) continue;
       const link = image.closest("a[href]");

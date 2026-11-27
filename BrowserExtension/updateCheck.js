@@ -21,8 +21,9 @@ export const DEVELOPMENT_INSTALL_TYPE = "development";
 /** The version a manifest's text declares, or null when the text is not a manifest with one. */
 export function versionOnDisk(manifestText) {
   try {
+    if (typeof manifestText !== "string" || manifestText.length > 1_000_000) return null;
     const version = JSON.parse(manifestText)?.version;
-    return typeof version === "string" && version ? version : null;
+    return typeof version === "string" && /^(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){0,3}$/.test(version) && version.split(".").every(part => Number(part) <= 65535) ? version : null;
   } catch {
     return null;
   }

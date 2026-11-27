@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, symlink, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -103,4 +103,25 @@ test("store installs never attempt unpacked self-reload", async () => {
     }),
     false,
   );
+});
+
+test("extension staging rejects linked assets and preserves an existing output", async context => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "ulb-package-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const sourceDirectory = path.join(directory, "source");
+  const outputFile = path.join(directory, "output.zip");
+  await cp(extensionDirectory, sourceDirectory, { recursive: true });
+  await writeFile(outputFile, "original");
+  await symlink(outputFile, path.join(sourceDirectory, "linked.js"));
+  await assert.rejects(packageExtension({ sourceDirectory, outputFile }), /symlink/);
+  assert.equal(await readFile(outputFile, "utf8"), "original");
+});
+
+test("archive entry names and version components cannot traverse directories", async () => {
+  const manifest = await readManifest();
+  delete manifest.key;
+  for (const name of ["../a", "icons/../../a", "icons\\..\\a", "-r", "a\nb"]) {
+    assert.throws(() => validateArchiveEntries([name], manifest), /entry/);
+  }
+  assert.throws(() => stripKeyForStore(JSON.stringify({ ...manifest, version: "../dev" })), /version/);
 });

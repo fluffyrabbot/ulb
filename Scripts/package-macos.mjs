@@ -8,7 +8,7 @@
 //
 // Signing comes from the environment: APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID and
 // APPLE_NOTARY_PROFILE. A development build signs with the keychain's first Apple
-// Development identity when APPLE_SIGNING_IDENTITY is unset; nothing is signed ad hoc.
+// Development identity when APPLE_SIGNING_IDENTITY is unset. An explicit "-" selects ad hoc signing.
 //
 // Usage:
 //   node Scripts/package-macos.mjs [--release] [--configuration Debug|Release] [--skip-build] \
@@ -21,7 +21,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, mkdtemp, mkdir, open, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
+import { access, mkdtemp, mkdir, lstat, realpath, readlink, open, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,7 +29,6 @@ import { promisify } from "node:util";
 
 import {
   REPOSITORY_DIRECTORY,
-  assertValidHttpsUrl,
   isValidExtensionIdentifier,
   isValidPublicEdKey,
   parseProjectMetadata,
@@ -37,7 +36,7 @@ import {
   readProjectMetadata,
   readStoreExtensionIdentifier,
 } from "./lib/projectMetadata.mjs";
-import { parseCommandLineOptions } from "./lib/commandLine.mjs";
+import { packagePath, parsePackagingOptions } from "./package-extension.mjs";
 import {
   developmentSigning,
   notaryProfileProblem,
@@ -45,7 +44,7 @@ import {
   releaseSigning,
   releaseSigningProblems,
 } from "./lib/signing.mjs";
-import { findSparkleTool, generateAppcast } from "./generate-appcast.mjs";
+import { assertAppcastUrl, findSparkleTool, generateAppcast } from "./generate-appcast.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -71,7 +70,7 @@ export function releaseFeedProblems({ feedUrl, downloadUrl } = {}) {
       continue;
     }
     try {
-      assertValidHttpsUrl(value, flag);
+      assertAppcastUrl(value, flag);
     } catch (error) {
       problems.push(error.message);
     }
@@ -230,7 +229,10 @@ async function bundleExecutableName(bundlePath, fallbackName) {
   for (const plistPath of candidates) {
     if (!(await exists(plistPath))) continue;
     const value = await optionalPlistStringValue(plistPath, "CFBundleExecutable");
-    if (value) return value;
+    if (value) {
+      assertFileName(value);
+      return value;
+    }
   }
   return fallbackName;
 }
@@ -250,8 +252,31 @@ function shouldPreserveTargetEntitlements(targetPath) {
  * `.dylib`, and Mach-O executables inside `Contents/{Frameworks,PlugIns,XPCServices,Library,MacOS}`
  * of `appPath`, ordered deepest-first so inner code is always signed before enclosing bundles.
  */
+function assertFileName(name) {
+  assert.ok(typeof name === "string" && name.trim() && !name.startsWith("-") && name !== "." && name !== ".." && !/[\/\\:\x00-\x1f]/.test(name), "invalid bundle path component");
+}
+
+async function validateBundle(appPath) {
+  assert.ok((await lstat(appPath)).isDirectory(), "bundle must be a directory");
+  const root = await realpath(appPath);
+  async function visit(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) await visit(file);
+      else if (entry.isSymbolicLink()) {
+        const target = await readlink(file);
+        assert.ok(!path.isAbsolute(target) && !target.split(path.sep).includes(".."), "unsafe bundle symlink");
+        const relative = path.relative(root, await realpath(file));
+        assert.ok(relative && !relative.startsWith(".." + path.sep) && relative !== "..", "symlink leaves bundle");
+      } else assert.ok(entry.isFile(), "unexpected bundle entry");
+    }
+  }
+  await visit(root);
+}
+
 export async function nestedSigningTargets(appPath, productName) {
-  const normalizedApp = path.resolve(appPath);
+  const normalizedApp = await packagePath(appPath);
+  await validateBundle(normalizedApp);
   const discovered = [];
 
   async function scanFrameworkDirectory(directoryPath, frameworkMainExecutableName, isVersionRoot) {
@@ -468,20 +493,21 @@ async function notarize(dmgPath, notaryProfile) {
 export async function packageMacOS(options = {}) {
   const release = options.release === true;
   const configuration = options.configuration ?? "Release";
-  const repoDir = path.resolve(options.repoDir ?? REPOSITORY_DIRECTORY);
+  const repoDir = await packagePath(options.repoDir ?? REPOSITORY_DIRECTORY);
   const projectName = options.projectName ?? "UniversalLikeButton";
   const scheme = options.scheme ?? "UniversalLikeButton";
   const licensePublicKey =
     options.licensePublicKey !== undefined ? String(options.licensePublicKey).trim() : undefined;
-  const derivedDataPath = path.resolve(options.derivedDataPath ?? path.join(repoDir, "build"));
+  const derivedDataPath = await packagePath(options.derivedDataPath ?? path.join(repoDir, "build"));
   const environment = options.environment ?? process.env;
 
   assert.ok(projectName.trim().length > 0, "--project-name must not be empty");
-  assert.ok(scheme.trim().length > 0, "--scheme must not be empty");
+  assertFileName(scheme);
 
   const metadata = await readProjectMetadata(repoDir);
   const licenseKeySetting = await readLicenseKeySetting(repoDir);
-  const identities = await readCodeSigningIdentities();
+  for (const name of [projectName, configuration, metadata.productName, metadata.version]) assertFileName(name);
+  const identities = !release && environment.APPLE_SIGNING_IDENTITY?.trim() === "-" ? [] : await readCodeSigningIdentities();
   let signing;
   if (release) {
     // Everything a release needs from this Mac is checked before anything is built.
@@ -511,8 +537,8 @@ export async function packageMacOS(options = {}) {
     if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
       throw new Error("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
     }
-    if (options.feedUrl) assertValidHttpsUrl(options.feedUrl, "--feed-url");
-    if (options.downloadUrl) assertValidHttpsUrl(options.downloadUrl, "--download-url");
+    if (options.feedUrl) assertAppcastUrl(options.feedUrl, "--feed-url");
+    if (options.downloadUrl) assertAppcastUrl(options.downloadUrl, "--download-url");
     signing = developmentSigning({ environment, identities });
   }
 
@@ -532,9 +558,16 @@ export async function packageMacOS(options = {}) {
     await execFileAsync("xcodebuild", xcodebuildArguments, { cwd: repoDir, maxBuffer: 64 * 1024 * 1024 });
   }
 
-  const appPath = path.resolve(
+  const appPath = await packagePath(
     options.appPath ?? path.join(derivedDataPath, "Build", "Products", configuration, `${metadata.productName}.app`),
   );
+  const dmgBaseName = metadata.productName.replace(/\s+/g, "") || projectName;
+  const outputDmg = await packagePath(
+    options.output ?? path.join(repoDir, "build", "release", `${dmgBaseName}-${metadata.version}.dmg`),
+  );
+  const relativeOutput = path.relative(appPath, outputDmg);
+  assert.ok(relativeOutput.startsWith(".." + path.sep) || path.isAbsolute(relativeOutput), "disk image must be outside the app bundle");
+  await validateBundle(appPath);
   for (const requiredRelative of [
     path.join("Contents", "MacOS", metadata.productName),
     path.join("Contents", "Frameworks", "Sparkle.framework"),
@@ -573,10 +606,6 @@ export async function packageMacOS(options = {}) {
 
   await signAppInsideOut(appPath, metadata.productName, signing);
 
-  const dmgBaseName = metadata.productName.replace(/\s+/g, "") || projectName;
-  const outputDmg = path.resolve(
-    options.output ?? path.join(repoDir, "build", "release", `${dmgBaseName}-${metadata.version}.dmg`),
-  );
   await mkdir(path.dirname(outputDmg), { recursive: true });
   await rm(outputDmg, { force: true });
 
@@ -705,7 +734,7 @@ export const USAGE =
   "and --feed-url and --download-url.";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const options = parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE);
+  const options = parsePackagingOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE);
   let result;
   try {
     result = await packageMacOS(options);

@@ -4,7 +4,7 @@
 // `i.pinimg.com` image candidate from `srcset`.
 
 (() => {
-  const { MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
+  const { matchingElements, MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
 
   const NAMED = ":is([data-test-id='quick-save-button'], [data-test-id='PinBetterSaveButton'], [data-test-id='closeup-save-button'], [data-test-id='SaveButton'])";
   /** Where the pin a page is of is laid out. */
@@ -23,7 +23,7 @@
     if (!image) return null;
     const widthCandidates = [];
     const densityCandidates = [];
-    for (const candidate of (image.getAttribute("srcset") ?? "").split(",")) {
+    for (const candidate of (image.getAttribute("srcset") ?? "").slice(0, 16384).split(",", 64)) {
       const [address, descriptor] = candidate.trim().split(/\s+/);
       if (!address) continue;
       if (!descriptor) {
@@ -83,7 +83,7 @@
     let scope = listed;
     if (listed) {
       // Some pins in a list link to no page of their own, and are not recorded.
-      const link = [...listed.querySelectorAll(PIN_LINK)].find((each) => {
+      const link = matchingElements(listed, PIN_LINK).find((each) => {
         const url = parseURL(each.getAttribute("href"), location.href);
         return url && pinNumber(url.pathname);
       });

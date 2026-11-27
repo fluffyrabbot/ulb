@@ -3,6 +3,7 @@
 // post, and the service worker's two ways out—the application and the embedding service—
 // are replaced with stand-ins that record what they are asked.
 
+import { inspectCaptureBar } from "./closedShadowRoot.test.js";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test, { after, before } from "node:test";
@@ -181,13 +182,13 @@ async function openPost(viewport = { width: 1024, height: 768 }) {
   return page;
 }
 
-function barBox(page) {
-  return page.evaluate(() => {
-    const bar = document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar");
-    if (!bar) return null;
-    const { left, top, width, height } = bar.getBoundingClientRect();
-    return { left, top, width, height, placement: bar.dataset.placement };
-  });
+async function barBox(page) {
+  const dialog = page.getByRole("dialog");
+  if ((await dialog.count()) === 0) return null;
+  const box = await dialog.boundingBox();
+  if (!box) return null;
+  const placement = await dialog.getAttribute("data-placement");
+  return { left: box.x, top: box.y, width: box.width, height: box.height, placement };
 }
 
 const reactionButton = (page, name) => page.getByRole("dialog").locator(".reactions").getByRole("button", { name });
@@ -207,6 +208,7 @@ async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }, { modifie
   for (const key of modifiers) await page.keyboard.down(key);
   try {
     await page.mouse.click(point.x, point.y, { button: "right" });
+    await inspectCaptureBar(page);
   } finally {
     for (const key of [...modifiers].reverse()) await page.keyboard.up(key);
   }
@@ -325,9 +327,8 @@ test("a click the page's own script makes on a reaction saves nothing", { skip }
   try {
     await rightClick(page, "#photo");
     await reactionButton(page, "Love").waitFor();
-    await page.evaluate(() =>
-      document.querySelector("universal-like-button-bar").shadowRoot.querySelector(".reactions button").click(),
-    );
+    assert.equal(await page.locator("[data-universal-like-button-bar]").evaluate(host => host.shadowRoot), null);
+    await reactionButton(page, "Love").evaluate(button => button.click());
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await recorded()).application.filter((request) => request.action === "save").length, 0);
     assert.notEqual(await barBox(page), null);
@@ -452,9 +453,7 @@ test("while the application is not connected, the bar says so", { skip }, async 
   }
 });
 
-const RED_SQUARE =
-  "data:image/svg+xml;base64," +
-  Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FF3B30" d="M2 2H22V22H2Z"/></svg>').toString("base64");
+const RASTER_PICTURE = "data:image/png;base64," + pngBytes.toString("base64");
 
 test("reactions changed in the application reach a page's next bar, drawn as the pictures it sends", { skip }, async () => {
   await standIns();
@@ -465,35 +464,36 @@ test("reactions changed in the application reach a page's next bar, drawn as the
     await page.keyboard.press("Escape");
 
     const changed = REACTIONS.map((reaction) =>
-      reaction.id === "heart" ? { ...reaction, title: "Adore", menuTitle: "Adore", picture: RED_SQUARE } : reaction,
+      reaction.id === "heart" ? { ...reaction, title: "Adore", menuTitle: "Adore", picture: RASTER_PICTURE } : reaction,
     );
     await standIns({ reactions: changed, revision: "second" });
     await rightClick(page, "#photo");
     await reactionButton(page, "Adore").waitFor();
     const picture = await reactionButton(page, "Adore").evaluate((button) => {
       const image = button.querySelector("img");
-      return image && { source: image.src, width: image.getBoundingClientRect().width, loaded: image.complete && image.naturalWidth > 0 };
+      return image && { source: image.style.backgroundImage, width: image.getBoundingClientRect().width };
     });
-    assert.equal(picture.source, RED_SQUARE);
+    assert.equal(picture.source, `url("${RASTER_PICTURE}")`);
     assert.equal(picture.width, 28);
-    assert.ok(picture.loaded, "a data: picture is allowed and drawn");
     assert.equal(await reactionButton(page, "Love").count(), 0);
   } finally {
     await page.close();
   }
 });
 
-function buttonBoxes(page) {
-  return page.evaluate(() =>
-    [...document.querySelector("universal-like-button-bar").shadowRoot.querySelectorAll(".reactions button")].map((button) => {
-      const { left, top, width, height } = button.getBoundingClientRect();
-      return { left, top, width, height };
-    }),
-  );
+async function buttonBoxes(page) {
+  const buttons = page.locator(".reactions button");
+  const count = await buttons.count();
+  const boxes = [];
+  for (let index = 0; index < count; index += 1) {
+    const box = await buttons.nth(index).boundingBox();
+    if (box) boxes.push({ left: box.x, top: box.y, width: box.width, height: box.height });
+  }
+  return boxes;
 }
 
 const isColumn = (page) =>
-  page.evaluate(() => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.orientation === "vertical");
+  page.locator('.bar[data-orientation="vertical"]').isVisible();
 
 test("chosen as a column, the bar runs down from the pointer's level, left of it, and saves as a row does", { skip }, async () => {
   await standIns({ orientation: "vertical" });
@@ -560,9 +560,7 @@ test("a layout chosen since the page last asked reaches its next bar, though the
 
     await standIns({ orientation: "vertical" });
     await rightClick(page, "#photo");
-    await page.waitForFunction(() =>
-      document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.orientation === "vertical",
-    );
+    await page.locator('.bar[data-orientation="vertical"]').waitFor();
     const column = await buttonBoxes(page);
     assert.equal(new Set(column.map((box) => box.left)).size, 1, "one column");
     await page.keyboard.press("Escape");

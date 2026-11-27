@@ -3,7 +3,7 @@
 // (`like-button-view-model button[aria-pressed]`), excluding comment and community-post likes.
 
 (() => {
-  const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
+  const { matchingElements, collapsed, parseURL } = globalThis.universalLikeButtonCommon;
 
   const CONTROL = "like-button-view-model button[aria-pressed]";
   const POST = "ytd-watch-metadata, ytd-reel-video-renderer, #movie_player";
@@ -43,7 +43,7 @@
       controlIn(post) {
         if (!post || post.closest?.(NOT_THE_VIDEO)) return null;
         if (isLikeControl(post)) return post;
-        return [...post.querySelectorAll(CONTROL)].find((element) => !element.closest(NOT_THE_VIDEO)) ?? null;
+        return matchingElements(post, CONTROL).find((element) => !element.closest(NOT_THE_VIDEO)) ?? null;
       },
       isGiven: (control) => control.getAttribute("aria-pressed") === "true",
     },

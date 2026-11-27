@@ -16,6 +16,12 @@ const IDEMPOTENT_ACTIONS = new Set([
   "withdraw-external-reaction",
 ]);
 
+const HOST_ACTIONS = new Set([...IDEMPOTENT_ACTIONS, "save", "record-external-reaction", "count-seen", "note-copy"]);
+
+export function isHostAction(action) {
+  return HOST_ACTIONS.has(action);
+}
+
 /** Creates a pooled native messaging client over `api.runtime.connectNative`. */
 export function createHostClient(api, hostName, { idleTimeoutMs = IDLE_DISCONNECT_MS } = {}) {
   let port = null;
@@ -61,7 +67,8 @@ export function createHostClient(api, hostName, { idleTimeoutMs = IDLE_DISCONNEC
     if (!current) return;
     active = null;
     portUsed = true;
-    current.resolve(reply);
+    if (reply && !Array.isArray(reply) && typeof reply.ok === "boolean") current.resolve(reply);
+    else current.resolve({ ok: false, error: "The application sent no usable reply." });
     pump();
   }
 
@@ -132,6 +139,7 @@ export function createHostClient(api, hostName, { idleTimeoutMs = IDLE_DISCONNEC
 
   return {
     send(request) {
+      if (!isHostAction(request?.action)) return Promise.reject(new Error("Unknown native action."));
       if (typeof api?.runtime?.connectNative !== "function") {
         return api.runtime.sendNativeMessage(hostName, request);
       }
@@ -154,7 +162,8 @@ export function createHostClient(api, hostName, { idleTimeoutMs = IDLE_DISCONNEC
 const clientsByAPI = new WeakMap();
 
 export function sendViaHostClient(api, hostName, request) {
-  if (!api || typeof api !== "object" || typeof api?.runtime?.connectNative !== "function") {
+  if (!isHostAction(request?.action)) return Promise.reject(new Error("Unknown native action."));
+  if (typeof api?.runtime?.connectNative !== "function") {
     return api.runtime.sendNativeMessage(hostName, request);
   }
   let record = clientsByAPI.get(api);

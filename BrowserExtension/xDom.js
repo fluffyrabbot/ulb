@@ -3,7 +3,7 @@
 // Runs as a classic content script before `xReactions.js` and `captureDetectors.js`, attaching to `globalThis.xDom`.
 
 (() => {
-  const { parseURL, withoutQuery } = globalThis.universalLikeButtonCommon;
+  const { matchingElements, parseURL, withoutQuery } = globalThis.universalLikeButtonCommon;
 
   /** Whether `address` is an X media image URL. */
   function isXMediaImage(address) {
@@ -37,7 +37,7 @@
   function pathOfPost(post) {
     if (!post) return null;
     const paths = [];
-    for (const link of post.querySelectorAll("a[href*='/status/']")) {
+    for (const link of matchingElements(post, "a[href*='/status/']")) {
       const address = parseURL(link.getAttribute("href"), location.href);
       if (!address) continue;
       const path = address.origin === location.origin ? postPath(address.pathname) : null;
@@ -63,8 +63,8 @@
   function videoDescriptor(video, post) {
     return {
       kind: "video",
-      source: video.currentSrc || video.src || video.querySelector("source")?.src || "",
-      poster: video.poster || "",
+      source: parseURL(video.currentSrc || video.src || video.querySelector("source")?.src)?.href ?? "",
+      poster: parseURL(video.poster)?.href ?? "",
       post,
     };
   }

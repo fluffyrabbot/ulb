@@ -23,7 +23,7 @@
   } = globalThis.universalLikeButtonCommon;
   const { resolveCandidates, resolveKeyboardCandidates } = globalThis.universalLikeButtonCaptureDetectors;
 
-  if (api.extension?.inIncognitoContext) return;
+  if (!["text/html", "application/xhtml+xml"].includes(document.contentType) || api.extension?.inIncognitoContext) return;
   const isLive = () => Boolean(api.runtime?.id);
   if (globalThis.universalLikeButtonBar?.isLive()) return;
   globalThis.universalLikeButtonBar = { isLive };
@@ -213,7 +213,7 @@
     }).catch(() => {});
     api.storage?.onChanged?.addListener?.((changes, area) => {
       if (!isLive() || area !== "local") return;
-      if (CAPTURE_BAR_SETTING_KEY in changes) {
+      if (Object.hasOwn(changes, CAPTURE_BAR_SETTING_KEY)) {
         applyStoredConfiguration(changes[CAPTURE_BAR_SETTING_KEY].newValue);
       }
     });
@@ -313,6 +313,8 @@
   }
 
   function open(candidates, x, y, { focusFirstReaction = false, placementHint = "pointer" } = {}) {
+    const labelText = (value) => typeof value === "string" ? value.slice(0, 80).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+    candidates = candidates.map(candidate => ({ ...candidate, label: labelText(candidate.label), detail: labelText(candidate.detail) }));
     close();
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     let activeIndex = 0;
@@ -320,8 +322,9 @@
     let renderedButtons = [];
     let focusedOnce = false;
 
-    const host = document.createElement("universal-like-button-bar");
-    const root = host.attachShadow({ mode: "open" });
+    const host = document.createElement("div");
+    host.setAttribute("data-universal-like-button-bar", "");
+    const root = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent = STYLE;
 
@@ -440,6 +443,7 @@
       if (!event.composedPath().includes(host)) close();
     };
     const onKeyDown = (event) => {
+      if (!event.isTrusted) return;
       if (event.key === "Escape") {
         close();
         if (focusFirstReaction && previousFocus?.isConnected) {
@@ -447,7 +451,7 @@
         }
         return;
       }
-      if (!event.isTrusted || !event.composedPath().includes(host)) return;
+      if (!root.activeElement || !event.composedPath().includes(host)) return;
       if ((event.key === "[" || event.key === "]") && candidates.length > 1) {
         event.preventDefault();
         selectCandidate(event.key === "]" ? activeIndex + 1 : activeIndex - 1);
@@ -518,7 +522,8 @@
 
     const fill = (list) => {
       renderedButtons = [];
-      for (const reaction of list) {
+      for (const reaction of list.slice(0, 256)) {
+        if (typeof reaction?.id !== "string" || !reaction.id || reaction.id.length > 256 || typeof reaction.title !== "string") continue;
         const button = document.createElement("button");
         button.type = "button";
         button.title = reaction.title;
@@ -572,6 +577,7 @@
   }
 
   const onContextMenu = (event) => {
+    if (!event.isTrusted) return;
     if (!isLive()) {
       window.removeEventListener("contextmenu", onContextMenu, true);
       return;
@@ -583,8 +589,8 @@
   };
   window.addEventListener("contextmenu", onContextMenu, { capture: true, passive: true });
 
-  api.runtime?.onMessage?.addListener?.((message, _sender, sendResponse) => {
-    if (!isLive()) return;
+  api.runtime?.onMessage?.addListener?.((message, sender, sendResponse) => {
+    if (!isLive() || sender?.id !== api.runtime.id || sender.tab || !message || Object.keys(message).length !== 1) return;
     if (message?.type !== CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE) return;
     const resolved = resolveKeyboardCandidates(configuration);
     if (resolved.candidates.length > 0) {

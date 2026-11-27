@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   ALL_SITES,
+  validInternalMessage,
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
@@ -193,8 +194,8 @@ test("a video is saved by its address, and only where the browser reports a vide
   assert.deepEqual(saveRequestFromMenuClick(click, tab, target), {
     version: 2, action: "save", reaction: "laugh", kind: "video", url: "https://i.example.com/clip.mp4", ...page,
   });
-  // A streamed video's address is passed on as it is; the application decides what it can keep.
-  assert.equal(saveRequestFromMenuClick({ ...click, srcUrl: "blob:https://example.com/0a1b" }, tab, target).url, "blob:https://example.com/0a1b");
+  // A same-origin stream is bookmarked using its page URL.
+  assert.deepEqual(saveRequestFromMenuClick({ ...click, srcUrl: "blob:https://example.com/0a1b" }, tab, target), saveRequestForPage(tab, "laugh"));
   assert.equal(saveRequestFromMenuClick({ ...click, mediaType: "image" }, tab, target), null);
   assert.equal(saveRequestFromMenuClick({ ...click, mediaType: "audio" }, tab, target), null);
   assert.equal(saveRequestFromMenuClick({ mediaType: "video", pageUrl: tab.url }, tab, target), null);
@@ -254,6 +255,12 @@ test("a missing application becomes a not-connected reply instead of an exceptio
     ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE,
     detail: "Specified native messaging host not found.",
   });
+  const sanitized = { runtime: { sendNativeMessage: async () => { throw new Error("bad\ncontrol\t" + "x".repeat(250)); } } };
+  const sanitizedReply = await sendToHost(sanitized, listReactionsRequest());
+  assert.equal(sanitizedReply.ok, false);
+  assert.equal(sanitizedReply.notConnected, true);
+  assert.equal(sanitizedReply.detail.length, 200);
+  assert.ok(!/[\x00-\x1f\x7f]/.test(sanitizedReply.detail));
 });
 
 test("what the pointer capture bar describes becomes a typed v2 save request", () => {
@@ -263,8 +270,8 @@ test("what the pointer capture bar describes becomes a typed v2 save request", (
     ...base, kind: "image", url: "https://example.com/a.png",
   });
   assert.deepEqual(
-    saveRequestForCandidate(tab, "heart", { kind: "image", address: "data:image/png;base64,AAAA", title: "Chart" }),
-    { ...base, kind: "image", url: "data:image/png;base64,AAAA", title: "Chart" },
+    saveRequestForCandidate(tab, "heart", { kind: "image", address: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVZkAAAAASUVORK5CYII=", title: "Chart" }),
+    { ...base, kind: "image", url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVZkAAAAASUVORK5CYII=", title: "Chart" },
   );
   assert.deepEqual(saveRequestForCandidate(tab, "heart", { kind: "video", address: "https://example.com/a.mp4" }), {
     ...base, kind: "video", url: "https://example.com/a.mp4",
@@ -450,7 +457,7 @@ test("the copies of what a reaction was given to go with the report that it was 
   const withdrawn = externalReactionRequest(tab, { ...message, given: false }, [picture]);
   assert.deepEqual(["media", "text"].filter((key) => key in withdrawn), []);
   const many = [
-    { kind: "image", url: "data:image/png;base64,AAAA" },
+    { kind: "image", url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVZkAAAAASUVORK5CYII=" },
     { kind: "link", url: "https://pbs.twimg.com/media/b" },
     ...["c", "d", "e", "f", "g"].map((name) => ({ kind: "image", url: `https://pbs.twimg.com/media/${name}`, extra: true })),
   ];
@@ -513,25 +520,25 @@ test("every reply from the application brings the stored copy of its settings up
       },
     },
   };
-  assert.equal(await sendToHost(api, {}), reply);
+  assert.equal(await sendToHost(api, listReactionsRequest()), reply);
   assert.deepEqual(stored, {
     externalReactions: storedOnly("x-like"),
     [CAPTURE_BAR_SETTING_KEY]: { ...CAPTURE_BAR_DEFAULTS, orientation: "vertical" },
   });
   // The same again is not written again.
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   assert.equal(writes, 1);
   // A refusal says how the setting stands too.
   reply = { ok: false, error: "turned off", state: { recordedExternalReactions: [] } };
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   assert.deepEqual(stored.externalReactions, storedOnly());
   // A reply that does not say, and no reply at all, leave what was last heard.
   reply = { ok: true };
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   api.runtime.sendNativeMessage = async () => {
     throw new Error("Specified native messaging host not found.");
   };
-  assert.equal((await sendToHost(api, {})).notConnected, true);
+  assert.equal((await sendToHost(api, listReactionsRequest())).notConnected, true);
   assert.deepEqual(stored.externalReactions, storedOnly());
   assert.equal(writes, 2);
   // Storage that fails, or is not there, costs no reply.
@@ -539,8 +546,8 @@ test("every reply from the application brings the stored copy of its settings up
   api.storage.local.set = async () => {
     throw new Error("The storage is full.");
   };
-  assert.equal((await sendToHost(api, {})).ok, true);
-  assert.equal((await sendToHost({ runtime: api.runtime }, {})).ok, true);
+  assert.equal((await sendToHost(api, listReactionsRequest())).ok, true);
+  assert.equal((await sendToHost({ runtime: api.runtime }, listReactionsRequest())).ok, true);
 });
 
 test("a copy on a page becomes a request that names the page and the time, and nothing that was copied", () => {
@@ -600,15 +607,15 @@ test("whether copies are noted is the application's to say, and is not until it 
       },
     },
   };
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   assert.equal(writes, 1, "the same again is not written again");
   reply = { ok: true };
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
   reply = { ok: false, error: "turned off", state: { notesClipboardOrigin: false } };
-  await sendToHost(api, {});
+  await sendToHost(api, listReactionsRequest());
   assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: false });
 });
 
@@ -649,7 +656,7 @@ test("a failed page search says nothing was saved", () => {
   assert.match(outcomeTitle(NO_IMAGE_BEHIND_LINK_REPLY, "image-behind-link"), /No image was found.*nothing was saved/);
   const reply = pageNotReadableReply(new Error("Cannot access contents of the page."));
   assert.equal(reply.ok, false);
-  assert.equal(reply.detail, "Cannot access contents of the page.");
+  assert.equal(Object.hasOwn(reply, "detail"), false);
   assert.match(outcomeTitle(reply, "image-behind-link"), /did not allow.*nothing was saved/);
 });
 
@@ -666,11 +673,51 @@ test("a reaction is drawn as the picture the application sent, and only as a dat
     createElement: (name) => ({ name, set textContent(text) { this.text = text; } }),
   };
   const picture = reactionFace({ symbol: "❤️", picture: "data:image/svg+xml;base64,PHN2Zy8+" }, document);
-  assert.equal(picture.name, "img");
-  assert.equal(picture.src, "data:image/svg+xml;base64,PHN2Zy8+");
-  assert.equal(picture.alt, "");
+  assert.deepEqual([picture.name, picture.text], ["span", "❤️"]);
   const emoji = reactionFace({ symbol: "❤️" }, document);
   assert.deepEqual([emoji.name, emoji.text], ["span", "❤️"]);
   const elsewhere = reactionFace({ symbol: "❤️", picture: "https://example.com/tracker.png" }, document);
   assert.deepEqual([elsewhere.name, elsewhere.text], ["span", "❤️"]);
+});
+
+test("capture boundaries reject unsafe addresses, unknown kinds and oversized identifiers", () => {
+  for (const address of ["javascript:void(0)", "data:image/svg+xml;base64,PHN2Zy8+", "https://[", "https://user:pass@example.org", "https://a\nb.example", "https:///" + "x", "https://x/" + "x".repeat(8192)]) {
+    assert.equal(isWebAddress(address), false);
+    for (const kind of ["image", "link", "page"]) assert.equal(saveRequestForCandidate(tab, "heart", { kind, address }), null);
+  }
+  assert.equal(saveRequestForCandidate(tab, "heart", { kind: "constructor" }), null);
+  assert.equal(saveRequestForPage(tab, "x".repeat(257)), null);
+});
+
+test("internal messages validate their sender, fields, media bounds and tab context", () => {
+  const runtime = { id: "extension", getURL: path => "chrome-extension://extension/" + path };
+  const sender = { id: runtime.id, tab: { url: "https://x.com/" } };
+  const valid = { type: "capture-bar-save", reaction: "like", candidate: { kind: "page" } };
+  const accepts = (message, origin = sender) => validInternalMessage(message, origin, runtime);
+  assert.equal(accepts(valid), true);
+  assert.equal(accepts(valid, { ...sender, id: "foreign" }), false);
+  assert.equal(accepts(valid, { ...sender, tab: { ...sender.tab, incognito: true } }), false);
+  for (const message of [
+    null, [], { type: "constructor" }, { ...valid, action: "save" },
+    { ...valid, candidate: { kind: "page", extensionData: true } },
+    { ...valid, candidate: { kind: "post", address: sender.tab.url, media: Array(5).fill({ kind: "image", address: sender.tab.url }) } },
+    { type: "reaction-counted", externalReaction: "x-like", given: "true", address: sender.tab.url },
+    { type: "capture-bar-hide-host", host: "another.example" },
+    { type: "page-copy", time: 0 },
+    { type: "application-connected" },
+  ]) assert.equal(accepts(message), false, JSON.stringify(message));
+  assert.equal(accepts({ type: "application-connected" }, { id: runtime.id, url: runtime.getURL("popup.html") }), true);
+  assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1 } }), true);
+  assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1, url: "chrome://settings" } }), false);
+  assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1, incognito: true } }), false);
+});
+
+test("count and reaction messages must name a site matching both tab and subject", async () => {
+  const manifest = await readManifest();
+  const runtime = { id: "extension", getManifest: () => manifest };
+  const sender = { id: runtime.id, tab: { url: "https://mobile.x.com/" } };
+  const message = { type: "posts-seen", site: "x", addresses: ["https://x.com/user/status/12"] };
+  assert.equal(validInternalMessage(message, sender, runtime), true);
+  assert.equal(validInternalMessage({ ...message, site: "github" }, sender, runtime), false);
+  assert.equal(validInternalMessage({ ...message, addresses: ["https://x.com.example.org/"] }, sender, runtime), false);
 });

@@ -2,7 +2,8 @@
 // The requests this extension sends to the application, and the names it shares with it.
 // Everything here is a pure function, so it runs unchanged under Node for tests.
 
-import { sendViaHostClient } from "./hostClient.js";
+import "./siteScriptCommon.js";
+import { isHostAction, sendViaHostClient } from "./hostClient.js";
 
 /** The native messaging host the application registers with the browser. */
 export const HOST_NAME = "com.memorysynchub.universal_like_button";
@@ -95,18 +96,7 @@ export function menuTitle(reaction) {
  * Renders a reaction's visual face: an `<img>` for `data:image/` artwork/SVG icons,
  * or a `<span>` carrying its emoji symbol.
  */
-export function reactionFace(reaction, doc = globalThis.document) {
-  if (typeof reaction?.picture === "string" && reaction.picture.startsWith("data:image/")) {
-    const image = doc.createElement("img");
-    image.src = reaction.picture;
-    image.alt = "";
-    image.className = "picture";
-    return image;
-  }
-  const symbol = doc.createElement("span");
-  symbol.textContent = reaction?.symbol ?? "";
-  return symbol;
-}
+export const reactionFace = globalThis.universalLikeButtonCommon.reactionFace;
 
 /** Messages sent between `captureBar.js` and the service worker. */
 export const CAPTURE_BAR_REACTIONS_MESSAGE_TYPE = "capture-bar-reactions";
@@ -154,13 +144,7 @@ export function retryMenuDefinition() {
   };
 }
 
-export function isWebAddress(string) {
-  return typeof string === "string" && /^https?:\/\/[^/]/i.test(string);
-}
-
-export function isInlineImageAddress(string) {
-  return typeof string === "string" && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(string);
-}
+export const { isWebAddress, isInlineImageAddress } = globalThis.universalLikeButtonCommon;
 
 export function listReactionsRequest(knownRevision = undefined) {
   if (typeof knownRevision === "string" && knownRevision.length > 0) {
@@ -275,7 +259,7 @@ export function normalizeCaptureBarConfiguration(raw) {
       if (!CAPTURE_BAR_HOST_POLICIES.includes(policy)) continue;
       const normalized = normalizeHost(key);
       if (!normalized) continue;
-      if (!(normalized in hostRules)) {
+      if (!Object.hasOwn(hostRules, normalized)) {
         if (count >= CAPTURE_BAR_MAXIMUM_HOST_RULES) break;
         count += 1;
       }
@@ -338,9 +322,13 @@ export const CAPTURE_BAR_MENUS = {
  * Builds a `save` request for a resolved candidate from the pointer capture bar.
  * Returns null when the candidate carries no savable content.
  */
+function validReactionId(value) {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= 256;
+}
+
 export function saveRequestForCandidate(tab, reactionId, candidate, resolved = null) {
-  if (typeof reactionId !== "string" || !reactionId) return null;
-  if (!candidate || !Object.hasOwn(CAPTURE_BAR_MENUS, candidate.kind)) return null;
+  if (!isWebAddress(tab?.url) || !validReactionId(reactionId)) return null;
+  if (!candidate || typeof candidate.kind !== "string" || !Object.hasOwn(CAPTURE_BAR_MENUS, candidate.kind)) return null;
 
   const base = {
     version: PROTOCOL_VERSION,
@@ -348,7 +336,7 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
     reaction: reactionId,
     kind: candidate.kind,
     pageURL: tab?.url,
-    pageTitle: tab?.title,
+    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   const trimmedTitle = typeof candidate.title === "string" ? candidate.title.trim() : "";
   if (trimmedTitle && (candidate.kind !== "page" || trimmedTitle !== tab?.title?.trim())) {
@@ -361,7 +349,7 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
       return { ...base, text: candidate.text.slice(0, MAXIMUM_WORDS_LENGTH) };
     }
     case "page": {
-      const address = isWebAddress(candidate.address) ? candidate.address : tab?.url;
+      const address = candidate.address ?? tab?.url;
       if (!isWebAddress(address)) return null;
       return candidate.address && candidate.address !== tab?.url ? { ...base, url: candidate.address } : base;
     }
@@ -406,38 +394,45 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
  * is no content of the kind the menu names.
  */
 export function saveRequestFromMenuClick(info, tab, target, foundAddress = null) {
-  const menu = saveMenu(target.menuName);
-  if (!menu) return null;
+  const menu = saveMenu(target?.menuName);
+  if (!menu || !validReactionId(target.reactionId) || !isWebAddress(info?.pageUrl ?? tab?.url)) return null;
   const request = {
     version: PROTOCOL_VERSION,
     action: "save",
     reaction: target.reactionId,
     kind: menu.kind,
     pageURL: info.pageUrl ?? tab?.url,
-    pageTitle: tab?.title,
+    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   if (menu.field === null) return request;
   if (!info[menu.field]) return null;
   if (menu.mediaType && info.mediaType !== menu.mediaType) return null;
   const content = menu.searchesPage ? foundAddress : info[menu.field];
   if (typeof content !== "string" || !content) return null;
-  return menu.kind === "text" ? { ...request, text: content } : { ...request, url: content };
+  if (menu.kind === "text") return { ...request, text: content.slice(0, MAXIMUM_WORDS_LENGTH) };
+  // A browser-reported same-origin stream can only be bookmarked at its page.
+  if (menu.kind === "video" && content.startsWith("blob:") && isWebAddress(content.slice(5)) &&
+      new URL(content.slice(5)).origin === new URL(request.pageURL).origin) return { ...request, kind: "page" };
+  if (!isWebAddress(content) && !(menu.kind === "image" && isInlineImageAddress(content))) return null;
+  return { ...request, url: content };
 }
 
 /** The request for reacting to a whole page from the toolbar. */
 export function saveRequestForPage(tab, reactionId) {
+  if (!isWebAddress(tab?.url) || !validReactionId(reactionId)) return null;
   return {
     version: PROTOCOL_VERSION,
     action: "save",
     reaction: reactionId,
     kind: "page",
     pageURL: tab?.url,
-    pageTitle: tab?.title,
+    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
 }
 
 /** The request for an image or video saved from the pointer capture bar. */
 export function saveRequestForMedia(tab, reactionId, kind, address) {
+  if (!["video", "image"].includes(kind) || !validReactionId(reactionId) || !isWebAddress(tab?.url) || !isWebAddress(address)) return null;
   return {
     version: PROTOCOL_VERSION,
     action: "save",
@@ -445,7 +440,7 @@ export function saveRequestForMedia(tab, reactionId, kind, address) {
     kind,
     url: address,
     pageURL: tab?.url,
-    pageTitle: tab?.title,
+    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
 }
 
@@ -560,8 +555,8 @@ export function isNotingClipboardOrigin(stored) {
 export const PAGE_COPY_MESSAGE_TYPE = "page-copy";
 
 export function noteCopyRequest(tab, message) {
-  if (!isWebAddress(tab?.url) || !Number.isFinite(message?.time) || message.time <= 0) return null;
-  return { version: PROTOCOL_VERSION, action: "note-copy", pageURL: tab.url, pageTitle: tab.title, time: message.time };
+  if (!isWebAddress(tab?.url) || !Number.isSafeInteger(message?.time) || message.time <= 0) return null;
+  return { version: PROTOCOL_VERSION, action: "note-copy", pageURL: tab.url, pageTitle: tab.title?.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH), time: message.time };
 }
 
 export function setNotingClipboardOriginRequest(noting) {
@@ -633,15 +628,107 @@ export const MAXIMUM_EXTERNAL_TITLE_LENGTH = 300;
 export const MAXIMUM_COPY_COUNT = 4;
 export const MAXIMUM_WORDS_LENGTH = 100_000;
 
+const messageFields = {
+  [CONNECTED_MESSAGE_TYPE]: ["state"],
+  [EXTERNAL_REACTION_MESSAGE_TYPE]: ["externalReaction", "given", "address", "title", "words", "media"],
+  [PAGE_COPY_MESSAGE_TYPE]: ["time"],
+  [POSTS_SEEN_MESSAGE_TYPE]: ["site", "addresses"],
+  [REACTION_COUNTED_MESSAGE_TYPE]: ["externalReaction", "given", "address"],
+  [RECORDED_CHECK_MESSAGE_TYPE]: [],
+  [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE]: [],
+  [CAPTURE_BAR_SAVE_MESSAGE_TYPE]: ["candidate", "reaction"],
+  [CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE]: ["host"],
+};
+
+const candidateFields = ["id", "kind", "family", "source", "site", "label", "detail", "title", "text", "address", "media", "videoDescriptor"];
+const onlyFields = (value, fields) => value !== null && typeof value === "object" && !Array.isArray(value) &&
+  Object.keys(value).every(key => fields.includes(key));
+const optionalText = (value, limit) => value === undefined || (typeof value === "string" && value.length <= limit);
+
+function validMediaDescriptor(media) {
+  if (!onlyFields(media, ["kind", "address", "source", "poster", "post"])) return false;
+  if (media.kind === "image" || media.address !== undefined) {
+    return ["image", "video"].includes(media.kind) && isWebAddress(media.address);
+  }
+  return media.kind === "video" && (!media.poster || isWebAddress(media.poster)) &&
+    (!media.source || isWebAddress(media.source)) && (media.post == null || (typeof media.post === "string" && /^\d{1,25}$/.test(media.post)));
+}
+
+function validMediaList(media) {
+  return media === undefined || (Array.isArray(media) && media.length <= MAXIMUM_COPY_COUNT && media.every(validMediaDescriptor));
+}
+
+function siteAddressMatcher(runtime, site) {
+  const script = runtime.getManifest().content_scripts.find(entry => entry.js?.includes(`${site}Reactions.js`));
+  const hosts = script?.matches.map(pattern => pattern.slice("https://".length, -"/*".length)) ?? [];
+  return address => {
+    if (!isWebAddress(address)) return false;
+    const url = new URL(address);
+    return url.protocol === "https:" && hosts.some(host =>
+      host.startsWith("*.") ? url.hostname.endsWith(host.slice(1)) : url.hostname === host);
+  };
+}
+
+export function validInternalMessage(message, sender, runtime) {
+  if (!runtime?.id || sender?.id !== runtime.id || !Object.hasOwn(message ?? {}, "type") || typeof message?.type !== "string" ||
+      !Object.hasOwn(messageFields, message.type) || !onlyFields(message, ["type", ...messageFields[message.type]])) return false;
+  if (message.type === CONNECTED_MESSAGE_TYPE) {
+    return sender.url === runtime.getURL("popup.html") && (message.state === undefined ||
+      (onlyFields(message.state, ["revision"]) && typeof message.state.revision === "string" && message.state.revision.length <= 256));
+  }
+  const tab = sender.tab;
+  if (!tab || tab.incognito || sender.frameId > 0) return false;
+  if (message.type === RECORDED_CHECK_MESSAGE_TYPE) {
+    return tab.url === undefined || isWebAddress(tab.url);
+  }
+  if (!isWebAddress(tab.url)) return false;
+  switch (message.type) {
+    case EXTERNAL_REACTION_MESSAGE_TYPE:
+    case REACTION_COUNTED_MESSAGE_TYPE: {
+      const reaction = externalReaction(message.externalReaction);
+      if (!reaction || typeof message.given !== "boolean") return false;
+      const matches = siteAddressMatcher(runtime, reaction.siteIdentifier);
+      return matches(tab.url) && matches(message.address) &&
+        optionalText(message.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) && optionalText(message.words, MAXIMUM_WORDS_LENGTH) && validMediaList(message.media);
+    }
+    case PAGE_COPY_MESSAGE_TYPE:
+      return Number.isSafeInteger(message.time) && message.time > 0;
+    case POSTS_SEEN_MESSAGE_TYPE: {
+      if (!EXTERNAL_REACTIONS.some(each => each.siteIdentifier === message.site)) return false;
+      const matches = siteAddressMatcher(runtime, message.site);
+      return matches(tab.url) && Array.isArray(message.addresses) &&
+        message.addresses.length <= MAXIMUM_SEEN_ADDRESSES && message.addresses.every(matches);
+    }
+    case CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE:
+      return Boolean(normalizeHost(message.host)) && normalizeHost(message.host) === normalizeHost(new URL(tab.url).hostname);
+    case CAPTURE_BAR_SAVE_MESSAGE_TYPE: {
+      const candidate = message.candidate;
+      if (!validReactionId(message.reaction) || !onlyFields(candidate, candidateFields) || !SAVE_KINDS.includes(candidate.kind) ||
+          !optionalText(candidate.id, 256) || !optionalText(candidate.family, 32) || !optionalText(candidate.site, 32) ||
+          !optionalText(candidate.label, 80) || !optionalText(candidate.detail, 80) || !optionalText(candidate.source, 32) ||
+          !optionalText(candidate.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) || !optionalText(candidate.text, MAXIMUM_WORDS_LENGTH) ||
+          !validMediaList(candidate.media)) return false;
+      if (candidate.videoDescriptor !== undefined) {
+        const url = new URL(tab.url);
+        return candidate.kind === "video" && url.protocol === "https:" && /^(mobile\.)?(x|twitter)\.com$/.test(url.hostname) &&
+          validMediaDescriptor(candidate.videoDescriptor) && candidate.videoDescriptor.kind === "video";
+      }
+      return saveRequestForCandidate(tab, message.reaction, candidate) !== null;
+    }
+    default:
+      return true;
+  }
+}
+
 export function externalReactionRequest(tab, message, media = []) {
-  if (!externalReaction(message?.externalReaction) || !isWebAddress(message.address)) return null;
+  if (!isWebAddress(tab?.url) || typeof message?.given !== "boolean" || !externalReaction(message.externalReaction) || !isWebAddress(message.address)) return null;
   const request = {
     version: PROTOCOL_VERSION,
     action: message.given ? "record-external-reaction" : "withdraw-external-reaction",
     externalReaction: message.externalReaction,
     url: message.address,
     pageURL: tab?.url,
-    pageTitle: tab?.title,
+    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   if (typeof message.title === "string" && message.title) {
     request.title = message.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
@@ -665,16 +752,29 @@ export function externalReactionOutcomeTitle(reply, message) {
   return (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
 }
 
+function diagnosticDetail(error) {
+  const raw = typeof error?.message === "string" ? error.message : typeof error === "string" ? error : "";
+  const cleaned = raw.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 200);
+  return cleaned || undefined;
+}
+
 export async function sendToHost(api, request) {
+  if (!request || request.version !== PROTOCOL_VERSION || !isHostAction(request.action)) return { ok: false, error: "Invalid application request." };
   try {
     const reply = await sendViaHostClient(api, HOST_NAME, request);
-    if (reply && typeof reply.ok === "boolean") {
+    if (reply && !Array.isArray(reply) && typeof reply.ok === "boolean" &&
+        (reply.reactions === undefined || (Array.isArray(reply.reactions) && reply.reactions.length <= 256 &&
+          reply.reactions.every(reaction => validReactionId(reaction?.id) && typeof reaction.title === "string" &&
+            reaction.title.length <= MAXIMUM_EXTERNAL_TITLE_LENGTH && optionalText(reaction.symbol, 128))))) {
       await keepRecordedSetting(api, reply);
       return reply;
     }
     return { ok: false, error: "The application sent no usable reply." };
   } catch (error) {
-    return { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE, detail: String(error?.message ?? error) };
+    const detail = diagnosticDetail(error);
+    return detail
+      ? { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE, detail }
+      : { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE };
   }
 }
 
@@ -688,11 +788,10 @@ export const NO_IMAGE_BEHIND_LINK_REPLY = {
   error: "No image was found behind that link, so nothing was saved.",
 };
 
-export function pageNotReadableReply(error) {
+export function pageNotReadableReply() {
   return {
     ok: false,
     error: "The browser did not allow this page to be searched, so nothing was saved.",
-    detail: String(error?.message ?? error),
   };
 }
 

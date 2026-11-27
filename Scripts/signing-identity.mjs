@@ -18,6 +18,7 @@ export const USAGE = "Usage: node Scripts/signing-identity.mjs";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE);
-  const signing = developmentSigning({ environment: process.env, identities: await readCodeSigningIdentities() });
+  const identities = process.env.APPLE_SIGNING_IDENTITY?.trim() === "-" ? [] : await readCodeSigningIdentities();
+  const signing = developmentSigning({ environment: process.env, identities });
   console.log(signing.identity);
 }

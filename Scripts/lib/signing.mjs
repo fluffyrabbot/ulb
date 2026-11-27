@@ -48,6 +48,7 @@ function identitiesNamed(identities, name) {
 export function developmentSigning({ environment = process.env, identities }) {
   const named = environmentValue(environment, "APPLE_SIGNING_IDENTITY");
   const team = environmentValue(environment, "APPLE_TEAM_ID");
+  if (named === "-") return { identity: "-", name: "Ad hoc", team: undefined, timestamp: false };
   if (named) {
     const matching = identitiesNamed(identities, named);
     if (matching.length === 0) {
@@ -65,7 +66,7 @@ export function developmentSigning({ environment = process.env, identities }) {
   if (!development) {
     throw new Error(
       "APPLE_SIGNING_IDENTITY is unset and the keychain holds no Apple Development identity " +
-        "(security find-identity -v -p codesigning). The application is never signed ad hoc: add an " +
+        "(security find-identity -v -p codesigning). The application is never signed ad hoc automatically: add an " +
         "Apple Development certificate in Xcode > Settings > Accounts, or export APPLE_SIGNING_IDENTITY.",
     );
   }
@@ -131,10 +132,9 @@ export async function notaryProfileProblem(profile) {
  * an environment of which `releaseSigningProblems` found nothing to say.
  */
 export function releaseSigning({ environment = process.env, identities }) {
-  const [identity, ...others] = identitiesNamed(identities, environmentValue(environment, "APPLE_SIGNING_IDENTITY") ?? "");
-  if (!identity || others.length > 0) {
-    throw new Error("releaseSigning is called only once releaseSigningProblems finds nothing");
-  }
+  const problems = releaseSigningProblems({ environment, identities });
+  if (problems.length) throw new Error(problems.join("\n"));
+  const [identity] = identitiesNamed(identities, environmentValue(environment, "APPLE_SIGNING_IDENTITY"));
   return {
     identity: identity.hash,
     name: identity.name,

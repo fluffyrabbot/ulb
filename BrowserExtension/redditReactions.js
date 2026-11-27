@@ -58,7 +58,7 @@
   /** Walks upward from `element` across light DOM and open shadow boundaries, stopping at comments or after `shreddit-post`. */
   function findAncestorInPost(element, predicate) {
     let node = element;
-    while (node) {
+    for (let depth = 0; node && depth < 64; depth++) {
       if (node.localName === "shreddit-comment") return null;
       if (predicate(node)) return node;
       if (node.localName === "shreddit-post") return null;
@@ -73,16 +73,17 @@
   }
 
   /** Finds the first matching control in `root` or open shadow descendants, skipping comments and nested posts. */
-  function findControlInShadowTree(root, matches) {
-    if (!root) return null;
+  function findControlInShadowTree(root, matches, budget = { remaining: 4096 }, depth = 0) {
+    if (!root || depth >= 64 || budget.remaining <= 0) return null;
     if (root.shadowRoot) {
-      const match = findControlInShadowTree(root.shadowRoot, matches);
+      const match = findControlInShadowTree(root.shadowRoot, matches, budget, depth + 1);
       if (match) return match;
     }
     for (const child of root.children ?? []) {
+      if (--budget.remaining < 0) return null;
       if (child.localName === "shreddit-comment" || child.localName === "shreddit-post") continue;
       if (matches(child)) return child;
-      const match = findControlInShadowTree(child, matches);
+      const match = findControlInShadowTree(child, matches, budget, depth + 1);
       if (match) return match;
     }
     return null;
@@ -96,19 +97,22 @@
   /** Collapsed text inside `element`, ignoring `<svg>`, `<style>`, and `<script>` subtrees. */
   function controlTextOf(element) {
     const parts = [];
-    const walk = (node) => {
+    let remaining = 1024;
+    const walk = (node, depth) => {
+      if (depth >= 64) return;
       for (const child of node.childNodes) {
+        if (--remaining < 0) return;
         if (child.nodeType === 3) {
-          const chunk = collapsed(child.data);
+          const chunk = collapsed(child.data.slice(0, 256));
           if (chunk) parts.push(chunk);
         } else if (child.nodeType === 1) {
           const tag = child.localName;
           if (tag === "svg" || tag === "style" || tag === "script") continue;
-          walk(child);
+          walk(child, depth + 1);
         }
       }
     };
-    walk(element);
+    walk(element, 0);
     return parts.join(" ");
   }
 

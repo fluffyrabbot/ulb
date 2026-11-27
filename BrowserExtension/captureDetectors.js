@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Pure candidate-detection pipeline for the pointer capture bar.
 // Combines Tier 1 site adapters (`globalThis.universalLikeButtonSiteExtractors`) with
-// Tier 2 generic web detectors (selection, media/SVG/canvas/CSS background, links/documents,
+// Tier 2 generic web detectors (selection, media/canvas/CSS background, links/documents,
 // semantic blocks, and bare page), then filters, deduplicates, and ranks up to 4 candidates.
 //
 // Runs as a classic content script before `captureBar.js` and exposes
@@ -10,6 +10,7 @@
 (() => {
   const {
     CAPTURE_BAR_MAXIMUM_CANDIDATES,
+    MAXIMUM_COPY_COUNT,
     CAPTURE_BAR_DEFAULTS,
     collapsed,
     isHostAllowedByCaptureBar,
@@ -17,6 +18,7 @@
     isModifierSatisfied,
     isWebAddress,
     normalizeCaptureBarConfiguration,
+    matchingElements,
     normalizeHost,
     parseURL,
     shortened,
@@ -25,7 +27,6 @@
 
   const MINIMUM_BACKGROUND_SIDE = 32;
   const MINIMUM_GRAPHIC_SIDE = 48;
-  const MAXIMUM_INLINE_SERIALIZED_LENGTH = 2 * 1024 * 1024;
   const MAXIMUM_CANVAS_DATA_LENGTH = 4 * 1024 * 1024;
 
   const FAMILY_PRIORITY = {
@@ -57,7 +58,7 @@
   function smallestAt(elements, x, y) {
     let best = null;
     let bestArea = Infinity;
-    for (const element of elements) {
+    for (const element of Array.prototype.slice.call(elements, 0, 1024)) {
       const box = element.getBoundingClientRect();
       if (contains(box, x, y) && area(box) < bestArea) {
         best = element;
@@ -90,6 +91,10 @@
     return isWebAddress(address) || isInlineImageAddress(address);
   }
 
+  function decodedFileName(value) {
+    try { return decodeURIComponent(value); } catch { return value; }
+  }
+
   function wordCountDetail(text) {
     const words = collapsed(text).split(" ").filter(Boolean).length;
     return words === 1 ? "1 word" : `${words} words`;
@@ -119,12 +124,12 @@
     if (!image) return null;
     const srcset = image.getAttribute?.("srcset") ?? "";
     let bestAddress = image.currentSrc || image.src || "";
-    if (srcset.trim()) {
+    if (typeof srcset === "string" && srcset.length <= 16384 && !srcset.toLowerCase().includes("data:") && srcset.trim()) {
       const widthCandidates = [];
       const densityCandidates = [];
-      for (const candidate of srcset.split(",")) {
+      for (const candidate of srcset.split(",", 64)) {
         const [rawUrl, descriptor] = candidate.trim().split(/\s+/);
-        if (!rawUrl) continue;
+        if (!parseURL(rawUrl, document.baseURI)) continue;
         if (!descriptor) {
           densityCandidates.push({ address: rawUrl, size: 1 });
           continue;
@@ -183,7 +188,7 @@
     if (element instanceof HTMLAudioElement) {
       const address = element.currentSrc || element.src || element.querySelector("source")?.src || "";
       if (!isWebAddress(address)) return null;
-      const fileName = decodeURIComponent(parseURL(address)?.pathname.split("/").pop() ?? "");
+      const fileName = decodedFileName(parseURL(address)?.pathname.split("/").pop() ?? "");
       return {
         family: "media",
         kind: "link",
@@ -198,7 +203,7 @@
   }
 
   function backgroundImageCandidate(elements) {
-    for (const element of elements) {
+    for (const element of Array.prototype.slice.call(elements, 0, 1024)) {
       if (!(element instanceof Element)) continue;
       if (element === document.documentElement || element === document.body) continue;
       const box = element.getBoundingClientRect();
@@ -222,55 +227,13 @@
     return null;
   }
 
-  function toBase64UTF8(text) {
-    const bytes = new TextEncoder().encode(text);
-    let binary = "";
-    const chunkSize = 0x8000;
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
-    }
-    return btoa(binary);
-  }
-
-  function vectorOrCanvasCandidate(path) {
-    let outermostSvg = null;
-    for (const node of path) {
-      if (node instanceof SVGSVGElement) outermostSvg = node;
-    }
-    if (outermostSvg) {
-      const box = outermostSvg.getBoundingClientRect();
-      if (box.width >= MINIMUM_GRAPHIC_SIDE && box.height >= MINIMUM_GRAPHIC_SIDE && typeof XMLSerializer === "function") {
-        try {
-          const clone = outermostSvg.cloneNode(true);
-          if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-          if (!clone.getAttribute("viewBox") && box.width > 0 && box.height > 0) {
-            clone.setAttribute("viewBox", `0 0 ${Math.round(box.width)} ${Math.round(box.height)}`);
-          }
-          const serialized = new XMLSerializer().serializeToString(clone);
-          if (serialized.length > 0 && serialized.length <= MAXIMUM_INLINE_SERIALIZED_LENGTH) {
-            const titleText = collapsed(outermostSvg.querySelector("title")?.textContent) || collapsed(outermostSvg.getAttribute("aria-label"));
-            return {
-              family: "media",
-              kind: "image",
-              source: "generic",
-              label: "Graphic",
-              detail: `${Math.round(box.width)}×${Math.round(box.height)}`,
-              address: `data:image/svg+xml;base64,${toBase64UTF8(serialized)}`,
-              title: titleText || undefined,
-            };
-          }
-        } catch {
-          // Ignore unserializable SVG subtrees.
-        }
-      }
-    }
-
+  function canvasCandidate(path) {
     const canvas = path.find((node) => node instanceof HTMLCanvasElement);
     if (canvas) {
       const box = canvas.getBoundingClientRect();
       if (box.width >= MINIMUM_GRAPHIC_SIDE && box.height >= MINIMUM_GRAPHIC_SIDE) {
         try {
-          const dataURL = canvas.toDataURL("image/png");
+          const dataURL = canvas.width * canvas.height <= 4_000_000 ? canvas.toDataURL("image/png") : "";
           if (dataURL.length <= MAXIMUM_CANVAS_DATA_LENGTH && isInlineImageAddress(dataURL)) {
             return {
               family: "media",
@@ -290,7 +253,7 @@
     return null;
   }
 
-  /** Generic media detection: direct/covered/passed img/video/audio, CSS background, SVG, canvas. */
+  /** Generic media detection: direct/covered/passed img/video/audio, CSS background, canvas. */
   function mediaCandidateAt(x, y, path) {
     const isMedia = (element) =>
       element instanceof HTMLImageElement || element instanceof HTMLVideoElement || element instanceof HTMLAudioElement;
@@ -309,7 +272,7 @@
     }
     for (const node of path) {
       if (!(node instanceof Element) || node === document.body || node === document.documentElement) continue;
-      const scoped = [...node.querySelectorAll("img, video, audio")];
+      const scoped = matchingElements(node, "img, video, audio");
       if (scoped.length > 0) {
         const hit = smallestAt(scoped.filter(isVisibleElement), x, y);
         if (hit) {
@@ -318,13 +281,13 @@
         }
       }
     }
-    const visible = [...document.querySelectorAll("img, video, audio")].filter(isVisibleElement);
+    const visible = matchingElements(document, "img, video, audio").filter(isVisibleElement);
     const hit = smallestAt(visible, x, y);
     if (hit) {
       const candidate = describedMediaElement(hit);
       if (candidate) return candidate;
     }
-    return backgroundImageCandidate([...path, ...atPoint]) ?? vectorOrCanvasCandidate(path);
+    return backgroundImageCandidate([...path, ...atPoint]) ?? canvasCandidate(path);
   }
 
   /** Selected text under the pointer, or null. */
@@ -354,10 +317,10 @@
   function linkCandidateAt(path) {
     const anchor = path.find((element) => element instanceof HTMLAnchorElement || element instanceof SVGAElement);
     if (!anchor) return null;
-    const written = anchor.href instanceof SVGAnimatedString ? anchor.href.animVal : anchor.href;
+    const written = typeof anchor.href === "string" ? anchor.href : anchor.getAttribute("href");
     const parsed = parseURL(written, document.baseURI);
     if (!parsed || !isWebAddress(parsed.href)) return null;
-    const fileName = decodeURIComponent(parsed.pathname.split("/").pop() ?? "");
+    const fileName = decodedFileName(parsed.pathname.split("/").pop() ?? "");
     const extension = /\.([a-z0-9]{1,8})$/i.exec(fileName)?.[1]?.toLowerCase() ?? "";
     const isDocument = anchor.hasAttribute?.("download") || DOCUMENT_EXTENSIONS.has(extension);
     const isAudio = AUDIO_EXTENSIONS.has(extension);
@@ -378,7 +341,7 @@
 
   function codeLanguageOf(pre) {
     const target = pre.querySelector("code") ?? pre;
-    const classNames = `${target.className ?? ""} ${pre.className ?? ""}`;
+    const classNames = `${target.getAttribute("class") ?? ""} ${pre.getAttribute("class") ?? ""}`;
     const match = /\b(?:language|lang)-([a-z0-9_+#-]+)\b/i.exec(classNames);
     if (match?.[1]) return match[1];
     const dataLang = pre.getAttribute("data-language") || target.getAttribute("data-language");
@@ -568,7 +531,7 @@
         element instanceof Element && (element.localName === "article" || element.matches("[role='dialog']"));
       const scope = path.find(isScope) ?? document.elementsFromPoint(x, y).find(isScope) ?? null;
       const root = scope ?? document;
-      const video = smallestAt(root.querySelectorAll("video"), x, y);
+      const video = smallestAt(matchingElements(root, "video"), x, y);
       if (video) {
         candidates.push({
           family: "media",
@@ -580,7 +543,7 @@
           videoDescriptor: videoDescriptor(video, postIdentifier(video)),
         });
       } else {
-        const images = [...root.querySelectorAll("img")].filter((image) => isXMediaImage(image.currentSrc || image.src));
+        const images = matchingElements(root, "img").filter((image) => isXMediaImage(image.currentSrc || image.src));
         const image = smallestAt(images, x, y);
         if (image) {
           candidates.push({
@@ -647,7 +610,7 @@
         const pointedImage =
           path.find((el) => el instanceof HTMLImageElement) ??
           document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement) ??
-          smallestAt([...post.querySelectorAll("img")].filter(isVisibleElement), x, y);
+          smallestAt(matchingElements(post, "img").filter(isVisibleElement), x, y);
         const pointedSrc = pointedImage?.currentSrc || pointedImage?.src || "";
         if (
           pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/") ||
@@ -688,7 +651,7 @@
           const pointedImage =
             path.find((el) => el instanceof HTMLImageElement) ??
             document.elementsFromPoint(x, y).find((el) => el instanceof HTMLImageElement) ??
-            smallestAt([...post.querySelectorAll("img")].filter(isVisibleElement), x, y);
+            smallestAt(matchingElements(post, "img").filter(isVisibleElement), x, y);
           if (pointedImage) {
             candidates.push({
               family: "media",
@@ -831,7 +794,7 @@
 
         const subtextRow = storyRow.nextElementSibling;
         const commentLinkText = subtextRow
-          ? [...subtextRow.querySelectorAll("a[href^='item?id=']")]
+          ? matchingElements(subtextRow, "a[href^='item?id=']")
               .map((a) => collapsed(a.textContent))
               .find((label) => /\d+\s+comments?|discuss/i.test(label)) ?? ""
           : "";
@@ -872,7 +835,7 @@
     const arxivId = arxivMatch?.[1] ?? null;
 
     const citationTitle = collapsed(document.querySelector("meta[name='citation_title']")?.getAttribute("content"));
-    const citationAuthors = [...document.querySelectorAll("meta[name='citation_author']")]
+    const citationAuthors = matchingElements(document, "meta[name='citation_author']")
       .map((meta) => collapsed(meta.getAttribute("content")))
       .filter(Boolean);
     const citationPdfRaw = document.querySelector("meta[name='citation_pdf_url']")?.getAttribute("content");
@@ -957,7 +920,7 @@
       document.contentType === "application/pdf" ||
       (/\.pdf$/i.test(location.pathname) && Boolean(document.querySelector("embed[type='application/pdf']")));
     if (isPdfViewer && isWebAddress(location.href)) {
-      const fileName = decodeURIComponent(location.pathname.split("/").pop() ?? "");
+      const fileName = decodedFileName(location.pathname.split("/").pop() ?? "");
       const cleanTitle = collapsed(document.title) || fileName || "PDF document";
       results.push({
         family: "links",
@@ -1086,7 +1049,9 @@
   function rankCandidates(rawCandidates, rawConfig) {
     const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
     const enabled = new Set(config.enabledTargets);
-    const filtered = rawCandidates.filter((candidate) => candidate && enabled.has(candidate.family));
+    const filtered = rawCandidates.filter((candidate) => candidate && enabled.has(candidate.family) &&
+      (candidate.address === undefined || isWebAddress(candidate.address) ||
+        (candidate.kind === "image" && isInlineImageAddress(candidate.address))));
 
     // Sort by (family priority, site before generic) so deduplication keeps the richest winner.
     const sorted = [...filtered].sort((left, right) => {
@@ -1114,7 +1079,13 @@
       if (candidate.address && (candidate.kind === "post" || candidate.kind === "link" || candidate.kind === "page")) {
         seenUrls.add(candidate.address);
       }
-      unique.push({ ...candidate, id: key });
+      unique.push({
+        ...candidate,
+        ...(candidate.text ? { text: candidate.text.slice(0, 100_000) } : {}),
+        ...(candidate.title ? { title: candidate.title.slice(0, 300) } : {}),
+        ...(candidate.media ? { media: candidate.media.slice(0, MAXIMUM_COPY_COUNT) } : {}),
+        id: key.slice(0, 256),
+      });
       if (unique.length >= CAPTURE_BAR_MAXIMUM_CANDIDATES) break;
     }
     return unique;
@@ -1122,12 +1093,13 @@
 
   /** Resolves all saveable candidates under a `contextmenu` event according to `rawConfig`. */
   function resolveCandidates(event, rawConfig) {
+    if (!event || !(document.documentElement instanceof HTMLElement)) return [];
     const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
     if (config.siteScope === "disabled") return [];
     if (!isHostAllowedByCaptureBar(config, location.hostname)) return [];
     if (!isModifierSatisfied(config, event.altKey)) return [];
 
-    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    const path = typeof event.composedPath === "function" ? event.composedPath().slice(0, 64) : [];
     if (isEditablePath(path)) return [];
 
     const x = event.clientX;
@@ -1155,7 +1127,7 @@
   function ancestorPathOf(node) {
     const path = [];
     let current = node instanceof Element ? node : node?.parentElement ?? null;
-    while (current) {
+    while (current && path.length < 64) {
       path.push(current);
       current = current.parentElement ?? current.getRootNode?.()?.host ?? null;
     }
@@ -1180,6 +1152,7 @@
    * semantic blocks, and site posts), and always falls back to the current page.
    */
   function resolveKeyboardCandidates(rawConfig) {
+    if (!(document.documentElement instanceof HTMLElement)) return { candidates: [], x: 0, y: 0 };
     const config = normalizeCaptureBarConfiguration(rawConfig ?? CAPTURE_BAR_DEFAULTS);
     const selection = document.getSelection();
     const selectedText = selection && !selection.isCollapsed ? selection.toString().trim() : "";

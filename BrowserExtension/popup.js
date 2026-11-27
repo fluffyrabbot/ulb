@@ -406,7 +406,8 @@ async function start() {
   const connected = typeof revision === "string" ? { type: CONNECTED_MESSAGE_TYPE, state: { revision } } : { type: CONNECTED_MESSAGE_TYPE };
   api.runtime.sendMessage(connected).catch(() => {});
   const canSave = isWebAddress(tab?.url);
-  for (const reaction of reply.reactions) {
+  for (const reaction of reply.reactions.slice(0, 256)) {
+    if (typeof reaction?.id !== "string" || !reaction.id || reaction.id.length > 256 || typeof reaction.title !== "string") continue;
     const button = document.createElement("button");
     button.type = "button";
     button.append(reactionFace(reaction, document));

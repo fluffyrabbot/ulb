@@ -180,3 +180,12 @@ test("disconnectHost closes pooled port and rejects in-flight requests", async (
   assert.equal(ports[0].disconnectedByClient, true);
   await assert.rejects(inflight, /Native host connection closed/);
 });
+
+test("unknown actions never open a native port and malformed replies fail cleanly", async () => {
+  const { api, ports } = makeFakeAPI([(_port, _request, { reply }) => reply([])]);
+  const client = createHostClient(api, "host.example");
+  await assert.rejects(client.send({ action: "constructor" }), /Unknown native action/);
+  assert.equal(ports.length, 0);
+  assert.deepEqual(await client.send({ action: "list-reactions" }), { ok: false, error: "The application sent no usable reply." });
+  client.disconnect();
+});

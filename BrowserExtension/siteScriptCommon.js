@@ -72,9 +72,11 @@
 
   /** Parses `href` (optionally against `base`), returning `null` instead of throwing. */
   function parseURL(href, base) {
-    if (typeof href !== "string" || !href) return null;
+    if (typeof href !== "string" || !href.trim() || href.length > 8192 || /[\\\x00-\x1f\x7f]/.test(href)) return null;
+    if (/^[a-z][a-z\d+.-]*:/i.test(href) && !/^https?:\/\/[^/\s]/i.test(href)) return null;
     try {
-      return base === undefined ? new URL(href) : new URL(href, base);
+      const url = base === undefined ? new URL(href) : new URL(href, base);
+      return isWebAddress(url.href) ? url : null;
     } catch {
       return null;
     }
@@ -82,12 +84,47 @@
 
   /** Whether an address is one the application can fetch: http or https. */
   function isWebAddress(address) {
-    return typeof address === "string" && /^https?:\/\/[^/]/i.test(address);
+    if (typeof address !== "string" || address.length > 8192 || !/^https?:\/\/[^/\\\s]/i.test(address) || /[\s\\\x00-\x1f\x7f]/.test(address)) return false;
+    try {
+      const url = new URL(address);
+      return Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
   }
 
   /** Whether an address is an inline base64-encoded image data URL. */
+  function rasterArtwork(address) {
+    return typeof address === "string" && address.length <= 4_000_000 && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(address);
+  }
+
   function isInlineImageAddress(address) {
-    return typeof address === "string" && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(address);
+    if (!rasterArtwork(address)) return false;
+    const [mime, bytes] = address.split(",", 2);
+    switch (mime.toLowerCase()) {
+      case "data:image/png;base64": return /^iVBORw0KGg[opqr]/.test(bytes);
+      case "data:image/jpeg;base64": return bytes.startsWith("/9j/");
+      case "data:image/gif;base64": return bytes.startsWith("R0lGODdh") || bytes.startsWith("R0lGODlh");
+      case "data:image/webp;base64": {
+        try {
+          const header = atob(bytes.slice(0, 16));
+          return header.startsWith("RIFF") && header.slice(8) === "WEBP";
+        } catch { return false; }
+      }
+      default: return false;
+    }
+  }
+
+  function matchingElements(root, selector) {
+    if (!root) return [];
+    const matches = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    for (let visited = 0; visited < 8192 && matches.length < 1024; visited++) {
+      const element = walker.nextNode();
+      if (!element) break;
+      if (element.matches(selector)) matches.push(element);
+    }
+    return matches;
   }
 
   /** An address without its query or hash, for telling whether two name the same file. */
@@ -155,7 +192,7 @@
         if (!CAPTURE_BAR_HOST_POLICIES.includes(policy)) continue;
         const normalized = normalizeHost(key);
         if (!normalized) continue;
-        if (!(normalized in hostRules)) {
+        if (!Object.hasOwn(hostRules, normalized)) {
           if (count >= CAPTURE_BAR_MAXIMUM_HOST_RULES) break;
           count += 1;
         }
@@ -186,15 +223,55 @@
     return !altKey;
   }
 
+  // Host vector icons consist solely of filled paths. Reconstruct those primitives
+  // explicitly, so markup and URL-bearing attributes never become part of the page.
+  function vectorFace(picture, doc) {
+    const prefix = "data:image/svg+xml;base64,";
+    if (typeof picture !== "string" || picture.length > 256_000 || !picture.startsWith(prefix) ||
+        typeof DOMParser !== "function") return null;
+    let source;
+    try { source = atob(picture.slice(prefix.length)); } catch { return null; }
+    if (source.includes("<!") || source.includes("<?")) return null;
+    const namespace = "http://www.w3.org/2000/svg";
+    const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    const viewBox = root.getAttribute("viewBox");
+    if (root.localName !== "svg" || root.namespaceURI !== namespace || !viewBox ||
+        !/^[\d. +eE,-]{1,100}$/.test(viewBox) || !root.children.length || root.children.length > 256) return null;
+    const icon = doc.createElementNS(namespace, "svg");
+    icon.setAttribute("viewBox", viewBox);
+    icon.setAttribute("class", "picture");
+    icon.setAttribute("aria-hidden", "true");
+    for (const element of root.children) {
+      const data = element.getAttribute("d");
+      const fill = element.getAttribute("fill");
+      if (element.localName !== "path" || element.children.length || !data || !fill ||
+          !/^[aAcChHlLmMqQsStTvVzZ0-9eE+.,\s-]+$/.test(data) || !/^#[a-f0-9]{6}$/i.test(fill)) return null;
+      const path = doc.createElementNS(namespace, "path");
+      path.setAttribute("d", data);
+      path.setAttribute("fill", fill);
+      if (element.getAttribute("fill-rule") === "evenodd") path.setAttribute("fill-rule", "evenodd");
+      icon.append(path);
+    }
+    return icon;
+  }
+
   /** The element drawing a reaction: the picture the application sent, or the symbol. */
   function reactionFace(reaction, doc = document) {
-    if (typeof reaction?.picture === "string" && reaction.picture.startsWith("data:image/")) {
+    if (rasterArtwork(reaction?.picture)) {
       const image = doc.createElement("img");
-      image.src = reaction.picture;
+      // The native host supplies raster artwork. Keep the image source attribute unset.
+      if (image.style) {
+        image.style.backgroundImage = `url("${reaction.picture}")`;
+        image.style.backgroundSize = "contain";
+        image.style.backgroundRepeat = "no-repeat";
+        image.style.backgroundPosition = "center";
+      }
       image.alt = "";
       image.className = "picture";
       return image;
     }
+    const icon = vectorFace(reaction?.picture, doc);
+    if (icon) return icon;
     const symbol = doc.createElement("span");
     symbol.textContent = reaction?.symbol ?? "";
     return symbol;
@@ -202,7 +279,7 @@
 
   /** Text with every run of blank space made one space, and none at its ends. */
   function collapsed(text) {
-    return (text ?? "").replace(/\s+/g, " ").trim();
+    return (typeof text === "string" ? text.slice(0, 100_000) : "").replace(/\s+/g, " ").trim();
   }
 
   /** Text cut to a length, with a mark that more followed. */
@@ -241,6 +318,7 @@
     isWebAddress,
     isInlineImageAddress,
     withoutQuery,
+    matchingElements,
     normalizeHost,
     canonicalCaptureTargets,
     availabilityForTargets,

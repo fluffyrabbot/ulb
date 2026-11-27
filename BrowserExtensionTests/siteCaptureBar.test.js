@@ -3,6 +3,7 @@
 // without ALL_SITES host permission, plus keyboard-command capture (`open-capture-bar`)
 // including on-demand injection and 1-9 direct reaction saves.
 
+import { inspectCaptureBar } from "./closedShadowRoot.test.js";
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
@@ -197,12 +198,13 @@ async function standIn(targetWorker = worker, captureBar = {}) {
 const savesFrom = (targetWorker = worker) =>
   targetWorker.evaluate(() => globalThis.siteRecorded.filter((request) => request.action === "save"));
 
-const barCount = (page) => page.evaluate(() => document.querySelectorAll("universal-like-button-bar").length);
+const barCount = (page) => page.evaluate(() => document.querySelectorAll("[data-universal-like-button-bar]").length);
 const dialog = (page) => page.getByRole("dialog");
 
 async function rightClick(page, selector) {
   const box = await page.locator(selector).boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+  await inspectCaptureBar(page);
 }
 
 test("Bluesky upgrades covered feed_thumbnail images to feed_fullsize and switches cleanly to Post", { skip }, async () => {
@@ -401,11 +403,12 @@ test("open-capture-bar keyboard command injects on demand, targets selection or 
         getSelection().addRange(range);
       });
       await isolated.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await inspectCaptureBar(page, { required: true });
 
       await dialog(page).and(page.getByRole("dialog", { name: "Save selected text with reaction" })).waitFor();
       await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).waitFor();
       assert.equal(
-        await page.evaluate(() => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".bar")?.dataset.placement),
+        await dialog(page).getAttribute("data-placement"),
         "center",
       );
 
@@ -423,12 +426,14 @@ test("open-capture-bar keyboard command injects on demand, targets selection or 
         document.getElementById("focused-link").focus();
       });
       await isolated.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await inspectCaptureBar(page, { required: true });
       await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
       await page.keyboard.press("Escape");
       await waitFor(async () => (await barCount(page)) === 0, "Escape to dismiss keyboard capture bar");
       assert.equal(await page.evaluate(() => document.activeElement?.id), "focused-link");
 
       await isolated.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await inspectCaptureBar(page, { required: true });
       await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
       await page.keyboard.press("1");
       await waitFor(async () => (await barCount(page)) === 0, "bar to close after pressing 1");
@@ -582,10 +587,9 @@ test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, S
       await page.goto(ARXIV_URL);
       await page.bringToFront();
       await allSites.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await inspectCaptureBar(page, { required: true });
       await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
-      const hintText = await page.evaluate(
-        () => document.querySelector("universal-like-button-bar")?.shadowRoot?.querySelector(".kbd-hint")?.textContent ?? "",
-      );
+      const hintText = await dialog(page).locator(".kbd-hint").textContent();
       assert.equal(hintText, "[ / ] switch · 1–9 save");
 
       // Cycle Paper -> PDF via "]", back via "[", forward via "]", then save PDF via "2".
@@ -626,6 +630,7 @@ test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, S
       await page.goto(PDF_URL);
       await page.bringToFront();
       await allSites.worker.evaluate((command) => chrome.commands.onCommand.dispatch(command), OPEN_CAPTURE_BAR_COMMAND);
+      await inspectCaptureBar(page, { required: true });
       await dialog(page).locator(".candidates").getByRole("button", { name: /^PDF/ }).waitFor();
       await page.keyboard.press("2");
       await waitFor(async () => (await barCount(page)) === 0, "PDF viewer bar to close");

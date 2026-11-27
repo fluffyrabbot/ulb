@@ -22,7 +22,8 @@ function showGranted() {
   statusElement.textContent = GRANTED_TEXT;
 }
 
-document.getElementById("allow").addEventListener("click", async () => {
+document.getElementById("allow").addEventListener("click", async (event) => {
+  if (!event.isTrusted) return;
   const granted = await api.permissions.request({ origins: ALL_SITES });
   if (!granted) {
     statusElement.textContent = DECLINED_TEXT;

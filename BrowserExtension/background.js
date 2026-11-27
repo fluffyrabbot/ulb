@@ -22,6 +22,7 @@ import {
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
   MAXIMUM_COPY_COUNT,
+  validInternalMessage,
   NOTHING_TO_SAVE_REPLY,
   NO_IMAGE_BEHIND_LINK_REPLY,
   OPEN_CAPTURE_BAR_COMMAND,
@@ -392,11 +393,11 @@ api.permissions.onAdded.addListener(syncPageCopyScript);
 api.permissions.onRemoved.addListener(syncPageCopyScript);
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (CAPTURE_BAR_SETTING_KEY in changes) {
+  if (Object.hasOwn(changes, CAPTURE_BAR_SETTING_KEY)) {
     syncCaptureBar();
     syncPageCopyScript();
   }
-  if (CLIPBOARD_ORIGIN_SETTING_KEY in changes) {
+  if (Object.hasOwn(changes, CLIPBOARD_ORIGIN_SETTING_KEY)) {
     syncPageCopyScript();
   }
 });
@@ -476,7 +477,7 @@ async function saveFromMenuClick(info, tab, target) {
 
 async function fetchPost(postIdentifier) {
   try {
-    const response = await fetch(syndicationAddress(postIdentifier), { credentials: "omit", cache: "no-store" });
+    const response = await fetch(syndicationAddress(postIdentifier), { credentials: "omit", cache: "no-store", redirect: "error" });
     return response.ok ? await response.json() : null;
   } catch {
     return null;
@@ -512,7 +513,7 @@ async function saveFromCaptureBar(message, tab) {
   }
 
   let resolved = null;
-  const onX = candidate?.site === "x" || isXPageAddress(tab?.url);
+  const onX = isXPageAddress(tab?.url);
   if (candidate?.kind === "video" && candidate.videoDescriptor) {
     const mediaResult = await resolveMediaAddress(candidate.videoDescriptor, fetchPost);
     if (mediaResult.failure) {
@@ -603,15 +604,34 @@ async function reactionsForCaptureBar(tab) {
   return full;
 }
 
+function stripReplyDetail(reply) {
+  if (!reply || typeof reply !== "object" || !Object.hasOwn(reply, "detail")) return reply;
+  const { detail: _, ...safe } = reply;
+  return safe;
+}
+
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== api.runtime.id) return;
-  if (message?.type === CONNECTED_MESSAGE_TYPE) {
+  if (!api.runtime.id || sender?.id !== api.runtime.id) return;
+  if (sender?.tab?.incognito) {
+    if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
+      sendResponse({ ok: false, error: "Nothing is recorded from a private window." });
+    } else if (message?.type === CAPTURE_BAR_REACTIONS_MESSAGE_TYPE || message?.type === CAPTURE_BAR_SAVE_MESSAGE_TYPE) {
+      sendResponse({ ok: false, error: "Nothing is saved in a private window." });
+    } else {
+      sendResponse({ ok: false });
+    }
+    return false;
+  }
+  if (!validInternalMessage(message, sender, api.runtime)) {
+    sendResponse({ ok: false });
+    return false;
+  }
+  if (message.type === CONNECTED_MESSAGE_TYPE) {
     menuRevision().then((revision) => (revision === null ? rebuildMenus() : rebuildMenusIfChanged(message)));
     return;
   }
-  if (!sender.tab) return;
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
-    trackInFlight(reportExternalReaction(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false })));
+    trackInFlight(reportExternalReaction(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
     return true;
   }
   if (message?.type === PAGE_COPY_MESSAGE_TYPE) {
@@ -643,15 +663,15 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === CAPTURE_BAR_REACTIONS_MESSAGE_TYPE) {
-    reactionsForCaptureBar(sender.tab).then(sendResponse, () => sendResponse({ ok: false }));
+    reactionsForCaptureBar(sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
   if (message?.type === CAPTURE_BAR_SAVE_MESSAGE_TYPE) {
-    trackInFlight(saveFromCaptureBar(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false })));
+    trackInFlight(saveFromCaptureBar(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
     return true;
   }
   if (message?.type === CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE) {
-    hideCaptureBarHost(message, sender.tab).then(sendResponse, () => sendResponse({ ok: false }));
+    hideCaptureBarHost(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
 });

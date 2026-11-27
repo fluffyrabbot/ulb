@@ -2,6 +2,7 @@
 // plus the welcome page onboarding flow. No external site is reached: routes fulfill
 // synthetic HTML/media pages, and the native host is replaced with a stand-in.
 
+import { inspectCaptureBar } from "./closedShadowRoot.test.js";
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
@@ -155,7 +156,7 @@ async function openArticle(viewport = { width: 1024, height: 768 }, address = AR
   return page;
 }
 
-const barCount = (page) => page.evaluate(() => document.querySelectorAll("universal-like-button-bar").length);
+const barCount = (page) => page.evaluate(() => document.querySelectorAll("[data-universal-like-button-bar]").length);
 const bar = (page) => page.getByRole("dialog");
 
 async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }) {
@@ -170,6 +171,7 @@ async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }) {
     point = { x: box.x + box.width * offset.x, y: box.y + box.height * offset.y };
   }
   await page.mouse.click(point.x, point.y, { button: "right" });
+  await inspectCaptureBar(page);
   return point;
 }
 
@@ -243,7 +245,7 @@ test("an image the pointer passes through is found where it is drawn", { skip },
   }
 });
 
-test("CSS background images, inline SVGs, and canvases are detected and saved as images", { skip }, async () => {
+test("CSS backgrounds and canvases are saved as images and SVG markup stays on the page", { skip }, async () => {
   await standIn();
   const article = await openArticle();
   try {
@@ -252,10 +254,9 @@ test("CSS background images, inline SVGs, and canvases are detected and saved as
       expectedRequest("image", { url: BACKGROUND_ADDRESS }),
     );
 
-    const svgRequest = await saveWithLove(article, "#diagram", "Save image with reaction");
-    assert.equal(svgRequest.kind, "image");
-    assert.equal(svgRequest.title, "System diagram");
-    assert.ok(svgRequest.url.startsWith("data:image/svg+xml;base64,"), "inline SVG serialized as data URI");
+    await rightClick(article, "#diagram");
+    assert.equal(await bar(article).getByRole("button", { name: /^Graphic/ }).count(), 0);
+    await article.keyboard.press("Escape");
 
     const canvasRequest = await saveWithLove(article, "#chart", "Save image with reaction");
     assert.equal(canvasRequest.kind, "image");

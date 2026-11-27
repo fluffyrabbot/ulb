@@ -7,7 +7,7 @@
 // the application can fetch.
 // Everything here is a pure function, or takes the fetch it needs, so it runs under Node.
 
-import { CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE } from "./protocol.js";
+import { isWebAddress, CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE } from "./protocol.js";
 
 export { CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE };
 
@@ -22,6 +22,7 @@ const PAGE_HOSTS = new Set(["x.com", "twitter.com", "mobile.x.com", "mobile.twit
 
 /** Whether an address is a page of X, whose reaction bar describes media as X draws it. */
 export function isXPageAddress(address) {
+  if (!isWebAddress(address)) return false;
   try {
     const url = new URL(address);
     return url.protocol === "https:" && PAGE_HOSTS.has(url.hostname);
@@ -32,6 +33,7 @@ export function isXPageAddress(address) {
 
 /** Whether an address is an https address on one of X's media hosts. */
 export function isXMediaAddress(address) {
+  if (!isWebAddress(address)) return false;
   try {
     const url = new URL(address);
     return url.protocol === "https:" && MEDIA_HOSTS.has(url.hostname);
@@ -46,6 +48,7 @@ export function isXMediaAddress(address) {
  * is the posted file, and JPEG is what X stores a photo as.
  */
 export function originalImageAddress(address) {
+  if (!isXMediaAddress(address)) return null;
   const url = new URL(address);
   if (url.hostname !== "pbs.twimg.com" || !url.pathname.startsWith("/media/")) return url.href;
   if (url.searchParams.has("name")) url.searchParams.set("name", "orig");
@@ -95,7 +98,7 @@ export const MAXIMUM_VIDEO_SIZE = 250 * 1024 * 1024;
  * streams at, so the file is smaller than this, by a factor of two to four for a talk.
  */
 function estimatedSize(file, durationMilliseconds) {
-  if (!(durationMilliseconds > 0)) return null;
+  if (!Number.isFinite(durationMilliseconds) || durationMilliseconds <= 0) return null;
   return ((file.bitrate ?? 0) * durationMilliseconds) / 8000;
 }
 
@@ -109,14 +112,16 @@ function estimatedSize(file, durationMilliseconds) {
  * gives no length, the one with the highest.
  */
 export function videoAddressFromPost(post, posterAddress) {
-  const media = [...(post?.mediaDetails ?? []), ...(post?.quoted_tweet?.mediaDetails ?? [])];
+  const boundedArray = value => Array.isArray(value) ? value.slice(0, 64) : [];
+  const media = [...boundedArray(post?.mediaDetails), ...boundedArray(post?.quoted_tweet?.mediaDetails)];
   const videos = media.filter((item) => item?.type === "video" || item?.type === "animated_gif");
   const poster = posterAddress ? withoutQuery(posterAddress) : null;
   const video =
     (poster && videos.find((item) => withoutQuery(item.media_url_https) === poster)) ??
     (videos.length === 1 ? videos[0] : null);
-  const files = (video?.video_info?.variants ?? []).filter(
-    (variant) => variant?.content_type === "video/mp4" && isXMediaAddress(variant.url),
+  const files = boundedArray(video?.video_info?.variants).filter(
+    (variant) => variant?.content_type === "video/mp4" && isXMediaAddress(variant.url) &&
+      (variant.bitrate === undefined || (Number.isFinite(variant.bitrate) && variant.bitrate >= 0)),
   );
   if (files.length === 0) return null;
   const byBitrate = [...files].sort((one, other) => (other.bitrate ?? 0) - (one.bitrate ?? 0));

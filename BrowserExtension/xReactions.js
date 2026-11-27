@@ -7,7 +7,7 @@
 // while excluding video poster stills, link cards, avatars, and quoted-post media.
 
 (() => {
-  const { MAXIMUM_TEXT_LENGTH, collapsed, shortened, withoutQuery } = globalThis.universalLikeButtonCommon;
+  const { matchingElements, MAXIMUM_COPY_COUNT, MAXIMUM_TEXT_LENGTH, collapsed, shortened, withoutQuery } = globalThis.universalLikeButtonCommon;
   const { wordsOf } = globalThis.externalReactionText;
   const { isXMediaImage, pathOfPost, pagePostPath, videoDescriptor } = globalThis.xDom;
 
@@ -31,7 +31,7 @@
       externalReaction,
       key,
       isControl,
-      controlIn: (post) => (post ? ([...post.querySelectorAll(`${earlier}, button[aria-pressed]`)].find(isControl) ?? null) : null),
+      controlIn: (post) => (post ? (matchingElements(post, `${earlier}, button[aria-pressed]`).find(isControl) ?? null) : null),
       isGiven(control) {
         const name = control.getAttribute("data-testid");
         if (name === given) return true;
@@ -50,7 +50,7 @@
     const handle = path.split("/")[1];
     let author = collapsed(post.querySelector("[data-testid='User-Name'] a")?.textContent);
     if (!author) {
-      for (const link of post.querySelectorAll(`a[href='/${handle}' i]`)) {
+      for (const link of matchingElements(post, `a[href='/${handle}' i]`)) {
         const text = collapsed(link.textContent);
         if (text && !text.startsWith("@")) {
           author = text;
@@ -75,12 +75,13 @@
    */
   function mediaOfPost(post, number) {
     const own = (element) => element.closest("article") === post && !element.parentElement?.closest("div[role='link']");
-    const elements = [...post.querySelectorAll("video, img")].filter(own);
+    const elements = matchingElements(post, "video, img").filter(own);
     const stills = new Set(
       elements.filter((element) => element instanceof HTMLVideoElement && element.poster).map((video) => withoutQuery(video.poster)),
     );
     const media = [];
     for (const element of elements) {
+      if (media.length >= MAXIMUM_COPY_COUNT) break;
       if (element instanceof HTMLVideoElement) {
         media.push(videoDescriptor(element, number));
         continue;

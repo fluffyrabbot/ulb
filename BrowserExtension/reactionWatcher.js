@@ -82,24 +82,27 @@
   function wordsOf(element) {
     if (!element) return "";
     let words = "";
-    const walk = (node, isInline) => {
+    let remaining = 8192;
+    const walk = (node, isInline, depth) => {
+      if (depth >= 64) return;
       for (const child of node.childNodes) {
-        if (child.nodeType === Node.TEXT_NODE) words += child.data;
+        if (--remaining < 0 || words.length >= 100_000) return;
+        if (child.nodeType === Node.TEXT_NODE) words += child.data.slice(0, 100_000 - words.length);
         else if (child instanceof HTMLBRElement) words += "\n";
-        else if (child instanceof HTMLImageElement) words += child.alt ?? "";
+        else if (child instanceof HTMLImageElement) words += (child.alt ?? "").slice(0, 100_000 - words.length);
         else if (child instanceof Element) {
           const display = getComputedStyle(child).display;
           if (display === "none") continue;
           const isDrawnInline = display.startsWith("inline");
           const isLine = !isInline && !isDrawnInline && display !== "contents";
           if (isLine && words && !words.endsWith("\n")) words += "\n";
-          walk(child, isInline || isDrawnInline);
+          walk(child, isInline || isDrawnInline, depth + 1);
           if (isLine && child.localName === "p") words += "\n\n";
           else if (isLine && !words.endsWith("\n")) words += "\n";
         }
       }
     };
-    walk(element, false);
+    walk(element, false, 0);
     return words
       .replace(/[ \t\u00a0]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
@@ -204,8 +207,8 @@
 
     onStorageChanged = (changes, area) => {
       if (!ensureLive() || area !== "local") return;
-      if (EXTERNAL_REACTIONS_SETTING_KEY in changes) readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
-      if (POSTS_SEEN_SETTING_KEY in changes) readCounting(changes[POSTS_SEEN_SETTING_KEY].newValue);
+      if (Object.hasOwn(changes, EXTERNAL_REACTIONS_SETTING_KEY)) readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
+      if (Object.hasOwn(changes, POSTS_SEEN_SETTING_KEY)) readCounting(changes[POSTS_SEEN_SETTING_KEY].newValue);
     };
 
     try {
@@ -281,10 +284,10 @@
         type: EXTERNAL_REACTION_MESSAGE_TYPE,
         externalReaction: gesture.externalReaction,
         address: subject.address,
-        title: subject.title,
+        title: typeof subject.title === "string" ? subject.title.slice(0, 300) : undefined,
       };
       if (Array.isArray(subject.media) && subject.media.length > 0) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
-      if (subject.words) message.words = subject.words;
+      if (typeof subject.words === "string" && subject.words) message.words = subject.words.slice(0, 100_000);
 
       const maxWait = site.settleDelay ?? SETTLE_DELAY;
       let done = false;

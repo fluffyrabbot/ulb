@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { constants, open, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,6 +20,41 @@ const execFileAsync = promisify(execFile);
 export { REPOSITORY_DIRECTORY };
 export const DEFAULT_SOURCE_DIRECTORY = path.join(REPOSITORY_DIRECTORY, "BrowserExtension");
 export const CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH = 132;
+
+// Packaging inputs can be under the system temporary directory (on macOS
+// /var and /tmp are system links). All components below that boundary are checked.
+export async function packagePath(value) {
+  assert.ok(typeof value === "string" && value.trim() && !value.split(/[\\/]/).includes(".."), "unsafe package path");
+  const absolute = path.resolve(value);
+  const root = path.parse(absolute).root;
+  let current = root;
+  for (const part of absolute.slice(root.length).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let entry;
+    try { entry = await lstat(current); } catch (error) {
+      if (error.code === "ENOENT") break;
+      throw error;
+    }
+    if (entry.isSymbolicLink()) {
+      const systemAlias = process.platform === "darwin" && ["/tmp", "/var"].includes(current) &&
+        await realpath(current) === "/private" + current;
+      assert.ok(systemAlias, "symlink in package path");
+    }
+  }
+  return absolute;
+}
+
+export function parsePackagingOptions(argv, specs, usage) {
+  const options = parseCommandLineOptions(argv, specs, usage);
+  const seen = new Set();
+  for (const argument of argv) {
+    if (!argument.startsWith("--")) continue;
+    const flag = argument.split("=", 1)[0];
+    assert.ok(!seen.has(flag), `duplicate option: ${flag}`);
+    seen.add(flag);
+  }
+  return options;
+}
 
 /**
  * Parses `manifest.json`, verifies required MV3 fields, removes the pinned
@@ -36,6 +71,7 @@ export function stripKeyForStore(manifestText) {
       manifest.description.length <= CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH,
     `manifest description must be a non-empty string of at most ${CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH} characters (got ${typeof manifest.description === "string" ? manifest.description.length : typeof manifest.description})`,
   );
+  assert.match(manifest.version, /^\d{1,5}(?:\.\d{1,5}){0,3}$/, "invalid extension version");
   delete manifest.key;
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
@@ -87,12 +123,12 @@ export function validateArchiveEntries(entries, storeManifest) {
 
   const files = new Set();
   for (const rawEntry of entries) {
-    const entry = rawEntry.trim();
+    const entry = rawEntry;
     if (!entry) continue;
     assert.ok(!entry.startsWith("__MACOSX/") && entry !== "__MACOSX", `unexpected __MACOSX entry: ${entry}`);
     const segments = entry.replace(/\/$/, "").split("/");
     for (const segment of segments) {
-      assert.ok(segment && segment !== "." && !segment.startsWith("."), `unexpected dot/relative entry: ${entry}`);
+      assert.ok(/^[A-Za-z0-9_][A-Za-z0-9 _.\-]*$/.test(segment), `unexpected dot/relative entry: ${entry}`);
     }
     assert.ok(!entry.endsWith(".pem"), `unexpected key file in archive: ${entry}`);
     assert.ok(!entry.endsWith(".test.js"), `unexpected test file in archive: ${entry}`);
@@ -111,12 +147,20 @@ async function copyExtensionFiles(sourceDirectory, destinationDirectory) {
     if (entry.name.startsWith(".") || entry.name === "__MACOSX") continue;
     const sourcePath = path.join(sourceDirectory, entry.name);
     const destinationPath = path.join(destinationDirectory, entry.name);
+    assert.match(entry.name, /^[A-Za-z0-9_][A-Za-z0-9 _.\-]*$/, "unsafe extension file name");
+    assert.ok(entry.isDirectory() || entry.isFile(), "extension contains a symlink or special file");
     if (entry.isDirectory()) {
       await mkdir(destinationPath, { recursive: true });
       await copyExtensionFiles(sourcePath, destinationPath);
     } else if (entry.isFile()) {
       if (entry.name.endsWith(".pem") || entry.name.endsWith(".test.js")) continue;
-      await cp(sourcePath, destinationPath);
+      const file = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        assert.ok((await file.stat()).isFile(), "expected regular extension asset");
+        await writeFile(destinationPath, await file.readFile(), { flag: "wx" });
+      } finally {
+        await file.close();
+      }
     }
   }
 }
@@ -129,50 +173,60 @@ export async function packageExtension({
   sourceDirectory = DEFAULT_SOURCE_DIRECTORY,
   outputFile,
 } = {}) {
-  const manifestText = await readFile(path.join(sourceDirectory, "manifest.json"), "utf8");
-  const storeManifestText = stripKeyForStore(manifestText);
-  const storeManifest = JSON.parse(storeManifestText);
-
-  const resolvedOutput = path.resolve(
-    outputFile ??
-      path.join(
-        REPOSITORY_DIRECTORY,
-        "build",
-        "cws",
-        `universal-like-button-extension-${storeManifest.version}.zip`,
-      ),
-  );
-
+  sourceDirectory = await packagePath(sourceDirectory);
+  assert.ok((await lstat(sourceDirectory)).isDirectory(), "expected extension directory");
   const stagingDirectory = await mkdtemp(path.join(os.tmpdir(), "ulb-cws-"));
   try {
     await copyExtensionFiles(sourceDirectory, stagingDirectory);
+    const manifestText = await readFile(path.join(stagingDirectory, "manifest.json"), "utf8");
+    const storeManifestText = stripKeyForStore(manifestText);
+    const storeManifest = JSON.parse(storeManifestText);
+
+    const resolvedOutput = await packagePath(
+      outputFile ??
+        path.join(
+          REPOSITORY_DIRECTORY,
+          "build",
+          "cws",
+          `universal-like-button-extension-${storeManifest.version}.zip`,
+        ),
+    );
+
+    const relativeOutput = path.relative(sourceDirectory, resolvedOutput);
+    assert.ok(relativeOutput.startsWith(".." + path.sep) || path.isAbsolute(relativeOutput), "output must be outside extension source");
     await writeFile(path.join(stagingDirectory, "manifest.json"), storeManifestText, "utf8");
 
     await mkdir(path.dirname(resolvedOutput), { recursive: true });
-    await rm(resolvedOutput, { force: true });
+    const outputDirectory = await mkdtemp(path.join(path.dirname(resolvedOutput), ".package-"));
+    try {
+      const archivePath = path.join(outputDirectory, "extension.zip");
 
-    const topLevelEntries = (await readdir(stagingDirectory)).sort();
-    await execFileAsync("zip", ["-q", "-X", "-r", resolvedOutput, ...topLevelEntries], {
-      cwd: stagingDirectory,
-    });
+      const topLevelEntries = (await readdir(stagingDirectory)).sort();
+      await execFileAsync("zip", ["-q", "-X", "-r", archivePath, ...topLevelEntries], {
+        cwd: stagingDirectory,
+      });
 
-    const { stdout: listing } = await execFileAsync("unzip", ["-Z1", resolvedOutput]);
-    const { stdout: packagedManifestText } = await execFileAsync("unzip", ["-p", resolvedOutput, "manifest.json"]);
-    const packagedManifest = JSON.parse(packagedManifestText);
-    assert.equal(packagedManifest.version, storeManifest.version, "packaged manifest version mismatch");
+      const { stdout: listing } = await execFileAsync("unzip", ["-Z1", archivePath]);
+      const { stdout: packagedManifestText } = await execFileAsync("unzip", ["-p", archivePath, "manifest.json"]);
+      const packagedManifest = JSON.parse(packagedManifestText);
+      assert.equal(packagedManifest.version, storeManifest.version, "packaged manifest version mismatch");
 
-    const archiveFiles = validateArchiveEntries(listing.split(/\r?\n/), packagedManifest);
-    const archiveBytes = await readFile(resolvedOutput);
-    const { size: byteLength } = await stat(resolvedOutput);
-    const sha256 = createHash("sha256").update(archiveBytes).digest("hex");
+      const archiveFiles = validateArchiveEntries(listing.split(/\r?\n/), packagedManifest);
+      const archiveBytes = await readFile(archivePath);
+      const { size: byteLength } = await stat(archivePath);
+      const sha256 = createHash("sha256").update(archiveBytes).digest("hex");
 
-    return {
-      outputFile: resolvedOutput,
-      version: packagedManifest.version,
-      fileCount: archiveFiles.length,
-      byteLength,
-      sha256,
-    };
+      await rename(archivePath, resolvedOutput);
+      return {
+        outputFile: resolvedOutput,
+        version: packagedManifest.version,
+        fileCount: archiveFiles.length,
+        byteLength,
+        sha256,
+      };
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
   } finally {
     await rm(stagingDirectory, { recursive: true, force: true });
   }
@@ -185,7 +239,7 @@ export const COMMAND_LINE_OPTIONS = {
 export const USAGE = "Usage: node Scripts/package-extension.mjs [--output <zip-path>]";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const result = await packageExtension(parseCommandLineOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
+  const result = await packageExtension(parsePackagingOptions(process.argv.slice(2), COMMAND_LINE_OPTIONS, USAGE));
   console.log(
     `Packaged v${result.version} (${result.fileCount} files, ${result.byteLength} bytes)\n` +
       `  file: ${result.outputFile}\n` +

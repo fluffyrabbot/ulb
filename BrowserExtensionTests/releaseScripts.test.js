@@ -524,7 +524,7 @@ test("release preflight validates BrowserIntegration.storeExtensionIdentifier", 
   assert.match(releaseStoreExtensionProblems("invalid").join(), /storeExtensionIdentifier.*currently "invalid"/);
 });
 
-test("signing takes the identity and team from the environment, an Apple Development identity when unset, and never signs ad hoc", () => {
+test("signing takes the identity and team from the environment, an Apple Development identity when unset, and requires a release identity", () => {
   const identities = parseCodeSigningIdentities(
     [
       '  1) 1111111111111111111111111111111111111111 "Apple Development: someone@example.com (PERSONAL01)"',
@@ -634,6 +634,8 @@ for (const name of RELEASE_SCRIPTS) {
         const result = await runScript(name, ["--output", output, help], directory);
         assert.deepEqual(result, { status: 0, stdout: `${USAGE}\n`, stderr: "" }, help);
       }
+      const duplicate = await runScript(name, ["--output", output, "--output", output], directory);
+      assert.match(duplicate.stderr, /duplicate option/);
       const refused = await runScript(name, ["--output", output, "--an-option-no-script-reads"], directory);
       assert.equal(refused.status, 1);
       assert.equal(refused.stdout, "");
@@ -644,3 +646,26 @@ for (const name of RELEASE_SCRIPTS) {
     }
   });
 }
+
+test("ad hoc development signing requires an explicit identity and cannot sign a release", () => {
+  const environment = { APPLE_SIGNING_IDENTITY: "-", APPLE_TEAM_ID: "TEAM123456", APPLE_NOTARY_PROFILE: "profile" };
+  assert.deepEqual(developmentSigning({ environment, identities: [] }), {
+    identity: "-", name: "Ad hoc", team: undefined, timestamp: false,
+  });
+  assert.match(releaseSigningProblems({ environment, identities: [] }).join("\n"), /Developer ID Application/);
+  assert.throws(() => developmentSigning({ environment: { APPLE_SIGNING_IDENTITY: "  " }, identities: [] }), /never signed ad hoc/);
+});
+
+test("appcast channel links require HTTPS and XML rejects forbidden code points", () => {
+  assert.throws(() => renderAppcastXml({ link: "file:///feed", items: ["<item/>"] }), /https/);
+  for (const value of ["\0", "\u000b", "\ud800", "\uffff"]) assert.throws(() => escapeXml(value), /XML/);
+  assert.equal(escapeXml("A 🌿"), "A 🌿");
+});
+
+test("bundle validation rejects symlinks leaving the app before scanning code", async context => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "ulb-bundle-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(path.join(directory, "Test.app"));
+  await symlink("..", path.join(directory, "Test.app", "Contents"));
+  await assert.rejects(nestedSigningTargets(path.join(directory, "Test.app"), "Test"), /symlink/);
+});

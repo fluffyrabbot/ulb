@@ -21,7 +21,8 @@
   if (globalThis.universalLikeButtonPageCopy?.isLive()) return;
   globalThis.universalLikeButtonPageCopy = { isLive };
 
-  function tellOfCopy() {
+  function tellOfCopy(event) {
+    if (!event.isTrusted) return;
     if (!isLive()) {
       document.removeEventListener("copy", tellOfCopy, true);
       document.removeEventListener("cut", tellOfCopy, true);

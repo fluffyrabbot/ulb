@@ -208,3 +208,10 @@ test("the manifest bundles the pointer capture bar on all six supported sites an
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }
 });
+
+test("malformed syndication arrays and non-media addresses yield no media", () => {
+  assert.equal(videoAddressFromPost({ mediaDetails: {} }), null);
+  assert.equal(videoAddressFromPost({ mediaDetails: [{ type: "video", video_info: { variants: {} } }] }), null);
+  assert.equal(originalImageAddress("data:image/svg+xml;base64,PHN2Zy8+"), null);
+  assert.equal(originalImageAddress("https://user@pbs.twimg.com/media/a"), null);
+});
