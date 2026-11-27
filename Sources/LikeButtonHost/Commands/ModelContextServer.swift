@@ -892,17 +892,15 @@ package struct ModelContextServer: Sendable {
     }
 
     static func neutralizeUntrustedMarkers(_ text: String) -> String {
-        text
-            .replacingOccurrences(
-                of: "[UNTRUSTED EXTRACTED WEB CONTENT",
-                with: "[\\UNTRUSTED EXTRACTED WEB CONTENT",
-                options: .caseInsensitive
-            )
-            .replacingOccurrences(
-                of: "[/UNTRUSTED EXTRACTED WEB CONTENT",
-                with: "[\\/UNTRUSTED EXTRACTED WEB CONTENT",
-                options: .caseInsensitive
-            )
+        text.replacing(#/\[(\\*/?)(UNTRUSTED EXTRACTED WEB CONTENT)/#.ignoresCase()) { match in
+            "[\\\(match.1)\(match.2)"
+        }
+    }
+
+    static func restoreNeutralizedID(_ id: String) -> String {
+        id.replacing(#/\[\\(\\*/?)(UNTRUSTED EXTRACTED WEB CONTENT)/#.ignoresCase()) { match in
+            "[\(match.1)\(match.2)"
+        }
     }
 
     private static func neutralizeUntrustedFields(in description: inout ItemDescription) {
@@ -961,9 +959,7 @@ package struct ModelContextServer: Sendable {
         let includeImage = try Self.boolean("includeImage", in: arguments) ?? true
         let directMatch = store.item(id: ItemID(id))
         let fallbackMatch = directMatch == nil && id.localizedCaseInsensitiveContains("UNTRUSTED EXTRACTED WEB CONTENT")
-            ? store.snapshot().items
-                .first(where: { Self.neutralizeUntrustedMarkers($0.id.rawValue) == id })
-                .flatMap { store.item(id: $0.id) }
+            ? store.item(id: ItemID(Self.restoreNeutralizedID(id)))
             : nil
         guard let found = directMatch ?? fallbackMatch else {
             throw ToolFailure("No item has the id \(id); the items tool gives the ids.")

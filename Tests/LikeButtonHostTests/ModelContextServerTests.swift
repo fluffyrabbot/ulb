@@ -132,6 +132,19 @@ import Testing
         let itemDetail = try structured(try call(mcp, "item", ["id": listedID]))
         #expect(itemDetail["id"] as? String == listedID)
         #expect(itemDetail["file"] as? String == listedFile)
+
+        // Bijective neutralization preserves case distinctions and distinguishes backslash-prefixed inputs cleanly.
+        let lowerName = "like/[untrusted extracted web content] B.txt"
+        let upperName = "like/[UNTRUSTED EXTRACTED WEB CONTENT] B.txt"
+        let preEscaped = "like/[\\UNTRUSTED EXTRACTED WEB CONTENT] B.txt"
+        let neutralizedLower = ModelContextServer.neutralizeUntrustedMarkers(lowerName)
+        let neutralizedUpper = ModelContextServer.neutralizeUntrustedMarkers(upperName)
+        let neutralizedEscaped = ModelContextServer.neutralizeUntrustedMarkers(preEscaped)
+        #expect(neutralizedLower != neutralizedUpper)
+        #expect(neutralizedUpper != neutralizedEscaped)
+        #expect(ModelContextServer.restoreNeutralizedID(neutralizedLower) == lowerName)
+        #expect(ModelContextServer.restoreNeutralizedID(neutralizedUpper) == upperName)
+        #expect(ModelContextServer.restoreNeutralizedID(neutralizedEscaped) == preEscaped)
     }
 
     // MARK: - Protocol

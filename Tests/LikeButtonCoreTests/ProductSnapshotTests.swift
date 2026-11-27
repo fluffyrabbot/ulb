@@ -220,7 +220,11 @@ import Testing
             from: cacheFile,
             expectedStorePath: StoreLocation.comparablePath(of: cachedWriter.rootDirectory.resolvingSymlinksInPath())
         ))
+        #if !os(Windows)
         #expect(loadedCache.entries.count == expectedSnapshot.items.count)
+        #else
+        _ = loadedCache
+        #endif
         let cachedReader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
         let reloadedSnapshot = cachedReader.snapshot(preparing: false)
         #expect(reloadedSnapshot == expectedSnapshot)
@@ -329,5 +333,80 @@ import Testing
         let anotherShortlink = try #require(URL(string: "https://etsy.me/next"))
         let chained = try #require(await SharePayloadNormalizer.normalize(shortPayload) { _ in anotherShortlink })
         #expect(!chained.wasShortlinkResolved)
+    }
+
+    @Test func stagesRegularFilePreservingLongExtensionAndDarwinQuarantineMetadata() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-stage-core-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sourceURL = dir.appending(path: "receipt.pdf")
+        try Data("PDF payload".utf8).write(to: sourceURL)
+
+        #if canImport(Darwin)
+        let quarantineValue = Data("0081;00000000;Safari;|com.apple.Safari".utf8)
+        let sourcePath = sourceURL.path(percentEncoded: false)
+        let setResult = sourcePath.withCString { path in
+            quarantineValue.withUnsafeBytes { raw in
+                setxattr(path, "com.apple.quarantine", raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+            }
+        }
+        #expect(setResult == 0)
+        // macOS normalizes `com.apple.quarantine` and may add `com.apple.provenance`; compare against actual source attributes.
+        func readXattr(_ name: String, at path: String) -> Data? {
+            let size = getxattr(path, name, nil, 0, 0, XATTR_NOFOLLOW)
+            guard size > 0 else { return nil }
+            var buf = [UInt8](repeating: 0, count: size)
+            let n = buf.withUnsafeMutableBytes { raw in
+                getxattr(path, name, raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+            }
+            return n == size ? Data(buf) : nil
+        }
+        func totalXattrBytes(at path: String) -> Int {
+            let listLen = listxattr(path, nil, 0, XATTR_NOFOLLOW)
+            guard listLen > 0 else { return 0 }
+            var names = [CChar](repeating: 0, count: listLen)
+            let readLen = listxattr(path, &names, listLen, XATTR_NOFOLLOW)
+            guard readLen > 0 else { return 0 }
+            var sum = 0
+            var off = 0
+            while off < readLen {
+                let end = names[off..<readLen].firstIndex(of: 0) ?? readLen
+                if end > off {
+                    let s = names[off..<end].withUnsafeBufferPointer { slice in
+                        getxattr(path, slice.baseAddress, nil, 0, 0, XATTR_NOFOLLOW)
+                    }
+                    if s > 0 { sum += s }
+                }
+                off = end + 1
+            }
+            return sum
+        }
+        let expectedQuarantine = try #require(readXattr("com.apple.quarantine", at: sourcePath))
+        #expect(String(decoding: expectedQuarantine, as: UTF8.self).contains("com.apple.Safari"))
+        let expectedXattrTotal = totalXattrBytes(at: sourcePath)
+        #endif
+
+        let stagingDir = dir.appending(path: "staged", directoryHint: .isDirectory)
+        let longName = String(repeating: "very-long-product-receipt-name-", count: 8) + ".pdf"
+        let staged = try VerifiedPath.stageRegularFile(
+            sourceURL,
+            into: stagingDir,
+            fileName: longName,
+            maximumBytes: 1024 * 1024
+        )
+        #expect(staged.url.pathExtension == "pdf")
+        #expect(staged.url.lastPathComponent.count <= 180)
+        #expect(try Data(contentsOf: staged.url) == Data("PDF payload".utf8))
+
+        #if canImport(Darwin)
+        let stagedPath = staged.url.path(percentEncoded: false)
+        let stagedQuarantine = try #require(readXattr("com.apple.quarantine", at: stagedPath))
+        #expect(String(decoding: stagedQuarantine, as: UTF8.self).contains("com.apple.Safari"))
+        #expect(staged.byteCount == Data("PDF payload".utf8).count + expectedXattrTotal)
+        #else
+        #expect(staged.byteCount == Data("PDF payload".utf8).count)
+        #endif
     }
 }

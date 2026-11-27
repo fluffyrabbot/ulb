@@ -92,13 +92,15 @@ package enum VerifiedPath {
         #endif
     }
 
-    /// Streams a regular file into `directoryURL` without following symlinks on source or destination.
+    /// Streams a regular file into `directoryURL` without following symlinks on source or destination,
+    /// preserving extension, mode, and Darwin extended attributes (`com.apple.quarantine`, resource forks)
+    /// within `maximumBytes`.
     package static func stageRegularFile(
         _ sourceURL: URL,
         into directoryURL: URL,
         fileName: String,
         maximumBytes: Int
-    ) throws -> URL {
+    ) throws -> (url: URL, byteCount: Int) {
         guard sourceURL.isFileURL else {
             throw POSIXError(.EINVAL)
         }
@@ -114,10 +116,17 @@ package enum VerifiedPath {
         guard sourceInfo.st_size <= Int64(maximumBytes) else {
             throw POSIXError(.EFBIG)
         }
+        #if canImport(Darwin)
+        let metadataBytes = try xattrByteCount(of: sourceDescriptor, limit: maximumBytes)
+        guard sourceInfo.st_size <= Int64(maximumBytes - metadataBytes) else {
+            throw POSIXError(.EFBIG)
+        }
+        #else
+        let metadataBytes = 0
+        #endif
 
         try ensureDirectory(directoryURL, create: true)
-        let sanitizedName = PortableFileName.safe(fileName, maximumLength: 180)
-        let resolvedName = sanitizedName.isEmpty ? "Item" : sanitizedName
+        let resolvedName = truncatedFileNamePreservingExtension(fileName, maximumLength: 180)
         let destinationURL = directoryURL.appending(path: resolvedName, directoryHint: .notDirectory)
 
         let destinationDescriptor = try openFile(destinationURL, flags: O_WRONLY | O_CREAT | O_EXCL)
@@ -148,7 +157,7 @@ package enum VerifiedPath {
             if bytesRead < 0 {
                 throw systemError
             }
-            if totalWritten + bytesRead > maximumBytes {
+            if totalWritten + metadataBytes + bytesRead > maximumBytes {
                 throw POSIXError(.EFBIG)
             }
 
@@ -170,9 +179,87 @@ package enum VerifiedPath {
             totalWritten += bytesRead
         }
 
+        #if canImport(Darwin)
+        guard fcopyfile(sourceDescriptor, destinationDescriptor, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
+            throw systemError
+        }
+        #else
+        let times = [sourceInfo.st_atim, sourceInfo.st_mtim]
+        guard futimens(destinationDescriptor, times) == 0 else {
+            throw systemError
+        }
+        #endif
+        let writableMode = (sourceInfo.st_mode & 0o777) | 0o600
+        guard fchmod(destinationDescriptor, writableMode) == 0 else {
+            throw systemError
+        }
+
         shouldRemoveDestination = false
-        return destinationURL
+        return (destinationURL, totalWritten + metadataBytes)
     }
+
+    private static func truncatedFileNamePreservingExtension(_ fileName: String, maximumLength: Int) -> String {
+        if let dotIndex = fileName.lastIndex(of: "."), dotIndex > fileName.startIndex {
+            let rawExtension = fileName[fileName.index(after: dotIndex)...]
+            let cleanExtension = String(String.UnicodeScalarView(
+                rawExtension.unicodeScalars.filter {
+                    ($0 >= "a" && $0 <= "z") || ($0 >= "A" && $0 <= "Z") || ($0 >= "0" && $0 <= "9")
+                }
+            ).prefix(24))
+            if !cleanExtension.isEmpty {
+                let extensionSuffix = ".\(cleanExtension)"
+                let rawStem = String(fileName[..<dotIndex])
+                let stemBudget = max(1, maximumLength - extensionSuffix.count)
+                let cleanStem = PortableFileName.safe(rawStem, maximumLength: stemBudget)
+                let resolvedStem = cleanStem.isEmpty ? "Item" : cleanStem
+                return resolvedStem + extensionSuffix
+            }
+        }
+        let sanitized = PortableFileName.safe(fileName, maximumLength: maximumLength)
+        return sanitized.isEmpty ? "Item" : sanitized
+    }
+
+    #if canImport(Darwin)
+    private static func xattrByteCount(of descriptor: Int32, limit: Int) throws -> Int {
+        let listLength = flistxattr(descriptor, nil, 0, 0)
+        if listLength < 0 {
+            if errno == ENOTSUP || errno == EPERM {
+                return 0
+            }
+            throw systemError
+        }
+        if listLength == 0 {
+            return 0
+        }
+        guard listLength <= limit else {
+            throw POSIXError(.EFBIG)
+        }
+        var namesBuffer = [CChar](repeating: 0, count: listLength)
+        let readLength = flistxattr(descriptor, &namesBuffer, listLength, 0)
+        guard readLength >= 0 else {
+            throw systemError
+        }
+        var total = 0
+        var offset = 0
+        while offset < readLength {
+            let end = namesBuffer[offset..<readLength].firstIndex(of: 0) ?? readLength
+            if end > offset {
+                let valueSize: Int = namesBuffer[offset..<end].withUnsafeBufferPointer { slice in
+                    guard let base = slice.baseAddress else { return -1 }
+                    return fgetxattr(descriptor, base, nil, 0, 0, 0)
+                }
+                if valueSize > 0 {
+                    total += valueSize
+                    if total > limit {
+                        throw POSIXError(.EFBIG)
+                    }
+                }
+            }
+            offset = end + 1
+        }
+        return total
+    }
+    #endif
     #endif
 
     package static func ensureDirectory(_ url: URL, create: Bool = false) throws {
