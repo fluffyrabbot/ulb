@@ -106,11 +106,11 @@ import Testing
         #expect(responses.compactMap { $0["id"] as? Int } == [1, 2])
     }
 
-    @Test func toolsAreTheThreeThatOnlyRead() throws {
+    @Test func toolsAreTheFourThatOnlyRead() throws {
         let temporary = try TemporaryStore()
         let response = try answer(server(temporary), ["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
         let tools = try #require((response["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        #expect(tools.compactMap { $0["name"] as? String } == ["reactions", "items", "item"])
+        #expect(tools.compactMap { $0["name"] as? String } == ["reactions", "sessions", "items", "item"])
         for tool in tools {
             #expect((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
             #expect((tool["inputSchema"] as? [String: Any])?["type"] as? String == "object")
@@ -874,5 +874,90 @@ import Testing
         if let snippet = hit["snippet"] as? String {
             #expect(!hasUnneutralizedMarker(snippet))
         }
+
+        // 3. `sessions` sample items also neutralize markers in titles.
+        let sessionsResult = try structured(call(customServer, "sessions"))
+        let sessions = try #require(sessionsResult["sessions"] as? [[String: Any]])
+        let firstSession = try #require(sessions.first)
+        let samples = try #require(firstSession["sampleItems"] as? [[String: Any]])
+        let sampleTitle = try #require(samples.first?["title"] as? String)
+        #expect(!hasUnneutralizedMarker(sampleTitle))
+    }
+
+    @Test func sessionsToolClustersContiguousSittingsOmitsArchiveImportsByDefaultAndSupportsFilters() throws {
+        let temporary = try TemporaryStore()
+        let base = date
+
+        // Older sitting (2 items 10 minutes apart).
+        _ = try temporary.store.save(
+            Capture(
+                content: .link(URL(string: "https://swift.org/concurrency")!),
+                title: "Swift Concurrency"
+            ),
+            reaction: like, method: .browserExtension, date: base
+        )
+        _ = try temporary.store.save(
+            Capture(
+                content: .text("Actor notes"),
+                title: "Actor Notes",
+                pageURL: URL(string: "https://swift.org/actors")
+            ),
+            reaction: love, method: .clipboard, date: base.addingTimeInterval(10 * 60)
+        )
+
+        // Imported item separated by time (excluded by default).
+        _ = try temporary.store.save(
+            Capture(
+                content: .link(URL(string: "https://archive.example.org/old")!),
+                title: "Imported Bookmark"
+            ),
+            reaction: like, method: .archiveImport, date: base.addingTimeInterval(2 * 3600)
+        )
+
+        // Newer sitting (2 hours later, 5 minutes apart).
+        _ = try temporary.store.save(
+            Capture(
+                content: .link(URL(string: "https://github.com/apple/swift")!),
+                title: "apple/swift"
+            ),
+            reaction: love, method: .browserExtension, date: base.addingTimeInterval(4 * 3600)
+        )
+        _ = try temporary.store.save(
+            Capture(
+                content: .link(URL(string: "https://github.com/apple/swift-testing")!),
+                title: "apple/swift-testing"
+            ),
+            reaction: love, method: .browserExtension, date: base.addingTimeInterval(4 * 3600 + 300)
+        )
+
+        let mcp = server(temporary)
+
+        // Default excludes archive imports -> 2 sittings, newest first.
+        let defaultResult = try structured(call(mcp, "sessions"))
+        #expect(defaultResult["total"] as? Int == 2)
+        let defaultSessions = try #require(defaultResult["sessions"] as? [[String: Any]])
+        #expect(defaultSessions.count == 2)
+        #expect(defaultSessions[0]["itemCount"] as? Int == 2)
+        #expect(defaultSessions[0]["durationSeconds"] as? Int == 300)
+        let topSites = try #require(defaultSessions[0]["sites"] as? [[String: Any]])
+        #expect(topSites.first?["site"] as? String == "github.com")
+        #expect(topSites.first?["count"] as? Int == 2)
+        #expect(defaultSessions[1]["itemCount"] as? Int == 2)
+        #expect(defaultSessions[1]["durationSeconds"] as? Int == 600)
+
+        // Opt-in archive imports includes the third isolated sitting.
+        let withImports = try structured(call(mcp, "sessions", ["includeArchiveImports": true]))
+        #expect(withImports["total"] as? Int == 3)
+
+        // Site and pagination filtering.
+        let filtered = try structured(call(mcp, "sessions", ["site": "swift.org"]))
+        #expect(filtered["total"] as? Int == 1)
+        let paged = try structured(call(mcp, "sessions", ["limit": 1, "offset": 1]))
+        #expect(paged["total"] as? Int == 2)
+        #expect((paged["sessions"] as? [[String: Any]])?.count == 1)
+
+        // Mutually exclusive reaction and group fails cleanly.
+        let conflict = try errorText(call(mcp, "sessions", ["reaction": like.id.rawValue, "group": "g1"]))
+        #expect(conflict.contains("either reaction or group"))
     }
 }
