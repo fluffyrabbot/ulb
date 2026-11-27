@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+import LikeButtonCore
+@testable import LikeButtonHost
+import Testing
+
+@Suite struct MediaArchiveCoordinatorTests {
+    private static let minimalValidPNG = Data([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82,
+    ])
+
+    private static func makeWorkspace() throws -> (directory: URL, store: ItemStore, settings: HostSettingsStore, queue: PendingMediaQueue, rates: ReactionRateFile) {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-media-queue-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let storeRoot = directory.appending(path: "Store", directoryHint: .isDirectory)
+        let trash = directory.appending(path: "Trash", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let store = ItemStore(rootDirectory: storeRoot) { file in
+            let destination = trash.appending(path: "\(UUID().uuidString)-\(file.lastPathComponent)")
+            try FileManager.default.moveItem(at: file, to: destination)
+            return destination
+        }
+        try store.prepareReactions()
+        let settings = HostSettingsStore(file: directory.appending(path: "settings.json"))
+        let queue = PendingMediaQueue(file: directory.appending(path: "pending-media.json"))
+        let rates = ReactionRateFile(url: directory.appending(path: "rates.json"))
+        return (directory, store, settings, queue, rates)
+    }
+
+    @Test func inlineDownloadFallbackEnqueuesAndCoordinatorUpgradesPlaceholderInPlace() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var count = 0
+            func increment() { lock.withLock { count += 1 } }
+        }
+        let notifications = Counter()
+
+        let failingDispatcher = BrowserRequestDispatcher(
+            store: workspace.store,
+            settings: workspace.settings,
+            downloader: MediaDownloader { _ in nil },
+            rates: workspace.rates,
+            application: SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome"),
+            pendingMediaQueue: workspace.queue,
+            pendingMediaDidChange: { notifications.increment() }
+        )
+
+        let defaultReaction = try #require(workspace.store.reactions().first)
+        let mediaURL = "https://cdn.example.com/art/sketch.png"
+        let pageURL = "https://example.com/gallery"
+        let request = BrowserRequest(
+            version: BrowserRequest.currentVersion,
+            payload: .save(
+                reaction: defaultReaction.id.rawValue,
+                kind: .image,
+                url: mediaURL,
+                title: "Sketch",
+                text: nil,
+                pageURL: pageURL,
+                pageTitle: "Gallery",
+                media: nil
+            )
+        )
+        let reply = await failingDispatcher.dispatch(request)
+        #expect(reply.ok)
+        #expect(reply.saved == "link")
+        #expect(notifications.count == 1)
+
+        let beforeItems = try workspace.store.items()
+        #expect(beforeItems.count == 1)
+        let placeholder = try #require(beforeItems.first)
+        if case .link(let url) = placeholder.payload {
+            #expect(url.absoluteString == mediaURL)
+        } else {
+            Issue.record("Expected link fallback placeholder before drain")
+        }
+        #expect(workspace.queue.jobs().count == 1)
+
+        let changedReactions = Counter()
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { download in
+                #expect(download.url.absoluteString == mediaURL)
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            allowLoopback: false,
+            resolveStore: { _ in workspace.store },
+            onItemsDidChange: { _, _ in changedReactions.increment() }
+        )
+
+        let report = await coordinator.drain()
+        #expect(report.upgradedCount == 1)
+        #expect(report.droppedCount == 0)
+        #expect(report.deferredCount == 0)
+        #expect(report.remainingCount == 0)
+        #expect(changedReactions.count == 1)
+        #expect(workspace.queue.jobs().isEmpty)
+
+        let afterItems = try workspace.store.items()
+        #expect(afterItems.count == 1)
+        let upgraded = try #require(afterItems.first)
+        if case .image = upgraded.payload {
+            // Expected upgraded image
+        } else {
+            Issue.record("Expected placeholder to be upgraded to an image item")
+        }
+        #expect(upgraded.captureDate.unixMilliseconds == placeholder.captureDate.unixMilliseconds)
+        #expect(upgraded.provenance.sourceURL?.absoluteString == mediaURL)
+        #expect(upgraded.provenance.pageURL?.absoluteString == pageURL)
+        #expect(upgraded.provenance.pageTitle == "Gallery")
+        #expect(upgraded.provenance.application?.name == "Google Chrome")
+        #expect(upgraded.provenance.method == .browserExtension)
+    }
+
+    @Test func externalReactionFallbackUpgradesToImageAndPreservesSubjectDeduplication() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        let failingDispatcher = BrowserRequestDispatcher(
+            store: workspace.store,
+            settings: workspace.settings,
+            downloader: MediaDownloader { _ in nil },
+            rates: workspace.rates,
+            application: SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome"),
+            pendingMediaQueue: workspace.queue
+        )
+
+        let postURL = "https://x.com/ada/status/1234567890123456789"
+        let mediaURL = "https://pbs.twimg.com/media/abc123.jpg"
+        let request = BrowserRequest(
+            version: BrowserRequest.currentVersion,
+            payload: .recordExternalReaction(
+                externalReaction: ExternalReaction.likeOnX.rawValue,
+                url: postURL,
+                title: "Ada on X",
+                pageURL: postURL,
+                pageTitle: nil,
+                media: [BrowserRequest.Media(kind: .image, url: mediaURL)],
+                text: "Original post words"
+            )
+        )
+        let reply = await failingDispatcher.dispatch(request)
+        #expect(reply.ok)
+        #expect(reply.saved == "text")
+        #expect(workspace.queue.jobs().count == 1)
+
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { download in
+                #expect(download.externalReaction == .likeOnX)
+                #expect(download.url.absoluteString == mediaURL)
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            allowLoopback: false,
+            resolveStore: { _ in workspace.store }
+        )
+
+        let report = await coordinator.drain()
+        #expect(report.upgradedCount == 1)
+        #expect(report.remainingCount == 0)
+
+        let items = try workspace.store.items()
+        #expect(items.count == 1)
+        let upgraded = try #require(items.first)
+        if case .image = upgraded.payload {
+            // Upgraded from .txt fallback to real image
+        } else {
+            Issue.record("Expected external reaction fallback to upgrade to image")
+        }
+        #expect(upgraded.provenance.externalReaction == ExternalReaction.likeOnX.rawValue)
+        let subject = try #require(ExternalReaction.likeOnX.subject(at: URL(string: postURL)!))
+        #expect(workspace.store.isOnRecord(subject, of: .likeOnX))
+    }
+
+    @Test func skipsUpgradeWhenUserDeletedOrMovedPlaceholder() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        let failingDispatcher = BrowserRequestDispatcher(
+            store: workspace.store,
+            settings: workspace.settings,
+            downloader: MediaDownloader { _ in nil },
+            rates: workspace.rates,
+            application: nil,
+            pendingMediaQueue: workspace.queue
+        )
+
+        let defaultReaction = try #require(workspace.store.reactions().first)
+        _ = await failingDispatcher.dispatch(BrowserRequest(
+            version: BrowserRequest.currentVersion,
+            payload: .save(
+                reaction: defaultReaction.id.rawValue,
+                kind: .image,
+                url: "https://cdn.example.com/deleted.png",
+                title: "Deleted",
+                text: nil,
+                pageURL: "https://example.com/",
+                pageTitle: nil,
+                media: nil
+            )
+        ))
+        let placeholder = try #require(try workspace.store.items().first)
+        _ = try workspace.store.remove(placeholder)
+
+        final class FetchSpy: @unchecked Sendable {
+            private let lock = NSLock()
+            var called = false
+            func mark() { lock.withLock { called = true } }
+        }
+        let spy = FetchSpy()
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { _ in
+                spy.mark()
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            allowLoopback: false,
+            resolveStore: { _ in workspace.store }
+        )
+
+        let report = await coordinator.drain()
+        #expect(report.upgradedCount == 0)
+        #expect(report.droppedCount == 1)
+        #expect(report.remainingCount == 0)
+        #expect(!spy.called)
+        #expect(try workspace.store.items().isEmpty)
+    }
+
+    @Test func tamperedQueueUrlsFailClosedBeforeDownloadAttempt() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        let like = try #require(workspace.store.reactions().first)
+        let placeholder = try workspace.store.save(
+            Capture(content: .link(URL(string: "https://example.com/placeholder")!)),
+            reaction: like,
+            method: .browserExtension
+        )
+
+        let now = Date()
+        let ssrfJob = PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: like.id,
+            placeholderItemIdentifier: placeholder.id,
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [
+                PendingMediaJob.Download(mediaRawValue: "image", url: URL(string: "http://127.0.0.1/secret.png")!),
+                PendingMediaJob.Download(mediaRawValue: "image", url: URL(string: "http://169.254.169.254/latest/meta-data")!),
+                PendingMediaJob.Download(mediaRawValue: "image", url: URL(string: "file:///etc/passwd")!),
+            ],
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        )
+        try workspace.queue.enqueue(ssrfJob, now: now)
+
+        let xReaction = try workspace.store.ensureReactionFolder(holding: .likeOnX)
+        let xPlaceholder = try workspace.store.save(
+            Capture(content: .link(URL(string: "https://x.com/ada/status/999")!)),
+            reaction: xReaction,
+            method: .externalReaction,
+            externalReaction: .likeOnX
+        )
+        let offCdnJob = PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: xReaction.id,
+            placeholderItemIdentifier: xPlaceholder.id,
+            captureDateMilliseconds: xPlaceholder.captureDate.unixMilliseconds,
+            method: .externalReaction,
+            externalReactionRawValue: ExternalReaction.likeOnX.rawValue,
+            subjectURL: URL(string: "https://x.com/ada/status/999")!,
+            downloads: [
+                PendingMediaJob.Download(
+                    mediaRawValue: "image",
+                    url: URL(string: "https://evil.example.com/not-twimg.jpg")!,
+                    externalReactionRawValue: ExternalReaction.likeOnX.rawValue
+                ),
+            ],
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        )
+        try workspace.queue.enqueue(offCdnJob, now: now)
+
+        final class FetchSpy: @unchecked Sendable {
+            private let lock = NSLock()
+            var called = false
+            func mark() { lock.withLock { called = true } }
+        }
+        let spy = FetchSpy()
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { _ in
+                spy.mark()
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            allowLoopback: false,
+            resolveStore: { _ in workspace.store }
+        )
+
+        let report = await coordinator.drain(now: now)
+        #expect(!spy.called)
+        #expect(report.upgradedCount == 0)
+        #expect(report.droppedCount == 2)
+        #expect(report.remainingCount == 0)
+    }
+
+    @Test func repeatedFailuresBackOffAndEvictAfterMaximumAttemptsAndCorruptFileRecovers() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        try Data("not valid json {{{".utf8).write(to: workspace.queue.file)
+        #expect(workspace.queue.jobs().isEmpty)
+
+        let like = try #require(workspace.store.reactions().first)
+        let placeholder = try workspace.store.save(
+            Capture(content: .link(URL(string: "https://cdn.example.com/flaky.png")!)),
+            reaction: like,
+            method: .browserExtension
+        )
+
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        let job = PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: like.id,
+            placeholderItemIdentifier: placeholder.id,
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [
+                PendingMediaJob.Download(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/flaky.png")!),
+            ],
+            enqueuedAtMilliseconds: start.unixMilliseconds
+        )
+        try workspace.queue.enqueue(job, now: start)
+
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { _ in nil },
+            allowLoopback: false,
+            resolveStore: { _ in workspace.store }
+        )
+
+        // Attempt 1 fails -> deferred by 15 seconds.
+        let r1 = await coordinator.drain(now: start)
+        #expect(r1.deferredCount == 1)
+        #expect(r1.remainingCount == 1)
+        // Too early -> not due yet.
+        let rEarly = await coordinator.drain(now: start.addingTimeInterval(5))
+        #expect(rEarly.deferredCount == 0)
+        #expect(rEarly.remainingCount == 1)
+
+        // Attempt 2 fails -> deferred by 60 seconds.
+        let t2 = start.addingTimeInterval(20)
+        let r2 = await coordinator.drain(now: t2)
+        #expect(r2.deferredCount == 1)
+        #expect(r2.remainingCount == 1)
+
+        // Attempt 3 fails -> hits maximumAttempts (3) and is evicted cleanly.
+        let t3 = t2.addingTimeInterval(65)
+        let r3 = await coordinator.drain(now: t3)
+        #expect(r3.droppedCount == 1)
+        #expect(r3.remainingCount == 0)
+        #expect(workspace.queue.jobs().isEmpty)
+    }
+
+    @Test func headlessDrainMediaCommandRecognizesArgumentAndReportsInvalidOptions() async throws {
+        #expect(HeadlessCommand.isRequested(in: ["like-button-host", "drain-media"]))
+        #expect(HeadlessCommand.isDrainMediaNamed(in: ["like-button-host", "drain-media"]))
+
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+
+        let errorPipe = Pipe()
+        let badUsageStatus = await HeadlessCommand.runIfRequested(
+            arguments: ["like-button-host", "drain-media", "--unexpected"],
+            host: NativeMessagingHost.live(storeDirectory: workspace.store.rootDirectory, settings: workspace.settings),
+            storeDirectory: { (workspace.store.rootDirectory, false) },
+            input: .nullDevice,
+            output: .nullDevice,
+            errorOutput: errorPipe.fileHandleForWriting
+        )
+        try errorPipe.fileHandleForWriting.close()
+        let usageText = String(decoding: errorPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(badUsageStatus == 64)
+        #expect(usageText.contains("drain-media"))
+
+        let missingPipe = Pipe()
+        let missingDir = workspace.directory.appending(path: "DoesNotExist", directoryHint: .isDirectory)
+        let missingStatus = await HeadlessCommand.runIfRequested(
+            arguments: ["like-button-host", "drain-media", "--store", missingDir.path(percentEncoded: false)],
+            host: NativeMessagingHost.live(storeDirectory: workspace.store.rootDirectory, settings: workspace.settings),
+            storeDirectory: { (workspace.store.rootDirectory, false) },
+            input: .nullDevice,
+            output: .nullDevice,
+            errorOutput: missingPipe.fileHandleForWriting
+        )
+        try missingPipe.fileHandleForWriting.close()
+        #expect(missingStatus == 1)
+    }
+}

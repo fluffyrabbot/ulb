@@ -19,7 +19,8 @@ final class HostAnnouncements {
         onBrowserDidConnect: @escaping @MainActor () -> Void = {},
         onSettingsDidChange: @escaping @MainActor () -> Void = {},
         onPageCopy: @escaping @MainActor (PageCopy) -> Void = { _ in },
-        onReactionRatesDidChange: @escaping @MainActor () -> Void = {}
+        onReactionRatesDidChange: @escaping @MainActor () -> Void = {},
+        onPendingMediaDidChange: @escaping @MainActor () -> Void = {}
     ) {
         self.notificationCenter = notificationCenter
 
@@ -76,6 +77,16 @@ final class HostAnnouncements {
                 Self.deliverOnMain(onReactionRatesDidChange)
             }
         )
+
+        observers.append(
+            notificationCenter.addObserver(
+                forName: NativeMessagingHost.pendingMediaDidChangeNotification, object: nil, queue: nil
+            ) { notification in
+                let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
+                guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
+                Self.deliverOnMain(onPendingMediaDidChange)
+            }
+        )
     }
 
     convenience init(
@@ -101,6 +112,9 @@ final class HostAnnouncements {
             },
             onReactionRatesDidChange: { [weak parts] in
                 parts?.reactionRatesDidChangeElsewhere()
+            },
+            onPendingMediaDidChange: { [weak parts] in
+                parts?.drainPendingMedia()
             }
         )
     }

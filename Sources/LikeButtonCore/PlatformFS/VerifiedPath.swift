@@ -11,13 +11,13 @@ import Musl
 import CWindowsSystem
 #endif
 
-enum VerifiedPath {
-    static func isComponent(_ name: String) -> Bool {
+package enum VerifiedPath {
+    package static func isComponent(_ name: String) -> Bool {
         !name.isEmpty && name != "." && name != ".." && !name.contains("/")
             && !name.contains("\\") && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
 
-    static func validate(_ url: URL) throws {
+    package static func validate(_ url: URL) throws {
         guard url.isFileURL, ["", "localhost"].contains(url.host()?.lowercased() ?? ""),
               !url.pathComponents.contains(".."), !url.pathComponents.contains("."),
               !url.path(percentEncoded: false).unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
@@ -83,7 +83,7 @@ enum VerifiedPath {
     }
     #endif
 
-    static func ensureDirectory(_ url: URL, create: Bool = false) throws {
+    package static func ensureDirectory(_ url: URL, create: Bool = false) throws {
         #if os(Windows)
         try validate(url)
         guard url.withWindowsPath({ windows_ensure_directory($0, create ? 1 : 0) }) != 0 else { throw CocoaError(.fileReadInvalidFileName) }
@@ -107,7 +107,7 @@ enum VerifiedPath {
         #endif
     }
 
-    static func write(_ data: Data, to url: URL) throws {
+    package static func write(_ data: Data, to url: URL) throws {
         try validate(url)
         #if os(Windows)
         try ensureDirectory(url.deletingLastPathComponent())
@@ -293,7 +293,7 @@ enum VerifiedPath {
         #endif
     }
 
-    static func data(_ url: URL, limit: Int) throws -> Data {
+    package static func data(_ url: URL, limit: Int) throws -> Data {
         let data = try prefix(url, count: limit + 1)
         guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
         return data

@@ -32,6 +32,10 @@ package struct NativeMessagingHost: Sendable {
     /// Posted to other processes when a browser reports a copy made on a page, with
     /// the copy (see `PageCopy.userInfo`).
     package static let pageCopyNotification = Notification.Name("com.memorysynchub.universal-like-button.page-copy")
+    /// Posted to other processes when the host enqueues a deferred background media upgrade.
+    package static let pendingMediaDidChangeNotification = Notification.Name(
+        "com.memorysynchub.universal-like-button.pending-media-did-change"
+    )
 
     /// What the notification carries: the reaction used and the store written to, so an
     /// application showing a different store ignores it.
@@ -112,7 +116,9 @@ package struct NativeMessagingHost: Sendable {
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
-        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
+        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture,
+        pendingMediaQueue: @escaping @Sendable (URL) -> PendingMediaQueue? = { _ in nil },
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
     ) {
         self.dispatcher = BrowserRequestDispatcher(
             resolveStore: resolveStoreWithSettings,
@@ -127,7 +133,9 @@ package struct NativeMessagingHost: Sendable {
             application: application,
             itemsDidChange: itemsDidChange,
             browserDidConnect: browserDidConnect,
-            picture: picture
+            picture: picture,
+            pendingMediaQueue: pendingMediaQueue,
+            pendingMediaDidChange: pendingMediaDidChange
         )
     }
 
@@ -213,7 +221,9 @@ package struct NativeMessagingHost: Sendable {
             application: parentApplication(),
             itemsDidChange: { directory, reaction in announceItemChange(reaction, in: directory) },
             browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
-            picture: picture
+            picture: picture,
+            pendingMediaQueue: { PendingMediaQueue.defaultQueue(for: $0) },
+            pendingMediaDidChange: pendingMediaAnnouncement(for: settings.file)
         )
     }
 
@@ -291,6 +301,22 @@ package struct NativeMessagingHost: Sendable {
         }
         #else
         return { _ in }
+        #endif
+    }
+
+    static func pendingMediaAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
+        #if os(macOS)
+        let path = HostSettingsStore.comparablePath(of: settingsFile)
+        return {
+            DistributedNotificationCenter.default().postNotificationName(
+                pendingMediaDidChangeNotification,
+                object: nil,
+                userInfo: [settingsFileNotificationKey: path],
+                deliverImmediately: true
+            )
+        }
+        #else
+        return {}
         #endif
     }
 

@@ -8,27 +8,35 @@ import LikeButtonCore
 import SafeFetch
 
 /// What a fetch produced.
-enum DownloadedMedia: Sendable, Equatable {
+package enum DownloadedMedia: Sendable, Equatable {
     case image(Data, typeIdentifier: String)
     /// A video file alone in a temporary directory, which whoever receives it removes.
     case video(file: URL)
 }
 
 /// Fetches an image or video the browser extension named by address.
-struct MediaDownloader: Sendable {
-    static let maximumImageSize = 50 * 1024 * 1024
-    static let maximumSVGSize = 5 * 1024 * 1024
-    static let maximumVideoSize = 250 * 1024 * 1024
-    static let allowLoopbackEnvironmentKey = "LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS"
+package struct MediaDownloader: Sendable {
+    package static let maximumImageSize = 50 * 1024 * 1024
+    package static let maximumSVGSize = 5 * 1024 * 1024
+    package static let maximumVideoSize = 250 * 1024 * 1024
+    package static let allowLoopbackEnvironmentKey = "LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS"
 
     /// The fetched content, or `nil` when the address does not yield an image or video
     /// of acceptable size in time.
-    var fetch: @Sendable (BrowserMediaDownload) async -> DownloadedMedia?
+    package var fetch: @Sendable (BrowserMediaDownload) async -> DownloadedMedia?
+
+    package init(fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia?) {
+        self.fetch = fetch
+    }
 
     /// The whole fetch must end well inside the half minute a browser keeps an idle
     /// extension worker alive. The browser kills this process outright when the worker
     /// goes, so a fetch still running then would store nothing and say nothing.
-    static let totalTimeout: TimeInterval = 20
+    package static let totalTimeout: TimeInterval = 20
+
+    /// Extended timeout for detached app- or CLI-owned background media upgrades that
+    /// run outside the browser's native-messaging lifecycle.
+    package static let backgroundTimeout: TimeInterval = 120
 
     static func maximumSize(of media: BrowserMedia) -> Int {
         switch media {
@@ -37,14 +45,31 @@ struct MediaDownloader: Sendable {
         }
     }
 
-    static let live = MediaDownloader { download in
-        await downloadLive(download, allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1")
+    package static let live = MediaDownloader { download in
+        await downloadLive(
+            download,
+            allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
+            timeout: totalTimeout
+        )
     }
 
-    static func downloadLive(_ download: BrowserMediaDownload, allowLoopback: Bool) async -> DownloadedMedia? {
+    package static let background = MediaDownloader { download in
+        await downloadLive(
+            download,
+            allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
+            timeout: backgroundTimeout
+        )
+    }
+
+    static func downloadLive(
+        _ download: BrowserMediaDownload,
+        allowLoopback: Bool,
+        timeout: TimeInterval = totalTimeout
+    ) async -> DownloadedMedia? {
         await downloadLive(
             download,
             allowLoopback: allowLoopback,
+            timeout: timeout,
             resolveAddresses: SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
             executeHop: nil
         )
@@ -54,6 +79,7 @@ struct MediaDownloader: Sendable {
         _ download: BrowserMediaDownload,
         allowLoopback: Bool,
         temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+        timeout: TimeInterval = totalTimeout,
         resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
         executeHop: SafeHTTPTransport.HopExecutor? = nil
     ) async -> DownloadedMedia? {
@@ -85,7 +111,7 @@ struct MediaDownloader: Sendable {
             media: download.media,
             maximumBytes: Int64(maximumSize),
             maximumRedirects: 5,
-            timeout: totalTimeout,
+            timeout: timeout,
             acceptEncodingIdentity: true,
             initialReferer: download.referrer,
             redirectReferer: { nextURL in ReferrerPolicy.referrer(for: nextURL, from: download.pageURL) },

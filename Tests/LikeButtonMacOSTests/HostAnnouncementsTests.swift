@@ -16,6 +16,7 @@ import Testing
         var settingsChangeCount = 0
         var pageCopies: [PageCopy] = []
         var ratesChangeCount = 0
+        var pendingMediaChangeCount = 0
 
         let announcements = HostAnnouncements(
             notificationCenter: center,
@@ -24,7 +25,8 @@ import Testing
             onBrowserDidConnect: { browserConnectCount += 1 },
             onSettingsDidChange: { settingsChangeCount += 1 },
             onPageCopy: { pageCopies.append($0) },
-            onReactionRatesDidChange: { ratesChangeCount += 1 }
+            onReactionRatesDidChange: { ratesChangeCount += 1 },
+            onPendingMediaDidChange: { pendingMediaChangeCount += 1 }
         )
 
         center.post(
@@ -80,9 +82,29 @@ import Testing
         center.post(name: NativeMessagingHost.reactionRatesDidChangeNotification, object: nil)
         #expect(ratesChangeCount == 1)
 
+        center.post(
+            name: NativeMessagingHost.pendingMediaDidChangeNotification,
+            object: nil,
+            userInfo: [NativeMessagingHost.settingsFileNotificationKey: otherSettingsPath]
+        )
+        #expect(pendingMediaChangeCount == 0)
+
+        center.post(
+            name: NativeMessagingHost.pendingMediaDidChangeNotification,
+            object: nil,
+            userInfo: [NativeMessagingHost.settingsFileNotificationKey: activeSettingsPath]
+        )
+        #expect(pendingMediaChangeCount == 1)
+
         announcements.stop()
         center.post(name: NativeMessagingHost.reactionRatesDidChangeNotification, object: nil)
         #expect(ratesChangeCount == 1)
+        center.post(
+            name: NativeMessagingHost.pendingMediaDidChangeNotification,
+            object: nil,
+            userInfo: [NativeMessagingHost.settingsFileNotificationKey: activeSettingsPath]
+        )
+        #expect(pendingMediaChangeCount == 1)
     }
 
     @Test func whatTheHostAnnouncesReachesTheApplicationsOwnParts() throws {

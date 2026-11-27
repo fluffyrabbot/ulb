@@ -30,6 +30,8 @@ package struct BrowserRequestDispatcher: Sendable {
     let itemsDidChange: @Sendable (URL, Reaction) -> Void
     let browserDidConnect: @Sendable (SourceApplication?) -> Void
     let picture: @Sendable (URL) -> Data?
+    let pendingMediaQueue: @Sendable (URL) -> PendingMediaQueue?
+    let pendingMediaDidChange: @Sendable () -> Void
 
     init(
         resolveStore: @escaping @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool),
@@ -44,7 +46,9 @@ package struct BrowserRequestDispatcher: Sendable {
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
-        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture
+        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
+        pendingMediaQueue: @escaping @Sendable (URL) -> PendingMediaQueue? = { _ in nil },
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
     ) {
         self.resolveStore = resolveStore
         self.settings = settings
@@ -59,6 +63,8 @@ package struct BrowserRequestDispatcher: Sendable {
         self.itemsDidChange = itemsDidChange
         self.browserDidConnect = browserDidConnect
         self.picture = picture
+        self.pendingMediaQueue = pendingMediaQueue
+        self.pendingMediaDidChange = pendingMediaDidChange
     }
 
     init(
@@ -75,7 +81,9 @@ package struct BrowserRequestDispatcher: Sendable {
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (Reaction) -> Void = { _ in },
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
-        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture
+        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
+        pendingMediaQueue: PendingMediaQueue? = nil,
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
     ) {
         self.init(
             resolveStore: { _ in (store, isStoreMissing) },
@@ -90,7 +98,9 @@ package struct BrowserRequestDispatcher: Sendable {
             application: application,
             itemsDidChange: { _, reaction in itemsDidChange(reaction) },
             browserDidConnect: browserDidConnect,
-            picture: picture
+            picture: picture,
+            pendingMediaQueue: { _ in pendingMediaQueue },
+            pendingMediaDidChange: pendingMediaDidChange
         )
     }
 
@@ -108,7 +118,9 @@ package struct BrowserRequestDispatcher: Sendable {
         ratesDidChange: @escaping @Sendable () -> Void = {},
         itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void = { _, _ in },
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
-        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture
+        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
+        pendingMediaQueue: (@Sendable (URL) -> PendingMediaQueue?)? = nil,
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
     ) -> BrowserRequestDispatcher {
         let storeResolver: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
         if let resolveStore {
@@ -143,7 +155,9 @@ package struct BrowserRequestDispatcher: Sendable {
             application: application,
             itemsDidChange: itemsDidChange,
             browserDidConnect: browserDidConnect,
-            picture: picture
+            picture: picture,
+            pendingMediaQueue: pendingMediaQueue ?? { PendingMediaQueue.defaultQueue(for: $0) },
+            pendingMediaDidChange: pendingMediaDidChange
         )
     }
 
@@ -503,7 +517,9 @@ package struct BrowserRequestDispatcher: Sendable {
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
         defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
+        var attemptedMediaDownloads = false
         if !event.media.isEmpty, !store.isOnRecord(event.subject, of: event.externalReaction) {
+            attemptedMediaDownloads = true
             let fetched = await fetchMedia(event.media)
             for (download, result) in zip(event.media, fetched) {
                 switch result {
@@ -518,13 +534,30 @@ package struct BrowserRequestDispatcher: Sendable {
                 }
             }
         }
+        let allDownloadsFailed = attemptedMediaDownloads && copies.isEmpty
         if copies.isEmpty, let words = event.words { copies = [.words(words)] }
         let items = try store.record(
             event.externalReaction, givenTo: event.subject, title: event.title,
             pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
         )
         guard let first = items.first else { return BrowserReply(ok: true) }
-        if let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
+        if let reaction = store.reaction(holding: event.externalReaction) {
+            if allDownloadsFailed {
+                enqueuePendingMedia(
+                    store: store,
+                    reaction: reaction,
+                    placeholder: first,
+                    method: .externalReaction,
+                    externalReaction: event.externalReaction,
+                    subjectURL: event.subject.address,
+                    title: event.title,
+                    pageURL: event.pageURL,
+                    pageTitle: event.pageTitle,
+                    downloads: event.media
+                )
+            }
+            itemsDidChange(store.rootDirectory, reaction)
+        }
         return BrowserReply(ok: true, saved: Self.stored(first.payload))
     }
 
@@ -550,6 +583,7 @@ package struct BrowserRequestDispatcher: Sendable {
         defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
 
         let captures: [Capture]
+        var failedDownloads: [BrowserMediaDownload] = []
         switch plan {
         case .capture(let planned):
             captures = [planned]
@@ -561,6 +595,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 downloadDirectories.append(file.deletingLastPathComponent())
                 captures = [download.capture(file: file)]
             case nil:
+                failedDownloads = [download]
                 captures = [download.fallback]
             }
         case .post(let post):
@@ -580,6 +615,9 @@ package struct BrowserRequestDispatcher: Sendable {
                 }
             }
             if postCaptures.isEmpty {
+                if !post.media.isEmpty {
+                    failedDownloads = post.media
+                }
                 if let text = post.text {
                     postCaptures.append(Capture(
                         content: .text(text),
@@ -607,7 +645,58 @@ package struct BrowserRequestDispatcher: Sendable {
             let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application, date: date)
             savedItems.append(item)
         }
+        if !failedDownloads.isEmpty, let placeholder = savedItems.first {
+            enqueuePendingMedia(
+                store: store,
+                reaction: reaction,
+                placeholder: placeholder,
+                method: .browserExtension,
+                externalReaction: nil,
+                subjectURL: nil,
+                title: failedDownloads.first?.title,
+                pageURL: failedDownloads.first?.pageURL,
+                pageTitle: failedDownloads.first?.pageTitle,
+                downloads: failedDownloads
+            )
+        }
         itemsDidChange(store.rootDirectory, reaction)
         return BrowserReply(ok: true, saved: savedItems.first.map { Self.stored($0.payload) })
+    }
+
+    private func enqueuePendingMedia(
+        store: ItemStore,
+        reaction: Reaction,
+        placeholder: Item,
+        method: Provenance.Method,
+        externalReaction: ExternalReaction?,
+        subjectURL: URL?,
+        title: String?,
+        pageURL: URL?,
+        pageTitle: String?,
+        downloads: [BrowserMediaDownload]
+    ) {
+        guard !downloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return }
+        let now = Date()
+        let job = PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: store.rootDirectory),
+            reactionIdentifier: reaction.id,
+            placeholderItemIdentifier: placeholder.id,
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: method,
+            externalReactionRawValue: externalReaction?.rawValue,
+            subjectURL: subjectURL,
+            title: title,
+            pageURL: pageURL,
+            pageTitle: pageTitle,
+            application: application,
+            downloads: downloads.map(PendingMediaJob.Download.init),
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        )
+        do {
+            try queue.enqueue(job, now: now)
+            pendingMediaDidChange()
+        } catch {
+            HostLog.error("Enqueueing deferred media upgrade failed: \(String(describing: error))")
+        }
     }
 }

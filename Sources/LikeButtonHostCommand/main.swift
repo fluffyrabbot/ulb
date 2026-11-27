@@ -20,7 +20,6 @@ if let status = await HeadlessCommand.runIfRequested(
     arguments: arguments,
     programName: "like-button-host",
     host: NativeMessagingHost.live(
-        resolveStore: { (ItemStore(rootDirectory: settings.resolvedStoreDirectory()), false) },
         settings: settings,
         supportsClipboardOrigin: false
     ),
@@ -80,6 +79,7 @@ default:
         Usage: like-button-host uninstall
           Removes the native messaging host manifests and registry keys installed by `install`.
         \(StoreCommand.usage(programName: "like-button-host"))
+        \(HeadlessCommand.drainMediaUsage(programName: "like-button-host"))
         """)
     exit(64)
 }

@@ -211,7 +211,7 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         case words(String)
 
         /// The capture that files this: titled as the subject is, on the subject's own page.
-        func capture(of subject: Subject, titled title: String?) -> Capture {
+        package func capture(of subject: Subject, titled title: String?) -> Capture {
             switch self {
             case .image(let data, let typeIdentifier, let address):
                 Capture(content: .image(data, typeIdentifier: typeIdentifier), sourceURL: address, title: title, pageURL: subject.address)

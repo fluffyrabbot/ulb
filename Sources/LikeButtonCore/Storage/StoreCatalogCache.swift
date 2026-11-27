@@ -59,7 +59,7 @@ public enum StoreCatalogCache: Sendable {
         return hex64(first) + hex64(second)
     }
 
-    private static func isTemporaryDirectoryPath(_ path: String, environment: [String: String]) -> Bool {
+    package static func isTemporaryDirectoryPath(_ path: String, environment: [String: String]) -> Bool {
         var prefixes: [String] = []
         let tempURL = FileManager.default.temporaryDirectory
         prefixes.append(StoreLocation.comparablePath(of: tempURL))

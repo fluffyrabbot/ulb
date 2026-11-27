@@ -44,6 +44,7 @@ final class ApplicationParts {
     /// Reloads the history whenever anything under the store's folder changes.
     private var storeWatcher: StoreWatcher?
     private var storeCoordinator: StoreCoordinator?
+    private var mediaArchiveCoordinator: MediaArchiveCoordinator?
 
     init(
         storeDirectory: URL,
@@ -131,12 +132,34 @@ final class ApplicationParts {
             self.requestStoreReload(preparing: true)
         }
         if storeWatcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
+        if let queue = PendingMediaQueue.defaultQueue(for: store.rootDirectory) {
+            let coordinator = MediaArchiveCoordinator(
+                queue: queue,
+                downloader: .background,
+                onItemsDidChange: { [weak self] directory, reaction in
+                    let storePath = NativeMessagingHost.storePath(of: directory)
+                    Task { @MainActor [weak self] in
+                        self?.itemsDidChangeElsewhere(
+                            NativeMessagingHost.Announcement(reactionIdentifier: reaction.id, storePath: storePath)
+                        )
+                    }
+                }
+            )
+            mediaArchiveCoordinator = coordinator
+            let activeStorePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+            Task {
+                await coordinator.requestDrain(storePath: activeStorePath)
+            }
+        } else {
+            mediaArchiveCoordinator = nil
+        }
     }
 
     /// Switches the running application in-process to `directory` without relaunching.
     func switchStore(to directory: URL) {
         storeWatcher?.stop()
         storeWatcher = nil
+        mediaArchiveCoordinator = nil
         let previousCoordinator = storeCoordinator
         storeCoordinator = nil
         let indexing = capabilities.indexing
@@ -213,6 +236,15 @@ final class ApplicationParts {
         readRates?.reload()
     }
 
+    /// Triggers an asynchronous drain of any deferred browser media upgrades for the active store.
+    func drainPendingMedia() {
+        guard let coordinator = mediaArchiveCoordinator else { return }
+        let activeStorePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        Task {
+            await coordinator.requestDrain(storePath: activeStorePath)
+        }
+    }
+
     func refreshStaleRegistration() {
         guard let executablePath = Bundle.main.executablePath else { return }
         do {
@@ -252,6 +284,7 @@ final class ApplicationParts {
         clipboardOrigin.stop()
         storeWatcher?.stop()
         storeWatcher = nil
+        mediaArchiveCoordinator = nil
         let indexing = capabilities.indexing
         Task { await indexing.stop() }
         let coordinator = storeCoordinator
