@@ -216,24 +216,33 @@ import Testing
             let bitmap = try await render(isolatedHistory, size: NSSize(width: 320, height: 340), named: named)
             let cgImage = try #require(bitmap.cgImage)
             let scale = max(1, Int((Double(cgImage.width) / 320.0).rounded()))
-            let cropRect = CGRect(x: 20 * scale, y: 0, width: 120 * scale, height: cgImage.height)
+            let cropRect = CGRect(
+                x: 20 * scale,
+                y: 0,
+                width: 120 * scale,
+                height: min(cgImage.height, 180 * scale)
+            )
             let cropped = try #require(cgImage.cropping(to: cropRect))
             let bytesPerRow = cropped.width * 4
             var pixels = [UInt8](repeating: 0, count: bytesPerRow * cropped.height)
-            let context = try #require(CGContext(
-                data: &pixels,
-                width: cropped.width,
-                height: cropped.height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+            try pixels.withUnsafeMutableBytes { rawBuffer in
+                let context = try #require(CGContext(
+                    data: rawBuffer.baseAddress,
+                    width: cropped.width,
+                    height: cropped.height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: bytesPerRow,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+            }
             return Data(pixels)
         }
         let titleRegionA = try await leadingTitlePixels(title: "Alpha Coat Title", named: "product-list-diff-a")
+        let titleRegionA2 = try await leadingTitlePixels(title: "Alpha Coat Title", named: "product-list-diff-a2")
         let titleRegionB = try await leadingTitlePixels(title: "Omega Lamp Title", named: "product-list-diff-b")
+        #expect(titleRegionA == titleRegionA2)
         #expect(titleRegionA != titleRegionB)
 
         // Review rendering with product metadata strip (770x520 and narrow 430x380 with 9 reactions).

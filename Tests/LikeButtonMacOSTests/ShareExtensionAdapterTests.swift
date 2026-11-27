@@ -275,17 +275,19 @@ import UniformTypeIdentifiers
         #expect(hungProvider.dataRepresentationCallCount == 1)
         #expect(hungProvider.fallbackLoadItemCount == 0)
 
-        // 4b. Oversized Progress.fileTotalCount cancels immediately without calling fallback or allocating image data,
-        // while non-byte progress units (e.g. totalUnitCount = 100 or arbitrary percent scale) do not trigger false cancellation.
+        // 4b. Oversized .file byte count (fileTotalCount == 1, totalUnitCount > limit) and delayed KVO byte-count growth
+        // cancel immediately without calling fallback, while non-.file arbitrary unit scales do not trigger false cancellation.
         final class ProgressQuotaProvider: NSItemProvider, @unchecked Sendable {
             let progress: Progress
             var fallbackLoadItemCount = 0
             private let responseData: Data?
 
-            init(fileTotalCount: Int?, totalUnitCount: Int64, responseData: Data? = nil) {
+            init(kind: ProgressKind?, fileTotalCount: Int?, totalUnitCount: Int64, responseData: Data? = nil) {
                 let p = Progress(totalUnitCount: totalUnitCount)
+                if let kind {
+                    p.kind = kind
+                }
                 if let fileTotalCount {
-                    p.kind = .file
                     p.fileTotalCount = fileTotalCount
                 }
                 self.progress = p
@@ -307,7 +309,8 @@ import UniformTypeIdentifiers
             }
         }
         let quotaProvider = ProgressQuotaProvider(
-            fileTotalCount: ShareExtensionAdapter.maximumImageBytes + 4096,
+            kind: .file,
+            fileTotalCount: 1,
             totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 4096)
         )
         let quotaItem = NSExtensionItem()
@@ -315,10 +318,28 @@ import UniformTypeIdentifiers
         let quotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [quotaItem], providerLoadTimeout: .seconds(5))
         defer { quotaBatch.cleanup() }
         #expect(quotaBatch.payloads.isEmpty)
+        #expect(quotaBatch.rejectedCount == 1)
+        #expect(quotaBatch.firstRejection == .payloadTooLarge)
         #expect(quotaProvider.progress.isCancelled)
         #expect(quotaProvider.fallbackLoadItemCount == 0)
 
+        let delayedQuotaProvider = ProgressQuotaProvider(kind: .file, fileTotalCount: 1, totalUnitCount: 0)
+        let delayedQuotaItem = NSExtensionItem()
+        delayedQuotaItem.attachments = [delayedQuotaProvider]
+        Task {
+            try? await Task.sleep(for: .milliseconds(25))
+            delayedQuotaProvider.progress.totalUnitCount = Int64(ShareExtensionAdapter.maximumImageBytes + 8192)
+        }
+        let delayedQuotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [delayedQuotaItem], providerLoadTimeout: .seconds(5))
+        defer { delayedQuotaBatch.cleanup() }
+        #expect(delayedQuotaBatch.payloads.isEmpty)
+        #expect(delayedQuotaBatch.rejectedCount == 1)
+        #expect(delayedQuotaBatch.firstRejection == .payloadTooLarge)
+        #expect(delayedQuotaProvider.progress.isCancelled)
+        #expect(delayedQuotaProvider.fallbackLoadItemCount == 0)
+
         let unitScaleProvider = ProgressQuotaProvider(
+            kind: nil,
             fileTotalCount: nil,
             totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 9999),
             responseData: imageData(.png)
@@ -330,18 +351,22 @@ import UniformTypeIdentifiers
         #expect(unitScaleBatch.payloads.first?.image != nil)
         #expect(!unitScaleProvider.progress.isCancelled)
 
-        // 5. Two independent URL providers inside one NSExtensionItem preserve both URLs and deduplicate repeated second URLs.
-        let secondURL = try #require(URL(string: "https://shop.example/products/second"))
-        let dualURLItem = NSExtensionItem()
-        dualURLItem.attachments = [
-            NSItemProvider(object: try #require(URL(string: "https://shop.example/products/first")) as NSURL),
-            NSItemProvider(object: secondURL as NSURL),
-            NSItemProvider(object: secondURL as NSURL),
+        // 5. Two independent URL providers stay distinct, and a duplicate URL carrying media attaches to its matching URL payload.
+        let urlA = try #require(URL(string: "https://shop.example/products/first"))
+        let urlB = try #require(URL(string: "https://shop.example/products/second"))
+        let duplicateMediaItem = NSExtensionItem()
+        duplicateMediaItem.attachments = [
+            NSItemProvider(object: urlA as NSURL),
+            NSItemProvider(object: urlB as NSURL),
+            MultiRepProvider(webURL: urlB, pngData: imageData(.png)),
         ]
-        let dualBatch = await ShareExtensionAdapter.stagedPayloads(from: [dualURLItem])
+        let dualBatch = await ShareExtensionAdapter.stagedPayloads(from: [duplicateMediaItem])
         defer { dualBatch.cleanup() }
         #expect(dualBatch.payloads.count == 2)
-        #expect(dualBatch.payloads.map(\.urls.first?.path) == ["/products/first", "/products/second"])
+        #expect(dualBatch.payloads[0].urls == [urlA])
+        #expect(dualBatch.payloads[0].image == nil)
+        #expect(dualBatch.payloads[1].urls == [urlB])
+        #expect(dualBatch.payloads[1].image != nil)
 
         // Title-only items are never admitted as standalone payloads, and non-normalizable payloads count as failures in saveBatch.
         let titleOnlyItem = NSExtensionItem()
@@ -352,7 +377,8 @@ import UniformTypeIdentifiers
 
         var emptyPayloadBatch = await ShareExtensionAdapter.stagedPayloads(from: [])
         emptyPayloadBatch.payloads = [SharePayload()]
-        let emptyOutcome = await ShareExtensionAdapter.saveBatch(emptyPayloadBatch, reaction: like, in: try TemporaryStore().store)
+        let emptyStore = try TemporaryStore()
+        let emptyOutcome = await ShareExtensionAdapter.saveBatch(emptyPayloadBatch, reaction: like, in: emptyStore.store)
         #expect(emptyOutcome.savedItems.isEmpty)
         #expect(emptyOutcome.failedCount == 1)
         #expect(emptyOutcome.firstError != nil)
@@ -396,7 +422,7 @@ import UniformTypeIdentifiers
         #endif
     }
 
-    @Test func registeredSaveFromServiceSelectorSavesSynchronouslyAndReportsEmptyPasteboardError() throws {
+    @Test func registeredSaveFromServiceSelectorSavesSynchronouslyAndReportsEmptyPasteboardError() async throws {
         let temporary = try TemporaryStore()
         let (preferences, removePreferences) = try temporaryPreferences()
         defer { removePreferences() }
@@ -407,6 +433,8 @@ import UniformTypeIdentifiers
             preferences: preferences
         )
         let windows = ApplicationWindows(parts: parts)
+        var reportedFailures: [SaveFailure] = []
+        windows.presentSaveFailure = { reportedFailures.append($0) }
         let controller = ApplicationController(parts: parts, windows: windows)
         defer { parts.stop() }
 
@@ -429,22 +457,119 @@ import UniformTypeIdentifiers
         var emptyError: NSString?
         controller.saveFromService(emptyPasteboard, userData: nil, error: &emptyError)
         #expect(emptyError != nil)
+
+        // Mixed valid + unreadable Services selection saves the valid file and still surfaces the failure count and error.
+        let mixedTemp = try TemporaryStore()
+        let readableFile = mixedTemp.directory.appending(path: "readable-receipt.txt")
+        try Data("valid receipt".utf8).write(to: readableFile)
+        let missingFile = mixedTemp.directory.appending(path: "missing-receipt.txt")
+        let mixedItemOne = NSPasteboardItem()
+        mixedItemOne.setString(readableFile.absoluteString, forType: .fileURL)
+        let mixedItemTwo = NSPasteboardItem()
+        mixedItemTwo.setString(missingFile.absoluteString, forType: .fileURL)
+        let mixedPasteboard = NSPasteboard.withUniqueName()
+        defer { mixedPasteboard.releaseGlobally() }
+        #expect(mixedPasteboard.writeObjects([mixedItemOne, mixedItemTwo]))
+
+        let mixedBatch = try #require(ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: mixedPasteboard))
+        #expect(mixedBatch.payloads.count == 1)
+        #expect(mixedBatch.rejectedCount == 1)
+        #expect(mixedBatch.firstRejection == .fileUnreadable)
+        let mixedSaveStore = try TemporaryStore()
+        let mixedOutcome = ShareExtensionAdapter.saveBatchSynchronously(mixedBatch, reaction: like, in: mixedSaveStore.store)
+        #expect(mixedOutcome.savedItems.count == 1)
+        #expect(mixedOutcome.failedCount == 1)
+        #expect(mixedOutcome.firstError != nil)
+
+        var mixedServiceError: NSString?
+        controller.saveFromService(mixedPasteboard, userData: nil, error: &mixedServiceError)
+        await Task.yield()
+        #expect(mixedServiceError != nil)
+        #expect((try temporary.store.items()).count == 2)
+        #expect(reportedFailures.count == 1)
+        #expect(reportedFailures.first?.failedCount == 1)
+        #expect(reportedFailures.first?.captureCount == 2)
     }
 
-    @Test func stagedPayloadsRejectsOversizedSparseImageFileViaFileRepresentation() async throws {
+    @Test func stagedPayloadsRejectsOversizedSparseImageFileViaFileRepresentationAndHandlesLateCallbacks() async throws {
         let temporary = try TemporaryStore()
         let sparseURL = temporary.directory.appending(path: "oversized-sparse.png")
         try imageData(.png).write(to: sparseURL)
         let handle = try FileHandle(forUpdating: sparseURL)
-        try handle.truncate(atOffset: 70 * 1024 * 1024)
+        try handle.truncate(atOffset: 256 * 1024 * 1024)
         try handle.close()
 
-        let provider = try #require(NSItemProvider(contentsOf: sparseURL))
-        let item = NSExtensionItem()
-        item.attachments = [provider]
-        let batch = await ShareExtensionAdapter.stagedPayloads(from: [item], providerLoadTimeout: .seconds(5))
-        defer { batch.cleanup() }
-        #expect(batch.payloads.isEmpty)
-        #expect(batch.payloads.allSatisfy { $0.image == nil })
+        let osProvider = try #require(NSItemProvider(contentsOf: sparseURL))
+        let osItem = NSExtensionItem()
+        osItem.attachments = [osProvider]
+        let osBatch = await ShareExtensionAdapter.stagedPayloads(from: [osItem], providerLoadTimeout: .seconds(5))
+        defer { osBatch.cleanup() }
+        #expect(osBatch.payloads.isEmpty)
+        #expect(osBatch.rejectedCount == 1)
+        #expect(osBatch.firstRejection == .payloadTooLarge)
+
+        // Spy provider verifies fstat rejection stops before loadDataRepresentation or loadItem fallbacks.
+        final class SparseFileSpyProvider: NSItemProvider, @unchecked Sendable {
+            let fileURL: URL
+            var dataRepresentationCallCount = 0
+            var loadItemCallCount = 0
+            init(fileURL: URL) {
+                self.fileURL = fileURL
+                super.init()
+            }
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.png.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadFileRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void) -> Progress {
+                completionHandler(fileURL, nil)
+                return Progress(totalUnitCount: 1)
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                dataRepresentationCallCount += 1
+                completionHandler(nil, nil)
+                return Progress(totalUnitCount: 1)
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                loadItemCallCount += 1
+                completionHandler?(nil, nil)
+            }
+        }
+        let spy = SparseFileSpyProvider(fileURL: sparseURL)
+        let spyItem = NSExtensionItem()
+        spyItem.attachments = [spy]
+        let spyBatch = await ShareExtensionAdapter.stagedPayloads(from: [spyItem], providerLoadTimeout: .seconds(5))
+        defer { spyBatch.cleanup() }
+        #expect(spyBatch.payloads.isEmpty)
+        #expect(spyBatch.rejectedCount == 1)
+        #expect(spyBatch.firstRejection == .payloadTooLarge)
+        #expect(spy.dataRepresentationCallCount == 0)
+        #expect(spy.loadItemCallCount == 0)
+
+        // Late file-representation callback firing after deadline is ignored cleanly without crash or leaked files.
+        final class DelayedFileProvider: NSItemProvider, @unchecked Sendable {
+            var delayedCompletion: (@Sendable (URL?, (any Error)?) -> Void)?
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.png.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadFileRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void) -> Progress {
+                delayedCompletion = completionHandler
+                return Progress(totalUnitCount: 1)
+            }
+        }
+        let delayedProvider = DelayedFileProvider()
+        let delayedItem = NSExtensionItem()
+        delayedItem.attachments = [delayedProvider]
+        let timedOutBatch = await ShareExtensionAdapter.stagedPayloads(from: [delayedItem], providerLoadTimeout: .milliseconds(30))
+        defer { timedOutBatch.cleanup() }
+        #expect(timedOutBatch.payloads.isEmpty)
+        #expect(timedOutBatch.rejectedCount == 1)
+        #expect(timedOutBatch.firstRejection == .providerTimedOut)
+        delayedProvider.delayedCompletion?(sparseURL, nil)
     }
 }

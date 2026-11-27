@@ -225,7 +225,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             windows.tell(of: SaveFailure(
                 reaction: reaction,
                 failedCount: outcome.failedCount,
-                captureCount: batch.payloads.count,
+                captureCount: batch.payloads.count + batch.rejectedCount,
                 error: failure
             ))
             return
@@ -266,7 +266,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
     ) -> Task<Item?, Never> {
         let store = parts.store
-        let totalCount = batch.payloads.count
+        let totalCount = batch.payloads.count + batch.rejectedCount
         return Task { @MainActor [weak self] in
             let outcome = await ShareExtensionAdapter.saveBatch(
                 batch,

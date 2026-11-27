@@ -23,6 +23,14 @@ final class ApplicationWindows {
     var presentLicensePrompt: @MainActor (LicensePrompt) -> Bool = { prompt in
         prompt.makeAlert().runModal() == .alertFirstButtonReturn
     }
+    var presentSaveFailure: @MainActor (SaveFailure) -> Void = { failure in
+        NSApplication.shared.activateRegardless()
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = failure.message
+        alert.informativeText = failure.explanation
+        alert.runModal()
+    }
 
     init(parts: ApplicationParts) {
         self.parts = parts
@@ -146,12 +154,7 @@ final class ApplicationWindows {
         isTellingOfFailedSave = true
         Task { [weak self] in
             defer { self?.isTellingOfFailedSave = false }
-            NSApplication.shared.activateRegardless()
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = failure.message
-            alert.informativeText = failure.explanation
-            alert.runModal()
+            self?.presentSaveFailure(failure)
         }
     }
 
