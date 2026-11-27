@@ -635,10 +635,29 @@ const messageFields = {
   [POSTS_SEEN_MESSAGE_TYPE]: ["site", "addresses"],
   [REACTION_COUNTED_MESSAGE_TYPE]: ["externalReaction", "given", "address"],
   [RECORDED_CHECK_MESSAGE_TYPE]: [],
-  [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE]: [],
-  [CAPTURE_BAR_SAVE_MESSAGE_TYPE]: ["candidate", "reaction"],
-  [CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE]: ["host"],
+  [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE]: ["version"],
+  [CAPTURE_BAR_SAVE_MESSAGE_TYPE]: ["candidate", "reaction", "version"],
+  [CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE]: ["host", "version"],
 };
+
+const VERSIONED_MESSAGE_TYPES = [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE, CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE];
+
+/** The answer to a page whose scripts were loaded with another version of the extension. */
+export const ANOTHER_VERSION_REPLY = {
+  ok: false,
+  error: "This page was opened with another version of the extension. Reload the page.",
+};
+
+/**
+ * Whether a message from a page's script comes from another version of the extension:
+ * a type this version does not know, or a capture bar message that names another version.
+ * Only messages from this extension's own scripts reach this check.
+ */
+export function isFromAnotherVersion(message, runtime) {
+  if (message === null || typeof message !== "object" || typeof message.type !== "string") return false;
+  if (!Object.hasOwn(messageFields, message.type)) return true;
+  return VERSIONED_MESSAGE_TYPES.includes(message.type) && message.version !== runtime.getManifest().version;
+}
 
 const candidateFields = ["id", "kind", "family", "source", "site", "label", "detail", "title", "text", "address", "media", "videoDescriptor"];
 const onlyFields = (value, fields) => value !== null && typeof value === "object" && !Array.isArray(value) &&
@@ -676,6 +695,7 @@ export function validInternalMessage(message, sender, runtime) {
     return sender.url === runtime.getURL("popup.html") && (message.state === undefined ||
       (onlyFields(message.state, ["revision"]) && typeof message.state.revision === "string" && message.state.revision.length <= 256));
   }
+  if (VERSIONED_MESSAGE_TYPES.includes(message.type) && (typeof message.version !== "string" || message.version.length > 32)) return false;
   const tab = sender.tab;
   if (!tab || tab.incognito || sender.frameId > 0) return false;
   if (message.type === RECORDED_CHECK_MESSAGE_TYPE) {

@@ -24,6 +24,8 @@ import {
   MAXIMUM_COPY_COUNT,
   validInternalMessage,
   NOTHING_TO_SAVE_REPLY,
+  ANOTHER_VERSION_REPLY,
+  isFromAnotherVersion,
   NO_IMAGE_BEHIND_LINK_REPLY,
   OPEN_CAPTURE_BAR_COMMAND,
   PAGE_COPY_MESSAGE_TYPE,
@@ -620,6 +622,10 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     } else {
       sendResponse({ ok: false });
     }
+    return false;
+  }
+  if (sender?.tab && isFromAnotherVersion(message, api.runtime)) {
+    sendResponse(ANOTHER_VERSION_REPLY);
     return false;
   }
   if (!validInternalMessage(message, sender, api.runtime)) {

@@ -5,13 +5,14 @@
 // share one implementation with zero build step.
 
 (() => {
-  // A copy left in a page by the extension as it was before an update or a reload can
-  // no longer reach it, and what it left here holds that copy's dead connection. Only
-  // a copy that still reaches the extension is kept; any other is replaced, so the
-  // scripts put into the page after this one are not given a connection that is gone.
-  if (globalThis.universalLikeButtonCommon?.api?.runtime?.id) return;
-
+  // A copy left in a page by the extension as it was before an update or a reload may
+  // hold a dead connection or speak an older protocol. Only a copy that still reaches
+  // the extension and was loaded with this same version is kept; any other is replaced,
+  // so the scripts put into the page after this one are given this version's copy.
   const api = globalThis.browser ?? globalThis.chrome;
+  const EXTENSION_VERSION = api?.runtime?.getManifest?.()?.version ?? null;
+  const existing = globalThis.universalLikeButtonCommon;
+  if (existing?.api?.runtime?.id && existing.EXTENSION_VERSION === EXTENSION_VERSION) return;
 
   const CAPTURE_BAR_REACTIONS_MESSAGE_TYPE = "capture-bar-reactions";
   const CAPTURE_BAR_SAVE_MESSAGE_TYPE = "capture-bar-save";
@@ -289,6 +290,7 @@
 
   globalThis.universalLikeButtonCommon = {
     api,
+    EXTENSION_VERSION,
     CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
     CAPTURE_BAR_SAVE_MESSAGE_TYPE,
     CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,

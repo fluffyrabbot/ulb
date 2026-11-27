@@ -124,3 +124,30 @@ test("synthetic clipboard and context menu events and foreign keyboard messages 
   listeners.get("copy")({ isTrusted: true });
   assert.equal(sent[0].type, "page-copy");
 });
+
+test("a bar put into the page by another extension version retires the bar it finds", async () => {
+  let version = "0.1.0";
+  const contextMenuListeners = [];
+  const context = vm.createContext({
+    URL,
+    window: { addEventListener: (name, listener) => name === "contextmenu" && contextMenuListeners.push(listener), removeEventListener() {} },
+    document: { contentType: "text/html", addEventListener() {} },
+    chrome: { runtime: { id: "extension", getManifest: () => ({ version }), sendMessage() {}, onMessage: { addListener() {} } } },
+  });
+  const scripts = await Promise.all(["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]
+    .map(file => readFile(path.join(extensionDirectory, file), "utf8")));
+  const inject = () => scripts.forEach(source => vm.runInContext(source, context));
+
+  inject();
+  const first = context.universalLikeButtonBar;
+  inject();
+  assert.equal(context.universalLikeButtonBar, first, "a bar of the same version is kept");
+  assert.equal(contextMenuListeners.length, 1);
+
+  version = "0.2.0";
+  inject();
+  assert.equal(first.isLive(), false);
+  assert.equal(context.universalLikeButtonBar.version, "0.2.0");
+  assert.equal(context.universalLikeButtonCommon.EXTENSION_VERSION, "0.2.0");
+  assert.equal(contextMenuListeners.length, 2);
+});

@@ -17,6 +17,7 @@
     CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
     CAPTURE_BAR_SAVE_MESSAGE_TYPE,
     CAPTURE_BAR_SETTING_KEY,
+    EXTENSION_VERSION,
     normalizeCaptureBarConfiguration,
     normalizeHost,
     reactionFace,
@@ -24,9 +25,23 @@
   const { resolveCandidates, resolveKeyboardCandidates } = globalThis.universalLikeButtonCaptureDetectors;
 
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType) || api.extension?.inIncognitoContext) return;
-  const isLive = () => Boolean(api.runtime?.id);
-  if (globalThis.universalLikeButtonBar?.isLive()) return;
-  globalThis.universalLikeButtonBar = { isLive };
+  // A bar left by a reload of this same version keeps the page. A bar of another version
+  // is retired, since the service worker answers only the messages of its own version;
+  // a bar too old to be retired stands down at its next right-click once its connection
+  // is gone, or is told by the service worker to have the page reloaded.
+  const previous = globalThis.universalLikeButtonBar;
+  if (previous?.isLive() && previous.version === EXTENSION_VERSION) return;
+  previous?.retire?.();
+  let retired = false;
+  const isLive = () => !retired && Boolean(api.runtime?.id);
+  globalThis.universalLikeButtonBar = {
+    isLive,
+    version: EXTENSION_VERSION,
+    retire() {
+      retired = true;
+      close();
+    },
+  };
 
   const CELL_SIZE = 52;
   const MARGIN = 8;
@@ -306,7 +321,8 @@
 
   async function ask(message) {
     try {
-      return (await api.runtime.sendMessage(message)) ?? { ok: false, error: "The extension did not answer." };
+      return (await api.runtime.sendMessage({ ...message, version: EXTENSION_VERSION })) ??
+        { ok: false, error: "The extension did not answer. Reload this page." };
     } catch {
       return { ok: false, error: "The extension was reloaded. Reload this page to save from it." };
     }

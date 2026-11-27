@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   ALL_SITES,
   validInternalMessage,
+  isFromAnotherVersion,
+  ANOTHER_VERSION_REPLY,
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
@@ -692,7 +694,7 @@ test("capture boundaries reject unsafe addresses, unknown kinds and oversized id
 test("internal messages validate their sender, fields, media bounds and tab context", () => {
   const runtime = { id: "extension", getURL: path => "chrome-extension://extension/" + path };
   const sender = { id: runtime.id, tab: { url: "https://x.com/" } };
-  const valid = { type: "capture-bar-save", reaction: "like", candidate: { kind: "page" } };
+  const valid = { type: "capture-bar-save", reaction: "like", candidate: { kind: "page" }, version: "1.0" };
   const accepts = (message, origin = sender) => validInternalMessage(message, origin, runtime);
   assert.equal(accepts(valid), true);
   assert.equal(accepts(valid, { ...sender, id: "foreign" }), false);
@@ -702,7 +704,9 @@ test("internal messages validate their sender, fields, media bounds and tab cont
     { ...valid, candidate: { kind: "page", extensionData: true } },
     { ...valid, candidate: { kind: "post", address: sender.tab.url, media: Array(5).fill({ kind: "image", address: sender.tab.url }) } },
     { type: "reaction-counted", externalReaction: "x-like", given: "true", address: sender.tab.url },
-    { type: "capture-bar-hide-host", host: "another.example" },
+    { type: "capture-bar-hide-host", host: "another.example", version: "1.0" },
+    { type: "capture-bar-reactions" },
+    { ...valid, version: 1 },
     { type: "page-copy", time: 0 },
     { type: "application-connected" },
   ]) assert.equal(accepts(message), false, JSON.stringify(message));
@@ -710,6 +714,21 @@ test("internal messages validate their sender, fields, media bounds and tab cont
   assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1 } }), true);
   assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1, url: "chrome://settings" } }), false);
   assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1, incognito: true } }), false);
+});
+
+test("messages from page scripts of another extension version are told apart", () => {
+  const runtime = { getManifest: () => ({ version: "0.2.0" }) };
+  for (const type of ["capture-bar-reactions", "capture-bar-save", "capture-bar-hide-host"]) {
+    assert.equal(isFromAnotherVersion({ type, version: "0.2.0" }, runtime), false, type);
+    assert.equal(isFromAnotherVersion({ type, version: "0.1.0" }, runtime), true, type);
+    assert.equal(isFromAnotherVersion({ type }, runtime), true, type);
+  }
+  assert.equal(isFromAnotherVersion({ type: "media-bar-reactions" }, runtime), true);
+  assert.equal(isFromAnotherVersion({ type: "posts-seen", site: "x", addresses: [] }, runtime), false);
+  for (const message of [null, [], "capture-bar-reactions", { type: 1 }]) {
+    assert.equal(isFromAnotherVersion(message, runtime), false, JSON.stringify(message));
+  }
+  assert.match(ANOTHER_VERSION_REPLY.error, /Reload the page/);
 });
 
 test("count and reaction messages must name a site matching both tab and subject", async () => {
