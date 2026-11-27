@@ -781,7 +781,7 @@ package struct ModelContextServer: Sendable {
                 let rawTitle = item.provenance.title ?? item.provenance.pageTitle
                 let linkURL: String? = if case .link(let url) = item.payload { url.absoluteString } else { nil }
                 return SessionSampleItem(
-                    id: item.id.rawValue,
+                    id: Self.neutralizeUntrustedMarkers(item.id.rawValue),
                     title: rawTitle.map(Self.neutralizeUntrustedMarkers),
                     kind: ItemKind(of: item).name,
                     reaction: item.reactionIdentifier.rawValue,
@@ -906,6 +906,8 @@ package struct ModelContextServer: Sendable {
     }
 
     private static func neutralizeUntrustedFields(in description: inout ItemDescription) {
+        description.id = neutralizeUntrustedMarkers(description.id)
+        description.file = neutralizeUntrustedMarkers(description.file)
         if let title = description.title {
             description.title = neutralizeUntrustedMarkers(title)
         }
@@ -957,7 +959,13 @@ package struct ModelContextServer: Sendable {
             throw ToolFailure("The item tool is given an item's id.")
         }
         let includeImage = try Self.boolean("includeImage", in: arguments) ?? true
-        guard let found = store.item(id: ItemID(id)) else {
+        let directMatch = store.item(id: ItemID(id))
+        let fallbackMatch = directMatch == nil && id.localizedCaseInsensitiveContains("UNTRUSTED EXTRACTED WEB CONTENT")
+            ? store.snapshot().items
+                .first(where: { Self.neutralizeUntrustedMarkers($0.id.rawValue) == id })
+                .flatMap { store.item(id: $0.id) }
+            : nil
+        guard let found = directMatch ?? fallbackMatch else {
             throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
         }
         let ocrText = capabilities.enrichment.ocrText(for: found.item.id).flatMap { $0.isEmpty ? nil : $0 }

@@ -539,6 +539,9 @@ package struct ItemRepository: Sendable {
     }
 
     static func fileNameSafe(_ string: String) -> String {
-        PortableFileName.safe(string, maximumLength: maximumTitleLength)
+        let neutralized = string
+            .replacingOccurrences(of: "[UNTRUSTED EXTRACTED WEB CONTENT", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "[/UNTRUSTED EXTRACTED WEB CONTENT", with: "", options: .caseInsensitive)
+        return PortableFileName.safe(neutralized, maximumLength: maximumTitleLength)
     }
 }

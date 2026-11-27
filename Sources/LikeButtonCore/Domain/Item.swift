@@ -79,6 +79,24 @@ public struct Provenance: Codable, Sendable, Equatable {
         self.pageTitle = pageTitle
         self.product = product
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case method, externalReaction, application, sourceURL, title, pageURL, pageTitle, product
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawMethod = try container.decodeIfPresent(String.self, forKey: .method)
+        self.method = rawMethod.flatMap(Method.init(rawValue:))
+        self.externalReaction = try container.decodeIfPresent(String.self, forKey: .externalReaction)
+        self.application = try container.decodeIfPresent(SourceApplication.self, forKey: .application)
+        self.sourceURL = try container.decodeIfPresent(URL.self, forKey: .sourceURL)
+        self.title = try container.decodeIfPresent(String.self, forKey: .title)
+        self.pageURL = try container.decodeIfPresent(URL.self, forKey: .pageURL)
+        self.pageTitle = try container.decodeIfPresent(String.self, forKey: .pageTitle)
+        let decodedProduct = try container.decodeIfPresent(ProductSnapshot.self, forKey: .product)?.sanitized()
+        self.product = (decodedProduct?.isEmpty == false) ? decodedProduct : nil
+    }
 }
 
 /// One entry of the history: a file in a reaction's folder, read as captured content,

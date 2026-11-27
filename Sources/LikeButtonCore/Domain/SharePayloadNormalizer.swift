@@ -59,6 +59,12 @@ public enum SharePayloadNormalizer: Sendable {
         "shared from",
     ]
 
+    /// Whether normalizing `payload` needs async network resolution for a retail shortlink.
+    public static func hasRetailShortlink(in payload: SharePayload) -> Bool {
+        guard let initialURL = extractedWebURL(from: payload)?.url else { return false }
+        return ProductURLCanonicalizer.isRetailShortlink(initialURL)
+    }
+
     /// Synchronously normalizes `payload` without making network calls.
     public static func normalize(_ payload: SharePayload) -> NormalizedShareCapture? {
         buildCapture(from: payload, resolvedOverride: nil, wasShortlinkResolved: false)
@@ -82,7 +88,8 @@ public enum SharePayloadNormalizer: Sendable {
            target.user() == nil,
            target.password() == nil
         {
-            return buildCapture(from: payload, resolvedOverride: target, wasShortlinkResolved: true)
+            let resolved = target != initialURL && !ProductURLCanonicalizer.isRetailShortlink(target)
+            return buildCapture(from: payload, resolvedOverride: target, wasShortlinkResolved: resolved)
         }
         return buildCapture(from: payload, resolvedOverride: nil, wasShortlinkResolved: false)
     }
@@ -94,7 +101,7 @@ public enum SharePayloadNormalizer: Sendable {
     ) -> NormalizedShareCapture? {
         let sanitizedProduct = payload.product?.sanitized()
         let extracted = extractedWebURL(from: payload)
-        let canonicalURL = (resolvedOverride ?? extracted?.url).map(ProductURLCanonicalizer.canonicalize)
+        let canonicalURL = (resolvedOverride ?? extracted?.url).map { ProductURLCanonicalizer.canonicalize($0, stripFragment: false) }
         let explicitTitle = collapsedTitle(payload.title)
         let inferredTitle = explicitTitle ?? cleanedProseTitle(from: payload.text, removing: extracted?.textRange)
 

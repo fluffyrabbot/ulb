@@ -81,6 +81,98 @@ package enum VerifiedPath {
         }
         return descriptor
     }
+
+    private static func posixWrite(_ descriptor: Int32, _ pointer: UnsafeRawPointer, _ count: Int) -> Int {
+        #if canImport(Darwin)
+        Darwin.write(descriptor, pointer, count)
+        #elseif canImport(Glibc)
+        Glibc.write(descriptor, pointer, count)
+        #elseif canImport(Musl)
+        Musl.write(descriptor, pointer, count)
+        #endif
+    }
+
+    /// Streams a regular file into `directoryURL` without following symlinks on source or destination.
+    package static func stageRegularFile(
+        _ sourceURL: URL,
+        into directoryURL: URL,
+        fileName: String,
+        maximumBytes: Int
+    ) throws -> URL {
+        guard sourceURL.isFileURL else {
+            throw POSIXError(.EINVAL)
+        }
+        let sourceDescriptor = try openFile(sourceURL, flags: O_RDONLY)
+        defer { close(sourceDescriptor) }
+
+        var sourceInfo = stat()
+        guard fstat(sourceDescriptor, &sourceInfo) == 0,
+              sourceInfo.st_mode & S_IFMT == S_IFREG
+        else {
+            throw POSIXError(.EINVAL)
+        }
+        guard sourceInfo.st_size <= Int64(maximumBytes) else {
+            throw POSIXError(.EFBIG)
+        }
+
+        try ensureDirectory(directoryURL, create: true)
+        let sanitizedName = PortableFileName.safe(fileName, maximumLength: 180)
+        let resolvedName = sanitizedName.isEmpty ? "Item" : sanitizedName
+        let destinationURL = directoryURL.appending(path: resolvedName, directoryHint: .notDirectory)
+
+        let destinationDescriptor = try openFile(destinationURL, flags: O_WRONLY | O_CREAT | O_EXCL)
+        var shouldRemoveDestination = true
+        defer {
+            close(destinationDescriptor)
+            if shouldRemoveDestination {
+                try? FileManager.default.removeItem(at: destinationURL)
+            }
+        }
+
+        let chunkSize = 64 * 1024
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        var totalWritten = 0
+
+        while true {
+            let bytesRead: Int = buffer.withUnsafeMutableBytes { rawBuffer in
+                guard let baseAddress = rawBuffer.baseAddress else { return -1 }
+                while true {
+                    let count = read(sourceDescriptor, baseAddress, chunkSize)
+                    if count < 0 && errno == EINTR { continue }
+                    return count
+                }
+            }
+            if bytesRead == 0 {
+                break
+            }
+            if bytesRead < 0 {
+                throw systemError
+            }
+            if totalWritten + bytesRead > maximumBytes {
+                throw POSIXError(.EFBIG)
+            }
+
+            var writtenOffset = 0
+            while writtenOffset < bytesRead {
+                let wrote: Int = buffer.withUnsafeBytes { rawBuffer in
+                    guard let baseAddress = rawBuffer.baseAddress?.advanced(by: writtenOffset) else { return -1 }
+                    while true {
+                        let count = posixWrite(destinationDescriptor, baseAddress, bytesRead - writtenOffset)
+                        if count < 0 && errno == EINTR { continue }
+                        return count
+                    }
+                }
+                if wrote < 0 {
+                    throw systemError
+                }
+                writtenOffset += wrote
+            }
+            totalWritten += bytesRead
+        }
+
+        shouldRemoveDestination = false
+        return destinationURL
+    }
     #endif
 
     package static func ensureDirectory(_ url: URL, create: Bool = false) throws {

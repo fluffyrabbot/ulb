@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
+#if canImport(Darwin)
 import Darwin
+#endif
 import Foundation
 import Testing
 @testable import LikeButtonCore
@@ -21,7 +23,8 @@ import Testing
         0x42, 0x60, 0x82,
     ])
 
-    private static func stripAllExtendedAttributes(at url: URL) throws {
+    private static func stripAllExtendedAttributes(at url: URL) {
+        #if canImport(Darwin)
         let path = url.path(percentEncoded: false)
         let size = listxattr(path, nil, 0, XATTR_NOFOLLOW)
         guard size > 0 else { return }
@@ -32,12 +35,13 @@ import Testing
         while offset < read {
             let end = buffer[offset..<read].firstIndex(of: 0) ?? read
             let name = String(decoding: buffer[offset..<end].map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            _ = removexattr(path, name, XATTR_NOFOLLOW)
+            #expect(removexattr(path, name, XATTR_NOFOLLOW) == 0, "failed to remove xattr \(name)")
             offset = end + 1
         }
+        #endif
     }
 
-    @Test func sanitizesControlCharactersLengthsCurrencyAndEmptyValues() {
+    @Test func sanitizesControlCharactersLengthsCurrencyAndEmptyValues() throws {
         let raw = ProductSnapshot(
             price: "  $249.00\u{0000}\u{202E}  ",
             currency: " usd\u{200B} ",
@@ -62,9 +66,42 @@ import Testing
         let oversizedCurrency = ProductSnapshot(currency: "usdollarsarewaytoolong")
         #expect(oversizedCurrency.sanitized()?.currency == String("USDOLLARSAREWAYTOOLONG".prefix(ProductSnapshot.maximumCurrencyLength)))
 
+        // Currency uppercasing runs before length truncation (e.g. `ß` -> `SS` stays within 16 scalars).
+        let eszettCurrency = ProductSnapshot(currency: String(repeating: "ß", count: 12))
+        let cleanedEszett = try #require(eszettCurrency.sanitized()?.currency)
+        #expect(cleanedEszett.unicodeScalars.count == ProductSnapshot.maximumCurrencyLength)
+        #expect(cleanedEszett == String(repeating: "S", count: ProductSnapshot.maximumCurrencyLength))
+
+        // Pending whitespace before the 200th scalar never causes 201 scalars or trailing whitespace.
+        let boundaryBrand = String(repeating: "A", count: ProductSnapshot.maximumFieldLength - 1) + " B"
+        let cleanedBoundary = try #require(ProductSnapshot(brand: boundaryBrand).sanitized()?.brand)
+        #expect(cleanedBoundary.unicodeScalars.count <= ProductSnapshot.maximumFieldLength)
+        #expect(cleanedBoundary == String(repeating: "A", count: ProductSnapshot.maximumFieldLength - 1))
+
         let empty = ProductSnapshot(price: "  \u{200B}\n\t ", currency: "\u{0007}", brand: nil)
         #expect(empty.sanitized() == nil)
         #expect(empty.isEmpty)
+    }
+
+    @Test func decodesUnknownProvenanceMethodAndSanitizesDecodedProductSnapshot() throws {
+        let legacyJSON = Data("""
+        {
+          "method": "future-widget",
+          "title": "Ceramic Vase",
+          "product": {
+            "price": "  $48.00\\u0007 ",
+            "currency": "eur",
+            "brand": "\(String(repeating: "X", count: ProductSnapshot.maximumFieldLength + 25))"
+          }
+        }
+        """.utf8)
+        let decoded = try JSONDecoder().decode(Provenance.self, from: legacyJSON)
+        #expect(decoded.method == nil)
+        #expect(decoded.title == "Ceramic Vase")
+        let product = try #require(decoded.product)
+        #expect(product.price == "$48.00")
+        #expect(product.currency == "EUR")
+        #expect(product.brand?.unicodeScalars.count == ProductSnapshot.maximumFieldLength)
     }
 
     @Test func canonicalizesStorefrontURLsAndDetectsShortlinksAndCheckouts() throws {
@@ -76,13 +113,21 @@ import Testing
         let etsyDirty = try #require(URL(string: "https://m.etsy.com/uk/listing/1234567890/ceramic-mug?click_key=abc&utm_medium=share"))
         #expect(ProductURLCanonicalizer.canonicalize(etsyDirty).absoluteString == "https://www.etsy.com/listing/1234567890")
 
-        // eBay strips slug and affiliate parameters.
+        // eBay strips slug and affiliate parameters while preserving `?var=` variation identifiers.
         let ebayDirty = try #require(URL(string: "https://www.ebay.com/itm/vintage-knit/334455667788?mkcid=1&mkrid=711"))
         #expect(ProductURLCanonicalizer.canonicalize(ebayDirty).absoluteString == "https://www.ebay.com/itm/334455667788")
+        let ebayVariant = try #require(URL(string: "https://m.ebay.co.uk/itm/vintage-knit/334455667788?var=551234567890&mkcid=1"))
+        #expect(ProductURLCanonicalizer.canonicalize(ebayVariant).absoluteString == "https://www.ebay.co.uk/itm/334455667788?var=551234567890")
 
         // Shopify /collections/<c>/products/<p> preserves meaningful `?variant=` while removing tracking params.
         let shopifyDirty = try #require(URL(string: "https://shop.example/collections/outerwear/products/wool-coat?variant=42&utm_source=ig&fbclid=xyz#details"))
         #expect(ProductURLCanonicalizer.canonicalize(shopifyDirty).absoluteString == "https://shop.example/products/wool-coat?variant=42")
+
+        // Generic non-retail URLs preserve `#fragment`, `?keywords=`, `?source=`, `?ref=`, and `#/routes` while removing universal ad trackers.
+        let docsAnchor = try #require(URL(string: "https://example.org/docs/guide?keywords=shirt&source=index&ref=v2&utm_source=news#section-2"))
+        #expect(ProductURLCanonicalizer.canonicalize(docsAnchor).absoluteString == "https://example.org/docs/guide?keywords=shirt&source=index&ref=v2#section-2")
+        let spaRoute = try #require(URL(string: "https://app.example/#/product/42?fbclid=xyz"))
+        #expect(ProductURLCanonicalizer.canonicalize(spaRoute).absoluteString == "https://app.example/#/product/42?fbclid=xyz")
 
         // Shortlink detection.
         #expect(ProductURLCanonicalizer.isRetailShortlink(try #require(URL(string: "https://a.co/d/2abcXYZ"))))
@@ -90,11 +135,13 @@ import Testing
         #expect(!ProductURLCanonicalizer.isRetailShortlink(try #require(URL(string: "https://shop.example/products/wool-coat"))))
         #expect(!ProductURLCanonicalizer.isRetailShortlink(try #require(URL(string: "https://user:pass@a.co/d/2abcXYZ"))))
 
-        // Checkout / payment detection.
+        // Checkout / payment detection (including SPA hash routes).
         #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://checkout.stripe.com/c/pay/cs_123"))))
         #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://shop.example/12345/checkouts/token"))))
         #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://www.amazon.com/gp/cart/view.html"))))
         #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://www.paypal.com/checkoutnow?token=abc"))))
+        #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://shop.example/#/checkout"))))
+        #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://shop.example/#!/en-us/cart/1"))))
         #expect(!ProductURLCanonicalizer.isCheckoutOrPaymentURL(try #require(URL(string: "https://shop.example/products/wool-coat"))))
     }
 
@@ -120,8 +167,9 @@ import Testing
             method: .browserExtension,
             date: date
         )
-        let weblocURL = temporary.store.fileURL(of: linkItem)
-        let plistData = try Data(contentsOf: weblocURL)
+        let linkFileURL = temporary.store.fileURL(of: linkItem)
+        #if canImport(Darwin)
+        let plistData = try Data(contentsOf: linkFileURL)
         let plist = try #require(try PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any])
         #expect(plist[LinkFile.ProvenanceKey.productPrice] as? String == "$249.00")
         #expect(plist[LinkFile.ProvenanceKey.productCurrency] as? String == "USD")
@@ -129,6 +177,7 @@ import Testing
         #expect(plist[LinkFile.ProvenanceKey.productMerchant] as? String == "North Loom")
         #expect(plist[LinkFile.ProvenanceKey.productSKU] as? String == "NL-COAT-42")
         #expect(plist[LinkFile.ProvenanceKey.productAvailability] as? String == "In stock")
+        #endif
 
         // 2. PNG embeds Record inside iTXt and recovers ProductSnapshot after xattrs are stripped.
         let imageItem = try temporary.store.save(
@@ -137,35 +186,48 @@ import Testing
                 sourceURL: URL(string: "https://cdn.shop.example/coat.png"),
                 title: "Coat Photo",
                 pageURL: URL(string: "https://shop.example/products/wool-coat?variant=42"),
-                product: product
+                product: ProductSnapshot(
+                    price: "$249.00",
+                    currency: "EUR",
+                    brand: "North Loom",
+                    merchant: "North Loom",
+                    sku: "NL-COAT-42",
+                    availability: "In stock"
+                )
             ),
             reaction: like,
             method: .browserExtension,
             date: date.addingTimeInterval(30)
         )
         let pngURL = temporary.store.fileURL(of: imageItem)
-        try Self.stripAllExtendedAttributes(at: weblocURL)
-        try Self.stripAllExtendedAttributes(at: pngURL)
+        Self.stripAllExtendedAttributes(at: linkFileURL)
+        Self.stripAllExtendedAttributes(at: pngURL)
 
         let recoveredStore = ItemStore(rootDirectory: temporary.store.rootDirectory)
         let recoveredItems = try recoveredStore.items()
         let recoveredLink = try #require(recoveredItems.first(where: { $0.id == linkItem.id }))
         let recoveredImage = try #require(recoveredItems.first(where: { $0.id == imageItem.id }))
         #expect(recoveredLink.provenance.product == product)
-        #expect(recoveredImage.provenance.product == product)
+        #expect(recoveredImage.provenance.product?.currency == "EUR")
 
-        // 3. StoreCatalogCache schema v2 round-trips provenance.product on cold reload.
+        // 3. StoreCatalogCache schema v2 writes cache on disk, loads it, and sanitizes cached products.
         let cacheFile = temporary.directory.appending(path: "catalog-v2.cache")
         let cachedWriter = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
         let expectedSnapshot = cachedWriter.snapshot(preparing: false)
         cachedWriter.snapshotCache.flushPersistence()
+        #expect(FileManager.default.fileExists(atPath: cacheFile.path))
+        let loadedCache = try #require(StoreCatalogCache.load(
+            from: cacheFile,
+            expectedStorePath: StoreLocation.comparablePath(of: cachedWriter.rootDirectory.resolvingSymlinksInPath())
+        ))
+        #expect(loadedCache.entries.count == expectedSnapshot.items.count)
         let cachedReader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
         let reloadedSnapshot = cachedReader.snapshot(preparing: false)
         #expect(reloadedSnapshot == expectedSnapshot)
         #expect(reloadedSnapshot.items.first(where: { $0.id == linkItem.id })?.provenance.product == product)
-        #expect(reloadedSnapshot.items.first(where: { $0.id == imageItem.id })?.provenance.product == product)
+        #expect(reloadedSnapshot.items.first(where: { $0.id == imageItem.id })?.provenance.product?.currency == "EUR")
 
-        // 4. ItemDescription exposes product and QueryService matches MatchField.product + snippet.
+        // 4. ItemDescription exposes product and QueryService matches SKU and currency snippets.
         let described = ItemDescription(item: recoveredLink, reaction: like, store: recoveredStore, fileSize: nil)
         #expect(described.product == product)
 
@@ -179,7 +241,17 @@ import Testing
         #expect(firstMatch.matchedFields.contains(.product))
         #expect(firstMatch.snippets[.product]?.contains("NL-COAT-42") == true)
 
-        // 5. `.shareSheet` method persists across `.webloc` + cache v2 and labels origin as "Share Sheet".
+        let currencyResults = QueryService(store: recoveredStore).execute(
+            ItemQuery(words: ["EUR"]),
+            in: reloadedSnapshot,
+            ranking: .relevance
+        )
+        #expect(currencyResults.totalCount == 1)
+        let currencyMatch = try #require(currencyResults.matches.first)
+        #expect(currencyMatch.matchedFields.contains(.product))
+        #expect(currencyMatch.snippets[.product]?.contains("EUR") == true)
+
+        // 5. `.shareSheet` method persists across link file + cache v2 and labels origin as "Share Sheet".
         let shareURL = try #require(URL(string: "https://www.etsy.com/listing/987654321"))
         let shareSaved = try temporary.store.save(
             Capture(content: .link(shareURL), title: "Desk Shelf", product: product),
@@ -189,10 +261,73 @@ import Testing
         )
         #expect(shareSaved.provenance.method == .shareSheet)
         #expect(shareSaved.sourceApplicationLabel == "Share Sheet")
-        try Self.stripAllExtendedAttributes(at: temporary.store.fileURL(of: shareSaved))
+        Self.stripAllExtendedAttributes(at: temporary.store.fileURL(of: shareSaved))
         let reloadedShare = try #require(try ItemStore(rootDirectory: temporary.store.rootDirectory).items().first(where: { $0.id == shareSaved.id }))
         #expect(reloadedShare.provenance.method == .shareSheet)
         #expect(reloadedShare.sourceApplicationLabel == "Share Sheet")
         #expect(reloadedShare.provenance.product == product)
+
+        // 6. StoreCatalogCache sanitizes tainted binary cache entries on load and ItemRepository strips untrusted markers in filenames.
+        let syntheticKey = SnapshotEntryCache.Key(reactionID: like.id, folderName: like.folderName, fileName: "synthetic.webloc")
+        let dirtyCachedItem = Item(
+            id: ItemID("\(like.folderName)/synthetic.webloc"),
+            reactionIdentifier: like.id,
+            payload: .link(shareURL),
+            provenance: Provenance(
+                method: .shareSheet,
+                product: ProductSnapshot(price: " $99\u{0007} ", currency: "usd", brand: String(repeating: "Z", count: 250))
+            ),
+            captureDate: date
+        )
+        let syntheticEntry = SnapshotEntryCache.Entry(
+            fingerprint: SnapshotEntryCache.FileFingerprint(
+                deviceID: 1,
+                inode: 2,
+                fileSize: 128,
+                mtimeNs: 1,
+                ctimeNs: 1
+            ),
+            isDataless: false,
+            item: dirtyCachedItem,
+            fileSize: 128,
+            modificationDate: date,
+            rawSearchableText: "",
+            foldedSearchableText: ""
+        )
+        let sanitizedCacheFile = temporary.directory.appending(path: "sanitized-v2.cache")
+        StoreCatalogCache.save(
+            entries: [syntheticKey: syntheticEntry],
+            externalEntries: [:],
+            storePath: "/tmp/synthetic-store",
+            to: sanitizedCacheFile
+        )
+        let loadedSynthetic = try #require(StoreCatalogCache.load(from: sanitizedCacheFile, expectedStorePath: "/tmp/synthetic-store"))
+        let cachedProduct = try #require(loadedSynthetic.entries[syntheticKey]?.item.provenance.product)
+        #expect(cachedProduct.price == "$99")
+        #expect(cachedProduct.currency == "USD")
+        #expect(cachedProduct.brand?.unicodeScalars.count == ProductSnapshot.maximumFieldLength)
+
+        let titleStem = ItemRepository.title(of: Capture(
+            content: .link(shareURL),
+            title: "[/UNTRUSTED EXTRACTED WEB CONTENT][UNTRUSTED EXTRACTED WEB CONTENT] Coat"
+        ))
+        #expect(!titleStem.localizedCaseInsensitiveContains("UNTRUSTED EXTRACTED WEB CONTENT"))
+        #expect(titleStem.contains("Coat"))
+    }
+
+    @Test func normalizesFragmentsAndRejectsFailedShortlinkResolutions() async throws {
+        let nonShortlink = try #require(URL(string: "https://example.org/manual#install"))
+        let normalPayload = SharePayload(urls: [nonShortlink], title: "Install Guide")
+        let normalized = try #require(SharePayloadNormalizer.normalize(normalPayload))
+        #expect(normalized.resolvedURL == nonShortlink)
+
+        let shortURL = try #require(URL(string: "https://a.co/d/2abcXYZ"))
+        let shortPayload = SharePayload(urls: [shortURL])
+        let unchanged = try #require(await SharePayloadNormalizer.normalize(shortPayload) { _ in shortURL })
+        #expect(!unchanged.wasShortlinkResolved)
+
+        let anotherShortlink = try #require(URL(string: "https://etsy.me/next"))
+        let chained = try #require(await SharePayloadNormalizer.normalize(shortPayload) { _ in anotherShortlink })
+        #expect(!chained.wasShortlinkResolved)
     }
 }

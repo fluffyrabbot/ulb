@@ -21,15 +21,20 @@ public enum ProductURLCanonicalizer: Sendable {
         "checkout.paypal.com",
     ]
 
-    private static let trackingQueryParameters: Set<String> = [
-        "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid",
-        "ref", "ref_", "ref_src", "ref_url", "referrer", "source", "srsltid",
+    private static let universalTrackingQueryParameters: Set<String> = [
+        "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "srsltid",
+    ]
+
+    private static let universalTrackingQueryPrefixes = ["utm_", "ga_"]
+
+    private static let retailTrackingQueryParameters: Set<String> = [
+        "ref", "ref_", "ref_src", "ref_url", "referrer",
         "_pos", "_sid", "_ss", "tag", "linkcode", "camp", "creative", "creativeasin",
-        "psc", "qid", "sr", "keywords", "sprefix", "crid", "dib", "dib_tag",
+        "psc", "qid", "sr", "sprefix", "crid", "dib", "dib_tag",
         "mkcid", "mkrid", "campid", "toolid", "customid", "click_key", "click_sum", "content-id",
     ]
 
-    private static let trackingQueryPrefixes = ["utm_", "pd_rd_", "pf_rd_", "ga_", "pr_"]
+    private static let retailTrackingQueryPrefixes = ["pd_rd_", "pf_rd_", "pr_"]
 
     /// Whether `url` is an HTTPS/HTTP link on one of the known retail shortlink hosts.
     public static func isRetailShortlink(_ url: URL) -> Bool {
@@ -44,8 +49,30 @@ public enum ProductURLCanonicalizer: Sendable {
     public static func isCheckoutOrPaymentURL(_ url: URL) -> Bool {
         guard let web = WebURL(url) else { return false }
         let host = web.host
-        let path = url.path(percentEncoded: false)
         if checkoutPaymentHosts.contains(host) { return true }
+        let path = url.path(percentEncoded: false)
+        if isCheckoutPath(path, onHost: host) {
+            return true
+        }
+        if let fragmentPath = hashRoutePath(from: url), isCheckoutPath(fragmentPath, onHost: host) {
+            return true
+        }
+        return false
+    }
+
+    private static func hashRoutePath(from url: URL) -> String? {
+        guard var fragment = url.fragment(percentEncoded: false), !fragment.isEmpty else { return nil }
+        if fragment.hasPrefix("!") {
+            fragment.removeFirst()
+        }
+        guard fragment.hasPrefix("/") else { return nil }
+        if let question = fragment.firstIndex(of: "?") {
+            fragment = String(fragment[..<question])
+        }
+        return fragment
+    }
+
+    private static func isCheckoutPath(_ path: String, onHost host: String) -> Bool {
         if (host == "paypal.com" || host == "www.paypal.com"),
            path.wholeMatch(of: /^\/(?:checkoutnow|webapps\/hermes|cgi-bin\/webscr)(?:\/.*)?$/.ignoresCase()) != nil
         {
@@ -65,8 +92,8 @@ public enum ProductURLCanonicalizer: Sendable {
     }
 
     /// Canonicalizes Amazon, Etsy, eBay, Shopify, and tracking-laden store product URLs while
-    /// preserving meaningful variant query parameters (such as `?variant=`).
-    public static func canonicalize(_ url: URL) -> URL {
+    /// preserving meaningful variant query parameters (such as `?variant=` and eBay `?var=`).
+    public static func canonicalize(_ url: URL, stripFragment: Bool = false) -> URL {
         guard let web = WebURL(url),
               url.user() == nil,
               url.password() == nil
@@ -97,32 +124,56 @@ public enum ProductURLCanonicalizer: Sendable {
 
         if let ebayMatch = host.wholeMatch(of: /^(?:www\.|m\.)?ebay\.([a-z]{2,3}(?:\.[a-z]{2})?)$/) {
             if let itemMatch = path.wholeMatch(of: /^\/itm\/(?:[^\/]+\/)?(\d+)(?:\/.*)?$/.ignoresCase()) {
-                if let canonical = URL(string: "https://www.ebay.\(ebayMatch.1)/itm/\(itemMatch.1)"),
-                   WebURL(canonical) != nil
-                {
+                var components = URLComponents()
+                components.scheme = "https"
+                components.host = "www.ebay.\(ebayMatch.1)"
+                components.path = "/itm/\(itemMatch.1)"
+                if let variation = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { item in
+                    guard item.name.lowercased() == "var",
+                          let value = item.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !value.isEmpty,
+                          value.count <= 32,
+                          value.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" })
+                    else { return false }
+                    return true
+                })?.value?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    components.queryItems = [URLQueryItem(name: "var", value: variation)]
+                }
+                if let canonical = components.url, WebURL(canonical) != nil {
                     return canonical
                 }
             }
         }
 
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        if let shopifyMatch = path.wholeMatch(of: /^(\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?)collections\/[^\/]+\/(products\/[^\/]+)\/?$/.ignoresCase()) {
+        let shopifyMatch = path.wholeMatch(of: /^(\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?)collections\/[^\/]+\/(products\/[^\/]+)\/?$/.ignoresCase())
+        let isProductPath = shopifyMatch != nil
+            || path.wholeMatch(of: /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?products\/[^\/]+\/?$/.ignoresCase()) != nil
+        if let shopifyMatch {
             components.path = "\(shopifyMatch.1)\(shopifyMatch.2)"
         }
         if let items = components.queryItems {
-            let filtered = items.filter { !isTrackingQueryParameter($0.name) }
+            let filtered = items.filter { !isTrackingQueryParameter($0.name, includeRetailTracking: isProductPath) }
             components.queryItems = filtered.isEmpty ? nil : filtered
         }
-        components.fragment = nil
+        if stripFragment || shopifyMatch != nil {
+            components.fragment = nil
+        }
         if let normalized = components.url, WebURL(normalized) != nil {
             return normalized
         }
         return url
     }
 
-    private static func isTrackingQueryParameter(_ name: String) -> Bool {
+    private static func isTrackingQueryParameter(_ name: String, includeRetailTracking: Bool) -> Bool {
         let lower = name.lowercased()
-        if trackingQueryParameters.contains(lower) { return true }
-        return trackingQueryPrefixes.contains { lower.hasPrefix($0) }
+        if universalTrackingQueryParameters.contains(lower)
+            || universalTrackingQueryPrefixes.contains(where: { lower.hasPrefix($0) })
+        {
+            return true
+        }
+        guard includeRetailTracking else { return false }
+        return retailTrackingQueryParameters.contains(lower)
+            || retailTrackingQueryPrefixes.contains(where: { lower.hasPrefix($0) })
     }
 }

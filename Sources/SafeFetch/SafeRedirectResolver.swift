@@ -11,8 +11,7 @@ public struct SafeRedirectResolver: Sendable {
 
     private static let bodylessCompletionStatuses: Set<Int> = {
         var statuses = Set(200...299)
-        statuses.formUnion([403, 405, 429])
-        statuses.formUnion(500...599)
+        statuses.formUnion([403, 405])
         return statuses
     }()
 

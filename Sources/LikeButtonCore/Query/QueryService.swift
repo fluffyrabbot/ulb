@@ -432,12 +432,12 @@ public struct QueryService: Sendable {
             let productText = product.searchableText
             if matches(productText) {
                 fields.insert(.product)
-                let summary = product.summaryText
-                let snippetSource = summary.isEmpty ? productText : summary
-                if let excerpt = Self.centeredSnippet(in: snippetSource, matching: words) {
-                    snippets[.product] = excerpt
-                } else if !snippetSource.isEmpty {
-                    snippets[.product] = snippetSource
+                if let snippet = product.matchingSnippet(for: foldedWords) {
+                    if let excerpt = Self.centeredSnippet(in: snippet, matching: words) {
+                        snippets[.product] = excerpt
+                    } else {
+                        snippets[.product] = snippet
+                    }
                 }
             }
         }

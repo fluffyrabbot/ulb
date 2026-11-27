@@ -337,6 +337,22 @@ import Network
         let nonShortlink = URL(string: "https://example.com/item")!
         #expect(await resolver.resolveRetailShortlink(nonShortlink) == nil)
 
+        for errorStatus in [429, 503] {
+            let errorResolver = SafeRedirectResolver(
+                allowLoopback: false,
+                resolveAddresses: { _, _ in publicAddr },
+                executeHop: { _, onHeaders, _ in
+                    let head = SafeHTTPResponseHead(statusCode: errorStatus, headers: [])
+                    _ = try onHeaders(head)
+                    return head
+                }
+            )
+            await #expect(throws: SafeFetchError.unexpectedStatusCode(errorStatus)) {
+                try await errorResolver.resolve(shortURL)
+            }
+            #expect(await errorResolver.resolveRetailShortlink(shortURL) == nil)
+        }
+
         let downgradeResolver = SafeRedirectResolver(
             allowLoopback: false,
             resolveAddresses: { _, _ in publicAddr },

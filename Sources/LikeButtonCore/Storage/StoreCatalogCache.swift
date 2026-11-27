@@ -360,7 +360,7 @@ public enum StoreCatalogCache: Sendable {
                     merchant: merchantOpt,
                     sku: skuOpt,
                     availability: availabilityOpt
-                )
+                ).sanitized()
             } else {
                 product = nil
             }
