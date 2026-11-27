@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createHostClient, disconnectHost, sendViaHostClient } from "../BrowserExtension/hostClient.js";
+import { answerTimeLimit, createHostClient, disconnectHost, HostTimeoutError, sendViaHostClient } from "../BrowserExtension/hostClient.js";
 
 function makeFakeAPI(handlers) {
   let nextPortId = 1;
@@ -188,4 +188,28 @@ test("unknown actions never open a native port and malformed replies fail cleanl
   assert.equal(ports.length, 0);
   assert.deepEqual(await client.send({ action: "list-reactions" }), { ok: false, error: "The application sent no usable reply." });
   client.disconnect();
+});
+
+test("a request the application does not answer in time fails, closes its port, and lets the next go on a fresh one", async () => {
+  const { api, ports } = makeFakeAPI([
+    (port, request, { reply }) => {
+      port.reply = reply;
+    },
+    (_port, request, { reply }) => reply({ ok: true, id: request.id }),
+  ]);
+  const client = createHostClient(api, "host.example", { timeLimit: () => 20 });
+  const unanswered = client.send({ action: "save", id: 1 });
+  const next = client.send({ action: "list-reactions", id: 2 });
+  await assert.rejects(unanswered, HostTimeoutError);
+  assert.equal(ports[0].disconnectedByClient, true);
+  assert.deepEqual(await next, { ok: true, id: 2 });
+  assert.equal(ports[1].sent[0].id, 2);
+  ports[0].reply({ ok: true, id: 1, late: true });
+  client.disconnect();
+});
+
+test("saves and recorded reactions may fetch media and so wait longer than other actions", () => {
+  assert.equal(answerTimeLimit("save"), 60_000);
+  assert.equal(answerTimeLimit("record-external-reaction"), 60_000);
+  for (const action of ["list-reactions", "count-seen", "note-copy", "set-recording"]) assert.equal(answerTimeLimit(action), 20_000);
 });

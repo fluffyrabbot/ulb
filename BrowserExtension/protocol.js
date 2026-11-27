@@ -3,7 +3,7 @@
 // Everything here is a pure function, so it runs unchanged under Node for tests.
 
 import "./siteScriptCommon.js";
-import { isHostAction, sendViaHostClient } from "./hostClient.js";
+import { HostTimeoutError, isHostAction, sendViaHostClient } from "./hostClient.js";
 
 /** The native messaging host the application registers with the browser. */
 export const HOST_NAME = "com.memorysynchub.universal_like_button";
@@ -54,6 +54,9 @@ export const RETRY_PERIOD_IN_MINUTES = 0.5;
 export const CONNECTED_MESSAGE_TYPE = "application-connected";
 
 const SAVE_MENU_PREFIX = "save";
+
+export const HOST_TIMEOUT_MESSAGE =
+  "The Universal Like Button application did not answer in time. What was asked may not have been done.";
 
 export const NOT_CONNECTED_MESSAGE =
   "The Universal Like Button application is not connected. Open its settings and click Register in the Browser pane.";
@@ -791,6 +794,7 @@ export async function sendToHost(api, request) {
     }
     return { ok: false, error: "The application sent no usable reply." };
   } catch (error) {
+    if (error instanceof HostTimeoutError) return { ok: false, error: HOST_TIMEOUT_MESSAGE };
     const detail = diagnosticDetail(error);
     return detail
       ? { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE, detail }

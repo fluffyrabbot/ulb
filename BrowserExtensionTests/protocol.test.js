@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 
 import {
   ALL_SITES,
@@ -53,6 +53,7 @@ import {
   saveRequestForPage,
   saveRequestFromMenuClick,
   sendToHost,
+  HOST_TIMEOUT_MESSAGE,
 } from "../BrowserExtension/protocol.js";
 import { readManifest } from "./support.js";
 
@@ -249,6 +250,18 @@ test("a reply from the application is passed through", async () => {
   const api = { runtime: { sendNativeMessage: async (...parameters) => (calls.push(parameters), { ok: true, saved: "link" }) } };
   assert.deepEqual(await sendToHost(api, listReactionsRequest()), { ok: true, saved: "link" });
   assert.deepEqual(calls, [[HOST_NAME, { version: 2, action: "list-reactions" }]]);
+});
+
+test("an application that does not answer in time becomes a timeout reply, not a disconnection", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const api = { runtime: { sendNativeMessage: () => new Promise(() => {}) } };
+    const reply = sendToHost(api, listReactionsRequest());
+    mock.timers.tick(20_000);
+    assert.deepEqual(await reply, { ok: false, error: HOST_TIMEOUT_MESSAGE });
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("a missing application becomes a not-connected reply instead of an exception", async () => {
