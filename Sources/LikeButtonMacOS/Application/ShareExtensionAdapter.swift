@@ -18,30 +18,54 @@ public enum ShareExtensionAdapter: Sendable {
     public static let maximumTextBytes = 1 << 20
     public static let maximumImageDimension = 16_384
     public static let maximumImagePixelCount = 64_000_000
+    public static let maximumImageFrameCount = 512
     public static let defaultProviderLoadTimeout: Duration = .seconds(5)
 
+    private static let stagingDirectoryPrefix = "ulb-share-"
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "share-extension")
 
-    /// Holds extracted `[SharePayload]` items along with any no-follow staged temporary directory
+    /// Holds extracted `[SharePayload]` items along with any adapter-owned staging directory
     /// that must be removed after the batch finishes saving.
     public struct StagedShareBatch: Sendable, Equatable {
         public var payloads: [SharePayload]
         public let stagingDirectory: URL?
 
-        public init(payloads: [SharePayload], stagingDirectory: URL? = nil) {
+        init(payloads: [SharePayload], stagingDirectory: URL? = nil) {
             self.payloads = payloads
             self.stagingDirectory = stagingDirectory
         }
 
         public func cleanup() {
             guard let stagingDirectory else { return }
-            try? FileManager.default.removeItem(at: stagingDirectory)
+            let tempRoot = FileManager.default.temporaryDirectory.standardizedFileURL
+            let candidate = stagingDirectory.standardizedFileURL
+            guard candidate.deletingLastPathComponent() == tempRoot,
+                  candidate.lastPathComponent.hasPrefix(ShareExtensionAdapter.stagingDirectoryPrefix)
+            else {
+                return
+            }
+            try? FileManager.default.removeItem(at: candidate)
+        }
+    }
+
+    /// Aggregate outcome of saving every payload in a batch, preserving partial successes
+    /// alongside accurate failure counts.
+    public struct BatchSaveOutcome: Sendable {
+        public let savedItems: [Item]
+        public let failedCount: Int
+        public let firstError: (any Error)?
+
+        public init(savedItems: [Item], failedCount: Int, firstError: (any Error)? = nil) {
+            self.savedItems = savedItems
+            self.failedCount = failedCount
+            self.firstError = firstError
         }
     }
 
     private enum ImageLoadResult: Sendable {
         case loaded(Data)
         case tooLarge
+        case timedOut
         case unavailable
     }
 
@@ -109,7 +133,8 @@ public enum ShareExtensionAdapter: Sendable {
     }
 
     /// Extracts staged per-item `[SharePayload]` values from `NSExtensionItem` attachments,
-    /// enforcing cumulative share byte limits, provider timeouts, and symlink-safe file staging.
+    /// enforcing cumulative share byte limits, a single deadline per provider, and symlink-safe
+    /// file staging (preserving Darwin metadata).
     @MainActor
     public static func stagedPayloads(
         from items: [NSExtensionItem],
@@ -143,8 +168,12 @@ public enum ShareExtensionAdapter: Sendable {
             for provider in item.attachments ?? [] {
                 guard processedAttachments < maximumAttachmentsPerShare, remainingBytes > 0 else { break }
                 processedAttachments += 1
+                let providerDeadline = ContinuousClock.now + providerLoadTimeout
 
-                if let sourceFileURL = await loadFileURL(from: provider, timeout: providerLoadTimeout),
+                var providerFileURL: URL?
+                if ContinuousClock.now < providerDeadline,
+                   remainingBytes > 0,
+                   let sourceFileURL = await loadFileURL(from: provider, deadline: providerDeadline),
                    let staged = stageLocalFile(
                        sourceFileURL,
                        under: stagingRoot,
@@ -155,50 +184,98 @@ public enum ShareExtensionAdapter: Sendable {
                     createdStagingDir = true
                     stagedIndex += 1
                     remainingBytes = max(0, remainingBytes - staged.byteCount)
-                    if itemFileURL == nil {
-                        itemFileURL = staged.url
-                    } else {
-                        extraPayloads.append(SharePayload(fileURL: staged.url))
-                    }
+                    providerFileURL = staged.url
                 }
 
                 // Multi-representation providers often publish both a web URL and an image or text;
-                // inspect every representation on the provider rather than short-circuiting after URL.
-                if let webURL = await loadWebURL(from: provider, timeout: providerLoadTimeout) {
-                    if !itemURLs.contains(webURL) {
-                        itemURLs.append(webURL)
+                // inspect every representation on the provider under the shared deadline.
+                var providerWebURL: URL?
+                if ContinuousClock.now < providerDeadline,
+                   remainingBytes > 0,
+                   let webURL = await loadWebURL(from: provider, deadline: providerDeadline)
+                {
+                    let urlBytes = webURL.absoluteString.utf8.count
+                    if urlBytes <= remainingBytes {
+                        remainingBytes -= urlBytes
+                        providerWebURL = webURL
                     }
                 }
 
-                if remainingBytes > 0,
-                   let loadedImage = await loadImage(
-                       from: provider,
-                       maximumBytes: min(maximumImageBytes, remainingBytes),
-                       timeout: providerLoadTimeout
-                   )
-                {
-                    let byteCount = loadedImage.data.count
-                    if byteCount <= remainingBytes {
-                        remainingBytes -= byteCount
-                        if itemImage == nil {
-                            itemImage = loadedImage
-                        } else {
-                            extraPayloads.append(SharePayload(image: loadedImage))
+                var providerImage: Representation?
+                if ContinuousClock.now < providerDeadline, remainingBytes > 0 {
+                    let imageOutcome = await loadImage(
+                        from: provider,
+                        maximumBytes: min(maximumImageBytes, remainingBytes),
+                        deadline: providerDeadline
+                    )
+                    if let loadedImage = imageOutcome.representation {
+                        let byteCount = loadedImage.data.count
+                        if byteCount <= remainingBytes {
+                            remainingBytes -= byteCount
+                            providerImage = loadedImage
                         }
                     }
                 }
 
-                if remainingBytes > 0,
+                var providerText: String?
+                if ContinuousClock.now < providerDeadline,
+                   remainingBytes > 0,
                    let loadedText = await loadText(
                        from: provider,
                        maximumBytes: min(maximumTextBytes, remainingBytes),
-                       timeout: providerLoadTimeout
+                       deadline: providerDeadline
                    )
                 {
-                    if !textParts.contains(loadedText) {
-                        textParts.append(loadedText)
-                        remainingBytes = max(0, remainingBytes - loadedText.utf8.count)
+                    let textBytes = loadedText.utf8.count
+                    if textBytes <= remainingBytes {
+                        remainingBytes -= textBytes
+                        providerText = loadedText
                     }
+                }
+
+                let isDistinctAdditionalURL = if let providerWebURL {
+                    !itemURLs.isEmpty && !itemURLs.contains(providerWebURL)
+                } else {
+                    false
+                }
+
+                if isDistinctAdditionalURL, let providerWebURL {
+                    extraPayloads.append(SharePayload(
+                        urls: [providerWebURL],
+                        text: providerText,
+                        title: nil,
+                        image: providerImage,
+                        fileURL: providerFileURL
+                    ))
+                    continue
+                }
+
+                if let providerFileURL {
+                    if itemFileURL == nil {
+                        itemFileURL = providerFileURL
+                    } else {
+                        extraPayloads.append(SharePayload(
+                            urls: providerWebURL.map { [$0] } ?? [],
+                            text: providerText,
+                            image: providerImage,
+                            fileURL: providerFileURL
+                        ))
+                        continue
+                    }
+                }
+                if let providerWebURL, !itemURLs.contains(providerWebURL) {
+                    itemURLs.append(providerWebURL)
+                }
+                if let providerImage {
+                    if itemImage == nil {
+                        itemImage = providerImage
+                    } else {
+                        extraPayloads.append(SharePayload(text: providerText, image: providerImage))
+                        continue
+                    }
+                }
+                if let providerText, !textParts.contains(providerText) {
+                    textParts.append(providerText)
                 }
             }
 
@@ -221,34 +298,37 @@ public enum ShareExtensionAdapter: Sendable {
         )
     }
 
-    /// Extracts a combined `SharePayload` from `NSExtensionItem` attachments (cleaning any temporary
-    /// staged directory automatically when the caller is `ingest`, or use `stagedPayloads(from:)` directly).
+    /// Convenience summary extractor for URL/text/image shares without retaining staged temp files
+    /// (`fileURL` is always `nil`; use `stagedPayloads(from:)` or `ingest` when handling files).
     @MainActor
     public static func payload(
         from items: [NSExtensionItem],
         providerLoadTimeout: Duration = defaultProviderLoadTimeout
     ) async -> SharePayload {
         let batch = await stagedPayloads(from: items, providerLoadTimeout: providerLoadTimeout)
-        guard let first = batch.payloads.first else {
-            batch.cleanup()
-            return SharePayload()
+        defer { batch.cleanup() }
+        guard let first = batch.payloads.first else { return SharePayload() }
+        if batch.payloads.count == 1 {
+            return SharePayload(
+                urls: first.urls,
+                text: first.text,
+                title: first.title,
+                image: first.image,
+                fileURL: nil,
+                product: first.product
+            )
         }
-        if batch.payloads.count == 1 { return first }
         let allURLs = batch.payloads.flatMap(\.urls)
         var uniqueURLs: [URL] = []
         for url in allURLs where !uniqueURLs.contains(url) {
             uniqueURLs.append(url)
-        }
-        let retainedFileURL = batch.payloads.compactMap(\.fileURL).first
-        if retainedFileURL == nil {
-            batch.cleanup()
         }
         return SharePayload(
             urls: uniqueURLs,
             text: combinedUniqueText(batch.payloads.compactMap(\.text), maximumBytes: maximumTextBytes),
             title: batch.payloads.compactMap(\.title).first,
             image: batch.payloads.compactMap(\.image).first,
-            fileURL: retainedFileURL
+            fileURL: nil
         )
     }
 
@@ -288,15 +368,24 @@ public enum ShareExtensionAdapter: Sendable {
                 fileURL = staged.url
             }
 
-            if let rawWeb = item.string(forType: .URL)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            if remainingBytes > 0,
+               let rawWeb = item.string(forType: .URL)?.trimmingCharacters(in: .whitespacesAndNewlines),
                let parsedURL = validatedWebURL(URL(string: rawWeb)),
                !urls.contains(parsedURL)
             {
-                urls.append(parsedURL)
+                let urlBytes = parsedURL.absoluteString.utf8.count
+                if urlBytes <= remainingBytes {
+                    remainingBytes -= urlBytes
+                    urls.append(parsedURL)
+                }
             }
 
-            if let urlTitle = item.string(forType: NSPasteboard.PasteboardType(CaptureClassifier.urlNameType)) {
-                title = boundedText(urlTitle, maximumBytes: min(maximumTextBytes, remainingBytes))
+            if remainingBytes > 0,
+               let urlTitle = item.string(forType: NSPasteboard.PasteboardType(CaptureClassifier.urlNameType)),
+               let boundedTitle = boundedText(urlTitle, maximumBytes: min(maximumTextBytes, remainingBytes))
+            {
+                remainingBytes = max(0, remainingBytes - boundedTitle.utf8.count)
+                title = boundedTitle
             }
 
             if remainingBytes > 0,
@@ -342,16 +431,21 @@ public enum ShareExtensionAdapter: Sendable {
         )
     }
 
-    /// Synchronously extracts a single `SharePayload` from a macOS Services pasteboard.
+    /// Convenience extractor for single-item Services URL/text/image inspection (`fileURL` is
+    /// cleaned up and omitted; use `stagedPayloads(fromServicePasteboard:)` to retain files).
     @MainActor
     public static func payload(fromServicePasteboard pasteboard: NSPasteboard) -> SharePayload? {
-        guard let batch = stagedPayloads(fromServicePasteboard: pasteboard),
-              let first = batch.payloads.first
-        else { return nil }
-        if first.fileURL == nil {
-            batch.cleanup()
-        }
-        return first
+        guard let batch = stagedPayloads(fromServicePasteboard: pasteboard) else { return nil }
+        defer { batch.cleanup() }
+        guard let first = batch.payloads.first else { return nil }
+        return SharePayload(
+            urls: first.urls,
+            text: first.text,
+            title: first.title,
+            image: first.image,
+            fileURL: nil,
+            product: first.product
+        )
     }
 
     /// Whether normalizing and saving `payload` requires asynchronous shortlink redirect resolution.
@@ -429,7 +523,94 @@ public enum ShareExtensionAdapter: Sendable {
         return saved
     }
 
-    /// Normalizes and saves every `SharePayload` in `batch`, cleaning up any staged files on exit.
+    /// Synchronously saves every payload in `batch`, returning partial successes and failure counts
+    /// while always cleaning up any staged temporary directory.
+    @discardableResult
+    public static func saveBatchSynchronously(
+        _ batch: StagedShareBatch,
+        reaction: Reaction,
+        in store: ItemStore,
+        application: SourceApplication? = nil,
+        date: Date = Date(),
+        notifyHost: Bool = false
+    ) -> BatchSaveOutcome {
+        defer { batch.cleanup() }
+        var savedItems: [Item] = []
+        var failedCount = 0
+        var firstError: (any Error)?
+
+        for payload in batch.payloads {
+            do {
+                if let saved = try normalizeAndSaveSynchronously(
+                    payload: payload,
+                    reaction: reaction,
+                    in: store,
+                    application: application,
+                    date: date,
+                    notifyHost: false
+                ) {
+                    savedItems.append(saved)
+                }
+            } catch {
+                failedCount += 1
+                if firstError == nil {
+                    firstError = error
+                }
+            }
+        }
+        if notifyHost && !savedItems.isEmpty {
+            announceStoreChange(reaction: reaction, in: store)
+        }
+        return BatchSaveOutcome(savedItems: savedItems, failedCount: failedCount, firstError: firstError)
+    }
+
+    /// Asynchronously resolves shortlinks and saves every payload in `batch`, returning partial
+    /// successes and exact failure counts while always cleaning up staged temporary files.
+    @discardableResult
+    public static func saveBatch(
+        _ batch: StagedShareBatch,
+        reaction: Reaction,
+        in store: ItemStore,
+        application: SourceApplication? = nil,
+        resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
+            await SafeRedirectResolver().resolveRetailShortlink($0)
+        },
+        date: Date = Date(),
+        notifyHost: Bool = false
+    ) async -> BatchSaveOutcome {
+        defer { batch.cleanup() }
+        var savedItems: [Item] = []
+        var failedCount = 0
+        var firstError: (any Error)?
+
+        for payload in batch.payloads {
+            do {
+                if let saved = try await normalizeAndSave(
+                    payload: payload,
+                    reaction: reaction,
+                    in: store,
+                    application: application,
+                    resolveShortlink: resolveShortlink,
+                    date: date,
+                    notifyHost: false
+                ) {
+                    savedItems.append(saved)
+                }
+            } catch {
+                failedCount += 1
+                if firstError == nil {
+                    firstError = error
+                }
+            }
+        }
+        if notifyHost && !savedItems.isEmpty {
+            announceStoreChange(reaction: reaction, in: store)
+        }
+        return BatchSaveOutcome(savedItems: savedItems, failedCount: failedCount, firstError: firstError)
+    }
+
+    /// Normalizes and saves every `SharePayload` in `batch`, throwing `firstError` after partial saves
+    /// are persisted and announced.
     @discardableResult
     public static func normalizeAndSaveBatch(
         _ batch: StagedShareBatch,
@@ -442,25 +623,19 @@ public enum ShareExtensionAdapter: Sendable {
         date: Date = Date(),
         notifyHost: Bool = false
     ) async throws -> [Item] {
-        defer { batch.cleanup() }
-        var savedItems: [Item] = []
-        for payload in batch.payloads {
-            if let saved = try await normalizeAndSave(
-                payload: payload,
-                reaction: reaction,
-                in: store,
-                application: application,
-                resolveShortlink: resolveShortlink,
-                date: date,
-                notifyHost: false
-            ) {
-                savedItems.append(saved)
-            }
+        let outcome = await saveBatch(
+            batch,
+            reaction: reaction,
+            in: store,
+            application: application,
+            resolveShortlink: resolveShortlink,
+            date: date,
+            notifyHost: notifyHost
+        )
+        if let firstError = outcome.firstError {
+            throw firstError
         }
-        if notifyHost && !savedItems.isEmpty {
-            announceStoreChange(reaction: reaction, in: store)
-        }
-        return savedItems
+        return outcome.savedItems
     }
 
     /// End-to-end Share Sheet ingestion: reads `[NSExtensionItem]`, stages local files securely,
@@ -508,13 +683,15 @@ public enum ShareExtensionAdapter: Sendable {
     // MARK: - Attachment Loading Helpers
 
     @MainActor
-    private static func loadWithTimeout<Value: Sendable>(
-        timeout: Duration,
+    private static func loadWithDeadline<Value: Sendable>(
+        deadline: ContinuousClock.Instant,
         start: @MainActor (@escaping @Sendable (Value?) -> Void) -> Progress?
     ) async -> Value? {
+        let remaining = deadline - .now
+        guard remaining > .zero else { return nil }
         let state = ProviderLoadState<Value>()
         let timeoutTask = Task {
-            try? await Task.sleep(for: timeout)
+            try? await Task.sleep(for: remaining)
             state.cancel()
         }
         defer { timeoutTask.cancel() }
@@ -533,10 +710,10 @@ public enum ShareExtensionAdapter: Sendable {
     }
 
     @MainActor
-    private static func loadFileURL(from provider: NSItemProvider, timeout: Duration) async -> URL? {
+    private static func loadFileURL(from provider: NSItemProvider, deadline: ContinuousClock.Instant) async -> URL? {
         let typeIdentifier = UTType.fileURL.identifier
         guard provider.hasItemConformingToTypeIdentifier(typeIdentifier) else { return nil }
-        return await loadWithTimeout(timeout: timeout) { completion in
+        return await loadWithDeadline(deadline: deadline) { completion in
             provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, _ in
                 completion(parseURLItem(item))
             }
@@ -545,10 +722,10 @@ public enum ShareExtensionAdapter: Sendable {
     }
 
     @MainActor
-    private static func loadWebURL(from provider: NSItemProvider, timeout: Duration) async -> URL? {
+    private static func loadWebURL(from provider: NSItemProvider, deadline: ContinuousClock.Instant) async -> URL? {
         let urlType = UTType.url.identifier
         guard provider.hasItemConformingToTypeIdentifier(urlType) else { return nil }
-        let url: URL? = await loadWithTimeout(timeout: timeout) { completion in
+        let url: URL? = await loadWithDeadline(deadline: deadline) { completion in
             provider.loadItem(forTypeIdentifier: urlType, options: nil) { item, _ in
                 completion(parseURLItem(item))
             }
@@ -561,19 +738,20 @@ public enum ShareExtensionAdapter: Sendable {
     private static func loadImage(
         from provider: NSItemProvider,
         maximumBytes: Int,
-        timeout: Duration
-    ) async -> Representation? {
+        deadline: ContinuousClock.Instant
+    ) async -> (representation: Representation?, timedOut: Bool) {
         let imageTypeOrder = CaptureClassifier.preferredImageTypes + [
             CaptureClassifier.leastPreferredImageType,
             UTType.image.identifier,
         ]
         for typeIdentifier in imageTypeOrder {
+            guard ContinuousClock.now < deadline else { return (nil, true) }
             guard provider.hasItemConformingToTypeIdentifier(typeIdentifier) else { continue }
             let outcome = await loadDataRepresentation(
                 from: provider,
                 typeIdentifier: typeIdentifier,
                 maximumBytes: maximumBytes,
-                timeout: timeout
+                deadline: deadline
             )
             let rawData: Data?
             switch outcome {
@@ -581,13 +759,16 @@ public enum ShareExtensionAdapter: Sendable {
                 rawData = data
             case .tooLarge:
                 // Never retry via loadItem when loadDataRepresentation already observed an oversized payload.
-                return nil
+                return (nil, false)
+            case .timedOut:
+                return (nil, true)
             case .unavailable:
+                guard ContinuousClock.now < deadline else { return (nil, true) }
                 rawData = await loadImageFallbackData(
                     from: provider,
                     typeIdentifier: typeIdentifier,
                     maximumBytes: maximumBytes,
-                    timeout: timeout
+                    deadline: deadline
                 )
             }
             if let rawData,
@@ -597,10 +778,10 @@ public enum ShareExtensionAdapter: Sendable {
                    maximumBytes: maximumBytes
                )
             {
-                return converted
+                return (converted, false)
             }
         }
-        return nil
+        return (nil, ContinuousClock.now >= deadline)
     }
 
     @MainActor
@@ -608,10 +789,10 @@ public enum ShareExtensionAdapter: Sendable {
         from provider: NSItemProvider,
         typeIdentifier: String,
         maximumBytes: Int,
-        timeout: Duration
+        deadline: ContinuousClock.Instant
     ) async -> ImageLoadResult {
-        let loaded = await loadWithTimeout(timeout: timeout) { completion in
-            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, error in
+        let loaded = await loadWithDeadline(deadline: deadline) { completion in
+            let progress = provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, error in
                 if let error {
                     Self.logger.debug("Share attachment image load failed: \(String(describing: error), privacy: .public)")
                 }
@@ -625,8 +806,20 @@ public enum ShareExtensionAdapter: Sendable {
                 }
                 completion(ImageLoadResult.loaded(data))
             }
+            if progress.totalUnitCount > Int64(maximumBytes) {
+                progress.cancel()
+                completion(ImageLoadResult.tooLarge)
+                return nil
+            }
+            return progress
         }
-        return loaded ?? .unavailable
+        guard let loaded else {
+            return .timedOut
+        }
+        if case .unavailable = loaded, ContinuousClock.now >= deadline {
+            return .timedOut
+        }
+        return loaded
     }
 
     @MainActor
@@ -634,9 +827,9 @@ public enum ShareExtensionAdapter: Sendable {
         from provider: NSItemProvider,
         typeIdentifier: String,
         maximumBytes: Int,
-        timeout: Duration
+        deadline: ContinuousClock.Instant
     ) async -> Data? {
-        await loadWithTimeout(timeout: timeout) { completion in
+        await loadWithDeadline(deadline: deadline) { completion in
             provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, _ in
                 if let raw = item as? Data, !raw.isEmpty, raw.count <= maximumBytes {
                     completion(raw)
@@ -659,12 +852,13 @@ public enum ShareExtensionAdapter: Sendable {
     private static func loadText(
         from provider: NSItemProvider,
         maximumBytes: Int,
-        timeout: Duration
+        deadline: ContinuousClock.Instant
     ) async -> String? {
         let plainTextTypes = [UTType.plainText.identifier, CaptureClassifier.plainTextType]
         for typeIdentifier in plainTextTypes {
+            guard ContinuousClock.now < deadline else { return nil }
             guard provider.hasItemConformingToTypeIdentifier(typeIdentifier) else { continue }
-            let rawText: String? = await loadWithTimeout(timeout: timeout) { completion in
+            let rawText: String? = await loadWithDeadline(deadline: deadline) { completion in
                 provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, _ in
                     completion(parseTextItem(item, maximumBytes: maximumBytes))
                 }
@@ -681,7 +875,7 @@ public enum ShareExtensionAdapter: Sendable {
 
     private static func makeStagingDirectoryURL() -> URL {
         FileManager.default.temporaryDirectory
-            .appending(path: "ulb-share-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "\(stagingDirectoryPrefix)\(UUID().uuidString)", directoryHint: .isDirectory)
     }
 
     private static func stageLocalFile(
@@ -693,18 +887,12 @@ public enum ShareExtensionAdapter: Sendable {
         guard maximumBytes > 0, sourceURL.isFileURL else { return nil }
         let slotDirectory = stagingRoot.appending(path: String(index), directoryHint: .isDirectory)
         let originalName = sourceURL.lastPathComponent.isEmpty ? "Item" : sourceURL.lastPathComponent
-        do {
-            let stagedURL = try VerifiedPath.stageRegularFile(
-                sourceURL,
-                into: slotDirectory,
-                fileName: originalName,
-                maximumBytes: maximumBytes
-            )
-            let size = (try? stagedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            return (stagedURL, max(0, size))
-        } catch {
-            return nil
-        }
+        return try? VerifiedPath.stageRegularFile(
+            sourceURL,
+            into: slotDirectory,
+            fileName: originalName,
+            maximumBytes: maximumBytes
+        )
     }
 
     private static func lazilyExtractPasteboardImage(
@@ -832,14 +1020,29 @@ public enum ShareExtensionAdapter: Sendable {
 
     private nonisolated static func withinImagePixelLimits(_ data: Data) -> Bool {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, options),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
-        else {
+        guard let source = CGImageSourceCreateWithData(data as CFData, options) else {
             return false
         }
-        return fitsImagePixelLimits(width: width, height: height)
+        let frameCount = CGImageSourceGetCount(source)
+        guard frameCount > 0, frameCount <= maximumImageFrameCount else {
+            return false
+        }
+        var cumulativePixels = 0
+        for index in 0..<frameCount {
+            guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options) as? [CFString: Any],
+                  let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                  let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+                  fitsImagePixelLimits(width: width, height: height)
+            else {
+                return false
+            }
+            let (nextTotal, overflow) = cumulativePixels.addingReportingOverflow(width * height)
+            if overflow || nextTotal > maximumImagePixelCount {
+                return false
+            }
+            cumulativePixels = nextTotal
+        }
+        return true
     }
 
     private static func convertedImageRepresentation(

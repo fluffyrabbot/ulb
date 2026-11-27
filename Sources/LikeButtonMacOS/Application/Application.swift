@@ -211,30 +211,30 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             _ = handleServiceBatch(batch, under: reaction)
             return
         }
-        defer { batch.cleanup() }
-        var savedCount = 0
-        do {
-            for payload in batch.payloads {
-                if try ShareExtensionAdapter.normalizeAndSaveSynchronously(
-                    payload: payload,
-                    reaction: reaction,
-                    in: parts.store,
-                    notifyHost: false
-                ) != nil {
-                    savedCount += 1
-                }
-            }
-        } catch let failure {
+        let outcome = ShareExtensionAdapter.saveBatchSynchronously(
+            batch,
+            reaction: reaction,
+            in: parts.store,
+            notifyHost: false
+        )
+        if !outcome.savedItems.isEmpty {
+            parts.requestStoreReload(preparing: false, confirming: reaction.id)
+        }
+        if let failure = outcome.firstError {
             error?.pointee = failure.localizedDescription as NSString
-            windows.tell(of: SaveFailure(reaction: reaction, failedCount: max(1, batch.payloads.count - savedCount), captureCount: batch.payloads.count, error: failure))
+            windows.tell(of: SaveFailure(
+                reaction: reaction,
+                failedCount: outcome.failedCount,
+                captureCount: batch.payloads.count,
+                error: failure
+            ))
             return
         }
-        guard savedCount > 0 else {
+        guard !outcome.savedItems.isEmpty else {
             error?.pointee = "Nothing to save from the selected content."
             NSSound.beep()
             return
         }
-        parts.requestStoreReload(preparing: false, confirming: reaction.id)
     }
 
     private var defaultServiceReaction: Reaction? {
@@ -266,25 +266,29 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
     ) -> Task<Item?, Never> {
         let store = parts.store
+        let totalCount = batch.payloads.count
         return Task { @MainActor [weak self] in
-            do {
-                let savedItems = try await ShareExtensionAdapter.normalizeAndSaveBatch(
-                    batch,
-                    reaction: reaction,
-                    in: store,
-                    resolveShortlink: resolveShortlink,
-                    notifyHost: false
-                )
-                guard let first = savedItems.first else {
-                    NSSound.beep()
-                    return nil
-                }
+            let outcome = await ShareExtensionAdapter.saveBatch(
+                batch,
+                reaction: reaction,
+                in: store,
+                resolveShortlink: resolveShortlink,
+                notifyHost: false
+            )
+            if !outcome.savedItems.isEmpty {
                 self?.parts.requestStoreReload(preparing: false, confirming: reaction.id)
-                return first
-            } catch {
-                self?.windows.tell(of: SaveFailure(reaction: reaction, failedCount: batch.payloads.count, captureCount: batch.payloads.count, error: error))
-                return nil
             }
+            if let failure = outcome.firstError {
+                self?.windows.tell(of: SaveFailure(
+                    reaction: reaction,
+                    failedCount: outcome.failedCount,
+                    captureCount: totalCount,
+                    error: failure
+                ))
+            } else if outcome.savedItems.isEmpty {
+                NSSound.beep()
+            }
+            return outcome.savedItems.first
         }
     }
 

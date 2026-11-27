@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+#if canImport(Darwin)
+import Darwin
+#endif
 import Foundation
 import LikeButtonCore
 @testable import LikeButtonMacOS
@@ -245,14 +248,21 @@ import UniformTypeIdentifiers
         defer { bombBatch.cleanup() }
         #expect(bombBatch.payloads.first?.image == nil)
 
-        // 4. Hung NSItemProvider cancels Progress and times out within deadline.
+        // 4. Hung NSItemProvider cancels Progress and enforces a single cumulative deadline without fallback or UTI retries.
         final class HungProvider: NSItemProvider, @unchecked Sendable {
             let progress = Progress(totalUnitCount: 1)
+            var dataRepresentationCallCount = 0
+            var fallbackLoadItemCount = 0
             override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
-                typeIdentifier == UTType.png.identifier
+                typeIdentifier == UTType.png.identifier || typeIdentifier == UTType.jpeg.identifier
             }
             override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
-                progress
+                dataRepresentationCallCount += 1
+                return progress
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                fallbackLoadItemCount += 1
+                completionHandler?(nil, nil)
             }
         }
         let hungProvider = HungProvider()
@@ -262,6 +272,81 @@ import UniformTypeIdentifiers
         defer { hungBatch.cleanup() }
         #expect(hungBatch.payloads.isEmpty)
         #expect(hungProvider.progress.isCancelled)
+        #expect(hungProvider.dataRepresentationCallCount == 1)
+        #expect(hungProvider.fallbackLoadItemCount == 0)
+
+        // 4b. Oversized Progress.totalUnitCount cancels immediately without calling fallback or allocating image data.
+        final class ProgressQuotaProvider: NSItemProvider, @unchecked Sendable {
+            let progress = Progress(totalUnitCount: Int64(ShareExtensionAdapter.maximumImageBytes + 4096))
+            var fallbackLoadItemCount = 0
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                progress
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                fallbackLoadItemCount += 1
+                completionHandler?(nil, nil)
+            }
+        }
+        let quotaProvider = ProgressQuotaProvider()
+        let quotaItem = NSExtensionItem()
+        quotaItem.attachments = [quotaProvider]
+        let quotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [quotaItem], providerLoadTimeout: .seconds(5))
+        defer { quotaBatch.cleanup() }
+        #expect(quotaBatch.payloads.isEmpty)
+        #expect(quotaProvider.progress.isCancelled)
+        #expect(quotaProvider.fallbackLoadItemCount == 0)
+
+        // 5. Two independent URL providers inside one NSExtensionItem preserve both URLs as separate payloads.
+        let dualURLItem = NSExtensionItem()
+        dualURLItem.attachments = [
+            NSItemProvider(object: try #require(URL(string: "https://shop.example/products/first")) as NSURL),
+            NSItemProvider(object: try #require(URL(string: "https://shop.example/products/second")) as NSURL),
+        ]
+        let dualBatch = await ShareExtensionAdapter.stagedPayloads(from: [dualURLItem])
+        defer { dualBatch.cleanup() }
+        #expect(dualBatch.payloads.count == 2)
+        #expect(dualBatch.payloads.map(\.urls.first?.path) == ["/products/first", "/products/second"])
+
+        // 6. Partial batch save preserves successful items, counts failures accurately, and cleans up staging.
+        let batchTemp = try TemporaryStore()
+        let stagedRealSource = batchTemp.directory.appending(path: "quarantined.txt")
+        try Data("quarantined text".utf8).write(to: stagedRealSource)
+        #if canImport(Darwin)
+        let quarantineData = Data("0081;00000000;Safari;|com.apple.Safari".utf8)
+        let qStatus = stagedRealSource.path(percentEncoded: false).withCString { path in
+            quarantineData.withUnsafeBytes { raw in
+                setxattr(path, "com.apple.quarantine", raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+            }
+        }
+        #expect(qStatus == 0)
+        let expectedQuarantineLen = getxattr(stagedRealSource.path(percentEncoded: false), "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW)
+        #expect(expectedQuarantineLen > 0)
+        #endif
+        let quarantinedItem = NSExtensionItem()
+        quarantinedItem.attachments = [NSItemProvider(object: stagedRealSource as NSURL)]
+        var partialBatch = await ShareExtensionAdapter.stagedPayloads(from: [quarantinedItem])
+        let stagedDirToClean = try #require(partialBatch.stagingDirectory)
+        partialBatch.payloads.append(SharePayload(fileURL: batchTemp.directory.appending(path: "missing-file.txt")))
+        let batchOutcome = await ShareExtensionAdapter.saveBatch(partialBatch, reaction: like, in: batchTemp.store)
+        #expect(batchOutcome.savedItems.count == 1)
+        #expect(batchOutcome.failedCount == 1)
+        #expect(batchOutcome.firstError != nil)
+        #expect(!FileManager.default.fileExists(atPath: stagedDirToClean.path))
+        #if canImport(Darwin)
+        let archivedURL = batchTemp.store.fileURL(of: try #require(batchOutcome.savedItems.first))
+        let archivedPath = archivedURL.path(percentEncoded: false)
+        let qSize = getxattr(archivedPath, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW)
+        #expect(qSize > 0)
+        var qBuffer = [UInt8](repeating: 0, count: max(0, qSize))
+        let qRead = qBuffer.withUnsafeMutableBytes { raw in
+            getxattr(archivedPath, "com.apple.quarantine", raw.baseAddress, raw.count, 0, XATTR_NOFOLLOW)
+        }
+        #expect(qRead == qSize)
+        #expect(String(decoding: qBuffer, as: UTF8.self).contains("com.apple.Safari"))
+        #endif
     }
 
     @Test func registeredSaveFromServiceSelectorSavesSynchronouslyAndReportsEmptyPasteboardError() throws {

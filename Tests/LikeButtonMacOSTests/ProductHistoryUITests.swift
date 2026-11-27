@@ -198,6 +198,28 @@ import Testing
         let crowdedNarrow = try await render(history, size: NSSize(width: 320, height: 340), named: "product-list-crowded-320")
         #expect(crowdedNarrow.pixelsWide > 0)
 
+        // Differential 320px render verifies item title text still renders visibly alongside a bounded 200-char badge.
+        func renderNarrowRow(title: String, named: String) async throws -> Data {
+            let temp = try TemporaryStore()
+            _ = try temp.store.save(
+                Capture(
+                    content: .link(try #require(URL(string: "https://shop.example/products/differential"))),
+                    title: title,
+                    product: boundedProduct
+                ),
+                reaction: reactions[0],
+                method: .shareSheet,
+                date: start
+            )
+            let isolatedHistory = History(store: temp.store)
+            isolatedHistory.layout = .list
+            let bitmap = try await render(isolatedHistory, size: NSSize(width: 320, height: 340), named: named)
+            return try #require(bitmap.tiffRepresentation)
+        }
+        let tiffA = try await renderNarrowRow(title: "Alpha Coat Title", named: "product-list-diff-a")
+        let tiffB = try await renderNarrowRow(title: "Omega Lamp Title", named: "product-list-diff-b")
+        #expect(tiffA != tiffB)
+
         // Review rendering with product metadata strip (770x520 and narrow 430x380 with 9 reactions).
         history.layout = .grid
         history.beginReview(at: imageItem)
