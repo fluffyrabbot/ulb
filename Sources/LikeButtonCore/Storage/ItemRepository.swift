@@ -63,7 +63,8 @@ package struct ItemRepository: Sendable {
                 sourceURL: capture.sourceURL,
                 title: capture.title,
                 pageURL: capture.pageURL,
-                pageTitle: capture.pageTitle
+                pageTitle: capture.pageTitle,
+                product: capture.product?.sanitized()
             )
         )
         return try lock.withStagingDirectory { staging in

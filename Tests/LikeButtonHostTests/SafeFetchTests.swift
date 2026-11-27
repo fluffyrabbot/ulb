@@ -298,6 +298,98 @@ import Network
         }
     }
 
+    // MARK: - SafeRedirectResolver
+
+    @Test func redirectResolverFollowsChainWithZeroBodyAndBlocksDowngradesAndPrivateIPs() async throws {
+        let publicAddr = [SafeResolvedAddress(family: .ipv4, bytes: [93, 184, 216, 34])!]
+        let shortURL = URL(string: "https://a.co/d/testShort")!
+        let intermediateURL = URL(string: "https://www.amazon.com/gp/redirect/item")!
+        let canonicalURL = URL(string: "https://www.amazon.com/dp/B09XS7JWHH")!
+
+        let resolver = SafeRedirectResolver(
+            allowLoopback: false,
+            resolveAddresses: { _, _ in publicAddr },
+            executeHop: { hop, onHeaders, onBodyChunk in
+                let head: SafeHTTPResponseHead
+                if hop.url == shortURL {
+                    head = SafeHTTPResponseHead(statusCode: 302, headers: [("Location", intermediateURL.absoluteString)])
+                } else if hop.url == intermediateURL {
+                    head = SafeHTTPResponseHead(statusCode: 301, headers: [("Location", canonicalURL.absoluteString)])
+                } else {
+                    #expect(hop.url == canonicalURL)
+                    head = SafeHTTPResponseHead(statusCode: 200, headers: [("Content-Type", "text/html")])
+                    let action = try onHeaders(head)
+                    guard case .stopWithoutBody = action else {
+                        try onBodyChunk(Data("ignored body".utf8))
+                        Issue.record("SafeRedirectResolver should stopWithoutBody on terminal 200")
+                        return head
+                    }
+                    return head
+                }
+                _ = try onHeaders(head)
+                return head
+            }
+        )
+        let resolved = try await resolver.resolve(shortURL)
+        #expect(resolved == canonicalURL)
+        #expect(await resolver.resolveRetailShortlink(shortURL) == canonicalURL)
+
+        let nonShortlink = URL(string: "https://example.com/item")!
+        #expect(await resolver.resolveRetailShortlink(nonShortlink) == nil)
+
+        let downgradeResolver = SafeRedirectResolver(
+            allowLoopback: false,
+            resolveAddresses: { _, _ in publicAddr },
+            executeHop: { hop, onHeaders, _ in
+                guard hop.url == shortURL else {
+                    Issue.record("Should not follow downgraded HTTP redirect to \(hop.url)")
+                    return SafeHTTPResponseHead(statusCode: 200)
+                }
+                let head = SafeHTTPResponseHead(statusCode: 302, headers: [("Location", "http://www.amazon.com/dp/B09XS7JWHH")])
+                _ = try onHeaders(head)
+                return head
+            }
+        )
+        await #expect(throws: SafeFetchError.downgradeRedirect) {
+            try await downgradeResolver.resolve(shortURL)
+        }
+        #expect(await downgradeResolver.resolveRetailShortlink(shortURL) == nil)
+
+        let ssrfResolver = SafeRedirectResolver(
+            allowLoopback: false,
+            resolveAddresses: { url, _ in
+                url.host == "a.co" ? publicAddr : nil
+            },
+            executeHop: { hop, onHeaders, _ in
+                guard hop.url == shortURL else {
+                    Issue.record("Should not connect to blocked redirect host \(hop.url)")
+                    throw SafeFetchError.disallowedAddress
+                }
+                let head = SafeHTTPResponseHead(statusCode: 302, headers: [("Location", "https://169.254.169.254/latest")])
+                _ = try onHeaders(head)
+                return head
+            }
+        )
+        await #expect(throws: SafeFetchError.disallowedAddress) {
+            try await ssrfResolver.resolve(shortURL)
+        }
+
+        let cappedResolver = SafeRedirectResolver(
+            allowLoopback: false,
+            maximumRedirects: 1,
+            resolveAddresses: { _, _ in publicAddr },
+            executeHop: { hop, onHeaders, _ in
+                let next = hop.url == shortURL ? intermediateURL : canonicalURL
+                let head = SafeHTTPResponseHead(statusCode: 302, headers: [("Location", next.absoluteString)])
+                _ = try onHeaders(head)
+                return head
+            }
+        )
+        await #expect(throws: SafeFetchError.tooManyRedirects) {
+            try await cappedResolver.resolve(shortURL)
+        }
+    }
+
     #if canImport(Network)
     @Test func liveNWListenerEnforcesIdentityEncodingSizeCapMIMEAllowlistChunkingAndRedirects() async throws {
         let recordedAcceptEncodings = Recorder<String>()

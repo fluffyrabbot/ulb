@@ -48,6 +48,8 @@ public struct ItemDescription: Codable, Sendable, Equatable {
     /// The web address of the page the content was on.
     public var pageURL: String?
     public var pageTitle: String?
+    /// Point-in-time product metadata snapshot captured with the item, when present.
+    public var product: ProductSnapshot?
     /// The site the item came from (see `Item.site`).
     public var site: String?
     /// The address a link leads to.
@@ -95,6 +97,7 @@ public struct ItemDescription: Codable, Sendable, Equatable {
         sourceURL = item.provenance.sourceURL?.absoluteString
         pageURL = item.provenance.pageURL?.absoluteString
         pageTitle = item.provenance.pageTitle
+        product = item.provenance.product
         site = item.site
         switch item.payload {
         case .link(let address):

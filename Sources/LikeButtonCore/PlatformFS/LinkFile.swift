@@ -26,6 +26,12 @@ enum LinkFile {
         static let pageTitle = "ULBPageTitle"
         static let applicationIdentifier = "ULBApplicationIdentifier"
         static let applicationName = "ULBApplicationName"
+        static let productPrice = "ULBProductPrice"
+        static let productCurrency = "ULBProductCurrency"
+        static let productBrand = "ULBProductBrand"
+        static let productMerchant = "ULBProductMerchant"
+        static let productSKU = "ULBProductSKU"
+        static let productAvailability = "ULBProductAvailability"
     }
 
     struct Contents: Equatable, Sendable {
@@ -69,6 +75,14 @@ enum LinkFile {
             }
             if let applicationName = provenance.application?.name {
                 plist[ProvenanceKey.applicationName] = applicationName
+            }
+            if let product = provenance.product?.sanitized() {
+                if let price = product.price { plist[ProvenanceKey.productPrice] = price }
+                if let currency = product.currency { plist[ProvenanceKey.productCurrency] = currency }
+                if let brand = product.brand { plist[ProvenanceKey.productBrand] = brand }
+                if let merchant = product.merchant { plist[ProvenanceKey.productMerchant] = merchant }
+                if let sku = product.sku { plist[ProvenanceKey.productSKU] = sku }
+                if let availability = product.availability { plist[ProvenanceKey.productAvailability] = availability }
             }
         }
         guard plist.values.allSatisfy({ value in
@@ -208,6 +222,14 @@ enum LinkFile {
         let application: SourceApplication? = (applicationIdentifier != nil || applicationName != nil)
             ? SourceApplication(identifier: applicationIdentifier, name: applicationName)
             : nil
+        let product = ProductSnapshot(
+            price: nonEmptyString(plist[ProvenanceKey.productPrice]),
+            currency: nonEmptyString(plist[ProvenanceKey.productCurrency]),
+            brand: nonEmptyString(plist[ProvenanceKey.productBrand]),
+            merchant: nonEmptyString(plist[ProvenanceKey.productMerchant]),
+            sku: nonEmptyString(plist[ProvenanceKey.productSKU]),
+            availability: nonEmptyString(plist[ProvenanceKey.productAvailability])
+        ).sanitized()
         let hasProvenance = method != nil
             || externalReaction != nil
             || application != nil
@@ -215,6 +237,7 @@ enum LinkFile {
             || title != nil
             || pageURL != nil
             || pageTitle != nil
+            || product != nil
         let provenance = hasProvenance
             ? Provenance(
                 method: method,
@@ -223,7 +246,8 @@ enum LinkFile {
                 sourceURL: sourceURL,
                 title: title,
                 pageURL: pageURL,
-                pageTitle: pageTitle
+                pageTitle: pageTitle,
+                product: product
             )
             : nil
         return (provenance, captureDate)

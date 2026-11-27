@@ -35,18 +35,21 @@ public struct Capture: Sendable, Equatable {
     /// The web address of the page the content was on, when it differs from the content.
     public var pageURL: URL?
     public var pageTitle: String?
+    public var product: ProductSnapshot?
 
     public init(
         content: Content,
         sourceURL: URL? = nil,
         title: String? = nil,
         pageURL: URL? = nil,
-        pageTitle: String? = nil
+        pageTitle: String? = nil,
+        product: ProductSnapshot? = nil
     ) {
         self.content = content
         self.sourceURL = sourceURL
         self.title = title
         self.pageURL = pageURL
         self.pageTitle = pageTitle
+        self.product = product
     }
 }

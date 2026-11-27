@@ -17,6 +17,7 @@ public enum MatchField: String, Codable, Sendable, Hashable, CaseIterable {
     case pageTitle
     case url
     case application
+    case product
     case textBody
     case ocr
     case linkText
@@ -322,6 +323,7 @@ public struct QueryService: Sendable {
         total += scoreField(item.provenance.title, weight: 12.0, phraseBonus: 16.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
         total += scoreField(item.id.rawValue, weight: 11.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
         total += scoreField(item.provenance.pageTitle, weight: 9.0, phraseBonus: 12.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        total += scoreField(item.provenance.product?.searchableText, weight: 8.0, phraseBonus: 10.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
         total += scoreField(combinedURL, weight: 6.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
         total += scoreField(item.sourceApplicationLabel, weight: 4.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
         total += scoreField(bodyText, weight: 3.5, phraseBonus: 7.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
@@ -426,6 +428,19 @@ public struct QueryService: Sendable {
         if matches(item.provenance.title) { fields.insert(.title) }
         if matches(item.provenance.pageTitle) { fields.insert(.pageTitle) }
         if matches(item.sourceApplicationLabel) { fields.insert(.application) }
+        if let product = item.provenance.product {
+            let productText = product.searchableText
+            if matches(productText) {
+                fields.insert(.product)
+                let summary = product.summaryText
+                let snippetSource = summary.isEmpty ? productText : summary
+                if let excerpt = Self.centeredSnippet(in: snippetSource, matching: words) {
+                    snippets[.product] = excerpt
+                } else if !snippetSource.isEmpty {
+                    snippets[.product] = snippetSource
+                }
+            }
+        }
 
         var urls: [String] = []
         if let source = item.provenance.sourceURL?.absoluteString { urls.append(source) }

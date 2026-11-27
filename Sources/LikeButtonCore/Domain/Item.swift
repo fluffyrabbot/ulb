@@ -56,6 +56,7 @@ public struct Provenance: Codable, Sendable, Equatable {
     /// The web address of the page the content was on, when it differs from the content.
     public var pageURL: URL?
     public var pageTitle: String?
+    public var product: ProductSnapshot?
 
     public init(
         method: Method?,
@@ -64,7 +65,8 @@ public struct Provenance: Codable, Sendable, Equatable {
         sourceURL: URL? = nil,
         title: String? = nil,
         pageURL: URL? = nil,
-        pageTitle: String? = nil
+        pageTitle: String? = nil,
+        product: ProductSnapshot? = nil
     ) {
         self.method = method
         self.externalReaction = externalReaction
@@ -73,6 +75,7 @@ public struct Provenance: Codable, Sendable, Equatable {
         self.title = title
         self.pageURL = pageURL
         self.pageTitle = pageTitle
+        self.product = product
     }
 }
 
@@ -160,6 +163,9 @@ extension Item {
     /// addresses and text.
     public var searchableText: String {
         var parts = [id.rawValue, provenance.title, provenance.pageTitle, provenance.application?.name]
+        if let productText = provenance.product?.searchableText, !productText.isEmpty {
+            parts.append(productText)
+        }
         parts += [provenance.sourceURL?.absoluteString, provenance.pageURL?.absoluteString]
         switch payload {
         case .link(let url): parts.append(url.absoluteString)

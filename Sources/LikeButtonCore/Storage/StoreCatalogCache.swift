@@ -14,7 +14,7 @@ public enum StoreCatalogCache: Sendable {
     public static let disableEnvironmentKey = "LIKE_BUTTON_DISABLE_CATALOG_CACHE"
 
     static let magic: [UInt8] = [0x55, 0x4C, 0x42, 0x43, 0x41, 0x54, 0x00, 0x01] // "ULBCAT\0\1"
-    static let schemaVersion: UInt32 = 1
+    static let schemaVersion: UInt32 = 2
     static let maximumCacheBytes = 64 * 1024 * 1024
     static let maximumEntryCount = 2_000_000
 
@@ -341,7 +341,31 @@ public enum StoreCatalogCache: Sendable {
                   let titleOpt = reader.readOptionalString(),
                   let pageURLOpt = reader.readOptionalString(),
                   let pageTitleOpt = reader.readOptionalString(),
-                  let captureDate = reader.readDate(),
+                  let hasProduct = reader.readBool()
+            else { return nil }
+
+            let product: ProductSnapshot?
+            if hasProduct {
+                guard let priceOpt = reader.readOptionalString(),
+                      let currencyOpt = reader.readOptionalString(),
+                      let brandOpt = reader.readOptionalString(),
+                      let merchantOpt = reader.readOptionalString(),
+                      let skuOpt = reader.readOptionalString(),
+                      let availabilityOpt = reader.readOptionalString()
+                else { return nil }
+                product = ProductSnapshot(
+                    price: priceOpt,
+                    currency: currencyOpt,
+                    brand: brandOpt,
+                    merchant: merchantOpt,
+                    sku: skuOpt,
+                    availability: availabilityOpt
+                )
+            } else {
+                product = nil
+            }
+
+            guard let captureDate = reader.readDate(),
                   let fileSizeOpt = reader.readOptionalInt(),
                   let modificationDateOpt = reader.readOptionalDate(),
                   let rawSearchableText = reader.readString(),
@@ -355,7 +379,8 @@ public enum StoreCatalogCache: Sendable {
                 sourceURL: sourceURLOpt.flatMap(URL.init(string:)),
                 title: titleOpt,
                 pageURL: pageURLOpt.flatMap(URL.init(string:)),
-                pageTitle: pageTitleOpt
+                pageTitle: pageTitleOpt,
+                product: product
             )
             let reactionID = ReactionID(reactionIDRaw)
             let item = Item(
@@ -463,6 +488,17 @@ public enum StoreCatalogCache: Sendable {
             writer.writeOptionalString(provenance.title)
             writer.writeOptionalString(provenance.pageURL?.absoluteString)
             writer.writeOptionalString(provenance.pageTitle)
+            if let product = provenance.product {
+                writer.writeBool(true)
+                writer.writeOptionalString(product.price)
+                writer.writeOptionalString(product.currency)
+                writer.writeOptionalString(product.brand)
+                writer.writeOptionalString(product.merchant)
+                writer.writeOptionalString(product.sku)
+                writer.writeOptionalString(product.availability)
+            } else {
+                writer.writeBool(false)
+            }
             writer.writeDate(entry.item.captureDate)
             writer.writeOptionalInt(entry.fileSize)
             writer.writeOptionalDate(entry.modificationDate)
