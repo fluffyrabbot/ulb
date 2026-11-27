@@ -27,6 +27,7 @@ package enum BrowserCapturePlanner {
         }
         switch request.payload {
         case .listReactions(let knownRevision):
+            guard (knownRevision?.utf8.count ?? 0) <= maximumAddressLength else { throw BrowserRequestError.unreadable }
             return .listReactions(knownRevision: knownRevision)
 
         case .save(let identifier, let kind, let url, let rawTitle, let text, let pageURL, let pageTitle, let media):
@@ -106,6 +107,7 @@ package enum BrowserCapturePlanner {
         guard let identifier, !identifier.isEmpty else {
             throw BrowserRequestError.missingReaction
         }
+        guard identifier.utf8.count <= maximumTitleLength else { throw BrowserRequestError.unreadable }
         guard let reaction = reactions.first(where: { $0.id == ReactionID(identifier) }) else {
             throw BrowserRequestError.unknownReaction(String(identifier.prefix(64)))
         }
@@ -253,6 +255,7 @@ package enum BrowserCapturePlanner {
         guard let identifier, !identifier.isEmpty else {
             throw BrowserRequestError.missingExternalReaction
         }
+        guard identifier.utf8.count <= maximumTitleLength else { throw BrowserRequestError.unreadable }
         guard let external = ExternalReaction(rawValue: identifier) else {
             throw BrowserRequestError.unknownExternalReaction(String(identifier.prefix(64)))
         }
@@ -313,7 +316,9 @@ package enum BrowserCapturePlanner {
 
     /// The string as an `http` or `https` address with a host, or `nil`.
     static func webAddress(_ string: String) -> URL? {
-        WebURL(string: string, maximumByteLength: maximumAddressLength)?.url
+        guard let url = WebURL(string: string, maximumByteLength: maximumAddressLength)?.url,
+              url.user() == nil, url.password() == nil else { return nil }
+        return url
     }
 
     static func title(_ string: String) -> String? {

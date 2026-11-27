@@ -241,7 +241,7 @@ import Testing
         let temporary = try TemporaryStore()
         let server = server(temporary, isStoreMissing: true)
         for tool in ["reactions", "items", "item"] {
-            #expect(try errorText(call(server, tool, ["id": "x"])).contains("is not there"))
+            #expect(try errorText(call(server, tool, tool == "item" ? ["id": "x"] : [:])).contains("is not there"))
         }
     }
 

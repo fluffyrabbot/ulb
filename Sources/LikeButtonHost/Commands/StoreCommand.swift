@@ -70,30 +70,32 @@ package enum StoreCommand {
         let words = Array(arguments.dropFirst())
         guard let name = words.first, name == exportName || name == modelContextServerName else { return 64 }
         let options = Array(words.dropFirst())
-        let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
+        let location: @Sendable () -> (directory: URL, isMissing: Bool)
         switch options.count {
         case 0:
-            resolveStore = {
-                let resolved = storeDirectory()
-                return (ItemStore(rootDirectory: resolved.directory), resolved.isMissing)
-            }
-        case 2 where options[0] == storeOption:
+            location = storeDirectory
+        case 2 where options[0] == storeOption && !options[1].isEmpty:
             let directory = URL(fileURLWithPath: options[1], isDirectory: true)
-            resolveStore = {
+            location = {
                 var isDirectory: ObjCBool = false
                 let exists = FileManager.default.fileExists(atPath: directory.path(percentEncoded: false), isDirectory: &isDirectory)
-                return (ItemStore(rootDirectory: directory), !(exists && isDirectory.boolValue))
+                return (directory, !(exists && isDirectory.boolValue))
             }
         default:
             writeError("Usage:\n\(usage(programName: programName))", to: errorOutput)
             return 64
+        }
+        let cache = StoreCache()
+        let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool) = {
+            let resolved = location()
+            return (cache.store(at: resolved.directory), resolved.isMissing)
         }
         if name == modelContextServerName {
             return ModelContextServer(
                 resolveStore: resolveStore,
                 version: version,
                 capabilities: capabilities
-            ).run(input: input, output: output)
+            ).run(input: input, output: output, errorOutput: errorOutput)
         }
         let resolved = resolveStore()
         let itemStore = resolved.store
@@ -112,6 +114,25 @@ package enum StoreCommand {
         } catch {
             writeError("The items could not be exported: \(error.localizedDescription)", to: errorOutput)
             return 1
+        }
+    }
+
+    final class StoreCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: ItemStore?
+        private let open: @Sendable (URL) -> ItemStore
+
+        init(open: @escaping @Sendable (URL) -> ItemStore = { ItemStore(rootDirectory: $0) }) {
+            self.open = open
+        }
+
+        func store(at directory: URL) -> ItemStore {
+            lock.withLock {
+                if let current, current.rootDirectory == directory { return current }
+                let store = open(directory)
+                current = store
+                return store
+            }
         }
     }
 

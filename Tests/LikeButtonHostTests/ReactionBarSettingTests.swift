@@ -146,6 +146,7 @@ import LikeButtonCore
 
     @Test func concurrentSettingsAndBrowserContactsSerializeWithoutContentionOrClobbering() async throws {
         let temporary = try TemporaryStore()
+        defer { withExtendedLifetime(temporary) {} }
         let store = HostSettingsStore(file: settingsFile(temporary))
         let chrome = SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome")
         let contactDate = Date(timeIntervalSince1970: 1_800_000_000)
@@ -195,7 +196,7 @@ import LikeButtonCore
         #expect(store.browserContacts() == ["Google Chrome": t2, "Brave Browser": t1])
     }
 
-    @Test func corruptFilesReadDefaultsAndThrowOnMutateWithoutOverwriting() throws {
+    @Test func corruptSettingsArePreservedAndContactTimestampsAreRebuilt() throws {
         let temporary = try TemporaryStore()
         let file = settingsFile(temporary)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -211,8 +212,9 @@ import LikeButtonCore
         }
         #expect(try Data(contentsOf: file) == corrupt)
         let chrome = SourceApplication(identifier: "com.google.Chrome", name: "Google Chrome")
-        #expect(throws: (any Error).self) { try store.recordBrowserContact(chrome) }
-        store.browserContactRecorder()(chrome)
-        #expect(try Data(contentsOf: store.contactsFile) == corrupt)
+        let now = Date(timeIntervalSince1970: 400)
+        #expect(try store.recordBrowserContact(chrome, at: now))
+        #expect(store.browserContacts() == ["Google Chrome": now])
+        #expect(try !store.recordBrowserContact(chrome, at: now))
     }
 }

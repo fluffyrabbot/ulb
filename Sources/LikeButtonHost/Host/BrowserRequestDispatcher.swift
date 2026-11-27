@@ -139,8 +139,8 @@ package struct BrowserRequestDispatcher: Sendable {
     package static func storedPicture(_ file: URL) -> Data? {
         // Asked of the file itself each time: an address keeps the sizes it has been told.
         let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
-        guard let size = (attributes?[.size] as? NSNumber)?.intValue, size <= maximumStoredPictureSize,
-              let data = try? Data(contentsOf: file),
+        guard attributes?[.type] as? FileAttributeType == .typeRegular, let size = (attributes?[.size] as? NSNumber)?.intValue, size <= maximumStoredPictureSize,
+              let data = try? file.dataIfPresent(), data.count <= maximumStoredPictureSize,
               ImageFormat.typeIdentifier(ofFileStartingWith: data) == "public.png"
         else { return nil }
         return data
@@ -206,7 +206,8 @@ package struct BrowserRequestDispatcher: Sendable {
 
     /// Decodes a raw JSON message and dispatches it, returning a `BrowserReply`.
     package func dispatch(message: Data) async -> BrowserReply {
-        if let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
+        if !message.isEmpty, message.count <= NativeMessageFraming.maximumMessageSize,
+           let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
             return await dispatch(request)
         }
         browserDidConnect(application)
@@ -311,7 +312,9 @@ package struct BrowserRequestDispatcher: Sendable {
             let picture: String?
             switch ReactionFace.of(reaction, style: style, store: store) {
             case .picture(let file):
-                picture = self.picture(file).map { "data:image/png;base64,\($0.base64EncodedString())" }
+                let root = store.rootDirectory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+                let path = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+                picture = (path.count > root.count && path.starts(with: root) ? self.picture(file) : nil).map { "data:image/png;base64,\($0.base64EncodedString())" }
             case .emoji:
                 picture = nil
             case .icon(let icon):

@@ -22,9 +22,41 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var notesClipboardOrigin: Bool = false
     package var linkIndexingEnabled: Bool = false
 
+    private var unknownFields: [String: JSONValue] = [:]
+
+    private var unknownCaptureBarFields: [String: JSONValue] = [:]
+
+    private enum CodingKeys: String, CodingKey {
+        case version, storeDirectory, storeDirectoryBookmark, symbolStyle, recordsExternalReactions
+        case excludedExternalReactions, countsPostsSeen, captureBar, notesClipboardOrigin, linkIndexingEnabled
+    }
+
+    package func encode(to encoder: Encoder) throws {
+        try unknownFields.encode(to: encoder)
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(version, forKey: .version)
+        try fields.encodeIfPresent(storeDirectory, forKey: .storeDirectory)
+        try fields.encodeIfPresent(storeDirectoryBookmark, forKey: .storeDirectoryBookmark)
+        try fields.encode(symbolStyle, forKey: .symbolStyle)
+        try fields.encode(recordsExternalReactions, forKey: .recordsExternalReactions)
+        try fields.encode(excludedExternalReactions, forKey: .excludedExternalReactions)
+        try fields.encode(countsPostsSeen, forKey: .countsPostsSeen)
+        let captureEncoder = fields.superEncoder(forKey: .captureBar)
+        try unknownCaptureBarFields.encode(to: captureEncoder)
+        try captureBar.encode(to: captureEncoder)
+        try fields.encode(notesClipboardOrigin, forKey: .notesClipboardOrigin)
+        try fields.encode(linkIndexingEnabled, forKey: .linkIndexingEnabled)
+    }
+
     package init() {}
 
     package init(from decoder: Decoder) throws {
+        let rawFields = try [String: JSONValue](from: decoder)
+        unknownFields = rawFields.filter { CodingKeys(rawValue: $0.key) == nil }
+        if case .object(let fields)? = rawFields["captureBar"] {
+            let known = ["siteScope", "availability", "enabledTargets", "orientation", "modifierBehavior", "hostRules"]
+            unknownCaptureBarFields = fields.filter { !known.contains($0.key) }
+        }
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
         storeDirectory = try container.decodeIfPresent(String.self, forKey: .storeDirectory)
@@ -121,7 +153,7 @@ package struct HostSettingsStore: Sendable {
     }
 
     package func read() -> HostSettings {
-        guard let data = try? Data(contentsOf: file),
+        guard let data = try? file.dataIfPresent(),
               let settings = try? Self.makeDecoder().decode(HostSettings.self, from: data)
         else {
             return HostSettings()
@@ -143,7 +175,7 @@ package struct HostSettingsStore: Sendable {
     package func mutate<Result>(_ update: (inout HostSettings) -> Result) throws -> Result {
         try FileLock.withLock(at: lockURL) {
             var settings = try readForMutation()
-            settings.version = HostSettings.currentVersion
+            settings.version = max(settings.version, HostSettings.currentVersion)
             let result = update(&settings)
             try write(settings)
             return result
@@ -161,13 +193,30 @@ package struct HostSettingsStore: Sendable {
         }
     }
 
-    package func browserContacts() -> [String: Date] {
-        guard let data = try? Data(contentsOf: contactsFile),
-              let contacts = try? Self.makeDecoder().decode([String: Date].self, from: data)
-        else {
+    private func contactFields() throws -> [String: JSONValue] {
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: contactsFile.nativePath)) != nil {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        guard let data = try contactsFile.dataIfPresent() else { return [:] }
+        do {
+            return try Self.makeDecoder().decode([String: JSONValue].self, from: data)
+        } catch is DecodingError {
+            HostLog.error("Rebuilding corrupt browser contact timestamps.")
             return [:]
         }
-        return contacts
+    }
+
+    private static func contactDate(_ value: JSONValue) -> Date? {
+        switch value {
+        case .unsigned(let seconds): Date(timeIntervalSince1970: Double(seconds))
+        case .integer(let seconds): Date(timeIntervalSince1970: Double(seconds))
+        case .double(let seconds): Date(timeIntervalSince1970: seconds)
+        default: nil
+        }
+    }
+
+    package func browserContacts() -> [String: Date] {
+        (try? contactFields().compactMapValues(Self.contactDate)) ?? [:]
     }
 
     @discardableResult
@@ -178,17 +227,11 @@ package struct HostSettingsStore: Sendable {
     ) throws -> Bool {
         let key = browser?.name ?? ""
         return try FileLock.withLock(at: contactsLockURL) {
-            let existing: [String: Date]
-            if let data = try contactsFile.dataIfPresent() {
-                existing = try Self.makeDecoder().decode([String: Date].self, from: data)
-            } else {
-                existing = [:]
-            }
-            if let last = existing[key], date.timeIntervalSince(last) < recordingInterval {
+            var updated = try contactFields()
+            if let last = updated[key].flatMap(Self.contactDate), date >= last, date.timeIntervalSince(last) < recordingInterval {
                 return false
             }
-            var updated = existing
-            updated[key] = date
+            updated[key] = .double(date.timeIntervalSince1970)
             try FileManager.default.createDirectory(at: contactsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Self.makeEncoder().encode(updated).write(to: contactsFile, options: .atomic)
             return true

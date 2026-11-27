@@ -68,13 +68,11 @@ public enum SafeAddressValidator: Sendable {
         media: BrowserMedia = .image,
         allowLoopback: Bool = false
     ) -> Bool {
-        if let externalReaction {
-            return externalReaction.copy(of: media, at: url) != nil
-        }
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = normalizedHost(of: url)
         else { return false }
 
+        if let externalReaction, externalReaction.copy(of: media, at: url) == nil { return false }
         if let ipv4 = parseIPv4(host) {
             return isAllowedIPv4(ipv4, allowLoopback: allowLoopback)
         }
@@ -122,9 +120,7 @@ public enum SafeAddressValidator: Sendable {
         if wasHTTPS, nextURL.scheme?.lowercased() != "https" {
             return false
         }
-        if requireHTTPSForNonLoopback {
-            return isAllowedWebAddress(nextURL, allowLoopback: allowLoopback)
-        }
+        if requireHTTPSForNonLoopback, !isAllowedWebAddress(nextURL, allowLoopback: allowLoopback) { return false }
         return isAllowedAddress(nextURL, externalReaction: externalReaction, media: media, allowLoopback: allowLoopback)
     }
 
@@ -225,10 +221,15 @@ public enum SafeAddressValidator: Sendable {
     }
 
     public static func normalizedHost(of url: URL) -> String? {
-        guard let rawHost = url.host()?.lowercased(), !rawHost.isEmpty else { return nil }
-        let stripped = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawHost
-        var host = stripped
+        guard url.user() == nil, url.password() == nil,
+              let rawHost = url.host()?.lowercased(), !rawHost.isEmpty, !rawHost.contains("%"),
+              url.port.map({ (1...65535).contains($0) }) ?? true
+        else { return nil }
+        var host = rawHost
+        if host.hasPrefix("["), host.hasSuffix("]") {
+            host = String(host.dropFirst().dropLast())
+        }
+        guard host.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || [45, 46, 58, 95].contains($0) }) else { return nil }
         while host.hasSuffix(".") {
             host.removeLast()
         }
@@ -236,8 +237,9 @@ public enum SafeAddressValidator: Sendable {
     }
 
     public static func isAllowedPeerAddress(_ rawAddress: String, allowLoopback: Bool = false) -> Bool {
-        let stripped = rawAddress.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            .split(separator: "%", maxSplits: 1).first.map(String.init) ?? rawAddress
+        guard !rawAddress.contains("%") else { return false }
+        let stripped = rawAddress.hasPrefix("[") && rawAddress.hasSuffix("]")
+            ? String(rawAddress.dropFirst().dropLast()) : rawAddress
         if let ipv4 = parseIPv4(stripped) {
             return isAllowedIPv4(ipv4, allowLoopback: allowLoopback)
         }
@@ -255,7 +257,7 @@ public enum SafeAddressValidator: Sendable {
     /// and returns the deduplicated addresses only if at least one address resolved and EVERY
     /// returned address passes SSRF policy.
     public static func resolveAllowedAddresses(for url: URL, allowLoopback: Bool = false) -> [SafeResolvedAddress]? {
-        guard let host = normalizedHost(of: url) else { return nil }
+        guard isAllowedAddress(url, allowLoopback: allowLoopback), let host = normalizedHost(of: url) else { return nil }
         if let ipv4 = parseIPv4(host) {
             guard isAllowedIPv4(ipv4, allowLoopback: allowLoopback),
                   let resolved = SafeResolvedAddress(family: .ipv4, bytes: ipv4)

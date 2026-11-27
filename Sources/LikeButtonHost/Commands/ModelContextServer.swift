@@ -2,12 +2,14 @@
 
 import Foundation
 import LikeButtonCore
+import SafeFetch
 
 /// Strict JSON value type supporting lossless distinction between booleans and numbers without `CFBoolean`.
 enum JSONValue: Codable, Sendable, Equatable {
     case null
     case bool(Bool)
     case integer(Int)
+    case unsigned(UInt64)
     case double(Double)
     case string(String)
     case array([JSONValue])
@@ -21,6 +23,8 @@ enum JSONValue: Codable, Sendable, Equatable {
             self = .bool(bool)
         } else if let int = try? container.decode(Int.self) {
             self = .integer(int)
+        } else if let unsigned = try? container.decode(UInt64.self) {
+            self = .unsigned(unsigned)
         } else if let double = try? container.decode(Double.self) {
             self = .double(double)
         } else if let string = try? container.decode(String.self) {
@@ -40,6 +44,7 @@ enum JSONValue: Codable, Sendable, Equatable {
         case .null: try container.encodeNil()
         case .bool(let value): try container.encode(value)
         case .integer(let value): try container.encode(value)
+        case .unsigned(let value): try container.encode(value)
         case .double(let value): try container.encode(value)
         case .string(let value): try container.encode(value)
         case .array(let value): try container.encode(value)
@@ -122,82 +127,93 @@ package struct ModelContextServer: Sendable {
 
     /// Answers each line of `input` on `output` until input ends, bounding per-line buffered memory
     /// at `maximumLineBytes`. Returns the program's exit status.
-    package func run(input: FileHandle = .standardInput, output: FileHandle = .standardOutput) -> Int32 {
+    package func run(input: FileHandle = .standardInput, output: FileHandle = .standardOutput, errorOutput: FileHandle = .standardError) -> Int32 {
         let chunkSize = 64 * 1024
         var buffer = Data()
         var discardingOversizedLine = false
 
-        func writeAnswer(_ answer: Data) {
+        func writeAnswer(_ answer: Data) throws {
             var framed = answer
             framed.append(0x0A)
-            try? output.write(contentsOf: framed)
+            try output.write(contentsOf: framed)
         }
 
-        func writeTooLargeError() {
-            writeAnswer(Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The message is too large.")))
+        func writeTooLargeError() throws {
+            try writeAnswer(Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The message is too large.")))
         }
 
-        func handleCompleteLine(_ rawLine: Data) {
+        func handleCompleteLine(_ rawLine: Data) throws {
             var line = rawLine
             if line.last == 0x0D { line.removeLast() }
             if line.count > Self.maximumLineBytes {
-                writeTooLargeError()
+                try writeTooLargeError()
                 return
             }
             if let text = String(data: line, encoding: .utf8), text.allSatisfy(\.isWhitespace) {
                 return
             }
             if let answer = reply(to: line) {
-                writeAnswer(answer)
+                try writeAnswer(answer)
             }
         }
 
-        while let chunk = (try? input.read(upToCount: chunkSize)), !chunk.isEmpty {
-            var offset = chunk.startIndex
-            while let newline = chunk[offset...].firstIndex(of: 0x0A) {
-                let segment = chunk[offset..<newline]
-                offset = chunk.index(after: newline)
-                if discardingOversizedLine {
-                    discardingOversizedLine = false
+        do {
+            while let chunk = try readAvailableBytes(from: input, maximumCount: chunkSize), !chunk.isEmpty {
+                var offset = chunk.startIndex
+                while let newline = chunk[offset...].firstIndex(of: 0x0A) {
+                    let segment = chunk[offset..<newline]
+                    offset = chunk.index(after: newline)
+                    if discardingOversizedLine {
+                        discardingOversizedLine = false
+                        buffer.removeAll(keepingCapacity: true)
+                        try writeTooLargeError()
+                    } else if buffer.count + segment.count > Self.maximumLineBytes + 1 {
+                        buffer.removeAll(keepingCapacity: true)
+                        try writeTooLargeError()
+                    } else {
+                        let complete = buffer.isEmpty ? Data(segment) : (buffer + segment)
+                        buffer.removeAll(keepingCapacity: true)
+                        try handleCompleteLine(complete)
+                    }
+                }
+
+                let remainder = chunk[offset...]
+                guard !remainder.isEmpty, !discardingOversizedLine else { continue }
+                if buffer.count + remainder.count > Self.maximumLineBytes + 1 {
                     buffer.removeAll(keepingCapacity: true)
-                    writeTooLargeError()
-                } else if buffer.count + segment.count > Self.maximumLineBytes + 1 {
-                    buffer.removeAll(keepingCapacity: true)
-                    writeTooLargeError()
+                    discardingOversizedLine = true
                 } else {
-                    let complete = buffer.isEmpty ? Data(segment) : (buffer + segment)
-                    buffer.removeAll(keepingCapacity: true)
-                    handleCompleteLine(complete)
+                    buffer.append(contentsOf: remainder)
                 }
             }
 
-            let remainder = chunk[offset...]
-            guard !remainder.isEmpty, !discardingOversizedLine else { continue }
-            if buffer.count + remainder.count > Self.maximumLineBytes + 1 {
-                buffer.removeAll(keepingCapacity: true)
-                discardingOversizedLine = true
-            } else {
-                buffer.append(contentsOf: remainder)
+            if discardingOversizedLine {
+                try writeTooLargeError()
+            } else if !buffer.isEmpty {
+                try handleCompleteLine(buffer)
             }
+            return 0
+        } catch {
+            StoreCommand.writeError("JSON-RPC stream failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
         }
-
-        if discardingOversizedLine {
-            writeTooLargeError()
-        } else if !buffer.isEmpty {
-            handleCompleteLine(buffer)
-        }
-        return 0
     }
 
     /// The answer to one line: a response, a list of them for a list of requests, or
     /// nil for a notification, which is not answered.
     package func reply(to line: Data) -> Data? {
+        guard line.count <= Self.maximumLineBytes else {
+            return Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The message is too large."))
+        }
         guard let message = try? JSONDecoder().decode(JSONValue.self, from: line) else {
             return Self.encodeResponse(Self.errorResponse(id: .null, code: -32700, message: "The message is not JSON."))
         }
         if case .array(let batch) = message {
             if batch.isEmpty {
                 return Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The batch has no requests."))
+            }
+            guard batch.count <= 32 else {
+                return Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The batch exceeds 32 requests."))
             }
             let responses = batch.compactMap(response(to:))
             return responses.isEmpty ? nil : Self.encodeEncodable(responses)
@@ -286,10 +302,13 @@ package struct ModelContextServer: Sendable {
         }
         // A request without an identifier is a notification, and is not answered.
         guard let id = request["id"] else { return nil }
-        if case .null = id {
-            return Self.errorResponse(id: .null, code: -32600, message: "The request identifier cannot be null.")
+        switch id {
+        case .integer, .unsigned, .double, .string: break
+        default: return Self.errorResponse(id: .null, code: -32600, message: "Invalid request identifier.")
         }
-        let parameters: [String: JSONValue] = if case .object(let object)? = request["params"] { object } else { [:] }
+        guard case .object(let parameters) = request["params"] ?? .object([:]) else {
+            return Self.errorResponse(id: id, code: -32602, message: "Expected an object for params.")
+        }
 
         switch method {
         case "initialize":
@@ -303,10 +322,14 @@ package struct ModelContextServer: Sendable {
             guard case .string(let name)? = parameters["name"] else {
                 return Self.errorResponse(id: id, code: -32602, message: "A tool call names its tool.")
             }
-            guard Self.tools.contains(where: { $0.name == name }) else {
+            guard let tool = Self.tools.first(where: { $0.name == name }) else {
                 return Self.errorResponse(id: id, code: -32602, message: "No tool is named \(name).")
             }
-            let arguments: [String: JSONValue] = if case .object(let object)? = parameters["arguments"] { object } else { [:] }
+            guard case .object(let arguments) = parameters["arguments"] ?? .object([:]),
+                  case .object(let schema) = tool.inputSchema, case .object(let properties)? = schema["properties"],
+                  arguments.keys.allSatisfy({ properties[$0] != nil }) else {
+                return Self.errorResponse(id: id, code: -32602, message: "Invalid tool arguments.")
+            }
             return Self.resultResponse(id: id, call(name, arguments: arguments))
         default:
             return Self.errorResponse(id: id, code: -32601, message: "The server does not answer \(method).")
@@ -748,7 +771,7 @@ package struct ModelContextServer: Sendable {
                 if isFileDataless(fileURL) {
                     omittedReason = "The image is stored in iCloud Drive and has not been downloaded to this Mac."
                 } else if let size = found.fileSize, size <= Self.maximumPictureSize {
-                    if let picture = try? Data(contentsOf: fileURL) {
+                    if let picture = try? fileURL.dataIfPresent(), picture.count <= Self.maximumPictureSize {
                         attachedImage = .image(data: picture.base64EncodedString(), mimeType: mediaType)
                     } else {
                         omittedReason = "The image file could not be read."
@@ -786,14 +809,14 @@ package struct ModelContextServer: Sendable {
     // MARK: - Arguments
 
     private static func string(_ name: String, in arguments: [String: JSONValue]) throws -> String? {
-        guard let value = arguments[name], value != .null else { return nil }
-        guard case .string(let text) = value else { throw ToolFailure("\(name) is given as text.") }
+        guard let value = arguments[name] else { return nil }
+        guard case .string(let text) = value, text.utf8.count <= 8192 else { throw ToolFailure("\(name) is given as text.") }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func integer(_ name: String, in arguments: [String: JSONValue], within range: ClosedRange<Int>) throws -> Int? {
-        guard let value = arguments[name], value != .null else { return nil }
+        guard let value = arguments[name] else { return nil }
         let message = "\(name) is a whole number from \(range.lowerBound)\(range.upperBound == Int.max ? " up" : " to \(range.upperBound)")."
         let number: Int
         switch value {
@@ -809,7 +832,7 @@ package struct ModelContextServer: Sendable {
     }
 
     private static func boolean(_ name: String, in arguments: [String: JSONValue]) throws -> Bool? {
-        guard let value = arguments[name], value != .null else { return nil }
+        guard let value = arguments[name] else { return nil }
         guard case .bool(let flag) = value else { throw ToolFailure("\(name) is true or false.") }
         return flag
     }

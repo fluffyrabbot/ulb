@@ -23,8 +23,8 @@ import Network
         #expect(try NativeMessageFraming.readMessage(from: input) == nil)
     }
 
-    @Test func lengthIsThirtyTwoBitsInNativeByteOrder() {
-        let framed = NativeMessageFraming.frame(Data(repeating: 0x20, count: 258))
+    @Test func lengthIsThirtyTwoBitsInNativeByteOrder() throws {
+        let framed = try NativeMessageFraming.frame(Data(repeating: 0x20, count: 258))
         #expect(framed.count == 262)
         #expect(Array(framed.prefix(4)) == [0x02, 0x01, 0x00, 0x00])
     }

@@ -166,7 +166,7 @@ package struct NativeMessagingHost: Sendable {
 
     /// Whether the process was started by a browser as a native messaging host.
     package static func isHostInvocation(arguments: [String]) -> Bool {
-        arguments.dropFirst().contains { $0.hasPrefix("chrome-extension://") }
+        arguments.dropFirst().contains { $0.wholeMatch(of: /chrome-extension:\/\/[a-p]{32}\/?/) != nil }
     }
 
     /// Notification `userInfo` key naming the `settings.json` path that changed.

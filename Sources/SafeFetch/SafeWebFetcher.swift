@@ -105,7 +105,6 @@ public struct SafeWebFetcher: Sendable {
             url: url,
             policy: policy,
             onBodyChunk: { chunk in try storage.append(chunk) },
-            resetBody: { storage.reset() },
             resolveAddresses: resolveAddresses,
             executeHop: executeHop
         )
@@ -160,16 +159,10 @@ private final class BodyBuffer: @unchecked Sendable {
 
     func append(_ chunk: Data) throws {
         try lock.withLock {
-            if data.count + chunk.count > maximumBytes {
+            if maximumBytes < data.count || chunk.count > maximumBytes - data.count {
                 throw SafeFetchError.responseTooLarge(maximumBytes: Int64(maximumBytes))
             }
             data.append(chunk)
-        }
-    }
-
-    func reset() {
-        lock.withLock {
-            data.removeAll(keepingCapacity: false)
         }
     }
 

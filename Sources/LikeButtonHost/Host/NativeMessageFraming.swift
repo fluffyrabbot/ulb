@@ -27,6 +27,7 @@ enum HostLog {
 /// length as a 32-bit unsigned integer in native byte order.
 enum NativeMessageFraming {
     enum FramingError: Error, Equatable {
+        case empty
         case truncated
         case tooLarge(Int)
     }
@@ -36,7 +37,9 @@ enum NativeMessageFraming {
     /// The largest message a browser accepts from a host.
     static let maximumReplySize = 1024 * 1024
 
-    static func frame(_ message: Data) -> Data {
+    static func frame(_ message: Data) throws -> Data {
+        guard !message.isEmpty else { throw FramingError.empty }
+        guard message.count <= maximumReplySize else { throw FramingError.tooLarge(message.count) }
         var length = UInt32(message.count)
         return Data(bytes: &length, count: MemoryLayout<UInt32>.size) + message
     }
@@ -44,10 +47,10 @@ enum NativeMessageFraming {
     /// Reads one message, or returns `nil` when the input has ended.
     static func readMessage(from handle: FileHandle) throws -> Data? {
         guard let header = try read(MemoryLayout<UInt32>.size, from: handle) else { return nil }
-        let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-        guard length <= maximumMessageSize else { throw FramingError.tooLarge(length) }
-        guard length > 0 else { return Data() }
-        guard let body = try read(length, from: handle) else { throw FramingError.truncated }
+        let length = header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+        guard length <= UInt32(maximumMessageSize) else { throw FramingError.tooLarge(Int(clamping: length)) }
+        guard length > 0 else { throw FramingError.empty }
+        guard let body = try read(Int(length), from: handle) else { throw FramingError.truncated }
         return body
     }
 
@@ -55,7 +58,7 @@ enum NativeMessageFraming {
     private static func read(_ count: Int, from handle: FileHandle) throws -> Data? {
         var data = Data()
         while data.count < count {
-            guard let chunk = try handle.read(upToCount: count - data.count), !chunk.isEmpty else {
+            guard let chunk = try handle.read(upToCount: min(65_536, count - data.count)), !chunk.isEmpty else {
                 if data.isEmpty { return nil }
                 throw FramingError.truncated
             }

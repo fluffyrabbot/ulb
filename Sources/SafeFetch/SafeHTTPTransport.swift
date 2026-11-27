@@ -2,8 +2,8 @@
 
 import Foundation
 import LikeButtonCore
-#if canImport(FoundationNetworking)
-import FoundationNetworking
+#if os(Windows)
+import WinSDK
 #endif
 #if canImport(Network)
 import Network
@@ -82,9 +82,9 @@ package struct SafeHTTPResponseHead: Sendable, Equatable {
         guard !rawValues.isEmpty else { return nil }
         var parsedValue: Int64?
         for raw in rawValues {
-            for part in raw.split(separator: ",") {
+            for part in raw.split(separator: ",", omittingEmptySubsequences: false) {
                 let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let value = Int64(trimmed), value >= 0 else { return -1 }
+                guard !trimmed.isEmpty, trimmed.utf8.allSatisfy({ (48...57).contains($0) }), let value = Int64(trimmed) else { return -1 }
                 if let existing = parsedValue, existing != value {
                     return -1
                 }
@@ -128,21 +128,23 @@ package struct SafeHTTPResponseHead: Sendable, Equatable {
         return (mime, charset)
     }
 
+    static func isFieldName(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)
+                || "!#$%&'*+-.^_`|~".utf8.contains($0)
+        }
+    }
+
+    package static let maximumHeaderBytes = 64 * 1024
+
     package static func parse(from data: Data) throws -> (head: SafeHTTPResponseHead, bodyStartIndex: Data.Index)? {
-        let crlfDelimiter = Data([0x0D, 0x0A, 0x0D, 0x0A])
-        let lfDelimiter = Data([0x0A, 0x0A])
-        let delimiterRange: Range<Data.Index>
-        let lineSeparator: String
-        if let range = data.range(of: crlfDelimiter) {
-            delimiterRange = range
-            lineSeparator = "\r\n"
-        } else if let range = data.range(of: lfDelimiter) {
-            delimiterRange = range
-            lineSeparator = "\n"
-        } else {
+        let delimiter = Data([13, 10, 13, 10])
+        let prefix = data.prefix(maximumHeaderBytes)
+        guard let delimiterRange = prefix.range(of: delimiter) else {
+            guard data.count < maximumHeaderBytes else { throw SafeFetchError.invalidResponse }
             return nil
         }
-
+        let lineSeparator = "\r\n"
         let headerData = data[..<delimiterRange.lowerBound]
         guard let headerText = String(data: headerData, encoding: .utf8)
             ?? String(data: headerData, encoding: .isoLatin1)
@@ -151,12 +153,14 @@ package struct SafeHTTPResponseHead: Sendable, Equatable {
         }
 
         let lines = headerText.components(separatedBy: lineSeparator)
-        guard let statusLine = lines.first, !statusLine.isEmpty else {
+        guard lines.count <= 101, let statusLine = lines.first, !statusLine.isEmpty,
+              statusLine.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) else {
             throw SafeFetchError.invalidResponse
         }
         let statusParts = statusLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
         guard statusParts.count >= 2,
-              statusParts[0].uppercased().hasPrefix("HTTP/"),
+              ["HTTP/1.0", "HTTP/1.1"].contains(statusParts[0]),
+              statusParts[1].utf8.count == 3, statusParts[1].utf8.allSatisfy({ (48...57).contains($0) }),
               let statusCode = Int(statusParts[1]),
               (100...599).contains(statusCode)
         else {
@@ -170,9 +174,9 @@ package struct SafeHTTPResponseHead: Sendable, Equatable {
             guard let colon = line.firstIndex(of: ":") else {
                 throw SafeFetchError.invalidResponse
             }
-            let name = line[..<colon].trimmingCharacters(in: .whitespaces)
+            let name = String(line[..<colon])
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            guard !name.isEmpty else { throw SafeFetchError.invalidResponse }
+            guard isFieldName(name), line.utf8.allSatisfy({ $0 == 9 || ($0 >= 32 && $0 != 127) }) else { throw SafeFetchError.invalidResponse }
             headers.append((name: name, value: value))
         }
 
@@ -275,10 +279,10 @@ package enum SafeHTTPTransport: Sendable {
         url initialURL: URL,
         policy: SafeHTTPFetchPolicy,
         onBodyChunk: @escaping @Sendable (Data) throws -> Void,
-        resetBody: @escaping @Sendable () throws -> Void = {},
-        resolveAddresses: ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
+        resolveAddresses: @escaping ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
         executeHop: HopExecutor? = nil
     ) async throws -> SafeHTTPFetchResult {
+        guard policy.maximumBytes >= 0, policy.timeout.isFinite, policy.timeout > 0 else { throw SafeFetchError.invalidURL }
         try validateInitialURL(initialURL, policy: policy)
 
         var currentURL = initialURL
@@ -290,16 +294,13 @@ package enum SafeHTTPTransport: Sendable {
 
         while true {
             try Task.checkCancellation()
-            let remaining = deadline.timeIntervalSinceNow
-            guard remaining > 0 else {
+            guard deadline.timeIntervalSinceNow > 0 else {
                 throw SafeFetchError.timedOut
             }
-            guard let resolvedAddresses = resolveAddresses(currentURL, policy.allowLoopback),
-                  !resolvedAddresses.isEmpty
-            else {
-                throw SafeFetchError.disallowedAddress
-            }
-
+            let resolvedAddresses = try await resolve(currentURL, policy: policy, deadline: deadline, using: resolveAddresses)
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { throw SafeFetchError.timedOut }
+            if let referer, !referer.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) { throw SafeFetchError.invalidURL }
             let hopRequest = SafeHTTPHopRequest(
                 url: currentURL,
                 resolvedAddresses: resolvedAddresses,
@@ -312,19 +313,34 @@ package enum SafeHTTPTransport: Sendable {
 
             final class HopState: @unchecked Sendable {
                 private let lock = NSLock()
-                var headerAction: SafeHTTPHeaderAction?
-                var didWriteBody = false
+                private var action: SafeHTTPHeaderAction?
+                private var bodyBytes: Int64 = 0
 
-                func setAction(_ action: SafeHTTPHeaderAction) {
-                    lock.withLock { headerAction = action }
+                func setAction(_ value: SafeHTTPHeaderAction) throws {
+                    try lock.withLock {
+                        guard action == nil else { throw SafeFetchError.invalidResponse }
+                        action = value
+                    }
                 }
 
-                func markWroteBody() {
-                    lock.withLock { didWriteBody = true }
+                func accept(_ count: Int, maximum: Int64) throws {
+                    try lock.withLock {
+                        guard action == .streamBody else { throw SafeFetchError.invalidResponse }
+                        guard Int64(count) <= maximum - bodyBytes else {
+                            throw SafeFetchError.responseTooLarge(maximumBytes: maximum)
+                        }
+                        bodyBytes += Int64(count)
+                    }
                 }
 
-                func snapshot() -> (action: SafeHTTPHeaderAction?, didWriteBody: Bool) {
-                    lock.withLock { (headerAction, didWriteBody) }
+                func completedAction(contentLength: Int64?) throws -> SafeHTTPHeaderAction {
+                    try lock.withLock {
+                        guard let action else { throw SafeFetchError.invalidResponse }
+                        if action == .streamBody, let contentLength, contentLength != bodyBytes {
+                            throw SafeFetchError.invalidResponse
+                        }
+                        return action
+                    }
                 }
             }
 
@@ -333,25 +349,17 @@ package enum SafeHTTPTransport: Sendable {
                 hopRequest,
                 { responseHead in
                     let action = try evaluateHeaders(responseHead, policy: policy)
-                    hopState.setAction(action)
+                    try hopState.setAction(action)
                     return action
                 },
                 { chunk in
-                    hopState.markWroteBody()
+                    try hopState.accept(chunk.count, maximum: policy.maximumBytes)
                     try onBodyChunk(chunk)
                 }
             )
 
-            let (recordedAction, didWriteBody) = hopState.snapshot()
-            guard let action = recordedAction else {
-                throw SafeFetchError.invalidResponse
-            }
-
-            switch action {
+            switch try hopState.completedAction(contentLength: head.contentLength) {
             case .stopForRedirect:
-                if didWriteBody {
-                    try resetBody()
-                }
                 guard redirectCount < policy.maximumRedirects else {
                     throw SafeFetchError.tooManyRedirects
                 }
@@ -390,6 +398,35 @@ package enum SafeHTTPTransport: Sendable {
         }
     }
 
+    private static func resolve(
+        _ url: URL, policy: SafeHTTPFetchPolicy, deadline: Date, using resolver: @escaping ResolveAddresses
+    ) async throws -> [SafeResolvedAddress] {
+        // getaddrinfo is synchronous. A stalled resolver must not hold up the caller or start a late connection.
+        let (results, continuation) = AsyncStream<Result<[SafeResolvedAddress], SafeFetchError>>
+            .makeStream(bufferingPolicy: .bufferingOldest(1))
+        let timeout = DispatchWorkItem {
+            continuation.yield(.failure(.timedOut))
+            continuation.finish()
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: timeout)
+        defer { timeout.cancel() }
+        DispatchQueue.global().async {
+            if let addresses = resolver(url, policy.allowLoopback), !addresses.isEmpty,
+               addresses.allSatisfy({ $0.isAllowed(allowLoopback: policy.allowLoopback) }),
+               !policy.requireHTTPSForNonLoopback || url.scheme?.lowercased() == "https" || addresses.allSatisfy(\.isLoopback) {
+                continuation.yield(.success(addresses))
+            } else {
+                continuation.yield(.failure(.disallowedAddress))
+            }
+            continuation.finish()
+        }
+        for await result in results {
+            try Task.checkCancellation()
+            return try result.get()
+        }
+        throw CancellationError()
+    }
+
     private static func validateInitialURL(_ url: URL, policy: SafeHTTPFetchPolicy) throws {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             throw SafeFetchError.disallowedScheme(url.scheme)
@@ -398,7 +435,7 @@ package enum SafeHTTPTransport: Sendable {
             throw SafeFetchError.invalidURL
         }
         if let externalReaction = policy.externalReaction {
-            guard externalReaction.copy(of: policy.media, at: url) != nil else {
+            guard SafeAddressValidator.isAllowedAddress(url, externalReaction: externalReaction, media: policy.media, allowLoopback: policy.allowLoopback) else {
                 throw SafeFetchError.disallowedAddress
             }
             return
@@ -421,6 +458,14 @@ package enum SafeHTTPTransport: Sendable {
         _ head: SafeHTTPResponseHead,
         policy: SafeHTTPFetchPolicy
     ) throws -> SafeHTTPHeaderAction {
+        guard head.headerValues(named: "content-type").count <= 1,
+              head.headerValues(named: "location").count <= 1 else { throw SafeFetchError.invalidResponse }
+        let encodings = head.headerValues(named: "transfer-encoding").map { $0.lowercased() }
+        guard head.headers.count <= 100,
+              head.headers.reduce(0, { $0 + $1.name.utf8.count + $1.value.utf8.count + 4 }) <= SafeHTTPResponseHead.maximumHeaderBytes,
+              head.contentLength != -1,
+              encodings.isEmpty || (encodings == ["chunked"] && head.contentLength == nil)
+        else { throw SafeFetchError.invalidResponse }
         if [301, 302, 303, 307, 308].contains(head.statusCode) {
             return .stopForRedirect
         }
@@ -429,6 +474,9 @@ package enum SafeHTTPTransport: Sendable {
         }
         guard (200..<300).contains(head.statusCode) else {
             throw SafeFetchError.unexpectedStatusCode(head.statusCode)
+        }
+        if policy.acceptEncodingIdentity, head.headerValues(named: "content-encoding").contains(where: { $0.lowercased() != "identity" }) {
+            throw SafeFetchError.invalidResponse
         }
         if let allowedMIMETypes = policy.allowedMIMETypes {
             let mime = head.contentTypeComponents.mimeType
@@ -451,7 +499,7 @@ package enum SafeHTTPTransport: Sendable {
         #if canImport(Network)
         return DarwinPinnedTransport.executeHop
         #else
-        return URLSessionHopTransport.executeHop
+        return CurlPinnedTransport.executeHop
         #endif
     }
 }
@@ -468,7 +516,9 @@ package struct HTTPChunkedBodyDecoder: Sendable {
     }
 
     private var state: State = .readingSizeLine
-    private var buffer = Data()
+    private var line = Data()
+    private var trailerBytes = 0
+    private var trailerCount = 0
     private var totalDecoded: Int64 = 0
     private let maximumBytes: Int64
 
@@ -482,108 +532,79 @@ package struct HTTPChunkedBodyDecoder: Sendable {
     }
 
     package mutating func feed(_ chunk: Data, emit: (Data) throws -> Void) throws {
-        guard !isFinished else { return }
-        if !chunk.isEmpty {
-            buffer.append(chunk)
-        }
-
-        while !isFinished {
+        var input = chunk[...]
+        while !input.isEmpty {
             switch state {
-            case .readingSizeLine:
-                guard let lineEnd = findLineEnd(in: buffer) else {
-                    if buffer.count > 4096 {
-                        throw SafeFetchError.invalidResponse
+            case .readingData(let remaining):
+                let count = min(remaining, input.count)
+                try emit(input.prefix(count))
+                input = input.dropFirst(count)
+                totalDecoded += Int64(count)
+                state = count == remaining ? .readingChunkCRLF : .readingData(remaining: remaining - count)
+            case .finished:
+                throw SafeFetchError.invalidResponse
+            default:
+                let byte = input.removeFirst()
+                if case .readingTrailers = state {
+                    trailerBytes += 1
+                    guard trailerBytes <= 16_384 else { throw SafeFetchError.invalidResponse }
+                }
+                guard line.count < 4096 else { throw SafeFetchError.invalidResponse }
+                if byte != 10 {
+                    if case .readingChunkCRLF = state {
+                        guard line.isEmpty && byte == 13 else { throw SafeFetchError.invalidResponse }
                     }
-                    return
+                    line.append(byte)
+                    continue
                 }
-                let lineData = buffer[..<lineEnd.lineEnd]
-                buffer.removeSubrange(..<lineEnd.nextStart)
-                guard let line = String(data: lineData, encoding: .ascii) else {
-                    throw SafeFetchError.invalidResponse
-                }
-                let sizeToken = line.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
-                    .first?
-                    .trimmingCharacters(in: .whitespaces) ?? ""
-                guard !sizeToken.isEmpty,
-                      sizeToken.allSatisfy(\.isHexDigit),
-                      let chunkSize = Int(sizeToken, radix: 16),
-                      chunkSize >= 0
-                else {
-                    throw SafeFetchError.invalidResponse
-                }
-                if chunkSize == 0 {
-                    state = .readingTrailers
-                } else {
-                    let proposed = totalDecoded + Int64(chunkSize)
-                    if proposed > maximumBytes {
+                guard line.last == 13 else { throw SafeFetchError.invalidResponse }
+                line.removeLast()
+                switch state {
+                case .readingSizeLine:
+                    guard let text = String(data: line, encoding: .ascii),
+                          text.wholeMatch(of: /[0-9a-fA-F]+(?:[ \t]*;[ \t]*[!#$%&'*+.^_`|~A-Za-z0-9-]+(?:[ \t]*=[ \t]*(?:[!#$%&'*+.^_`|~A-Za-z0-9-]+|"(?:[ !#-\[\]-~]|\\[ -~])*"))?)*/) != nil,
+                          let size = Int(text.prefix(while: \.isHexDigit), radix: 16)
+                    else { throw SafeFetchError.invalidResponse }
+                    guard maximumBytes >= totalDecoded, Int64(size) <= maximumBytes - totalDecoded else {
                         throw SafeFetchError.responseTooLarge(maximumBytes: maximumBytes)
                     }
-                    state = .readingData(remaining: chunkSize)
-                }
-
-            case .readingData(let remaining):
-                guard !buffer.isEmpty else { return }
-                let take = min(remaining, buffer.count)
-                let slice = Data(buffer.prefix(take))
-                buffer.removeFirst(take)
-                totalDecoded += Int64(take)
-                if totalDecoded > maximumBytes {
-                    throw SafeFetchError.responseTooLarge(maximumBytes: maximumBytes)
-                }
-                try emit(slice)
-                let newRemaining = remaining - take
-                state = newRemaining == 0 ? .readingChunkCRLF : .readingData(remaining: newRemaining)
-
-            case .readingChunkCRLF:
-                if buffer.starts(with: [0x0D, 0x0A]) {
-                    buffer.removeFirst(2)
+                    state = size == 0 ? .readingTrailers : .readingData(remaining: size)
+                case .readingChunkCRLF:
                     state = .readingSizeLine
-                } else if buffer.starts(with: [0x0A]) {
-                    buffer.removeFirst(1)
-                    state = .readingSizeLine
-                } else if buffer.count >= 2 {
-                    throw SafeFetchError.invalidResponse
-                } else {
-                    return
-                }
-
-            case .readingTrailers:
-                guard let lineEnd = findLineEnd(in: buffer) else {
-                    if buffer.count > 16_384 {
-                        throw SafeFetchError.invalidResponse
+                case .readingTrailers:
+                    if line.isEmpty {
+                        state = .finished
+                    } else {
+                        trailerCount += 1
+                        guard trailerCount <= 100, let colon = line.firstIndex(of: 58),
+                              SafeHTTPResponseHead.isFieldName(String(decoding: line[..<colon], as: UTF8.self)),
+                              line.allSatisfy({ $0 == 9 || ($0 >= 32 && $0 != 127) })
+                        else { throw SafeFetchError.invalidResponse }
                     }
-                    return
+                default:
+                    throw SafeFetchError.invalidResponse
                 }
-                let isEmptyLine = lineEnd.lineEnd == buffer.startIndex
-                buffer.removeSubrange(..<lineEnd.nextStart)
-                if isEmptyLine {
-                    state = .finished
-                    return
-                }
-
-            case .finished:
-                return
+                line.removeAll(keepingCapacity: true)
             }
         }
-    }
-
-    private func findLineEnd(in data: Data) -> (lineEnd: Data.Index, nextStart: Data.Index)? {
-        guard let lf = data.firstIndex(of: 0x0A) else { return nil }
-        if lf > data.startIndex {
-            let before = data.index(before: lf)
-            if data[before] == 0x0D {
-                return (before, data.index(after: lf))
-            }
-        }
-        return (lf, data.index(after: lf))
     }
 }
 
 // MARK: - Darwin IP-Pinned NWConnection Transport
 
 #if canImport(Network)
-private enum DarwinPinnedTransport {
-    private static let maximumHeaderBytes = 64 * 1024
+package enum DarwinPinnedTransport {
+
+    package static func verifyPeerEndpoint(_ endpoint: NWEndpoint?, address: SafeResolvedAddress, port: Int, allowLoopback: Bool) throws {
+        guard case .hostPort(let host, let actualPort)? = endpoint,
+              Int(actualPort.rawValue) == port, address.isAllowed(allowLoopback: allowLoopback)
+        else { throw SafeFetchError.disallowedAddress }
+        switch host {
+        case .ipv4(let ip) where address.family == .ipv4 && ip.rawValue.elementsEqual(address.bytes): return
+        case .ipv6(let ip) where address.family == .ipv6 && ip.rawValue.elementsEqual(address.bytes): return
+        default: throw SafeFetchError.disallowedAddress
+        }
+    }
 
     static func executeHop(
         _ request: SafeHTTPHopRequest,
@@ -591,11 +612,14 @@ private enum DarwinPinnedTransport {
         onBodyChunk: @escaping @Sendable (Data) throws -> Void
     ) async throws -> SafeHTTPResponseHead {
         var lastError: Error = SafeFetchError.disallowedAddress
+        let deadline = DispatchTime.now() + request.timeout
         for address in request.resolvedAddresses {
+            guard DispatchTime.now() < deadline else { throw SafeFetchError.timedOut }
             try Task.checkCancellation()
             do {
                 return try await attemptConnection(
                     address: address,
+                    deadline: deadline,
                     request: request,
                     onHeaders: onHeaders,
                     onBodyChunk: onBodyChunk
@@ -614,6 +638,7 @@ private enum DarwinPinnedTransport {
 
     private static func attemptConnection(
         address: SafeResolvedAddress,
+        deadline: DispatchTime,
         request: SafeHTTPHopRequest,
         onHeaders: @escaping @Sendable (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction,
         onBodyChunk: @escaping @Sendable (Data) throws -> Void
@@ -656,7 +681,10 @@ private enum DarwinPinnedTransport {
                 { _, trust, complete in
                     let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
                     let policy = SecPolicyCreateSSL(true, originalHost as CFString)
-                    SecTrustSetPolicies(secTrust, policy)
+                    guard SecTrustSetPolicies(secTrust, policy) == errSecSuccess else {
+                        complete(false)
+                        return
+                    }
                     SecTrustEvaluateAsyncWithError(secTrust, queue) { _, trusted, _ in
                         complete(trusted)
                     }
@@ -684,7 +712,7 @@ private enum DarwinPinnedTransport {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
-                    session.start(continuation: continuation)
+                    session.start(continuation: continuation, deadline: deadline)
                 }
             }
         } onCancel: {
@@ -756,14 +784,15 @@ private enum DarwinPinnedTransport {
             self.onBodyChunk = onBodyChunk
         }
 
-        func start(continuation: CheckedContinuation<SafeHTTPResponseHead, Error>) {
+        func start(continuation: CheckedContinuation<SafeHTTPResponseHead, Error>, deadline: DispatchTime) {
+            guard !didFinish else { continuation.resume(throwing: CancellationError()); return }
             self.continuation = continuation
 
             let work = DispatchWorkItem { [weak self] in
                 self?.fail(with: SafeFetchError.timedOut)
             }
             timeoutWorkItem = work
-            queue.asyncAfter(deadline: .now() + request.timeout, execute: work)
+            queue.asyncAfter(deadline: deadline, execute: work)
 
             connection.stateUpdateHandler = { [weak self] state in
                 self?.handleState(state)
@@ -780,8 +809,11 @@ private enum DarwinPinnedTransport {
             switch state {
             case .ready:
                 guard !didSendRequest else { return }
-                guard verifyPeerEndpoint() else {
-                    fail(with: SafeFetchError.disallowedAddress)
+                do {
+                    try DarwinPinnedTransport.verifyPeerEndpoint(connection.currentPath?.remoteEndpoint, address: targetAddress,
+                        port: request.url.port ?? (request.url.scheme?.lowercased() == "https" ? 443 : 80), allowLoopback: request.allowLoopback)
+                } catch {
+                    fail(with: error)
                     return
                 }
                 didSendRequest = true
@@ -805,46 +837,18 @@ private enum DarwinPinnedTransport {
             }
         }
 
-        private func verifyPeerEndpoint() -> Bool {
-            guard let remote = connection.currentPath?.remoteEndpoint else {
-                return true
-            }
-            guard case .hostPort(let remoteHost, _) = remote else {
-                return false
-            }
-            switch remoteHost {
-            case .ipv4(let v4):
-                let bytes = Array(v4.rawValue)
-                return bytes == targetAddress.bytes
-                    && SafeAddressValidator.isAllowedIPv4(bytes, allowLoopback: request.allowLoopback)
-            case .ipv6(let v6):
-                let bytes = Array(v6.rawValue)
-                return bytes == targetAddress.bytes
-                    && SafeAddressValidator.isAllowedIPv6(bytes, allowLoopback: request.allowLoopback)
-            case .name:
-                return false
-            @unknown default:
-                return false
-            }
-        }
-
         private func sendHTTPRequest() {
-            let safeTarget = sanitizeHeaderValue(requestTarget)
-            let safeHost = sanitizeHeaderValue(hostHeader)
             var lines = [
-                "GET \(safeTarget) HTTP/1.1",
-                "Host: \(safeHost)",
+                "GET \(requestTarget) HTTP/1.1",
+                "Host: \(hostHeader)",
                 "User-Agent: UniversalLikeButton/1.0",
                 "Connection: close",
             ]
             if request.acceptEncodingIdentity {
                 lines.append("Accept-Encoding: identity")
             }
-            if let referer = request.referer {
-                let cleanReferer = sanitizeHeaderValue(referer)
-                if !cleanReferer.isEmpty {
-                    lines.append("Referer: \(cleanReferer)")
-                }
+            if let referer = request.referer, !referer.isEmpty {
+                lines.append("Referer: \(referer)")
             }
             let payload = Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8)
             connection.send(content: payload, completion: .contentProcessed { [weak self] error in
@@ -855,10 +859,6 @@ private enum DarwinPinnedTransport {
                 }
                 self.receiveNext()
             })
-        }
-
-        private func sanitizeHeaderValue(_ value: String) -> String {
-            value.filter { $0 != "\r" && $0 != "\n" && $0 != "\0" }
         }
 
         private func receiveNext() {
@@ -875,11 +875,7 @@ private enum DarwinPinnedTransport {
                 }
                 if didFinish { return }
                 if let error {
-                    if self.parsedHead != nil && self.isCleanCompletionAtEOF() {
-                        self.succeed(with: self.parsedHead!)
-                    } else {
-                        self.fail(with: SafeFetchError.networkFailure(error.localizedDescription))
-                    }
+                    self.fail(with: SafeFetchError.networkFailure(error.localizedDescription))
                     return
                 }
                 if isComplete {
@@ -897,9 +893,6 @@ private enum DarwinPinnedTransport {
         private func processReceived(_ data: Data) throws {
             if parsedHead == nil {
                 headerBuffer.append(data)
-                if headerBuffer.count > DarwinPinnedTransport.maximumHeaderBytes {
-                    throw SafeFetchError.invalidResponse
-                }
                 guard let parsed = try SafeHTTPResponseHead.parse(from: headerBuffer) else {
                     return
                 }
@@ -918,6 +911,7 @@ private enum DarwinPinnedTransport {
                     } else {
                         expectedBodyLength = parsed.head.contentLength
                         if expectedBodyLength == 0 {
+                            guard remainder.isEmpty else { throw SafeFetchError.invalidResponse }
                             succeed(with: parsed.head)
                             return
                         }
@@ -944,30 +938,15 @@ private enum DarwinPinnedTransport {
                 return
             }
 
-            let slice: Data
-            if let expectedBodyLength {
-                let remaining = expectedBodyLength - receivedBodyBytes
-                if remaining <= 0 {
-                    if let head = parsedHead { succeed(with: head) }
-                    return
-                }
-                if Int64(data.count) > remaining {
-                    slice = data.prefix(Int(remaining))
-                } else {
-                    slice = data
-                }
-            } else {
-                slice = data
+            let count = Int64(data.count)
+            if let expectedBodyLength, count > expectedBodyLength - receivedBodyBytes {
+                throw SafeFetchError.invalidResponse
             }
-
-            let proposed = receivedBodyBytes + Int64(slice.count)
-            if proposed > request.maximumBytes {
+            guard count <= request.maximumBytes - receivedBodyBytes else {
                 throw SafeFetchError.responseTooLarge(maximumBytes: request.maximumBytes)
             }
-            receivedBodyBytes = proposed
-            if !slice.isEmpty {
-                try onBodyChunk(slice)
-            }
+            receivedBodyBytes += count
+            try onBodyChunk(data)
             if let expectedBodyLength, receivedBodyBytes >= expectedBodyLength, let head = parsedHead {
                 succeed(with: head)
             }
@@ -1008,217 +987,100 @@ private enum DarwinPinnedTransport {
 }
 #endif
 
-// MARK: - FoundationNetworking / URLSession Fallback (Linux & Windows)
-
+// The system curl supports connecting to a numeric address independently of TLS
+// hostname verification and SNI. Each invocation performs exactly one HTTP hop.
 #if !canImport(Network)
-private final class URLSessionHopTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    static let shared = URLSessionHopTransport()
-
-    private final class ActiveHop {
-        let onHeaders: @Sendable (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction
-        let onBodyChunk: @Sendable (Data) throws -> Void
-        let maximumBytes: Int64
-        var continuation: CheckedContinuation<SafeHTTPResponseHead, Error>?
-        var receivedBytes: Int64 = 0
-        var head: SafeHTTPResponseHead?
-        var action: SafeHTTPHeaderAction?
-        var terminalError: Error?
-
-        init(
-            maximumBytes: Int64,
-            onHeaders: @escaping @Sendable (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction,
-            onBodyChunk: @escaping @Sendable (Data) throws -> Void
-        ) {
-            self.maximumBytes = maximumBytes
-            self.onHeaders = onHeaders
-            self.onBodyChunk = onBodyChunk
-        }
-    }
-
-    private let lock = NSLock()
-    private var activeByTaskID: [Int: ActiveHop] = [:]
-    private let queue: OperationQueue
-    private var session: URLSession!
-
-    private override init() {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        self.queue = queue
-        super.init()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
-    }
-
+private enum CurlPinnedTransport {
     static func executeHop(
         _ request: SafeHTTPHopRequest,
         onHeaders: @escaping @Sendable (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction,
         onBodyChunk: @escaping @Sendable (Data) throws -> Void
     ) async throws -> SafeHTTPResponseHead {
-        try await shared.run(request, onHeaders: onHeaders, onBodyChunk: onBodyChunk)
-    }
-
-    private func run(
-        _ hopRequest: SafeHTTPHopRequest,
-        onHeaders: @escaping @Sendable (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction,
-        onBodyChunk: @escaping @Sendable (Data) throws -> Void
-    ) async throws -> SafeHTTPResponseHead {
-        var urlRequest = pinnedURLRequest(for: hopRequest)
-        urlRequest.timeoutInterval = hopRequest.timeout
-        if hopRequest.acceptEncodingIdentity {
-            urlRequest.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        guard let address = request.resolvedAddresses.first, address.isAllowed(allowLoopback: request.allowLoopback)
+        else { throw SafeFetchError.disallowedAddress }
+        let process = Process()
+        #if os(Windows)
+        var directory = [WCHAR](repeating: 0, count: 32768)
+        let capacity = UINT(directory.count)
+        let length = Int(GetSystemDirectoryW(&directory, capacity))
+        guard length > 0, length < directory.count else { throw SafeFetchError.networkFailure("Missing system directory.") }
+        process.executableURL = URL(fileURLWithPath: String(decoding: directory.prefix(length), as: UTF16.self))
+            .appendingPathComponent("curl.exe")
+        #else
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        #endif
+        let port = request.url.port ?? (request.url.scheme?.lowercased() == "https" ? 443 : 80)
+        let host = address.family == .ipv6 ? "[\(address.addressString)]" : address.addressString
+        var arguments = ["--disable", "--silent", "--globoff", "--http1.1", "--proto", "=http,https",
+                         "--noproxy", "*", "--connect-to", "::\(host):\(port)", "--include", "--raw", "--no-buffer",
+                         "--max-time", String(max(request.timeout, 0.001))]
+        if request.acceptEncodingIdentity { arguments += ["--header", "Accept-Encoding: identity"] }
+        if let referer = request.referer {
+            arguments += ["--referer", referer]
         }
-        if let referer = hopRequest.referer {
-            urlRequest.setValue(referer, forHTTPHeaderField: "Referer")
-        }
-
-        let active = ActiveHop(maximumBytes: hopRequest.maximumBytes, onHeaders: onHeaders, onBodyChunk: onBodyChunk)
-        let task = session.dataTask(with: urlRequest)
-        let taskID = task.taskIdentifier
-
+        arguments += ["--url", request.url.absoluteString]
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try Task.checkCancellation()
+        try process.run()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                lock.withLock {
-                    active.continuation = continuation
-                    activeByTaskID[taskID] = active
+            let head: SafeHTTPResponseHead = try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global().async {
+                    continuation.resume(with: Result {
+                        try readResponse(process, pipe: pipe, request: request, onHeaders: onHeaders, onBodyChunk: onBodyChunk)
+                    })
                 }
-                task.resume()
             }
+            try Task.checkCancellation()
+            return head
         } onCancel: {
-            task.cancel()
+            if process.isRunning { process.terminate() }
         }
     }
 
-    /// Pins `http://` URLs directly to the validated resolved IP address while preserving the
-    /// `Host` header so `libcurl` does not re-resolve DNS before `connect()`.
-    private func pinnedURLRequest(for hopRequest: SafeHTTPHopRequest) -> URLRequest {
-        guard hopRequest.url.scheme?.lowercased() == "http",
-              let first = hopRequest.resolvedAddresses.first,
-              var components = URLComponents(url: hopRequest.url, resolvingAgainstBaseURL: false),
-              let originalHost = hopRequest.url.host()
-        else {
-            return URLRequest(url: hopRequest.url)
+    private static func readResponse(
+        _ process: Process, pipe: Pipe, request: SafeHTTPHopRequest,
+        onHeaders: (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction, onBodyChunk: (Data) throws -> Void
+    ) throws -> SafeHTTPResponseHead {
+        defer {
+            try? pipe.fileHandleForReading.close()
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
         }
-        let unbracketedOriginal = originalHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        let hostHeaderBase = unbracketedOriginal.contains(":") ? "[\(unbracketedOriginal)]" : unbracketedOriginal
-        let hostHeader = hopRequest.url.port.map { "\($0)" != "80" ? "\(hostHeaderBase):\($0)" : hostHeaderBase } ?? hostHeaderBase
-        components.percentEncodedHost = first.family == .ipv6 ? "[\(first.addressString)]" : first.addressString
-        guard let pinnedURL = components.url else {
-            return URLRequest(url: hopRequest.url)
-        }
-        var request = URLRequest(url: pinnedURL)
-        request.setValue(hostHeader, forHTTPHeaderField: "Host")
-        return request
-    }
-
-    private func lookup(_ taskID: Int) -> ActiveHop? {
-        lock.withLock { activeByTaskID[taskID] }
-    }
-
-    private func remove(_ taskID: Int) -> ActiveHop? {
-        lock.withLock { activeByTaskID.removeValue(forKey: taskID) }
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        if let active = lookup(task.taskIdentifier) {
-            let head = responseHead(from: response)
-            active.head = head
-            do {
-                active.action = try active.onHeaders(head)
-            } catch {
-                active.terminalError = error
+        var buffer = Data()
+        var head: SafeHTTPResponseHead?
+        var decoder: HTTPChunkedBodyDecoder?
+        var count: Int64 = 0
+        while let data = try readAvailableBytes(from: pipe.fileHandleForReading, maximumCount: 65536), !data.isEmpty {
+            var body = data
+            if head == nil {
+                buffer.append(data)
+                guard let parsed = try SafeHTTPResponseHead.parse(from: buffer) else { continue }
+                head = parsed.head
+                guard try onHeaders(parsed.head) == .streamBody else { return parsed.head }
+                if parsed.head.isChunkedTransferEncoding { decoder = HTTPChunkedBodyDecoder(maximumBytes: request.maximumBytes) }
+                body = buffer[parsed.bodyStartIndex...]
+                buffer = Data()
             }
-        }
-        completionHandler(nil)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        dataTask: URLSessionDataTask,
-        didReceive response: URLResponse,
-        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
-    ) {
-        guard let active = lookup(dataTask.taskIdentifier), active.terminalError == nil else {
-            completionHandler(.cancel)
-            dataTask.cancel()
-            return
-        }
-        guard let http = response as? HTTPURLResponse else {
-            active.terminalError = SafeFetchError.invalidResponse
-            completionHandler(.cancel)
-            dataTask.cancel()
-            return
-        }
-        let head = responseHead(from: http)
-        active.head = head
-        do {
-            let action = try active.onHeaders(head)
-            active.action = action
-            switch action {
-            case .streamBody:
-                completionHandler(.allow)
-            case .stopForRedirect, .stopWithoutBody:
-                completionHandler(.cancel)
-                dataTask.cancel()
+            if decoder != nil {
+                try decoder?.feed(body, emit: onBodyChunk)
+                continue
             }
-        } catch {
-            active.terminalError = error
-            completionHandler(.cancel)
-            dataTask.cancel()
+            guard Int64(body.count) <= request.maximumBytes - count else {
+                throw SafeFetchError.responseTooLarge(maximumBytes: request.maximumBytes)
+            }
+            count += Int64(body.count)
+            if !body.isEmpty { try onBodyChunk(body) }
         }
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let active = lookup(dataTask.taskIdentifier),
-              active.terminalError == nil,
-              active.action == .streamBody
-        else { return }
-        let proposed = active.receivedBytes + Int64(data.count)
-        if proposed > active.maximumBytes {
-            active.terminalError = SafeFetchError.responseTooLarge(maximumBytes: active.maximumBytes)
-            dataTask.cancel()
-            return
-        }
-        active.receivedBytes = proposed
-        do {
-            try active.onBodyChunk(data)
-        } catch {
-            active.terminalError = error
-            dataTask.cancel()
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        guard let active = remove(task.taskIdentifier) else { return }
-        if let terminalError = active.terminalError {
-            active.continuation?.resume(throwing: terminalError)
-        } else if let head = active.head, let action = active.action, action != .streamBody {
-            active.continuation?.resume(returning: head)
-        } else if let error {
-            active.continuation?.resume(throwing: SafeFetchError.networkFailure(error.localizedDescription))
-        } else if let head = active.head {
-            active.continuation?.resume(returning: head)
-        } else {
-            active.continuation?.resume(throwing: SafeFetchError.invalidResponse)
-        }
-        active.continuation = nil
-    }
-
-    private func responseHead(from http: HTTPURLResponse) -> SafeHTTPResponseHead {
-        let pairs: [(name: String, value: String)] = http.allHeaderFields.compactMap { key, value in
-            guard let name = key as? String else { return nil }
-            return (name: name, value: String(describing: value))
-        }
-        return SafeHTTPResponseHead(statusCode: http.statusCode, headers: pairs)
+        process.waitUntilExit()
+        if process.terminationStatus == 28 { throw SafeFetchError.timedOut }
+        guard process.terminationStatus == 0, let head, decoder?.isFinished != false,
+              head.contentLength.map({ $0 == count }) ?? true
+        else { throw SafeFetchError.networkFailure("Incomplete HTTP transfer.") }
+        return head
     }
 }
 #endif

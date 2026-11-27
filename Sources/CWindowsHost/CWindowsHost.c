@@ -4,10 +4,21 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <tlhelp32.h>
+#include <io.h>
 #include <string.h>
 #include <wchar.h>
 
 #include "CWindowsHost.h"
+
+int32_t windows_read_available(int32_t descriptor, uint8_t *buffer, uint32_t capacity) {
+    if (descriptor < 0 || buffer == NULL || capacity == 0 || capacity > INT32_MAX) return -1;
+    intptr_t handle = _get_osfhandle(descriptor);
+    if (handle == -1) return -1;
+    DWORD count = 0;
+    if (ReadFile((HANDLE)handle, buffer, capacity, &count, NULL)) return (int32_t)count;
+    DWORD error = GetLastError();
+    return (error == ERROR_BROKEN_PIPE || error == ERROR_HANDLE_EOF) ? 0 : -1;
+}
 
 int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value) {
     if (key == NULL || value == NULL) return WINDOWS_HOST_FAILED;
@@ -65,7 +76,8 @@ uint32_t windows_parent_executable(uint16_t *buffer, uint32_t capacity) {
         DWORD length = capacity;
         BOOL succeeded = QueryFullProcessImageNameW(handle, 0, (wchar_t *)buffer, &length);
         CloseHandle(handle);
-        if (!succeeded) break;
+        if (!succeeded || length >= capacity) break;
+        buffer[length] = 0;
         const wchar_t *name = wcsrchr((const wchar_t *)buffer, L'\\');
         name = name == NULL ? (const wchar_t *)buffer : name + 1;
         if (_wcsicmp(name, L"cmd.exe") != 0) {
@@ -94,7 +106,7 @@ uint32_t windows_resolve_host_addresses(const uint16_t *host, uint8_t *buffer, u
     BOOL truncated = FALSE;
     for (ADDRINFOW *cur = results; cur != NULL; cur = cur->ai_next) {
         if (cur->ai_family == AF_INET && cur->ai_addr != NULL && cur->ai_addrlen >= sizeof(struct sockaddr_in)) {
-            if (offset + 5 > capacity) {
+            if (capacity - offset < 5) {
                 truncated = TRUE;
                 break;
             }
@@ -103,7 +115,7 @@ uint32_t windows_resolve_host_addresses(const uint16_t *host, uint8_t *buffer, u
             memcpy(buffer + offset, &addr4->sin_addr, 4);
             offset += 4;
         } else if (cur->ai_family == AF_INET6 && cur->ai_addr != NULL && cur->ai_addrlen >= sizeof(struct sockaddr_in6)) {
-            if (offset + 17 > capacity) {
+            if (capacity - offset < 17) {
                 truncated = TRUE;
                 break;
             }
