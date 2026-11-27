@@ -403,6 +403,53 @@
   }
 
   const ARTICLE_CARD_SELECTOR = "article, [itemscope][itemtype*='Article'], [itemscope][itemtype*='BlogPosting'], [itemscope][itemtype*='NewsArticle']";
+  const LIVE_ARTICLE_IGNORED_SELECTOR =
+    "nav, aside, footer, form, button, script, style, noscript, svg, template, [role='navigation'], [role='complementary'], [aria-hidden='true'], .subscription-widget, .subscription-widget-wrap, .paywall, .comments-section, .post-ufi";
+  const LIVE_ARTICLE_BLOCK_SELECTOR = "h1, h2, h3, h4, p, li, blockquote, pre";
+  const MAXIMUM_LIVE_ARTICLE_LENGTH = 100_000;
+
+  /**
+   * Extracts clean readable prose from an already-rendered article or essay DOM container
+   * without mutating the page or making network requests. Strips navigation, subscribe forms,
+   * and hidden chrome, returning `null` when fewer than `minimumLength` characters remain.
+   */
+  function extractLiveArticleText(
+    root,
+    { minimumLength = 200, maximumLength = MAXIMUM_LIVE_ARTICLE_LENGTH, leadingTitle = "" } = {},
+  ) {
+    if (!(root instanceof Element)) return null;
+    const blocks = [];
+    const normalizedLeadingTitle = collapsed(leadingTitle).toLowerCase();
+    let totalLength = 0;
+
+    for (const element of matchingElements(root, LIVE_ARTICLE_BLOCK_SELECTOR)) {
+      const ignored = element.closest(LIVE_ARTICLE_IGNORED_SELECTOR);
+      if (ignored && ignored !== root && root.contains(ignored)) continue;
+      if (element.querySelector(LIVE_ARTICLE_BLOCK_SELECTOR)) continue;
+      if (!isVisibleElement(element)) continue;
+
+      const rawText =
+        element.localName === "pre"
+          ? (element.innerText ?? element.textContent ?? "").trim()
+          : collapsed(element.innerText ?? element.textContent);
+      if (!rawText) continue;
+      if (blocks.length === 0 && normalizedLeadingTitle && rawText.toLowerCase() === normalizedLeadingTitle) {
+        continue;
+      }
+
+      const formatted = element.localName === "blockquote" ? `> ${rawText}` : rawText;
+      const separatorLength = blocks.length === 0 ? 0 : 2;
+      if (totalLength + separatorLength >= maximumLength) break;
+      const remaining = maximumLength - totalLength - separatorLength;
+      const piece = formatted.length > remaining ? formatted.slice(0, remaining) : formatted;
+      blocks.push(piece);
+      totalLength += separatorLength + piece.length;
+      if (totalLength >= maximumLength) break;
+    }
+
+    const joined = blocks.join("\n\n").trim();
+    return joined.length >= minimumLength ? joined : null;
+  }
 
   /** Semantic unselected blocks: `<pre>` fenced code, `<blockquote>` with citations, `<iframe>`, `<article>` / Schema.org cards. */
   function blockCandidatesAt(path, hasSitePost) {
@@ -478,6 +525,28 @@
             address: href,
             title: headline ? shortened(headline, 200) : undefined,
           });
+        } else if (isWebAddress(location.href)) {
+          const headline =
+            collapsed(article.querySelector("[itemprop='headline']")?.textContent) ||
+            collapsed(article.querySelector("h1, h2")?.textContent) ||
+            collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
+            collapsed(document.title);
+          const bodyText = extractLiveArticleText(article, { minimumLength: 200, leadingTitle: headline });
+          if (bodyText) {
+            const canonical = parseURL(document.querySelector("link[rel='canonical']")?.getAttribute("href"), document.baseURI)?.href;
+            const articleURL = canonical && isWebAddress(canonical) ? canonical : location.href;
+            const fullText = headline ? `${headline}\n\n${bodyText}` : bodyText;
+            results.push({
+              family: "posts-and-cards",
+              kind: "post",
+              source: "generic",
+              label: "Article",
+              detail: wordCountDetail(fullText),
+              address: articleURL,
+              title: headline ? shortened(headline, 200) : undefined,
+              text: fullText,
+            });
+          }
         }
       }
     }
@@ -1002,15 +1071,23 @@
           collapsed(postHeading?.textContent) ||
           collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
           collapsed(document.title);
+        const bodyRoot = document.querySelector(".body.markup, .available-content");
+        const subtitle = collapsed(document.querySelector("h3.subtitle, .subtitle")?.textContent);
+        const bodyText = bodyRoot
+          ? extractLiveArticleText(bodyRoot, { minimumLength: 140, leadingTitle: essayTitle })
+          : null;
+        const headerLines = [essayTitle, subtitle].filter(Boolean).join("\n");
+        const fullText = bodyText ? (headerLines ? `${headerLines}\n\n${bodyText}` : bodyText) : null;
         results.push({
           family: "posts-and-cards",
-          kind: "link",
+          kind: fullText ? "post" : "link",
           source: "site",
           site: "substack",
           label: "Essay",
-          detail: shortened(publication, 24),
+          detail: fullText ? wordCountDetail(fullText) : shortened(publication, 24),
           address: essayURL,
           title: essayTitle || undefined,
+          ...(fullText ? { text: fullText } : {}),
         });
       }
     }
@@ -1219,6 +1296,7 @@
     bestImageAddress,
     formatFencedCode,
     extractBlockquote,
+    extractLiveArticleText,
     selectionCandidateAt,
     mediaCandidateAt,
     linkCandidateAt,

@@ -515,6 +515,31 @@ test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, S
   <h1 class="post-title" id="substack-title">Local-First Software</h1>
   <div class="available-content"><p id="substack-body">Own your files on disk.</p></div>`;
 
+  const SUBSTACK_FULL_ESSAY_URL = "https://newsletter.substack.com/p/plain-folder-archives";
+  const SUBSTACK_FULL_ESSAY_PAGE = `<!doctype html>
+  <title>Plain-Folder Archives — Field Notes</title>
+  <link rel="canonical" href="${SUBSTACK_FULL_ESSAY_URL}">
+  <meta property="og:site_name" content="Field Notes">
+  <h1 class="post-title">Plain-Folder Archives</h1>
+  <h3 class="subtitle">Why durable files outlive web services</h3>
+  <div class="available-content">
+    <p id="substack-full-body">Local folders let any operating system, backup drive, or text search tool inspect your archive decades from now without vendor accounts.</p>
+    <div class="subscription-widget"><form><p>Subscribe now to get weekly posts in your inbox.</p><button>Subscribe</button></form></div>
+    <p>Capturing the rendered text directly from the live page preserves essays even when the publisher later changes domains or locks the archive behind a paywall.</p>
+  </div>`;
+
+  const BLOG_ARTICLE_URL = "https://engineering.example.org/posts/trigram-indexes";
+  const BLOG_ARTICLE_PAGE = `<!doctype html>
+  <title>Trigram Indexes in Pure Swift</title>
+  <link rel="canonical" href="${BLOG_ARTICLE_URL}">
+  <article id="full-article">
+    <nav><p>Home / Engineering / Search</p></nav>
+    <h1>Trigram Indexes in Pure Swift</h1>
+    <p id="article-lead">A compact inverted index over Unicode scalar trigrams reduces interactive search across tens of thousands of personal archive items from linear scans to sub-millisecond candidate intersections.</p>
+    <p>Because the index is strictly derived from plain files on disk, it can be rebuilt cleanly whenever files are added, renamed, or moved outside the application.</p>
+    <footer><p>Copyright Example Engineering.</p></footer>
+  </article>`;
+
   const SUBSTACK_ARCHIVE_PAGE = `<!doctype html>
   <title>Archive — Field Notes</title>
   <meta property="og:site_name" content="Field Notes">
@@ -551,8 +576,15 @@ test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, S
       route.fulfill({
         status: 200,
         contentType: "text/html; charset=utf-8",
-        body: route.request().url().includes("/archive") ? SUBSTACK_ARCHIVE_PAGE : SUBSTACK_ESSAY_PAGE,
+        body: route.request().url().includes("/archive")
+          ? SUBSTACK_ARCHIVE_PAGE
+          : route.request().url().includes("/plain-folder-archives")
+            ? SUBSTACK_FULL_ESSAY_PAGE
+            : SUBSTACK_ESSAY_PAGE,
       }),
+    );
+    await allSites.context.route(/^https:\/\/engineering\.example\.org\//, (route) =>
+      route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: BLOG_ARTICLE_PAGE }),
     );
 
     const page = await allSites.context.newPage();
@@ -667,6 +699,36 @@ test("reading and research recognizers cover Hacker News, arXiv/scholarly/PDF, S
       assert.equal(note.url, "https://newsletter.substack.com/note/c-999");
       assert.equal(note.title, "Linus on Substack");
       assert.equal(note.text, "Folders beat lock-in every time.");
+
+      // 6. Full Substack essay captures live-DOM prose without subscribe-widget boilerplate
+      await page.goto(SUBSTACK_FULL_ESSAY_URL);
+      await rightClick(page, "#substack-full-body");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Essay/ }).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Love" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Full Substack essay bar to close");
+      const fullEssay = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(fullEssay.kind, "post");
+      assert.equal(fullEssay.url, SUBSTACK_FULL_ESSAY_URL);
+      assert.equal(fullEssay.title, "Plain-Folder Archives");
+      assert.match(fullEssay.text, /Why durable files outlive web services/);
+      assert.match(fullEssay.text, /Local folders let any operating system/);
+      assert.match(fullEssay.text, /Capturing the rendered text directly from the live page/);
+      assert.doesNotMatch(fullEssay.text, /Subscribe now to get weekly posts/);
+
+      // 7. Generic full-page <article> captures live-DOM prose without nav/footer chrome
+      await page.goto(BLOG_ARTICLE_URL);
+      await rightClick(page, "#article-lead");
+      await dialog(page).locator(".candidates").getByRole("button", { name: /^Article/ }).waitFor();
+      await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+      await waitFor(async () => (await barCount(page)) === 0, "Generic article bar to close");
+      const genericArticle = (await savesFrom(allSites.worker)).at(-1);
+      assert.equal(genericArticle.kind, "post");
+      assert.equal(genericArticle.url, BLOG_ARTICLE_URL);
+      assert.equal(genericArticle.title, "Trigram Indexes in Pure Swift");
+      assert.match(genericArticle.text, /compact inverted index over Unicode scalar trigrams/);
+      assert.match(genericArticle.text, /rebuilt cleanly whenever files are added/);
+      assert.doesNotMatch(genericArticle.text, /Home \/ Engineering \/ Search/);
+      assert.doesNotMatch(genericArticle.text, /Copyright Example Engineering/);
     } finally {
       await page.close();
     }
