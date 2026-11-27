@@ -201,13 +201,40 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     /// Saves selected URLs, text, files, or images handed in via macOS Services under the primary reaction.
     @objc func saveFromService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
         guard let reaction = defaultServiceReaction,
-              let payload = ShareExtensionAdapter.payload(fromServicePasteboard: pasteboard)
+              let batch = ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: pasteboard)
         else {
             error?.pointee = "Nothing to save from the selected content."
             NSSound.beep()
             return
         }
-        _ = handleServicePayload(payload, under: reaction)
+        if batch.payloads.contains(where: ShareExtensionAdapter.requiresAsyncResolution(for:)) {
+            _ = handleServiceBatch(batch, under: reaction)
+            return
+        }
+        defer { batch.cleanup() }
+        var savedCount = 0
+        do {
+            for payload in batch.payloads {
+                if try ShareExtensionAdapter.normalizeAndSaveSynchronously(
+                    payload: payload,
+                    reaction: reaction,
+                    in: parts.store,
+                    notifyHost: false
+                ) != nil {
+                    savedCount += 1
+                }
+            }
+        } catch let failure {
+            error?.pointee = failure.localizedDescription as NSString
+            windows.tell(of: SaveFailure(reaction: reaction, failedCount: max(1, batch.payloads.count - savedCount), captureCount: batch.payloads.count, error: failure))
+            return
+        }
+        guard savedCount > 0 else {
+            error?.pointee = "Nothing to save from the selected content."
+            NSSound.beep()
+            return
+        }
+        parts.requestStoreReload(preparing: false, confirming: reaction.id)
     }
 
     private var defaultServiceReaction: Reaction? {
@@ -223,16 +250,16 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
     ) -> Task<Item?, Never> {
         guard let reaction = defaultServiceReaction,
-              let payload = ShareExtensionAdapter.payload(fromServicePasteboard: pasteboard)
+              let batch = ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: pasteboard)
         else {
             NSSound.beep()
             return Task { nil }
         }
-        return handleServicePayload(payload, under: reaction, resolveShortlink: resolveShortlink)
+        return handleServiceBatch(batch, under: reaction, resolveShortlink: resolveShortlink)
     }
 
-    private func handleServicePayload(
-        _ payload: SharePayload,
+    private func handleServiceBatch(
+        _ batch: ShareExtensionAdapter.StagedShareBatch,
         under reaction: Reaction,
         resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
             await SafeRedirectResolver().resolveRetailShortlink($0)
@@ -241,20 +268,21 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         let store = parts.store
         return Task { @MainActor [weak self] in
             do {
-                guard let saved = try await ShareExtensionAdapter.normalizeAndSave(
-                    payload: payload,
+                let savedItems = try await ShareExtensionAdapter.normalizeAndSaveBatch(
+                    batch,
                     reaction: reaction,
                     in: store,
                     resolveShortlink: resolveShortlink,
                     notifyHost: false
-                ) else {
+                )
+                guard let first = savedItems.first else {
                     NSSound.beep()
                     return nil
                 }
                 self?.parts.requestStoreReload(preparing: false, confirming: reaction.id)
-                return saved
+                return first
             } catch {
-                self?.windows.tell(of: SaveFailure(reaction: reaction, failedCount: 1, captureCount: 1, error: error))
+                self?.windows.tell(of: SaveFailure(reaction: reaction, failedCount: batch.payloads.count, captureCount: batch.payloads.count, error: error))
                 return nil
             }
         }

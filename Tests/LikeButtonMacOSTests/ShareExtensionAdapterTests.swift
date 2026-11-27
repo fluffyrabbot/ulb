@@ -119,4 +119,183 @@ import UniformTypeIdentifiers
         #expect(projectYaml.contains("NSMessage: saveFromService"))
         #expect(projectYaml.contains("NSPortName: Universal Like Button"))
     }
+
+    @Test func rejectsParentDirectorySymlinksStagesRegularFilesAndCleansUpBatch() async throws {
+        let rootDir = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-share-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+
+        let realDir = rootDir.appending(path: "real", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: realDir, withIntermediateDirectories: true)
+        let realFile = realDir.appending(path: "notes.txt")
+        try Data("hello staging".utf8).write(to: realFile)
+
+        let parentSymlink = rootDir.appending(path: "linked-parent")
+        try FileManager.default.createSymbolicLink(at: parentSymlink, withDestinationURL: realDir)
+        let traversedFile = parentSymlink.appending(path: "notes.txt")
+
+        // Parent-directory symlink must be rejected in both Services and NSExtensionItem paths.
+        let unsafePasteboard = temporaryPasteboard([
+            (.fileURL, Data(traversedFile.absoluteString.utf8)),
+        ])
+        #expect(ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: unsafePasteboard) == nil)
+
+        let unsafeExtensionItem = NSExtensionItem()
+        unsafeExtensionItem.attachments = [NSItemProvider(object: traversedFile as NSURL)]
+        let unsafeBatch = await ShareExtensionAdapter.stagedPayloads(from: [unsafeExtensionItem])
+        defer { unsafeBatch.cleanup() }
+        #expect(unsafeBatch.payloads.isEmpty)
+
+        // Regular non-symlink file stages cleanly and cleanup removes the temporary folder.
+        let safeExtensionItem = NSExtensionItem()
+        safeExtensionItem.attachments = [NSItemProvider(object: realFile as NSURL)]
+        let stagedBatch = await ShareExtensionAdapter.stagedPayloads(from: [safeExtensionItem])
+        let stagedFileURL = try #require(stagedBatch.payloads.first?.fileURL)
+        let stagingDir = try #require(stagedBatch.stagingDirectory)
+        #expect(FileManager.default.fileExists(atPath: stagedFileURL.path))
+        #expect(stagedFileURL.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == stagingDir.standardizedFileURL)
+
+        let temporary = try TemporaryStore()
+        let savedItems = try await ShareExtensionAdapter.normalizeAndSaveBatch(stagedBatch, reaction: like, in: temporary.store)
+        #expect(savedItems.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: stagingDir.path))
+    }
+
+    @Test func preservesPerItemPayloadsLoadsURLAndImageFromSingleProviderEnforcesBudgetsAndTimeouts() async throws {
+        // 1. Multi-item NSExtensionItem preserves two independent items AND multi-rep provider loads both URL & PNG.
+        final class MultiRepProvider: NSItemProvider, @unchecked Sendable {
+            private let webURL: URL
+            private let pngData: Data
+            init(webURL: URL, pngData: Data) {
+                self.webURL = webURL
+                self.pngData = pngData
+                super.init()
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.url.identifier || typeIdentifier == UTType.png.identifier
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                if typeIdentifier == UTType.url.identifier {
+                    completionHandler?(webURL as NSURL, nil)
+                } else {
+                    completionHandler?(nil, nil)
+                }
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                if typeIdentifier == UTType.png.identifier {
+                    completionHandler(pngData, nil)
+                } else {
+                    completionHandler(nil, nil)
+                }
+                return Progress(totalUnitCount: 1)
+            }
+        }
+
+        let item1 = NSExtensionItem()
+        item1.attributedTitle = NSAttributedString(string: "Product One")
+        item1.attachments = [
+            MultiRepProvider(webURL: try #require(URL(string: "https://shop.example/products/one?utm_source=ig")), pngData: imageData(.png)),
+        ]
+        let item2 = NSExtensionItem()
+        item2.attributedTitle = NSAttributedString(string: "Product Two")
+        item2.attachments = [
+            NSItemProvider(object: try #require(URL(string: "https://shop.example/products/two")) as NSURL),
+        ]
+
+        let multiBatch = await ShareExtensionAdapter.stagedPayloads(from: [item1, item2])
+        defer { multiBatch.cleanup() }
+        #expect(multiBatch.payloads.count == 2)
+        #expect(multiBatch.payloads[0].urls.first?.host == "shop.example")
+        #expect(multiBatch.payloads[0].image != nil)
+        #expect(multiBatch.payloads[1].urls.first?.path == "/products/two")
+
+        // 2. Oversized loadDataRepresentation never falls back to loadItem.
+        final class OversizedProvider: NSItemProvider, @unchecked Sendable {
+            var fallbackLoadItemCount = 0
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                completionHandler(Data(count: ShareExtensionAdapter.maximumImageBytes + 1), nil)
+                return Progress(totalUnitCount: 1)
+            }
+            override func loadItem(forTypeIdentifier typeIdentifier: String, options: [AnyHashable: Any]? = nil, completionHandler: NSItemProvider.CompletionHandler? = nil) {
+                fallbackLoadItemCount += 1
+                completionHandler?(nil, nil)
+            }
+        }
+        let oversizedProvider = OversizedProvider()
+        let oversizedItem = NSExtensionItem()
+        oversizedItem.attachments = [oversizedProvider]
+        let oversizedBatch = await ShareExtensionAdapter.stagedPayloads(from: [oversizedItem])
+        defer { oversizedBatch.cleanup() }
+        #expect(oversizedBatch.payloads.isEmpty)
+        #expect(oversizedProvider.fallbackLoadItemCount == 0)
+
+        // 3. Pixel-bomb PNG header (> maximumImageDimension) is rejected without decoding pixels.
+        var bombPNG = imageData(.png)
+        if bombPNG.count >= 29 {
+            var badWidth = UInt32(ShareExtensionAdapter.maximumImageDimension + 1).bigEndian
+            withUnsafeBytes(of: &badWidth) { bombPNG.replaceSubrange(16..<20, with: $0) }
+        }
+        let bombItem = NSExtensionItem()
+        bombItem.attachments = [NSItemProvider(item: bombPNG as NSData, typeIdentifier: UTType.png.identifier)]
+        let bombBatch = await ShareExtensionAdapter.stagedPayloads(from: [bombItem])
+        defer { bombBatch.cleanup() }
+        #expect(bombBatch.payloads.first?.image == nil)
+
+        // 4. Hung NSItemProvider cancels Progress and times out within deadline.
+        final class HungProvider: NSItemProvider, @unchecked Sendable {
+            let progress = Progress(totalUnitCount: 1)
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadDataRepresentation(forTypeIdentifier typeIdentifier: String, completionHandler: @escaping (Data?, (any Error)?) -> Void) -> Progress {
+                progress
+            }
+        }
+        let hungProvider = HungProvider()
+        let hungItem = NSExtensionItem()
+        hungItem.attachments = [hungProvider]
+        let hungBatch = await ShareExtensionAdapter.stagedPayloads(from: [hungItem], providerLoadTimeout: .milliseconds(50))
+        defer { hungBatch.cleanup() }
+        #expect(hungBatch.payloads.isEmpty)
+        #expect(hungProvider.progress.isCancelled)
+    }
+
+    @Test func registeredSaveFromServiceSelectorSavesSynchronouslyAndReportsEmptyPasteboardError() throws {
+        let temporary = try TemporaryStore()
+        let (preferences, removePreferences) = try temporaryPreferences()
+        defer { removePreferences() }
+
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory,
+            settings: temporary.settings,
+            preferences: preferences
+        )
+        let windows = ApplicationWindows(parts: parts)
+        let controller = ApplicationController(parts: parts, windows: windows)
+        defer { parts.stop() }
+
+        // Valid non-shortlink Service save runs synchronously with nil error and persists item.
+        let goodURL = try #require(URL(string: "https://shop.example/products/wool-coat?variant=42&utm_source=ios"))
+        let goodPasteboard = temporaryPasteboard([
+            (.URL, Data(goodURL.absoluteString.utf8)),
+            (.string, Data("Wool Coat".utf8)),
+        ])
+        var serviceError: NSString?
+        controller.saveFromService(goodPasteboard, userData: nil, error: &serviceError)
+        #expect(serviceError == nil)
+        let saved = try temporary.store.items()
+        #expect(saved.count == 1)
+        #expect(saved.first?.payload == .link(try #require(URL(string: "https://shop.example/products/wool-coat?variant=42"))))
+
+        // Empty pasteboard fails synchronously with non-nil Services error message.
+        let emptyPasteboard = NSPasteboard.withUniqueName()
+        defer { emptyPasteboard.releaseGlobally() }
+        var emptyError: NSString?
+        controller.saveFromService(emptyPasteboard, userData: nil, error: &emptyError)
+        #expect(emptyError != nil)
+    }
 }

@@ -179,6 +179,25 @@ import Testing
         let listNarrow = try await render(history, size: NSSize(width: 430, height: 340), named: "product-list-narrow")
         #expect(listNarrow.pixelsWide > 0)
 
+        // Long product badge in narrow list remains bounded without dropping item titles.
+        let overlongBrand = String(repeating: "UltraLongBoutiqueBrandName ", count: 10).trimmingCharacters(in: .whitespaces)
+        let boundedProduct = ProductSnapshot(brand: overlongBrand, availability: overlongBrand).sanitized()
+        let crowdedItem = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/bounded"))),
+                title: "Visible Primary Item Title In Narrow Column",
+                product: boundedProduct
+            ),
+            reaction: reactions[0],
+            method: .shareSheet,
+            date: start.addingTimeInterval(180)
+        )
+        history.reload()
+        #expect((ItemFormatter.productListBadge(of: crowdedItem)?.count ?? 0) <= ProductSnapshot.maximumFieldLength)
+        history.layout = .list
+        let crowdedNarrow = try await render(history, size: NSSize(width: 320, height: 340), named: "product-list-crowded-320")
+        #expect(crowdedNarrow.pixelsWide > 0)
+
         // Review rendering with product metadata strip (770x520 and narrow 430x380 with 9 reactions).
         history.layout = .grid
         history.beginReview(at: imageItem)
