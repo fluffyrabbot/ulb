@@ -1069,7 +1069,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
   const allSites = await launchExtension({ registerHost: false, hostPermissions: ["http://*/*", "https://*/*"] });
   try {
     await standIn(allSites.worker);
-    await allSites.context.route(/^https:\/\/(cdn\.shop\.example|i\.etsystatic\.com|m\.media-amazon\.com|i\.ebayimg\.com)\//, (route) =>
+    await allSites.context.route(/^https:\/\/(cdn\.shop\.example|i\.etsystatic\.com|m\.media-amazon\.com|i\.ebayimg\.com|bellroy-product-images\.imgix\.net)\//, (route) =>
       route.fulfill({ status: 200, contentType: "image/png", body: pngBytes }),
     );
     for (const [url, body] of pages) {
@@ -1149,10 +1149,108 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.deepEqual(saved.media, [{ kind: "image", url: "https://m.media-amazon.com/images/I/hero.jpg" }]);
         assert.deepEqual(saved.product, {
           price: "$348.00",
+          currency: "USD",
           brand: "Sony",
           merchant: "amazon.com",
           availability: "In Stock",
         });
+      });
+
+      await suite.test("Amazon scopes Sony prices to the current ASIN and a new offer", async () => {
+        const sonyURL = "https://www.amazon.com/dp/B09XS7JWHH?th=1";
+        await allSites.context.route(sonyURL, (route) => route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><title>Sony Headphones | Amazon</title>
+<h1 id="productTitle">Sony WH-1000XM5, Black</h1>
+<a id="visitStoreDesktopUrl" href="/stores/Sony/page/example">Visit the Sony Store</a>
+<div id="buybox">See All Buying Options</div>
+<div id="twister_feature_div">
+  <div data-asin="B09XS7JWHH">38 options from $194.99</div>
+  <div data-asin="B09XSDMT4F"><div id="apex_price">
+    <span class="a-price apex-pricetopay-value"><span class="a-offscreen"></span><span aria-hidden="true">$248.00</span></span>
+    <span class="a-price apex-basisprice-value" data-a-strike="true"><span class="a-offscreen">$399.99</span></span>
+  </div></div>
+</div>
+<div id="availability"><div id="all-offers-display"></div><script>/* P.when('A') */</script></div>
+<div id="sponsored"><span class="a-price"><span class="a-offscreen">$348.00</span></span></div>
+<div id="aod-container">
+  <div id="aod-asin-title-text">Sony WH-1000XM5, Black | Carrying case included</div>
+  <div id="aod-offer-list">
+    <div id="aod-offer"><div id="aod-offer-heading">Used - Very Good</div><div id="aod-offer-price"><span class="a-price"><span class="a-offscreen">$194.99</span></span></div></div>
+    <div id="aod-offer"><div id="aod-offer-heading">New - Business Price</div><div id="aod-offer-price"><span class="a-price"><span class="a-offscreen">$219.00</span></span></div></div>
+    <div id="aod-offer" class="public-offer" hidden><div id="aod-offer-heading">New</div><div id="aod-offer-price"><span class="a-price"><span class="a-offscreen">$279.99</span></span></div></div>
+  </div>
+</div>
+<img id="landingImage" src="https://m.media-amazon.com/images/I/small.jpg" data-old-hires="https://m.media-amazon.com/images/I/hero.jpg" width="120" height="120">`,
+        }));
+        await page.goto(sonyURL);
+        const withoutPrice = await saveProduct("#productTitle", "Sony");
+        assert.equal(withoutPrice.url, "https://www.amazon.com/dp/B09XS7JWHH");
+        assert.deepEqual(withoutPrice.product, { brand: "Sony", merchant: "amazon.com" });
+        assert.doesNotMatch(withoutPrice.text, /P\.when|194\.99|219\.00|248\.00|348\.00|399\.99/);
+
+        await page.locator(".public-offer").evaluate((offer) => { offer.hidden = false; });
+        const alternate = await saveProduct("#productTitle", "$279.99 · Sony");
+        assert.deepEqual(alternate.product, { price: "$279.99", currency: "USD", brand: "Sony", merchant: "amazon.com" });
+
+        await page.locator("#buybox").evaluate((buyBox) => {
+          buyBox.innerHTML = `<span class="a-price" data-a-strike="true"><span class="a-offscreen">$399.99</span></span>
+            <span class="a-price"><span class="a-offscreen"></span><span aria-hidden="true">$259.00</span></span>`;
+        });
+        const primary = await saveProduct("#productTitle", "$259.00 · Sony");
+        assert.equal(primary.product.price, "$259.00");
+        assert.equal(primary.product.currency, "USD");
+      });
+
+      await suite.test("Bellroy captures the rendered SKU, sale price, and gallery without Product JSON-LD", async () => {
+        const canonical = "https://bellroy.com/products/hide-and-seek-wallet";
+        const variant = `${canonical}?color=black&material=leather_rfid&size=lo`;
+        const request = `${variant}&utm_source=fixture`;
+        const gallery = "https://bellroy-product-images.imgix.net/bellroy_dot_com_gallery_image/USD/WHSD-BLK-301/0";
+        await allSites.context.route(request, (route) => route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><title>Hide &amp; Seek Wallet | Bellroy</title>
+<link rel="canonical" href="${canonical}">
+<meta property="og:type" content="website"><meta property="og:url" content="${canonical}">
+<meta property="og:image" content="${gallery.replace("BLK", "CAR")}">
+<meta property="og:description" content="A wallet with a concealed section.">
+<div class="Checkout_Cart_LineItems_LineItem_Price">$23.75</div>
+<article><h1 id="bellroy-title">Hide &amp; Seek</h1>
+  <div class="group/price">
+    <span data-sku-code="WHSD-CAR-301" hidden><bellroy-price-product-viewed data-id="WHSD-CAR-301"><bellroy-number-format value="85" format="currency" currency="usd">$85</bellroy-number-format></bellroy-price-product-viewed></span>
+    <span data-sku-code="WHSD-BLK-301">
+      <bellroy-price-product-viewed data-id="WHSD-BLK-301"><bellroy-number-format value="95" format="currency" currency="usd">$95</bellroy-number-format></bellroy-price-product-viewed>
+      <div class="HypotheticalDiscount"><bellroy-number-format value="71.25" format="currency" currency="usd">$71.25</bellroy-number-format></div>
+    </span>
+  </div>
+  <bellroy-slider><div data-component="target-feature-slider">
+    <span data-sku-code="WHSD-CAR-301" hidden><div data-component="slide" id="slide-0"><img src="${gallery.replace("BLK", "CAR")}" width="100" height="100"></div></span>
+    <span data-sku-code="WHSD-BLK-301"><div data-component="slide" id="slide-0"><img src="${gallery}" width="100" height="100"></div></span>
+  </div></bellroy-slider>
+  <button class="HtmlProductAddToCart">Add to cart</button>
+</article>`,
+        }));
+        await page.goto(`${request}#slide-3`);
+        const rendered = await saveProduct("#bellroy-title", "$71.25 · Bellroy");
+        assert.equal(rendered.url, variant);
+        assert.equal(rendered.title, "Hide & Seek — $71.25");
+        assert.deepEqual(rendered.media, [{ kind: "image", url: gallery }]);
+        assert.deepEqual(rendered.product, {
+          price: "$71.25", currency: "USD", brand: "Bellroy", merchant: "bellroy.com", sku: "WHSD-BLK-301", availability: "In stock",
+        });
+
+        await page.evaluate(({ canonical, gallery }) => {
+          const schema = document.createElement("script");
+          schema.type = "application/ld+json";
+          schema.textContent = JSON.stringify({
+            "@type": "Product", name: "Hide & Seek", url: canonical, sku: "WHSD-CAR-301",
+            image: gallery.replace("BLK", "CAR"), offers: { "@type": "Offer", price: 85, priceCurrency: "USD" },
+          });
+          document.head.append(schema);
+        }, { canonical, gallery });
+        const mismatchedSchema = await saveProduct("#bellroy-title", "$71.25 · Bellroy");
+        assert.deepEqual(mismatchedSchema.product, rendered.product);
+        assert.deepEqual(mismatchedSchema.media, rendered.media);
       });
 
       await suite.test("Kindle uses the selected ebook offer and keeps author and format out of the brand", async () => {

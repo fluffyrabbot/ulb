@@ -3101,8 +3101,52 @@
     return collapsed(parts.join(" "));
   }
 
+  function amazonPriceAt(elements, address) {
+    for (const element of elements) {
+      if (!isVisibleElement(element) || element.closest("[data-a-strike='true'], .apex-basisprice-value, del, s")) continue;
+      const displayedAmounts = [
+        element.querySelector(".a-offscreen")?.textContent,
+        element.querySelector(":scope > [aria-hidden='true']")?.textContent,
+        visibleElementText(element),
+      ];
+      const amount = displayedAmounts.map(collapsed).find((text) => (
+        /^(?:[A-Z]{1,3}\s*)?(?:\p{Sc}\s*)?\d[\d., ]*(?:\s*(?:\p{Sc}|[A-Z]{3}))?$/u.test(text)
+      ));
+      if (amount) return storefrontPrice(amount, address);
+    }
+    return null;
+  }
+
+  function amazonPhysicalOffer(address, asin, name) {
+    const primaryPrices = document.querySelectorAll(
+      "#corePriceDisplay_desktop_feature_div .a-price, #corePrice_feature_div .a-price, #apex_desktop .a-price, #buybox .a-price, #price_inside_buybox, #priceblock_ourprice, #priceblock_dealprice",
+    );
+    const primary = amazonPriceAt(Array.from(primaryPrices).filter((element) => (
+      !element.closest("#twister_feature_div, #aod-container, #usedBuyBox, #usedBuySection")
+    )), address);
+    if (primary) return primary;
+
+    const selectedSwatch = document.querySelectorAll(`#twister_feature_div [data-asin='${asin}'] .apex-pricetopay-value`);
+    const selected = amazonPriceAt(selectedSwatch, address);
+    if (selected) return selected;
+
+    // The drawer may quote used and business prices for the same ASIN.
+    const drawer = document.querySelector("#aod-container");
+    const title = visibleElementText(drawer?.querySelector("#aod-asin-title-text"));
+    if (!drawer || !isVisibleElement(drawer) || (title !== name && !title.startsWith(`${name} |`))) return {};
+    const offers = drawer.querySelectorAll("#aod-pinned-offer, #aod-offer-list [id='aod-offer']");
+    for (const offer of offers) {
+      const condition = visibleElementText(offer.querySelector("#aod-offer-heading, #aod-pinned-offer-heading"));
+      if (!/^New$/i.test(condition) || !isVisibleElement(offer)) continue;
+      const price = amazonPriceAt(offer.querySelectorAll("#aod-offer-price .a-price, #aod-price-0 .a-price"), address);
+      if (price) return price;
+    }
+    return {};
+  }
+
   function extractAmazonDomProduct(currentCanonicalURL) {
-    if (!/^https:\/\/www\.amazon\.[^/]+\/dp\/[A-Z0-9]{10}$/.test(currentCanonicalURL ?? "")) return null;
+    const asin = /^https:\/\/www\.amazon\.[^/]+\/dp\/([A-Z0-9]{10})$/.exec(currentCanonicalURL)?.[1];
+    if (!asin) return null;
     const name = collapsed(document.querySelector("#productTitle, #title")?.textContent);
     if (!name) return null;
     const byline = document.querySelector("#bylineInfo");
@@ -3126,14 +3170,53 @@
       const authors = Array.from(byline?.querySelectorAll(".author > a") ?? [], visibleElementText).filter(Boolean);
       return { ...product, ...offer, isKindle, author: [...new Set(authors)].join(", "), format: "Kindle Edition" };
     }
-    const price = collapsed(document.querySelector(
-      "#corePrice_feature_div .a-price .a-offscreen, #corePriceDisplay_desktop_feature_div .a-price .a-offscreen, #apex_desktop .a-price .a-offscreen, #priceblock_ourprice, #priceblock_dealprice, .a-price .a-offscreen",
-    )?.textContent);
-    const brand = byline?.querySelector(".author") ? "" : bylineText
+    const storeLink = document.querySelector("a#visitStoreDesktopUrl[href]");
+    const storeURL = parseURL(storeLink?.href);
+    const storeBrand = storeURL?.origin === location.origin && /^\/stores\//i.test(storeURL.pathname)
+      ? /^Visit the\s+(.+?)\s+Store$/i.exec(visibleElementText(storeLink))?.[1]
+      : undefined;
+    const bylineBrand = bylineText
       .replace(/^Visit the\s+(.+?)\s+Store$/i, "$1")
-      .replace(/^Brand:\s*/i, "")
-      .trim();
-    return { ...product, brand, price };
+      .replace(/^Brand:\s*/i, "").trim();
+    const brand = byline?.querySelector(".author") ? undefined : bylineBrand || storeBrand;
+    return { ...product, brand, ...amazonPhysicalOffer(currentCanonicalURL, asin, name) };
+  }
+
+  function bellroyProductCandidate(currentCanonicalURL) {
+    const address = canonicalizeProductURL(currentCanonicalURL, true);
+    if (!/^https:\/\/(?:www\.)?bellroy\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?products\/[^/?#]+\/?(?:\?|$)/i.test(address)) return null;
+    const title = document.querySelector("article h1");
+    const article = title?.closest("article");
+    if (!article) return null;
+    const offers = Array.from(article.querySelectorAll("bellroy-price-product-viewed[data-id]")).filter(isVisibleElement);
+    if (offers.length !== 1) return null;
+    const [offer] = offers;
+    const sku = offer.getAttribute("data-id");
+    const priceGroup = offer.closest("[data-sku-code]");
+    if (!/^[A-Z0-9-]{1,64}$/i.test(sku) || priceGroup?.getAttribute("data-sku-code") !== sku) return null;
+
+    const images = article.querySelectorAll("bellroy-slider [data-component='target-feature-slider'] [data-component='slide'][id='slide-0'] img");
+    const hero = Array.from(images).find((image) => (
+      image.closest("[data-sku-code]")?.getAttribute("data-sku-code") === sku && isVisibleElement(image)
+    ));
+    const heroImage = bestImageAddress(hero);
+    if (!heroImage) return null;
+
+    const currencyAmount = "bellroy-number-format[format='currency']";
+    const discount = Array.from(priceGroup.querySelectorAll(`.HypotheticalDiscount ${currencyAmount}`)).find(isVisibleElement);
+    const amount = discount ?? offer.querySelector(currencyAmount);
+    const priceCurrency = amount?.getAttribute("currency")?.toUpperCase();
+    const { price } = storefrontPrice(visibleElementText(amount), address);
+    if (!price || !/^[A-Z]{3}$/.test(priceCurrency)) return null;
+
+    const purchase = article.querySelector("button.HtmlProductAddToCart");
+    const availability = purchase && !purchase.disabled && isVisibleElement(purchase) ? "In stock" : undefined;
+    const og = extractOpenGraphProduct();
+    const description = og.url && withoutQuery(og.url) === withoutQuery(address) ? og.description : undefined;
+    return buildProductCandidate({
+      name: visibleElementText(title), price, priceCurrency, brand: "Bellroy", merchant: hostDetail(address),
+      sku, availability, heroImage, description,
+    }, address);
   }
 
   function ebaySearchCardCandidate(path) {
@@ -3359,6 +3442,8 @@
     if (ebayCard) return [ebayCard];
     const ebay = ebayVariationCandidates(currentCanonical);
     if (ebay) return ebay;
+    const bellroy = bellroyProductCandidate(currentCanonical);
+    if (bellroy) return [bellroy];
     const amazonDom = extractAmazonDomProduct(currentCanonical);
     if (amazonDom?.isKindle) {
       const kindle = buildProductCandidate(amazonDom, currentCanonical);
