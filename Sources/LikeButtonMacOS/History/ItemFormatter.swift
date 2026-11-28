@@ -173,6 +173,9 @@ final class ItemFormatter {
         if let price = product.price {
             fields.append(ProductMetadataField(id: "price", label: "Price", value: price))
         }
+        if let currency = product.currency {
+            fields.append(ProductMetadataField(id: "currency", label: "Currency", value: currency))
+        }
         if let brand = product.brand {
             fields.append(ProductMetadataField(id: "brand", label: "Brand", value: brand))
         }

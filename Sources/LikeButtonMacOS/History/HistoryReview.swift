@@ -295,7 +295,7 @@ struct ReviewReactionButton: View {
     }
 }
 
-/// Compact capsule strip showing captured product price, brand, store, availability, and SKU in Review.
+/// Compact capsule strip showing captured product metadata in Review.
 private struct ProductMetadataStrip: View {
     let items: [ItemFormatter.ProductMetadataField]
 

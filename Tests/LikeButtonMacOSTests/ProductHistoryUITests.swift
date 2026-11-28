@@ -44,6 +44,7 @@ import Testing
         #expect(ItemFormatter.productListBadge(of: productItem) == "$249.00")
         #expect(ItemFormatter.productMetadataItems(of: productItem) == [
             ItemFormatter.ProductMetadataField(id: "price", label: "Price", value: "$249.00"),
+            ItemFormatter.ProductMetadataField(id: "currency", label: "Currency", value: "USD"),
             ItemFormatter.ProductMetadataField(id: "brand", label: "Brand", value: "North Loom"),
             ItemFormatter.ProductMetadataField(id: "merchant", label: "Store", value: "North Loom Store"),
             ItemFormatter.ProductMetadataField(id: "availability", label: "Availability", value: "In stock"),
@@ -101,6 +102,20 @@ import Testing
             calendar: calendar
         ).replacingOccurrences(of: "\u{202F}", with: " ")
         #expect(plainDetails == "note · Like · Clipboard · Today, 8:00 AM")
+    }
+
+    @Test func reviewShowsNormalizedCurrencyWithoutAPrice() {
+        let item = Item(
+            id: "like/note.txt",
+            reactionIdentifier: "like",
+            payload: .text("Saved product"),
+            provenance: Provenance(method: .browserExtension, product: ProductSnapshot(currency: " eur ")),
+            captureDate: start
+        )
+
+        #expect(ItemFormatter.productMetadataItems(of: item) == [
+            ItemFormatter.ProductMetadataField(id: "currency", label: "Currency", value: "EUR"),
+        ])
     }
 
     @Test func historySearchesAndRendersProductItemsAcrossGridListAndReview() async throws {
