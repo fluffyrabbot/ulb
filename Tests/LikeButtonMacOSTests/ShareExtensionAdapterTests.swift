@@ -820,6 +820,54 @@ import UniformTypeIdentifiers
         #expect(cappedBatch.payloads.count == 1)
         #expect(cappedBatch.rejectedCount == ShareExtensionAdapter.maximumAttachmentsPerShare - 1)
         #expect(cappedBatch.firstRejection == .payloadTooLarge)
+
+        // 8. Attachment cap still preserves a later item's inline attributedContentText when bytes remain.
+        let saturatedItem = NSExtensionItem()
+        saturatedItem.attachments = (0..<ShareExtensionAdapter.maximumAttachmentsPerShare).map { index in
+            NSItemProvider(object: URL(string: "https://shop.example/item-\(index)")! as NSURL)
+        }
+        let trailingTextItem = NSExtensionItem()
+        trailingTextItem.attributedContentText = NSAttributedString(string: "Keep this text note")
+        let trailingTextBatch = await ShareExtensionAdapter.stagedPayloads(from: [saturatedItem, trailingTextItem])
+        defer { trailingTextBatch.cleanup() }
+        #expect(trailingTextBatch.payloads.flatMap(\.urls).count == ShareExtensionAdapter.maximumAttachmentsPerShare)
+        #expect(trailingTextBatch.payloads.contains { $0.text == "Keep this text note" })
+
+        // 9. Synchronous start blocking past the deadline times out cleanly rather than committing a late completion.
+        final class SlowSyncStartProvider: NSItemProvider, @unchecked Sendable {
+            let slowURL: URL
+            init(url: URL) {
+                self.slowURL = url
+                super.init()
+            }
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.url.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.url.identifier
+            }
+            override func loadItem(
+                forTypeIdentifier typeIdentifier: String,
+                options: [AnyHashable: Any]? = nil,
+                completionHandler: NSItemProvider.CompletionHandler? = nil
+            ) {
+                Thread.sleep(forTimeInterval: 0.08)
+                completionHandler?(slowURL as NSURL, nil)
+            }
+        }
+        let slowItem = NSExtensionItem()
+        slowItem.attachments = [SlowSyncStartProvider(url: try #require(URL(string: "https://shop.example/slow-sync")))]
+        let slowSyncBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [slowItem],
+            providerLoadTimeout: .milliseconds(20)
+        )
+        defer { slowSyncBatch.cleanup() }
+        #expect(slowSyncBatch.payloads.isEmpty)
+        #expect(slowSyncBatch.rejectedCount == 1)
+        #expect(slowSyncBatch.firstRejection == .providerTimedOut)
+
+        // 10. payloadTooLarge user message stays accurate for both share-size and image-limit rejections.
+        #expect(!ShareExtensionAdapter.ExtractionFailure.payloadTooLarge.localizedDescription.contains("64 MiB"))
     }
 }
 

@@ -35,7 +35,7 @@ public enum ShareExtensionAdapter: Sendable {
             case .fileUnreadable:
                 "An attachment file could not be read."
             case .payloadTooLarge:
-                "An attachment exceeded the 64 MiB share limit."
+                "An attachment exceeded the share size or image limits."
             case .providerTimedOut:
                 "A shared attachment timed out before loading."
             }
@@ -335,15 +335,20 @@ public enum ShareExtensionAdapter: Sendable {
 
         let boundedItems = Array(items.prefix(maximumAttachmentsPerShare))
         for (itemOffset, item) in boundedItems.enumerated() {
-            guard processedAttachments < maximumAttachmentsPerShare else { break }
             guard remainingBytes > 0 else {
                 for skippedItem in boundedItems[itemOffset...] {
-                    guard processedAttachments < maximumAttachmentsPerShare else { break }
-                    let count = max(1, skippedItem.attachments?.count ?? 0)
-                    let budgetLeft = maximumAttachmentsPerShare - processedAttachments
-                    let counted = min(count, budgetLeft)
-                    processedAttachments += counted
-                    for _ in 0..<counted {
+                    let attachmentCount = skippedItem.attachments?.count ?? 0
+                    if attachmentCount > 0 {
+                        let budgetLeft = max(0, maximumAttachmentsPerShare - processedAttachments)
+                        let counted = min(attachmentCount, budgetLeft)
+                        processedAttachments += counted
+                        for _ in 0..<counted {
+                            noteFailure(.payloadTooLarge)
+                        }
+                        if counted == 0 && hasInlineItemText(skippedItem) {
+                            noteFailure(.payloadTooLarge)
+                        }
+                    } else if hasInlineItemText(skippedItem) {
                         noteFailure(.payloadTooLarge)
                     }
                 }
@@ -1081,6 +1086,13 @@ public enum ShareExtensionAdapter: Sendable {
         )
     }
 
+    @MainActor
+    private static func hasInlineItemText(_ item: NSExtensionItem) -> Bool {
+        let title = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let content = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !title.isEmpty || !content.isEmpty
+    }
+
     // MARK: - Attachment Loading Helpers
 
     @MainActor
@@ -1113,6 +1125,9 @@ public enum ShareExtensionAdapter: Sendable {
                     state.attachProgress(progress, fileByteLimit: limit, exceedingValue: exceedingValue)
                 }
                 start(complete, isInactive, attach)
+                if ContinuousClock.now >= deadline {
+                    state.cancel()
+                }
                 state.finishStart()
             }
         } onCancel: {
