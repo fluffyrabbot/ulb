@@ -1659,6 +1659,10 @@
     return schemaTypeNames(rawType).some((name) => /^(?:Individual)?Product(?:Group)?$/i.test(name));
   }
 
+  function isProductLikeSchemaType(rawType) {
+    return schemaTypeNames(rawType).some((name) => /^(?:Individual|Some)?Products?(?:Group|Model)?$/i.test(name));
+  }
+
   function isItemListSchemaType(rawType) {
     return schemaTypeNames(rawType).some((name) => /^ItemList$/i.test(name));
   }
@@ -1952,6 +1956,27 @@
         paramValueMap(secondParsed, { onlyVariants: true, sortValues: false, caseSensitiveKeys: false }),
       )
     );
+  }
+
+  function nonRouteFragmentOf(rawURL) {
+    if (typeof rawURL !== "string" || !rawURL) return "";
+    const parsed = parseURL(rawURL, document.baseURI);
+    if (!parsed || !parsed.hash) return "";
+    return hashRouteOf(parsed) ? "" : parsed.hash;
+  }
+
+  function semanticProductURLKey(rawURL) {
+    if (typeof rawURL !== "string" || !rawURL) return null;
+    const canonical = canonicalizeProductURL(rawURL);
+    const parsed = canonical ? parseURL(canonical) : parseURL(rawURL, document.baseURI);
+    if (!parsed) return null;
+    const nonVariants = Array.from(
+      paramValueMap(parsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true }).entries(),
+    ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const variants = Array.from(
+      paramValueMap(parsed, { onlyVariants: true, sortValues: false, caseSensitiveKeys: false }).entries(),
+    ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return JSON.stringify([parsed.origin, parsed.pathname, hashRouteOf(parsed), nonVariants, variants]);
   }
 
   function applyBrowserVariantParams(aliasCanonical, currentCanonicalURL) {
@@ -2771,13 +2796,16 @@
     const targetId = groupIndex.idOf(targetEntity);
     const groupId = groupNode && groupNode !== targetEntity ? groupIndex.idOf(groupNode) : null;
     const targetRawURL = extractSchemaURL(targetEntity?.url);
-    const targetCanonicalURL = targetRawURL ? canonicalizeProductURL(targetRawURL) : null;
+    const targetURLKey = targetRawURL ? semanticProductURLKey(targetRawURL) : null;
+    const targetRawFragment = nonRouteFragmentOf(targetRawURL);
     const targetRawPageURL = extractSchemaURL(targetEntity?.mainEntityOfPage);
-    const targetCanonicalPageURL = targetRawPageURL ? canonicalizeProductURL(targetRawPageURL) : null;
+    const targetPageURLKey = targetRawPageURL ? semanticProductURLKey(targetRawPageURL) : null;
     const groupRawURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.url) : null;
     const groupCanonicalURL = groupRawURL ? canonicalizeProductURL(groupRawURL) : null;
+    const groupURLKey = groupRawURL ? semanticProductURLKey(groupRawURL) : null;
+    const groupRawFragment = nonRouteFragmentOf(groupRawURL);
     const groupRawPageURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.mainEntityOfPage) : null;
-    const groupCanonicalPageURL = groupRawPageURL ? canonicalizeProductURL(groupRawPageURL) : null;
+    const groupPageURLKey = groupRawPageURL ? semanticProductURLKey(groupRawPageURL) : null;
     const groupURLMatchesTarget = Boolean(
       groupCanonicalURL &&
       isAllowedPageProductURL(groupCanonicalURL, location.href) &&
@@ -2790,11 +2818,21 @@
         ? collapsed(rawItem)
         : (typeof rawItem === "object" && typeof rawItem["@id"] === "string" ? collapsed(rawItem["@id"]) : "");
       const rawItemId = rawIdStr ? canonicalSchemaId(rawIdStr, document.baseURI) : null;
+      if (
+        rawItemId &&
+        groupIndex.nonProductEntityIds?.has(rawItemId) &&
+        !groupIndex.entityById.has(rawItemId) &&
+        rawItemId !== targetId &&
+        rawItemId !== groupId
+      ) {
+        return false;
+      }
       const isHashRouteId = rawIdStr.startsWith("#/") || rawIdStr.startsWith("#!/");
       const rawIdWebURL = rawIdStr && (!rawIdStr.startsWith("#") || isHashRouteId) && !rawIdStr.startsWith("_:")
         ? extractSchemaURL(rawIdStr)
         : null;
-      const rawIdCanonicalURL = rawIdWebURL ? canonicalizeProductURL(rawIdWebURL) : null;
+      const rawIdURLKey = rawIdWebURL ? semanticProductURLKey(rawIdWebURL) : null;
+      const rawIdFragment = nonRouteFragmentOf(rawIdWebURL);
       const isKnownOtherEntityId = Boolean(
         rawItemId &&
         rawItemId !== targetId &&
@@ -2803,17 +2841,19 @@
       );
       const targetsGroupById = Boolean(rawItemId && groupId && rawItemId === groupId);
       const targetsGroupByURL = Boolean(
-        rawIdCanonicalURL &&
-        groupCanonicalURL &&
-        rawIdCanonicalURL === groupCanonicalURL &&
+        rawIdURLKey &&
+        groupURLKey &&
+        rawIdURLKey === groupURLKey &&
+        rawIdFragment === groupRawFragment &&
         groupURLMatchesTarget &&
         !isKnownOtherEntityId,
       );
       const targetsGroup = targetsGroupById || targetsGroupByURL;
       const targetsTargetByURL = Boolean(
-        rawIdCanonicalURL &&
-        targetCanonicalURL &&
-        rawIdCanonicalURL === targetCanonicalURL &&
+        rawIdURLKey &&
+        targetURLKey &&
+        rawIdURLKey === targetURLKey &&
+        rawIdFragment === targetRawFragment &&
         !isKnownOtherEntityId,
       );
       let item = null;
@@ -2830,6 +2870,7 @@
         return true;
       }
       if (!item || typeof item !== "object") return true;
+      if (item["@type"] && !isProductLikeSchemaType(item["@type"])) return false;
       const itemId = typeof item["@id"] === "string" ? canonicalSchemaId(item["@id"], document.baseURI) : null;
       if (itemId && !targetsGroup && !targetsTargetByURL) {
         if (targetId && itemId !== targetId) return false;
@@ -2864,17 +2905,17 @@
       for (const rawURL of itemURLs) {
         if (!isAllowedPageProductURL(rawURL, location.href)) return false;
         if (hasProductReferenceConflict(rawURL, checkRefs, currentCanonicalURL)) return false;
-        const canonicalItemURL = canonicalizeProductURL(rawURL);
+        const itemURLKey = semanticProductURLKey(rawURL);
         if (
-          canonicalItemURL &&
-          canonicalItemURL !== groupCanonicalURL &&
-          canonicalItemURL !== targetCanonicalURL &&
+          itemURLKey &&
+          itemURLKey !== groupURLKey &&
+          itemURLKey !== targetURLKey &&
           (
-            (groupIndex.variantUrlCounts.get(canonicalItemURL) ?? 0) > 0 ||
+            (groupIndex.variantUrlCounts.get(itemURLKey) ?? 0) > 0 ||
             (
-              canonicalItemURL !== groupCanonicalPageURL &&
-              canonicalItemURL !== targetCanonicalPageURL &&
-              (groupIndex.variantPageUrlCounts.get(canonicalItemURL) ?? 0) > 0
+              itemURLKey !== groupPageURLKey &&
+              itemURLKey !== targetPageURLKey &&
+              (groupIndex.variantPageUrlCounts.get(itemURLKey) ?? 0) > 0
             )
           )
         ) {
@@ -2910,6 +2951,7 @@
       productNodesById = null,
       offerNodesById = null,
       foreignEntityIds = null,
+      nonProductEntityIds = null,
       primaryEntityPageById = null,
       ownershipScanTruncated = false,
     } = {},
@@ -3017,14 +3059,14 @@
           }
         }
         const eachRawURL = extractSchemaURL(each.url);
-        const eachCanonicalURL = eachRawURL ? canonicalizeProductURL(eachRawURL) : null;
-        if (eachCanonicalURL) {
-          variantUrlCounts.set(eachCanonicalURL, (variantUrlCounts.get(eachCanonicalURL) ?? 0) + 1);
+        const eachURLKey = eachRawURL ? semanticProductURLKey(eachRawURL) : null;
+        if (eachURLKey) {
+          variantUrlCounts.set(eachURLKey, (variantUrlCounts.get(eachURLKey) ?? 0) + 1);
         }
         const eachRawPageURL = extractSchemaURL(each.mainEntityOfPage);
-        const eachCanonicalPageURL = eachRawPageURL ? canonicalizeProductURL(eachRawPageURL) : null;
-        if (eachCanonicalPageURL) {
-          variantPageUrlCounts.set(eachCanonicalPageURL, (variantPageUrlCounts.get(eachCanonicalPageURL) ?? 0) + 1);
+        const eachPageURLKey = eachRawPageURL ? semanticProductURLKey(eachRawPageURL) : null;
+        if (eachPageURLKey) {
+          variantPageUrlCounts.set(eachPageURLKey, (variantPageUrlCounts.get(eachPageURLKey) ?? 0) + 1);
         }
         for (const field of PRODUCT_IDENTIFIER_FIELDS) {
           const val = normalizedSchemaIdValue(each[field]);
@@ -3043,6 +3085,7 @@
         variantUrlCounts,
         variantPageUrlCounts,
         variantIdentifierCounts,
+        nonProductEntityIds,
         idOf(obj) {
           if (!obj || typeof obj !== "object") return null;
           if (idByObject.has(obj)) return idByObject.get(obj);
@@ -3308,13 +3351,13 @@
     const variantResolvedOffers = variant ? resolveOfferReferences(variant.offers, offerNodesById) : [];
     const nodeResolvedOffers = resolveOfferReferences(node.offers, offerNodesById);
     const targetOwnRawURL = extractSchemaURL(targetEntity?.url);
-    const targetOwnCanonicalURL = targetOwnRawURL ? canonicalizeProductURL(targetOwnRawURL) : null;
+    const targetOwnURLKey = targetOwnRawURL ? semanticProductURLKey(targetOwnRawURL) : null;
     const targetOwnPageRawURL = extractSchemaURL(targetEntity?.mainEntityOfPage);
-    const targetOwnPageCanonicalURL = targetOwnPageRawURL ? canonicalizeProductURL(targetOwnPageRawURL) : null;
+    const targetOwnPageURLKey = targetOwnPageRawURL ? semanticProductURLKey(targetOwnPageRawURL) : null;
     const groupOwnRawURL = variant ? extractSchemaURL(node.url) : null;
-    const groupOwnCanonicalURL = groupOwnRawURL ? canonicalizeProductURL(groupOwnRawURL) : null;
+    const groupOwnURLKey = groupOwnRawURL ? semanticProductURLKey(groupOwnRawURL) : null;
     const groupOwnPageRawURL = variant ? extractSchemaURL(node.mainEntityOfPage) : null;
-    const groupOwnPageCanonicalURL = groupOwnPageRawURL ? canonicalizeProductURL(groupOwnPageRawURL) : null;
+    const groupOwnPageURLKey = groupOwnPageRawURL ? semanticProductURLKey(groupOwnPageRawURL) : null;
     const isOfferURLEligible = (entry) => {
       const declaredOfferURL = hasDeclaredSchemaURL(entry?.url);
       const rawOfferURL = extractSchemaURL(entry?.url);
@@ -3328,19 +3371,19 @@
         return false;
       }
       if (variant && variants.length > 1) {
-        const canonicalOfferURL = canonicalizeProductURL(rawOfferURL);
-        if (canonicalOfferURL) {
+        const offerURLKey = semanticProductURLKey(rawOfferURL);
+        if (offerURLKey) {
           const groupIndex = getGroupOfferIndex();
           const isSiblingOwnURL =
-            canonicalOfferURL !== targetOwnCanonicalURL &&
-            canonicalOfferURL !== groupOwnCanonicalURL &&
-            (groupIndex.variantUrlCounts.get(canonicalOfferURL) ?? 0) > 0;
+            offerURLKey !== targetOwnURLKey &&
+            offerURLKey !== groupOwnURLKey &&
+            (groupIndex.variantUrlCounts.get(offerURLKey) ?? 0) > 0;
           const isSiblingPageURL =
-            canonicalOfferURL !== targetOwnPageCanonicalURL &&
-            canonicalOfferURL !== groupOwnPageCanonicalURL &&
-            canonicalOfferURL !== targetOwnCanonicalURL &&
-            canonicalOfferURL !== groupOwnCanonicalURL &&
-            (groupIndex.variantPageUrlCounts.get(canonicalOfferURL) ?? 0) > 0;
+            offerURLKey !== targetOwnPageURLKey &&
+            offerURLKey !== groupOwnPageURLKey &&
+            offerURLKey !== targetOwnURLKey &&
+            offerURLKey !== groupOwnURLKey &&
+            (groupIndex.variantPageUrlCounts.get(offerURLKey) ?? 0) > 0;
           if (isSiblingOwnURL || isSiblingPageURL) {
             return false;
           }
@@ -3386,7 +3429,7 @@
         rel.samePath &&
         !isConflictingSameOriginListing(rel) &&
         rel.variantRelation !== "conflict" &&
-        rel.hashRelation !== "candidate_omits_root_hash" &&
+        rel.hashRelation === "same" &&
         !addsMissingVariantParam(rawOfferURL, currentCanonicalURL),
       );
     });
@@ -3531,7 +3574,7 @@
         relation.samePath &&
         !isConflictingSameOriginListing(relation) &&
         relation.variantRelation !== "conflict" &&
-        relation.hashRelation !== "candidate_omits_root_hash",
+        relation.hashRelation === "same",
       );
     })());
     const acceptedPageRefs = Array.from(new Set([...matchRefs, ...declaredPageRefs]));
@@ -3544,6 +3587,7 @@
 
     const primaryEntityPageById = new Map();
     const foreignEntityIds = new Set();
+    const nonProductEntityIds = new Set();
     const productNodesById = new Map();
     const offerNodesById = new Map();
     const offerCollectBudget = { count: 0, limit: 16384 };
@@ -3610,6 +3654,10 @@
           }
         }
         return;
+      }
+      if (value["@type"] && !isProductLikeSchemaType(value["@type"]) && !isPageSchemaType(value["@type"]) && typeof value["@id"] === "string") {
+        const nonProductId = canonicalSchemaId(value["@id"], document.baseURI);
+        if (nonProductId) nonProductEntityIds.add(nonProductId);
       }
       if (isProductSchemaType(value["@type"])) {
         if (!inForeignPage && !nextInItemList) {
@@ -3758,6 +3806,7 @@
             productNodesById,
             offerNodesById,
             foreignEntityIds,
+            nonProductEntityIds,
             primaryEntityPageById,
             ownershipScanTruncated,
           });
@@ -3838,6 +3887,12 @@
       if (hasExplicitPageCanonical && declaredExplicitURL && !matchesAcceptedPage(declaredExplicitURL)) {
         return true;
       }
+      const offerMatchesCurrentPageForReverseAlias = Boolean(
+        entry.offerURL &&
+        matchesAcceptedPage(entry.offerURL) &&
+        classifyProductURLRelation(entry.offerURL, currentCanonicalURL)?.hashRelation === "same" &&
+        !addsMissingVariantParam(entry.offerURL, currentCanonicalURL),
+      );
       if (
         !hasExplicitPageCanonical &&
         hasSamePathOgURL &&
@@ -3846,7 +3901,7 @@
         !entry.isPrimaryMainEntity &&
         !entry.pageIdentityURL &&
         !entry.hasCurrentPageOfferURL &&
-        !(entry.offerURL && matchesAcceptedPage(entry.offerURL) && !addsMissingVariantParam(entry.offerURL, currentCanonicalURL))
+        !offerMatchesCurrentPageForReverseAlias
       ) {
         return true;
       }
