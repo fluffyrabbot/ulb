@@ -97,9 +97,11 @@
       const ebayItem = /^\/itm\/(?:[^/]+\/)?(\d+)(?:\/|$)/i.exec(url.pathname);
       if (ebayItem) {
         const canonical = new URL(`https://www.ebay.${ebayMatch[1]}/itm/${ebayItem[1]}`);
-        const rawVar = url.searchParams.get("var")?.trim() ?? "";
-        if (/^[A-Za-z0-9_-]{1,32}$/.test(rawVar)) {
-          canonical.searchParams.set("var", rawVar);
+        for (const rawVar of url.searchParams.getAll("var")) {
+          const trimmed = rawVar.trim();
+          if (/^[A-Za-z0-9_-]{1,32}$/.test(trimmed)) {
+            canonical.searchParams.append("var", trimmed);
+          }
         }
         return canonical.href;
       }
@@ -599,9 +601,9 @@
     let rootCount = 0;
     for (const root of roots) {
       if (rootCount++ >= 1024 || remainingVisited <= 0 || remainingMatches <= 0) break;
-      if (!(root instanceof Element) || root.matches(ignoredSelector)) continue;
+      if (!(root instanceof Element) || hasExcludedOrHiddenAncestor(root, ignoredSelector)) continue;
       if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR) && root.localName === "pre") {
-        if (isVisibleLeafOrContents(root)) {
+        if (isVisibleLeafOrContents(root, ignoredSelector, { ancestorsVerified: true })) {
           remainingMatches -= 1;
           yield root;
         }
@@ -622,7 +624,7 @@
             return NodeFilter.FILTER_ACCEPT;
           }
           remainingVisited -= 1;
-          if (node.matches(ignoredSelector)) return NodeFilter.FILTER_REJECT;
+          if (isHiddenOrExcludedSelf(node, ignoredSelector)) return NodeFilter.FILTER_REJECT;
           const enclosingPre = node.parentElement?.closest("pre");
           if (enclosingPre && root.contains(enclosingPre)) return NodeFilter.FILTER_REJECT;
           return node.matches(LIVE_ARTICLE_BLOCK_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -645,7 +647,7 @@
       }
       for (const entry of matched) {
         if (remainingMatches <= 0) break;
-        if (entry.hasNestedBlock || !isVisibleLeafOrContents(entry.element)) continue;
+        if (entry.hasNestedBlock || !isVisibleLeafOrContents(entry.element, ignoredSelector, { ancestorsVerified: true })) continue;
         remainingMatches -= 1;
         yield entry.element;
       }
@@ -706,6 +708,7 @@
 
   function parentElementOrHost(element) {
     if (!(element instanceof Element)) return null;
+    if (element.assignedSlot instanceof Element) return element.assignedSlot;
     if (element.parentElement) return element.parentElement;
     const root = element.getRootNode?.();
     return root && root.host instanceof Element ? root.host : null;
@@ -716,20 +719,52 @@
     return Boolean((excludeSelector && element.matches(excludeSelector)) || isHiddenInlineElement(element));
   }
 
-  function isVisibleLeafOrContents(element) {
+  function hasVisibleRenderedContent(element, excludeSelector = null) {
+    if (!(element instanceof Element)) return false;
+    let visited = 0;
+    let exhausted = false;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (++visited > 512) {
+          exhausted = true;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          if (isHiddenOrExcludedSelf(node, excludeSelector)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return isVisibleElement(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        if (node.nodeType === Node.TEXT_NODE && node.nodeValue && node.nodeValue.trim()) {
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      },
+    });
+    const hit = walker.nextNode();
+    return Boolean(hit && !exhausted);
+  }
+
+  function isVisibleLeafOrContents(element, excludeSelector = null, { ancestorsVerified = false } = {}) {
     if (!(element instanceof Element) || isHiddenInlineElement(element)) return false;
+    if (!ancestorsVerified && hasExcludedOrHiddenAncestor(element, excludeSelector)) return false;
     if (isVisibleElement(element)) return true;
-    return getComputedStyle(element).display === "contents";
+    if (getComputedStyle(element).display === "contents") {
+      return hasVisibleRenderedContent(element, excludeSelector);
+    }
+    return false;
   }
 
   function hasExcludedOrHiddenAncestor(element, excludeSelector) {
     if (!(element instanceof Element)) return true;
     let current = element;
-    for (let hops = 0; current instanceof Element && hops < 128; hops += 1) {
+    let hops = 0;
+    while (current instanceof Element && hops < 4096) {
       if (isHiddenOrExcludedSelf(current, excludeSelector)) return true;
       current = parentElementOrHost(current);
+      hops += 1;
     }
-    return false;
+    return current instanceof Element;
   }
 
   function* boundedMatchingElements(root, selector, excludeSelector = null, maximumVisited = 8192) {
@@ -759,7 +794,7 @@
 
   function firstEligibleElement(root, selector, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
     for (const element of boundedMatchingElements(root, selector, excludeSelector)) {
-      if (isVisibleLeafOrContents(element)) {
+      if (isVisibleLeafOrContents(element, excludeSelector, { ancestorsVerified: true })) {
         return element;
       }
     }
@@ -767,7 +802,11 @@
   }
 
   function visibleHeadingText(element, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
-    if (!(element instanceof Element) || hasExcludedOrHiddenAncestor(element, excludeSelector) || !isVisibleLeafOrContents(element)) {
+    if (
+      !(element instanceof Element) ||
+      hasExcludedOrHiddenAncestor(element, excludeSelector) ||
+      !isVisibleLeafOrContents(element, excludeSelector, { ancestorsVerified: true })
+    ) {
       return "";
     }
     return collapsed(blockText(element, excludeSelector, 300));
@@ -775,10 +814,11 @@
 
   function firstVisibleHeadingText(root, selector, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
     for (const candidate of boundedMatchingElements(root, selector, excludeSelector)) {
-      if (!candidate.textContent?.trim()) continue;
-      if (!isVisibleLeafOrContents(candidate)) continue;
+      if (!candidate.firstChild) continue;
       const text = collapsed(blockText(candidate, excludeSelector, 300));
-      if (text) return text;
+      if (!text) continue;
+      if (!isVisibleLeafOrContents(candidate, excludeSelector, { ancestorsVerified: true })) continue;
+      return text;
     }
     return "";
   }
@@ -1261,7 +1301,7 @@
     return hash.startsWith("#/") || hash.startsWith("#!/") ? hash : "";
   }
 
-  function sortedParamMap(parsedURL, { onlyVariants = false, excludeVariants = false } = {}) {
+  function paramValueMap(parsedURL, { onlyVariants = false, excludeVariants = false, sortValues = true } = {}) {
     const map = new Map();
     if (!parsedURL) return map;
     for (const [key, value] of parsedURL.searchParams.entries()) {
@@ -1275,8 +1315,10 @@
       }
       values.push(value);
     }
-    for (const values of map.values()) {
-      values.sort();
+    if (sortValues) {
+      for (const values of map.values()) {
+        values.sort();
+      }
     }
     return map;
   }
@@ -1313,8 +1355,8 @@
       }
     }
 
-    const candidateNonVariants = sortedParamMap(candidateParsed, { excludeVariants: true });
-    const referenceNonVariants = sortedParamMap(referenceParsed, { excludeVariants: true });
+    const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: true });
+    const referenceNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: true });
     let queryConflict = false;
     let identityKeyMismatch = false;
     for (const [key, values] of candidateNonVariants.entries()) {
@@ -1335,8 +1377,8 @@
       }
     }
 
-    const candidateVariants = sortedParamMap(candidateParsed, { onlyVariants: true });
-    const referenceVariants = sortedParamMap(referenceParsed, { onlyVariants: true });
+    const candidateVariants = paramValueMap(candidateParsed, { onlyVariants: true, sortValues: false });
+    const referenceVariants = paramValueMap(referenceParsed, { onlyVariants: true, sortValues: false });
     let variantRelation = "unspecified";
     let hasMatchingVariant = false;
     for (const param of VARIANT_QUERY_PARAMS) {
@@ -1363,6 +1405,26 @@
       variantRelation,
       candidateCanonical: candidateCanonical ?? candidateParsed.href,
     };
+  }
+
+  function applyBrowserVariantParams(aliasCanonical, currentCanonicalURL) {
+    if (!aliasCanonical || !currentCanonicalURL) return aliasCanonical;
+    const aliasParsed = parseURL(aliasCanonical);
+    const currentParsed = parseURL(currentCanonicalURL);
+    if (!aliasParsed || !currentParsed) return aliasCanonical;
+    const withVariant = new URL(aliasCanonical);
+    let appended = false;
+    for (const param of VARIANT_QUERY_PARAMS) {
+      const aliasHasParam = aliasParsed.searchParams.getAll(param).some((value) => Boolean(value));
+      if (aliasHasParam) continue;
+      for (const value of currentParsed.searchParams.getAll(param)) {
+        if (value) {
+          withVariant.searchParams.append(param, value);
+          appended = true;
+        }
+      }
+    }
+    return appended ? (canonicalizeProductURL(withVariant.href) ?? aliasCanonical) : aliasCanonical;
   }
 
   function isConflictingSameOriginListing(relation) {
@@ -1413,13 +1475,37 @@
     return isEligibleOfferURL(rawCandidateURL, referenceCanonicalURL, { requireVariantMatch: true });
   }
 
+  function hasUsablePriceValue(value) {
+    if (typeof value === "number") return Number.isFinite(value);
+    return typeof value === "string" && collapsed(value).length > 0;
+  }
+
+  function firstUsablePriceValue(...values) {
+    return values.find(hasUsablePriceValue);
+  }
+
+  function extractOfferPriceFields(offer) {
+    const specList = Array.isArray(offer.priceSpecification)
+      ? offer.priceSpecification.filter((entry) => entry && typeof entry === "object")
+      : (offer.priceSpecification && typeof offer.priceSpecification === "object" ? [offer.priceSpecification] : []);
+    const spec = specList.find((entry) => (
+      hasUsablePriceValue(entry.price) ||
+      hasUsablePriceValue(entry.minPrice) ||
+      hasUsablePriceValue(entry.maxPrice)
+    )) ?? specList[0] ?? null;
+    return {
+      price: firstUsablePriceValue(offer.lowPrice, offer.price, spec?.price, spec?.minPrice),
+      highPrice: firstUsablePriceValue(offer.highPrice, spec?.maxPrice),
+      priceCurrency: offer.priceCurrency ?? spec?.priceCurrency,
+    };
+  }
+
   function extractOfferDetails(offers, referenceCanonicalURLs) {
     if (!offers) return {};
     const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
     if (list.length === 0) return {};
 
-    const hasOfferPrice = (offer) =>
-      offer.lowPrice !== undefined || offer.price !== undefined || offer.priceSpecification !== undefined;
+    const hasOfferPrice = (offer) => hasUsablePriceValue(extractOfferPriceFields(offer).price);
     const selectBestOffer = (candidates) => {
       if (!candidates || candidates.length === 0) return null;
       return (
@@ -1447,21 +1533,17 @@
             fallbackUnpriced = selectBestOffer(exactMatches);
           }
         }
-      }
-      if (!chosen) {
-        for (const ref of refs) {
-          const variantMatches = list.filter(
-            (offer) => typeof offer.url === "string" && isEligibleOfferURL(offer.url, ref, { requireVariantMatch: true }),
-          );
-          if (variantMatches.length > 0) {
-            const priced = variantMatches.filter(hasOfferPrice);
-            if (priced.length > 0) {
-              chosen = selectBestOffer(priced);
-              break;
-            }
-            if (!fallbackUnpriced) {
-              fallbackUnpriced = selectBestOffer(variantMatches);
-            }
+        const variantMatches = list.filter(
+          (offer) => typeof offer.url === "string" && isEligibleOfferURL(offer.url, ref, { requireVariantMatch: true }),
+        );
+        if (variantMatches.length > 0) {
+          const priced = variantMatches.filter(hasOfferPrice);
+          if (priced.length > 0) {
+            chosen = selectBestOffer(priced);
+            break;
+          }
+          if (!fallbackUnpriced) {
+            fallbackUnpriced = selectBestOffer(variantMatches);
           }
         }
       }
@@ -1486,14 +1568,11 @@
       }
     }
 
-    const spec = Array.isArray(chosen.priceSpecification)
-      ? chosen.priceSpecification.find((entry) => entry && typeof entry === "object")
-      : (chosen.priceSpecification && typeof chosen.priceSpecification === "object" ? chosen.priceSpecification : null);
-
+    const priceFields = extractOfferPriceFields(chosen);
     return {
-      price: chosen.lowPrice ?? chosen.price ?? spec?.price ?? spec?.minPrice,
-      highPrice: chosen.highPrice ?? spec?.maxPrice,
-      priceCurrency: chosen.priceCurrency ?? spec?.priceCurrency,
+      price: priceFields.price,
+      highPrice: priceFields.highPrice,
+      priceCurrency: priceFields.priceCurrency,
       availability: humanizeAvailability(chosen.availability),
       offerURL: typeof chosen.url === "string" ? chosen.url : null,
     };
@@ -1532,27 +1611,8 @@
       : (typeof node.url === "string" ? node.url : null);
     const offerReferenceURLs = [];
     if (entityURL && isCanonicalPathAlias(entityURL, currentCanonicalURL)) {
-      let aliasRef = canonicalizeProductURL(entityURL);
-      const aliasParsed = aliasRef ? parseURL(aliasRef) : null;
-      const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
-      if (aliasRef && aliasParsed && currentParsed) {
-        const aliasHasVariantParam = VARIANT_QUERY_PARAMS.some((param) => Boolean(aliasParsed.searchParams.get(param)));
-        if (!aliasHasVariantParam) {
-          const withVariant = new URL(aliasRef);
-          let appended = false;
-          for (const param of VARIANT_QUERY_PARAMS) {
-            for (const value of currentParsed.searchParams.getAll(param)) {
-              if (value) {
-                withVariant.searchParams.append(param, value);
-                appended = true;
-              }
-            }
-          }
-          if (appended) {
-            aliasRef = canonicalizeProductURL(withVariant.href) ?? aliasRef;
-          }
-        }
-      }
+      const rawAliasRef = canonicalizeProductURL(entityURL);
+      const aliasRef = applyBrowserVariantParams(rawAliasRef, currentCanonicalURL);
       if (aliasRef) {
         offerReferenceURLs.push(aliasRef);
       }
@@ -1929,11 +1989,13 @@
       primaryListing.url,
       ogListing.url,
       document.querySelector("link[rel='canonical']")?.getAttribute("href"),
-    ].find((raw) => (
-      raw &&
-      isAllowedPageProductURL(raw, location.href) &&
-      !isConflictingSameOriginListing(classifyProductURLRelation(raw, currentCanonical))
-    ));
+    ].find((raw) => {
+      if (!raw || !isAllowedPageProductURL(raw, location.href)) return false;
+      const rel = classifyProductURLRelation(raw, currentCanonical);
+      if (!rel || isConflictingSameOriginListing(rel)) return false;
+      if (!rel.samePath && rel.variantRelation === "conflict") return false;
+      return true;
+    });
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
@@ -1997,6 +2059,15 @@
         rebuilt.hash = currentParsed.hash;
       }
       address = canonicalizeProductURL(rebuilt.href, true) ?? currentCanonical;
+    } else if (
+      candidateRawURL &&
+      addressRelation &&
+      addressRelation.sameOrigin &&
+      !addressRelation.samePath &&
+      !isConflictingSameOriginListing(addressRelation) &&
+      addressRelation.variantRelation !== "conflict"
+    ) {
+      address = applyBrowserVariantParams(address, currentCanonical);
     }
 
     const candidate = buildProductCandidate(merged, address);

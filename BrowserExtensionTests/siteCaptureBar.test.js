@@ -1749,6 +1749,234 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         await page.keyboard.press("Escape");
         await waitFor(async () => (await barCount(page)) === 0, "Paywalled paragraph bar to close");
 
+        // Hidden display:contents inside display:none and boxless hidden-only bookmarks are excluded.
+        const hiddenContentsURL = "https://shop.example/journal/hidden-contents";
+        await allSites.context.route(hiddenContentsURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Hidden Contents Check</title>
+<article id="hidden-contents-card">
+  <a rel="bookmark" href="/hidden-bookmark" style="display: contents"><span style="display: none">Hidden Bookmark</span></a>
+  <h2><a rel="bookmark" href="/journal/visible-story">Visible Story</a></h2>
+  <p id="visible-story-snippet">Card snippet text</p>
+</article>
+<article id="hidden-contents-article">
+  <h1>Real Visible Headline</h1>
+  <div style="display: none"><p style="display: contents">SECRET_DISPLAY_NONE should never appear in saved article body even with extra padding words to meet length thresholds.</p></div>
+  <p id="visible-prose-p">${Array.from({ length: 45 }, (_, i) => `prose${i}`).join(" ")}</p>
+</article>`,
+          }),
+        );
+        await page.goto(hiddenContentsURL);
+        await page.locator("#visible-story-snippet").scrollIntoViewIfNeeded();
+        await rightClick(page, "#visible-story-snippet");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Visible story card bar to close");
+        const visibleStorySaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(visibleStorySaved.url, "https://shop.example/journal/visible-story");
+        assert.equal(visibleStorySaved.title, "Visible Story");
+
+        await page.locator("#visible-prose-p").scrollIntoViewIfNeeded();
+        await rightClick(page, "#visible-prose-p");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Visible prose article bar to close");
+        const visibleProseSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.doesNotMatch(visibleProseSaved.text, /SECRET_DISPLAY_NONE/);
+
+        // Reordered repeated variant values are rejected as a variant mismatch.
+        const reorderedVarURL = "https://shop.example/products/reordered-var?variant=blue&variant=small";
+        await allSites.context.route(reorderedVarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Reordered Variant Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Reordered Variant Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/products/reordered-var?variant=small&variant=blue", price: "49.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="reordered-var-title">Reordered Variant Coat</h1>`,
+          }),
+        );
+        await page.goto(reorderedVarURL);
+        const reorderedVarSaved = await saveProduct("#reordered-var-title", "North Loom");
+        assert.equal(reorderedVarSaved.url, reorderedVarURL);
+        assert.equal(reorderedVarSaved.product?.price, undefined);
+
+        // Currency-only priceSpecification offer never displaces an earlier priced exact match.
+        const specRankURL = "https://shop.example/products/spec-rank";
+        await allSites.context.route(specRankURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Spec Rank Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Spec Rank Coat",
+              brand: "North Loom",
+              offers: [
+                { "@type": "Offer", url: specRankURL, price: "35.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: specRankURL, availability: "InStock", priceSpecification: { "@type": "PriceSpecification", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="spec-rank-title">Spec Rank Coat</h1>`,
+          }),
+        );
+        await page.goto(specRankURL);
+        const specRankSaved = await saveProduct("#spec-rank-title", "$35.00 · North Loom");
+        assert.equal(specRankSaved.product?.price, "$35.00");
+
+        // Deeply nested (>128 wrappers) enclosing .paywall and light-DOM slotted shadow paywall both suppress Article capture.
+        const deepAndSlottedPaywallURL = "https://shop.example/journal/deep-slotted-paywall";
+        await allSites.context.route(deepAndSlottedPaywallURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Deep and Slotted Paywalls</title>
+<div class="paywall" id="deep-paywall-root"></div>
+<div id="slotted-paywall-host">
+  <article id="slotted-article">
+    <h2><a rel="bookmark" href="/journal/slotted-locked">Slotted Story</a></h2>
+    <p id="slotted-paragraph">Light-DOM paragraph projected into shadow paywall.</p>
+  </article>
+</div>
+<script>
+  let container = document.getElementById("deep-paywall-root");
+  for (let i = 0; i < 135; i += 1) {
+    const inner = document.createElement("div");
+    container.appendChild(inner);
+    container = inner;
+  }
+  container.innerHTML = '<article><h2><a rel="bookmark" href="/journal/deep-locked">Deep Story</a></h2><p id="deep-paywall-p">Deeply nested paywall paragraph.</p></article>';
+  const slottedHost = document.getElementById("slotted-paywall-host");
+  const slottedShadow = slottedHost.attachShadow({ mode: "open" });
+  slottedShadow.innerHTML = '<div class="paywall"><slot></slot></div>';
+</script>`,
+          }),
+        );
+        await page.goto(deepAndSlottedPaywallURL);
+        await page.locator("#deep-paywall-p").scrollIntoViewIfNeeded();
+        await rightClick(page, "#deep-paywall-p");
+        await dialog(page).waitFor();
+        assert.equal(await chip("Article").count(), 0);
+        await page.keyboard.press("Escape");
+        await waitFor(async () => (await barCount(page)) === 0, "Deep paywall bar to close");
+
+        await page.locator("#slotted-paragraph").scrollIntoViewIfNeeded();
+        await rightClick(page, "#slotted-paragraph");
+        await dialog(page).waitFor();
+        assert.equal(await chip("Article").count(), 0);
+        await page.keyboard.press("Escape");
+        await waitFor(async () => (await barCount(page)) === 0, "Slotted paywall bar to close");
+
+        // Alias variant offer with extra query param beats generic browser-path offer.
+        const aliasExtraURL = "https://shop.example/p/alias-extra-123";
+        await allSites.context.route(aliasExtraURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Alias Extra Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Alias Extra Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/alias-extra-coat?variant=blue",
+              offers: [
+                { "@type": "Offer", url: aliasExtraURL, price: "15.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: "https://shop.example/products/alias-extra-coat?variant=blue&warehouse=west", price: "35.00", priceCurrency: "USD" },
+              ],
+            })}</script>
+<h1 id="alias-extra-title">Alias Extra Coat</h1>`,
+          }),
+        );
+        await page.goto(aliasExtraURL);
+        const aliasExtraSaved = await saveProduct("#alias-extra-title", "$35.00 · North Loom");
+        assert.equal(aliasExtraSaved.url, "https://shop.example/products/alias-extra-coat?variant=blue");
+        assert.equal(aliasExtraSaved.product?.price, "$35.00");
+
+        // Cross-path variant conflict keeps browser destination, while bare alias inherits browser ?variant=.
+        const crossConflictVarURL = "https://shop.example/p/conflict-var?variant=blue";
+        await allSites.context.route(crossConflictVarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Conflict Variant Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Conflict Variant Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/conflict-coat?variant=red",
+            })}</script>
+<h1 id="cross-conflict-var-title">Conflict Variant Coat</h1>`,
+          }),
+        );
+        await page.goto(crossConflictVarURL);
+        const crossConflictVarSaved = await saveProduct("#cross-conflict-var-title", "North Loom");
+        assert.equal(crossConflictVarSaved.url, crossConflictVarURL);
+        assert.equal(crossConflictVarSaved.product?.price, undefined);
+
+        const inheritVarAliasURL = "https://shop.example/p/inherit-var?variant=blue";
+        await allSites.context.route(inheritVarAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Inherit Variant Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Inherit Variant Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/inherit-coat",
+              offers: { "@type": "Offer", url: "https://shop.example/products/inherit-coat?variant=blue", price: "45.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="inherit-var-title">Inherit Variant Coat</h1>`,
+          }),
+        );
+        await page.goto(inheritVarAliasURL);
+        const inheritVarSaved = await saveProduct("#inherit-var-title", "$45.00 · North Loom");
+        assert.equal(inheritVarSaved.url, "https://shop.example/products/inherit-coat?variant=blue");
+        assert.equal(inheritVarSaved.product?.price, "$45.00");
+
+        // eBay repeated ?var= values preserve order and reject mismatched second ?var= offer price.
+        const ebayMultiVarURL = "https://www.ebay.com/itm/445566778899?var=red&var=small";
+        await allSites.context.route(ebayMultiVarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Multi Var Knit — eBay</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Multi Var Knit",
+              brand: "Loom",
+              offers: { "@type": "Offer", url: "https://www.ebay.com/itm/445566778899?var=red&var=large", price: "49.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="ebay-multi-var-title">Multi Var Knit</h1>`,
+          }),
+        );
+        await page.goto(ebayMultiVarURL);
+        const ebayMultiVarSaved = await saveProduct("#ebay-multi-var-title", "Loom");
+        assert.equal(ebayMultiVarSaved.url, ebayMultiVarURL);
+        assert.equal(ebayMultiVarSaved.product?.price, undefined);
+
         // Inline-rich generic <article> (>256 inline spans) and leaf <li> with nested excluded paywall/form/comments/contenteditable preserve only visible prose and non-excluded headings.
         const richArticleURL = "https://shop.example/journal/inline-rich";
         const spanWords = Array.from({ length: 280 }, (_, index) => `<span>word${index}</span>`).join(" ");
