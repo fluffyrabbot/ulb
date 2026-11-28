@@ -133,7 +133,12 @@ export const BROWSER_SCENES = [
 
 /** A few items saved a little while ago, so the folders and the history show what they hold. */
 export function saveExamples(store, now = new Date()) {
-  const minutesAgo = (minutes) => new Date(now.getTime() - minutes * 60000);
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const elapsedMs = Math.max(0, now.getTime() - startOfDay);
+  const maxSpanMs = 47 * 60000;
+  const scale = elapsedMs >= maxSpanMs ? 1 : elapsedMs / maxSpanMs;
+  const minutesAgo = (minutes) =>
+    new Date(now.getTime() - Math.min(elapsedMs, Math.floor(minutes * 60000 * scale)));
   store.save("bookmark", { kind: "links", title: "Tabler Icons", address: "https://tabler.io/icons", source: "Chrome" }, minutesAgo(47));
   store.save(
     "heart",

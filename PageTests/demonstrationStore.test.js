@@ -29,6 +29,7 @@ import {
   titleOf,
   titleShownUnder,
 } from "../docs/demonstrationStore.js";
+import { saveExamples } from "../docs/ui/demonstrationExamples.js";
 
 const storeRules = JSON.parse(await readFile(path.join(import.meta.dirname, "..", "TestSupport", "storeRules.json"), "utf8"));
 
@@ -271,5 +272,35 @@ test("the demonstration store keeps the rules the application's store keeps", ()
       title: kindSpec.emptyTitle,
       description: kindSpec.description,
     });
+  }
+});
+
+test("saveExamples keeps all initial items in the current local day across midnight", () => {
+  for (const [hour, minute, expectExact] of [
+    [0, 0, false],
+    [0, 5, false],
+    [0, 25, false],
+    [0, 47, true],
+    [14, 0, true],
+  ]) {
+    const store = new DemonstrationStore();
+    const now = new Date(2026, 10, 28, hour, minute, 0);
+    saveExamples(store, now);
+    assert.equal(store.items.length, 3);
+    const oldestFirstDates = store.items.map((item) => item.date).reverse();
+    for (const date of oldestFirstDates) {
+      assert.equal(date.getFullYear(), now.getFullYear());
+      assert.equal(date.getMonth(), now.getMonth());
+      assert.equal(date.getDate(), now.getDate());
+      assert.ok(date.getTime() <= now.getTime());
+    }
+    assert.ok(oldestFirstDates[0].getTime() <= oldestFirstDates[1].getTime());
+    assert.ok(oldestFirstDates[1].getTime() <= oldestFirstDates[2].getTime());
+    if (expectExact) {
+      assert.deepEqual(
+        oldestFirstDates.map((date) => Math.round((now.getTime() - date.getTime()) / 60000)),
+        [47, 21, 6],
+      );
+    }
   }
 });
