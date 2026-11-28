@@ -2873,11 +2873,13 @@
         const nextSeen = new Set(seenIds);
         nextSeen.add(refId);
         const hasDirectPrice = hasUsablePriceValue(extractOfferPriceFields(referenced).price);
-        if (!hasDirectPrice && hasDeclaredOfferEntries(referenced.offers) && depth < 2) {
-          const nested = resolveOfferReferences(referenced.offers, offerNodesById, depth + 1, nextSeen)
-            .filter((child) => !isSchemaStubObject(child));
-          if (nested.length > 0) {
-            resolved.push(...nested.map((child) => inheritParentOfferFields(referenced, child)));
+        if (!hasDirectPrice && hasDeclaredOfferEntries(referenced.offers)) {
+          if (depth < 2) {
+            const nested = resolveOfferReferences(referenced.offers, offerNodesById, depth + 1, nextSeen)
+              .filter((child) => !isSchemaStubObject(child));
+            if (nested.length > 0) {
+              resolved.push(...nested.map((child) => inheritParentOfferFields(referenced, child)));
+            }
           }
           continue;
         }
@@ -2902,11 +2904,13 @@
           }
         }
         const hasDirectPrice = hasUsablePriceValue(extractOfferPriceFields(merged).price);
-        if (!hasDirectPrice && hasDeclaredOfferEntries(merged.offers) && depth < 2) {
-          const nested = resolveOfferReferences(merged.offers, offerNodesById, depth + 1, nextSeen)
-            .filter((child) => !isSchemaStubObject(child));
-          if (nested.length > 0) {
-            resolved.push(...nested.map((child) => inheritParentOfferFields(merged, child)));
+        if (!hasDirectPrice && hasDeclaredOfferEntries(merged.offers)) {
+          if (depth < 2) {
+            const nested = resolveOfferReferences(merged.offers, offerNodesById, depth + 1, nextSeen)
+              .filter((child) => !isSchemaStubObject(child));
+            if (nested.length > 0) {
+              resolved.push(...nested.map((child) => inheritParentOfferFields(merged, child)));
+            }
           }
           continue;
         }
@@ -4439,10 +4443,25 @@
   function isValidSchemaId(rawId, baseURI = document.baseURI) {
     if (typeof rawId !== "string") return false;
     const trimmed = rawId.trim();
-    if (!trimmed || trimmed.length > 8192 || /[\u0000-\u001F\u007F\s\\]/.test(trimmed)) return false;
-    if (trimmed.startsWith("_:")) return trimmed.length > 2;
+    if (
+      !trimmed ||
+      trimmed.length > 8192 ||
+      /[\u0000-\u0020\u007F-\u009F<>"`{}|\\^]/.test(trimmed) ||
+      /%(?![0-9A-Fa-f]{2})/.test(trimmed)
+    ) {
+      return false;
+    }
+    if (trimmed.startsWith("_:")) {
+      return trimmed.length > 2 && !/[\[\]]/.test(trimmed);
+    }
     if (/^https?:/i.test(trimmed)) {
       return Boolean(parseURL(trimmed, baseURI));
+    }
+    if (/[\[\]]/.test(trimmed)) {
+      return false;
+    }
+    if (/^[a-z][a-z\d+.-]*:/i.test(trimmed) && !/^[a-z][a-z\d+.-]*:[^\s]+$/i.test(trimmed)) {
+      return false;
     }
     try {
       const parsed = new URL(trimmed, baseURI);
@@ -4659,28 +4678,40 @@
     const primaryCollectBudget = { count: 0, limit: 65536 };
     const deferredItemLists = [];
     const deferredUntypedVariantOffers = [];
-    const shouldIndexVariantOffers = (variantEntry) => {
+    const activePageParsedForIndexing = parseURL(location.href);
+    const isAllowedIndexedURL = (rawURL) => {
+      if (!activePageParsedForIndexing || typeof rawURL !== "string" || !rawURL) return false;
+      const candidate = parseURL(rawURL, document.baseURI);
+      if (!candidate || !isWebAddress(candidate.href) || !isWebAddress(activePageParsedForIndexing.href)) return false;
+      if (activePageParsedForIndexing.protocol === "https:" && candidate.protocol !== "https:") return false;
+      return candidate.origin === activePageParsedForIndexing.origin;
+    };
+    const extractEntityIdentityForIndexing = (entity) => {
       let bad = false;
       const onProblem = () => {
         bad = true;
       };
-      const ownURLs = variantEntry.url !== undefined && variantEntry.url !== null
-        ? extractAllSchemaURLs(variantEntry.url, {
-          budget: { count: 0, limit: 65536 },
-          onInvalid: onProblem,
-          onTruncate: onProblem,
-        })
+      const ownURLs = entity.url !== undefined && entity.url !== null
+        ? extractAllSchemaURLs(entity.url, { budget: { count: 0, limit: 65536 }, onInvalid: onProblem, onTruncate: onProblem })
         : [];
-      const mepURLs = variantEntry.mainEntityOfPage !== undefined && variantEntry.mainEntityOfPage !== null
-        ? extractAllSchemaURLs(variantEntry.mainEntityOfPage, {
+      const mepURLs = entity.mainEntityOfPage !== undefined && entity.mainEntityOfPage !== null
+        ? extractAllSchemaURLs(entity.mainEntityOfPage, {
           budget: { count: 0, limit: 65536 },
           allowUnaddressedPageObject: true,
           onInvalid: onProblem,
           onTruncate: onProblem,
         })
         : [];
-      const combined = [...ownURLs, ...mepURLs];
-      if (bad || combined.some((rawURL) => !isAllowedPageProductURL(rawURL, location.href))) {
+      return { bad, combined: [...ownURLs, ...mepURLs] };
+    };
+    const hasValidAllowedEntityIdentity = (entity) => {
+      if (!entity || typeof entity !== "object") return false;
+      const { bad, combined } = extractEntityIdentityForIndexing(entity);
+      return !bad && combined.every(isAllowedIndexedURL);
+    };
+    const shouldIndexVariantOffers = (variantEntry) => {
+      const { bad, combined } = extractEntityIdentityForIndexing(variantEntry);
+      if (bad || combined.some((rawURL) => !isAllowedIndexedURL(rawURL))) {
         return false;
       }
       return combined.length === 0 || combined.some(isActivePageWebPageURL);
@@ -4741,7 +4772,7 @@
       }
       recordNonProductNode(value);
       if (isProductLikeSchemaType(value["@type"])) {
-        if (!inForeignPage && !nextInItemList) {
+        if (!inForeignPage && !nextInItemList && hasValidAllowedEntityIdentity(value)) {
           if (value.offers && typeof value.offers === "object") {
             collectOfferNodes(value.offers, depth + 1, offerCollectBudget);
           }
@@ -4857,12 +4888,12 @@
         ),
       );
       for (const [key, child] of Object.entries(value)) {
-        if ((key === "offers" || key === "makesOffer") && child && typeof child === "object") {
+        if (key === "offers" && child && typeof child === "object") {
           if (isGenericExplicitNonProduct || inForeignPage || nextInItemList) {
             recordNonProductEntityIds(child, depth + 1, nonProductCollectBudget);
             continue;
           }
-          if (key === "offers" && !genericTypeParsed.hasDeclaration && typeof value["@id"] === "string") {
+          if (!genericTypeParsed.hasDeclaration && typeof value["@id"] === "string") {
             deferredUntypedVariantOffers.push({
               variantId: canonicalSchemaId(value["@id"], document.baseURI),
               variantEntry: value,
@@ -4904,17 +4935,24 @@
     }
     for (const entry of deferredUntypedVariantOffers) {
       try {
+        recordNonProductEntityIds(entry.variantEntry.offers, entry.depth + 1, nonProductCollectBudget);
+      } catch {
+        // Ignore malformed deferred variant offer structures.
+      }
+    }
+    for (const entry of deferredUntypedVariantOffers) {
+      try {
         if (
           entry.variantId &&
           !productNodesById.has(entry.variantId) &&
           (nonProductTypesById.has(entry.variantId) || nonProductScanTruncated || ownershipScanTruncated)
         ) {
-          recordNonProductEntityIds(entry.variantEntry.offers, entry.depth + 1, nonProductCollectBudget);
-        } else if (!shouldIndexVariantOffers(entry.variantEntry)) {
-          recordNonProductEntityIds(entry.variantEntry.offers, entry.depth + 1, nonProductCollectBudget);
-        } else {
-          collectOfferNodes(entry.variantEntry.offers, entry.depth + 1, offerCollectBudget);
+          continue;
         }
+        if (!shouldIndexVariantOffers(entry.variantEntry)) {
+          continue;
+        }
+        collectOfferNodes(entry.variantEntry.offers, entry.depth + 1, offerCollectBudget);
       } catch {
         // Ignore malformed deferred variant offer structures.
       }
