@@ -2501,22 +2501,31 @@
     return null;
   }
 
-  function extractAllSchemaURLs(value, depth = 0, out = []) {
-    if (!value || depth > 2 || out.length >= 16) return out;
+  function extractAllSchemaURLs(value, { depth = 0, out = [], budget = null, onTruncate = null } = {}) {
+    if (!value) return out;
+    if (depth > 8 || (budget && budget.count >= budget.limit)) {
+      onTruncate?.();
+      return out;
+    }
     if (typeof value === "string") {
+      if (budget) budget.count += 1;
       const parsed = parseURL(value, document.baseURI);
       if (parsed && isWebAddress(parsed.href)) out.push(parsed.href);
       return out;
     }
     if (Array.isArray(value)) {
-      for (const entry of value.slice(0, 16)) {
-        if (out.length >= 16) break;
-        extractAllSchemaURLs(entry, depth + 1, out);
+      for (const entry of value) {
+        if (budget && budget.count >= budget.limit) {
+          onTruncate?.();
+          break;
+        }
+        extractAllSchemaURLs(entry, { depth: depth + 1, out, budget, onTruncate });
       }
       return out;
     }
     if (typeof value === "object") {
-      return extractAllSchemaURLs(value.url ?? value["@id"], depth + 1, out);
+      if (budget) budget.count += 1;
+      return extractAllSchemaURLs(value.url ?? value["@id"], { depth: depth + 1, out, budget, onTruncate });
     }
     return out;
   }
@@ -2614,8 +2623,8 @@
     }
     if (a.tier !== b.tier) return b.tier - a.tier;
     if (a.matchedVariantKeys !== b.matchedVariantKeys) return b.matchedVariantKeys - a.matchedVariantKeys;
-    if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
     if (a.matchedBrowserHash !== b.matchedBrowserHash) return a.matchedBrowserHash ? -1 : 1;
+    if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
     if ((a.isPrimaryMainEntity ?? false) !== (b.isPrimaryMainEntity ?? false)) return a.isPrimaryMainEntity ? -1 : 1;
     if ((a.sourceRank ?? 0) !== (b.sourceRank ?? 0)) return (a.sourceRank ?? 0) - (b.sourceRank ?? 0);
     if ((a.hasValidOffer ?? true) !== (b.hasValidOffer ?? true)) return (a.hasValidOffer ?? true) ? -1 : 1;
@@ -2854,15 +2863,36 @@
     const groupRawPageURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.mainEntityOfPage) : null;
     const groupPageURLKey = groupRawPageURL ? semanticProductURLKey(groupRawPageURL) : null;
     const protectedTargetKeys = new Set();
-    if (targetId) protectedTargetKeys.add(`id:${targetId}`);
-    if (groupId) protectedTargetKeys.add(`id:${groupId}`);
-    if (targetURLKey) protectedTargetKeys.add(`url:${targetURLKey}::${targetRawFragment}`);
-    if (groupURLKey) protectedTargetKeys.add(`url:${groupURLKey}::${groupRawFragment}`);
+    const addProtectedTargetRef = (rawRef) => {
+      if (typeof rawRef !== "string" || !rawRef) return;
+      for (const key of nonProductReferenceKeys(rawRef)) {
+        protectedTargetKeys.add(key);
+      }
+    };
+    addProtectedTargetRef(typeof targetEntity?.["@id"] === "string" ? targetEntity["@id"] : null);
+    addProtectedTargetRef(typeof groupNode?.["@id"] === "string" && groupNode !== targetEntity ? groupNode["@id"] : null);
+    for (const targetURL of [
+      ...extractAllSchemaURLs(targetEntity?.url),
+      ...extractAllSchemaURLs(targetEntity?.mainEntityOfPage),
+      ...(groupNode && groupNode !== targetEntity
+        ? [...extractAllSchemaURLs(groupNode.url), ...extractAllSchemaURLs(groupNode.mainEntityOfPage)]
+        : []),
+    ]) {
+      addProtectedTargetRef(targetURL);
+    }
     const isRecordedNonProductEntity = (rawRef) => {
       if (!rawRef || !groupIndex.nonProductTypesById) return false;
-      for (const key of nonProductReferenceKeys(rawRef)) {
-        if (protectedTargetKeys.has(key)) continue;
-        if (key.startsWith("id:") && groupIndex.entityById.has(key.slice(3))) continue;
+      const keys = nonProductReferenceKeys(rawRef);
+      if (
+        keys.some(
+          (key) =>
+            protectedTargetKeys.has(key) ||
+            (key.startsWith("id:") && groupIndex.entityById.has(key.slice(3))),
+        )
+      ) {
+        return false;
+      }
+      for (const key of keys) {
         const recordedTypes = groupIndex.nonProductTypesById.get(key);
         if (!recordedTypes || recordedTypes.size === 0) continue;
         let compatible = false;
@@ -2961,11 +2991,27 @@
           return false;
         }
       }
-      for (const rawDeclaredURL of [
-        ...extractAllSchemaURLs(item.url),
-        ...extractAllSchemaURLs(item.mainEntityOfPage),
-      ]) {
-        if (isRecordedNonProductEntity(rawDeclaredURL)) return false;
+      let itemURLTruncated = false;
+      const itemURLBudget = { count: 0, limit: 4096 };
+      const onItemURLTruncate = () => {
+        itemURLTruncated = true;
+      };
+      const itemOwnURLs = extractAllSchemaURLs(item.url, { budget: itemURLBudget, onTruncate: onItemURLTruncate });
+      const itemPageURLs = extractAllSchemaURLs(item.mainEntityOfPage, { budget: itemURLBudget, onTruncate: onItemURLTruncate });
+      if (itemURLTruncated) return false;
+      const isExactTargetByIdOrIdentifier = Boolean(
+        targetsGroupById ||
+        (targetId && itemId === targetId) ||
+        matchedTargetIdentifier,
+      );
+      const isNonProductURLForItem = (rawURL) => {
+        if (!isRecordedNonProductEntity(rawURL)) return false;
+        if (!isExactTargetByIdOrIdentifier) return true;
+        const frag = nonRouteFragmentOf(rawURL);
+        return Boolean(frag && frag !== targetRawFragment && frag !== groupRawFragment);
+      };
+      for (const rawDeclaredURL of [...itemOwnURLs, ...itemPageURLs]) {
+        if (isNonProductURLForItem(rawDeclaredURL)) return false;
       }
       const itemURLs = [extractSchemaURL(item.url), extractSchemaURL(item.mainEntityOfPage)].filter(Boolean);
       if (
@@ -2981,7 +3027,7 @@
         }
       }
       for (const rawURL of itemURLs) {
-        if (isRecordedNonProductEntity(rawURL)) return false;
+        if (isNonProductURLForItem(rawURL)) return false;
         if (!isAllowedPageProductURL(rawURL, location.href)) return false;
         if (hasProductReferenceConflict(rawURL, checkRefs, currentCanonicalURL)) return false;
         const itemURLKey = semanticProductURLKey(rawURL);
@@ -3009,21 +3055,16 @@
       }
       if (groupIndex.nonProductScanTruncated) {
         const hasCompatibleExplicitType = Boolean(item["@type"] && isCompatibleOfferedType(item["@type"]));
-        const confirmedByURL = itemURLs.some((rawURL) => {
+        const confirmedByOwnURL = itemOwnURLs.some((rawURL) => {
           const frag = nonRouteFragmentOf(rawURL);
           if (frag && frag !== targetRawFragment && frag !== groupRawFragment) return false;
           const itemURLKey = semanticProductURLKey(rawURL);
           if (itemURLKey && (itemURLKey === targetURLKey || itemURLKey === groupURLKey)) return true;
           return !frag && checkRefs.some((ref) => isEligibleOfferURL(rawURL, ref));
         });
-        const positivelyConfirmed = Boolean(
-          targetsGroup ||
-          targetsTargetByURL ||
-          (targetId && itemId === targetId) ||
-          matchedTargetIdentifier ||
-          confirmedByURL ||
-          (!itemId && hasCompatibleExplicitType),
-        );
+        const positivelyConfirmed = itemId
+          ? Boolean(targetsGroup || targetsTargetByURL || (targetId && itemId === targetId))
+          : Boolean(matchedTargetIdentifier || confirmedByOwnURL || hasCompatibleExplicitType);
         if (!positivelyConfirmed) return false;
       }
       return true;
@@ -3720,7 +3761,12 @@
         return;
       }
       if (typeof value["@id"] === "string") recordNonProductType(value["@id"], value["@type"]);
-      for (const rawURL of extractAllSchemaURLs(value.url)) {
+      for (const rawURL of extractAllSchemaURLs(value.url, {
+        budget: nonProductCollectBudget,
+        onTruncate: () => {
+          nonProductScanTruncated = true;
+        },
+      })) {
         recordNonProductType(rawURL, value["@type"]);
       }
     };
@@ -3762,14 +3808,13 @@
           );
         }
       }
-      if (value.itemOffered && typeof value.itemOffered === "object") {
-        recordNonProductEntityIds(value.itemOffered, depth + 1, nonProductCollectBudget);
-      }
-      if (value.addOn && typeof value.addOn === "object") {
-        recordNonProductEntityIds(value.addOn, depth + 1, nonProductCollectBudget);
-      }
-      if (value.offers && typeof value.offers === "object") {
-        collectOfferNodes(value.offers, depth + 1, budget);
+      for (const [key, child] of Object.entries(value)) {
+        if (!child || typeof child !== "object") continue;
+        if (key === "offers") {
+          collectOfferNodes(child, depth + 1, budget);
+        } else {
+          recordNonProductEntityIds(child, depth + 1, nonProductCollectBudget);
+        }
       }
     }
     const primaryCollectBudget = { count: 0, limit: 65536 };
@@ -3801,12 +3846,6 @@
       }
       const nextInItemList = inItemList || isItemListSchemaType(value["@type"]);
       if (isOfferSchemaType(value["@type"])) {
-        if (value.itemOffered && typeof value.itemOffered === "object") {
-          recordNonProductEntityIds(value.itemOffered, depth + 1, nonProductCollectBudget);
-        }
-        if (value.addOn && typeof value.addOn === "object") {
-          recordNonProductEntityIds(value.addOn, depth + 1, nonProductCollectBudget);
-        }
         if (!inForeignPage && !nextInItemList) {
           if (typeof value["@id"] === "string") {
             const offerId = canonicalSchemaId(value["@id"], document.baseURI);
@@ -3817,11 +3856,20 @@
               );
             }
           }
-          if (value.offers && typeof value.offers === "object") {
-            collectOfferNodes(value.offers, depth + 1, offerCollectBudget);
+          for (const [key, child] of Object.entries(value)) {
+            if (!child || typeof child !== "object") continue;
+            if (key === "offers") {
+              collectOfferNodes(child, depth + 1, offerCollectBudget);
+            } else {
+              recordNonProductEntityIds(child, depth + 1, nonProductCollectBudget);
+            }
           }
-        } else if (value.offers && typeof value.offers === "object") {
-          recordNonProductEntityIds(value.offers, depth + 1, nonProductCollectBudget);
+        } else {
+          for (const child of Object.values(value)) {
+            if (child && typeof child === "object") {
+              recordNonProductEntityIds(child, depth + 1, nonProductCollectBudget);
+            }
+          }
         }
         return;
       }
@@ -4085,9 +4133,18 @@
           );
         }),
       );
+      const offerMatchesCurrentPageForReverseAlias = Boolean(
+        entry.offerURL &&
+        matchesAcceptedPage(entry.offerURL) &&
+        classifyProductURLRelation(entry.offerURL, currentCanonicalURL)?.hashRelation === "same" &&
+        !addsMissingVariantParam(entry.offerURL, currentCanonicalURL),
+      );
       const isAnchoredToAcceptedPage = Boolean(
-        entry.pageIdentityURL &&
-        matchesAcceptedPage(entry.pageIdentityURL) &&
+        (
+          (entry.pageIdentityURL && matchesAcceptedPage(entry.pageIdentityURL)) ||
+          entry.hasCurrentPageOfferURL ||
+          offerMatchesCurrentPageForReverseAlias
+        ) &&
         !entry.hasListingConflict &&
         !entry.hasVariantConflict,
       );
@@ -4099,12 +4156,6 @@
       ) {
         return true;
       }
-      const offerMatchesCurrentPageForReverseAlias = Boolean(
-        entry.offerURL &&
-        matchesAcceptedPage(entry.offerURL) &&
-        classifyProductURLRelation(entry.offerURL, currentCanonicalURL)?.hashRelation === "same" &&
-        !addsMissingVariantParam(entry.offerURL, currentCanonicalURL),
-      );
       if (
         !hasExplicitPageCanonical &&
         hasSamePathOgURL &&
@@ -4221,6 +4272,7 @@
         if (
           entry === uniquePrimaryMainEntity &&
           targetVariants.size === 0 &&
+          (!activeBrowserHash || bestEntryScore.matchedBrowserHash) &&
           bestEntryScore.tier < 5
         ) {
           bestEntryScore.tier = 5;
@@ -4235,19 +4287,18 @@
         entry === uniquePrimaryMainEntity &&
         (candidates.length === 0 || isCanonicalPathAlias(rawIdentity, currentCanonicalURL))
       ) {
-        const exactWhenBare = targetVariants.size === 0;
+        const primaryHasBrowserHash = Boolean(
+          activeBrowserHash &&
+          entry.pageIdentityURL &&
+          hashRouteOf(parseURL(entry.pageIdentityURL)) === activeBrowserHash,
+        );
+        const exactWhenBare = targetVariants.size === 0 && (!activeBrowserHash || primaryHasBrowserHash);
         scoredEntries.push({
           entry,
-          tier: exactWhenBare ? 5 : 2,
+          tier: exactWhenBare ? 5 : (targetVariants.size === 0 && activeBrowserHash ? 1 : 2),
           matchedVariantKeys: 0,
           matchedBrowserNonVariants: exactWhenBare ? browserNonVariants.size : 0,
-          matchedBrowserHash: exactWhenBare
-            ? Boolean(
-              activeBrowserHash &&
-              entry.pageIdentityURL &&
-              hashRouteOf(parseURL(entry.pageIdentityURL)) === activeBrowserHash,
-            )
-            : false,
+          matchedBrowserHash: primaryHasBrowserHash,
           isPrimaryMainEntity: true,
           sourceRank: 0,
           refIndex: exactWhenBare ? 0 : matchRefs.length,
