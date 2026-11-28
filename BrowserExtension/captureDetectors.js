@@ -704,11 +704,37 @@
     return joined.length >= minimumLength ? joined : null;
   }
 
-  function visibleHeadingText(element, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
-    if (!(element instanceof Element) || element.matches(excludeSelector) || isHiddenInlineElement(element)) {
+  function hasExcludedOrHiddenAncestor(element, excludeSelector, boundaryRoot = null) {
+    if (!(element instanceof Element)) return true;
+    if (boundaryRoot instanceof Element && (boundaryRoot.matches(excludeSelector) || isHiddenInlineElement(boundaryRoot))) {
+      return true;
+    }
+    let current = element;
+    while (current instanceof Element) {
+      if (current.matches(excludeSelector) || isHiddenInlineElement(current)) return true;
+      if (boundaryRoot && current === boundaryRoot) break;
+      current = current.parentElement;
+    }
+    return !isVisibleElement(element);
+  }
+
+  function visibleHeadingText(element, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR, boundaryRoot = null) {
+    if (!(element instanceof Element) || hasExcludedOrHiddenAncestor(element, excludeSelector, boundaryRoot)) {
       return "";
     }
     return collapsed(blockText(element, excludeSelector, 300));
+  }
+
+  function firstVisibleHeadingText(root, selector, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
+    if (!root || typeof root.querySelectorAll !== "function") return "";
+    const boundaryRoot = root instanceof Element ? root : null;
+    const candidates = root.querySelectorAll(selector);
+    const limit = Math.min(candidates.length, 32);
+    for (let index = 0; index < limit; index += 1) {
+      const text = visibleHeadingText(candidates[index], excludeSelector, boundaryRoot);
+      if (text) return text;
+    }
+    return "";
   }
 
   /** Semantic unselected blocks: `<pre>` fenced code, `<blockquote>` with citations, `<iframe>`, `<article>` / Schema.org cards. */
@@ -772,9 +798,9 @@
         const href = cardLink ? parseURL(cardLink.getAttribute("href"), document.baseURI)?.href : null;
         if (href && isWebAddress(href) && href !== location.href) {
           const headline =
-            visibleHeadingText(article.querySelector("[itemprop='headline']")) ||
-            visibleHeadingText(cardLink) ||
-            visibleHeadingText(article.querySelector("h1, h2, h3")) ||
+            firstVisibleHeadingText(article, "[itemprop='headline']") ||
+            visibleHeadingText(cardLink, LIVE_ARTICLE_IGNORED_SELECTOR, article) ||
+            firstVisibleHeadingText(article, "h1, h2, h3") ||
             collapsed(cardLink.getAttribute("aria-label"));
           results.push({
             family: "posts-and-cards",
@@ -787,8 +813,8 @@
           });
         } else if (isWebAddress(location.href)) {
           const headline =
-            visibleHeadingText(article.querySelector("[itemprop='headline']")) ||
-            visibleHeadingText(article.querySelector("h1, h2")) ||
+            firstVisibleHeadingText(article, "[itemprop='headline']") ||
+            firstVisibleHeadingText(article, "h1, h2") ||
             collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
             collapsed(document.title);
           const bodyText = extractLiveArticleText(article, { minimumLength: 200, leadingTitle: headline });
@@ -1158,62 +1184,136 @@
   }
 
   const VARIANT_QUERY_PARAMS = ["variant", "var"];
+  const LISTING_IDENTITY_QUERY_PARAMS = new Set([
+    "id",
+    "item",
+    "itemid",
+    "item_id",
+    "product",
+    "productid",
+    "product_id",
+    "pid",
+    "p",
+    "sku",
+    "asin",
+    "slug",
+    "listing",
+    "listing_id",
+    "listingid",
+    "goods_id",
+    "goodsid",
+    "prod_id",
+    "prodid",
+    "article_id",
+    "articleid",
+  ]);
 
-  function isDifferentListingURL(rawCandidateURL, currentCanonicalURL) {
-    if (typeof rawCandidateURL !== "string" || !currentCanonicalURL) return false;
+  function hashRouteOf(parsedURL) {
+    const hash = parsedURL?.hash ?? "";
+    return hash.startsWith("#/") || hash.startsWith("#!/") ? hash : "";
+  }
+
+  function sortedIdentityParamMap(parsedURL) {
+    const map = new Map();
+    if (!parsedURL) return map;
+    for (const [key, value] of parsedURL.searchParams.entries()) {
+      const lower = key.toLowerCase();
+      if (VARIANT_QUERY_PARAMS.includes(lower) || !LISTING_IDENTITY_QUERY_PARAMS.has(lower)) continue;
+      let values = map.get(lower);
+      if (!values) {
+        values = [];
+        map.set(lower, values);
+      }
+      values.push(value);
+    }
+    for (const values of map.values()) {
+      values.sort();
+    }
+    return map;
+  }
+
+  function sameValueList(first, second) {
+    if (!first || !second || first.length !== second.length) return false;
+    for (let index = 0; index < first.length; index += 1) {
+      if (first[index] !== second[index]) return false;
+    }
+    return true;
+  }
+
+  function isDifferentListingURL(rawCandidateURL, referenceCanonicalURL) {
+    if (typeof rawCandidateURL !== "string" || !referenceCanonicalURL) return false;
     const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
     const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : parseURL(rawCandidateURL, document.baseURI);
-    const currentParsed = parseURL(currentCanonicalURL);
-    if (!candidateParsed || !currentParsed) return false;
-    return candidateParsed.origin !== currentParsed.origin || candidateParsed.pathname !== currentParsed.pathname;
+    const referenceCanonical = canonicalizeProductURL(referenceCanonicalURL) ?? referenceCanonicalURL;
+    const referenceParsed = parseURL(referenceCanonical);
+    if (!candidateParsed || !referenceParsed) return false;
+    if (candidateParsed.origin !== referenceParsed.origin || candidateParsed.pathname !== referenceParsed.pathname) {
+      return true;
+    }
+    const candidateHashRoute = hashRouteOf(candidateParsed);
+    const referenceHashRoute = hashRouteOf(referenceParsed);
+    if (
+      (candidateHashRoute && referenceHashRoute && candidateHashRoute !== referenceHashRoute) ||
+      (!referenceHashRoute && candidateHashRoute) ||
+      (referenceHashRoute && !candidateHashRoute && (referenceParsed.pathname === "/" || referenceParsed.pathname === ""))
+    ) {
+      return true;
+    }
+    const candidateIdentityParams = sortedIdentityParamMap(candidateParsed);
+    const referenceIdentityParams = sortedIdentityParamMap(referenceParsed);
+    const allIdentityKeys = new Set([...candidateIdentityParams.keys(), ...referenceIdentityParams.keys()]);
+    for (const key of allIdentityKeys) {
+      if (!sameValueList(candidateIdentityParams.get(key), referenceIdentityParams.get(key))) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  function hasConflictingVariantParam(rawCandidateURL, currentCanonicalURL) {
+  function hasConflictingVariantParam(rawCandidateURL, referenceCanonicalURL) {
     const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
     const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
-    const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
-    if (!candidateParsed || !currentParsed) return false;
-    if (candidateParsed.origin !== currentParsed.origin || candidateParsed.pathname !== currentParsed.pathname) {
+    const referenceParsed = referenceCanonicalURL ? parseURL(referenceCanonicalURL) : null;
+    if (!candidateParsed || !referenceParsed || isDifferentListingURL(rawCandidateURL, referenceCanonicalURL)) {
       return false;
     }
     return VARIANT_QUERY_PARAMS.some((param) => {
-      const currentValue = currentParsed.searchParams.get(param);
+      const referenceValue = referenceParsed.searchParams.get(param);
       const candidateValue = candidateParsed.searchParams.get(param);
-      return Boolean(currentValue && candidateValue && currentValue !== candidateValue);
+      return Boolean(referenceValue && candidateValue && referenceValue !== candidateValue);
     });
   }
 
-  function matchingVariantParam(rawCandidateURL, currentCanonicalURL) {
+  function matchingVariantParam(rawCandidateURL, referenceCanonicalURL) {
     const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
     const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
-    const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
-    if (!candidateParsed || !currentParsed) return false;
-    if (candidateParsed.origin !== currentParsed.origin || candidateParsed.pathname !== currentParsed.pathname) {
+    const referenceParsed = referenceCanonicalURL ? parseURL(referenceCanonicalURL) : null;
+    if (!candidateParsed || !referenceParsed || isDifferentListingURL(rawCandidateURL, referenceCanonicalURL)) {
       return false;
     }
     return VARIANT_QUERY_PARAMS.some((param) => {
-      const currentValue = currentParsed.searchParams.get(param);
-      return Boolean(currentValue && candidateParsed.searchParams.get(param) === currentValue);
+      const referenceValue = referenceParsed.searchParams.get(param);
+      return Boolean(referenceValue && candidateParsed.searchParams.get(param) === referenceValue);
     });
   }
 
-  function extractOfferDetails(offers, currentCanonicalURL) {
+  function extractOfferDetails(offers, referenceCanonicalURL) {
     if (!offers) return {};
     const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
     if (list.length === 0) return {};
 
     let chosen = null;
-    if (currentCanonicalURL) {
-      chosen = list.find((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === currentCanonicalURL) ?? null;
+    if (referenceCanonicalURL) {
+      chosen = list.find((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === referenceCanonicalURL) ?? null;
       if (!chosen) {
-        chosen = list.find((offer) => typeof offer.url === "string" && matchingVariantParam(offer.url, currentCanonicalURL)) ?? null;
+        chosen = list.find((offer) => typeof offer.url === "string" && matchingVariantParam(offer.url, referenceCanonicalURL)) ?? null;
       }
     }
     const eligible = chosen
       ? [chosen]
       : list.filter((offer) => (
           typeof offer.url !== "string" ||
-          (!isDifferentListingURL(offer.url, currentCanonicalURL) && !hasConflictingVariantParam(offer.url, currentCanonicalURL))
+          (!isDifferentListingURL(offer.url, referenceCanonicalURL) && !hasConflictingVariantParam(offer.url, referenceCanonicalURL))
         ));
     if (eligible.length === 0) return {};
 
@@ -1265,13 +1365,40 @@
       }
     }
 
-    const offer = extractOfferDetails(variant?.offers ?? node.offers, currentCanonicalURL);
     const entityURL = variant
       ? (typeof variant.url === "string" ? variant.url : null)
       : (typeof node.url === "string" ? node.url : null);
+    const entityAllowedCanonical = entityURL && isAllowedPageProductURL(entityURL, location.href)
+      ? canonicalizeProductURL(entityURL)
+      : null;
+    let offerReferenceURL = currentCanonicalURL ?? entityAllowedCanonical;
+    if (entityAllowedCanonical && currentCanonicalURL && isDifferentListingURL(entityAllowedCanonical, currentCanonicalURL)) {
+      offerReferenceURL = entityAllowedCanonical;
+      const entityParsed = parseURL(entityAllowedCanonical);
+      const currentParsed = parseURL(currentCanonicalURL);
+      if (entityParsed && currentParsed) {
+        const entityHasVariantParam = VARIANT_QUERY_PARAMS.some((param) => Boolean(entityParsed.searchParams.get(param)));
+        if (!entityHasVariantParam) {
+          const withVariant = new URL(entityAllowedCanonical);
+          let appended = false;
+          for (const param of VARIANT_QUERY_PARAMS) {
+            for (const value of currentParsed.searchParams.getAll(param)) {
+              if (value) {
+                withVariant.searchParams.append(param, value);
+                appended = true;
+              }
+            }
+          }
+          if (appended) {
+            offerReferenceURL = canonicalizeProductURL(withVariant.href) ?? entityAllowedCanonical;
+          }
+        }
+      }
+    }
+    const offer = extractOfferDetails(variant?.offers ?? node.offers, offerReferenceURL);
     const rawURL = entityURL ?? offer.offerURL ?? null;
     const entityVariantConflict = Boolean(entityURL && hasConflictingVariantParam(entityURL, currentCanonicalURL));
-    const offerVariantConflict = Boolean(offer.offerURL && hasConflictingVariantParam(offer.offerURL, currentCanonicalURL));
+    const offerVariantConflict = Boolean(offer.offerURL && hasConflictingVariantParam(offer.offerURL, offerReferenceURL));
     const rawName = collapsed(variant?.name) || collapsed(node.name);
     const heroImage = extractProductImageValue(variant?.image) ?? extractProductImageValue(node.image);
     const brand = extractBrandName(variant?.brand ?? node.brand ?? node.manufacturer);
@@ -1623,19 +1750,34 @@
       candidateRawURL &&
       addressParsed &&
       currentParsed &&
-      addressParsed.origin === currentParsed.origin &&
-      addressParsed.pathname === currentParsed.pathname
+      !isDifferentListingURL(address, currentCanonical)
     ) {
       const rebuilt = new URL(`${addressParsed.origin}${addressParsed.pathname}`);
+      const remainingCurrentValues = new Map();
+      for (const [key, value] of currentParsed.searchParams.entries()) {
+        if (VARIANT_QUERY_PARAMS.includes(key)) continue;
+        let values = remainingCurrentValues.get(key);
+        if (!values) {
+          values = [];
+          remainingCurrentValues.set(key, values);
+        }
+        values.push(value);
+      }
       for (const [key, value] of addressParsed.searchParams.entries()) {
-        if (!VARIANT_QUERY_PARAMS.includes(key) && currentParsed.searchParams.get(key) === value) {
-          rebuilt.searchParams.set(key, value);
+        if (VARIANT_QUERY_PARAMS.includes(key)) continue;
+        const remaining = remainingCurrentValues.get(key);
+        if (!remaining) continue;
+        const matchIndex = remaining.indexOf(value);
+        if (matchIndex !== -1) {
+          remaining.splice(matchIndex, 1);
+          rebuilt.searchParams.append(key, value);
         }
       }
       for (const param of VARIANT_QUERY_PARAMS) {
-        const currentValue = currentParsed.searchParams.get(param);
-        if (currentValue) {
-          rebuilt.searchParams.set(param, currentValue);
+        for (const currentValue of currentParsed.searchParams.getAll(param)) {
+          if (currentValue) {
+            rebuilt.searchParams.append(param, currentValue);
+          }
         }
       }
       if (currentParsed.hash.startsWith("#/") || currentParsed.hash.startsWith("#!/")) {
@@ -1983,16 +2125,16 @@
         }
       }
 
-      const postHeading = document.querySelector("h1.post-title, h1[class*='post-title']");
-      if (/^\/p\/[^/]+/.test(location.pathname) || postHeading) {
+      const visiblePostHeading = firstVisibleHeadingText(document, "h1.post-title, h1[class*='post-title']");
+      if (/^\/p\/[^/]+/.test(location.pathname) || visiblePostHeading) {
         const canonical = parseURL(document.querySelector("link[rel='canonical']")?.getAttribute("href"), document.baseURI)?.href;
         const essayURL = canonical && isWebAddress(canonical) ? canonical : location.href;
         const essayTitle =
-          collapsed(postHeading?.textContent) ||
+          visiblePostHeading ||
           collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
           collapsed(document.title);
         const bodyRoot = document.querySelector(".body.markup, .available-content");
-        const subtitle = collapsed(document.querySelector("h3.subtitle, .subtitle")?.textContent);
+        const subtitle = firstVisibleHeadingText(document, "h3.subtitle, .subtitle");
         const bodyText = bodyRoot
           ? extractLiveArticleText(bodyRoot, { minimumLength: 140, leadingTitle: essayTitle })
           : null;
@@ -2044,7 +2186,12 @@
 
       const articleBaseURL = canonicalPageURL().split("#")[0];
       if (isWebAddress(articleBaseURL)) {
-        const articleTitle = collapsed(document.querySelector("#firstHeading, h1.firstHeading, h1.page-header__title")?.textContent) ||
+        const articleTitle =
+          firstVisibleHeadingText(
+            document,
+            "#firstHeading, h1.firstHeading, h1.page-header__title",
+            `${LIVE_ARTICLE_IGNORED_SELECTOR}, ${MW_IGNORED}, ${MW_STRIP_INLINE}`,
+          ) ||
           collapsed(document.querySelector("meta[property='og:title']")?.getAttribute("content")) ||
           collapsed(document.title);
         const wikiName = collapsed(document.querySelector("meta[property='og:site_name']")?.getAttribute("content")) ||
@@ -2073,7 +2220,12 @@
       const article = document.querySelector("#main-article");
       if (article) {
         const canonicalURL = canonicalPageURL();
-        const pageTitle = collapsed(document.querySelector("h1.entry-title, h1[itemprop='headline'], h1")?.textContent) ||
+        const pageTitle =
+          firstVisibleHeadingText(
+            document,
+            "h1.entry-title, h1[itemprop='headline'], h1",
+            `${LIVE_ARTICLE_IGNORED_SELECTOR}, ${TVT_IGNORED}`,
+          ) ||
           collapsed(document.title).replace(/ - TV Tropes$/i, "");
         const isMainTrope = /\/pmwiki\/pmwiki\.php\/Main\//i.test(location.pathname);
         const folder = path.find((node) => node instanceof Element && node.matches(".folder") && article.contains(node));
@@ -2114,7 +2266,12 @@
     // 7. Stack Exchange
     if ((STACK_EXCHANGE_HOSTS.has(host) || host.endsWith(".stackexchange.com")) && document.querySelector("#question, .answer")) {
       const canonicalURL = canonicalPageURL();
-      const questionTitle = collapsed(document.querySelector("#question-header h1, h1[itemprop='name']")?.textContent) ||
+      const questionTitle =
+        firstVisibleHeadingText(
+          document,
+          "#question-header h1, h1[itemprop='name']",
+          `${LIVE_ARTICLE_IGNORED_SELECTOR}, ${SE_IGNORED}`,
+        ) ||
         collapsed(document.title);
       const siteLabel = collapsed(document.querySelector("meta[property='og:site_name']")?.getAttribute("content")) ||
         hostDetail(location.href);

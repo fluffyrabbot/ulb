@@ -1357,7 +1357,100 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(spaSaved.url, "https://shop.example/products/oxford-shirt?variant=blue#/details");
         assert.equal(spaSaved.product?.price, undefined);
 
-        // Inline-rich generic <article> (>256 inline spans) and leaf <li> with nested excluded paywall/form/comments/contenteditable preserve only visible prose.
+        // Repeated query parameter values are preserved when canonicalizing matching listing URLs.
+        const multiOptionURL = "https://shop.example/products/multi-option-shirt?option=red&option=large";
+        await allSites.context.route(multiOptionURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Multi Option Shirt</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Multi Option Shirt",
+              brand: "North Loom",
+              url: "https://shop.example/products/multi-option-shirt?option=red&option=large&preview_id=example",
+              offers: { "@type": "Offer", url: "https://shop.example/products/multi-option-shirt", price: "68.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="multi-option-title">Multi Option Shirt</h1>`,
+          }),
+        );
+        await page.goto(multiOptionURL);
+        const multiOptionSaved = await saveProduct("#multi-option-title", "$68.00 · North Loom");
+        assert.equal(multiOptionSaved.url, multiOptionURL);
+        assert.equal(multiOptionSaved.product?.price, "$68.00");
+
+        // Canonical product alias URL retains its matching offer price even when browser path is a shortlink alias.
+        const aliasPageURL = "https://shop.example/p/coat-123";
+        await allSites.context.route(aliasPageURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Tailored Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Tailored Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/tailored-coat",
+              offers: { "@type": "Offer", url: "https://shop.example/products/tailored-coat", price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="canonical-alias-title">Tailored Coat</h1>`,
+          }),
+        );
+        await page.goto(aliasPageURL);
+        const aliasSaved = await saveProduct("#canonical-alias-title", "$35.00 · North Loom");
+        assert.equal(aliasSaved.url, "https://shop.example/products/tailored-coat");
+        assert.equal(aliasSaved.product?.price, "$35.00");
+
+        // Cross-listing offers differing by ?id= or #/ hash route are rejected.
+        const queryIDCatalogURL = "https://shop.example/catalog-item?id=coat";
+        await allSites.context.route(queryIDCatalogURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Catalog Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Catalog Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/catalog-item?id=hat", price: "25.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="query-id-title">Catalog Coat</h1>`,
+          }),
+        );
+        await page.goto(queryIDCatalogURL);
+        const queryIDSaved = await saveProduct("#query-id-title", "North Loom");
+        assert.equal(queryIDSaved.product?.price, undefined);
+
+        const hashRouteRequestURL = "https://shop.example/spa-catalog";
+        const hashRoutePageURL = `${hashRouteRequestURL}#/coat`;
+        await allSites.context.route(hashRouteRequestURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>SPA Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "SPA Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/spa-catalog#/hat", price: "25.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="hash-route-title">SPA Coat</h1>`,
+          }),
+        );
+        await page.goto(hashRoutePageURL);
+        const hashRouteSaved = await saveProduct("#hash-route-title", "North Loom");
+        assert.equal(hashRouteSaved.url, hashRoutePageURL);
+        assert.equal(hashRouteSaved.product?.price, undefined);
+
+        // Inline-rich generic <article> (>256 inline spans) and leaf <li> with nested excluded paywall/form/comments/contenteditable preserve only visible prose and non-excluded headings.
         const richArticleURL = "https://shop.example/journal/inline-rich";
         const spanWords = Array.from({ length: 280 }, (_, index) => `<span>word${index}</span>`).join(" ");
         await allSites.context.route(richArticleURL, (route) =>
@@ -1365,8 +1458,10 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
             status: 200,
             contentType: "text/html; charset=utf-8",
             body: `<!doctype html>
-<title>Inline Rich Article</title>
+<title>Fallback Journal Title</title>
 <article id="rich-article">
+  <div class="paywall"><h1>PAYWALL_HEADING</h1></div>
+  <div contenteditable="true"><h1>DRAFT_HEADING</h1></div>
   <h1>Inline <span aria-hidden="true">HEADING_HIDDEN </span>Rich Article</h1>
   <div contenteditable="true"><p>DRAFT_SECRET</p></div>
   <p id="rich-paragraph">${spanWords}<span aria-hidden="true"> HIDDEN</span></p>
@@ -1387,7 +1482,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(richSaved.title, "Inline Rich Article");
         assert.match(richSaved.text, /word279/);
         assert.match(richSaved.text, /Leaf prose preserved cleanly/);
-        assert.doesNotMatch(richSaved.text, /HEADING_HIDDEN|DRAFT_SECRET|HIDDEN|PAYWALL_SECRET|FORM_SECRET|COMMENT_SECRET/);
+        assert.doesNotMatch(richSaved.text, /PAYWALL_HEADING|DRAFT_HEADING|HEADING_HIDDEN|DRAFT_SECRET|HIDDEN|PAYWALL_SECRET|FORM_SECRET|COMMENT_SECRET/);
 
         const searchStoreURL = "https://shop.example/products/wool-coat?keywords=coat&source=collection&utm_source=ig";
         await allSites.context.route(searchStoreURL, (route) =>
