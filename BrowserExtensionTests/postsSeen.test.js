@@ -180,6 +180,10 @@ test("each post on the screen for a second is counted once a day, and only the c
     assert.deepEqual(await requestsTo(worker), [
       { version: 2, action: "count-seen", counts: [{ day: today(), site: "bluesky", seen: 12, given: {} }] },
     ]);
+    await waitFor(
+      async () => Object.keys((await kept())?.pending ?? {}).length === 0,
+      "what was sent to be cleared from pending counts",
+    );
     assert.deepEqual((await kept()).pending, {}, "what was sent is no longer pending");
   } finally {
     await tab.close();

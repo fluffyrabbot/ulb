@@ -2795,6 +2795,41 @@
     }
     const targetId = groupIndex.idOf(targetEntity);
     const groupId = groupNode && groupNode !== targetEntity ? groupIndex.idOf(groupNode) : null;
+    const targetTypeNames = new Set([
+      ...schemaTypeNames(targetEntity?.["@type"]),
+      ...schemaTypeNames(groupNode?.["@type"]),
+    ].map((name) => name.toLowerCase()));
+    const isCompatibleOfferedType = (rawType) => {
+      if (!rawType) return true;
+      const names = schemaTypeNames(rawType);
+      if (names.length === 0) return true;
+      if (isProductLikeSchemaType(rawType)) return true;
+      return names.some((name) => targetTypeNames.has(name.toLowerCase()));
+    };
+    const isRecordedNonProductEntity = (rawRef) => {
+      if (!rawRef || !groupIndex.nonProductTypesById) return false;
+      const exactId = canonicalSchemaId(rawRef, document.baseURI);
+      const frag = nonRouteFragmentOf(rawRef);
+      const keys = [exactId];
+      if (exactId && frag) {
+        const canonicalBase = canonicalizeProductURL(exactId);
+        if (canonicalBase) keys.push(`${canonicalBase}${frag}`);
+      }
+      for (const key of keys) {
+        if (!key || key === targetId || key === groupId || groupIndex.entityById.has(key)) continue;
+        const recordedTypes = groupIndex.nonProductTypesById.get(key);
+        if (!recordedTypes || recordedTypes.size === 0) continue;
+        let compatible = false;
+        for (const typeName of recordedTypes) {
+          if (targetTypeNames.has(typeName)) {
+            compatible = true;
+            break;
+          }
+        }
+        if (!compatible) return true;
+      }
+      return false;
+    };
     const targetRawURL = extractSchemaURL(targetEntity?.url);
     const targetURLKey = targetRawURL ? semanticProductURLKey(targetRawURL) : null;
     const targetRawFragment = nonRouteFragmentOf(targetRawURL);
@@ -2818,13 +2853,7 @@
         ? collapsed(rawItem)
         : (typeof rawItem === "object" && typeof rawItem["@id"] === "string" ? collapsed(rawItem["@id"]) : "");
       const rawItemId = rawIdStr ? canonicalSchemaId(rawIdStr, document.baseURI) : null;
-      if (
-        rawItemId &&
-        groupIndex.nonProductEntityIds?.has(rawItemId) &&
-        !groupIndex.entityById.has(rawItemId) &&
-        rawItemId !== targetId &&
-        rawItemId !== groupId
-      ) {
+      if (rawIdStr && isRecordedNonProductEntity(rawIdStr)) {
         return false;
       }
       const isHashRouteId = rawIdStr.startsWith("#/") || rawIdStr.startsWith("#!/");
@@ -2870,13 +2899,16 @@
         return true;
       }
       if (!item || typeof item !== "object") return true;
-      if (item["@type"] && !isProductLikeSchemaType(item["@type"])) return false;
+      if (item["@type"] && !isCompatibleOfferedType(item["@type"])) return false;
       const itemId = typeof item["@id"] === "string" ? canonicalSchemaId(item["@id"], document.baseURI) : null;
       if (itemId && !targetsGroup && !targetsTargetByURL) {
         if (targetId && itemId !== targetId) return false;
         const totalForId = groupIndex.variantIdCounts.get(itemId) ?? 0;
         const selfCount = targetId === itemId ? 1 : 0;
         if (totalForId > selfCount) return false;
+        if (rawIdFragment && rawIdFragment !== targetRawFragment && rawIdFragment !== groupRawFragment) {
+          return false;
+        }
       }
       for (const field of PRODUCT_IDENTIFIER_FIELDS) {
         const itemVal = normalizedSchemaIdValue(item[field]);
@@ -2903,6 +2935,7 @@
         }
       }
       for (const rawURL of itemURLs) {
+        if (isRecordedNonProductEntity(rawURL)) return false;
         if (!isAllowedPageProductURL(rawURL, location.href)) return false;
         if (hasProductReferenceConflict(rawURL, checkRefs, currentCanonicalURL)) return false;
         const itemURLKey = semanticProductURLKey(rawURL);
@@ -2951,7 +2984,7 @@
       productNodesById = null,
       offerNodesById = null,
       foreignEntityIds = null,
-      nonProductEntityIds = null,
+      nonProductTypesById = null,
       primaryEntityPageById = null,
       ownershipScanTruncated = false,
     } = {},
@@ -3085,7 +3118,7 @@
         variantUrlCounts,
         variantPageUrlCounts,
         variantIdentifierCounts,
-        nonProductEntityIds,
+        nonProductTypesById,
         idOf(obj) {
           if (!obj || typeof obj !== "object") return null;
           if (idByObject.has(obj)) return idByObject.get(obj);
@@ -3574,7 +3607,7 @@
         relation.samePath &&
         !isConflictingSameOriginListing(relation) &&
         relation.variantRelation !== "conflict" &&
-        relation.hashRelation === "same",
+        relation.hashRelation !== "candidate_omits_root_hash",
       );
     })());
     const acceptedPageRefs = Array.from(new Set([...matchRefs, ...declaredPageRefs]));
@@ -3582,15 +3615,62 @@
       if (!pageURL) return true;
       if (!isAllowedPageProductURL(pageURL, location.href)) return false;
       if (hasProductReferenceConflict(pageURL, matchRefs, currentCanonicalURL)) return false;
-      return matchRefs.some((ref) => isEligibleOfferURL(pageURL, ref));
+      return matchRefs.some(
+        (ref) => isEligibleOfferURL(pageURL, ref) && classifyProductURLRelation(pageURL, ref)?.hashRelation === "same",
+      );
     };
 
     const primaryEntityPageById = new Map();
     const foreignEntityIds = new Set();
-    const nonProductEntityIds = new Set();
+    const nonProductTypesById = new Map();
     const productNodesById = new Map();
     const offerNodesById = new Map();
     const offerCollectBudget = { count: 0, limit: 16384 };
+    const recordNonProductType = (rawId, rawType) => {
+      if (typeof rawId !== "string" || !rawType) return;
+      const names = schemaTypeNames(rawType).map((name) => name.toLowerCase());
+      if (names.length === 0) return;
+      const exactId = canonicalSchemaId(rawId, document.baseURI);
+      const addForKey = (key) => {
+        if (!key) return;
+        let typeSet = nonProductTypesById.get(key);
+        if (!typeSet) {
+          typeSet = new Set();
+          nonProductTypesById.set(key, typeSet);
+        }
+        for (const name of names) typeSet.add(name);
+      };
+      addForKey(exactId);
+      const frag = nonRouteFragmentOf(rawId);
+      if (exactId && frag) {
+        const canonicalBase = canonicalizeProductURL(exactId);
+        if (canonicalBase) addForKey(`${canonicalBase}${frag}`);
+      }
+    };
+    function recordNonProductEntityIds(value, depth, budget = offerCollectBudget) {
+      if (!value || depth > 32 || budget.count >= budget.limit || typeof value !== "object") return;
+      budget.count += 1;
+      if (Array.isArray(value)) {
+        for (const item of value) recordNonProductEntityIds(item, depth + 1, budget);
+        return;
+      }
+      if (
+        value["@type"] &&
+        !isProductLikeSchemaType(value["@type"]) &&
+        !isPageSchemaType(value["@type"]) &&
+        !isOfferSchemaType(value["@type"]) &&
+        !isItemListSchemaType(value["@type"]) &&
+        typeof value["@id"] === "string"
+      ) {
+        recordNonProductType(value["@id"], value["@type"]);
+      }
+      if (value.itemOffered && typeof value.itemOffered === "object") {
+        recordNonProductEntityIds(value.itemOffered, depth + 1, budget);
+      }
+      if (value.offers && typeof value.offers === "object") {
+        recordNonProductEntityIds(value.offers, depth + 1, budget);
+      }
+    }
     function collectOfferNodes(value, depth, budget = offerCollectBudget) {
       if (!value || depth > 32 || budget.count >= budget.limit || typeof value !== "object") return;
       budget.count += 1;
@@ -3606,6 +3686,9 @@
             mergeSchemaNode(offerNodesById.get(offerId), value, { preferOverride: false, offerNodesById }),
           );
         }
+      }
+      if (value.itemOffered && typeof value.itemOffered === "object") {
+        recordNonProductEntityIds(value.itemOffered, depth + 1, budget);
       }
       if (value.offers && typeof value.offers === "object") {
         collectOfferNodes(value.offers, depth + 1, budget);
@@ -3639,6 +3722,9 @@
       }
       const nextInItemList = inItemList || isItemListSchemaType(value["@type"]);
       if (isOfferSchemaType(value["@type"])) {
+        if (value.itemOffered && typeof value.itemOffered === "object") {
+          recordNonProductEntityIds(value.itemOffered, depth + 1, offerCollectBudget);
+        }
         if (!inForeignPage && !nextInItemList) {
           if (typeof value["@id"] === "string") {
             const offerId = canonicalSchemaId(value["@id"], document.baseURI);
@@ -3652,12 +3738,13 @@
           if (value.offers && typeof value.offers === "object") {
             collectOfferNodes(value.offers, depth + 1, offerCollectBudget);
           }
+        } else if (value.offers && typeof value.offers === "object") {
+          recordNonProductEntityIds(value.offers, depth + 1, offerCollectBudget);
         }
         return;
       }
       if (value["@type"] && !isProductLikeSchemaType(value["@type"]) && !isPageSchemaType(value["@type"]) && typeof value["@id"] === "string") {
-        const nonProductId = canonicalSchemaId(value["@id"], document.baseURI);
-        if (nonProductId) nonProductEntityIds.add(nonProductId);
+        recordNonProductType(value["@id"], value["@type"]);
       }
       if (isProductSchemaType(value["@type"])) {
         if (!inForeignPage && !nextInItemList) {
@@ -3670,6 +3757,7 @@
               if (!variantEntry || typeof variantEntry !== "object" || !variantEntry.offers || typeof variantEntry.offers !== "object") {
                 continue;
               }
+              recordNonProductEntityIds(variantEntry.offers, depth + 1, offerCollectBudget);
               const variantRawURL = extractSchemaURL(variantEntry.url ?? variantEntry.mainEntityOfPage);
               if (variantRawURL && !isActivePageWebPageURL(variantRawURL)) continue;
               collectOfferNodes(variantEntry.offers, depth + 1, offerCollectBudget);
@@ -3806,7 +3894,7 @@
             productNodesById,
             offerNodesById,
             foreignEntityIds,
-            nonProductEntityIds,
+            nonProductTypesById,
             primaryEntityPageById,
             ownershipScanTruncated,
           });
@@ -3870,7 +3958,7 @@
         rel.sameOrigin &&
         rel.samePath &&
         !isConflictingSameOriginListing(rel) &&
-        rel.hashRelation !== "candidate_omits_root_hash",
+        rel.hashRelation === "same",
       );
     });
     const isForeignProductEntry = (entry) => {

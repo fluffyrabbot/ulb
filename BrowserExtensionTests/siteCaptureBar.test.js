@@ -6759,6 +6759,209 @@ ${fillerScripts}
         assert.equal(reorderedQueryGroupObjSaved.product?.sku, "BLUE");
         assert.equal(reorderedQueryGroupObjSaved.product?.price, "$45.00");
         assert.equal(reorderedQueryGroupObjSaved.product?.currency, "USD");
+
+        const shopHashRoutelessOgForeignBundleURL = "https://shop.example/shop-routeless#/coat";
+        await allSites.context.route("https://shop.example/shop-routeless", (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="OG Coat">
+<meta property="og:url" content="https://shop.example/shop-routeless">
+<meta property="product:brand" content="North Loom">
+<meta property="product:price:amount" content="45.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "Product", name: "Other Bundle", url: "https://shop.example/products/bundle", offers: { "@type": "Offer", price: "99.00", priceCurrency: "USD" } },
+                { "@type": "WebPage", url: "https://shop.example/products/hat", mainEntity: { "@id": "#hat" } },
+                { "@type": "Product", "@id": "#hat", name: "Hat", brand: "North Loom", sku: "HAT", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="shop-hash-routeless-og-title">OG Coat</h1>`,
+          }),
+        );
+        await page.goto(shopHashRoutelessOgForeignBundleURL);
+        const shopHashRoutelessOgSaved = await saveProduct("#shop-hash-routeless-og-title", "$45.00 · North Loom");
+        assert.equal(shopHashRoutelessOgSaved.url, shopHashRoutelessOgForeignBundleURL);
+        assert.equal(shopHashRoutelessOgSaved.title, "OG Coat — $45.00");
+        assert.equal(shopHashRoutelessOgSaved.product?.sku, undefined);
+        assert.equal(shopHashRoutelessOgSaved.product?.price, "$45.00");
+        assert.equal(shopHashRoutelessOgSaved.product?.currency, "USD");
+
+        const shopHashMepForeignBundleURL = "https://shop.example/shop-mep#/coat";
+        await allSites.context.route("https://shop.example/shop-mep", (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="OG Coat">
+<meta property="og:url" content="${shopHashMepForeignBundleURL}">
+<meta property="product:brand" content="North Loom">
+<meta property="product:price:amount" content="45.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "Product", name: "Other Bundle", url: "https://shop.example/products/bundle", mainEntityOfPage: "https://shop.example/shop-mep", offers: { "@type": "Offer", price: "99.00", priceCurrency: "USD" } },
+                { "@type": "WebPage", url: "https://shop.example/products/hat", mainEntity: { "@id": "#hat" } },
+                { "@type": "Product", "@id": "#hat", name: "Hat", brand: "North Loom", sku: "HAT", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="shop-hash-mep-og-title">OG Coat</h1>`,
+          }),
+        );
+        await page.goto(shopHashMepForeignBundleURL);
+        const shopHashMepSaved = await saveProduct("#shop-hash-mep-og-title", "$45.00 · North Loom");
+        assert.equal(shopHashMepSaved.url, shopHashMepForeignBundleURL);
+        assert.equal(shopHashMepSaved.title, "OG Coat — $45.00");
+        assert.equal(shopHashMepSaved.product?.sku, undefined);
+        assert.equal(shopHashMepSaved.product?.price, "$45.00");
+        assert.equal(shopHashMepSaved.product?.currency, "USD");
+
+        const inlineServiceNoBlueIdOfferURL = "https://shop.example/collections/winter/products/inline-service-coat?variant=blue";
+        await allSites.context.route(inlineServiceNoBlueIdOfferURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: "https://shop.example/collections/winter/products/inline-service-coat",
+              offers: [
+                {
+                  "@type": "Offer",
+                  price: "85.00",
+                  priceCurrency: "USD",
+                  itemOffered: "https://shop.example/collections/winter/products/inline-service-coat#gift-wrap",
+                },
+                {
+                  "@type": "Offer",
+                  price: "86.00",
+                  priceCurrency: "USD",
+                  itemOffered: { "@id": "https://shop.example/collections/winter/products/inline-service-coat#gift-wrap" },
+                },
+                {
+                  "@type": "Offer",
+                  price: "87.00",
+                  priceCurrency: "USD",
+                  itemOffered: { "@type": "Service", "@id": "https://shop.example/collections/winter/products/inline-service-coat#gift-wrap", name: "Gift Wrap" },
+                },
+                {
+                  "@type": "Offer",
+                  price: "45.00",
+                  priceCurrency: "USD",
+                  itemOffered: "https://shop.example/collections/winter/products/inline-service-coat",
+                },
+              ],
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/collections/winter/products/inline-service-coat?variant=red" },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: inlineServiceNoBlueIdOfferURL },
+              ],
+            })}</script>
+<h1 id="inline-service-no-id-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(inlineServiceNoBlueIdOfferURL);
+        const inlineServiceNoIdSaved = await saveProduct("#inline-service-no-id-title", "$45.00 · North Loom");
+        assert.equal(inlineServiceNoIdSaved.url, "https://shop.example/products/inline-service-coat?variant=blue");
+        assert.equal(inlineServiceNoIdSaved.title, "Blue Coat — $45.00");
+        assert.equal(inlineServiceNoIdSaved.product?.sku, "BLUE");
+        assert.equal(inlineServiceNoIdSaved.product?.price, "$45.00");
+        assert.equal(inlineServiceNoIdSaved.product?.currency, "USD");
+
+        const serviceUrlPropOfferURL = "https://shop.example/collections/winter/products/service-url-coat?variant=blue";
+        await allSites.context.route(serviceUrlPropOfferURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "Service",
+                  "@id": "https://shop.example/collections/winter/products/service-url-coat#gift-wrap",
+                  name: "Gift Wrap",
+                },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/collections/winter/products/service-url-coat",
+                  offers: [
+                    {
+                      "@type": "Offer",
+                      price: "85.00",
+                      priceCurrency: "USD",
+                      itemOffered: { url: "https://shop.example/collections/winter/products/service-url-coat#gift-wrap" },
+                    },
+                    {
+                      "@type": "Offer",
+                      price: "45.00",
+                      priceCurrency: "USD",
+                      itemOffered: "https://shop.example/collections/winter/products/service-url-coat",
+                    },
+                  ],
+                  hasVariant: [
+                    { "@type": "Product", "@id": "urn:sku:RED", name: "Red Coat", sku: "RED", url: "https://shop.example/collections/winter/products/service-url-coat?variant=red" },
+                    { "@type": "Product", "@id": "urn:sku:BLUE", name: "Blue Coat", sku: "BLUE", url: serviceUrlPropOfferURL },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="service-url-prop-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(serviceUrlPropOfferURL);
+        const serviceUrlPropSaved = await saveProduct("#service-url-prop-title", "$45.00 · North Loom");
+        assert.equal(serviceUrlPropSaved.url, "https://shop.example/products/service-url-coat?variant=blue");
+        assert.equal(serviceUrlPropSaved.title, "Blue Coat — $45.00");
+        assert.equal(serviceUrlPropSaved.product?.sku, "BLUE");
+        assert.equal(serviceUrlPropSaved.product?.price, "$45.00");
+        assert.equal(serviceUrlPropSaved.product?.currency, "USD");
+
+        const multiTypedCarVariantURL = "https://shop.example/products/multi-typed-car?variant=blue";
+        await allSites.context.route(multiTypedCarVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Car</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Car Group",
+              brand: "North Loom",
+              hasVariant: [
+                { "@type": ["Product", "Car"], "@id": "urn:sku:RED", name: "Red Car", sku: "RED", url: "https://shop.example/products/multi-typed-car?variant=red" },
+                { "@type": ["Product", "Car"], "@id": "urn:sku:BLUE", name: "Blue Car", sku: "BLUE", url: multiTypedCarVariantURL },
+              ],
+              offers: [
+                { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { "@type": "Car", "@id": "urn:sku:RED", sku: "RED" } },
+                { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { "@type": "Car", "@id": "urn:sku:BLUE", sku: "BLUE" } },
+              ],
+            })}</script>
+<h1 id="multi-typed-car-title">Blue Car</h1>`,
+          }),
+        );
+        await page.goto(multiTypedCarVariantURL);
+        const multiTypedCarSaved = await saveProduct("#multi-typed-car-title", "$45.00 · North Loom");
+        assert.equal(multiTypedCarSaved.url, multiTypedCarVariantURL);
+        assert.equal(multiTypedCarSaved.title, "Blue Car — $45.00");
+        assert.equal(multiTypedCarSaved.product?.sku, "BLUE");
+        assert.equal(multiTypedCarSaved.product?.price, "$45.00");
+        assert.equal(multiTypedCarSaved.product?.currency, "USD");
       });
     } finally {
       await page.close();
