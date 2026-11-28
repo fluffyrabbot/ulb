@@ -5974,8 +5974,21 @@ ${fillerScripts}
         assert.equal(samePathOgAliasSaved.product?.price, "$45.00");
         assert.equal(samePathOgAliasSaved.product?.currency, "USD");
 
-        const multibyteOversizedScriptURL = "https://shop.example/products/multibyte-oversized-script";
-        await allSites.context.route(multibyteOversizedScriptURL, (route) =>
+        const buildMultibyteBoundaryScript = (targetBytes) => {
+          const baseObj = { "@context": "https://schema.org", "@type": "Organization", name: "North Loom", description: "__PAD__" };
+          const overhead = Buffer.byteLength(JSON.stringify(baseObj), "utf8") - Buffer.byteLength("__PAD__", "utf8");
+          const needed = targetBytes - overhead;
+          const threeByteCount = Math.floor(needed / 3);
+          const remainder = needed - threeByteCount * 3;
+          const pad = "あ".repeat(threeByteCount) + "a".repeat(remainder);
+          const serialized = JSON.stringify({ ...baseObj, description: pad });
+          assert.equal(Buffer.byteLength(serialized, "utf8"), targetBytes);
+          assert.ok(serialized.length < 100000);
+          return serialized;
+        };
+
+        const multibyteAtLimitScriptURL = "https://shop.example/products/multibyte-at-limit-script";
+        await allSites.context.route(multibyteAtLimitScriptURL, (route) =>
           route.fulfill({
             status: 200,
             contentType: "text/html; charset=utf-8",
@@ -5983,17 +5996,11 @@ ${fillerScripts}
 <title>OG Coat</title>
 <meta property="og:type" content="product">
 <meta property="og:title" content="OG Coat">
-<meta property="og:url" content="${multibyteOversizedScriptURL}">
+<meta property="og:url" content="${multibyteAtLimitScriptURL}">
 <meta property="product:brand" content="North Loom">
 <meta property="product:price:amount" content="45.00">
 <meta property="product:price:currency" content="USD">
-<script type="application/ld+json">${JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "WebPage",
-              url: "https://shop.example/products/hat",
-              description: "あ".repeat(100000),
-              mainEntity: { "@id": "#hat" },
-            })}</script>
+<script type="application/ld+json">${buildMultibyteBoundaryScript(262_144)}</script>
 <script type="application/ld+json">${JSON.stringify({
               "@context": "https://schema.org",
               "@type": "Product",
@@ -6003,16 +6010,50 @@ ${fillerScripts}
               sku: "HAT",
               offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" },
             })}</script>
-<h1 id="multibyte-oversized-script-title">OG Coat</h1>`,
+<h1 id="multibyte-at-limit-script-title">Hat</h1>`,
           }),
         );
-        await page.goto(multibyteOversizedScriptURL);
-        const multibyteOversizedSaved = await saveProduct("#multibyte-oversized-script-title", "$45.00 · North Loom");
-        assert.equal(multibyteOversizedSaved.url, multibyteOversizedScriptURL);
-        assert.equal(multibyteOversizedSaved.title, "OG Coat — $45.00");
-        assert.equal(multibyteOversizedSaved.product?.sku, undefined);
-        assert.equal(multibyteOversizedSaved.product?.price, "$45.00");
-        assert.equal(multibyteOversizedSaved.product?.currency, "USD");
+        await page.goto(multibyteAtLimitScriptURL);
+        const multibyteAtLimitSaved = await saveProduct("#multibyte-at-limit-script-title", "$85.00 · North Loom");
+        assert.equal(multibyteAtLimitSaved.url, multibyteAtLimitScriptURL);
+        assert.equal(multibyteAtLimitSaved.title, "Hat — $85.00");
+        assert.equal(multibyteAtLimitSaved.product?.sku, "HAT");
+        assert.equal(multibyteAtLimitSaved.product?.price, "$85.00");
+        assert.equal(multibyteAtLimitSaved.product?.currency, "USD");
+
+        const multibyteOverLimitScriptURL = "https://shop.example/products/multibyte-over-limit-script";
+        await allSites.context.route(multibyteOverLimitScriptURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="OG Coat">
+<meta property="og:url" content="${multibyteOverLimitScriptURL}">
+<meta property="product:brand" content="North Loom">
+<meta property="product:price:amount" content="45.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${buildMultibyteBoundaryScript(262_145)}</script>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              "@id": "#hat",
+              name: "Hat",
+              brand: "North Loom",
+              sku: "HAT",
+              offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="multibyte-over-limit-script-title">OG Coat</h1>`,
+          }),
+        );
+        await page.goto(multibyteOverLimitScriptURL);
+        const multibyteOverLimitSaved = await saveProduct("#multibyte-over-limit-script-title", "$45.00 · North Loom");
+        assert.equal(multibyteOverLimitSaved.url, multibyteOverLimitScriptURL);
+        assert.equal(multibyteOverLimitSaved.title, "OG Coat — $45.00");
+        assert.equal(multibyteOverLimitSaved.product?.sku, undefined);
+        assert.equal(multibyteOverLimitSaved.product?.price, "$45.00");
+        assert.equal(multibyteOverLimitSaved.product?.currency, "USD");
 
         const itemOfferedRedUrlStringURL = "https://shop.example/products/item-offered-url-string?variant=blue";
         await allSites.context.route(itemOfferedRedUrlStringURL, (route) =>
@@ -6177,6 +6218,165 @@ ${fillerScripts}
         assert.equal(rejectedVariantOfferFallbackSaved.product?.sku, "BLUE");
         assert.equal(rejectedVariantOfferFallbackSaved.product?.price, "$45.00");
         assert.equal(rejectedVariantOfferFallbackSaved.product?.currency, "USD");
+
+        const reverseAliasWithOgUrlURL = "https://shop.example/p/coat-reverse-og-123";
+        await allSites.context.route(reverseAliasWithOgUrlURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Tailored Coat</title>
+<meta property="og:url" content="${reverseAliasWithOgUrlURL}">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Tailored Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/tailored-coat-reverse-og",
+              offers: { "@type": "Offer", url: reverseAliasWithOgUrlURL, price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="reverse-alias-og-title">Tailored Coat</h1>`,
+          }),
+        );
+        await page.goto(reverseAliasWithOgUrlURL);
+        const reverseAliasOgSaved = await saveProduct("#reverse-alias-og-title", "$35.00 · North Loom");
+        assert.equal(reverseAliasOgSaved.url, "https://shop.example/products/tailored-coat-reverse-og");
+        assert.equal(reverseAliasOgSaved.title, "Tailored Coat — $35.00");
+        assert.equal(reverseAliasOgSaved.product?.price, "$35.00");
+        assert.equal(reverseAliasOgSaved.product?.currency, "USD");
+
+        const itemOfferedHashRouteStringURL = "https://shop.example/products/hash-item-offered#/blue";
+        await allSites.context.route("https://shop.example/products/hash-item-offered", (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "85.00",
+                priceCurrency: "USD",
+                itemOffered: "#/red",
+              },
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/hash-item-offered#/red" },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: itemOfferedHashRouteStringURL },
+              ],
+            })}</script>
+<h1 id="item-offered-hash-string-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(itemOfferedHashRouteStringURL);
+        const itemOfferedHashStringSaved = await saveProduct("#item-offered-hash-string-title", "North Loom");
+        assert.equal(itemOfferedHashStringSaved.url, itemOfferedHashRouteStringURL);
+        assert.equal(itemOfferedHashStringSaved.title, "Blue Coat");
+        assert.equal(itemOfferedHashStringSaved.product?.sku, "BLUE");
+        assert.equal(itemOfferedHashStringSaved.product?.price, undefined);
+
+        const itemOfferedHashRouteIdObjURL = "https://shop.example/products/hash-item-offered-id#/blue";
+        await allSites.context.route("https://shop.example/products/hash-item-offered-id", (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "85.00",
+                priceCurrency: "USD",
+                itemOffered: { "@id": "#/red" },
+              },
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/hash-item-offered-id#/red" },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: itemOfferedHashRouteIdObjURL },
+              ],
+            })}</script>
+<h1 id="item-offered-hash-id-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(itemOfferedHashRouteIdObjURL);
+        const itemOfferedHashIdSaved = await saveProduct("#item-offered-hash-id-title", "North Loom");
+        assert.equal(itemOfferedHashIdSaved.url, itemOfferedHashRouteIdObjURL);
+        assert.equal(itemOfferedHashIdSaved.title, "Blue Coat");
+        assert.equal(itemOfferedHashIdSaved.product?.sku, "BLUE");
+        assert.equal(itemOfferedHashIdSaved.product?.price, undefined);
+
+        const itemOfferedBareVsVariantURL = "https://shop.example/products/bare-vs-variant-item-offered";
+        await allSites.context.route(itemOfferedBareVsVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              offers: [
+                { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: `${itemOfferedBareVsVariantURL}?variant=red` },
+                { "@type": "Offer", price: "86.00", priceCurrency: "USD", itemOffered: { "@id": `${itemOfferedBareVsVariantURL}?variant=red` } },
+              ],
+              hasVariant: [
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: itemOfferedBareVsVariantURL },
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: `${itemOfferedBareVsVariantURL}?variant=red` },
+              ],
+            })}</script>
+<h1 id="item-offered-bare-vs-variant-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(itemOfferedBareVsVariantURL);
+        const itemOfferedBareVsVariantSaved = await saveProduct("#item-offered-bare-vs-variant-title", "North Loom");
+        assert.equal(itemOfferedBareVsVariantSaved.url, itemOfferedBareVsVariantURL);
+        assert.equal(itemOfferedBareVsVariantSaved.title, "Blue Coat");
+        assert.equal(itemOfferedBareVsVariantSaved.product?.sku, "BLUE");
+        assert.equal(itemOfferedBareVsVariantSaved.product?.price, undefined);
+
+        const rejectedVariantOfferUrlFallsBackToGroupURL = "https://shop.example/products/rejected-variant-offer-url-fallback?variant=blue";
+        await allSites.context.route(rejectedVariantOfferUrlFallsBackToGroupURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { "@id": "#blue" } },
+              hasVariant: [
+                { "@type": "Product", "@id": "#red", name: "Red Coat", sku: "RED", url: "https://shop.example/products/rejected-variant-offer-url-fallback?variant=red" },
+                {
+                  "@type": "Product",
+                  "@id": "#blue",
+                  name: "Blue Coat",
+                  sku: "BLUE",
+                  url: rejectedVariantOfferUrlFallsBackToGroupURL,
+                  offers: { "@type": "Offer", url: "?variant=red", price: "85.00", priceCurrency: "USD" },
+                },
+              ],
+            })}</script>
+<h1 id="rejected-variant-offer-url-fallback-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(rejectedVariantOfferUrlFallsBackToGroupURL);
+        const rejectedVariantOfferUrlFallbackSaved = await saveProduct("#rejected-variant-offer-url-fallback-title", "$45.00 · North Loom");
+        assert.equal(rejectedVariantOfferUrlFallbackSaved.url, rejectedVariantOfferUrlFallsBackToGroupURL);
+        assert.equal(rejectedVariantOfferUrlFallbackSaved.title, "Blue Coat — $45.00");
+        assert.equal(rejectedVariantOfferUrlFallbackSaved.product?.sku, "BLUE");
+        assert.equal(rejectedVariantOfferUrlFallbackSaved.product?.price, "$45.00");
+        assert.equal(rejectedVariantOfferUrlFallbackSaved.product?.currency, "USD");
       });
     } finally {
       await page.close();

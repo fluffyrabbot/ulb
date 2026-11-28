@@ -2770,6 +2770,10 @@
     }
     const targetId = groupIndex.idOf(targetEntity);
     const groupId = groupNode && groupNode !== targetEntity ? groupIndex.idOf(groupNode) : null;
+    const targetRawURL = extractSchemaURL(targetEntity?.url);
+    const targetCanonicalURL = targetRawURL ? canonicalizeProductURL(targetRawURL) : null;
+    const groupRawURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.url) : null;
+    const groupCanonicalURL = groupRawURL ? canonicalizeProductURL(groupRawURL) : null;
     const itemMatches = (rawItem) => {
       if (!rawItem) return false;
       const rawIdStr = typeof rawItem === "string"
@@ -2810,9 +2814,10 @@
         }
       }
       const itemURLs = [extractSchemaURL(item.url), extractSchemaURL(item.mainEntityOfPage)].filter(Boolean);
+      const isHashRouteId = rawIdStr.startsWith("#/") || rawIdStr.startsWith("#!/");
       if (
         rawIdStr &&
-        !rawIdStr.startsWith("#") &&
+        (!rawIdStr.startsWith("#") || isHashRouteId) &&
         !rawIdStr.startsWith("_:") &&
         !targetsGroup &&
         (!targetId || itemId !== targetId)
@@ -2825,7 +2830,21 @@
       for (const rawURL of itemURLs) {
         if (!isAllowedPageProductURL(rawURL, location.href)) return false;
         if (hasProductReferenceConflict(rawURL, checkRefs, currentCanonicalURL)) return false;
-        if (checkRefs.length > 0 && !checkRefs.some((ref) => isEligibleOfferURL(rawURL, ref))) return false;
+        const canonicalItemURL = canonicalizeProductURL(rawURL);
+        if (
+          canonicalItemURL &&
+          canonicalItemURL !== groupCanonicalURL &&
+          canonicalItemURL !== targetCanonicalURL &&
+          (groupIndex.variantUrlCounts.get(canonicalItemURL) ?? 0) > 0
+        ) {
+          return false;
+        }
+        if (
+          checkRefs.length > 0 &&
+          !checkRefs.some((ref) => isEligibleOfferURL(rawURL, ref) && !addsMissingVariantParam(rawURL, ref))
+        ) {
+          return false;
+        }
       }
       return true;
     };
@@ -2933,6 +2952,7 @@
       if (cachedGroupOfferIndex) return cachedGroupOfferIndex;
       const entityById = new Map(productNodesById ?? []);
       const variantIdCounts = new Map();
+      const variantUrlCounts = new Map();
       const variantIdentifierCounts = new Map();
       const idByObject = new WeakMap();
       if (selfNodeId) {
@@ -2954,6 +2974,11 @@
             );
           }
         }
+        const eachRawURL = extractSchemaURL(each.url);
+        const eachCanonicalURL = eachRawURL ? canonicalizeProductURL(eachRawURL) : null;
+        if (eachCanonicalURL) {
+          variantUrlCounts.set(eachCanonicalURL, (variantUrlCounts.get(eachCanonicalURL) ?? 0) + 1);
+        }
         for (const field of PRODUCT_IDENTIFIER_FIELDS) {
           const val = normalizedSchemaIdValue(each[field]);
           if (!val) continue;
@@ -2968,6 +2993,7 @@
       cachedGroupOfferIndex = {
         entityById,
         variantIdCounts,
+        variantUrlCounts,
         variantIdentifierCounts,
         idOf(obj) {
           if (!obj || typeof obj !== "object") return null;
@@ -3233,9 +3259,22 @@
     const targetEntity = variant ?? node;
     const variantResolvedOffers = variant ? resolveOfferReferences(variant.offers, offerNodesById) : [];
     const nodeResolvedOffers = resolveOfferReferences(node.offers, offerNodesById);
+    const isOfferURLEligible = (entry) => {
+      const declaredOfferURL = hasDeclaredSchemaURL(entry?.url);
+      const rawOfferURL = extractSchemaURL(entry?.url);
+      if (!rawOfferURL) return !declaredOfferURL;
+      const activeBrowserURL = currentCanonicalURL ?? offerReferenceURLs[offerReferenceURLs.length - 1] ?? null;
+      const candidateRefs = activeBrowserURL && !offerReferenceURLs.includes(activeBrowserURL)
+        ? [...offerReferenceURLs, activeBrowserURL]
+        : offerReferenceURLs;
+      if (hasProductReferenceConflict(rawOfferURL, candidateRefs, activeBrowserURL)) return false;
+      if (offerReferenceURLs.length === 0) return true;
+      return offerReferenceURLs.some((ref) => isEligibleOfferURL(rawOfferURL, ref));
+    };
     const filterTargetOffers = (offerList) => {
-      if (!offerList.some((entry) => entry.itemOffered || entry.__itemOfferedConstraints)) {
-        return offerList;
+      const urlEligible = offerList.filter(isOfferURLEligible);
+      if (!urlEligible.some((entry) => entry.itemOffered || entry.__itemOfferedConstraints)) {
+        return urlEligible;
       }
       const entityCheckRefs = Array.from(new Set(
         [explicitEntityURL, entityPageURL, ...offerReferenceURLs]
@@ -3244,7 +3283,7 @@
           .filter(Boolean),
       ));
       const groupIndex = getGroupOfferIndex();
-      return offerList.filter((entry) =>
+      return urlEligible.filter((entry) =>
         offerMatchesTargetEntity(entry, targetEntity, node, entityCheckRefs, currentCanonicalURL, groupIndex),
       );
     };
@@ -3260,6 +3299,19 @@
       ? (variantHasOwnOffer ? filteredVariantOffers : filterTargetOffers(nodeResolvedOffers))
       : filterTargetOffers(nodeResolvedOffers);
     const offer = extractOfferDetails(activeOffers, offerReferenceURLs, currentCanonicalURL);
+    const hasCurrentPageOfferURL = activeOffers.some((entry) => {
+      const rawOfferURL = extractSchemaURL(entry?.url);
+      if (!rawOfferURL || !isAllowedPageProductURL(rawOfferURL, location.href)) return false;
+      const rel = classifyProductURLRelation(rawOfferURL, currentCanonicalURL);
+      return Boolean(
+        rel &&
+        rel.sameOrigin &&
+        rel.samePath &&
+        !isConflictingSameOriginListing(rel) &&
+        rel.variantRelation !== "conflict" &&
+        rel.hashRelation !== "candidate_omits_root_hash",
+      );
+    });
     const inheritedGroupURL = variant && !explicitEntityURL && !explicitGroupConflicts ? explicitGroupURL : null;
     const rawURL = explicitEntityURL ?? offer.offerURL ?? inheritedGroupURL ?? null;
     const ownEntityPageURL = variant ? extractSchemaURL(variant.mainEntityOfPage) : groupPageURL;
@@ -3303,6 +3355,7 @@
       groupExplicitURL: typeof inheritedGroupURL === "string" ? inheritedGroupURL : null,
       pageIdentityURL: typeof entityPageURL === "string" ? entityPageURL : null,
       offerURL: offer.offerURL ?? null,
+      hasCurrentPageOfferURL,
       isPrimaryMainEntity: Boolean(isPrimaryMainEntity),
       hasVariantConflict: entityVariantConflict || offerVariantConflict,
       hasListingConflict: entityListingConflict,
@@ -3713,7 +3766,9 @@
         declaredExplicitURL &&
         !matchesAcceptedPage(declaredExplicitURL) &&
         !entry.isPrimaryMainEntity &&
-        !entry.pageIdentityURL
+        !entry.pageIdentityURL &&
+        !entry.hasCurrentPageOfferURL &&
+        !(entry.offerURL && matchesAcceptedPage(entry.offerURL))
       ) {
         return true;
       }
