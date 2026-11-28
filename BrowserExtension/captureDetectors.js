@@ -601,7 +601,7 @@
       if (rootCount++ >= 1024 || remainingVisited <= 0 || remainingMatches <= 0) break;
       if (!(root instanceof Element) || root.matches(ignoredSelector)) continue;
       if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR) && root.localName === "pre") {
-        if (isVisibleElement(root)) {
+        if (isVisibleLeafOrContents(root)) {
           remainingMatches -= 1;
           yield root;
         }
@@ -645,7 +645,7 @@
       }
       for (const entry of matched) {
         if (remainingMatches <= 0) break;
-        if (entry.hasNestedBlock || !isVisibleElement(entry.element)) continue;
+        if (entry.hasNestedBlock || !isVisibleLeafOrContents(entry.element)) continue;
         remainingMatches -= 1;
         yield entry.element;
       }
@@ -704,14 +704,32 @@
     return joined.length >= minimumLength ? joined : null;
   }
 
+  function parentElementOrHost(element) {
+    if (!(element instanceof Element)) return null;
+    if (element.parentElement) return element.parentElement;
+    const root = element.getRootNode?.();
+    return root && root.host instanceof Element ? root.host : null;
+  }
+
+  function isHiddenOrExcludedSelf(element, excludeSelector) {
+    if (!(element instanceof Element)) return true;
+    return Boolean((excludeSelector && element.matches(excludeSelector)) || isHiddenInlineElement(element));
+  }
+
+  function isVisibleLeafOrContents(element) {
+    if (!(element instanceof Element) || isHiddenInlineElement(element)) return false;
+    if (isVisibleElement(element)) return true;
+    return getComputedStyle(element).display === "contents";
+  }
+
   function hasExcludedOrHiddenAncestor(element, excludeSelector) {
     if (!(element instanceof Element)) return true;
     let current = element;
-    while (current instanceof Element) {
-      if (current.matches(excludeSelector) || isHiddenInlineElement(current)) return true;
-      current = current.parentElement;
+    for (let hops = 0; current instanceof Element && hops < 128; hops += 1) {
+      if (isHiddenOrExcludedSelf(current, excludeSelector)) return true;
+      current = parentElementOrHost(current);
     }
-    return !isVisibleElement(element);
+    return false;
   }
 
   function* boundedMatchingElements(root, selector, excludeSelector = null, maximumVisited = 8192) {
@@ -726,7 +744,7 @@
           exhausted = true;
           return NodeFilter.FILTER_ACCEPT;
         }
-        if (excludeSelector && (node.matches(excludeSelector) || isHiddenInlineElement(node))) {
+        if (isHiddenOrExcludedSelf(node, excludeSelector)) {
           return NodeFilter.FILTER_REJECT;
         }
         return node.matches(selector) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -741,7 +759,7 @@
 
   function firstEligibleElement(root, selector, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
     for (const element of boundedMatchingElements(root, selector, excludeSelector)) {
-      if (!hasExcludedOrHiddenAncestor(element, excludeSelector)) {
+      if (isVisibleLeafOrContents(element)) {
         return element;
       }
     }
@@ -749,7 +767,7 @@
   }
 
   function visibleHeadingText(element, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
-    if (!(element instanceof Element) || hasExcludedOrHiddenAncestor(element, excludeSelector)) {
+    if (!(element instanceof Element) || hasExcludedOrHiddenAncestor(element, excludeSelector) || !isVisibleLeafOrContents(element)) {
       return "";
     }
     return collapsed(blockText(element, excludeSelector, 300));
@@ -757,7 +775,9 @@
 
   function firstVisibleHeadingText(root, selector, excludeSelector = LIVE_ARTICLE_IGNORED_SELECTOR) {
     for (const candidate of boundedMatchingElements(root, selector, excludeSelector)) {
-      const text = visibleHeadingText(candidate, excludeSelector);
+      if (!candidate.textContent?.trim()) continue;
+      if (!isVisibleLeafOrContents(candidate)) continue;
+      const text = collapsed(blockText(candidate, excludeSelector, 300));
       if (text) return text;
     }
     return "";
@@ -1241,12 +1261,13 @@
     return hash.startsWith("#/") || hash.startsWith("#!/") ? hash : "";
   }
 
-  function sortedNonVariantParamMap(parsedURL) {
+  function sortedParamMap(parsedURL, { onlyVariants = false, excludeVariants = false } = {}) {
     const map = new Map();
     if (!parsedURL) return map;
     for (const [key, value] of parsedURL.searchParams.entries()) {
       const lower = key.toLowerCase();
-      if (VARIANT_QUERY_PARAMS.includes(lower)) continue;
+      const isVariant = VARIANT_QUERY_PARAMS.includes(lower);
+      if ((onlyVariants && (!isVariant || !value)) || (excludeVariants && isVariant)) continue;
       let values = map.get(lower);
       if (!values) {
         values = [];
@@ -1268,105 +1289,128 @@
     return true;
   }
 
-  function hasQueryParamConflict(candidateParsed, referenceParsed, { requireSymmetricIdentityKeys = false } = {}) {
-    const candidateMap = sortedNonVariantParamMap(candidateParsed);
-    const referenceMap = sortedNonVariantParamMap(referenceParsed);
-    for (const [key, values] of candidateMap.entries()) {
-      if (referenceMap.has(key)) {
-        if (!sameValueList(values, referenceMap.get(key))) {
-          return true;
-        }
-      } else if (requireSymmetricIdentityKeys && LISTING_IDENTITY_QUERY_PARAMS.has(key)) {
-        return true;
-      }
-    }
-    if (requireSymmetricIdentityKeys) {
-      for (const key of referenceMap.keys()) {
-        if (!candidateMap.has(key) && LISTING_IDENTITY_QUERY_PARAMS.has(key)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  function hasListingParamOrHashConflict(rawCandidateURL, referenceCanonicalURL) {
-    if (typeof rawCandidateURL !== "string" || !referenceCanonicalURL) return false;
+  function classifyProductURLRelation(rawCandidateURL, referenceCanonicalURL) {
+    if (typeof rawCandidateURL !== "string" || !referenceCanonicalURL) return null;
     const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
     const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : parseURL(rawCandidateURL, document.baseURI);
     const referenceCanonical = canonicalizeProductURL(referenceCanonicalURL) ?? referenceCanonicalURL;
     const referenceParsed = parseURL(referenceCanonical);
-    if (!candidateParsed || !referenceParsed) return false;
-    if (candidateParsed.origin !== referenceParsed.origin || candidateParsed.pathname !== referenceParsed.pathname) {
-      return false;
+    if (!candidateParsed || !referenceParsed) return null;
+
+    const sameOrigin = candidateParsed.origin === referenceParsed.origin;
+    const samePath = sameOrigin && candidateParsed.pathname === referenceParsed.pathname;
+
+    const cHash = hashRouteOf(candidateParsed);
+    const rHash = hashRouteOf(referenceParsed);
+    let hashRelation = "same";
+    if (cHash !== rHash) {
+      if ((cHash && rHash) || (!rHash && cHash)) {
+        hashRelation = "conflict";
+      } else {
+        hashRelation = (referenceParsed.pathname === "/" || referenceParsed.pathname === "")
+          ? "candidate_omits_root_hash"
+          : "candidate_omits_subpath_hash";
+      }
     }
-    const candidateHashRoute = hashRouteOf(candidateParsed);
-    const referenceHashRoute = hashRouteOf(referenceParsed);
-    if ((candidateHashRoute && referenceHashRoute && candidateHashRoute !== referenceHashRoute) || (!referenceHashRoute && candidateHashRoute)) {
-      return true;
+
+    const candidateNonVariants = sortedParamMap(candidateParsed, { excludeVariants: true });
+    const referenceNonVariants = sortedParamMap(referenceParsed, { excludeVariants: true });
+    let queryConflict = false;
+    let identityKeyMismatch = false;
+    for (const [key, values] of candidateNonVariants.entries()) {
+      if (referenceNonVariants.has(key)) {
+        if (!sameValueList(values, referenceNonVariants.get(key))) {
+          queryConflict = true;
+        }
+      } else if (samePath && LISTING_IDENTITY_QUERY_PARAMS.has(key)) {
+        identityKeyMismatch = true;
+      }
     }
-    return hasQueryParamConflict(candidateParsed, referenceParsed, { requireSymmetricIdentityKeys: true });
+    if (samePath && !identityKeyMismatch) {
+      for (const key of referenceNonVariants.keys()) {
+        if (!candidateNonVariants.has(key) && LISTING_IDENTITY_QUERY_PARAMS.has(key)) {
+          identityKeyMismatch = true;
+          break;
+        }
+      }
+    }
+
+    const candidateVariants = sortedParamMap(candidateParsed, { onlyVariants: true });
+    const referenceVariants = sortedParamMap(referenceParsed, { onlyVariants: true });
+    let variantRelation = "unspecified";
+    let hasMatchingVariant = false;
+    for (const param of VARIANT_QUERY_PARAMS) {
+      const cValues = candidateVariants.get(param);
+      const rValues = referenceVariants.get(param);
+      if (cValues && rValues) {
+        if (!sameValueList(cValues, rValues)) {
+          variantRelation = "conflict";
+          break;
+        }
+        hasMatchingVariant = true;
+      }
+    }
+    if (variantRelation !== "conflict" && hasMatchingVariant) {
+      variantRelation = "match";
+    }
+
+    return {
+      sameOrigin,
+      samePath,
+      hashRelation,
+      queryConflict,
+      identityKeyMismatch,
+      variantRelation,
+      candidateCanonical: candidateCanonical ?? candidateParsed.href,
+    };
   }
 
-  function isDifferentListingURL(rawCandidateURL, referenceCanonicalURL) {
-    if (typeof rawCandidateURL !== "string" || !referenceCanonicalURL) return false;
-    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
-    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : parseURL(rawCandidateURL, document.baseURI);
-    const referenceCanonical = canonicalizeProductURL(referenceCanonicalURL) ?? referenceCanonicalURL;
-    const referenceParsed = parseURL(referenceCanonical);
-    if (!candidateParsed || !referenceParsed) return false;
-    if (candidateParsed.origin !== referenceParsed.origin || candidateParsed.pathname !== referenceParsed.pathname) {
-      return true;
-    }
-    return hasListingParamOrHashConflict(rawCandidateURL, referenceCanonicalURL);
+  function isConflictingSameOriginListing(relation) {
+    return Boolean(
+      relation &&
+      relation.sameOrigin &&
+      (relation.queryConflict || relation.identityKeyMismatch || relation.hashRelation === "conflict"),
+    );
   }
 
-  function hasConflictingVariantParam(rawCandidateURL, referenceCanonicalURL) {
-    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
-    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
-    const referenceParsed = referenceCanonicalURL ? parseURL(referenceCanonicalURL) : null;
-    if (!candidateParsed || !referenceParsed || candidateParsed.origin !== referenceParsed.origin) {
-      return false;
-    }
-    return VARIANT_QUERY_PARAMS.some((param) => {
-      const referenceValue = referenceParsed.searchParams.get(param);
-      const candidateValue = candidateParsed.searchParams.get(param);
-      return Boolean(referenceValue && candidateValue && referenceValue !== candidateValue);
-    });
-  }
-
-  function matchingVariantParam(rawCandidateURL, referenceCanonicalURL) {
-    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
-    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
-    const referenceParsed = referenceCanonicalURL ? parseURL(referenceCanonicalURL) : null;
-    if (!candidateParsed || !referenceParsed || isDifferentListingURL(rawCandidateURL, referenceCanonicalURL)) {
-      return false;
-    }
-    return VARIANT_QUERY_PARAMS.some((param) => {
-      const referenceValue = referenceParsed.searchParams.get(param);
-      return Boolean(referenceValue && candidateParsed.searchParams.get(param) === referenceValue);
-    });
-  }
-
-  function isValidCanonicalAlias(rawCandidateURL, currentCanonicalURL) {
+  function isCanonicalPathAlias(rawCandidateURL, currentCanonicalURL) {
     if (!rawCandidateURL || !currentCanonicalURL || !isAllowedPageProductURL(rawCandidateURL, location.href)) {
       return false;
     }
-    const candidateCanonical = canonicalizeProductURL(rawCandidateURL);
-    const candidateParsed = candidateCanonical ? parseURL(candidateCanonical) : null;
-    const currentParsed = parseURL(currentCanonicalURL);
-    if (!candidateParsed || !currentParsed || candidateParsed.origin !== currentParsed.origin || candidateParsed.pathname === currentParsed.pathname) {
+    const relation = classifyProductURLRelation(rawCandidateURL, currentCanonicalURL);
+    return Boolean(
+      relation &&
+      relation.sameOrigin &&
+      !relation.samePath &&
+      !isConflictingSameOriginListing(relation) &&
+      relation.variantRelation !== "conflict",
+    );
+  }
+
+  function isEligibleOfferURL(rawOfferURL, referenceCanonicalURL, { requireVariantMatch = false } = {}) {
+    const relation = classifyProductURLRelation(rawOfferURL, referenceCanonicalURL);
+    if (
+      !relation ||
+      !relation.sameOrigin ||
+      !relation.samePath ||
+      relation.hashRelation === "conflict" ||
+      relation.hashRelation === "candidate_omits_root_hash" ||
+      relation.queryConflict ||
+      relation.identityKeyMismatch ||
+      relation.variantRelation === "conflict"
+    ) {
       return false;
     }
-    if (hasConflictingVariantParam(rawCandidateURL, currentCanonicalURL)) {
-      return false;
-    }
-    const candidateHashRoute = hashRouteOf(candidateParsed);
-    const currentHashRoute = hashRouteOf(currentParsed);
-    if ((candidateHashRoute && currentHashRoute && candidateHashRoute !== currentHashRoute) || (!currentHashRoute && candidateHashRoute)) {
-      return false;
-    }
-    return !hasQueryParamConflict(candidateParsed, currentParsed, { requireSymmetricIdentityKeys: false });
+    return requireVariantMatch ? relation.variantRelation === "match" : true;
+  }
+
+  function hasConflictingVariantParam(rawCandidateURL, referenceCanonicalURL) {
+    const relation = classifyProductURLRelation(rawCandidateURL, referenceCanonicalURL);
+    return Boolean(relation && relation.sameOrigin && relation.variantRelation === "conflict");
+  }
+
+  function matchingVariantParam(rawCandidateURL, referenceCanonicalURL) {
+    return isEligibleOfferURL(rawCandidateURL, referenceCanonicalURL, { requireVariantMatch: true });
   }
 
   function extractOfferDetails(offers, referenceCanonicalURLs) {
@@ -1374,33 +1418,72 @@
     const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
     if (list.length === 0) return {};
 
+    const hasOfferPrice = (offer) =>
+      offer.lowPrice !== undefined || offer.price !== undefined || offer.priceSpecification !== undefined;
+    const selectBestOffer = (candidates) => {
+      if (!candidates || candidates.length === 0) return null;
+      return (
+        candidates.find((offer) => hasOfferPrice(offer) && /InStock/i.test(String(offer.availability ?? ""))) ??
+        candidates.find(hasOfferPrice) ??
+        candidates.find((offer) => /InStock/i.test(String(offer.availability ?? ""))) ??
+        candidates[0]
+      );
+    };
+
     const refs = (Array.isArray(referenceCanonicalURLs) ? referenceCanonicalURLs : [referenceCanonicalURLs]).filter(Boolean);
     let chosen = null;
+    let fallbackUnpriced = null;
+
     if (refs.length > 0) {
       for (const ref of refs) {
-        chosen = list.find((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === ref) ?? null;
-        if (chosen) break;
+        const exactMatches = list.filter((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === ref);
+        if (exactMatches.length > 0) {
+          const priced = exactMatches.filter(hasOfferPrice);
+          if (priced.length > 0) {
+            chosen = selectBestOffer(priced);
+            break;
+          }
+          if (!fallbackUnpriced) {
+            fallbackUnpriced = selectBestOffer(exactMatches);
+          }
+        }
       }
       if (!chosen) {
         for (const ref of refs) {
-          chosen = list.find((offer) => typeof offer.url === "string" && matchingVariantParam(offer.url, ref)) ?? null;
-          if (chosen) break;
+          const variantMatches = list.filter(
+            (offer) => typeof offer.url === "string" && isEligibleOfferURL(offer.url, ref, { requireVariantMatch: true }),
+          );
+          if (variantMatches.length > 0) {
+            const priced = variantMatches.filter(hasOfferPrice);
+            if (priced.length > 0) {
+              chosen = selectBestOffer(priced);
+              break;
+            }
+            if (!fallbackUnpriced) {
+              fallbackUnpriced = selectBestOffer(variantMatches);
+            }
+          }
         }
       }
     }
-    const eligible = chosen
-      ? [chosen]
-      : list.filter((offer) => (
-          typeof offer.url !== "string" ||
-          refs.some((ref) => !isDifferentListingURL(offer.url, ref) && !hasConflictingVariantParam(offer.url, ref))
-        ));
-    if (eligible.length === 0) return {};
 
     if (!chosen) {
-      chosen = eligible.find((offer) => /InStock/i.test(String(offer.availability ?? ""))) ?? null;
-    }
-    if (!chosen) {
-      chosen = eligible.find((offer) => offer.lowPrice !== undefined || offer.price !== undefined || offer.priceSpecification !== undefined) ?? eligible[0];
+      const eligible = list.filter((offer) => (
+        typeof offer.url !== "string" ||
+        refs.some((ref) => isEligibleOfferURL(offer.url, ref))
+      ));
+      if (eligible.length > 0) {
+        const pricedEligible = eligible.filter(hasOfferPrice);
+        if (pricedEligible.length > 0) {
+          chosen = selectBestOffer(pricedEligible);
+        } else {
+          chosen = fallbackUnpriced ?? selectBestOffer(eligible);
+        }
+      } else if (fallbackUnpriced) {
+        chosen = fallbackUnpriced;
+      } else {
+        return {};
+      }
     }
 
     const spec = Array.isArray(chosen.priceSpecification)
@@ -1447,8 +1530,8 @@
     const entityURL = variant
       ? (typeof variant.url === "string" ? variant.url : null)
       : (typeof node.url === "string" ? node.url : null);
-    const offerReferenceURLs = currentCanonicalURL ? [currentCanonicalURL] : [];
-    if (entityURL && isValidCanonicalAlias(entityURL, currentCanonicalURL)) {
+    const offerReferenceURLs = [];
+    if (entityURL && isCanonicalPathAlias(entityURL, currentCanonicalURL)) {
       let aliasRef = canonicalizeProductURL(entityURL);
       const aliasParsed = aliasRef ? parseURL(aliasRef) : null;
       const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
@@ -1470,18 +1553,22 @@
           }
         }
       }
-      if (aliasRef && !offerReferenceURLs.includes(aliasRef)) {
+      if (aliasRef) {
         offerReferenceURLs.push(aliasRef);
       }
     }
+    if (currentCanonicalURL && !offerReferenceURLs.includes(currentCanonicalURL)) {
+      offerReferenceURLs.push(currentCanonicalURL);
+    }
     const offer = extractOfferDetails(variant?.offers ?? node.offers, offerReferenceURLs);
     const rawURL = entityURL ?? offer.offerURL ?? null;
+    const entityRelation = entityURL ? classifyProductURLRelation(entityURL, currentCanonicalURL) : null;
     const entityListingConflict = Boolean(
       entityURL &&
       isAllowedPageProductURL(entityURL, location.href) &&
-      hasListingParamOrHashConflict(entityURL, currentCanonicalURL),
+      isConflictingSameOriginListing(entityRelation),
     );
-    const entityVariantConflict = Boolean(entityURL && hasConflictingVariantParam(entityURL, currentCanonicalURL));
+    const entityVariantConflict = Boolean(entityRelation && entityRelation.sameOrigin && entityRelation.variantRelation === "conflict");
     const offerVariantConflict = Boolean(offer.offerURL && offerReferenceURLs.some((ref) => hasConflictingVariantParam(offer.offerURL, ref)));
     const rawName = collapsed(variant?.name) || collapsed(node.name);
     const heroImage = extractProductImageValue(variant?.image) ?? extractProductImageValue(node.image);
@@ -1500,6 +1587,7 @@
       heroImage,
       description,
       url: typeof rawURL === "string" ? rawURL : null,
+      offerURL: offer.offerURL ?? null,
       hasVariantConflict: entityVariantConflict || offerVariantConflict,
       hasListingConflict: entityListingConflict,
     };
@@ -1804,42 +1892,60 @@
     if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
 
     const primary = jsonLd ?? microdata ?? amazon ?? {};
+    const primaryListingConflict = Boolean(
+      primary.hasListingConflict ||
+      (primary.url &&
+        isAllowedPageProductURL(primary.url, location.href) &&
+        isConflictingSameOriginListing(classifyProductURLRelation(primary.url, currentCanonical))),
+    );
+    const ogListingConflict = Boolean(
+      og.url &&
+      isAllowedPageProductURL(og.url, location.href) &&
+      isConflictingSameOriginListing(classifyProductURLRelation(og.url, currentCanonical)),
+    );
     const primaryVariantConflict = Boolean(
       primary.hasVariantConflict ||
-      primary.hasListingConflict ||
-      (primary.url && (hasConflictingVariantParam(primary.url, currentCanonical) || hasListingParamOrHashConflict(primary.url, currentCanonical))),
+      (primary.url && hasConflictingVariantParam(primary.url, currentCanonical)),
     );
-    const ogVariantConflict = Boolean(
-      og.url && (hasConflictingVariantParam(og.url, currentCanonical) || hasListingParamOrHashConflict(og.url, currentCanonical)),
-    );
-    const primarySource = primaryVariantConflict ? {} : primary;
-    const ogSource = ogVariantConflict ? {} : og;
+    const ogVariantConflict = Boolean(og.url && hasConflictingVariantParam(og.url, currentCanonical));
+    const primaryListing = primaryListingConflict ? {} : primary;
+    const ogListing = ogListingConflict ? {} : og;
+    const primarySource = (primaryListingConflict || primaryVariantConflict) ? {} : primary;
+    const ogSource = (ogListingConflict || ogVariantConflict) ? {} : og;
     const merged = {
-      name: primary.name || og.name || collapsed(document.title),
-      brand: primary.brand || og.brand || amazon?.brand || "",
+      name: primaryListing.name || ogListing.name || collapsed(document.title),
+      brand: primaryListing.brand || ogListing.brand || amazon?.brand || "",
       price: primarySource.price ?? (ogSource.price || undefined) ?? amazon?.price,
       highPrice: primarySource.highPrice,
       priceCurrency: primarySource.priceCurrency || ogSource.priceCurrency || "",
       availability: primarySource.availability || amazon?.availability || "",
       sku: primarySource.sku || "",
       heroImage: primarySource.heroImage || ogSource.heroImage || amazon?.heroImage || null,
-      description: primary.description || og.description || "",
-      merchant: og.merchant || amazon?.merchant || "",
+      description: primaryListing.description || ogListing.description || "",
+      merchant: ogListing.merchant || amazon?.merchant || "",
     };
 
     const candidateRawURL = [
-      primary.url,
-      og.url,
+      primaryListing.url,
+      ogListing.url,
       document.querySelector("link[rel='canonical']")?.getAttribute("href"),
-    ].find((raw) => raw && isAllowedPageProductURL(raw, location.href) && !hasListingParamOrHashConflict(raw, currentCanonical));
+    ].find((raw) => (
+      raw &&
+      isAllowedPageProductURL(raw, location.href) &&
+      !isConflictingSameOriginListing(classifyProductURLRelation(raw, currentCanonical))
+    ));
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
+    const addressRelation = candidateRawURL ? classifyProductURLRelation(address, currentCanonical) : null;
     if (
       candidateRawURL &&
       addressParsed &&
       currentParsed &&
-      !isDifferentListingURL(address, currentCanonical)
+      addressRelation &&
+      addressRelation.sameOrigin &&
+      addressRelation.samePath &&
+      !isConflictingSameOriginListing(addressRelation)
     ) {
       const rebuilt = new URL(`${addressParsed.origin}${addressParsed.pathname}`);
       const remainingCurrentValues = new Map();
@@ -1852,14 +1958,32 @@
         }
         values.push(value);
       }
-      for (const [key, value] of addressParsed.searchParams.entries()) {
-        if (VARIANT_QUERY_PARAMS.includes(key)) continue;
-        const remaining = remainingCurrentValues.get(key);
-        if (!remaining) continue;
-        const matchIndex = remaining.indexOf(value);
-        if (matchIndex !== -1) {
-          remaining.splice(matchIndex, 1);
-          rebuilt.searchParams.append(key, value);
+      const consumeConfirmedParams = (sourceParsed) => {
+        if (!sourceParsed) return;
+        for (const [key, value] of sourceParsed.searchParams.entries()) {
+          if (VARIANT_QUERY_PARAMS.includes(key)) continue;
+          const remaining = remainingCurrentValues.get(key);
+          if (!remaining) continue;
+          const matchIndex = remaining.indexOf(value);
+          if (matchIndex !== -1) {
+            remaining.splice(matchIndex, 1);
+            rebuilt.searchParams.append(key, value);
+          }
+        }
+      };
+      consumeConfirmedParams(addressParsed);
+      if (primarySource.offerURL && isAllowedPageProductURL(primarySource.offerURL, location.href)) {
+        const offerCanonical = canonicalizeProductURL(primarySource.offerURL);
+        const offerParsed = offerCanonical ? parseURL(offerCanonical) : null;
+        const offerRelation = offerCanonical ? classifyProductURLRelation(offerCanonical, currentCanonical) : null;
+        if (
+          offerParsed &&
+          offerRelation &&
+          offerRelation.sameOrigin &&
+          offerRelation.samePath &&
+          !isConflictingSameOriginListing(offerRelation)
+        ) {
+          consumeConfirmedParams(offerParsed);
         }
       }
       for (const param of VARIANT_QUERY_PARAMS) {

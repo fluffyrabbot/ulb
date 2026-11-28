@@ -1474,7 +1474,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(reverseAliasSaved.url, "https://shop.example/products/tailored-coat-reverse");
         assert.equal(reverseAliasSaved.product?.price, "$35.00");
 
-        // Conflicting listing id AND variant preserves browser listing destination and suppresses mismatched offer price.
+        // Conflicting listing id AND variant preserves browser listing destination and suppresses mismatched title, brand, description, and offer price.
         const conflictingEntityURL = "https://shop.example/catalog-conflict?id=coat&variant=blue";
         await allSites.context.route(conflictingEntityURL, (route) =>
           route.fulfill({
@@ -1485,8 +1485,9 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
 <script type="application/ld+json">${JSON.stringify({
               "@context": "https://schema.org",
               "@type": "Product",
-              name: "Blue Coat",
-              brand: "North Loom",
+              name: "Red Hat",
+              brand: "Hat Co",
+              description: "Wool fedora",
               url: "https://shop.example/catalog-conflict?id=hat&variant=red",
               offers: { "@type": "Offer", url: "https://shop.example/catalog-conflict?id=hat&variant=red", price: "35.00", priceCurrency: "USD" },
             })}</script>
@@ -1494,9 +1495,135 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           }),
         );
         await page.goto(conflictingEntityURL);
-        const conflictingEntitySaved = await saveProduct("#conflicting-entity-title", "North Loom");
+        const conflictingEntitySaved = await saveProduct("#conflicting-entity-title", undefined, "Save link with reaction");
         assert.equal(conflictingEntitySaved.url, conflictingEntityURL);
-        assert.equal(conflictingEntitySaved.product?.price, undefined);
+        assert.equal(conflictingEntitySaved.title, "Blue Coat");
+        assert.deepEqual(conflictingEntitySaved.product, { merchant: "shop.example" });
+        assert.doesNotMatch(conflictingEntitySaved.text ?? "", /Red Hat|Hat Co|Wool fedora/);
+
+        // Variant alias priority selects the exact variant offer matching Product.url over a generic browser-path offer.
+        const aliasVariantURL = "https://shop.example/p/alias-variant-123";
+        await allSites.context.route(aliasVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Alias Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Alias Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/alias-coat?variant=blue",
+              offers: [
+                { "@type": "Offer", url: aliasVariantURL, price: "15.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: "https://shop.example/products/alias-coat?variant=blue", price: "35.00", priceCurrency: "USD" },
+              ],
+            })}</script>
+<h1 id="alias-variant-title">Alias Coat</h1>`,
+          }),
+        );
+        await page.goto(aliasVariantURL);
+        const aliasVariantSaved = await saveProduct("#alias-variant-title", "$35.00 · North Loom");
+        assert.equal(aliasVariantSaved.url, "https://shop.example/products/alias-coat?variant=blue");
+        assert.equal(aliasVariantSaved.product?.price, "$35.00");
+
+        // Bare-root offer is rejected when Product.url carries a #/ hash route.
+        const bareOfferRequestURL = "https://spa-bare-offer.example/";
+        const bareOfferPageURL = `${bareOfferRequestURL}#/coat`;
+        await allSites.context.route(bareOfferRequestURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Hash Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Hash Coat",
+              brand: "North Loom",
+              url: bareOfferPageURL,
+              offers: { "@type": "Offer", url: bareOfferRequestURL, price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="bare-offer-title">Hash Coat</h1>`,
+          }),
+        );
+        await page.goto(bareOfferPageURL);
+        const bareOfferSaved = await saveProduct("#bare-offer-title", "North Loom");
+        assert.equal(bareOfferSaved.url, bareOfferPageURL);
+        assert.equal(bareOfferSaved.product?.price, undefined);
+
+        // Cross-path conflicting listing IDs reject both mismatched offer price and conflicting entity destination/title.
+        const crossPathViewURL = "https://shop.example/view?id=coat";
+        await allSites.context.route(crossPathViewURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>View Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Red Hat",
+              url: "https://shop.example/item?id=hat",
+              offers: { "@type": "Offer", url: "https://shop.example/item?id=hat", price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="cross-path-view-title">View Coat</h1>`,
+          }),
+        );
+        await page.goto(crossPathViewURL);
+        const crossPathViewSaved = await saveProduct("#cross-path-view-title", undefined, "Save link with reaction");
+        assert.equal(crossPathViewSaved.url, crossPathViewURL);
+        assert.equal(crossPathViewSaved.title, "View Coat");
+        assert.deepEqual(crossPathViewSaved.product, { merchant: "shop.example" });
+        assert.doesNotMatch(crossPathViewSaved.text ?? "", /Red Hat/);
+
+        // Browser-only custom query identifier confirmed by Offer URL is preserved during destination rebuilding.
+        const catalogKeepURL = "https://shop.example/catalog-keep?product_code=coat";
+        await allSites.context.route(catalogKeepURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Catalog Keep Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Catalog Keep Coat",
+              brand: "North Loom",
+              url: "https://shop.example/catalog-keep",
+              offers: { "@type": "Offer", url: catalogKeepURL, price: "55.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="catalog-keep-title">Catalog Keep Coat</h1>`,
+          }),
+        );
+        await page.goto(catalogKeepURL);
+        const catalogKeepSaved = await saveProduct("#catalog-keep-title", "$55.00 · North Loom");
+        assert.equal(catalogKeepSaved.url, catalogKeepURL);
+        assert.equal(catalogKeepSaved.product?.price, "$55.00");
+
+        // Repeated variant query parameter mismatch rejects mismatched offer price while preserving both browser values.
+        const multiVarURL = "https://shop.example/products/multi-var?variant=red&variant=small";
+        await allSites.context.route(multiVarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Multi Variant Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Multi Variant Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/products/multi-var?variant=red&variant=large", price: "49.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="multi-var-title">Multi Variant Coat</h1>`,
+          }),
+        );
+        await page.goto(multiVarURL);
+        const multiVarSaved = await saveProduct("#multi-var-title", "North Loom");
+        assert.equal(multiVarSaved.url, multiVarURL);
+        assert.equal(multiVarSaved.product?.price, undefined);
 
         // Root SPA hash route with bare entity URL preserves #/coat destination and offer price.
         const rootSpaRequestURL = "https://spa-shop.example/";
@@ -1580,6 +1707,43 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
 
         await page.locator("#paywalled-paragraph").scrollIntoViewIfNeeded();
         await rightClick(page, "#paywalled-paragraph");
+        await dialog(page).waitFor();
+        assert.equal(await chip("Article").count(), 0);
+        await page.keyboard.press("Escape");
+        await waitFor(async () => (await barCount(page)) === 0, "Paywalled paragraph bar to close");
+
+        // display:contents article remains capturable while an article inside an open shadow-root .paywall host is suppressed.
+        const contentsShadowURL = "https://shop.example/journal/contents-and-shadow";
+        await allSites.context.route(contentsShadowURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Contents and Shadow</title>
+<article id="contents-article" style="display: contents">
+  <h2><a rel="bookmark" href="/journal/contents-story">Contents Story</a></h2>
+  <p id="contents-snippet">Visible text inside contents article</p>
+</article>
+<div id="shadow-paywall-host" class="paywall"></div>
+<script>
+  const host = document.getElementById("shadow-paywall-host");
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = '<article><h2><a rel="bookmark" href="/journal/shadow-locked">Shadow Locked</a></h2><p id="shadow-paywall-p">Hidden inside shadow paywall</p></article>';
+</script>`,
+          }),
+        );
+        await page.goto(contentsShadowURL);
+        await page.locator("#contents-snippet").scrollIntoViewIfNeeded();
+        await rightClick(page, "#contents-snippet");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Contents story card bar to close");
+        const contentsSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(contentsSaved.url, "https://shop.example/journal/contents-story");
+        assert.equal(contentsSaved.title, "Contents Story");
+
+        await rightClick(page, "#shadow-paywall-host #shadow-paywall-p");
         await dialog(page).waitFor();
         assert.equal(await chip("Article").count(), 0);
         await page.keyboard.press("Escape");
