@@ -959,14 +959,23 @@
   }
 
   function* liveArticleBlocks(roots, ignoredSelector) {
-    let remainingVisited = 8192;
+    const budget = { remainingVisited: 8192, remainingSkipped: 8192 };
     let remainingMatches = 1024;
     let rootCount = 0;
+    const markBlockVisible = (entry) => {
+      entry.visible = true;
+      let parent = entry.parentEntry;
+      while (parent) {
+        parent.hasNestedBlock = true;
+        parent.visible = true;
+        parent = parent.parentEntry;
+      }
+    };
     for (const root of roots) {
-      if (rootCount++ >= 1024 || remainingVisited <= 0 || remainingMatches <= 0) break;
+      if (rootCount++ >= 1024 || budget.remainingVisited <= 0 || budget.remainingSkipped <= 0 || remainingMatches <= 0) break;
       if (!(root instanceof Element) || hasExcludedOrHiddenAncestor(root, ignoredSelector)) continue;
       if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR) && LEAF_ARTICLE_BLOCK_TAGS.has(root.localName)) {
-        if (isVisibleLeafOrContents(root, ignoredSelector, { ancestorsVerified: true })) {
+        if (isVisibleLeafOrContents(root, ignoredSelector, { ancestorsVerified: true, budget })) {
           remainingMatches -= 1;
           yield root;
         }
@@ -974,18 +983,23 @@
       }
       const matched = [];
       const blockStack = [];
-      if (
-        root.matches(LIVE_ARTICLE_BLOCK_SELECTOR) &&
-        isVisibleLeafOrContents(root, ignoredSelector, { ancestorsVerified: true })
-      ) {
-        const rootEntry = { element: root, hasNestedBlock: false, depth: 0 };
-        matched.push(rootEntry);
-        blockStack.push(rootEntry);
+      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
+        if (isVisibleElement(root)) {
+          const rootEntry = { element: root, hasNestedBlock: false, visible: true, parentEntry: null, depth: 0 };
+          matched.push(rootEntry);
+          blockStack.push(rootEntry);
+        } else {
+          const style = getComputedStyle(root);
+          if (style.display === "contents" || style.visibility === "hidden" || style.visibility === "collapse") {
+            const rootEntry = { element: root, hasNestedBlock: false, visible: false, parentEntry: null, depth: 0 };
+            matched.push(rootEntry);
+            blockStack.push(rootEntry);
+          }
+        }
       }
       const rootFrame = firstFlatChildFrame(root, { preserveOrder: true });
       const frames = rootFrame ? [rootFrame] : [];
-      let skippedSteps = 0;
-      while (frames.length > 0 && remainingVisited > 0 && skippedSteps < 8192) {
+      while (frames.length > 0 && budget.remainingVisited > 0 && budget.remainingSkipped > 0) {
         const frame = frames[frames.length - 1];
         const step = stepFrame(frame);
         if (!step) {
@@ -996,11 +1010,24 @@
           continue;
         }
         if (step.skipped) {
-          skippedSteps += 1;
+          budget.remainingSkipped -= 1;
           continue;
         }
         const node = step.node;
-        remainingVisited -= 1;
+        budget.remainingVisited -= 1;
+        if (node.nodeType === Node.TEXT_NODE) {
+          if (
+            blockStack.length > 0 &&
+            !blockStack[blockStack.length - 1].visible &&
+            node.nodeValue &&
+            node.nodeValue.trim() &&
+            !(frame.visualParent instanceof Element && isHiddenInlineElement(frame.visualParent)) &&
+            !(!frame.isSlottedProjection && isSlottedIntoExcludedOrHidden(node, ignoredSelector))
+          ) {
+            markBlockVisible(blockStack[blockStack.length - 1]);
+          }
+          continue;
+        }
         if (node.nodeType !== Node.ELEMENT_NODE) continue;
         if (
           NON_TEXT_TAGS.has(node.localName) ||
@@ -1010,28 +1037,48 @@
           continue;
         }
         if (node.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
-          if (isVisibleLeafOrContents(node, ignoredSelector, { ancestorsVerified: true })) {
-            if (blockStack.length > 0) {
-              blockStack[blockStack.length - 1].hasNestedBlock = true;
+          const parentEntry = blockStack.length > 0 ? blockStack[blockStack.length - 1] : null;
+          if (LEAF_ARTICLE_BLOCK_TAGS.has(node.localName)) {
+            if (isVisibleLeafOrContents(node, ignoredSelector, { ancestorsVerified: true, budget })) {
+              const entry = { element: node, hasNestedBlock: false, visible: false, parentEntry, depth: frames.length };
+              markBlockVisible(entry);
+              matched.push(entry);
+              continue;
             }
-            const entry = { element: node, hasNestedBlock: false, depth: frames.length };
-            matched.push(entry);
-            if (LEAF_ARTICLE_BLOCK_TAGS.has(node.localName)) continue;
-            const childFrame = firstFlatChildFrame(node, { preserveOrder: true });
-            if (childFrame) {
-              blockStack.push(entry);
-              frames.push(childFrame);
+            if (node.localName === "pre") continue;
+          } else {
+            if (isVisibleElement(node)) {
+              const entry = { element: node, hasNestedBlock: false, visible: false, parentEntry, depth: frames.length };
+              markBlockVisible(entry);
+              matched.push(entry);
+              const childFrame = firstFlatChildFrame(node, { preserveOrder: true });
+              if (childFrame) {
+                blockStack.push(entry);
+                frames.push(childFrame);
+              }
+              continue;
             }
-            continue;
+            const style = getComputedStyle(node);
+            if (style.display === "contents" || style.visibility === "hidden" || style.visibility === "collapse") {
+              const entry = { element: node, hasNestedBlock: false, visible: false, parentEntry, depth: frames.length };
+              matched.push(entry);
+              const childFrame = firstFlatChildFrame(node, { preserveOrder: true });
+              if (childFrame) {
+                blockStack.push(entry);
+                frames.push(childFrame);
+              }
+              continue;
+            }
           }
-          if (node.localName === "pre") continue;
+        } else if (blockStack.length > 0 && !blockStack[blockStack.length - 1].visible && isVisibleElement(node)) {
+          markBlockVisible(blockStack[blockStack.length - 1]);
         }
         const childFrame = firstFlatChildFrame(node, { preserveOrder: true });
         if (childFrame) frames.push(childFrame);
       }
       for (const entry of matched) {
         if (remainingMatches <= 0) break;
-        if (entry.hasNestedBlock) continue;
+        if (entry.hasNestedBlock || !entry.visible) continue;
         remainingMatches -= 1;
         yield entry.element;
       }
@@ -1098,13 +1145,12 @@
     return root && root.host instanceof Element ? root.host : null;
   }
 
-  function hasVisibleRenderedContent(element, excludeSelector = null) {
+  function hasVisibleRenderedContent(element, excludeSelector = null, budget = null) {
     if (!(element instanceof Element)) return false;
-    let visited = 0;
-    let skippedSteps = 0;
+    const activeBudget = budget ?? { remainingVisited: 8192, remainingSkipped: 8192 };
     const rootFrame = firstFlatChildFrame(element, { preserveOrder: false });
     const frames = rootFrame ? [rootFrame] : [];
-    while (frames.length > 0 && visited < 8192 && skippedSteps < 8192) {
+    while (frames.length > 0 && activeBudget.remainingVisited > 0 && activeBudget.remainingSkipped > 0) {
       const frame = frames[frames.length - 1];
       const step = stepFrame(frame);
       if (!step) {
@@ -1112,10 +1158,10 @@
         continue;
       }
       if (step.skipped) {
-        skippedSteps += 1;
+        activeBudget.remainingSkipped -= 1;
         continue;
       }
-      visited += 1;
+      activeBudget.remainingVisited -= 1;
       const node = step.node;
       if (node.nodeType === Node.TEXT_NODE) {
         if (!node.nodeValue || !node.nodeValue.trim()) continue;
@@ -1138,13 +1184,13 @@
     return false;
   }
 
-  function isVisibleLeafOrContents(element, excludeSelector = null, { ancestorsVerified = false } = {}) {
+  function isVisibleLeafOrContents(element, excludeSelector = null, { ancestorsVerified = false, budget = null } = {}) {
     if (!(element instanceof Element) || isSubtreeExcludedOrHidden(element, excludeSelector)) return false;
     if (!ancestorsVerified && hasExcludedOrHiddenAncestor(element, excludeSelector)) return false;
     if (isVisibleElement(element)) return true;
     const style = getComputedStyle(element);
     if (style.display === "contents" || style.visibility === "hidden" || style.visibility === "collapse") {
-      return hasVisibleRenderedContent(element, excludeSelector);
+      return hasVisibleRenderedContent(element, excludeSelector, budget);
     }
     return false;
   }
@@ -2491,7 +2537,7 @@
     node,
     currentCanonicalURL,
     pageAliasURL = null,
-    { inheritedPageURL = null, isPrimaryMainEntity = false } = {},
+    { inheritedPageURL = null, isPrimaryMainEntity = false, hasExplicitPageCanonical = false } = {},
   ) {
     if (!node || typeof node !== "object") return null;
     const explicitGroupURL = extractSchemaURL(node.url);
@@ -2503,9 +2549,12 @@
       (isConflictingSameOriginListing(explicitGroupRel) || explicitGroupRel.variantRelation === "conflict"),
     );
 
+    const rawVariants = Array.isArray(node.hasVariant)
+      ? node.hasVariant
+      : (node.hasVariant && typeof node.hasVariant === "object" ? [node.hasVariant] : []);
+    const variants = rawVariants.filter((each) => each && typeof each === "object");
     let variant = null;
-    if (Array.isArray(node.hasVariant) && node.hasVariant.length > 0) {
-      const variants = node.hasVariant.filter((each) => each && typeof each === "object");
+    if (variants.length > 0) {
       const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
       let hasTargetVariantParam = hasAnyVariantParam(currentParsed);
       const variantRefs = currentCanonicalURL ? [currentCanonicalURL] : [];
@@ -2548,6 +2597,12 @@
           const explicitURL = explicitRaw ? canonicalizeProductURL(explicitRaw) : null;
           const pageIdentityRaw = extractSchemaURL(each.mainEntityOfPage);
           const pageIdentityURL = pageIdentityRaw ? canonicalizeProductURL(pageIdentityRaw) : null;
+          if (
+            (explicitRaw && (!isAllowedPageProductURL(explicitRaw, location.href) || hasProductReferenceConflict(explicitRaw, variantRefs, currentCanonicalURL))) ||
+            (pageIdentityRaw && (!isAllowedPageProductURL(pageIdentityRaw, location.href) || hasProductReferenceConflict(pageIdentityRaw, variantRefs, currentCanonicalURL)))
+          ) {
+            continue;
+          }
           const offerList = Array.isArray(each.offers)
             ? each.offers.filter((entry) => entry && typeof entry === "object")
             : (each.offers && typeof each.offers === "object" ? [each.offers] : []);
@@ -2557,12 +2612,6 @@
             offerURLs.length > 0 &&
             !hasUnlinkedOffer &&
             offerURLs.every((entryURL) => hasProductReferenceConflict(entryURL, variantRefs, currentCanonicalURL));
-          if (
-            (explicitURL && hasProductReferenceConflict(explicitURL, variantRefs, currentCanonicalURL)) ||
-            (pageIdentityURL && hasProductReferenceConflict(pageIdentityURL, variantRefs, currentCanonicalURL))
-          ) {
-            continue;
-          }
           const explicitScore = explicitURL && !hasProductReferenceConflict(explicitURL, [currentCanonicalURL], currentCanonicalURL)
             ? scoreCandidateURLAgainstRefs(
               explicitURL,
@@ -2602,8 +2651,8 @@
           );
           const candidateSpecs = [];
           if (explicitURL) candidateSpecs.push({ candidateURL: explicitURL, sourceRank: 0 });
-          if (bestOfferURL) candidateSpecs.push({ candidateURL: bestOfferURL, sourceRank: 1 });
-          if (pageIdentityURL) candidateSpecs.push({ candidateURL: pageIdentityURL, sourceRank: hasOwnMismatchedExplicitURL ? 3 : 2 });
+          if (bestOfferURL) candidateSpecs.push({ candidateURL: bestOfferURL, sourceRank: hasOwnMismatchedExplicitURL ? 3 : 1 });
+          if (pageIdentityURL) candidateSpecs.push({ candidateURL: pageIdentityURL, sourceRank: hasOwnMismatchedExplicitURL ? 4 : 2 });
           if (candidateSpecs.length === 0) continue;
 
           let bestVariantScore = null;
@@ -2632,7 +2681,23 @@
         variant = scoredVariants[0]?.each ?? null;
       }
       if (!variant && !hasTargetVariantParam) {
-        variant = variants.find((each) => {
+        const matchesVariantRefsPath = (raw) => variantRefs.some((ref) => {
+          const rel = classifyProductURLRelation(raw, ref);
+          return Boolean(
+            rel &&
+            rel.sameOrigin &&
+            rel.samePath &&
+            !isConflictingSameOriginListing(rel) &&
+            rel.hashRelation !== "candidate_omits_root_hash",
+          );
+        });
+        const hasAnchoredGroupPath = Boolean(
+          pageAliasURL ||
+          hasExplicitPageCanonical ||
+          (explicitGroupURL && matchesVariantRefsPath(explicitGroupURL)) ||
+          (groupPageURL && matchesVariantRefsPath(groupPageURL)),
+        );
+        const fallbackCandidates = variants.filter((each) => {
           const explicitRaw = extractSchemaURL(each.url);
           const pageRaw = extractSchemaURL(each.mainEntityOfPage);
           if (
@@ -2655,12 +2720,31 @@
           if (
             offerURLs.length > 0 &&
             !hasUnlinkedOffer &&
-            offerURLs.every((entryURL) => hasProductReferenceConflict(entryURL, variantRefs, currentCanonicalURL))
+            offerURLs.every((entryURL) =>
+              !isAllowedPageProductURL(entryURL, location.href) ||
+              hasProductReferenceConflict(entryURL, variantRefs, currentCanonicalURL),
+            )
           ) {
             return false;
           }
           return true;
-        }) ?? null;
+        });
+        const hasForeignPath = (each) => {
+          const explicitRaw = extractSchemaURL(each.url);
+          const pageRaw = extractSchemaURL(each.mainEntityOfPage);
+          return Boolean(
+            (explicitRaw && !matchesVariantRefsPath(explicitRaw)) ||
+            (pageRaw && !matchesVariantRefsPath(pageRaw)),
+          );
+        };
+        variant = fallbackCandidates.find((each) => !hasForeignPath(each)) ?? null;
+        if (!variant && !hasAnchoredGroupPath) {
+          variant = fallbackCandidates.find((each) => {
+            const explicitRaw = extractSchemaURL(each.url);
+            const pageRaw = extractSchemaURL(each.mainEntityOfPage);
+            return Boolean(explicitRaw && (!pageRaw || matchesVariantRefsPath(pageRaw)));
+          }) ?? null;
+        }
       }
     }
 
@@ -2693,8 +2777,8 @@
       offerReferenceURLs.push(currentCanonicalURL);
     }
     const offer = extractOfferDetails(variant?.offers ?? node.offers, offerReferenceURLs, currentCanonicalURL);
-    const resolvedExplicitURL = explicitEntityURL ?? (variant && !explicitGroupConflicts ? explicitGroupURL : null);
-    const rawURL = explicitEntityURL ?? offer.offerURL ?? (variant && !explicitGroupConflicts ? explicitGroupURL : null) ?? null;
+    const inheritedGroupURL = variant && !explicitEntityURL && !explicitGroupConflicts ? explicitGroupURL : null;
+    const rawURL = explicitEntityURL ?? offer.offerURL ?? inheritedGroupURL ?? null;
     const conflictCheckURL = explicitEntityURL ?? entityPageURL;
     const entityRelation = conflictCheckURL ? classifyProductURLRelation(conflictCheckURL, currentCanonicalURL) : null;
     const entityListingConflict = Boolean(
@@ -2702,7 +2786,10 @@
       isAllowedPageProductURL(conflictCheckURL, location.href) &&
       isConflictingSameOriginListing(entityRelation),
     );
-    const entityVariantConflict = Boolean(entityRelation && entityRelation.sameOrigin && entityRelation.variantRelation === "conflict");
+    const entityVariantConflict = Boolean(
+      (entityRelation && entityRelation.sameOrigin && entityRelation.variantRelation === "conflict") ||
+      (conflictCheckURL && pageAliasURL && hasConflictingVariantParam(conflictCheckURL, pageAliasURL)),
+    );
     const offerVariantConflict = Boolean(offer.offerURL && offerReferenceURLs.some((ref) => hasConflictingVariantParam(offer.offerURL, ref)));
     const rawName = collapsed(variant?.name) || collapsed(node.name);
     const heroImage = extractProductImageValue(variant?.image) ?? extractProductImageValue(node.image);
@@ -2721,7 +2808,8 @@
       heroImage,
       description,
       url: typeof rawURL === "string" ? rawURL : null,
-      explicitURL: typeof resolvedExplicitURL === "string" ? resolvedExplicitURL : null,
+      explicitURL: typeof explicitEntityURL === "string" ? explicitEntityURL : null,
+      groupExplicitURL: typeof inheritedGroupURL === "string" ? inheritedGroupURL : null,
       pageIdentityURL: typeof entityPageURL === "string" ? entityPageURL : null,
       offerURL: offer.offerURL ?? null,
       isPrimaryMainEntity: Boolean(isPrimaryMainEntity),
@@ -2807,11 +2895,11 @@
     const primaryEntityPageById = new Map();
     const foreignEntityIds = new Set();
     let collectVisited = 0;
-    function collectMainEntityIds(value, depth) {
+    function collectMainEntityIds(value, depth, inForeignPage = false, inPageNode = false) {
       if (!value || depth > 8 || collectVisited >= 512 || typeof value !== "object") return;
       collectVisited += 1;
       if (Array.isArray(value)) {
-        for (const item of value) collectMainEntityIds(item, depth + 1);
+        for (const item of value) collectMainEntityIds(item, depth + 1, inForeignPage, inPageNode);
         return;
       }
       if (isItemListSchemaType(value["@type"]) || isProductSchemaType(value["@type"])) {
@@ -2819,7 +2907,9 @@
       }
       if (isPageSchemaType(value["@type"])) {
         const pageURL = extractSchemaURL(value.url ?? value["@id"]);
-        const active = isActivePageWebPageURL(pageURL);
+        const urlActive = isActivePageWebPageURL(pageURL);
+        const pageIsForeign = inForeignPage || !urlActive;
+        const canPromotePrimary = !pageIsForeign && (!inPageNode || Boolean(pageURL));
         const refs = Array.isArray(value.mainEntity) ? value.mainEntity.slice(0, 8) : (value.mainEntity ? [value.mainEntity] : []);
         for (const ref of refs) {
           const rawRefId = typeof ref === "string"
@@ -2828,24 +2918,28 @@
           if (!rawRefId) continue;
           const keyId = canonicalSchemaId(rawRefId, document.baseURI);
           if (!keyId) continue;
-          if (active) {
-            if (!primaryEntityPageById.has(keyId)) {
-              primaryEntityPageById.set(keyId, pageURL ?? null);
-            }
-          } else {
+          if (pageIsForeign) {
             foreignEntityIds.add(keyId);
+          } else if (canPromotePrimary && !primaryEntityPageById.has(keyId)) {
+            primaryEntityPageById.set(keyId, pageURL ?? null);
+          }
+        }
+        for (const [key, child] of Object.entries(value)) {
+          if (key === "itemListElement") continue;
+          if (child && typeof child === "object") {
+            collectMainEntityIds(child, depth + 1, pageIsForeign, true);
           }
         }
         return;
       }
       for (const [key, child] of Object.entries(value)) {
         if (key === "itemListElement") continue;
-        if (child && typeof child === "object") collectMainEntityIds(child, depth + 1);
+        if (child && typeof child === "object") collectMainEntityIds(child, depth + 1, inForeignPage, inPageNode);
       }
     }
     for (const block of parsedBlocks) {
       try {
-        collectMainEntityIds(block, 0);
+        collectMainEntityIds(block, 0, false, false);
       } catch {
         // Ignore malformed JSON-LD structures in unrelated script blocks.
       }
@@ -2855,11 +2949,11 @@
     let sawItemList = false;
     let visited = 0;
 
-    function visit(value, depth, inheritedPageURL = null, isMainEntity = false) {
+    function visit(value, depth, inheritedPageURL = null, isMainEntity = false, inPageNode = false) {
       if (!value || depth > 8 || visited >= 512) return;
       visited += 1;
       if (Array.isArray(value)) {
-        for (const item of value) visit(item, depth + 1, inheritedPageURL, isMainEntity);
+        for (const item of value) visit(item, depth + 1, inheritedPageURL, isMainEntity, inPageNode);
         return;
       }
       if (typeof value !== "object") return;
@@ -2877,13 +2971,15 @@
           normalized = normalizeJsonLdProductNode(value, currentCanonicalURL, pageAliasURL, {
             inheritedPageURL: inheritedPageURL ?? (hasPrimaryIdRef ? primaryEntityPageById.get(nodeId) : null),
             isPrimaryMainEntity: isMainEntity || hasPrimaryIdRef,
+            hasExplicitPageCanonical,
           });
         } catch {
           normalized = null;
         }
         if (isForeignIdReferenced) {
-          const ownOverrideURLs = normalized?.explicitURL
-            ? [normalized.explicitURL]
+          const declaredExplicitURL = normalized?.explicitURL ?? normalized?.groupExplicitURL;
+          const ownOverrideURLs = declaredExplicitURL
+            ? [declaredExplicitURL]
             : [normalized?.offerURL, normalized?.pageIdentityURL].filter(Boolean);
           const hasDirectOwnPageMatch = Boolean(
             normalized &&
@@ -2904,25 +3000,27 @@
         return;
       }
       const isPageNode = isPageSchemaType(value["@type"]);
-      const mainEntityPageURL = isPageNode ? (extractSchemaURL(value.url ?? value["@id"]) ?? inheritedPageURL) : null;
+      const ownPageURL = isPageNode ? extractSchemaURL(value.url ?? value["@id"]) : null;
+      const mainEntityPageURL = isPageNode ? (ownPageURL ?? inheritedPageURL) : null;
       if (isPageNode && !isActivePageWebPageURL(mainEntityPageURL)) {
         return;
       }
+      const canPromoteMainEntity = !inPageNode || Boolean(ownPageURL);
       for (const [key, child] of Object.entries(value)) {
         if (key === "itemListElement") {
           sawItemList = true;
           continue;
         }
         if (child && typeof child === "object") {
-          const isMainEntityProp = isPageNode && key === "mainEntity";
-          visit(child, depth + 1, isMainEntityProp ? mainEntityPageURL : null, isMainEntityProp);
+          const isMainEntityProp = isPageNode && canPromoteMainEntity && key === "mainEntity";
+          visit(child, depth + 1, isMainEntityProp ? mainEntityPageURL : null, isMainEntityProp, inPageNode || isPageNode);
         }
       }
     }
 
     for (const block of parsedBlocks) {
       try {
-        visit(block, 0, null, false);
+        visit(block, 0, null, false, false);
       } catch {
         // Ignore malformed JSON-LD structures so later valid blocks still resolve.
       }
@@ -2939,14 +3037,15 @@
       );
     });
     const isForeignProductEntry = (entry) => {
-      if (entry.explicitURL && !isAllowedPageProductURL(entry.explicitURL, location.href)) {
+      const declaredExplicitURL = entry.explicitURL ?? entry.groupExplicitURL;
+      if (declaredExplicitURL && !isAllowedPageProductURL(declaredExplicitURL, location.href)) {
         return true;
       }
-      if (!entry.explicitURL && entry.pageIdentityURL && !isAllowedPageProductURL(entry.pageIdentityURL, location.href)) {
+      if (!declaredExplicitURL && entry.pageIdentityURL && !isAllowedPageProductURL(entry.pageIdentityURL, location.href)) {
         return true;
       }
       if (hasExplicitPageCanonical) {
-        const allowedOwn = [entry.explicitURL, entry.pageIdentityURL].filter(
+        const allowedOwn = [declaredExplicitURL, entry.pageIdentityURL].filter(
           (raw) => raw && isAllowedPageProductURL(raw, location.href),
         );
         if (allowedOwn.length > 0 && !allowedOwn.some(matchesAcceptedPage)) {
@@ -2960,14 +3059,16 @@
     if (eligibleFound.length === 1) return { product: eligibleFound[0], sawItemList };
 
     const entryCandidates = (entry) => {
+      const ownExplicitURL = entry.explicitURL ?? entry.groupExplicitURL;
       const hasOwnMismatchedExplicitURL = Boolean(
-        entry.explicitURL &&
-        !matchRefs.some((ref) => isEligibleOfferURL(entry.explicitURL, ref)),
+        ownExplicitURL &&
+        !matchRefs.some((ref) => isEligibleOfferURL(ownExplicitURL, ref)),
       );
       const specs = [
         [entry.explicitURL, 0],
-        [entry.offerURL, 1],
-        [entry.pageIdentityURL, hasOwnMismatchedExplicitURL ? 3 : 2],
+        [entry.groupExplicitURL, 1],
+        [entry.offerURL, hasOwnMismatchedExplicitURL ? 4 : 2],
+        [entry.pageIdentityURL, hasOwnMismatchedExplicitURL ? 5 : 3],
       ];
       const byCanonical = new Map();
       for (const [raw, sourceRank] of specs) {
@@ -3316,6 +3417,7 @@
     if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
 
     const primary = jsonLd ?? microdata ?? amazon ?? {};
+    const pageCanonical = pageCanonicalAliasURL(currentCanonical);
     const primaryListingConflict = Boolean(
       primary.hasListingConflict ||
       (primary.url &&
@@ -3329,9 +3431,13 @@
     );
     const primaryVariantConflict = Boolean(
       primary.hasVariantConflict ||
-      (primary.url && hasConflictingVariantParam(primary.url, currentCanonical)),
+      (primary.url && hasConflictingVariantParam(primary.url, currentCanonical)) ||
+      (primary.url && pageCanonical && hasConflictingVariantParam(primary.url, pageCanonical)),
     );
-    const ogVariantConflict = Boolean(og.url && hasConflictingVariantParam(og.url, currentCanonical));
+    const ogVariantConflict = Boolean(
+      (og.url && hasConflictingVariantParam(og.url, currentCanonical)) ||
+      (og.url && pageCanonical && hasConflictingVariantParam(og.url, pageCanonical)),
+    );
     const primaryListing = primaryListingConflict ? {} : primary;
     const ogListing = ogListingConflict ? {} : og;
     const primarySource = (primaryListingConflict || primaryVariantConflict) ? {} : primary;
@@ -3351,15 +3457,15 @@
       ? (primarySource.priceCurrency || (canBorrowOgCurrency ? ogSource.priceCurrency : ""))
       : (hasUsablePriceValue(ogSource.price) ? (ogSource.priceCurrency || "") : "");
     const merged = {
-      name: primaryListing.name || ogListing.name || collapsed(document.title),
-      brand: primaryListing.brand || ogListing.brand || amazon?.brand || "",
+      name: primarySource.name || ogSource.name || primaryListing.name || ogListing.name || collapsed(document.title),
+      brand: primarySource.brand || ogSource.brand || primaryListing.brand || ogListing.brand || amazon?.brand || "",
       price: mergedPrice,
       highPrice: mergedHighPrice,
       priceCurrency: mergedPriceCurrency,
       availability: primarySource.availability || amazon?.availability || "",
       sku: primarySource.sku || "",
       heroImage: primarySource.heroImage || ogSource.heroImage || amazon?.heroImage || null,
-      description: primaryListing.description || ogListing.description || "",
+      description: primarySource.description || ogSource.description || primaryListing.description || ogListing.description || "",
       merchant: ogListing.merchant || amazon?.merchant || "",
     };
 
@@ -3376,13 +3482,13 @@
       const rel = classifyProductURLRelation(raw, currentCanonical);
       if (!rel || isConflictingSameOriginListing(rel)) return false;
       if (!rel.samePath && rel.variantRelation === "conflict") return false;
+      if (pageCanonical && hasConflictingVariantParam(raw, pageCanonical)) return false;
       return true;
     });
     let address = (candidateRawURL ? canonicalizeProductURL(candidateRawURL) : null) ?? currentCanonical;
     const currentParsed = parseURL(currentCanonical);
     const addressParsed = parseURL(address);
     const addressRelation = candidateRawURL ? classifyProductURLRelation(address, currentCanonical) : null;
-    const pageCanonical = pageCanonicalAliasURL(currentCanonical);
     if (
       candidateRawURL &&
       addressParsed &&
@@ -3463,12 +3569,20 @@
       for (const [key, , currentValue] of currentVariantEntries) {
         rebuilt.searchParams.append(key, currentValue);
       }
-      if (addressRelation.variantRelation !== "conflict") {
-        for (const [key, lower, addressValue] of variantEntriesOf(addressParsed)) {
+      const appendMissingVariantEntries = (sourceParsed) => {
+        if (!sourceParsed) return;
+        const addedKeys = [];
+        for (const [key, lower, value] of variantEntriesOf(sourceParsed)) {
           if (emittedVariantKeys.has(lower)) continue;
-          emittedVariantKeys.add(lower);
-          rebuilt.searchParams.append(key, addressValue);
+          rebuilt.searchParams.append(key, value);
+          addedKeys.push(lower);
         }
+        for (const lower of addedKeys) {
+          emittedVariantKeys.add(lower);
+        }
+      };
+      if (addressRelation.variantRelation !== "conflict") {
+        appendMissingVariantEntries(addressParsed);
       }
       if (pageCanonical) {
         const pageCanonicalParsed = parseURL(pageCanonical);
@@ -3481,11 +3595,7 @@
           !isConflictingSameOriginListing(pageCanonicalAddressRel) &&
           pageCanonicalAddressRel.variantRelation !== "conflict"
         ) {
-          for (const [key, lower, canonicalValue] of variantEntriesOf(pageCanonicalParsed)) {
-            if (emittedVariantKeys.has(lower)) continue;
-            emittedVariantKeys.add(lower);
-            rebuilt.searchParams.append(key, canonicalValue);
-          }
+          appendMissingVariantEntries(pageCanonicalParsed);
         }
       }
       if (currentParsed.hash.startsWith("#/") || currentParsed.hash.startsWith("#!/")) {
