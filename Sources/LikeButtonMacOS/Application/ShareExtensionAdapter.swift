@@ -116,9 +116,13 @@ public enum ShareExtensionAdapter: Sendable {
     }
 
     private final class ProviderLoadState<Value: Sendable>: @unchecked Sendable {
+        private struct WeakProgressBox {
+            weak var progress: Progress?
+        }
+
         private struct State {
             var progress: Progress?
-            var cancelledProgresses: [Progress] = []
+            var cancelledProgresses: [WeakProgressBox] = []
             var observations: [NSKeyValueObservation] = []
             var continuation: CheckedContinuation<Value?, Never>?
             var startFinished = false
@@ -129,10 +133,11 @@ public enum ShareExtensionAdapter: Sendable {
 
             mutating func claimForCancellation(_ candidate: Progress?) -> Progress? {
                 guard let candidate else { return nil }
-                if cancelledProgresses.contains(where: { $0 === candidate }) {
+                cancelledProgresses.removeAll { $0.progress == nil }
+                if cancelledProgresses.contains(where: { $0.progress === candidate }) {
                     return nil
                 }
-                cancelledProgresses.append(candidate)
+                cancelledProgresses.append(WeakProgressBox(progress: candidate))
                 return candidate
             }
         }

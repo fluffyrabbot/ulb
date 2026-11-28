@@ -991,6 +991,119 @@ import UniformTypeIdentifiers
         #expect(lateProgressProvider.progress.isCancelled)
         #expect(lateProgressProvider.progress.cancelCounter.count == 1)
     }
+
+    @Test func cancelledLoadsReleaseProgressAndCancellationHandlerCycle() async throws {
+        final class CancelCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func increment() {
+                lock.lock()
+                value += 1
+                lock.unlock()
+            }
+            var count: Int {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+        }
+        final class CycleSpyProgress: Progress, @unchecked Sendable {
+            private let cancelCounter: CancelCounter
+            init(cancelCounter: CancelCounter) {
+                self.cancelCounter = cancelCounter
+                super.init(parent: nil, userInfo: nil)
+                self.totalUnitCount = 100
+                self.kind = .file
+            }
+            override func cancel() {
+                cancelCounter.increment()
+                super.cancel()
+            }
+        }
+        final class WeakProgressRef: @unchecked Sendable {
+            weak var value: CycleSpyProgress?
+        }
+
+        // Captures the provider completionHandler inside cancellationHandler to exercise the
+        // state -> progress -> cancellationHandler -> state lifetime cycle on timeout and quota paths.
+        final class CycleTestProvider: NSItemProvider, @unchecked Sendable {
+            let weakRef: WeakProgressRef
+            let cancelCounter: CancelCounter
+            let handlerCounter: CancelCounter
+            let exceedsQuota: Bool
+            init(weakRef: WeakProgressRef, cancelCounter: CancelCounter, handlerCounter: CancelCounter, exceedsQuota: Bool) {
+                self.weakRef = weakRef
+                self.cancelCounter = cancelCounter
+                self.handlerCounter = handlerCounter
+                self.exceedsQuota = exceedsQuota
+                super.init()
+            }
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.png.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadFileRepresentation(
+                forTypeIdentifier typeIdentifier: String,
+                completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void
+            ) -> Progress {
+                let progress = CycleSpyProgress(cancelCounter: cancelCounter)
+                let counter = handlerCounter
+                progress.cancellationHandler = {
+                    counter.increment()
+                    _ = completionHandler
+                }
+                weakRef.value = progress
+                if exceedsQuota {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(10)) { [weak progress] in
+                        progress?.totalUnitCount = Int64(ShareExtensionAdapter.maximumImageBytes + 4096)
+                    }
+                }
+                return progress
+            }
+        }
+
+        @MainActor
+        func runCycleLoad(exceedsQuota: Bool) async -> (WeakProgressRef, CancelCounter, CancelCounter) {
+            let weakRef = WeakProgressRef()
+            let cancelCounter = CancelCounter()
+            let handlerCounter = CancelCounter()
+            let item = NSExtensionItem()
+            item.attachments = [CycleTestProvider(
+                weakRef: weakRef,
+                cancelCounter: cancelCounter,
+                handlerCounter: handlerCounter,
+                exceedsQuota: exceedsQuota
+            )]
+            let batch = await ShareExtensionAdapter.stagedPayloads(
+                from: [item],
+                providerLoadTimeout: exceedsQuota ? .seconds(5) : .milliseconds(20)
+            )
+            defer { batch.cleanup() }
+            #expect(batch.payloads.isEmpty)
+            #expect(batch.rejectedCount == 1)
+            #expect(batch.firstRejection == (exceedsQuota ? .payloadTooLarge : .providerTimedOut))
+            return (weakRef, cancelCounter, handlerCounter)
+        }
+
+        let (timeoutWeakRef, timeoutCancelCounter, timeoutHandlerCounter) = await runCycleLoad(exceedsQuota: false)
+        let (quotaWeakRef, quotaCancelCounter, quotaHandlerCounter) = await runCycleLoad(exceedsQuota: true)
+
+        for _ in 0..<50 {
+            if timeoutHandlerCounter.count == 1 && quotaHandlerCounter.count == 1 && timeoutWeakRef.value == nil && quotaWeakRef.value == nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(timeoutCancelCounter.count == 1)
+        #expect(timeoutHandlerCounter.count == 1)
+        #expect(timeoutWeakRef.value == nil)
+        #expect(quotaCancelCounter.count == 1)
+        #expect(quotaHandlerCounter.count == 1)
+        #expect(quotaWeakRef.value == nil)
+    }
 }
 
 private func syncCancelSyncCancelled(_ progress: Progress) -> Bool {
