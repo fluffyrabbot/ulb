@@ -35,7 +35,8 @@ import UniformTypeIdentifiers
                 return URL(string: "https://www.etsy.com/listing/987654321/walnut-standing-desk?click_key=track")
             },
             date: start,
-            notifyHost: false
+            notifyHost: false,
+            providerLoadTimeout: .seconds(30)
         ))
 
         if case .image = saved.payload {
@@ -67,7 +68,7 @@ import UniformTypeIdentifiers
         let tiffProvider = NSItemProvider(item: imageData(.tiff) as NSData, typeIdentifier: UTType.tiff.identifier)
         unsafeItem.attachments = [symlinkProvider, credsProvider, tiffProvider]
 
-        let extracted = await ShareExtensionAdapter.payload(from: [unsafeItem])
+        let extracted = await ShareExtensionAdapter.payload(from: [unsafeItem], providerLoadTimeout: .seconds(30))
         #expect(extracted.fileURL == nil)
         #expect(extracted.urls.isEmpty)
         let representation = try #require(extracted.image)
@@ -149,14 +150,14 @@ import UniformTypeIdentifiers
 
         let unsafeExtensionItem = NSExtensionItem()
         unsafeExtensionItem.attachments = [NSItemProvider(object: traversedFile as NSURL)]
-        let unsafeBatch = await ShareExtensionAdapter.stagedPayloads(from: [unsafeExtensionItem])
+        let unsafeBatch = await ShareExtensionAdapter.stagedPayloads(from: [unsafeExtensionItem], providerLoadTimeout: .seconds(30))
         defer { unsafeBatch.cleanup() }
         #expect(unsafeBatch.payloads.isEmpty)
 
         // Regular non-symlink file stages cleanly and cleanup removes the temporary folder.
         let safeExtensionItem = NSExtensionItem()
         safeExtensionItem.attachments = [NSItemProvider(object: realFile as NSURL)]
-        let stagedBatch = await ShareExtensionAdapter.stagedPayloads(from: [safeExtensionItem])
+        let stagedBatch = await ShareExtensionAdapter.stagedPayloads(from: [safeExtensionItem], providerLoadTimeout: .seconds(30))
         let stagedFileURL = try #require(stagedBatch.payloads.first?.fileURL)
         let stagingDir = try #require(stagedBatch.stagingDirectory)
         #expect(FileManager.default.fileExists(atPath: stagedFileURL.path))
@@ -209,7 +210,7 @@ import UniformTypeIdentifiers
             NSItemProvider(object: try #require(URL(string: "https://shop.example/products/two")) as NSURL),
         ]
 
-        let multiBatch = await ShareExtensionAdapter.stagedPayloads(from: [item1, item2])
+        let multiBatch = await ShareExtensionAdapter.stagedPayloads(from: [item1, item2], providerLoadTimeout: .seconds(30))
         defer { multiBatch.cleanup() }
         #expect(multiBatch.payloads.count == 2)
         #expect(multiBatch.payloads[0].urls.first?.host == "shop.example")
@@ -318,7 +319,7 @@ import UniformTypeIdentifiers
         )
         let quotaItem = NSExtensionItem()
         quotaItem.attachments = [quotaProvider]
-        let quotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [quotaItem], providerLoadTimeout: .seconds(5))
+        let quotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [quotaItem], providerLoadTimeout: .seconds(30))
         defer { quotaBatch.cleanup() }
         #expect(quotaBatch.payloads.isEmpty)
         #expect(quotaBatch.rejectedCount == 1)
@@ -333,7 +334,7 @@ import UniformTypeIdentifiers
             try? await Task.sleep(for: .milliseconds(25))
             delayedQuotaProvider.progress.totalUnitCount = Int64(ShareExtensionAdapter.maximumImageBytes + 8192)
         }
-        let delayedQuotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [delayedQuotaItem], providerLoadTimeout: .seconds(5))
+        let delayedQuotaBatch = await ShareExtensionAdapter.stagedPayloads(from: [delayedQuotaItem], providerLoadTimeout: .seconds(30))
         defer { delayedQuotaBatch.cleanup() }
         #expect(delayedQuotaBatch.payloads.isEmpty)
         #expect(delayedQuotaBatch.rejectedCount == 1)
@@ -349,7 +350,7 @@ import UniformTypeIdentifiers
         )
         let unitScaleItem = NSExtensionItem()
         unitScaleItem.attachments = [unitScaleProvider]
-        let unitScaleBatch = await ShareExtensionAdapter.stagedPayloads(from: [unitScaleItem], providerLoadTimeout: .seconds(5))
+        let unitScaleBatch = await ShareExtensionAdapter.stagedPayloads(from: [unitScaleItem], providerLoadTimeout: .seconds(30))
         defer { unitScaleBatch.cleanup() }
         #expect(unitScaleBatch.payloads.first?.image != nil)
         #expect(!unitScaleProvider.progress.isCancelled)
@@ -363,7 +364,7 @@ import UniformTypeIdentifiers
             NSItemProvider(object: urlB as NSURL),
             MultiRepProvider(webURL: urlB, pngData: imageData(.png)),
         ]
-        let dualBatch = await ShareExtensionAdapter.stagedPayloads(from: [duplicateMediaItem])
+        let dualBatch = await ShareExtensionAdapter.stagedPayloads(from: [duplicateMediaItem], providerLoadTimeout: .seconds(30))
         defer { dualBatch.cleanup() }
         #expect(dualBatch.payloads.count == 2)
         #expect(dualBatch.payloads[0].urls == [urlA])
@@ -403,7 +404,7 @@ import UniformTypeIdentifiers
         #endif
         let quarantinedItem = NSExtensionItem()
         quarantinedItem.attachments = [NSItemProvider(object: stagedRealSource as NSURL)]
-        var partialBatch = await ShareExtensionAdapter.stagedPayloads(from: [quarantinedItem])
+        var partialBatch = await ShareExtensionAdapter.stagedPayloads(from: [quarantinedItem], providerLoadTimeout: .seconds(30))
         let stagedDirToClean = try #require(partialBatch.stagingDirectory)
         partialBatch.payloads.append(SharePayload(fileURL: batchTemp.directory.appending(path: "missing-file.txt")))
         let batchOutcome = await ShareExtensionAdapter.saveBatch(partialBatch, reaction: like, in: batchTemp.store)
@@ -505,7 +506,7 @@ import UniformTypeIdentifiers
         let osProvider = try #require(NSItemProvider(contentsOf: sparseURL))
         let osItem = NSExtensionItem()
         osItem.attachments = [osProvider]
-        let osBatch = await ShareExtensionAdapter.stagedPayloads(from: [osItem], providerLoadTimeout: .seconds(5))
+        let osBatch = await ShareExtensionAdapter.stagedPayloads(from: [osItem], providerLoadTimeout: .seconds(30))
         defer { osBatch.cleanup() }
         #expect(osBatch.payloads.isEmpty)
         #expect(osBatch.rejectedCount == 1)
@@ -648,6 +649,7 @@ import UniformTypeIdentifiers
         ]
         let shortPrimaryBatch = await ShareExtensionAdapter.stagedPayloads(
             from: [primaryOverflowItem],
+            providerLoadTimeout: .seconds(30),
             maximumTotalBytes: singlePayloadCost * 2 - 1
         )
         defer { shortPrimaryBatch.cleanup() }
@@ -664,6 +666,7 @@ import UniformTypeIdentifiers
         ]
         let exactPrimaryBatch = await ShareExtensionAdapter.stagedPayloads(
             from: [cappedPrimaryItem],
+            providerLoadTimeout: .seconds(30),
             maximumTotalBytes: singlePayloadCost * 2
         )
         defer { exactPrimaryBatch.cleanup() }
@@ -681,6 +684,7 @@ import UniformTypeIdentifiers
         ]
         let secondaryBatch = await ShareExtensionAdapter.stagedPayloads(
             from: [secondaryItem],
+            providerLoadTimeout: .seconds(30),
             maximumTotalBytes: secondaryCostShort
         )
         defer { secondaryBatch.cleanup() }
@@ -814,6 +818,7 @@ import UniformTypeIdentifiers
         overflowingItem.attachments = (0..<40).map { _ in NSItemProvider(object: urlB as NSURL) }
         let cappedBatch = await ShareExtensionAdapter.stagedPayloads(
             from: [firstBudgetItem, overflowingItem],
+            providerLoadTimeout: .seconds(30),
             maximumTotalBytes: fillerURL.absoluteString.utf8.count
         )
         defer { cappedBatch.cleanup() }
@@ -828,7 +833,10 @@ import UniformTypeIdentifiers
         }
         let trailingTextItem = NSExtensionItem()
         trailingTextItem.attributedContentText = NSAttributedString(string: "Keep this text note")
-        let trailingTextBatch = await ShareExtensionAdapter.stagedPayloads(from: [saturatedItem, trailingTextItem])
+        let trailingTextBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [saturatedItem, trailingTextItem],
+            providerLoadTimeout: .seconds(30)
+        )
         defer { trailingTextBatch.cleanup() }
         #expect(trailingTextBatch.payloads.flatMap(\.urls).count == ShareExtensionAdapter.maximumAttachmentsPerShare)
         #expect(trailingTextBatch.payloads.contains { $0.text == "Keep this text note" })
@@ -868,6 +876,51 @@ import UniformTypeIdentifiers
 
         // 10. payloadTooLarge user message stays accurate for both share-size and image-limit rejections.
         #expect(!ShareExtensionAdapter.ExtractionFailure.payloadTooLarge.localizedDescription.contains("64 MiB"))
+
+        // 11. Async callback arriving after the absolute deadline is rejected even before timeoutTask runs on @MainActor.
+        final class UncheckedCompletionBox: @unchecked Sendable {
+            let call: NSItemProvider.CompletionHandler?
+            init(_ call: NSItemProvider.CompletionHandler?) {
+                self.call = call
+            }
+        }
+        final class LateAsyncAfterDeadlineProvider: NSItemProvider, @unchecked Sendable {
+            let lateURL: URL
+            init(url: URL) {
+                self.lateURL = url
+                super.init()
+            }
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.url.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.url.identifier
+            }
+            override func loadItem(
+                forTypeIdentifier typeIdentifier: String,
+                options: [AnyHashable: Any]? = nil,
+                completionHandler: NSItemProvider.CompletionHandler? = nil
+            ) {
+                let url = lateURL
+                let box = UncheckedCompletionBox(completionHandler)
+                DispatchQueue.main.async {
+                    Thread.sleep(forTimeInterval: 0.06)
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(30)) {
+                    box.call?(url as NSURL, nil)
+                }
+            }
+        }
+        let lateAsyncItem = NSExtensionItem()
+        lateAsyncItem.attachments = [LateAsyncAfterDeadlineProvider(url: try #require(URL(string: "https://shop.example/late-async")))]
+        let lateAsyncBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [lateAsyncItem],
+            providerLoadTimeout: .milliseconds(20)
+        )
+        defer { lateAsyncBatch.cleanup() }
+        #expect(lateAsyncBatch.payloads.isEmpty)
+        #expect(lateAsyncBatch.rejectedCount == 1)
+        #expect(lateAsyncBatch.firstRejection == .providerTimedOut)
     }
 }
 

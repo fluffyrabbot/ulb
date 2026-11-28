@@ -127,7 +127,12 @@ public enum ShareExtensionAdapter: Sendable {
             var cancelled = false
         }
 
+        private let deadline: ContinuousClock.Instant
         private let lock = OSAllocatedUnfairLock<State>(initialState: State())
+
+        init(deadline: ContinuousClock.Instant) {
+            self.deadline = deadline
+        }
 
         var isInactive: Bool {
             lock.withLock { $0.cancelled || $0.finished }
@@ -197,6 +202,10 @@ public enum ShareExtensionAdapter: Sendable {
         }
 
         func finishStart() {
+            if ContinuousClock.now >= deadline {
+                cancel()
+                return
+            }
             let (observations, continuation, bufferedValue) = lock.withLock {
                 state -> ([NSKeyValueObservation], CheckedContinuation<Value?, Never>?, Value?) in
                 state.startFinished = true
@@ -219,6 +228,10 @@ public enum ShareExtensionAdapter: Sendable {
         }
 
         func complete(_ value: Value?) {
+            if ContinuousClock.now >= deadline {
+                cancel()
+                return
+            }
             let (observations, continuation) = lock.withLock { state -> ([NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
                 guard !state.finished, !state.cancelled else {
                     let activeObservations = state.observations
@@ -1106,9 +1119,9 @@ public enum ShareExtensionAdapter: Sendable {
     ) async -> Value? {
         let remaining = deadline - .now
         guard remaining > .zero else { return nil }
-        let state = ProviderLoadState<Value>()
+        let state = ProviderLoadState<Value>(deadline: deadline)
         let timeoutTask = Task {
-            try? await Task.sleep(for: remaining)
+            try? await Task.sleep(until: deadline, clock: .continuous)
             state.cancel()
         }
         defer { timeoutTask.cancel() }
@@ -1125,9 +1138,6 @@ public enum ShareExtensionAdapter: Sendable {
                     state.attachProgress(progress, fileByteLimit: limit, exceedingValue: exceedingValue)
                 }
                 start(complete, isInactive, attach)
-                if ContinuousClock.now >= deadline {
-                    state.cancel()
-                }
                 state.finishStart()
             }
         } onCancel: {
