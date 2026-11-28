@@ -535,12 +535,16 @@
       }
       close();
     };
+    const onHistoryEntryChange = () => {
+      if (isCheckoutOrPaymentURL(location.href)) close();
+    };
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     window.addEventListener("popstate", close);
     window.addEventListener("hashchange", close);
+    window.navigation?.addEventListener("currententrychange", onHistoryEntryChange);
 
     let disposed = false;
     shown = {
@@ -554,6 +558,7 @@
         window.removeEventListener("resize", close);
         window.removeEventListener("popstate", close);
         window.removeEventListener("hashchange", close);
+        window.navigation?.removeEventListener("currententrychange", onHistoryEntryChange);
         host.remove();
       },
     };

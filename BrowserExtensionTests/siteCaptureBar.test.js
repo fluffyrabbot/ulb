@@ -1190,7 +1190,100 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         }
       });
 
-      await suite.test("SPA checkout navigation closes open capture bar and preserves eBay ?var=, keywords, source, and origin checks", async () => {
+      await suite.test("eBay captures the selected variation even when its listing URL and JSON-LD are stale", async () => {
+        const listing = "https://www.ebay.com/itm/147429127603";
+        const pink = 445783109709;
+        const black = 445783109705;
+        const trackedURL = `${listing}?var=${pink}&mkcid=1&mkrid=711`;
+        const pinkImage = "https://i.ebayimg.com/pink.webp";
+        const blackImage = "https://i.ebayimg.com/black.webp";
+        const variation = (price, outOfStock) => ({
+          binModel: { price: { value: { value: price, currency: "USD" } } },
+          quantity: { outOfStock },
+        });
+        const model = {
+          _type: "VariationViewModel",
+          selectMenus: [{ displayLabel: "Select color", selectedValueId: 4, menuItemValueIds: [4, 0, 2] }],
+          menuItemMap: {
+            4: { valueName: "Clear/Pink", matchingVariationIds: [pink] },
+            0: { valueName: "Clear/Black", matchingVariationIds: [black] },
+            2: { valueName: "Unknown", matchingVariationIds: [pink, black] },
+          },
+          variationsMap: { [pink]: variation(49.99, false), [black]: variation(39.99, true) },
+          menuItemPictureIndexMap: { 4: [0], 0: [1] },
+          selectedVariationId: pink,
+        };
+        await allSites.context.route(trackedURL, (route) => route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><title>Phone Case | eBay</title>
+<script type="application/ld+json">${JSON.stringify({
+            "@type": "Product", name: "Phone Case", url: `${listing}?var=${pink}`,
+            image: pinkImage, sku: "PINK-CASE", brand: { name: "OtterBox" },
+            offers: { "@type": "Offer", price: 49.99, priceCurrency: "USD", availability: "https://schema.org/InStock" },
+          })}</script>
+<script>window.fixture = ${JSON.stringify({ MSKU: model })};</script>
+<h1 id="ebay-title">Phone Case</h1>
+<div class="x-sku">
+  <button class="listbox-button__control" aria-controls="color"><span class="btn__label">Select color:</span></button>
+  <div id="color" role="listbox">
+    <button role="option" data-sku-value-name="Clear/Pink" aria-selected="true">Clear/Pink</button>
+    <button role="option" data-sku-value-name="Clear/Black">Clear/Black</button>
+    <button role="option" data-sku-value-name="Unknown">Unknown</button>
+  </div>
+</div>
+<div class="x-photos-min-view">
+  <div class="ux-image-carousel">
+    <div class="ux-image-carousel-item image active"><img data-zoom-src="${pinkImage}"></div>
+    <div class="ux-image-carousel-item image"><img data-zoom-src="${blackImage}"></div>
+  </div>
+</div>
+<script>document.getElementById('color').addEventListener('click', ({ target }) => {
+  target.parentElement.querySelector('[aria-selected]').removeAttribute('aria-selected');
+  target.setAttribute('aria-selected', 'true');
+});</script>`,
+        }));
+        await page.goto(trackedURL);
+        const initial = await saveProduct("#ebay-title", "$49.99 · OtterBox");
+        assert.equal(initial.url, `${listing}?var=${pink}`);
+        assert.equal(initial.product.sku, "PINK-CASE");
+
+        await page.getByRole("option", { name: "Clear/Black" }).click();
+        assert.equal(page.url(), trackedURL);
+        const changed = await saveProduct("#ebay-title", "$39.99 · eBay");
+        assert.equal(changed.url, `${listing}?var=${black}`);
+        assert.equal(changed.title, "Phone Case — $39.99");
+        assert.deepEqual(changed.media, [{ kind: "image", url: blackImage }]);
+        assert.deepEqual(changed.product, {
+          price: "$39.99", currency: "USD", merchant: "eBay", availability: "Out of stock",
+        });
+
+        await page.getByRole("option", { name: "Unknown" }).click();
+        const unresolved = await saveProduct("#ebay-title", "eBay", "Save link with reaction");
+        assert.equal(unresolved.url, listing);
+        assert.equal(unresolved.product?.price, undefined);
+        assert.equal(unresolved.product?.sku, undefined);
+        assert.equal(unresolved.media, undefined);
+      });
+
+      await suite.test("SPA checkout and cart history changes dismiss the open capture bar without a click", async () => {
+        for (const [navigate, target] of [["pushState", "/checkout"], ["replaceState", "/cart"]]) {
+          await page.goto(shopifyURL);
+          await rightClick(page, "#product-title");
+          await chip("Product").waitFor();
+          const beforeNavigation = (await savesFrom(allSites.worker)).length;
+          const state = await page.evaluate(({ navigate, target }) => {
+            const isOpen = () => Boolean(document.querySelector("[data-universal-like-button-bar]"));
+            history.pushState({}, "", "?variant=41");
+            const openOnProduct = isOpen();
+            history[navigate]({}, "", target);
+            return { openOnProduct, openOnCheckout: isOpen(), path: location.pathname };
+          }, { navigate, target });
+          assert.deepEqual(state, { openOnProduct: true, openOnCheckout: false, path: target });
+          assert.equal((await savesFrom(allSites.worker)).length, beforeNavigation);
+        }
+      });
+
+      await suite.test("Product capture preserves eBay ?var=, keywords, source, and origin checks", async () => {
         const ebayVariantURL = "https://www.ebay.com/itm/vintage-knit/334455667788?var=551234567890&mkcid=1";
         await allSites.context.route(ebayVariantURL, (route) =>
           route.fulfill({
@@ -2041,19 +2134,6 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           location.hash = "#/checkout";
         });
         await waitFor(async () => (await barCount(page)) === 0, "Capture bar to close on hashchange to #/checkout");
-
-        // pushState into /checkout prevents open capture bar from saving on click.
-        await page.goto(shopifyURL);
-        await rightClick(page, "#product-title");
-        await chip("Product").click();
-        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
-        const beforeCheckoutClick = (await savesFrom(allSites.worker)).length;
-        await page.evaluate(() => {
-          history.pushState({}, "", "/checkout");
-        });
-        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
-        await waitFor(async () => (await barCount(page)) === 0, "Capture bar to dismiss without saving after pushState to /checkout");
-        assert.equal((await savesFrom(allSites.worker)).length, beforeCheckoutClick);
 
         // Browser exact currency/multi-variant offers beat partial or conflicting alias offers.
         const currencyConflictURL = "https://shop.example/p/currency-123?variant=blue&currency=EUR";

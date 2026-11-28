@@ -59,6 +59,7 @@
     "psc", "qid", "sr", "sprefix", "crid", "dib", "dib_tag",
     "mkcid", "mkrid", "campid", "toolid", "customid", "click_key", "click_sum", "content-id",
   ]);
+  const EBAY_HOST_PATTERN = /^(?:www\.|m\.)?ebay\.([a-z]{2,3}(?:\.[a-z]{2})?)$/;
   const LEADING_CURRENCY_SYMBOL_PATTERN = /^(?:(?:CA|US|NZ|HK|NT|A|S)\$|CHF(?:\s|\d)|[$€£¥₩₹])/i;
   const STRIP_CURRENCY_PREFIX_PATTERN = /^(?:(?:CA|US|NZ|HK|NT|A|S)\$|CHF(?=\s|\d)|[$€£¥₩₹])\s*/i;
 
@@ -95,7 +96,7 @@
       }
     }
 
-    const ebayMatch = /^(?:www\.|m\.)?ebay\.([a-z]{2,3}(?:\.[a-z]{2})?)$/.exec(host);
+    const ebayMatch = EBAY_HOST_PATTERN.exec(host);
     if (ebayMatch) {
       const ebayItem = /^\/itm\/(?:[^/]+\/)?(\d+)(?:\/|$)/i.exec(url.pathname);
       if (ebayItem) {
@@ -3105,6 +3106,97 @@
     return { name, brand, price, heroImage, availability, merchant: hostDetail(currentCanonicalURL), url: currentCanonicalURL };
   }
 
+  // The visible listbox can change while eBay's URL, purchase links, and JSON-LD
+  // still describe the initial variation. Its inline model maps option names to IDs.
+  function ebayVariationModel() {
+    const marker = /"MSKU"\s*:\s*(?=\{\s*"_type"\s*:\s*"VariationViewModel")/;
+    for (const script of document.scripts) {
+      if (script.hasAttribute("src")) continue;
+      const source = script.textContent;
+      if (source.length > 2_000_000) continue;
+      const match = marker.exec(source);
+      if (!match) continue;
+      const start = match.index + match[0].length;
+      const tokens = /"(?:[^"\\]|\\[\s\S])*"|[{}]/g;
+      tokens.lastIndex = start;
+      let depth = 0;
+      for (let token; (token = tokens.exec(source));) {
+        if (token[0] === "{") depth += 1;
+        if (token[0] === "}") depth -= 1;
+        if (depth !== 0) continue;
+        try {
+          return JSON.parse(source.slice(start, tokens.lastIndex));
+        } catch {
+          break;
+        }
+      }
+    }
+    return null;
+  }
+
+  function selectedEbayVariation(controls, model) {
+    if (!Array.isArray(model?.selectMenus) || controls.length !== model.selectMenus.length) return null;
+    let matchingIds = null;
+    const pictureIndices = new Set();
+    for (const [index, control] of controls.entries()) {
+      const menu = model.selectMenus[index];
+      const label = collapsed(control.querySelector(".btn__label")?.textContent).replace(/\s*:\s*$/, "");
+      if (!label || label !== menu?.displayLabel || !Array.isArray(menu.menuItemValueIds)) return null;
+      const listbox = document.getElementById(control.getAttribute("aria-controls"));
+      const selected = listbox?.querySelectorAll("[role='option'][aria-selected='true'][data-sku-value-name]");
+      if (listbox?.getAttribute("role") !== "listbox" || selected?.length !== 1) return null;
+      const value = selected[0].getAttribute("data-sku-value-name");
+      const optionIds = menu.menuItemValueIds.filter((id) => model.menuItemMap?.[id]?.valueName === value);
+      if (optionIds.length !== 1) return null;
+      const optionId = optionIds[0];
+      const ids = model.menuItemMap[optionId].matchingVariationIds;
+      if (!Array.isArray(ids)) return null;
+      const variationIds = ids.map(String).filter((id) => /^\d{1,15}$/.test(id));
+      matchingIds = new Set(variationIds.filter((id) => !matchingIds || matchingIds.has(id)));
+      const pictureIndex = model.menuItemPictureIndexMap?.[optionId]?.[0];
+      if (Number.isSafeInteger(pictureIndex) && pictureIndex >= 0) pictureIndices.add(pictureIndex);
+    }
+    if (matchingIds?.size !== 1) return null;
+    const [id] = matchingIds;
+    const [pictureIndex] = pictureIndices.size === 1 ? pictureIndices : [];
+    return { id, pictureIndex };
+  }
+
+  function ebayVariationCandidates(canonicalURL) {
+    const address = new URL(canonicalURL);
+    if (!EBAY_HOST_PATTERN.test(address.hostname) || !/^\/itm\/\d+$/.test(address.pathname)) return null;
+    const controls = document.querySelectorAll(".x-sku button.listbox-button__control[aria-controls]");
+    if (!controls.length) return null;
+
+    const model = ebayVariationModel();
+    const selection = selectedEbayVariation(controls, model);
+    const browserIds = address.searchParams.getAll("var");
+    if (selection?.id === String(model?.selectedVariationId) && browserIds.length === 1 && browserIds[0] === selection.id) {
+      return null;
+    }
+
+    // An unresolved selection can still save the listing, with no variant fields.
+    address.searchParams.delete("var");
+    const product = { name: document.querySelector("h1")?.textContent, merchant: "eBay" };
+    if (selection) {
+      address.searchParams.set("var", selection.id);
+      const variation = model.variationsMap?.[selection.id];
+      const price = variation?.binModel?.price?.value;
+      if (Number.isFinite(price?.value) && price.value >= 0 && /^[A-Z]{3}$/.test(price.currency)) {
+        product.price = price.value;
+        product.priceCurrency = price.currency;
+      }
+      const outOfStock = variation?.quantity?.outOfStock;
+      if (typeof outOfStock === "boolean") product.availability = outOfStock ? "Out of stock" : "In stock";
+      if (selection.pictureIndex !== undefined) {
+        const images = document.querySelectorAll(".x-photos-min-view .ux-image-carousel .ux-image-carousel-item.image img");
+        product.heroImage = extractProductImageValue(images[selection.pictureIndex]?.getAttribute("data-zoom-src"));
+      }
+    }
+    const candidate = buildProductCandidate(product, address.href);
+    return candidate ? [candidate] : [];
+  }
+
   function buildProductCandidate(product, address) {
     const name = collapsed(product?.name);
     if (!name || !address || !isWebAddress(address)) return null;
@@ -3187,7 +3279,7 @@
     return scopes;
   }
 
-  /** Recognizes products from hovered Microdata cards, JSON-LD, OpenGraph, and Amazon DOM with zero host permissions. */
+  /** Recognizes products from hovered cards, storefront metadata, and retail DOM with zero host permissions. */
   function productCandidatesAt(path) {
     const currentCanonical = canonicalizeProductURL(location.href);
     if (!currentCanonical) return [];
@@ -3207,6 +3299,9 @@
         if (candidate) return [candidate];
       }
     }
+
+    const ebay = ebayVariationCandidates(currentCanonical);
+    if (ebay) return ebay;
 
     // 2. Page-level JSON-LD, Microdata, OpenGraph, and Amazon DOM signals.
     const { product: jsonLd, sawItemList } = extractJsonLdProduct(currentCanonical);
