@@ -1979,6 +1979,22 @@
     return JSON.stringify([parsed.origin, parsed.pathname, hashRouteOf(parsed), nonVariants, variants]);
   }
 
+  function nonProductReferenceKeys(rawRef) {
+    if (typeof rawRef !== "string" || !rawRef) return [];
+    const exactId = canonicalSchemaId(rawRef, document.baseURI);
+    const keys = [];
+    if (exactId) keys.push(`id:${exactId}`);
+    const webURL = extractSchemaURL(rawRef);
+    if (webURL) {
+      const semKey = semanticProductURLKey(webURL);
+      if (semKey) {
+        const frag = nonRouteFragmentOf(webURL);
+        keys.push(`url:${semKey}::${frag}`);
+      }
+    }
+    return keys;
+  }
+
   function applyBrowserVariantParams(aliasCanonical, currentCanonicalURL) {
     if (!aliasCanonical || !currentCanonicalURL) return aliasCanonical;
     const aliasParsed = parseURL(aliasCanonical);
@@ -2806,17 +2822,27 @@
       if (isProductLikeSchemaType(rawType)) return true;
       return names.some((name) => targetTypeNames.has(name.toLowerCase()));
     };
+    const targetRawURL = extractSchemaURL(targetEntity?.url);
+    const targetURLKey = targetRawURL ? semanticProductURLKey(targetRawURL) : null;
+    const targetRawFragment = nonRouteFragmentOf(targetRawURL);
+    const targetRawPageURL = extractSchemaURL(targetEntity?.mainEntityOfPage);
+    const targetPageURLKey = targetRawPageURL ? semanticProductURLKey(targetRawPageURL) : null;
+    const groupRawURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.url) : null;
+    const groupCanonicalURL = groupRawURL ? canonicalizeProductURL(groupRawURL) : null;
+    const groupURLKey = groupRawURL ? semanticProductURLKey(groupRawURL) : null;
+    const groupRawFragment = nonRouteFragmentOf(groupRawURL);
+    const groupRawPageURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.mainEntityOfPage) : null;
+    const groupPageURLKey = groupRawPageURL ? semanticProductURLKey(groupRawPageURL) : null;
+    const protectedTargetKeys = new Set();
+    if (targetId) protectedTargetKeys.add(`id:${targetId}`);
+    if (groupId) protectedTargetKeys.add(`id:${groupId}`);
+    if (targetURLKey) protectedTargetKeys.add(`url:${targetURLKey}::${targetRawFragment}`);
+    if (groupURLKey) protectedTargetKeys.add(`url:${groupURLKey}::${groupRawFragment}`);
     const isRecordedNonProductEntity = (rawRef) => {
       if (!rawRef || !groupIndex.nonProductTypesById) return false;
-      const exactId = canonicalSchemaId(rawRef, document.baseURI);
-      const frag = nonRouteFragmentOf(rawRef);
-      const keys = [exactId];
-      if (exactId && frag) {
-        const canonicalBase = canonicalizeProductURL(exactId);
-        if (canonicalBase) keys.push(`${canonicalBase}${frag}`);
-      }
-      for (const key of keys) {
-        if (!key || key === targetId || key === groupId || groupIndex.entityById.has(key)) continue;
+      for (const key of nonProductReferenceKeys(rawRef)) {
+        if (protectedTargetKeys.has(key)) continue;
+        if (key.startsWith("id:") && groupIndex.entityById.has(key.slice(3))) continue;
         const recordedTypes = groupIndex.nonProductTypesById.get(key);
         if (!recordedTypes || recordedTypes.size === 0) continue;
         let compatible = false;
@@ -2830,17 +2856,6 @@
       }
       return false;
     };
-    const targetRawURL = extractSchemaURL(targetEntity?.url);
-    const targetURLKey = targetRawURL ? semanticProductURLKey(targetRawURL) : null;
-    const targetRawFragment = nonRouteFragmentOf(targetRawURL);
-    const targetRawPageURL = extractSchemaURL(targetEntity?.mainEntityOfPage);
-    const targetPageURLKey = targetRawPageURL ? semanticProductURLKey(targetRawPageURL) : null;
-    const groupRawURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.url) : null;
-    const groupCanonicalURL = groupRawURL ? canonicalizeProductURL(groupRawURL) : null;
-    const groupURLKey = groupRawURL ? semanticProductURLKey(groupRawURL) : null;
-    const groupRawFragment = nonRouteFragmentOf(groupRawURL);
-    const groupRawPageURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.mainEntityOfPage) : null;
-    const groupPageURLKey = groupRawPageURL ? semanticProductURLKey(groupRawPageURL) : null;
     const groupURLMatchesTarget = Boolean(
       groupCanonicalURL &&
       isAllowedPageProductURL(groupCanonicalURL, location.href) &&
@@ -2906,7 +2921,7 @@
         const totalForId = groupIndex.variantIdCounts.get(itemId) ?? 0;
         const selfCount = targetId === itemId ? 1 : 0;
         if (totalForId > selfCount) return false;
-        if (rawIdFragment && rawIdFragment !== targetRawFragment && rawIdFragment !== groupRawFragment) {
+        if (!targetId && rawIdFragment && rawIdFragment !== targetRawFragment && rawIdFragment !== groupRawFragment) {
           return false;
         }
       }
@@ -3626,44 +3641,46 @@
     const productNodesById = new Map();
     const offerNodesById = new Map();
     const offerCollectBudget = { count: 0, limit: 16384 };
-    const recordNonProductType = (rawId, rawType) => {
-      if (typeof rawId !== "string" || !rawType) return;
+    const nonProductCollectBudget = { count: 0, limit: 16384 };
+    const recordNonProductType = (rawRef, rawType) => {
+      if (typeof rawRef !== "string" || !rawType) return;
       const names = schemaTypeNames(rawType).map((name) => name.toLowerCase());
       if (names.length === 0) return;
-      const exactId = canonicalSchemaId(rawId, document.baseURI);
-      const addForKey = (key) => {
-        if (!key) return;
+      for (const key of nonProductReferenceKeys(rawRef)) {
         let typeSet = nonProductTypesById.get(key);
         if (!typeSet) {
           typeSet = new Set();
           nonProductTypesById.set(key, typeSet);
         }
         for (const name of names) typeSet.add(name);
-      };
-      addForKey(exactId);
-      const frag = nonRouteFragmentOf(rawId);
-      if (exactId && frag) {
-        const canonicalBase = canonicalizeProductURL(exactId);
-        if (canonicalBase) addForKey(`${canonicalBase}${frag}`);
       }
     };
-    function recordNonProductEntityIds(value, depth, budget = offerCollectBudget) {
+    const recordNonProductNode = (value) => {
+      if (
+        !value ||
+        typeof value !== "object" ||
+        !value["@type"] ||
+        isProductLikeSchemaType(value["@type"]) ||
+        isPageSchemaType(value["@type"]) ||
+        isOfferSchemaType(value["@type"]) ||
+        isItemListSchemaType(value["@type"])
+      ) {
+        return;
+      }
+      if (typeof value["@id"] === "string") recordNonProductType(value["@id"], value["@type"]);
+      const rawURL = extractSchemaURL(value.url);
+      if (rawURL) recordNonProductType(rawURL, value["@type"]);
+      const rawMep = extractSchemaURL(value.mainEntityOfPage);
+      if (rawMep) recordNonProductType(rawMep, value["@type"]);
+    };
+    function recordNonProductEntityIds(value, depth, budget = nonProductCollectBudget) {
       if (!value || depth > 32 || budget.count >= budget.limit || typeof value !== "object") return;
       budget.count += 1;
       if (Array.isArray(value)) {
         for (const item of value) recordNonProductEntityIds(item, depth + 1, budget);
         return;
       }
-      if (
-        value["@type"] &&
-        !isProductLikeSchemaType(value["@type"]) &&
-        !isPageSchemaType(value["@type"]) &&
-        !isOfferSchemaType(value["@type"]) &&
-        !isItemListSchemaType(value["@type"]) &&
-        typeof value["@id"] === "string"
-      ) {
-        recordNonProductType(value["@id"], value["@type"]);
-      }
+      recordNonProductNode(value);
       if (value.itemOffered && typeof value.itemOffered === "object") {
         recordNonProductEntityIds(value.itemOffered, depth + 1, budget);
       }
@@ -3688,7 +3705,7 @@
         }
       }
       if (value.itemOffered && typeof value.itemOffered === "object") {
-        recordNonProductEntityIds(value.itemOffered, depth + 1, budget);
+        recordNonProductEntityIds(value.itemOffered, depth + 1, nonProductCollectBudget);
       }
       if (value.offers && typeof value.offers === "object") {
         collectOfferNodes(value.offers, depth + 1, budget);
@@ -3723,7 +3740,7 @@
       const nextInItemList = inItemList || isItemListSchemaType(value["@type"]);
       if (isOfferSchemaType(value["@type"])) {
         if (value.itemOffered && typeof value.itemOffered === "object") {
-          recordNonProductEntityIds(value.itemOffered, depth + 1, offerCollectBudget);
+          recordNonProductEntityIds(value.itemOffered, depth + 1, nonProductCollectBudget);
         }
         if (!inForeignPage && !nextInItemList) {
           if (typeof value["@id"] === "string") {
@@ -3739,13 +3756,11 @@
             collectOfferNodes(value.offers, depth + 1, offerCollectBudget);
           }
         } else if (value.offers && typeof value.offers === "object") {
-          recordNonProductEntityIds(value.offers, depth + 1, offerCollectBudget);
+          recordNonProductEntityIds(value.offers, depth + 1, nonProductCollectBudget);
         }
         return;
       }
-      if (value["@type"] && !isProductLikeSchemaType(value["@type"]) && !isPageSchemaType(value["@type"]) && typeof value["@id"] === "string") {
-        recordNonProductType(value["@id"], value["@type"]);
-      }
+      recordNonProductNode(value);
       if (isProductSchemaType(value["@type"])) {
         if (!inForeignPage && !nextInItemList) {
           if (value.offers && typeof value.offers === "object") {
@@ -3757,9 +3772,11 @@
               if (!variantEntry || typeof variantEntry !== "object" || !variantEntry.offers || typeof variantEntry.offers !== "object") {
                 continue;
               }
-              recordNonProductEntityIds(variantEntry.offers, depth + 1, offerCollectBudget);
               const variantRawURL = extractSchemaURL(variantEntry.url ?? variantEntry.mainEntityOfPage);
-              if (variantRawURL && !isActivePageWebPageURL(variantRawURL)) continue;
+              if (variantRawURL && !isActivePageWebPageURL(variantRawURL)) {
+                recordNonProductEntityIds(variantEntry.offers, depth + 1, nonProductCollectBudget);
+                continue;
+              }
               collectOfferNodes(variantEntry.offers, depth + 1, offerCollectBudget);
             }
           }
@@ -3770,6 +3787,18 @@
                 productId,
                 mergeSchemaNode(productNodesById.get(productId), value, { preferOverride: false, offerNodesById }),
               );
+            }
+          }
+        } else {
+          if (value.offers && typeof value.offers === "object") {
+            recordNonProductEntityIds(value.offers, depth + 1, nonProductCollectBudget);
+          }
+          if (value.hasVariant && typeof value.hasVariant === "object") {
+            const variantEntries = Array.isArray(value.hasVariant) ? value.hasVariant : [value.hasVariant];
+            for (const variantEntry of variantEntries) {
+              if (variantEntry && typeof variantEntry === "object" && variantEntry.offers && typeof variantEntry.offers === "object") {
+                recordNonProductEntityIds(variantEntry.offers, depth + 1, nonProductCollectBudget);
+              }
             }
           }
         }
@@ -3797,6 +3826,7 @@
         for (const [key, child] of Object.entries(value)) {
           if (key === "mainEntity") {
             const items = Array.isArray(child) ? child : [child];
+            for (const item of items) recordNonProductNode(item);
             const hasNonStub = items.some(
               (item) => item && typeof item === "object" && (
                 isProductSchemaType(item["@type"]) ||
@@ -3972,7 +4002,31 @@
       if (entry.pageIdentityURL && !matchesAcceptedPage(entry.pageIdentityURL)) {
         return true;
       }
-      if (hasExplicitPageCanonical && declaredExplicitURL && !matchesAcceptedPage(declaredExplicitURL)) {
+      const explicitURLMatchesSamePathShell = Boolean(
+        declaredExplicitURL &&
+        acceptedPageRefs.some((ref) => {
+          const rel = classifyProductURLRelation(declaredExplicitURL, ref);
+          return Boolean(
+            rel &&
+            rel.sameOrigin &&
+            rel.samePath &&
+            !isConflictingSameOriginListing(rel) &&
+            rel.variantRelation !== "conflict",
+          );
+        }),
+      );
+      const isAnchoredToAcceptedPage = Boolean(
+        (entry.isPrimaryMainEntity || entry.pageIdentityURL) &&
+        (!entry.pageIdentityURL || matchesAcceptedPage(entry.pageIdentityURL)) &&
+        !entry.hasListingConflict &&
+        !entry.hasVariantConflict,
+      );
+      if (
+        hasExplicitPageCanonical &&
+        declaredExplicitURL &&
+        !matchesAcceptedPage(declaredExplicitURL) &&
+        !(isAnchoredToAcceptedPage && explicitURLMatchesSamePathShell)
+      ) {
         return true;
       }
       const offerMatchesCurrentPageForReverseAlias = Boolean(
