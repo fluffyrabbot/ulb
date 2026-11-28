@@ -1922,7 +1922,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
               name: "Conflict Variant Coat",
               brand: "North Loom",
               url: "https://shop.example/products/conflict-coat?variant=red",
-              offers: { "@type": "Offer", url: "https://shop.example/products/conflict-coat?variant=red", price: "99.00", priceCurrency: "USD" },
+              offers: { "@type": "Offer", price: "99.00", priceCurrency: "USD" },
             })}</script>
 <h1 id="cross-conflict-var-title">Conflict Variant Coat</h1>`,
           }),
@@ -2236,6 +2236,30 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         const emptyFirstSaved = await saveProduct("#empty-first-title", "$30.00 · North Loom");
         assert.equal(emptyFirstSaved.product?.price, "$30.00");
 
+        const emptyFirstNoMatchURL = "https://shop.example/products/empty-first-nomatch?variant=&variant=blue";
+        await allSites.context.route(emptyFirstNoMatchURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Empty First No Match Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Empty First No Match Coat",
+              brand: "North Loom",
+              hasVariant: [
+                { "@type": "Product", sku: "RED-ONLY", url: "https://shop.example/products/empty-first-nomatch?variant=red", offers: { "@type": "Offer", price: "10.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="empty-first-nomatch-title">Empty First No Match Coat</h1>`,
+          }),
+        );
+        await page.goto(emptyFirstNoMatchURL);
+        const emptyFirstNoMatchSaved = await saveProduct("#empty-first-nomatch-title", "North Loom");
+        assert.equal(emptyFirstNoMatchSaved.product?.sku, undefined);
+        assert.equal(emptyFirstNoMatchSaved.product?.price, undefined);
+
         const upperVariantAliasURL = "https://shop.example/p/upper-var?Variant=Blue";
         await allSites.context.route(upperVariantAliasURL, (route) =>
           route.fulfill({
@@ -2390,6 +2414,323 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(mixedSlottedSaved.url, mixedSlottedArticleURL);
         assert.match(mixedSlottedSaved.text, /Visible default slot prose/);
         assert.doesNotMatch(mixedSlottedSaved.text, /SLOTTED_PAYWALL_SECRET|Gated Link/);
+
+        // Multi-product JSON-LD on canonical alias page selects the coat matched to link[rel="canonical"] whether sibling is URL-less or named.
+        const multiAliasNullHatURL = "https://shop.example/p/multi-alias-1?variant=blue";
+        await allSites.context.route(multiAliasNullHatURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Alias Coat 1</title>
+<link rel="canonical" href="https://shop.example/products/coat-multi-1?variant=blue">
+<script type="application/ld+json">${JSON.stringify([
+              { "@context": "https://schema.org", "@type": "Product", name: "Coat Multi 1", brand: "North Loom", offers: { "@type": "Offer", url: "https://shop.example/products/coat-multi-1?variant=blue", price: "65.00", priceCurrency: "USD" } },
+              { "@context": "https://schema.org", "@type": "Product", name: "Hat Related 1", brand: "North Loom", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+            ])}</script>
+<h1 id="multi-alias-1-title">Coat Multi 1</h1>`,
+          }),
+        );
+        await page.goto(multiAliasNullHatURL);
+        const multiAlias1Saved = await saveProduct("#multi-alias-1-title", "$65.00 · North Loom");
+        assert.equal(multiAlias1Saved.url, "https://shop.example/products/coat-multi-1?variant=blue");
+        assert.equal(multiAlias1Saved.product?.price, "$65.00");
+
+        const multiAliasNamedHatURL = "https://shop.example/p/multi-alias-2?variant=blue";
+        await allSites.context.route(multiAliasNamedHatURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Alias Coat 2</title>
+<link rel="canonical" href="https://shop.example/products/coat-multi-2?variant=blue">
+<script type="application/ld+json">${JSON.stringify([
+              { "@context": "https://schema.org", "@type": "Product", name: "Coat Multi 2", brand: "North Loom", offers: { "@type": "Offer", url: "https://shop.example/products/coat-multi-2?variant=blue", price: "65.00", priceCurrency: "USD" } },
+              { "@context": "https://schema.org", "@type": "Product", name: "Hat Related 2", brand: "North Loom", url: "https://shop.example/products/hat-multi-2", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+            ])}</script>
+<h1 id="multi-alias-2-title">Coat Multi 2</h1>`,
+          }),
+        );
+        await page.goto(multiAliasNamedHatURL);
+        const multiAlias2Saved = await saveProduct("#multi-alias-2-title", "$65.00 · North Loom");
+        assert.equal(multiAlias2Saved.url, "https://shop.example/products/coat-multi-2?variant=blue");
+        assert.equal(multiAlias2Saved.product?.price, "$65.00");
+
+        // Hashless alias does not veto an exact browser #/ route offer.
+        const hashAliasRequestURL = "https://shop.example/p/hash-alias-123";
+        const hashAliasPageURL = `${hashAliasRequestURL}#/blue`;
+        await allSites.context.route(hashAliasRequestURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Hash Route Alias Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Hash Route Alias Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/hash-coat",
+              offers: { "@type": "Offer", url: hashAliasPageURL, availability: "https://schema.org/InStock", price: "45.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="hash-alias-title">Hash Route Alias Coat</h1>`,
+          }),
+        );
+        await page.goto(hashAliasPageURL);
+        const hashAliasSaved = await saveProduct("#hash-alias-title", "$45.00 · North Loom");
+        assert.equal(hashAliasSaved.url, "https://shop.example/products/hash-coat");
+        assert.equal(hashAliasSaved.product?.price, "$45.00");
+        assert.equal(hashAliasSaved.product?.availability, "In stock");
+
+        // InStock browser-path offer with extra query param beats URL-less OutOfStock offer.
+        const stockRankURL = "https://shop.example/p/stock-rank-123";
+        await allSites.context.route(stockRankURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Stock Rank Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Stock Rank Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/stock-coat",
+              offers: [
+                { "@type": "Offer", availability: "https://schema.org/OutOfStock", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: `${stockRankURL}?warehouse=west`, availability: "https://schema.org/InStock", price: "45.00", priceCurrency: "USD" },
+              ],
+            })}</script>
+<h1 id="stock-rank-title">Stock Rank Coat</h1>`,
+          }),
+        );
+        await page.goto(stockRankURL);
+        const stockRankSaved = await saveProduct("#stock-rank-title", "$45.00 · North Loom");
+        assert.equal(stockRankSaved.product?.price, "$45.00");
+        assert.equal(stockRankSaved.product?.availability, "In stock");
+
+        // Exact-price priceSpecification beats earlier currency-only spec, and OG currency does not relabel differently priced JSON-LD.
+        const specPriorityURL = "https://shop.example/products/spec-priority";
+        await allSites.context.route(specPriorityURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Spec Priority Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Spec Priority Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "100",
+                priceSpecification: [
+                  { "@type": "PriceSpecification", priceCurrency: "EUR" },
+                  { "@type": "UnitPriceSpecification", price: "100", priceCurrency: "USD" },
+                ],
+              },
+            })}</script>
+<h1 id="spec-priority-title">Spec Priority Coat</h1>`,
+          }),
+        );
+        await page.goto(specPriorityURL);
+        const specPrioritySaved = await saveProduct("#spec-priority-title", "$100 · North Loom");
+        assert.equal(specPrioritySaved.product?.price, "$100");
+        assert.equal(specPrioritySaved.product?.currency, "USD");
+
+        const ogCurrencyIsolationURL = "https://shop.example/products/og-currency-isolation";
+        await allSites.context.route(ogCurrencyIsolationURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Currency Coat</title>
+<meta property="og:type" content="product">
+<meta property="product:price:amount" content="80">
+<meta property="product:price:currency" content="EUR">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "OG Currency Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "100",
+                priceSpecification: [{ "@type": "UnitPriceSpecification", price: "80", priceCurrency: "EUR" }],
+              },
+            })}</script>
+<h1 id="og-currency-isolation-title">OG Currency Coat</h1>`,
+          }),
+        );
+        await page.goto(ogCurrencyIsolationURL);
+        const ogCurrencyIsolationSaved = await saveProduct("#og-currency-isolation-title", "100 · North Loom");
+        assert.equal(ogCurrencyIsolationSaved.product?.price, "100");
+        assert.equal(ogCurrencyIsolationSaved.product?.currency, undefined);
+
+        // Nested <slot> with .paywall inner fallback is excluded step-by-step.
+        const nestedSlotURL = "https://shop.example/journal/nested-slot-paywall";
+        const nestedSlotPadding = Array.from({ length: 40 }, (_, index) => `nested${index}`).join(" ");
+        await allSites.context.route(nestedSlotURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Nested Slot Story</title>
+<article id="nested-slot-article">
+  <h1>Nested Slot Story</h1>
+  <p id="nested-slot-p">Public nested slot lead ${nestedSlotPadding} <span id="nested-outer-host"><slot class="paywall" id="nested-inner-slot">EXCLUDED_INNER_FALLBACK</slot></span></p>
+</article>
+<script>
+  const nestedHost = document.getElementById("nested-outer-host");
+  const nestedShadow = nestedHost.attachShadow({ mode: "open" });
+  nestedShadow.innerHTML = '<slot id="nested-outer-slot"></slot>';
+</script>`,
+          }),
+        );
+        await page.goto(nestedSlotURL);
+        await page.locator("#nested-slot-p").scrollIntoViewIfNeeded();
+        await rightClick(page, "#nested-slot-p");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Nested slot article bar to close");
+        const nestedSlotSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.match(nestedSlotSaved.text, /Public nested slot lead/);
+        assert.doesNotMatch(nestedSlotSaved.text, /EXCLUDED_INNER_FALLBACK/);
+
+        // Wide 12,000-child paragraphs and bookmarks stay lazy and fast.
+        const wideDomURL = "https://shop.example/journal/wide-dom";
+        const wideLead = Array.from({ length: 42 }, (_, index) => `wide${index}`).join(" ");
+        await allSites.context.route(wideDomURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Wide DOM Story</title>
+<article id="wide-card">
+  <a id="wide-bookmark" rel="bookmark" href="https://shop.example/articles/wide-bookmark" style="display: contents"><span>Wide Bookmark</span></a>
+  <p id="wide-card-summary">Wide card summary</p>
+</article>
+<article id="wide-article">
+  <h1>Wide DOM Story</h1>
+  <p id="wide-para">Leading visible prose ${wideLead} </p>
+</article>
+<script>
+  const bookmark = document.getElementById("wide-bookmark");
+  const hiddenFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const s = document.createElement("span");
+    s.hidden = true;
+    hiddenFrag.appendChild(s);
+  }
+  bookmark.appendChild(hiddenFrag);
+  const widePara = document.getElementById("wide-para");
+  const visibleFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const s = document.createElement("span");
+    s.textContent = "w";
+    visibleFrag.appendChild(s);
+  }
+  widePara.appendChild(visibleFrag);
+</script>`,
+          }),
+        );
+        await page.goto(wideDomURL);
+        await page.locator("#wide-card-summary").scrollIntoViewIfNeeded();
+        await rightClick(page, "#wide-card-summary");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Wide bookmark bar to close");
+        const wideCardSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(wideCardSaved.url, "https://shop.example/articles/wide-bookmark");
+        assert.equal(wideCardSaved.title, "Wide Bookmark");
+
+        await page.locator("#wide-para").scrollIntoViewIfNeeded();
+        await rightClick(page, "#wide-para");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Wide article bar to close");
+        const wideParaSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.match(wideParaSaved.text, /Leading visible prose/);
+
+        // Reordered query params remain exact Tier 5, ProductGroup picks fullest multi-variant match, and leading empty ?variant= is stripped from aliases.
+        const reorderedBrowserOfferURL = "https://shop.example/p/reordered-q-123?variant=blue&currency=EUR";
+        await allSites.context.route(reorderedBrowserOfferURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Reordered Query Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Reordered Query Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/reordered-q-coat?variant=blue",
+              offers: [
+                { "@type": "Offer", url: "https://shop.example/products/reordered-q-coat?variant=blue", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: "https://shop.example/p/reordered-q-123?currency=EUR&variant=blue", price: "45.00", priceCurrency: "EUR" },
+              ],
+            })}</script>
+<h1 id="reordered-q-title">Reordered Query Coat</h1>`,
+          }),
+        );
+        await page.goto(reorderedBrowserOfferURL);
+        const reorderedBrowserSaved = await saveProduct("#reordered-q-title", "€45.00 · North Loom");
+        assert.equal(reorderedBrowserSaved.product?.price, "€45.00");
+        assert.equal(reorderedBrowserSaved.product?.currency, "EUR");
+
+        const groupMultiVarURL = "https://shop.example/products/group-multi-var?variant=blue&var=small";
+        await allSites.context.route(groupMultiVarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Group Multi Var Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Group Multi Var Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/group-multi-var",
+              hasVariant: [
+                { "@type": "Product", sku: "BLUE-ONLY", url: "https://shop.example/products/group-multi-var?variant=blue", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+                { "@type": "Product", sku: "BLUE-SMALL", url: "https://shop.example/products/group-multi-var?var=small&variant=blue", offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="group-multi-var-title">Group Multi Var Coat</h1>`,
+          }),
+        );
+        await page.goto(groupMultiVarURL);
+        const groupMultiVarSaved = await saveProduct("#group-multi-var-title", "$45.00 · North Loom");
+        assert.equal(groupMultiVarSaved.product?.sku, "BLUE-SMALL");
+        assert.equal(groupMultiVarSaved.product?.price, "$45.00");
+
+        const emptyLeadAliasURL = "https://shop.example/p/empty-lead-alias";
+        await allSites.context.route(emptyLeadAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Empty Lead Alias Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Empty Lead Alias Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/empty-lead-coat?variant=&variant=blue",
+              offers: { "@type": "Offer", url: "https://shop.example/products/empty-lead-coat?variant=blue", price: "55.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="empty-lead-alias-title">Empty Lead Alias Coat</h1>`,
+          }),
+        );
+        await page.goto(emptyLeadAliasURL);
+        const emptyLeadAliasSaved = await saveProduct("#empty-lead-alias-title", "$55.00 · North Loom");
+        assert.equal(emptyLeadAliasSaved.url, "https://shop.example/products/empty-lead-coat?variant=blue");
+        assert.equal(emptyLeadAliasSaved.product?.price, "$55.00");
       });
     } finally {
       await page.close();
