@@ -59,7 +59,8 @@
     "psc", "qid", "sr", "sprefix", "crid", "dib", "dib_tag",
     "mkcid", "mkrid", "campid", "toolid", "customid", "click_key", "click_sum", "content-id",
   ]);
-  const LEADING_CURRENCY_SYMBOL_PATTERN = /^(?:CA\$|A\$|US\$|CHF\s+|[$€£¥₩₹])/i;
+  const LEADING_CURRENCY_SYMBOL_PATTERN = /^(?:(?:CA|US|NZ|HK|NT|A|S)\$|CHF(?:\s|\d)|[$€£¥₩₹])/i;
+  const STRIP_CURRENCY_PREFIX_PATTERN = /^(?:(?:CA|US|NZ|HK|NT|A|S)\$|CHF(?=\s|\d)|[$€£¥₩₹])\s*/i;
 
   const PRODUCT_CURRENCY_SYMBOLS = {
     USD: "$",
@@ -137,7 +138,9 @@
     const code = typeof rawCurrency === "string" ? collapsed(rawCurrency).toUpperCase() : "";
     const formatOne = (value) => {
       if (value === null || value === undefined) return "";
-      const raw = typeof value === "number" ? (Number.isFinite(value) ? String(value) : "") : collapsed(String(value));
+      const raw = typeof value === "number"
+        ? (Number.isFinite(value) ? String(value) : "")
+        : (typeof value === "string" ? collapsed(value) : "");
       if (!raw) return "";
       const hasLeadingSymbol = LEADING_CURRENCY_SYMBOL_PATTERN.test(raw);
       if (hasLeadingSymbol) {
@@ -145,7 +148,7 @@
         const expected = PRODUCT_CURRENCY_SYMBOLS[code];
         if (expected && raw.toUpperCase().startsWith(expected.trim().toUpperCase())) return raw;
       }
-      const stripped = raw.replace(/^(?:CA\$|A\$|US\$|CHF|[$€£¥₩₹])\s*/i, "").replace(/\s+/g, "");
+      const stripped = raw.replace(STRIP_CURRENCY_PREFIX_PATTERN, "").replace(/\s+/g, "");
       const amountMatch = /^(\d[\d,]*(?:\.\d+)?)$/.exec(stripped);
       if (!amountMatch) return raw;
       const amount = amountMatch[1];
@@ -157,7 +160,7 @@
 
     const low = formatOne(rawPrice);
     if (!low) return "";
-    if (rawHighPrice !== null && rawHighPrice !== undefined && String(rawHighPrice).trim() !== "") {
+    if (hasUsablePriceValue(rawHighPrice)) {
       const high = formatOne(rawHighPrice);
       if (high && high !== low) return `${low}–${high}`;
     }
@@ -573,12 +576,76 @@
     return String(value).replace(/["\\]/g, "\\$&");
   }
 
-  function firstFlatChildFrame(element) {
+  function makeFlatChildFrame({
+    list = null,
+    index = 0,
+    cursor = null,
+    tailCursor = null,
+    visualParent = null,
+    isSlottedProjection = false,
+    slotTarget = null,
+    isManualSlot = false,
+    matchedAssigned = false,
+  }) {
+    return {
+      list,
+      index,
+      cursor,
+      tailCursor,
+      pickTail: false,
+      visualParent,
+      isSlottedProjection,
+      slotTarget,
+      isManualSlot,
+      matchedAssigned,
+      matchedNodes: null,
+      lastMatchedNode: null,
+      skippedUnrelated: 0,
+      sparseGapCount: 0,
+    };
+  }
+
+  function firstFlatChildFrame(element, { preserveOrder = true } = {}) {
     if (isSlotElement(element)) {
       const root = element.getRootNode?.();
       const host = root && root.host instanceof Element ? root.host : null;
       if (host) {
-        if (root.slotAssignment !== "manual" && element.name && typeof host.querySelector === "function") {
+        const isManualSlot = root.slotAssignment === "manual";
+        // Manual slot order (slot.assign(B, A)) is defined outside light-DOM sibling order, so
+        // ordered text extraction must read assignedNodes() directly when the host has children.
+        if (isManualSlot && preserveOrder) {
+          if (host.firstChild) {
+            const assigned = element.assignedNodes();
+            if (assigned.length > 0) {
+              return makeFlatChildFrame({
+                list: assigned,
+                visualParent: element,
+                isSlottedProjection: true,
+                isManualSlot: true,
+                matchedAssigned: true,
+              });
+            }
+          }
+          return element.firstChild
+            ? makeFlatChildFrame({ cursor: element.firstChild, visualParent: element, isManualSlot: true })
+            : null;
+        }
+        if (isManualSlot) {
+          if (host.firstChild) {
+            return makeFlatChildFrame({
+              cursor: host.firstChild,
+              tailCursor: host.lastChild,
+              visualParent: element,
+              isSlottedProjection: true,
+              slotTarget: element,
+              isManualSlot: true,
+            });
+          }
+          return element.firstChild
+            ? makeFlatChildFrame({ cursor: element.firstChild, visualParent: element, isManualSlot: true })
+            : null;
+        }
+        if (element.name && typeof host.querySelector === "function") {
           let namedFirst;
           try {
             namedFirst = host.querySelector(`:scope > [slot="${escapeAttributeValue(element.name)}"]`);
@@ -587,51 +654,48 @@
           }
           if (namedFirst === null) {
             return element.firstChild
-              ? { list: null, index: 0, cursor: element.firstChild, visualParent: element, isSlottedProjection: false, slotTarget: null, matchedAssigned: false, skippedUnrelated: 0 }
+              ? makeFlatChildFrame({ cursor: element.firstChild, visualParent: element })
               : null;
           }
           if (namedFirst instanceof Element) {
-            return {
-              list: null,
-              index: 0,
+            return makeFlatChildFrame({
               cursor: namedFirst,
               visualParent: element,
               isSlottedProjection: true,
               slotTarget: element,
-              matchedAssigned: false,
-              skippedUnrelated: 0,
-            };
+            });
           }
         }
         if (host.firstChild) {
-          return {
-            list: null,
-            index: 0,
+          return makeFlatChildFrame({
             cursor: host.firstChild,
             visualParent: element,
             isSlottedProjection: true,
             slotTarget: element,
-            matchedAssigned: false,
-            skippedUnrelated: 0,
-          };
+          });
         }
         return element.firstChild
-          ? { list: null, index: 0, cursor: element.firstChild, visualParent: element, isSlottedProjection: false, slotTarget: null, matchedAssigned: false, skippedUnrelated: 0 }
+          ? makeFlatChildFrame({ cursor: element.firstChild, visualParent: element })
           : null;
       }
       if (root !== document) {
         const assigned = element.assignedNodes();
         if (assigned.length > 0) {
-          return { list: assigned, index: 0, cursor: null, visualParent: element, isSlottedProjection: true, slotTarget: null, matchedAssigned: true, skippedUnrelated: 0 };
+          return makeFlatChildFrame({
+            list: assigned,
+            visualParent: element,
+            isSlottedProjection: true,
+            matchedAssigned: true,
+          });
         }
       }
       return element.firstChild
-        ? { list: null, index: 0, cursor: element.firstChild, visualParent: element, isSlottedProjection: false, slotTarget: null, matchedAssigned: false, skippedUnrelated: 0 }
+        ? makeFlatChildFrame({ cursor: element.firstChild, visualParent: element })
         : null;
     }
     const first = element.shadowRoot ? element.shadowRoot.firstChild : element.firstChild;
     return first
-      ? { list: null, index: 0, cursor: first, visualParent: element, isSlottedProjection: false, slotTarget: null, matchedAssigned: false, skippedUnrelated: 0 }
+      ? makeFlatChildFrame({ cursor: first, visualParent: element })
       : null;
   }
 
@@ -639,41 +703,98 @@
     if (frame.list) {
       return frame.index < frame.list.length ? { node: frame.list[frame.index++], skipped: false } : null;
     }
-    const current = frame.cursor;
+    let current;
+    if (frame.isManualSlot && frame.tailCursor !== null) {
+      if (!frame.cursor) {
+        current = null;
+      } else if (frame.cursor === frame.tailCursor) {
+        current = frame.cursor;
+        frame.cursor = null;
+        frame.tailCursor = null;
+      } else if (!frame.pickTail) {
+        current = frame.cursor;
+        frame.cursor = frame.cursor.nextSibling;
+        frame.pickTail = true;
+        if (!frame.cursor) frame.tailCursor = null;
+      } else {
+        current = frame.tailCursor;
+        frame.tailCursor = frame.tailCursor.previousSibling;
+        frame.pickTail = false;
+        if (!frame.tailCursor) frame.cursor = null;
+      }
+    } else {
+      current = frame.cursor;
+      if (current) frame.cursor = current.nextSibling;
+    }
     if (!current) {
       if (frame.slotTarget && !frame.matchedAssigned && frame.slotTarget.firstChild) {
         const fallback = frame.slotTarget.firstChild;
         frame.cursor = fallback.nextSibling;
+        frame.tailCursor = null;
         frame.slotTarget = null;
         frame.isSlottedProjection = false;
         return { node: fallback, skipped: false };
       }
       return null;
     }
-    frame.cursor = current.nextSibling;
     if (frame.slotTarget) {
       if (current.assignedSlot !== frame.slotTarget) {
         frame.skippedUnrelated += 1;
-        if (!frame.matchedAssigned && frame.skippedUnrelated >= 256) {
+        if (frame.skippedUnrelated === 32) {
+          frame.sparseGapCount += 1;
+        }
+        const skipLimit = frame.isManualSlot ? 2048 : 256;
+        if (frame.skippedUnrelated >= skipLimit || frame.sparseGapCount >= 4) {
           const assigned = frame.slotTarget.assignedNodes();
           if (assigned.length === 0) {
-            const fallback = frame.slotTarget.firstChild;
+            if (!frame.matchedAssigned && frame.slotTarget.firstChild) {
+              const fallback = frame.slotTarget.firstChild;
+              frame.slotTarget = null;
+              frame.isSlottedProjection = false;
+              frame.cursor = fallback.nextSibling;
+              frame.tailCursor = null;
+              return { node: fallback, skipped: false };
+            }
             frame.slotTarget = null;
-            frame.isSlottedProjection = false;
-            if (!fallback) return null;
-            frame.cursor = fallback.nextSibling;
-            return { node: fallback, skipped: false };
+            frame.cursor = null;
+            frame.tailCursor = null;
+            return null;
           }
-          frame.list = assigned;
-          frame.index = 1;
-          frame.cursor = null;
+          if (frame.isManualSlot) {
+            const remaining = frame.matchedNodes ? assigned.filter((node) => !frame.matchedNodes.has(node)) : assigned;
+            frame.slotTarget = null;
+            frame.cursor = null;
+            frame.tailCursor = null;
+            if (remaining.length === 0) return null;
+            frame.list = remaining;
+            frame.index = 1;
+            frame.matchedAssigned = true;
+            return { node: remaining[0], skipped: false };
+          }
+          const lastIndex = frame.lastMatchedNode ? assigned.indexOf(frame.lastMatchedNode) : -1;
+          if (frame.lastMatchedNode && lastIndex < 0) {
+            frame.slotTarget = null;
+            frame.cursor = null;
+            return null;
+          }
+          const resumeIndex = lastIndex + 1;
           frame.slotTarget = null;
+          frame.cursor = null;
+          if (resumeIndex >= assigned.length) return null;
+          frame.list = assigned;
+          frame.index = resumeIndex + 1;
           frame.matchedAssigned = true;
-          return { node: assigned[0], skipped: false };
+          return { node: assigned[resumeIndex], skipped: false };
         }
         return { node: null, skipped: true };
       }
       frame.matchedAssigned = true;
+      frame.skippedUnrelated = 0;
+      frame.lastMatchedNode = current;
+      if (frame.isManualSlot) {
+        if (!frame.matchedNodes) frame.matchedNodes = new Set();
+        frame.matchedNodes.add(current);
+      }
     }
     return { node: current, skipped: false };
   }
@@ -685,7 +806,7 @@
     let inspected = 0;
     let totalLength = 0;
     let endsWithNewline = false;
-    const rootFrame = firstFlatChildFrame(element);
+    const rootFrame = firstFlatChildFrame(element, { preserveOrder: true });
     const frames = rootFrame ? [rootFrame] : [];
 
     while (frames.length > 0 && inspected < 4096) {
@@ -734,7 +855,7 @@
         if (totalLength >= budget) break;
       }
 
-      const childFrame = firstFlatChildFrame(node);
+      const childFrame = firstFlatChildFrame(node, { preserveOrder: true });
       if (childFrame) frames.push(childFrame);
     }
     return parts.join("");
@@ -875,7 +996,7 @@
   function hasVisibleRenderedContent(element, excludeSelector = null) {
     if (!(element instanceof Element)) return false;
     let visited = 0;
-    const rootFrame = firstFlatChildFrame(element);
+    const rootFrame = firstFlatChildFrame(element, { preserveOrder: false });
     const frames = rootFrame ? [rootFrame] : [];
     while (frames.length > 0 && visited < 8192) {
       const frame = frames[frames.length - 1];
@@ -902,7 +1023,7 @@
         continue;
       }
       if (isVisibleElement(node)) return true;
-      const childFrame = firstFlatChildFrame(node);
+      const childFrame = firstFlatChildFrame(node, { preserveOrder: false });
       if (childFrame) frames.push(childFrame);
     }
     return false;
@@ -1416,8 +1537,14 @@
     return "";
   }
 
+  function availabilityTextOf(raw) {
+    if (typeof raw === "string") return raw;
+    if (raw && typeof raw === "object" && typeof raw["@id"] === "string") return raw["@id"];
+    return "";
+  }
+
   function humanizeAvailability(raw) {
-    const text = collapsed(typeof raw === "string" ? raw : "").replace(/^https?:\/\/schema\.org\//i, "");
+    const text = collapsed(availabilityTextOf(raw)).replace(/^https?:\/\/schema\.org\//i, "");
     if (!text) return "";
     const mapped = {
       InStock: "In stock",
@@ -1542,6 +1669,8 @@
 
     const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: true });
     const referenceNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: true });
+    const candidateOrderedNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false });
+    const referenceOrderedNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: false });
     const candidateExactNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
     const referenceExactNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
     let queryConflict = false;
@@ -1556,14 +1685,40 @@
       }
     }
     if (!queryConflict) {
-      for (const [exactKey, exactValues] of candidateExactNonVariants.entries()) {
-        if (
-          LISTING_IDENTITY_QUERY_PARAMS.has(exactKey.toLowerCase()) &&
-          referenceExactNonVariants.has(exactKey) &&
-          !sameValueList(exactValues, referenceExactNonVariants.get(exactKey))
-        ) {
-          queryConflict = true;
-          break;
+      for (const lowerKey of candidateNonVariants.keys()) {
+        if (!LISTING_IDENTITY_QUERY_PARAMS.has(lowerKey) || !referenceNonVariants.has(lowerKey)) continue;
+        let candidateExactCount = 0;
+        let referenceExactCount = 0;
+        let hasSharedExactKey = false;
+        let exactKeysMatch = true;
+        for (const [exactKey, exactValues] of candidateExactNonVariants.entries()) {
+          if (exactKey.toLowerCase() !== lowerKey) continue;
+          candidateExactCount += 1;
+          if (referenceExactNonVariants.has(exactKey)) {
+            hasSharedExactKey = true;
+            if (!sameValueList(exactValues, referenceExactNonVariants.get(exactKey))) {
+              exactKeysMatch = false;
+            }
+          } else {
+            exactKeysMatch = false;
+          }
+        }
+        for (const exactKey of referenceExactNonVariants.keys()) {
+          if (exactKey.toLowerCase() !== lowerKey) continue;
+          referenceExactCount += 1;
+          if (!candidateExactNonVariants.has(exactKey)) {
+            exactKeysMatch = false;
+          }
+        }
+        if (!exactKeysMatch) {
+          if (
+            hasSharedExactKey ||
+            candidateExactCount !== referenceExactCount ||
+            !sameValueList(candidateOrderedNonVariants.get(lowerKey), referenceOrderedNonVariants.get(lowerKey))
+          ) {
+            queryConflict = true;
+            break;
+          }
         }
       }
     }
@@ -1732,18 +1887,22 @@
 
   function samePriceValue(first, second) {
     if (!hasUsablePriceValue(first) || !hasUsablePriceValue(second)) return false;
-    const norm = (value) => collapsed(String(value));
+    const norm = (value) => (typeof value === "number" ? String(value) : (typeof value === "string" ? collapsed(value) : ""));
     const a = norm(first);
     const b = norm(second);
     if (a === b) return true;
-    const stripSymbol = (text) => text.replace(/^(?:CA\$|A\$|US\$|CHF|[$€£¥₩₹])\s*/i, "").replace(/,/g, "");
+    const stripSymbol = (text) => text.replace(STRIP_CURRENCY_PREFIX_PATTERN, "").replace(/,/g, "");
     const aNumText = stripSymbol(a);
     const bNumText = stripSymbol(b);
     return /^\d+(?:\.\d+)?$/.test(aNumText) && /^\d+(?:\.\d+)?$/.test(bNumText) && Number(aNumText) === Number(bNumText);
   }
 
-  const NON_DOLLAR_CURRENCY_CODES = new Set([
-    "EUR", "GBP", "JPY", "CNY", "CHF", "KRW", "INR", "RUB", "TRY", "PLN", "SEK", "NOK", "DKK", "CZK", "HUF", "ILS", "THB", "VND", "ZAR", "AED", "SAR",
+  const DOLLAR_CURRENCY_CODES = new Set([
+    "USD", "CAD", "AUD", "NZD", "HKD", "SGD", "TWD",
+    "MXN", "ARS", "CLP", "COP", "UYU", "CUP", "DOP", "CUC",
+    "BBD", "BMD", "BND", "BSD", "BZD", "FJD", "GYD", "JMD",
+    "KYD", "LRD", "NAD", "SBD", "SRD", "TTD", "XCD", "ZWL",
+    "CVE", "NIO", "SVC", "BRL",
   ]);
 
   function leadingCurrencyFamily(rawPrice) {
@@ -1772,7 +1931,7 @@
     if (!family) return true;
     const code = trimmedCurrency(rawCurrency)?.toUpperCase();
     if (!code) return true;
-    if (family.dollar) return !NON_DOLLAR_CURRENCY_CODES.has(code);
+    if (family.dollar) return DOLLAR_CURRENCY_CODES.has(code);
     return family.exact.includes(code);
   }
 
@@ -1781,8 +1940,8 @@
     const secondFamily = leadingCurrencyFamily(secondPrice);
     if (!firstFamily || !secondFamily) return true;
     if (firstFamily.dollar && secondFamily.dollar) return true;
-    if (firstFamily.dollar) return secondFamily.exact.some((code) => !NON_DOLLAR_CURRENCY_CODES.has(code));
-    if (secondFamily.dollar) return firstFamily.exact.some((code) => !NON_DOLLAR_CURRENCY_CODES.has(code));
+    if (firstFamily.dollar) return secondFamily.exact.some((code) => DOLLAR_CURRENCY_CODES.has(code));
+    if (secondFamily.dollar) return firstFamily.exact.some((code) => DOLLAR_CURRENCY_CODES.has(code));
     return firstFamily.exact.some((code) => secondFamily.exact.includes(code));
   }
 
@@ -1914,6 +2073,22 @@
     return { price, highPrice, priceCurrency };
   }
 
+  function hasProductReferenceConflict(rawURL, references, currentCanonicalURL) {
+    if (!rawURL) return false;
+    return references.some((ref) => {
+      const rel = classifyProductURLRelation(rawURL, ref);
+      if (!rel || !rel.sameOrigin) return false;
+      const refHasHash = Boolean(hashRouteOf(parseURL(ref)));
+      const fatalHashConflict = rel.hashRelation === "conflict" && (ref === currentCanonicalURL || refHasHash);
+      return Boolean(
+        rel.queryConflict ||
+        rel.identityKeyMismatch ||
+        rel.variantRelation === "conflict" ||
+        fatalHashConflict,
+      );
+    });
+  }
+
   function extractOfferDetails(offers, referenceCanonicalURLs, currentCanonicalURL = null) {
     if (!offers) return {};
     const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
@@ -1944,7 +2119,7 @@
     for (let index = 0; index < list.length; index += 1) {
       const offer = list[index];
       const hasPrice = hasUsablePriceValue(extractOfferPriceFields(offer).price);
-      const inStock = /InStock/i.test(String(offer.availability ?? ""));
+      const inStock = /InStock/i.test(availabilityTextOf(offer.availability));
 
       if (typeof offer.url !== "string") {
         scored.push({
@@ -1961,19 +2136,7 @@
         continue;
       }
 
-      const hasGlobalConflict = candidateRefs.some((ref) => {
-        const rel = classifyProductURLRelation(offer.url, ref);
-        if (!rel || !rel.sameOrigin) return false;
-        const refHasHash = Boolean(hashRouteOf(parseURL(ref)));
-        const fatalHashConflict = rel.hashRelation === "conflict" && (ref === activeBrowserURL || refHasHash);
-        return Boolean(
-          rel.queryConflict ||
-          rel.identityKeyMismatch ||
-          rel.variantRelation === "conflict" ||
-          fatalHashConflict,
-        );
-      });
-      if (hasGlobalConflict) continue;
+      if (hasProductReferenceConflict(offer.url, candidateRefs, activeBrowserURL)) continue;
 
       if (refs.length === 0) {
         scored.push({
@@ -2100,15 +2263,74 @@
     return canonical ? applyBrowserVariantParams(canonical, currentCanonicalURL) : null;
   }
 
-  function firstRawOfferURL(rawOffers) {
-    const list = Array.isArray(rawOffers) ? rawOffers : (rawOffers ? [rawOffers] : []);
-    for (const entry of list) {
-      if (entry && typeof entry === "object" && typeof entry.url === "string") {
-        const resolved = extractSchemaURL(entry.url);
-        if (resolved) return resolved;
+  function scoreCandidateURLAgainstRefs(
+    candidateURL,
+    refs,
+    parsedRefs,
+    targetVariants,
+    browserNonVariants,
+    activeBrowserHash,
+    { maxTier = 4 } = {},
+  ) {
+    const candidateParsed = parseURL(candidateURL);
+    if (!candidateParsed) return null;
+    const candidateVariants = paramValueMap(candidateParsed, { onlyVariants: true, sortValues: false });
+    let matchedVariantKeys = 0;
+    for (const [key, targetValues] of targetVariants.entries()) {
+      if (sameValueList(candidateVariants.get(key), targetValues)) {
+        matchedVariantKeys += 1;
       }
     }
-    return null;
+    const matchesAllTargetVariants = targetVariants.size > 0 && matchedVariantKeys === targetVariants.size;
+
+    const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
+    let matchedBrowserNonVariants = 0;
+    for (const [key, browserValues] of browserNonVariants.entries()) {
+      if (sameValueList(candidateNonVariants.get(key), browserValues)) {
+        matchedBrowserNonVariants += 1;
+      }
+    }
+    const matchedBrowserHash = Boolean(activeBrowserHash && hashRouteOf(candidateParsed) === activeBrowserHash);
+
+    let bestTier = 0;
+    let bestRefIndex = refs.length;
+    for (let refIndex = 0; refIndex < refs.length; refIndex += 1) {
+      if (!isEligibleOfferURL(candidateURL, refs[refIndex])) continue;
+      const isExact = areEquivalentProductURLs(candidateParsed, parsedRefs[refIndex]);
+      let tier = maxTier === 5 ? 1 : 0;
+      if (isExact && (targetVariants.size === 0 || matchesAllTargetVariants)) {
+        tier = maxTier;
+      } else if (matchesAllTargetVariants) {
+        tier = maxTier - 1;
+      } else if (matchedVariantKeys > 0) {
+        tier = maxTier - 2;
+      } else if (isExact) {
+        tier = maxTier === 5 ? 2 : 1;
+      }
+      if (tier > bestTier || (tier === bestTier && refIndex < bestRefIndex)) {
+        bestTier = tier;
+        bestRefIndex = refIndex;
+      }
+    }
+
+    if (bestTier <= 0) return null;
+    return {
+      tier: bestTier,
+      matchedVariantKeys,
+      matchedBrowserNonVariants,
+      matchedBrowserHash,
+      refIndex: bestRefIndex,
+    };
+  }
+
+  function compareURLMatchScores(a, b) {
+    if (a.tier !== b.tier) return b.tier - a.tier;
+    if (a.matchedVariantKeys !== b.matchedVariantKeys) return b.matchedVariantKeys - a.matchedVariantKeys;
+    if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
+    if (a.matchedBrowserHash !== b.matchedBrowserHash) return a.matchedBrowserHash ? -1 : 1;
+    if ((a.isPrimaryMainEntity ?? false) !== (b.isPrimaryMainEntity ?? false)) return a.isPrimaryMainEntity ? -1 : 1;
+    if (a.refIndex !== b.refIndex) return a.refIndex - b.refIndex;
+    return a.index - b.index;
   }
 
   function normalizeJsonLdProductNode(
@@ -2152,94 +2374,64 @@
           }
         }
         const browserNonVariants = paramValueMap(currentParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
-        const candidateURLOf = (each) => {
-          const explicit = extractSchemaURL(each.url);
-          if (explicit) return canonicalizeProductURL(explicit);
-          const rawFirstOffer = firstRawOfferURL(each.offers);
-          if (rawFirstOffer) {
-            const bestOffer = Array.isArray(each.offers)
-              ? extractOfferDetails(each.offers, variantRefs, currentCanonicalURL).offerURL
-              : null;
-            return canonicalizeProductURL(bestOffer ?? rawFirstOffer);
-          }
-          const pageIdentity = extractSchemaURL(each.mainEntityOfPage);
-          return pageIdentity ? canonicalizeProductURL(pageIdentity) : null;
-        };
         const scoredVariants = [];
         for (let index = 0; index < variants.length; index += 1) {
           const each = variants[index];
-          const candidateURL = candidateURLOf(each);
-          if (!candidateURL) continue;
-          const candidateParsed = parseURL(candidateURL);
-          if (!candidateParsed) continue;
-          const relBrowser = classifyProductURLRelation(candidateURL, currentCanonicalURL);
+          const explicitRaw = extractSchemaURL(each.url);
+          const explicitURL = explicitRaw ? canonicalizeProductURL(explicitRaw) : null;
+          const pageIdentityRaw = extractSchemaURL(each.mainEntityOfPage);
+          const pageIdentityURL = pageIdentityRaw ? canonicalizeProductURL(pageIdentityRaw) : null;
+          const offerList = Array.isArray(each.offers)
+            ? each.offers.filter((entry) => entry && typeof entry === "object")
+            : (each.offers && typeof each.offers === "object" ? [each.offers] : []);
+          const offerURLs = offerList.map((entry) => extractSchemaURL(entry.url)).filter(Boolean);
+          const hasUnlinkedOffer = offerList.some((entry) => !extractSchemaURL(entry.url));
+          const allOffersConflict =
+            offerURLs.length > 0 &&
+            !hasUnlinkedOffer &&
+            offerURLs.every((entryURL) => hasProductReferenceConflict(entryURL, variantRefs, currentCanonicalURL));
           if (
-            relBrowser &&
-            relBrowser.sameOrigin &&
-            (relBrowser.queryConflict || relBrowser.identityKeyMismatch || relBrowser.variantRelation === "conflict" || relBrowser.hashRelation === "conflict")
+            allOffersConflict ||
+            (explicitURL && hasProductReferenceConflict(explicitURL, variantRefs, currentCanonicalURL)) ||
+            (pageIdentityURL && hasProductReferenceConflict(pageIdentityURL, variantRefs, currentCanonicalURL))
           ) {
             continue;
           }
-
-          const candidateVariants = paramValueMap(candidateParsed, { onlyVariants: true, sortValues: false });
-          let matchedVariantKeys = 0;
-          for (const [key, targetValues] of targetVariants.entries()) {
-            if (sameValueList(candidateVariants.get(key), targetValues)) {
-              matchedVariantKeys += 1;
+          const bestOfferRaw = offerURLs.length > 0
+            ? extractOfferDetails(each.offers, variantRefs, currentCanonicalURL).offerURL
+            : null;
+          const bestOfferURL = bestOfferRaw ? canonicalizeProductURL(bestOfferRaw) : null;
+          const candidateURLs = [];
+          for (const rawCandidate of [explicitURL, bestOfferURL, pageIdentityURL]) {
+            if (rawCandidate && !candidateURLs.includes(rawCandidate)) {
+              candidateURLs.push(rawCandidate);
             }
           }
-          const matchesAllTargetVariants = targetVariants.size > 0 && matchedVariantKeys === targetVariants.size;
+          if (candidateURLs.length === 0) continue;
 
-          const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
-          let matchedBrowserNonVariants = 0;
-          for (const [key, browserValues] of browserNonVariants.entries()) {
-            if (sameValueList(candidateNonVariants.get(key), browserValues)) {
-              matchedBrowserNonVariants += 1;
+          let bestVariantScore = null;
+          for (const candidateURL of candidateURLs) {
+            if (hasProductReferenceConflict(candidateURL, [currentCanonicalURL], currentCanonicalURL)) continue;
+            const score = scoreCandidateURLAgainstRefs(
+              candidateURL,
+              variantRefs,
+              parsedVariantRefs,
+              targetVariants,
+              browserNonVariants,
+              activeBrowserHash,
+              { maxTier: 4 },
+            );
+            if (!score) continue;
+            const entryScore = { each, ...score, index };
+            if (!bestVariantScore || compareURLMatchScores(entryScore, bestVariantScore) < 0) {
+              bestVariantScore = entryScore;
             }
           }
-          const matchedBrowserHash = Boolean(activeBrowserHash && hashRouteOf(candidateParsed) === activeBrowserHash);
-
-          let bestTier = 0;
-          let bestRefIndex = variantRefs.length;
-          for (let refIndex = 0; refIndex < variantRefs.length; refIndex += 1) {
-            if (!isEligibleOfferURL(candidateURL, variantRefs[refIndex])) continue;
-            const isExact = areEquivalentProductURLs(candidateParsed, parsedVariantRefs[refIndex]);
-            let tier = 0;
-            if (isExact && (targetVariants.size === 0 || matchesAllTargetVariants)) {
-              tier = 4;
-            } else if (matchesAllTargetVariants) {
-              tier = 3;
-            } else if (matchedVariantKeys > 0) {
-              tier = 2;
-            } else if (isExact) {
-              tier = 1;
-            }
-            if (tier > bestTier || (tier === bestTier && refIndex < bestRefIndex)) {
-              bestTier = tier;
-              bestRefIndex = refIndex;
-            }
-          }
-
-          if (bestTier > 0) {
-            scoredVariants.push({
-              each,
-              tier: bestTier,
-              matchedVariantKeys,
-              matchedBrowserNonVariants,
-              matchedBrowserHash,
-              refIndex: bestRefIndex,
-              index,
-            });
+          if (bestVariantScore) {
+            scoredVariants.push(bestVariantScore);
           }
         }
-        scoredVariants.sort((a, b) => {
-          if (a.tier !== b.tier) return b.tier - a.tier;
-          if (a.matchedVariantKeys !== b.matchedVariantKeys) return b.matchedVariantKeys - a.matchedVariantKeys;
-          if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
-          if (a.matchedBrowserHash !== b.matchedBrowserHash) return a.matchedBrowserHash ? -1 : 1;
-          if (a.refIndex !== b.refIndex) return a.refIndex - b.refIndex;
-          return a.index - b.index;
-        });
+        scoredVariants.sort(compareURLMatchScores);
         variant = scoredVariants[0]?.each ?? null;
       }
       if (!variant && !hasCurrentVariantParam) {
@@ -2275,7 +2467,7 @@
       offerReferenceURLs.push(currentCanonicalURL);
     }
     const offer = extractOfferDetails(variant?.offers ?? node.offers, offerReferenceURLs, currentCanonicalURL);
-    const rawURL = explicitEntityURL ?? offer.offerURL ?? (variant && !explicitGroupConflicts ? explicitGroupURL : null) ?? entityPageURL ?? null;
+    const rawURL = explicitEntityURL ?? offer.offerURL ?? (variant && !explicitGroupConflicts ? explicitGroupURL : null) ?? null;
     const conflictCheckURL = explicitEntityURL ?? entityPageURL;
     const entityRelation = conflictCheckURL ? classifyProductURLRelation(conflictCheckURL, currentCanonicalURL) : null;
     const entityListingConflict = Boolean(
@@ -2302,11 +2494,22 @@
       heroImage,
       description,
       url: typeof rawURL === "string" ? rawURL : null,
+      pageIdentityURL: typeof entityPageURL === "string" ? entityPageURL : null,
       offerURL: offer.offerURL ?? null,
       isPrimaryMainEntity: Boolean(isPrimaryMainEntity),
       hasVariantConflict: entityVariantConflict || offerVariantConflict,
       hasListingConflict: entityListingConflict,
     };
+  }
+
+  function canonicalSchemaId(rawId, baseURI = document.baseURI) {
+    if (typeof rawId !== "string") return null;
+    const trimmed = collapsed(rawId);
+    if (!trimmed) return null;
+    if (trimmed.startsWith("_:")) return trimmed;
+    const parsed = parseURL(trimmed, baseURI);
+    if (!parsed) return trimmed;
+    return canonicalizeProductURL(parsed.href) ?? parsed.href;
   }
 
   function extractJsonLdProduct(currentCanonicalURL) {
@@ -2343,9 +2546,13 @@
         const pageURL = extractSchemaURL(value.url ?? value["@id"]);
         const refs = Array.isArray(value.mainEntity) ? value.mainEntity.slice(0, 8) : (value.mainEntity ? [value.mainEntity] : []);
         for (const ref of refs) {
-          if (ref && typeof ref === "object" && typeof ref["@id"] === "string" && ref["@id"]) {
-            if (!primaryEntityPageById.has(ref["@id"])) {
-              primaryEntityPageById.set(ref["@id"], pageURL ?? null);
+          const rawRefId = typeof ref === "string"
+            ? ref
+            : (ref && typeof ref === "object" && typeof ref["@id"] === "string" ? ref["@id"] : null);
+          if (!rawRefId) continue;
+          for (const keyId of [canonicalSchemaId(rawRefId, document.baseURI), pageURL ? canonicalSchemaId(rawRefId, pageURL) : null]) {
+            if (keyId && !primaryEntityPageById.has(keyId)) {
+              primaryEntityPageById.set(keyId, pageURL ?? null);
             }
           }
         }
@@ -2355,7 +2562,11 @@
       }
     }
     for (const block of parsedBlocks) {
-      collectMainEntityIds(block, 0);
+      try {
+        collectMainEntityIds(block, 0);
+      } catch {
+        // Ignore malformed JSON-LD structures in unrelated script blocks.
+      }
     }
 
     const pageAliasURL = pageCanonicalAliasURL(currentCanonicalURL);
@@ -2376,12 +2587,22 @@
         return;
       }
       if (isProductSchemaType(value["@type"])) {
-        const nodeId = typeof value["@id"] === "string" && value["@id"] ? value["@id"] : null;
-        const hasPrimaryIdRef = Boolean(nodeId && primaryEntityPageById.has(nodeId));
-        const normalized = normalizeJsonLdProductNode(value, currentCanonicalURL, pageAliasURL, {
-          inheritedPageURL: inheritedPageURL ?? (hasPrimaryIdRef ? primaryEntityPageById.get(nodeId) : null),
-          isPrimaryMainEntity: isMainEntity || hasPrimaryIdRef,
-        });
+        const rawNodeId = typeof value["@id"] === "string" ? value["@id"] : null;
+        const matchedPageEntry = rawNodeId
+          ? [canonicalSchemaId(rawNodeId, document.baseURI), inheritedPageURL ? canonicalSchemaId(rawNodeId, inheritedPageURL) : null]
+            .filter(Boolean)
+            .find((candidateId) => primaryEntityPageById.has(candidateId))
+          : undefined;
+        const hasPrimaryIdRef = matchedPageEntry !== undefined;
+        let normalized = null;
+        try {
+          normalized = normalizeJsonLdProductNode(value, currentCanonicalURL, pageAliasURL, {
+            inheritedPageURL: inheritedPageURL ?? (hasPrimaryIdRef ? primaryEntityPageById.get(matchedPageEntry) : null),
+            isPrimaryMainEntity: isMainEntity || hasPrimaryIdRef,
+          });
+        } catch {
+          normalized = null;
+        }
         if (normalized?.name) found.push(normalized);
         return;
       }
@@ -2400,15 +2621,21 @@
     }
 
     for (const block of parsedBlocks) {
-      visit(block, 0, null, false);
+      try {
+        visit(block, 0, null, false);
+      } catch {
+        // Ignore malformed JSON-LD structures so later valid blocks still resolve.
+      }
     }
 
     if (found.length === 0) return { product: null, sawItemList };
     if (found.length === 1) return { product: found[0], sawItemList };
 
-    const explicitCanonical = (entry) => {
-      if (!entry.url || !isAllowedPageProductURL(entry.url, location.href)) return null;
-      return canonicalizeProductURL(entry.url);
+    const entryIdentityRaw = (entry) => entry.url ?? entry.pageIdentityURL ?? null;
+    const entryCanonical = (entry) => {
+      const raw = entryIdentityRaw(entry);
+      if (!raw || !isAllowedPageProductURL(raw, location.href)) return null;
+      return canonicalizeProductURL(raw);
     };
     const matchRefs = [currentCanonicalURL];
     if (pageAliasURL && !matchRefs.includes(pageAliasURL)) {
@@ -2425,92 +2652,76 @@
     const browserNonVariants = paramValueMap(currentParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
     const activeBrowserHash = currentParsed ? hashRouteOf(currentParsed) : "";
 
+    const validPrimaryMainEntities = found.filter((entry) => {
+      if (!entry.isPrimaryMainEntity || entry.hasListingConflict || entry.hasVariantConflict) return false;
+      const candidate = entryCanonical(entry);
+      return !candidate || !hasProductReferenceConflict(candidate, matchRefs, currentCanonicalURL);
+    });
+    const uniquePrimaryMainEntity = validPrimaryMainEntities.length === 1 ? validPrimaryMainEntities[0] : null;
+
     const scoredEntries = [];
     for (let index = 0; index < found.length; index += 1) {
       const entry = found[index];
-      const candidate = explicitCanonical(entry);
-      if (!candidate) continue;
-      const candidateParsed = parseURL(candidate);
-      if (!candidateParsed) continue;
-      const candidateVariants = paramValueMap(candidateParsed, { onlyVariants: true, sortValues: false });
-      let matchedVariantKeys = 0;
-      for (const [key, targetValues] of targetVariants.entries()) {
-        if (sameValueList(candidateVariants.get(key), targetValues)) {
-          matchedVariantKeys += 1;
-        }
-      }
-      const matchesAllTargetVariants = targetVariants.size > 0 && matchedVariantKeys === targetVariants.size;
-      const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
-      let matchedBrowserNonVariants = 0;
-      for (const [key, browserValues] of browserNonVariants.entries()) {
-        if (sameValueList(candidateNonVariants.get(key), browserValues)) {
-          matchedBrowserNonVariants += 1;
-        }
-      }
-      const matchedBrowserHash = Boolean(activeBrowserHash && hashRouteOf(candidateParsed) === activeBrowserHash);
+      if (entry.hasListingConflict || entry.hasVariantConflict) continue;
+      const rawIdentity = entryIdentityRaw(entry);
+      const candidate = entryCanonical(entry);
+      if (candidate && hasProductReferenceConflict(candidate, matchRefs, currentCanonicalURL)) continue;
 
-      let bestTier = 0;
-      let bestRefIndex = matchRefs.length;
-      for (let refIndex = 0; refIndex < matchRefs.length; refIndex += 1) {
-        if (!isEligibleOfferURL(candidate, matchRefs[refIndex])) continue;
-        const isExact = areEquivalentProductURLs(candidateParsed, parsedMatchRefs[refIndex]);
-        let tier = 1;
-        if (isExact && (targetVariants.size === 0 || matchesAllTargetVariants)) {
-          tier = 5;
-        } else if (matchesAllTargetVariants) {
-          tier = 4;
-        } else if (matchedVariantKeys > 0) {
-          tier = 3;
-        } else if (isExact) {
-          tier = 2;
-        }
-        if (tier > bestTier || (tier === bestTier && refIndex < bestRefIndex)) {
-          bestTier = tier;
-          bestRefIndex = refIndex;
+      if (candidate) {
+        const score = scoreCandidateURLAgainstRefs(
+          candidate,
+          matchRefs,
+          parsedMatchRefs,
+          targetVariants,
+          browserNonVariants,
+          activeBrowserHash,
+          { maxTier: 5 },
+        );
+        if (score) {
+          scoredEntries.push({
+            entry,
+            ...score,
+            isPrimaryMainEntity: entry.isPrimaryMainEntity,
+            index,
+          });
+          continue;
         }
       }
 
-      if (bestTier > 0) {
+      if (
+        entry === uniquePrimaryMainEntity &&
+        (!candidate || isCanonicalPathAlias(rawIdentity, currentCanonicalURL))
+      ) {
         scoredEntries.push({
           entry,
-          tier: bestTier,
-          matchedVariantKeys,
-          matchedBrowserNonVariants,
-          matchedBrowserHash,
-          isPrimaryMainEntity: entry.isPrimaryMainEntity,
-          refIndex: bestRefIndex,
+          tier: 2,
+          matchedVariantKeys: 0,
+          matchedBrowserNonVariants: 0,
+          matchedBrowserHash: false,
+          isPrimaryMainEntity: true,
+          refIndex: matchRefs.length,
           index,
         });
       }
     }
 
     if (scoredEntries.length > 0) {
-      scoredEntries.sort((a, b) => {
-        if (a.tier !== b.tier) return b.tier - a.tier;
-        if (a.matchedVariantKeys !== b.matchedVariantKeys) return b.matchedVariantKeys - a.matchedVariantKeys;
-        if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
-        if (a.matchedBrowserHash !== b.matchedBrowserHash) return a.matchedBrowserHash ? -1 : 1;
-        if (a.isPrimaryMainEntity !== b.isPrimaryMainEntity) return a.isPrimaryMainEntity ? -1 : 1;
-        if (a.refIndex !== b.refIndex) return a.refIndex - b.refIndex;
-        return a.index - b.index;
-      });
+      scoredEntries.sort(compareURLMatchScores);
       return { product: scoredEntries[0].entry, sawItemList };
     }
 
-    const primaryEntities = found.filter((entry) => (
-      entry.isPrimaryMainEntity &&
-      !entry.hasListingConflict &&
-      !entry.hasVariantConflict &&
-      (!explicitCanonical(entry) || isCanonicalPathAlias(entry.url, currentCanonicalURL))
-    ));
-    if (primaryEntities.length === 1) {
-      return { product: primaryEntities[0], sawItemList };
+    if (uniquePrimaryMainEntity) {
+      const primaryCandidate = entryCanonical(uniquePrimaryMainEntity);
+      if (!primaryCandidate || isCanonicalPathAlias(entryIdentityRaw(uniquePrimaryMainEntity), currentCanonicalURL)) {
+        return { product: uniquePrimaryMainEntity, sawItemList };
+      }
     }
 
-    const explicitURLs = found.map(explicitCanonical);
+    const explicitURLs = found.map(entryCanonical);
     const nonNullDistinct = new Set(explicitURLs.filter(Boolean));
     if (nonNullDistinct.size === 0 || (nonNullDistinct.size === 1 && explicitURLs.every(Boolean))) {
-      return { product: found[0], sawItemList };
+      const nonConflicting = found.find((entry) => !entry.hasListingConflict && !entry.hasVariantConflict) ?? found[0];
+      return { product: nonConflicting, sawItemList };
     }
     return { product: null, sawItemList };
   }
@@ -2794,7 +3005,11 @@
     const candidateRawURL = [
       primaryListing.url,
       document.querySelector("link[rel='canonical']")?.getAttribute("href"),
+      primaryListing.pageIdentityURL && isCanonicalPathAlias(primaryListing.pageIdentityURL, currentCanonical)
+        ? primaryListing.pageIdentityURL
+        : null,
       ogListing.url,
+      primaryListing.pageIdentityURL,
     ].find((raw) => {
       if (!raw || !isAllowedPageProductURL(raw, location.href)) return false;
       const rel = classifyProductURLRelation(raw, currentCanonical);
@@ -2840,10 +3055,23 @@
       const confirmedCounts = new Map();
       const confirmParamsFrom = (sourceParsed) => {
         if (!sourceParsed) return;
+        const unmatchedPairs = [];
         for (const [key, value] of sourceParsed.searchParams.entries()) {
           if (VARIANT_QUERY_PARAMS.includes(key.toLowerCase())) continue;
           if (consumePairCount(remainingCurrentCounts, key, value)) {
             incrementPairCount(confirmedCounts, key, value);
+          } else {
+            unmatchedPairs.push([key, value]);
+          }
+        }
+        for (const [key, value] of unmatchedPairs) {
+          const lowerKey = key.toLowerCase();
+          for (const currentKey of remainingCurrentCounts.keys()) {
+            if (currentKey.toLowerCase() !== lowerKey) continue;
+            if (consumePairCount(remainingCurrentCounts, currentKey, value)) {
+              incrementPairCount(confirmedCounts, currentKey, value);
+              break;
+            }
           }
         }
       };
