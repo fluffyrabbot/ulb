@@ -118,6 +118,7 @@ public enum ShareExtensionAdapter: Sendable {
     private final class ProviderLoadState<Value: Sendable>: @unchecked Sendable {
         private struct State {
             var progress: Progress?
+            var cancelledProgresses: [Progress] = []
             var observations: [NSKeyValueObservation] = []
             var continuation: CheckedContinuation<Value?, Never>?
             var startFinished = false
@@ -125,6 +126,15 @@ public enum ShareExtensionAdapter: Sendable {
             var pendingResult: Value?
             var finished = false
             var cancelled = false
+
+            mutating func claimForCancellation(_ candidate: Progress?) -> Progress? {
+                guard let candidate else { return nil }
+                if cancelledProgresses.contains(where: { $0 === candidate }) {
+                    return nil
+                }
+                cancelledProgresses.append(candidate)
+                return candidate
+            }
         }
 
         private let deadline: ContinuousClock.Instant
@@ -171,7 +181,7 @@ public enum ShareExtensionAdapter: Sendable {
                 let observations = [totalObs, completedObs, kindObs]
                 let (cancelImmediately, toInvalidate) = lock.withLock { state -> (Progress?, [NSKeyValueObservation]) in
                     if state.cancelled {
-                        return (progress, observations)
+                        return (state.claimForCancellation(progress), observations)
                     }
                     if state.finished {
                         return (nil, observations)
@@ -190,7 +200,7 @@ public enum ShareExtensionAdapter: Sendable {
 
             let cancelImmediately = lock.withLock { state -> Progress? in
                 if state.cancelled {
-                    return progress
+                    return state.claimForCancellation(progress)
                 }
                 if state.finished {
                     return nil
@@ -255,53 +265,61 @@ public enum ShareExtensionAdapter: Sendable {
             continuation?.resume(returning: value)
         }
 
-        func completeImmediately(_ value: Value?) {
-            let (observations, continuation) = lock.withLock { state -> ([NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
-                state.hasPendingResult = false
-                state.pendingResult = nil
-                let activeObservations = state.observations
-                state.observations.removeAll()
-                guard !state.finished else { return (activeObservations, nil) }
-                state.finished = true
-                state.progress = nil
-                let existing = state.continuation
-                state.continuation = nil
-                return (activeObservations, existing)
-            }
-            observations.forEach { $0.invalidate() }
-            continuation?.resume(returning: value)
-        }
-
         func completeExceeding(_ value: Value, cancelling progress: Progress) {
             if ContinuousClock.now >= deadline {
                 cancel(alsoCancelling: progress)
                 return
             }
-            // Claim terminal outcome before cancelling progress so early or synchronous callbacks cannot overwrite it.
-            completeImmediately(value)
-            progress.cancel()
+            // Claim terminal outcome and single cancellation ownership before cancelling progress
+            // so early, synchronous, or concurrent callbacks cannot overwrite outcomes or double-cancel.
+            let (claimedProgress, observations, continuation) = lock.withLock {
+                state -> (Progress?, [NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
+                state.hasPendingResult = false
+                state.pendingResult = nil
+                let activeObservations = state.observations
+                state.observations.removeAll()
+                if state.cancelled {
+                    return (state.claimForCancellation(progress), activeObservations, nil)
+                }
+                if state.finished {
+                    return (nil, activeObservations, nil)
+                }
+                state.finished = true
+                state.progress = nil
+                let existing = state.continuation
+                state.continuation = nil
+                return (state.claimForCancellation(progress), activeObservations, existing)
+            }
+            observations.forEach { $0.invalidate() }
+            continuation?.resume(returning: value)
+            claimedProgress?.cancel()
         }
 
         func cancel(alsoCancelling extraProgress: Progress? = nil) {
-            let (progress, observations, continuation) = lock.withLock { state -> (Progress?, [NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
+            let (toCancel, observations, continuation) = lock.withLock {
+                state -> ([Progress], [NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
                 state.cancelled = true
                 state.hasPendingResult = false
                 state.pendingResult = nil
                 let activeProgress = state.progress
                 state.progress = nil
+                var progresses: [Progress] = []
+                if let claimedActive = state.claimForCancellation(activeProgress) {
+                    progresses.append(claimedActive)
+                }
+                if let claimedExtra = state.claimForCancellation(extraProgress) {
+                    progresses.append(claimedExtra)
+                }
                 let activeObservations = state.observations
                 state.observations.removeAll()
-                guard !state.finished else { return (activeProgress, activeObservations, nil) }
+                guard !state.finished else { return (progresses, activeObservations, nil) }
                 state.finished = true
                 let activeContinuation = state.continuation
                 state.continuation = nil
-                return (activeProgress, activeObservations, activeContinuation)
+                return (progresses, activeObservations, activeContinuation)
             }
             observations.forEach { $0.invalidate() }
-            progress?.cancel()
-            if let extraProgress, extraProgress !== progress {
-                extraProgress.cancel()
-            }
+            toCancel.forEach { $0.cancel() }
             continuation?.resume(returning: nil)
         }
     }

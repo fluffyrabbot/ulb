@@ -922,13 +922,7 @@ import UniformTypeIdentifiers
         #expect(lateAsyncBatch.rejectedCount == 1)
         #expect(lateAsyncBatch.firstRejection == .providerTimedOut)
 
-        // 12. Overdue .file progress arriving after the absolute deadline cancels progress and reports .providerTimedOut.
-        final class UncheckedProgressBox: @unchecked Sendable {
-            let progress: Progress
-            init(_ progress: Progress) {
-                self.progress = progress
-            }
-        }
+        // 12. Overdue .file progress arriving after the absolute deadline cancels progress once and reports .providerTimedOut.
         final class CancelCounter: @unchecked Sendable {
             private let lock = NSLock()
             private var value = 0
@@ -943,15 +937,24 @@ import UniformTypeIdentifiers
                 return value
             }
         }
-        final class LateProgressAfterDeadlineProvider: NSItemProvider, @unchecked Sendable {
-            let progress = Progress(totalUnitCount: 0)
+        final class SpyProgress: Progress, @unchecked Sendable {
             let cancelCounter = CancelCounter()
+            override func cancel() {
+                cancelCounter.increment()
+                super.cancel()
+            }
+        }
+        final class UncheckedProgressBox: @unchecked Sendable {
+            let progress: SpyProgress
+            init(_ progress: SpyProgress) {
+                self.progress = progress
+            }
+        }
+        final class LateProgressAfterDeadlineProvider: NSItemProvider, @unchecked Sendable {
+            let progress = SpyProgress()
             override init() {
+                progress.totalUnitCount = 0
                 progress.kind = .file
-                let counter = cancelCounter
-                progress.cancellationHandler = {
-                    counter.increment()
-                }
                 super.init()
             }
             override var registeredTypeIdentifiers: [String] {
@@ -986,7 +989,7 @@ import UniformTypeIdentifiers
         #expect(lateProgressBatch.rejectedCount == 1)
         #expect(lateProgressBatch.firstRejection == .providerTimedOut)
         #expect(lateProgressProvider.progress.isCancelled)
-        #expect(lateProgressProvider.cancelCounter.count == 1)
+        #expect(lateProgressProvider.progress.cancelCounter.count == 1)
     }
 }
 
