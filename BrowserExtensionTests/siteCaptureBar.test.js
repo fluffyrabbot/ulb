@@ -11098,13 +11098,20 @@ ${hasCanonical ? `<link rel="canonical" href="${pageURL}">` : ""}
             name: "Coat Group",
             brand: "North Loom",
             url: "https://shop.example/catalog/coat",
+            offers: {
+              "@type": "Offer",
+              "@id": "#blue-offer",
+              price: "45.00",
+              priceCurrency: "USD",
+              itemOffered: { "@id": "#blue" },
+            },
             hasVariant: [
               {
                 "@type": "Product",
                 "@id": "#blue",
                 name: "Blue Coat",
                 sku: "SKU-BLUE",
-                offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { "@id": "#blue" } },
+                offers: "#blue-offer",
               },
             ],
           };
@@ -11133,7 +11140,7 @@ ${hasCanonical ? `<link rel="canonical" href="${pageURL}">` : ""}
           assert.equal(saved.product?.currency, "USD");
         }
 
-        for (const sellerType of ["Restaurant", "Hotel"]) {
+        for (const sellerType of ["Restaurant", "Hotel", "ConvenienceStore"]) {
           for (const [orderSlug, sellerFirst] of [
             ["seller-first", true],
             ["group-first", false],
@@ -11264,6 +11271,551 @@ ${hasCanonical ? `<link rel="canonical" href="${pageURL}">` : ""}
           assert.equal(validSaved.product?.sku, "SKU-BLUE");
           assert.equal(validSaved.product?.price, "$45.00");
           assert.equal(validSaved.product?.currency, "USD");
+        }
+      });
+
+      await suite.test("JSON-LD inline intermediate ProductGroup isolates off-path child offers while preserving valid active-child groups", async () => {
+        for (const field of ["url", "mainEntityOfPage"]) {
+          for (const hasCanonical of [true, false]) {
+            for (const linkMode of ["hasVariant-anon", "hasVariant-id", "isVariantOf-id", "three-level-chain"]) {
+              for (const [orderSlug, redFirst] of [
+                ["red-first", true],
+                ["blue-first", false],
+              ]) {
+                const slug = `${field}-${hasCanonical ? "canon" : "nocanon"}-${linkMode}-${orderSlug}`;
+                const pageURL = `https://shop.example/products/inline-mid-group-${slug}`;
+                let intermediateGroup;
+                let redChild;
+                if (linkMode === "hasVariant-anon") {
+                  intermediateGroup = {
+                    "@type": "ProductGroup",
+                    hasVariant: [{ "@id": "#red-child" }],
+                  };
+                  redChild = {
+                    "@type": "Product",
+                    "@id": "#red-child",
+                    name: "Red Child Coat",
+                    sku: "SKU-RED",
+                    offers: { "@type": "Offer", "@id": "#red-offer", price: "85.00", priceCurrency: "USD" },
+                  };
+                } else if (linkMode === "hasVariant-id") {
+                  intermediateGroup = {
+                    "@type": "ProductGroup",
+                    "@id": "#mid-group",
+                    hasVariant: [{ "@id": "#red-child" }],
+                  };
+                  redChild = {
+                    "@type": "Product",
+                    "@id": "#red-child",
+                    name: "Red Child Coat",
+                    sku: "SKU-RED",
+                    offers: { "@type": "Offer", "@id": "#red-offer", price: "85.00", priceCurrency: "USD" },
+                  };
+                } else if (linkMode === "isVariantOf-id") {
+                  intermediateGroup = {
+                    "@type": "ProductGroup",
+                    "@id": "#mid-group",
+                  };
+                  redChild = {
+                    "@type": "Product",
+                    "@id": "#red-child",
+                    name: "Red Child Coat",
+                    sku: "SKU-RED",
+                    isVariantOf: { "@id": "#mid-group" },
+                    offers: { "@type": "Offer", "@id": "#red-offer", price: "85.00", priceCurrency: "USD" },
+                  };
+                } else {
+                  intermediateGroup = {
+                    "@type": "ProductGroup",
+                    hasVariant: [
+                      {
+                        "@type": "ProductGroup",
+                        hasVariant: [{ "@id": "#red-child" }],
+                      },
+                    ],
+                  };
+                  redChild = {
+                    "@type": "Product",
+                    "@id": "#red-child",
+                    name: "Red Child Coat",
+                    sku: "SKU-RED",
+                    offers: { "@type": "Offer", "@id": "#red-offer", price: "85.00", priceCurrency: "USD" },
+                  };
+                }
+                const redGroup = {
+                  "@type": "ProductGroup",
+                  "@id": "#red-group",
+                  name: "Red Coat Group",
+                  [field]: "https://shop.example/products/red-coat",
+                  hasVariant: [intermediateGroup],
+                };
+                const blueNode = {
+                  "@type": "Product",
+                  name: "Blue Coat",
+                  brand: "North Loom",
+                  sku: "SKU-BLUE",
+                  url: pageURL,
+                  offers: [
+                    { "@id": "#red-offer" },
+                    { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+                  ],
+                };
+                const graph = redFirst ? [redGroup, redChild, blueNode] : [blueNode, redChild, redGroup];
+                await allSites.context.route(pageURL, (route) =>
+                  route.fulfill({
+                    status: 200,
+                    contentType: "text/html; charset=utf-8",
+                    body: `<!doctype html>
+<title>Blue Coat</title>
+${hasCanonical ? `<link rel="canonical" href="${pageURL}">` : ""}
+<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>
+<h1 id="inline-mid-group-${slug}-title">Blue Coat</h1>`,
+                  }),
+                );
+                await page.goto(pageURL);
+                const saved = await saveProduct(`#inline-mid-group-${slug}-title`, "$45.00 · North Loom");
+                assert.equal(saved.url, pageURL);
+                assert.equal(saved.title, "Blue Coat — $45.00");
+                assert.equal(saved.product?.sku, "SKU-BLUE");
+                assert.equal(saved.product?.price, "$45.00");
+                assert.equal(saved.product?.currency, "USD");
+              }
+            }
+          }
+        }
+
+        const nestedActiveBase = "https://shop.example/products/inline-mid-valid-group";
+        const nestedActiveURL = `${nestedActiveBase}?variant=blue`;
+        await allSites.context.route(nestedActiveURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<link rel="canonical" href="${nestedActiveURL}">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/catalog/coat-group",
+                  offers: {
+                    "@type": "Offer",
+                    "@id": "#group-blue-offer",
+                    price: "45.00",
+                    priceCurrency: "USD",
+                    itemOffered: { "@id": "#blue" },
+                  },
+                  hasVariant: [
+                    {
+                      "@type": "ProductGroup",
+                      hasVariant: [{ "@id": "#blue" }],
+                    },
+                  ],
+                },
+                {
+                  "@type": "Product",
+                  "@id": "#blue",
+                  name: "Blue Coat",
+                  brand: "North Loom",
+                  sku: "SKU-BLUE",
+                  url: nestedActiveURL,
+                  offers: "#group-blue-offer",
+                },
+              ],
+            })}</script>
+<h1 id="inline-mid-valid-group-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(nestedActiveURL);
+        const nestedActiveSaved = await saveProduct("#inline-mid-valid-group-title", "$45.00 · North Loom");
+        assert.equal(nestedActiveSaved.url, nestedActiveURL);
+        assert.equal(nestedActiveSaved.title, "Blue Coat — $45.00");
+        assert.equal(nestedActiveSaved.product?.sku, "SKU-BLUE");
+        assert.equal(nestedActiveSaved.product?.price, "$45.00");
+        assert.equal(nestedActiveSaved.product?.currency, "USD");
+      });
+
+      await suite.test("JSON-LD split Service declaration inside inline hasVariant excludes seller makesOffer in either graph order", async () => {
+        for (const serviceType of ["Service", "FinancialProduct"]) {
+          for (const [orderSlug, orgFirst] of [
+            ["org-first", true],
+            ["group-first", false],
+          ]) {
+            const slug = `${serviceType.toLowerCase()}-${orderSlug}`;
+            const base = `https://shop.example/products/hasvariant-split-service-${slug}`;
+            const pageURL = `${base}?variant=blue`;
+            const orgNode = {
+              "@type": "Organization",
+              "@id": "#seller",
+              name: "North Loom Financial",
+              makesOffer: { "@type": "Offer", "@id": "#seller-offer", price: "85.00", priceCurrency: "USD" },
+            };
+            const groupNode = {
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: base,
+              hasVariant: [
+                {
+                  "@type": ["Product", serviceType],
+                  "@id": "#seller",
+                  name: "Protection Add-On",
+                  url: `${base}?variant=protection`,
+                },
+                {
+                  "@type": "Product",
+                  "@id": "#red",
+                  name: "Red Coat",
+                  sku: "SKU-RED",
+                  url: `${base}?variant=red`,
+                },
+                {
+                  "@type": "Product",
+                  "@id": "#blue",
+                  name: "Blue Coat",
+                  sku: "SKU-BLUE",
+                  url: pageURL,
+                  offers: [
+                    { "@id": "#seller-offer" },
+                    { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+                  ],
+                },
+              ],
+            };
+            const graph = orgFirst ? [orgNode, groupNode] : [groupNode, orgNode];
+            await allSites.context.route(pageURL, (route) =>
+              route.fulfill({
+                status: 200,
+                contentType: "text/html; charset=utf-8",
+                body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>
+<h1 id="hasvariant-split-service-${slug}-title">Blue Coat</h1>`,
+              }),
+            );
+            await page.goto(pageURL);
+            const saved = await saveProduct(`#hasvariant-split-service-${slug}-title`, "$45.00 · North Loom");
+            assert.equal(saved.url, pageURL);
+            assert.equal(saved.title, "Blue Coat — $45.00");
+            assert.equal(saved.product?.sku, "SKU-BLUE");
+            assert.equal(saved.product?.price, "$45.00");
+            assert.equal(saved.product?.currency, "USD");
+          }
+        }
+      });
+
+      await suite.test("JSON-LD deep hasVariant truncation fails closed against unverified rejected IDs", async () => {
+        const makeDeepRejectedGroup = (leaf, levels) => {
+          let current = leaf;
+          for (let i = 0; i < levels; i += 1) {
+            current = { "@type": "ProductGroup", hasVariant: [current] };
+          }
+          return current;
+        };
+        for (const [modeSlug, variantQuery, topLevelBad] of [
+          ["plain", "", false],
+          ["variant-param", "?variant=blue", false],
+          ["top-level-offer", "?variant=blue", true],
+        ]) {
+          const base = `https://shop.example/products/deep-hasvariant-trunc-${modeSlug}`;
+          const pageURL = `${base}${variantQuery}`;
+          const deepOther = makeDeepRejectedGroup(
+            { "@type": "Product", "@id": "#bad", name: "Evil Bad Coat", url: "https://evil.example/bad" },
+            17,
+          );
+          const graph = [
+            {
+              "@type": "WebPage",
+              url: `${base}/other`,
+              mainEntity: {
+                "@type": "Product",
+                name: "Other Coat",
+                hasVariant: [deepOther],
+              },
+            },
+            {
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: pageURL,
+              hasVariant: topLevelBad
+                ? [
+                  {
+                    "@type": "Product",
+                    "@id": "#blue",
+                    name: "Blue Coat",
+                    sku: "SKU-BLUE",
+                    url: pageURL,
+                    offers: [
+                      { "@id": "#bad-offer" },
+                      { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+                    ],
+                  },
+                ]
+                : (variantQuery
+                  ? [
+                    {
+                      "@type": "Product",
+                      "@id": "#bad",
+                      name: "Red Coat",
+                      sku: "SKU-RED",
+                      offers: { "@type": "Offer", url: pageURL, price: "85.00", priceCurrency: "USD" },
+                    },
+                    {
+                      "@type": "Product",
+                      "@id": "#blue",
+                      name: "Blue Coat",
+                      sku: "SKU-BLUE",
+                      mainEntityOfPage: pageURL,
+                      offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+                    },
+                  ]
+                  : [
+                    {
+                      "@type": "Product",
+                      "@id": "#bad",
+                      name: "Red Coat",
+                      sku: "SKU-RED",
+                      offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" },
+                    },
+                    {
+                      "@type": "Product",
+                      name: "Blue Coat",
+                      sku: "SKU-BLUE",
+                      offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+                    },
+                  ]),
+            },
+          ];
+          if (topLevelBad) {
+            graph.push({
+              "@type": "Product",
+              "@id": "#bad",
+              name: "Red Coat",
+              sku: "SKU-RED",
+              offers: { "@type": "Offer", "@id": "#bad-offer", price: "85.00", priceCurrency: "USD" },
+            });
+          }
+          await allSites.context.route(pageURL, (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>
+<h1 id="deep-hasvariant-trunc-${modeSlug}-title">Blue Coat</h1>`,
+            }),
+          );
+          await page.goto(pageURL);
+          const saved = await saveProduct(`#deep-hasvariant-trunc-${modeSlug}-title`, "$45.00 · North Loom");
+          assert.equal(saved.url, pageURL);
+          assert.equal(saved.title, "Blue Coat — $45.00");
+          assert.equal(saved.product?.sku, "SKU-BLUE");
+          assert.equal(saved.product?.price, "$45.00");
+          assert.equal(saved.product?.currency, "USD");
+        }
+      });
+
+      await suite.test("JSON-LD malformed % escape and @type: null offer entries cannot unlock sibling offers on canonical hash route", async () => {
+        for (const [kindSlug, buildBadOffer] of [
+          ["bad-pct", (base) => ({ "@type": "Offer", url: `${base}?noise=%ZZ#/blue`, price: "99.00", priceCurrency: "USD" })],
+          ["null-type", (_base, pageURL) => ({ "@type": null, url: pageURL, price: "99.00", priceCurrency: "USD" })],
+        ]) {
+          for (const [orderSlug, redFirst] of [
+            ["red-first", true],
+            ["blue-first", false],
+          ]) {
+            const base = `https://shop.example/products/hash-malformed-${kindSlug}-${orderSlug}`;
+            const pageURL = `${base}#/blue`;
+            const redNode = {
+              "@type": "Product",
+              name: "Red Coat",
+              brand: "North Loom",
+              sku: "SKU-RED",
+              url: base,
+              offers: [
+                buildBadOffer(base, pageURL),
+                { "@type": "Offer", "@id": "#red-offer", price: "85.00", priceCurrency: "USD" },
+              ],
+            };
+            const blueNode = {
+              "@type": "Product",
+              name: "Blue Coat",
+              brand: "North Loom",
+              sku: "SKU-BLUE",
+              url: pageURL,
+              offers: [
+                { "@id": "#red-offer" },
+                { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+              ],
+            };
+            const graph = redFirst ? [redNode, blueNode] : [blueNode, redNode];
+            await allSites.context.route(base, (route) =>
+              route.fulfill({
+                status: 200,
+                contentType: "text/html; charset=utf-8",
+                body: `<!doctype html>
+<title>Blue Coat</title>
+<link rel="canonical" href="${pageURL}">
+<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>
+<h1 id="hash-malformed-${kindSlug}-${orderSlug}-title">Blue Coat</h1>`,
+              }),
+            );
+            await page.goto(pageURL);
+            const saved = await saveProduct(`#hash-malformed-${kindSlug}-${orderSlug}-title`, "$45.00 · North Loom");
+            assert.equal(saved.url, pageURL);
+            assert.equal(saved.title, "Blue Coat — $45.00");
+            assert.equal(saved.product?.sku, "SKU-BLUE");
+            assert.equal(saved.product?.price, "$45.00");
+            assert.equal(saved.product?.currency, "USD");
+          }
+        }
+      });
+
+      await suite.test("JSON-LD four-way split primary ProductGroup with active WebPage.mainEntity keeps group offers", async () => {
+        for (const [orderSlug, hasVariantFirst] of [
+          ["hasvariant-first", true],
+          ["forward", false],
+        ]) {
+          const base = `https://shop.example/products/four-way-split-${orderSlug}`;
+          const pageURL = `${base}?variant=blue`;
+          const declNameUrl = {
+            "@type": "ProductGroup",
+            "@id": "#group",
+            name: "Coat Group",
+            brand: "North Loom",
+            url: "https://shop.example/catalog/coat",
+          };
+          const declMep = {
+            "@type": "ProductGroup",
+            "@id": "#group",
+            mainEntityOfPage: pageURL,
+          };
+          const declVariants = {
+            "@type": "ProductGroup",
+            "@id": "#group",
+            hasVariant: [
+              { "@type": "Product", "@id": "#red", name: "Red Coat", sku: "SKU-RED", url: `${base}?variant=red` },
+              { "@type": "Product", "@id": "#blue", name: "Blue Coat", sku: "SKU-BLUE", url: pageURL },
+            ],
+          };
+          const declOffers = {
+            "@type": "ProductGroup",
+            "@id": "#group",
+            offers: [
+              { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { "@id": "#red" } },
+              { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { "@id": "#blue" } },
+            ],
+          };
+          const webPage = {
+            "@type": "WebPage",
+            url: pageURL,
+            mainEntity: { "@id": "#group" },
+          };
+          const graph = hasVariantFirst
+            ? [declVariants, declNameUrl, declOffers, declMep, webPage]
+            : [declNameUrl, declMep, declVariants, declOffers, webPage];
+          await allSites.context.route(pageURL, (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>
+<h1 id="four-way-split-${orderSlug}-title">Blue Coat</h1>`,
+            }),
+          );
+          await page.goto(pageURL);
+          const saved = await saveProduct(`#four-way-split-${orderSlug}-title`, "$45.00 · North Loom");
+          assert.equal(saved.url, pageURL);
+          assert.equal(saved.title, "Blue Coat — $45.00");
+          assert.equal(saved.product?.sku, "SKU-BLUE");
+          assert.equal(saved.product?.price, "$45.00");
+          assert.equal(saved.product?.currency, "USD");
+        }
+      });
+
+      await suite.test("JSON-LD IRI validation rejects whitespace-padded controls and preserves valid IPvFuture literals", async () => {
+        const ctrlBase = "https://shop.example/products/iri-control-padding";
+        const ctrlPageURL = `${ctrlBase}?variant=blue`;
+        await allSites.context.route(ctrlPageURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: ctrlBase,
+              offers: [
+                { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { "@id": "urn:sku:a\t" } },
+                { "@type": "Offer", price: "86.00", priceCurrency: "USD", itemOffered: "urn:sku:a\t" },
+                { "@type": "Offer", price: "87.00", priceCurrency: "USD", itemOffered: { "@id": "\turn:sku:a" } },
+                { "@type": "Offer", price: "88.00", priceCurrency: "USD", itemOffered: { "@id": "urn:sku:a\n" } },
+                { "@type": "Offer", price: "89.00", priceCurrency: "USD", itemOffered: { "@id": "urn:sku:a " } },
+                { "@type": "Offer", price: "90.00", priceCurrency: "USD", itemOffered: { "@id": "example://[v1.]/coat" } },
+                { "@type": "Offer", price: "91.00", priceCurrency: "USD", itemOffered: { "@id": "example://[vZZ.a]/coat" } },
+                { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { sku: "SKU-BLUE" } },
+              ],
+              hasVariant: [
+                { "@type": "Product", "@id": "#red", name: "Red Coat", sku: "SKU-RED", url: `${ctrlBase}?variant=red` },
+                { "@type": "Product", name: "Blue Coat", sku: "SKU-BLUE", url: ctrlPageURL },
+              ],
+            })}</script>
+<h1 id="iri-control-padding-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(ctrlPageURL);
+        const ctrlSaved = await saveProduct("#iri-control-padding-title", "$45.00 · North Loom");
+        assert.equal(ctrlSaved.url, ctrlPageURL);
+        assert.equal(ctrlSaved.title, "Blue Coat — $45.00");
+        assert.equal(ctrlSaved.product?.sku, "SKU-BLUE");
+        assert.equal(ctrlSaved.product?.price, "$45.00");
+        assert.equal(ctrlSaved.product?.currency, "USD");
+
+        for (const [slug, itemOffered] of [
+          ["str", "example://[v1.a]/coat"],
+          ["obj", { "@id": "example://[v1.a]/coat" }],
+        ]) {
+          const ipvFutureBase = `https://shop.example/products/ipvfuture-iri-${slug}`;
+          const ipvFuturePageURL = `${ipvFutureBase}?variant=blue`;
+          await allSites.context.route(ipvFuturePageURL, (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "ProductGroup",
+                name: "Coat Group",
+                brand: "North Loom",
+                url: ipvFutureBase,
+                offers: [
+                  { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { sku: "SKU-RED" } },
+                  { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered },
+                ],
+                hasVariant: [
+                  { "@type": "Product", "@id": "#red", name: "Red Coat", sku: "SKU-RED", url: `${ipvFutureBase}?variant=red` },
+                  { "@type": "Product", "@id": "example://[v1.a]/coat", name: "Blue Coat", sku: "SKU-BLUE", url: ipvFuturePageURL },
+                ],
+              })}</script>
+<h1 id="ipvfuture-iri-${slug}-title">Blue Coat</h1>`,
+            }),
+          );
+          await page.goto(ipvFuturePageURL);
+          const ipvFutureSaved = await saveProduct(`#ipvfuture-iri-${slug}-title`, "$45.00 · North Loom");
+          assert.equal(ipvFutureSaved.url, ipvFuturePageURL);
+          assert.equal(ipvFutureSaved.title, "Blue Coat — $45.00");
+          assert.equal(ipvFutureSaved.product?.sku, "SKU-BLUE");
+          assert.equal(ipvFutureSaved.product?.price, "$45.00");
+          assert.equal(ipvFutureSaved.product?.currency, "USD");
         }
       });
     } finally {
