@@ -2163,6 +2163,22 @@
     return null;
   }
 
+  function storefrontPrice(rawPrice, address) {
+    const price = collapsed(rawPrice).replace(/^(US|CA|C|AU|A|NZ|HK|NT|S)\s*\$/i, (_, prefix) => {
+      const code = prefix.toUpperCase();
+      return `${code === "C" ? "CA" : code === "AU" ? "A" : code}$`;
+    });
+    if (!/\d/.test(price)) return {};
+    const family = leadingCurrencyFamily(price) ?? leadingCurrencyFamily(price.at(-1));
+    if (family?.exact?.length === 1) return { price, priceCurrency: family.exact[0] };
+    // Resolve a bare dollar or yen symbol using the storefront's country.
+    const territory = new URL(address).hostname.split(".").at(-1);
+    const localCurrency = { com: "USD", ca: "CAD", au: "AUD", nz: "NZD", hk: "HKD", sg: "SGD", mx: "MXN", jp: "JPY", cn: "CNY" }[territory];
+    const usesLocalCurrency = (family?.dollar && DOLLAR_CURRENCY_CODES.has(localCurrency))
+      || family?.exact?.includes(localCurrency);
+    return { price, priceCurrency: usesLocalCurrency ? localCurrency : undefined };
+  }
+
   function currencySymbolMatchesPriceText(rawPrice, rawCurrency) {
     const family = leadingCurrencyFamily(rawPrice);
     if (!family) return true;
@@ -3088,22 +3104,59 @@
   function extractAmazonDomProduct(currentCanonicalURL) {
     if (!/^https:\/\/www\.amazon\.[^/]+\/dp\/[A-Z0-9]{10}$/.test(currentCanonicalURL ?? "")) return null;
     const name = collapsed(document.querySelector("#productTitle, #title")?.textContent);
-    const price = collapsed(
-      document.querySelector(
-        "#corePrice_feature_div .a-price .a-offscreen, #corePriceDisplay_desktop_feature_div .a-price .a-offscreen, #apex_desktop .a-price .a-offscreen, #priceblock_ourprice, #priceblock_dealprice, .a-price .a-offscreen",
-      )?.textContent,
-    );
-    const byline = collapsed(document.querySelector("#bylineInfo")?.textContent);
-    const brand = byline
-      .replace(/^Visit the\s+(.+?)\s+Store$/i, "$1")
-      .replace(/^Brand:\s*/i, "")
-      .trim();
+    if (!name) return null;
+    const byline = document.querySelector("#bylineInfo");
+    const bylineText = visibleElementText(byline);
+    const selectedFormat = document.querySelector("#tmmSwatches .swatchElement.selected");
+    const kindleOffer = document.querySelector("#kindle-price");
+    const isKindle = selectedFormat
+      ? selectedFormat.id === "tmm-grid-swatch-KINDLE"
+      : Boolean(kindleOffer || /\bFormat:\s*Kindle Edition\b/i.test(bylineText));
     const imageEl = document.querySelector("#landingImage, #imgBlkFront");
     const hiResRaw = imageEl?.getAttribute("data-old-hires");
     const heroImage = (hiResRaw ? extractProductImageValue(hiResRaw) : null) ?? bestImageAddress(imageEl);
     const availability = visibleElementText(document.querySelector("#availability"));
-    if (!name) return null;
-    return { name, brand, price, heroImage, availability, merchant: hostDetail(currentCanonicalURL), url: currentCanonicalURL };
+    const product = { name, heroImage, availability, merchant: hostDetail(currentCanonicalURL), url: currentCanonicalURL };
+    if (isKindle) {
+      // Other formats and recommendations also expose .a-price, even before the ebook offer.
+      const buyBox = storefrontPrice(visibleElementText(kindleOffer), currentCanonicalURL);
+      const offer = buyBox.price ? buyBox : storefrontPrice(
+        visibleElementText(selectedFormat?.querySelector(".ebook-price-value")), currentCanonicalURL,
+      );
+      const authors = Array.from(byline?.querySelectorAll(".author > a") ?? [], visibleElementText).filter(Boolean);
+      return { ...product, ...offer, isKindle, author: [...new Set(authors)].join(", "), format: "Kindle Edition" };
+    }
+    const price = collapsed(document.querySelector(
+      "#corePrice_feature_div .a-price .a-offscreen, #corePriceDisplay_desktop_feature_div .a-price .a-offscreen, #apex_desktop .a-price .a-offscreen, #priceblock_ourprice, #priceblock_dealprice, .a-price .a-offscreen",
+    )?.textContent);
+    const brand = byline?.querySelector(".author") ? "" : bylineText
+      .replace(/^Visit the\s+(.+?)\s+Store$/i, "$1")
+      .replace(/^Brand:\s*/i, "")
+      .trim();
+    return { ...product, brand, price };
+  }
+
+  function ebaySearchCardCandidate(path) {
+    const territory = EBAY_HOST_PATTERN.exec(location.hostname)?.[1];
+    if (!territory || /^\/itm\//i.test(location.pathname)) return null;
+    const card = path.find((node) => node instanceof Element && node.matches("li.s-card[data-listingid]"));
+    if (!card) return null;
+    const listingId = card.getAttribute("data-listingid");
+    if (!/^\d+$/.test(listingId)) return null;
+    const title = card.querySelector(".s-card__title");
+    const link = title?.closest("a[href]");
+    const address = link && canonicalizeProductURL(link.href);
+    // eBay renders placeholder cards with a dummy link and a different listing ID.
+    if (!address || withoutQuery(address) !== `https://www.ebay.${territory}/itm/${listingId}`) return null;
+
+    const name = Array.from(title.childNodes, (node) => (
+      node instanceof Element && node.classList.contains("clipped") ? "" : node.textContent
+    )).join("");
+    const subtitle = card.querySelector(".s-card__subtitle")?.firstElementChild;
+    const brand = /^(.*?)\s*·$/.exec(collapsed(subtitle?.textContent))?.[1];
+    const offer = storefrontPrice(visibleElementText(card.querySelector(".s-card__price")), address);
+    const heroImage = bestImageAddress(card.querySelector("img.s-card__image"));
+    return buildProductCandidate({ name, brand, ...offer, heroImage, merchant: "eBay" }, address);
   }
 
   // The visible listbox can change while eBay's URL, purchase links, and JSON-LD
@@ -3202,13 +3255,15 @@
     if (!name || !address || !isWebAddress(address)) return null;
     const merchant = collapsed(product.merchant) || hostDetail(address);
     const formattedPrice = formatProductPrice(product.price, product.priceCurrency, product.highPrice);
-    const hasStructured = Boolean(formattedPrice || product.brand || product.availability || product.sku || product.description);
+    const hasStructured = Boolean(formattedPrice || product.brand || product.author || product.format || product.availability || product.sku || product.description);
     const kind = (product.heroImage || hasStructured) ? "post" : "link";
     const detail = shortened([formattedPrice, product.brand || merchant].filter(Boolean).join(" · ") || hostDetail(address), 28);
     const title = (formattedPrice && !name.includes(formattedPrice) ? `${name} — ${formattedPrice}` : name).slice(0, 300);
 
     const summaryLines = [name];
     if (product.brand) summaryLines.push(`Brand: ${product.brand}`);
+    if (product.author) summaryLines.push(`Author: ${product.author}`);
+    if (product.format) summaryLines.push(`Format: ${product.format}`);
     if (formattedPrice) summaryLines.push(`Price: ${formattedPrice}`);
     if (product.availability) summaryLines.push(`Availability: ${product.availability}`);
     if (merchant) summaryLines.push(`Store: ${merchant}`);
@@ -3300,8 +3355,15 @@
       }
     }
 
+    const ebayCard = ebaySearchCardCandidate(path);
+    if (ebayCard) return [ebayCard];
     const ebay = ebayVariationCandidates(currentCanonical);
     if (ebay) return ebay;
+    const amazonDom = extractAmazonDomProduct(currentCanonical);
+    if (amazonDom?.isKindle) {
+      const kindle = buildProductCandidate(amazonDom, currentCanonical);
+      return kindle ? [kindle] : [];
+    }
 
     // 2. Page-level JSON-LD, Microdata, OpenGraph, and Amazon DOM signals.
     const { product: jsonLd, sawItemList } = extractJsonLdProduct(currentCanonical);
@@ -3322,7 +3384,7 @@
       }
     }
     const og = extractOpenGraphProduct();
-    const amazon = (!jsonLd && !microdata) ? extractAmazonDomProduct(currentCanonical) : null;
+    const amazon = (!jsonLd && !microdata) ? amazonDom : null;
 
     if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
 

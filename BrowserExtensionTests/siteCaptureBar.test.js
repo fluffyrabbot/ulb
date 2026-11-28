@@ -1155,6 +1155,39 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         });
       });
 
+      await suite.test("Kindle uses the selected ebook offer and keeps author and format out of the brand", async () => {
+        const kindleURL = "https://www.amazon.com/Atomic-Habits-ebook/dp/B07D23CFGR?ref_=fixture";
+        const coverURL = "https://m.media-amazon.com/images/I/kindle-cover.jpg";
+        await allSites.context.route(kindleURL, (route) => route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><title>Atomic Habits | Amazon Kindle</title>
+<span id="productTitle">Atomic Habits</span>
+<div id="bylineInfo">by <span class="author"><a href="/author/James-Clear">James Clear</a> (Author)</span> Format: Kindle Edition</div>
+<div class="a-price"><span class="a-offscreen">$11.99</span></div>
+<div id="tmmSwatches"><div id="tmm-grid-swatch-KINDLE" class="swatchElement selected">
+  <span class="ebook-price-value a-color-price">$12.99</span><script>/* unrelated $0.99 */</script>
+</div></div>
+<div id="buybox"><span id="kindle-price"> $12.99 </span></div>
+<img id="landingImage" src="https://m.media-amazon.com/images/I/kindle-thumb.jpg" data-old-hires="${coverURL}" width="120" height="180">`,
+        }));
+        await page.goto(kindleURL);
+        const saved = await saveProduct("#productTitle", "$12.99 · amazon.com");
+        assert.equal(saved.title, "Atomic Habits — $12.99");
+        assert.equal(saved.url, "https://www.amazon.com/dp/B07D23CFGR");
+        assert.deepEqual(saved.media, [{ kind: "image", url: coverURL }]);
+        assert.deepEqual(saved.product, { price: "$12.99", currency: "USD", merchant: "amazon.com" });
+        assert.match(saved.text, /^Author: James Clear$/m);
+        assert.match(saved.text, /^Format: Kindle Edition$/m);
+        assert.doesNotMatch(saved.text, /Brand:|11\.99|0\.99/);
+
+        await page.locator("#kindle-price").evaluate((price) => price.remove());
+        const swatch = await saveProduct("#productTitle", "$12.99 · amazon.com");
+        assert.equal(swatch.product.price, "$12.99");
+        await page.locator(".ebook-price-value").evaluate((price) => price.remove());
+        const noOffer = await saveProduct("#productTitle", "amazon.com");
+        assert.deepEqual(noOffer.product, { merchant: "amazon.com" });
+      });
+
       await suite.test("ItemList collection ignores page-level Product while Microdata cards capture hovered eBay items", async () => {
         await page.goto(collectionURL);
         await rightClick(page, "#collection-heading");
@@ -1174,6 +1207,53 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           brand: "Pendleton",
           merchant: "ebay.com",
         });
+      });
+
+      await suite.test("eBay search captures only the hovered rendered card and its own canonical listing", async () => {
+        const searchURL = "https://www.ebay.com/sch/i.html?_nkw=phone+case";
+        const caseImage = "https://i.ebayimg.com/case-hero.webp";
+        await allSites.context.route(searchURL, (route) => route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html><title>Phone cases | eBay</title><h1 id="results">Search results</h1>
+<ul class="srp-results">
+  <li class="s-card" data-listingid="2500219655424533">
+    <a href="/itm/123456"><div class="s-card__title" id="placeholder">Shop on eBay</div></a>
+    <span class="s-card__price">$20.00</span>
+  </li>
+  <li class="s-card" data-listingid="147429127603">
+    <a class="s-card__link image-treatment" href="/itm/147429127603?var=445783109709&amp;_skw=case">
+      <img class="s-card__image" src="https://i.ebayimg.com/case-thumb.webp" srcset="${caseImage} 2x" width="90" height="90">
+    </a>
+    <a class="s-card__link" href="/itm/147429127603?var=445783109709&amp;mkcid=1">
+      <div class="s-card__title" id="case-title"><span class="su-styled-text">Phone Case</span><span class="clipped">Opens in a new window or tab</span></div>
+    </a>
+    <div class="s-card__subtitle"><span>OTTERBOX · </span><span>Hard Cover</span></div>
+    <div class="s-card__attribute-row"><span class="s-card__price">$49.99</span><del>$69.99</del></div>
+  </li>
+  <li class="s-card" data-listingid="147425090735">
+    <a class="s-card__link" href="/itm/147425090735?_skw=case"><div class="s-card__title" id="next-case">Another Case</div></a>
+    <span class="s-card__price">$32.95</span>
+  </li>
+</ul>`,
+        }));
+        await page.goto(searchURL);
+        for (const selector of ["#results", "#placeholder"]) {
+          await rightClick(page, selector);
+          await dialog(page).waitFor();
+          assert.equal(await chip("Product").count(), 0);
+          await page.keyboard.press("Escape");
+          await waitFor(async () => (await barCount(page)) === 0, "Search bar to close");
+        }
+        for (const selector of ["#case-title", "img.s-card__image"]) {
+          const saved = await saveProduct(selector, "$49.99 · OTTERBOX");
+          assert.equal(saved.url, "https://www.ebay.com/itm/147429127603?var=445783109709");
+          assert.equal(saved.title, "Phone Case — $49.99");
+          assert.deepEqual(saved.media, [{ kind: "image", url: caseImage }]);
+          assert.deepEqual(saved.product, { price: "$49.99", currency: "USD", brand: "OTTERBOX", merchant: "eBay" });
+        }
+        const next = await saveProduct("#next-case", "$32.95 · eBay");
+        assert.equal(next.url, "https://www.ebay.com/itm/147425090735");
+        assert.deepEqual(next.product, { price: "$32.95", currency: "USD", merchant: "eBay" });
       });
 
       await suite.test("Checkout, cart, and payment URLs suppress both pointer and keyboard capture bars", async () => {
