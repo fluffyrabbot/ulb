@@ -1979,20 +1979,13 @@
     return JSON.stringify([parsed.origin, parsed.pathname, hashRouteOf(parsed), nonVariants, variants]);
   }
 
-  function nonProductReferenceKeys(rawRef) {
-    if (typeof rawRef !== "string" || !rawRef) return [];
-    const exactId = canonicalSchemaId(rawRef, document.baseURI);
-    const keys = [];
-    if (exactId) keys.push(`id:${exactId}`);
+  function nonProductURLKey(rawRef) {
+    if (typeof rawRef !== "string" || !rawRef) return null;
     const webURL = extractSchemaURL(rawRef);
-    if (webURL) {
-      const semKey = semanticProductURLKey(webURL);
-      if (semKey) {
-        const frag = nonRouteFragmentOf(webURL);
-        keys.push(`url:${semKey}::${frag}`);
-      }
-    }
-    return keys;
+    if (!webURL) return null;
+    const semKey = semanticProductURLKey(webURL);
+    if (!semKey) return null;
+    return `${semKey}::${nonRouteFragmentOf(webURL)}`;
   }
 
   function applyBrowserVariantParams(aliasCanonical, currentCanonicalURL) {
@@ -2456,8 +2449,8 @@
       if (a.hasPrice !== b.hasPrice) return a.hasPrice ? -1 : 1;
       if (a.tier !== b.tier) return b.tier - a.tier;
       if (a.matchedVariantKeys !== b.matchedVariantKeys) return b.matchedVariantKeys - a.matchedVariantKeys;
-      if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
       if (a.matchedBrowserHash !== b.matchedBrowserHash) return a.matchedBrowserHash ? -1 : 1;
+      if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
       if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
       if (a.refIndex !== b.refIndex) return a.refIndex - b.refIndex;
       return a.index - b.index;
@@ -2838,12 +2831,22 @@
     if (!offer || typeof offer !== "object" || (!offer.itemOffered && !offer.__itemOfferedConstraints)) {
       return true;
     }
-    const targetId = groupIndex.idOf(targetEntity);
-    const groupId = groupNode && groupNode !== targetEntity ? groupIndex.idOf(groupNode) : null;
-    const targetTypeNames = new Set([
-      ...schemaTypeNames(targetEntity?.["@type"]),
-      ...schemaTypeNames(groupNode?.["@type"]),
-    ].map((name) => name.toLowerCase()));
+    const targetProfile = groupIndex.targetProfileOf(targetEntity);
+    const {
+      targetId,
+      groupId,
+      targetTypeNames,
+      targetRawFragment,
+      groupRawFragment,
+      protectedTargetIds,
+      targetOwnURLKeys,
+      groupOwnURLKeys,
+      targetURLKeySet,
+      groupURLKeySet,
+      targetPageURLKeySet,
+      groupPageURLKeySet,
+      protectedTargetURLKeys,
+    } = targetProfile;
     const isCompatibleOfferedType = (rawType) => {
       if (!rawType) return true;
       const names = schemaTypeNames(rawType);
@@ -2851,74 +2854,43 @@
       if (isProductLikeSchemaType(rawType)) return true;
       return names.some((name) => targetTypeNames.has(name.toLowerCase()));
     };
-    const targetRawURL = extractSchemaURL(targetEntity?.url);
-    const targetURLKey = targetRawURL ? semanticProductURLKey(targetRawURL) : null;
-    const targetRawFragment = nonRouteFragmentOf(targetRawURL);
-    const targetRawPageURL = extractSchemaURL(targetEntity?.mainEntityOfPage);
-    const targetPageURLKey = targetRawPageURL ? semanticProductURLKey(targetRawPageURL) : null;
-    const groupRawURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.url) : null;
-    const groupCanonicalURL = groupRawURL ? canonicalizeProductURL(groupRawURL) : null;
-    const groupURLKey = groupRawURL ? semanticProductURLKey(groupRawURL) : null;
-    const groupRawFragment = nonRouteFragmentOf(groupRawURL);
-    const groupRawPageURL = groupNode && groupNode !== targetEntity ? extractSchemaURL(groupNode.mainEntityOfPage) : null;
-    const groupPageURLKey = groupRawPageURL ? semanticProductURLKey(groupRawPageURL) : null;
-    const protectedTargetKeys = new Set();
-    const addProtectedTargetRef = (rawRef) => {
-      if (typeof rawRef !== "string" || !rawRef) return;
-      for (const key of nonProductReferenceKeys(rawRef)) {
-        protectedTargetKeys.add(key);
+    const hasIncompatibleType = (recordedTypes) => {
+      if (!recordedTypes || recordedTypes.size === 0) return false;
+      for (const typeName of recordedTypes) {
+        if (targetTypeNames.has(typeName)) return false;
       }
+      return true;
     };
-    addProtectedTargetRef(typeof targetEntity?.["@id"] === "string" ? targetEntity["@id"] : null);
-    addProtectedTargetRef(typeof groupNode?.["@id"] === "string" && groupNode !== targetEntity ? groupNode["@id"] : null);
-    for (const targetURL of [
-      ...extractAllSchemaURLs(targetEntity?.url),
-      ...extractAllSchemaURLs(targetEntity?.mainEntityOfPage),
-      ...(groupNode && groupNode !== targetEntity
-        ? [...extractAllSchemaURLs(groupNode.url), ...extractAllSchemaURLs(groupNode.mainEntityOfPage)]
-        : []),
-    ]) {
-      addProtectedTargetRef(targetURL);
-    }
-    const isRecordedNonProductEntity = (rawRef) => {
-      if (!rawRef || !groupIndex.nonProductTypesById) return false;
-      const keys = nonProductReferenceKeys(rawRef);
-      if (
-        keys.some(
-          (key) =>
-            protectedTargetKeys.has(key) ||
-            (key.startsWith("id:") && groupIndex.entityById.has(key.slice(3))),
-        )
-      ) {
+    const isRecordedNonProductId = (rawId) => {
+      if (!rawId || !groupIndex.nonProductTypesById) return false;
+      const exactId = canonicalSchemaId(rawId, document.baseURI);
+      if (!exactId || protectedTargetIds.has(exactId) || groupIndex.entityById.has(exactId)) {
         return false;
       }
-      for (const key of keys) {
-        const recordedTypes = groupIndex.nonProductTypesById.get(key);
-        if (!recordedTypes || recordedTypes.size === 0) continue;
-        let compatible = false;
-        for (const typeName of recordedTypes) {
-          if (targetTypeNames.has(typeName)) {
-            compatible = true;
-            break;
-          }
-        }
-        if (!compatible) return true;
-      }
-      return false;
+      return hasIncompatibleType(groupIndex.nonProductTypesById.get(exactId));
     };
-    const groupURLMatchesTarget = Boolean(
-      groupCanonicalURL &&
-      isAllowedPageProductURL(groupCanonicalURL, location.href) &&
-      !hasProductReferenceConflict(groupCanonicalURL, checkRefs, currentCanonicalURL) &&
-      (checkRefs.length === 0 || checkRefs.some((ref) => isEligibleOfferURL(groupCanonicalURL, ref) && !addsMissingVariantParam(groupCanonicalURL, ref))),
-    );
+    const isRecordedNonProductURL = (rawURL) => {
+      if (!rawURL || !groupIndex.nonProductTypesByURL) return false;
+      const urlKey = nonProductURLKey(rawURL);
+      if (!urlKey || protectedTargetURLKeys.has(urlKey)) return false;
+      return hasIncompatibleType(groupIndex.nonProductTypesByURL.get(urlKey));
+    };
+    const groupURLMatchesCheckRefs = (rawGroupCandidateURL) => {
+      const candidateCanonical = rawGroupCandidateURL ? canonicalizeProductURL(rawGroupCandidateURL) : null;
+      return Boolean(
+        candidateCanonical &&
+        isAllowedPageProductURL(candidateCanonical, location.href) &&
+        !hasProductReferenceConflict(candidateCanonical, checkRefs, currentCanonicalURL) &&
+        (checkRefs.length === 0 || checkRefs.some((ref) => isEligibleOfferURL(candidateCanonical, ref) && !addsMissingVariantParam(candidateCanonical, ref))),
+      );
+    };
     const itemMatches = (rawItem) => {
       if (!rawItem) return false;
       const rawIdStr = typeof rawItem === "string"
         ? collapsed(rawItem)
         : (typeof rawItem === "object" && typeof rawItem["@id"] === "string" ? collapsed(rawItem["@id"]) : "");
       const rawItemId = rawIdStr ? canonicalSchemaId(rawIdStr, document.baseURI) : null;
-      if (rawIdStr && isRecordedNonProductEntity(rawIdStr)) {
+      if (rawIdStr && isRecordedNonProductId(rawIdStr)) {
         return false;
       }
       const isHashRouteId = rawIdStr.startsWith("#/") || rawIdStr.startsWith("#!/");
@@ -2927,6 +2899,7 @@
         : null;
       const rawIdURLKey = rawIdWebURL ? semanticProductURLKey(rawIdWebURL) : null;
       const rawIdFragment = nonRouteFragmentOf(rawIdWebURL);
+      const rawIdFullURLKey = rawIdURLKey ? `${rawIdURLKey}::${rawIdFragment}` : null;
       const isKnownOtherEntityId = Boolean(
         rawItemId &&
         rawItemId !== targetId &&
@@ -2934,20 +2907,19 @@
         ((groupIndex.variantIdCounts.get(rawItemId) ?? 0) > 0 || groupIndex.entityById.has(rawItemId)),
       );
       const targetsGroupById = Boolean(rawItemId && groupId && rawItemId === groupId);
+      if (rawIdWebURL && !targetsGroupById && (!targetId || rawItemId !== targetId) && isRecordedNonProductURL(rawIdWebURL)) {
+        return false;
+      }
       const targetsGroupByURL = Boolean(
-        rawIdURLKey &&
-        groupURLKey &&
-        rawIdURLKey === groupURLKey &&
-        rawIdFragment === groupRawFragment &&
-        groupURLMatchesTarget &&
+        rawIdFullURLKey &&
+        groupOwnURLKeys.has(rawIdFullURLKey) &&
+        groupURLMatchesCheckRefs(rawIdWebURL) &&
         !isKnownOtherEntityId,
       );
       const targetsGroup = targetsGroupById || targetsGroupByURL;
       const targetsTargetByURL = Boolean(
-        rawIdURLKey &&
-        targetURLKey &&
-        rawIdURLKey === targetURLKey &&
-        rawIdFragment === targetRawFragment &&
+        rawIdFullURLKey &&
+        targetOwnURLKeys.has(rawIdFullURLKey) &&
         !isKnownOtherEntityId,
       );
       let item = null;
@@ -2999,21 +2971,15 @@
       const itemOwnURLs = extractAllSchemaURLs(item.url, { budget: itemURLBudget, onTruncate: onItemURLTruncate });
       const itemPageURLs = extractAllSchemaURLs(item.mainEntityOfPage, { budget: itemURLBudget, onTruncate: onItemURLTruncate });
       if (itemURLTruncated) return false;
-      const isExactTargetByIdOrIdentifier = Boolean(
-        targetsGroupById ||
-        (targetId && itemId === targetId) ||
-        matchedTargetIdentifier,
-      );
-      const isNonProductURLForItem = (rawURL) => {
-        if (!isRecordedNonProductEntity(rawURL)) return false;
-        if (!isExactTargetByIdOrIdentifier) return true;
-        const frag = nonRouteFragmentOf(rawURL);
-        return Boolean(frag && frag !== targetRawFragment && frag !== groupRawFragment);
+      const itemURLs = [];
+      const seenItemURLs = new Set();
+      const pushItemURL = (rawURL) => {
+        if (!rawURL || seenItemURLs.has(rawURL)) return;
+        seenItemURLs.add(rawURL);
+        itemURLs.push(rawURL);
       };
-      for (const rawDeclaredURL of [...itemOwnURLs, ...itemPageURLs]) {
-        if (isNonProductURLForItem(rawDeclaredURL)) return false;
-      }
-      const itemURLs = [extractSchemaURL(item.url), extractSchemaURL(item.mainEntityOfPage)].filter(Boolean);
+      for (const rawDeclaredURL of itemOwnURLs) pushItemURL(rawDeclaredURL);
+      for (const rawDeclaredURL of itemPageURLs) pushItemURL(rawDeclaredURL);
       if (
         rawIdStr &&
         (!rawIdStr.startsWith("#") || isHashRouteId) &&
@@ -3021,25 +2987,22 @@
         !targetsGroup &&
         (!targetId || itemId !== targetId)
       ) {
-        const idURL = extractSchemaURL(rawIdStr);
-        if (idURL && !itemURLs.includes(idURL)) {
-          itemURLs.push(idURL);
-        }
+        pushItemURL(extractSchemaURL(rawIdStr));
       }
       for (const rawURL of itemURLs) {
-        if (isNonProductURLForItem(rawURL)) return false;
+        if (isRecordedNonProductURL(rawURL)) return false;
         if (!isAllowedPageProductURL(rawURL, location.href)) return false;
         if (hasProductReferenceConflict(rawURL, checkRefs, currentCanonicalURL)) return false;
         const itemURLKey = semanticProductURLKey(rawURL);
         if (
           itemURLKey &&
-          itemURLKey !== groupURLKey &&
-          itemURLKey !== targetURLKey &&
+          !groupURLKeySet.has(itemURLKey) &&
+          !targetURLKeySet.has(itemURLKey) &&
           (
             (groupIndex.variantUrlCounts.get(itemURLKey) ?? 0) > 0 ||
             (
-              itemURLKey !== groupPageURLKey &&
-              itemURLKey !== targetPageURLKey &&
+              !groupPageURLKeySet.has(itemURLKey) &&
+              !targetPageURLKeySet.has(itemURLKey) &&
               (groupIndex.variantPageUrlCounts.get(itemURLKey) ?? 0) > 0
             )
           )
@@ -3055,16 +3018,30 @@
       }
       if (groupIndex.nonProductScanTruncated) {
         const hasCompatibleExplicitType = Boolean(item["@type"] && isCompatibleOfferedType(item["@type"]));
-        const confirmedByOwnURL = itemOwnURLs.some((rawURL) => {
-          const frag = nonRouteFragmentOf(rawURL);
-          if (frag && frag !== targetRawFragment && frag !== groupRawFragment) return false;
-          const itemURLKey = semanticProductURLKey(rawURL);
-          if (itemURLKey && (itemURLKey === targetURLKey || itemURLKey === groupURLKey)) return true;
-          return !frag && checkRefs.some((ref) => isEligibleOfferURL(rawURL, ref));
-        });
+        const isConfirmedTargetURL = (rawURL) => {
+          const urlKey = nonProductURLKey(rawURL);
+          if (!urlKey) return false;
+          if (targetOwnURLKeys.has(urlKey) || groupOwnURLKeys.has(urlKey)) {
+            return true;
+          }
+          if (targetOwnURLKeys.size > 0 || groupOwnURLKeys.size > 0) {
+            return false;
+          }
+          if (nonRouteFragmentOf(rawURL)) return false;
+          const rawParsed = parseURL(canonicalizeProductURL(rawURL) ?? rawURL);
+          return Boolean(
+            rawParsed &&
+            checkRefs.some((ref) => {
+              const refParsed = parseURL(ref);
+              return refParsed && areEquivalentProductURLs(rawParsed, refParsed);
+            }),
+          );
+        };
+        const allOwnURLsConfirmed = itemOwnURLs.length > 0 && itemOwnURLs.every(isConfirmedTargetURL);
+        if (itemOwnURLs.length > 0 && !allOwnURLsConfirmed) return false;
         const positivelyConfirmed = itemId
           ? Boolean(targetsGroup || targetsTargetByURL || (targetId && itemId === targetId))
-          : Boolean(matchedTargetIdentifier || confirmedByOwnURL || hasCompatibleExplicitType);
+          : Boolean(matchedTargetIdentifier || allOwnURLsConfirmed || hasCompatibleExplicitType);
         if (!positivelyConfirmed) return false;
       }
       return true;
@@ -3091,6 +3068,7 @@
       offerNodesById = null,
       foreignEntityIds = null,
       nonProductTypesById = null,
+      nonProductTypesByURL = null,
       primaryEntityPageById = null,
       ownershipScanTruncated = false,
       nonProductScanTruncated = false,
@@ -3198,15 +3176,21 @@
             );
           }
         }
-        const eachRawURL = extractSchemaURL(each.url);
-        const eachURLKey = eachRawURL ? semanticProductURLKey(eachRawURL) : null;
-        if (eachURLKey) {
-          variantUrlCounts.set(eachURLKey, (variantUrlCounts.get(eachURLKey) ?? 0) + 1);
+        const seenOwnURLKeys = new Set();
+        for (const eachRawURL of extractAllSchemaURLs(each.url, { budget: { count: 0, limit: 256 } })) {
+          const eachURLKey = semanticProductURLKey(eachRawURL);
+          if (eachURLKey && !seenOwnURLKeys.has(eachURLKey)) {
+            seenOwnURLKeys.add(eachURLKey);
+            variantUrlCounts.set(eachURLKey, (variantUrlCounts.get(eachURLKey) ?? 0) + 1);
+          }
         }
-        const eachRawPageURL = extractSchemaURL(each.mainEntityOfPage);
-        const eachPageURLKey = eachRawPageURL ? semanticProductURLKey(eachRawPageURL) : null;
-        if (eachPageURLKey) {
-          variantPageUrlCounts.set(eachPageURLKey, (variantPageUrlCounts.get(eachPageURLKey) ?? 0) + 1);
+        const seenPageURLKeys = new Set();
+        for (const eachRawPageURL of extractAllSchemaURLs(each.mainEntityOfPage, { budget: { count: 0, limit: 256 } })) {
+          const eachPageURLKey = semanticProductURLKey(eachRawPageURL);
+          if (eachPageURLKey && !seenPageURLKeys.has(eachPageURLKey)) {
+            seenPageURLKeys.add(eachPageURLKey);
+            variantPageUrlCounts.set(eachPageURLKey, (variantPageUrlCounts.get(eachPageURLKey) ?? 0) + 1);
+          }
         }
         for (const field of PRODUCT_IDENTIFIER_FIELDS) {
           const val = normalizedSchemaIdValue(each[field]);
@@ -3219,6 +3203,75 @@
           fieldCounts.set(val, (fieldCounts.get(val) ?? 0) + 1);
         }
       }
+      const idOf = (obj) => {
+        if (!obj || typeof obj !== "object") return null;
+        if (idByObject.has(obj)) return idByObject.get(obj);
+        const id = typeof obj["@id"] === "string" ? canonicalSchemaId(obj["@id"], document.baseURI) : null;
+        idByObject.set(obj, id);
+        return id;
+      };
+      const targetProfileByEntity = new WeakMap();
+      const targetProfileOf = (targetEntity) => {
+        if (targetEntity && typeof targetEntity === "object" && targetProfileByEntity.has(targetEntity)) {
+          return targetProfileByEntity.get(targetEntity);
+        }
+        const groupEntity = node && node !== targetEntity ? node : null;
+        const targetId = idOf(targetEntity);
+        const groupId = groupEntity ? idOf(groupEntity) : null;
+        const targetTypeNames = new Set([
+          ...schemaTypeNames(targetEntity?.["@type"]),
+          ...schemaTypeNames(groupEntity?.["@type"]),
+        ].map((name) => name.toLowerCase()));
+        const targetRawURL = extractSchemaURL(targetEntity?.url);
+        const targetRawFragment = nonRouteFragmentOf(targetRawURL);
+        const groupRawURL = groupEntity ? extractSchemaURL(groupEntity.url) : null;
+        const groupRawFragment = nonRouteFragmentOf(groupRawURL);
+        const protectedTargetIds = new Set();
+        if (targetId) protectedTargetIds.add(targetId);
+        if (groupId) protectedTargetIds.add(groupId);
+        const targetOwnURLKeys = new Set();
+        const groupOwnURLKeys = new Set();
+        const targetURLKeySet = new Set();
+        const groupURLKeySet = new Set();
+        const targetPageURLKeySet = new Set();
+        const groupPageURLKeySet = new Set();
+        const protectedTargetURLKeys = new Set();
+        const addEntityURLs = (rawValue, fullSet, semSet) => {
+          for (const resolvedURL of extractAllSchemaURLs(rawValue, { budget: { count: 0, limit: 512 } })) {
+            const semKey = semanticProductURLKey(resolvedURL);
+            if (!semKey) continue;
+            const fullKey = `${semKey}::${nonRouteFragmentOf(resolvedURL)}`;
+            fullSet?.add(fullKey);
+            semSet?.add(semKey);
+            protectedTargetURLKeys.add(fullKey);
+          }
+        };
+        addEntityURLs(targetEntity?.url, targetOwnURLKeys, targetURLKeySet);
+        addEntityURLs(targetEntity?.mainEntityOfPage, null, targetPageURLKeySet);
+        if (groupEntity) {
+          addEntityURLs(groupEntity.url, groupOwnURLKeys, groupURLKeySet);
+          addEntityURLs(groupEntity.mainEntityOfPage, null, groupPageURLKeySet);
+        }
+        const profile = {
+          targetId,
+          groupId,
+          targetTypeNames,
+          targetRawFragment,
+          groupRawFragment,
+          protectedTargetIds,
+          targetOwnURLKeys,
+          groupOwnURLKeys,
+          targetURLKeySet,
+          groupURLKeySet,
+          targetPageURLKeySet,
+          groupPageURLKeySet,
+          protectedTargetURLKeys,
+        };
+        if (targetEntity && typeof targetEntity === "object") {
+          targetProfileByEntity.set(targetEntity, profile);
+        }
+        return profile;
+      };
       cachedGroupOfferIndex = {
         entityById,
         variantIdCounts,
@@ -3226,14 +3279,10 @@
         variantPageUrlCounts,
         variantIdentifierCounts,
         nonProductTypesById,
+        nonProductTypesByURL,
         nonProductScanTruncated,
-        idOf(obj) {
-          if (!obj || typeof obj !== "object") return null;
-          if (idByObject.has(obj)) return idByObject.get(obj);
-          const id = typeof obj["@id"] === "string" ? canonicalSchemaId(obj["@id"], document.baseURI) : null;
-          idByObject.set(obj, id);
-          return id;
-        },
+        idOf,
+        targetProfileOf,
       };
       return cachedGroupOfferIndex;
     };
@@ -3731,23 +3780,20 @@
     const primaryEntityPageById = new Map();
     const foreignEntityIds = new Set();
     const nonProductTypesById = new Map();
+    const nonProductTypesByURL = new Map();
     const productNodesById = new Map();
     const offerNodesById = new Map();
     const offerCollectBudget = { count: 0, limit: 16384 };
     const nonProductCollectBudget = { count: 0, limit: 16384 };
     let nonProductScanTruncated = false;
-    const recordNonProductType = (rawRef, rawType) => {
-      if (typeof rawRef !== "string" || !rawType) return;
-      const names = schemaTypeNames(rawType).map((name) => name.toLowerCase());
-      if (names.length === 0) return;
-      for (const key of nonProductReferenceKeys(rawRef)) {
-        let typeSet = nonProductTypesById.get(key);
-        if (!typeSet) {
-          typeSet = new Set();
-          nonProductTypesById.set(key, typeSet);
-        }
-        for (const name of names) typeSet.add(name);
+    const addNonProductTypes = (map, key, names) => {
+      if (!key) return;
+      let typeSet = map.get(key);
+      if (!typeSet) {
+        typeSet = new Set();
+        map.set(key, typeSet);
       }
+      for (const name of names) typeSet.add(name);
     };
     const recordNonProductNode = (value) => {
       if (
@@ -3760,14 +3806,19 @@
       ) {
         return;
       }
-      if (typeof value["@id"] === "string") recordNonProductType(value["@id"], value["@type"]);
+      const names = schemaTypeNames(value["@type"]).map((name) => name.toLowerCase());
+      if (names.length === 0) return;
+      if (typeof value["@id"] === "string") {
+        addNonProductTypes(nonProductTypesById, canonicalSchemaId(value["@id"], document.baseURI), names);
+        addNonProductTypes(nonProductTypesByURL, nonProductURLKey(value["@id"]), names);
+      }
       for (const rawURL of extractAllSchemaURLs(value.url, {
         budget: nonProductCollectBudget,
         onTruncate: () => {
           nonProductScanTruncated = true;
         },
       })) {
-        recordNonProductType(rawURL, value["@type"]);
+        addNonProductTypes(nonProductTypesByURL, nonProductURLKey(rawURL), names);
       }
     };
     function recordNonProductEntityIds(value, depth, budget = nonProductCollectBudget) {
@@ -4042,6 +4093,7 @@
             offerNodesById,
             foreignEntityIds,
             nonProductTypesById,
+            nonProductTypesByURL,
             primaryEntityPageById,
             ownershipScanTruncated,
             nonProductScanTruncated: nonProductScanTruncated || ownershipScanTruncated,
