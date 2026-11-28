@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Universal Like Button",
   "description": "Save images, videos, links, text, and pages—and reactions on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest—to local folders.",
-  "version": "0.1.71",
+  "version": "0.1.72",
   "minimum_chrome_version": "121",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkg+9bzOBJXk/tHjgPIlxxnutlsKtJOlChnj89vv9bSrpwAuJedZxAUgsjzoNARlmTgJXDpR2Cle2R1ENlqJBUaz8M+YixjJi/eYZuNHjyy20RMOvugcxx2UxhrH656RjPjScCGqS0Zmk3qXvHu2CHvXYz/YR5v5kXalw/FVXerKJJGdjU3Q+BoL1Bh6tPuLoFyqpw9BFybYWSDLadxrqITLwIqsHBN8fGDV4cpM0BZMezDG9Om9u4BHtzE23J8N9kaqPwgkXYbVC5Qp00DUb9HtSIAf4f5nHcm/WYaWY8oSQSSn6E43rWQDUfgD4+j9sBQx/EMRyUzLiuLBimUXaLwIDAQAB",
   "permissions": ["contextMenus", "nativeMessaging", "activeTab", "scripting", "alarms", "storage"],

@@ -1450,6 +1450,141 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(hashRouteSaved.url, hashRoutePageURL);
         assert.equal(hashRouteSaved.product?.price, undefined);
 
+        // Reverse canonical alias where Offer names browser path and Product names canonical product URL retains both destination and price.
+        const reverseAliasURL = "https://shop.example/p/coat-reverse-123";
+        await allSites.context.route(reverseAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Tailored Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Tailored Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/tailored-coat-reverse",
+              offers: { "@type": "Offer", url: reverseAliasURL, price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="reverse-alias-title">Tailored Coat</h1>`,
+          }),
+        );
+        await page.goto(reverseAliasURL);
+        const reverseAliasSaved = await saveProduct("#reverse-alias-title", "$35.00 · North Loom");
+        assert.equal(reverseAliasSaved.url, "https://shop.example/products/tailored-coat-reverse");
+        assert.equal(reverseAliasSaved.product?.price, "$35.00");
+
+        // Conflicting listing id AND variant preserves browser listing destination and suppresses mismatched offer price.
+        const conflictingEntityURL = "https://shop.example/catalog-conflict?id=coat&variant=blue";
+        await allSites.context.route(conflictingEntityURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Blue Coat",
+              brand: "North Loom",
+              url: "https://shop.example/catalog-conflict?id=hat&variant=red",
+              offers: { "@type": "Offer", url: "https://shop.example/catalog-conflict?id=hat&variant=red", price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="conflicting-entity-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(conflictingEntityURL);
+        const conflictingEntitySaved = await saveProduct("#conflicting-entity-title", "North Loom");
+        assert.equal(conflictingEntitySaved.url, conflictingEntityURL);
+        assert.equal(conflictingEntitySaved.product?.price, undefined);
+
+        // Root SPA hash route with bare entity URL preserves #/coat destination and offer price.
+        const rootSpaRequestURL = "https://spa-shop.example/";
+        const rootSpaPageURL = `${rootSpaRequestURL}#/coat`;
+        await allSites.context.route(rootSpaRequestURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Root SPA Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Root SPA Coat",
+              brand: "North Loom",
+              url: rootSpaRequestURL,
+              offers: { "@type": "Offer", url: rootSpaPageURL, price: "35.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="root-spa-title">Root SPA Coat</h1>`,
+          }),
+        );
+        await page.goto(rootSpaPageURL);
+        const rootSpaSaved = await saveProduct("#root-spa-title", "$35.00 · North Loom");
+        assert.equal(rootSpaSaved.url, rootSpaPageURL);
+        assert.equal(rootSpaSaved.product?.price, "$35.00");
+
+        // Arbitrary non-allowlisted same-key differing query params reject cross-listing offers and keep browser URL.
+        const productCodeURL = "https://shop.example/catalog-code?product_code=coat";
+        await allSites.context.route(productCodeURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Code Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Code Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/catalog-code?product_code=hat", price: "25.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="product-code-title">Code Coat</h1>`,
+          }),
+        );
+        await page.goto(productCodeURL);
+        const productCodeSaved = await saveProduct("#product-code-title", "North Loom");
+        assert.equal(productCodeSaved.url, productCodeURL);
+        assert.equal(productCodeSaved.product?.price, undefined);
+
+        // Card link selection skips excluded paywall bookmarks and enclosing .paywall containers suppress Article capture.
+        const paywallCardsURL = "https://shop.example/journal/paywall-cards";
+        await allSites.context.route(paywallCardsURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Journal Index</title>
+<article id="card-with-paywall-link">
+  <div class="paywall"><a rel="bookmark" href="/subscribe" aria-label="Subscribe now">Subscribe</a></div>
+  <h2><a rel="bookmark" href="/journal/real-story">Real Story</a></h2>
+  <p id="card-story-snippet">Preview text</p>
+</article>
+<div class="paywall">
+  <article id="paywalled-article">
+    <h2><a rel="bookmark" href="/journal/locked">Locked Story</a></h2>
+    <p id="paywalled-paragraph">Paywall enclosed story paragraph.</p>
+  </article>
+</div>`,
+          }),
+        );
+        await page.goto(paywallCardsURL);
+        await page.locator("#card-story-snippet").scrollIntoViewIfNeeded();
+        await rightClick(page, "#card-story-snippet");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Real story card bar to close");
+        const realStorySaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(realStorySaved.url, "https://shop.example/journal/real-story");
+        assert.equal(realStorySaved.title, "Real Story");
+
+        await page.locator("#paywalled-paragraph").scrollIntoViewIfNeeded();
+        await rightClick(page, "#paywalled-paragraph");
+        await dialog(page).waitFor();
+        assert.equal(await chip("Article").count(), 0);
+        await page.keyboard.press("Escape");
+        await waitFor(async () => (await barCount(page)) === 0, "Paywalled paragraph bar to close");
+
         // Inline-rich generic <article> (>256 inline spans) and leaf <li> with nested excluded paywall/form/comments/contenteditable preserve only visible prose and non-excluded headings.
         const richArticleURL = "https://shop.example/journal/inline-rich";
         const spanWords = Array.from({ length: 280 }, (_, index) => `<span>word${index}</span>`).join(" ");
