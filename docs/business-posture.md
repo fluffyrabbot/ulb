@@ -1,6 +1,7 @@
 ---
 posture_version: 1
 orientation: desktop-direct
+surfaces: ["macos-direct"]
 monetization: free
 cost_class: zero-local
 entitlement_authority: none
