@@ -7301,6 +7301,420 @@ ${fillerScripts}
         assert.equal(serviceEquivSaved.product?.sku, "BLUE");
         assert.equal(serviceEquivSaved.product?.price, "$45.00");
         assert.equal(serviceEquivSaved.product?.currency, "USD");
+
+        const urllessWebPageShellOrder1URL = "https://shop.example/shop-urlless-wp-1#/coat";
+        const urllessWebPageShellOrder2URL = "https://shop.example/shop-urlless-wp-2#/coat";
+        for (const [pageURL, reverseOrder] of [
+          [urllessWebPageShellOrder1URL, false],
+          [urllessWebPageShellOrder2URL, true],
+        ]) {
+          const baseURL = pageURL.split("#")[0];
+          const webPageNode = {
+            "@type": "WebPage",
+            mainEntity: {
+              "@type": "Product",
+              name: "Shell bundle",
+              brand: "North Loom",
+              url: baseURL,
+              offers: { "@type": "Offer", price: "99.00", priceCurrency: "USD" },
+            },
+          };
+          const routedProductNode = {
+            "@type": "Product",
+            name: "Correct Coat",
+            brand: "North Loom",
+            url: pageURL,
+            offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+          };
+          const graph = reverseOrder ? [routedProductNode, webPageNode] : [webPageNode, routedProductNode];
+          await allSites.context.route(baseURL, (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: `<!doctype html>
+<title>Correct Coat</title>
+<link rel="canonical" href="${pageURL}">
+<script type="application/ld+json">${JSON.stringify({
+                "@context": "https://schema.org",
+                "@graph": graph,
+              })}</script>
+<h1 id="urlless-wp-shell-title">Correct Coat</h1>`,
+            }),
+          );
+          await page.goto(pageURL);
+          const urllessWpSaved = await saveProduct("#urlless-wp-shell-title", "$45.00 · North Loom");
+          assert.equal(urllessWpSaved.url, pageURL);
+          assert.equal(urllessWpSaved.title, "Correct Coat — $45.00");
+          assert.equal(urllessWpSaved.product?.price, "$45.00");
+          assert.equal(urllessWpSaved.product?.currency, "USD");
+        }
+
+        const urllessWebPageNoCanonURL = "https://shop.example/shop-urlless-wp-nocanon#/coat";
+        await allSites.context.route("https://shop.example/shop-urlless-wp-nocanon", (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Correct Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "WebPage",
+                  mainEntity: {
+                    "@type": "Product",
+                    name: "Shell bundle",
+                    brand: "North Loom",
+                    url: "https://shop.example/p/shell-bundle",
+                    offers: { "@type": "Offer", price: "99.00", priceCurrency: "USD" },
+                  },
+                },
+                {
+                  "@type": "Product",
+                  name: "Correct Coat",
+                  brand: "North Loom",
+                  url: urllessWebPageNoCanonURL,
+                  offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+                },
+              ],
+            })}</script>
+<h1 id="urlless-wp-nocanon-title">Correct Coat</h1>`,
+          }),
+        );
+        await page.goto(urllessWebPageNoCanonURL);
+        const urllessWpNoCanonSaved = await saveProduct("#urlless-wp-nocanon-title", "$45.00 · North Loom");
+        assert.equal(urllessWpNoCanonSaved.url, urllessWebPageNoCanonURL);
+        assert.equal(urllessWpNoCanonSaved.title, "Correct Coat — $45.00");
+        assert.equal(urllessWpNoCanonSaved.product?.price, "$45.00");
+        assert.equal(urllessWpNoCanonSaved.product?.currency, "USD");
+
+        const serviceMepBlueUrlURL = "https://shop.example/products/service-mep?variant=blue";
+        await allSites.context.route(serviceMepBlueUrlURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "Service",
+                  "@id": "#gift-wrap",
+                  mainEntityOfPage: serviceMepBlueUrlURL,
+                  name: "Gift Wrap",
+                },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/products/service-mep",
+                  offers: [
+                    {
+                      "@type": "Offer",
+                      price: "85.00",
+                      priceCurrency: "USD",
+                      itemOffered: "#gift-wrap",
+                    },
+                    {
+                      "@type": "Offer",
+                      price: "45.00",
+                      priceCurrency: "USD",
+                      itemOffered: { url: serviceMepBlueUrlURL },
+                    },
+                  ],
+                  hasVariant: [
+                    { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/service-mep?variant=red" },
+                    { "@type": "Product", name: "Blue Coat", sku: "BLUE", mainEntityOfPage: serviceMepBlueUrlURL },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="service-mep-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(serviceMepBlueUrlURL);
+        const serviceMepSaved = await saveProduct("#service-mep-title", "$45.00 · North Loom");
+        assert.equal(serviceMepSaved.url, serviceMepBlueUrlURL);
+        assert.equal(serviceMepSaved.title, "Blue Coat — $45.00");
+        assert.equal(serviceMepSaved.product?.sku, "BLUE");
+        assert.equal(serviceMepSaved.product?.price, "$45.00");
+        assert.equal(serviceMepSaved.product?.currency, "USD");
+
+        const itemListOwnIdOfferURL = "https://shop.example/products/itemlist-id-offer?variant=blue";
+        await allSites.context.route(itemListOwnIdOfferURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "ItemList",
+                  "@id": "https://shop.example/products/itemlist-id-offer#list",
+                  itemListElement: [],
+                },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/products/itemlist-id-offer",
+                  offers: [
+                    {
+                      "@type": "Offer",
+                      price: "85.00",
+                      priceCurrency: "USD",
+                      itemOffered: { url: "https://shop.example/products/itemlist-id-offer#list" },
+                    },
+                    {
+                      "@type": "Offer",
+                      price: "45.00",
+                      priceCurrency: "USD",
+                      itemOffered: "https://shop.example/products/itemlist-id-offer",
+                    },
+                  ],
+                  hasVariant: [
+                    { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/itemlist-id-offer?variant=red" },
+                    { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: itemListOwnIdOfferURL },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="itemlist-own-id-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(itemListOwnIdOfferURL);
+        const itemListOwnIdSaved = await saveProduct("#itemlist-own-id-title", "$45.00 · North Loom");
+        assert.equal(itemListOwnIdSaved.url, itemListOwnIdOfferURL);
+        assert.equal(itemListOwnIdSaved.title, "Blue Coat — $45.00");
+        assert.equal(itemListOwnIdSaved.product?.sku, "BLUE");
+        assert.equal(itemListOwnIdSaved.product?.price, "$45.00");
+        assert.equal(itemListOwnIdSaved.product?.currency, "USD");
+
+        const isRelatedToItemListServiceURL = "https://shop.example/products/related-itemlist-service?variant=blue";
+        await allSites.context.route(isRelatedToItemListServiceURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "ItemList",
+                  itemListElement: [
+                    {
+                      "@type": "ListItem",
+                      position: 1,
+                      item: {
+                        "@type": "Product",
+                        name: "Related Coat",
+                        isRelatedTo: { "@type": "Service", "@id": "#gift-wrap", name: "Gift Wrap" },
+                      },
+                    },
+                  ],
+                },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/products/related-itemlist-service",
+                  offers: [
+                    { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: "#gift-wrap" },
+                    {
+                      "@type": "Offer",
+                      price: "45.00",
+                      priceCurrency: "USD",
+                      itemOffered: "https://shop.example/products/related-itemlist-service",
+                    },
+                  ],
+                  hasVariant: [
+                    { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/related-itemlist-service?variant=red" },
+                    { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: isRelatedToItemListServiceURL },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="related-itemlist-service-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(isRelatedToItemListServiceURL);
+        const relatedItemListSaved = await saveProduct("#related-itemlist-service-title", "$45.00 · North Loom");
+        assert.equal(relatedItemListSaved.url, isRelatedToItemListServiceURL);
+        assert.equal(relatedItemListSaved.title, "Blue Coat — $45.00");
+        assert.equal(relatedItemListSaved.product?.sku, "BLUE");
+        assert.equal(relatedItemListSaved.product?.price, "$45.00");
+        assert.equal(relatedItemListSaved.product?.currency, "USD");
+
+        const isRelatedToForeignWpServiceURL = "https://shop.example/products/related-foreign-wp-service?variant=blue";
+        await allSites.context.route(isRelatedToForeignWpServiceURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "WebPage",
+                  url: "https://shop.example/products/other",
+                  mainEntity: {
+                    "@type": "Product",
+                    name: "Other Coat",
+                    isRelatedTo: { "@type": "Service", "@id": "#gift-wrap", name: "Gift Wrap" },
+                  },
+                },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/products/related-foreign-wp-service",
+                  offers: [
+                    { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: "#gift-wrap" },
+                    {
+                      "@type": "Offer",
+                      price: "45.00",
+                      priceCurrency: "USD",
+                      itemOffered: "https://shop.example/products/related-foreign-wp-service",
+                    },
+                  ],
+                  hasVariant: [
+                    { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/related-foreign-wp-service?variant=red" },
+                    { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: isRelatedToForeignWpServiceURL },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="related-foreign-wp-service-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(isRelatedToForeignWpServiceURL);
+        const relatedForeignWpSaved = await saveProduct("#related-foreign-wp-service-title", "$45.00 · North Loom");
+        assert.equal(relatedForeignWpSaved.url, isRelatedToForeignWpServiceURL);
+        assert.equal(relatedForeignWpSaved.title, "Blue Coat — $45.00");
+        assert.equal(relatedForeignWpSaved.product?.sku, "BLUE");
+        assert.equal(relatedForeignWpSaved.product?.price, "$45.00");
+        assert.equal(relatedForeignWpSaved.product?.currency, "USD");
+
+        const serviceUrlArrayURL = "https://shop.example/products/service-url-array?variant=blue";
+        await allSites.context.route(serviceUrlArrayURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "Service",
+                  name: "Gift Wrap",
+                  url: [
+                    "https://shop.example/services/wrap-overview",
+                    "https://shop.example/products/service-url-array#gift-wrap",
+                  ],
+                },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: "https://shop.example/products/service-url-array",
+                  offers: [
+                    {
+                      "@type": "Offer",
+                      price: "85.00",
+                      priceCurrency: "USD",
+                      itemOffered: { url: "https://shop.example/products/service-url-array#gift-wrap" },
+                    },
+                    {
+                      "@type": "Offer",
+                      price: "45.00",
+                      priceCurrency: "USD",
+                      itemOffered: "https://shop.example/products/service-url-array",
+                    },
+                  ],
+                  hasVariant: [
+                    { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/service-url-array?variant=red" },
+                    { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: serviceUrlArrayURL },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="service-url-array-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(serviceUrlArrayURL);
+        const serviceUrlArraySaved = await saveProduct("#service-url-array-title", "$45.00 · North Loom");
+        assert.equal(serviceUrlArraySaved.url, serviceUrlArrayURL);
+        assert.equal(serviceUrlArraySaved.title, "Blue Coat — $45.00");
+        assert.equal(serviceUrlArraySaved.product?.sku, "BLUE");
+        assert.equal(serviceUrlArraySaved.product?.price, "$45.00");
+        assert.equal(serviceUrlArraySaved.product?.currency, "USD");
+
+        const nonProductBudgetExhaustedURL = "https://shop.example/products/non-product-budget?variant=blue";
+        const budgetExhaustedPayload = JSON.stringify({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "WebPage",
+              url: "https://shop.example/products/other",
+              mainEntity: {
+                "@type": "Product",
+                name: "Other Coat",
+                offers: {
+                  "@type": "Offer",
+                  price: "10.00",
+                  priceCurrency: "USD",
+                  itemOffered: [
+                    ...Array.from({ length: 16384 }, () => ({})),
+                    { "@type": "Service", "@id": "#gift-wrap", name: "Gift Wrap" },
+                  ],
+                },
+              },
+            },
+            {
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: "https://shop.example/products/non-product-budget",
+              offers: [
+                { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { "@id": "#gift-wrap" } },
+                {
+                  "@type": "Offer",
+                  price: "45.00",
+                  priceCurrency: "USD",
+                  itemOffered: "https://shop.example/products/non-product-budget",
+                },
+              ],
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/non-product-budget?variant=red" },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: nonProductBudgetExhaustedURL },
+              ],
+            },
+          ],
+        });
+        assert.ok(Buffer.byteLength(budgetExhaustedPayload, "utf8") < 262_144);
+        await allSites.context.route(nonProductBudgetExhaustedURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${budgetExhaustedPayload}</script>
+<h1 id="non-product-budget-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(nonProductBudgetExhaustedURL);
+        const nonProductBudgetSaved = await saveProduct("#non-product-budget-title", "$45.00 · North Loom");
+        assert.equal(nonProductBudgetSaved.url, nonProductBudgetExhaustedURL);
+        assert.equal(nonProductBudgetSaved.title, "Blue Coat — $45.00");
+        assert.equal(nonProductBudgetSaved.product?.sku, "BLUE");
+        assert.equal(nonProductBudgetSaved.product?.price, "$45.00");
+        assert.equal(nonProductBudgetSaved.product?.currency, "USD");
       });
     } finally {
       await page.close();

@@ -2501,6 +2501,26 @@
     return null;
   }
 
+  function extractAllSchemaURLs(value, depth = 0, out = []) {
+    if (!value || depth > 2 || out.length >= 16) return out;
+    if (typeof value === "string") {
+      const parsed = parseURL(value, document.baseURI);
+      if (parsed && isWebAddress(parsed.href)) out.push(parsed.href);
+      return out;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value.slice(0, 16)) {
+        if (out.length >= 16) break;
+        extractAllSchemaURLs(entry, depth + 1, out);
+      }
+      return out;
+    }
+    if (typeof value === "object") {
+      return extractAllSchemaURLs(value.url ?? value["@id"], depth + 1, out);
+    }
+    return out;
+  }
+
   function validCanonicalLinkRawURL(currentCanonicalURL) {
     if (!currentCanonicalURL) return null;
     const raw = document.querySelector("link[rel='canonical']")?.getAttribute("href");
@@ -2925,16 +2945,27 @@
           return false;
         }
       }
+      let matchedTargetIdentifier = false;
       for (const field of PRODUCT_IDENTIFIER_FIELDS) {
         const itemVal = normalizedSchemaIdValue(item[field]);
         if (!itemVal) continue;
-        if (targetsGroup && itemVal === normalizedSchemaIdValue(groupNode?.[field])) continue;
+        if (targetsGroup && itemVal === normalizedSchemaIdValue(groupNode?.[field])) {
+          matchedTargetIdentifier = true;
+          continue;
+        }
         const targetVal = normalizedSchemaIdValue(targetEntity?.[field]);
         if (targetVal) {
           if (itemVal !== targetVal) return false;
+          matchedTargetIdentifier = true;
         } else if ((groupIndex.variantIdentifierCounts.get(field)?.get(itemVal) ?? 0) > 0) {
           return false;
         }
+      }
+      for (const rawDeclaredURL of [
+        ...extractAllSchemaURLs(item.url),
+        ...extractAllSchemaURLs(item.mainEntityOfPage),
+      ]) {
+        if (isRecordedNonProductEntity(rawDeclaredURL)) return false;
       }
       const itemURLs = [extractSchemaURL(item.url), extractSchemaURL(item.mainEntityOfPage)].filter(Boolean);
       if (
@@ -2976,6 +3007,25 @@
           return false;
         }
       }
+      if (groupIndex.nonProductScanTruncated) {
+        const hasCompatibleExplicitType = Boolean(item["@type"] && isCompatibleOfferedType(item["@type"]));
+        const confirmedByURL = itemURLs.some((rawURL) => {
+          const frag = nonRouteFragmentOf(rawURL);
+          if (frag && frag !== targetRawFragment && frag !== groupRawFragment) return false;
+          const itemURLKey = semanticProductURLKey(rawURL);
+          if (itemURLKey && (itemURLKey === targetURLKey || itemURLKey === groupURLKey)) return true;
+          return !frag && checkRefs.some((ref) => isEligibleOfferURL(rawURL, ref));
+        });
+        const positivelyConfirmed = Boolean(
+          targetsGroup ||
+          targetsTargetByURL ||
+          (targetId && itemId === targetId) ||
+          matchedTargetIdentifier ||
+          confirmedByURL ||
+          (!itemId && hasCompatibleExplicitType),
+        );
+        if (!positivelyConfirmed) return false;
+      }
       return true;
     };
     const constraints = [
@@ -3002,6 +3052,7 @@
       nonProductTypesById = null,
       primaryEntityPageById = null,
       ownershipScanTruncated = false,
+      nonProductScanTruncated = false,
     } = {},
   ) {
     if (!node || typeof node !== "object") return null;
@@ -3134,6 +3185,7 @@
         variantPageUrlCounts,
         variantIdentifierCounts,
         nonProductTypesById,
+        nonProductScanTruncated,
         idOf(obj) {
           if (!obj || typeof obj !== "object") return null;
           if (idByObject.has(obj)) return idByObject.get(obj);
@@ -3642,6 +3694,7 @@
     const offerNodesById = new Map();
     const offerCollectBudget = { count: 0, limit: 16384 };
     const nonProductCollectBudget = { count: 0, limit: 16384 };
+    let nonProductScanTruncated = false;
     const recordNonProductType = (rawRef, rawType) => {
       if (typeof rawRef !== "string" || !rawType) return;
       const names = schemaTypeNames(rawType).map((name) => name.toLowerCase());
@@ -3662,34 +3715,39 @@
         !value["@type"] ||
         isProductLikeSchemaType(value["@type"]) ||
         isPageSchemaType(value["@type"]) ||
-        isOfferSchemaType(value["@type"]) ||
-        isItemListSchemaType(value["@type"])
+        isOfferSchemaType(value["@type"])
       ) {
         return;
       }
       if (typeof value["@id"] === "string") recordNonProductType(value["@id"], value["@type"]);
-      const rawURL = extractSchemaURL(value.url);
-      if (rawURL) recordNonProductType(rawURL, value["@type"]);
-      const rawMep = extractSchemaURL(value.mainEntityOfPage);
-      if (rawMep) recordNonProductType(rawMep, value["@type"]);
+      for (const rawURL of extractAllSchemaURLs(value.url)) {
+        recordNonProductType(rawURL, value["@type"]);
+      }
     };
     function recordNonProductEntityIds(value, depth, budget = nonProductCollectBudget) {
-      if (!value || depth > 32 || budget.count >= budget.limit || typeof value !== "object") return;
+      if (!value || typeof value !== "object") return;
+      if (depth > 32 || budget.count >= budget.limit) {
+        nonProductScanTruncated = true;
+        return;
+      }
       budget.count += 1;
       if (Array.isArray(value)) {
         for (const item of value) recordNonProductEntityIds(item, depth + 1, budget);
         return;
       }
       recordNonProductNode(value);
-      if (value.itemOffered && typeof value.itemOffered === "object") {
-        recordNonProductEntityIds(value.itemOffered, depth + 1, budget);
-      }
-      if (value.offers && typeof value.offers === "object") {
-        recordNonProductEntityIds(value.offers, depth + 1, budget);
+      for (const child of Object.values(value)) {
+        if (child && typeof child === "object") {
+          recordNonProductEntityIds(child, depth + 1, budget);
+        }
       }
     }
     function collectOfferNodes(value, depth, budget = offerCollectBudget) {
-      if (!value || depth > 32 || budget.count >= budget.limit || typeof value !== "object") return;
+      if (!value || typeof value !== "object") return;
+      if (depth > 32 || budget.count >= budget.limit) {
+        nonProductScanTruncated = true;
+        return;
+      }
       budget.count += 1;
       if (Array.isArray(value)) {
         for (const item of value) collectOfferNodes(item, depth + 1, budget);
@@ -3706,6 +3764,9 @@
       }
       if (value.itemOffered && typeof value.itemOffered === "object") {
         recordNonProductEntityIds(value.itemOffered, depth + 1, nonProductCollectBudget);
+      }
+      if (value.addOn && typeof value.addOn === "object") {
+        recordNonProductEntityIds(value.addOn, depth + 1, nonProductCollectBudget);
       }
       if (value.offers && typeof value.offers === "object") {
         collectOfferNodes(value.offers, depth + 1, budget);
@@ -3734,6 +3795,7 @@
         return;
       }
       if (!inItemList && isItemListSchemaType(value["@type"])) {
+        recordNonProductNode(value);
         deferredItemLists.push({ value, depth, inForeignPage, inPageNode });
         return;
       }
@@ -3741,6 +3803,9 @@
       if (isOfferSchemaType(value["@type"])) {
         if (value.itemOffered && typeof value.itemOffered === "object") {
           recordNonProductEntityIds(value.itemOffered, depth + 1, nonProductCollectBudget);
+        }
+        if (value.addOn && typeof value.addOn === "object") {
+          recordNonProductEntityIds(value.addOn, depth + 1, nonProductCollectBudget);
         }
         if (!inForeignPage && !nextInItemList) {
           if (typeof value["@id"] === "string") {
@@ -3769,15 +3834,25 @@
           if (value.hasVariant && typeof value.hasVariant === "object") {
             const variantEntries = Array.isArray(value.hasVariant) ? value.hasVariant : [value.hasVariant];
             for (const variantEntry of variantEntries) {
-              if (!variantEntry || typeof variantEntry !== "object" || !variantEntry.offers || typeof variantEntry.offers !== "object") {
-                continue;
+              if (!variantEntry || typeof variantEntry !== "object") continue;
+              if (variantEntry.offers && typeof variantEntry.offers === "object") {
+                const variantRawURL = extractSchemaURL(variantEntry.url ?? variantEntry.mainEntityOfPage);
+                if (variantRawURL && !isActivePageWebPageURL(variantRawURL)) {
+                  recordNonProductEntityIds(variantEntry.offers, depth + 1, nonProductCollectBudget);
+                } else {
+                  collectOfferNodes(variantEntry.offers, depth + 1, offerCollectBudget);
+                }
               }
-              const variantRawURL = extractSchemaURL(variantEntry.url ?? variantEntry.mainEntityOfPage);
-              if (variantRawURL && !isActivePageWebPageURL(variantRawURL)) {
-                recordNonProductEntityIds(variantEntry.offers, depth + 1, nonProductCollectBudget);
-                continue;
+              for (const [variantKey, variantChild] of Object.entries(variantEntry)) {
+                if (variantKey !== "offers" && variantChild && typeof variantChild === "object") {
+                  recordNonProductEntityIds(variantChild, depth + 1, nonProductCollectBudget);
+                }
               }
-              collectOfferNodes(variantEntry.offers, depth + 1, offerCollectBudget);
+            }
+          }
+          for (const [key, child] of Object.entries(value)) {
+            if (key !== "offers" && key !== "hasVariant" && child && typeof child === "object") {
+              recordNonProductEntityIds(child, depth + 1, nonProductCollectBudget);
             }
           }
           if (typeof value["@id"] === "string") {
@@ -3790,15 +3865,9 @@
             }
           }
         } else {
-          if (value.offers && typeof value.offers === "object") {
-            recordNonProductEntityIds(value.offers, depth + 1, nonProductCollectBudget);
-          }
-          if (value.hasVariant && typeof value.hasVariant === "object") {
-            const variantEntries = Array.isArray(value.hasVariant) ? value.hasVariant : [value.hasVariant];
-            for (const variantEntry of variantEntries) {
-              if (variantEntry && typeof variantEntry === "object" && variantEntry.offers && typeof variantEntry.offers === "object") {
-                recordNonProductEntityIds(variantEntry.offers, depth + 1, nonProductCollectBudget);
-              }
+          for (const child of Object.values(value)) {
+            if (child && typeof child === "object") {
+              recordNonProductEntityIds(child, depth + 1, nonProductCollectBudget);
             }
           }
         }
@@ -3927,6 +3996,7 @@
             nonProductTypesById,
             primaryEntityPageById,
             ownershipScanTruncated,
+            nonProductScanTruncated: nonProductScanTruncated || ownershipScanTruncated,
           });
         } catch {
           normalized = null;
@@ -4016,8 +4086,8 @@
         }),
       );
       const isAnchoredToAcceptedPage = Boolean(
-        (entry.isPrimaryMainEntity || entry.pageIdentityURL) &&
-        (!entry.pageIdentityURL || matchesAcceptedPage(entry.pageIdentityURL)) &&
+        entry.pageIdentityURL &&
+        matchesAcceptedPage(entry.pageIdentityURL) &&
         !entry.hasListingConflict &&
         !entry.hasVariantConflict,
       );
@@ -4155,7 +4225,6 @@
         ) {
           bestEntryScore.tier = 5;
           bestEntryScore.matchedBrowserNonVariants = browserNonVariants.size;
-          bestEntryScore.matchedBrowserHash = Boolean(activeBrowserHash);
         }
         scoredEntries.push(bestEntryScore);
         continue;
@@ -4172,7 +4241,13 @@
           tier: exactWhenBare ? 5 : 2,
           matchedVariantKeys: 0,
           matchedBrowserNonVariants: exactWhenBare ? browserNonVariants.size : 0,
-          matchedBrowserHash: exactWhenBare ? Boolean(activeBrowserHash) : false,
+          matchedBrowserHash: exactWhenBare
+            ? Boolean(
+              activeBrowserHash &&
+              entry.pageIdentityURL &&
+              hashRouteOf(parseURL(entry.pageIdentityURL)) === activeBrowserHash,
+            )
+            : false,
           isPrimaryMainEntity: true,
           sourceRank: 0,
           refIndex: exactWhenBare ? 0 : matchRefs.length,
