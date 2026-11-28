@@ -921,6 +921,52 @@ import UniformTypeIdentifiers
         #expect(lateAsyncBatch.payloads.isEmpty)
         #expect(lateAsyncBatch.rejectedCount == 1)
         #expect(lateAsyncBatch.firstRejection == .providerTimedOut)
+
+        // 12. Overdue .file progress arriving after the absolute deadline cancels progress and reports .providerTimedOut.
+        final class UncheckedProgressBox: @unchecked Sendable {
+            let progress: Progress
+            init(_ progress: Progress) {
+                self.progress = progress
+            }
+        }
+        final class LateProgressAfterDeadlineProvider: NSItemProvider, @unchecked Sendable {
+            let progress = Progress(totalUnitCount: 0)
+            override init() {
+                progress.kind = .file
+                super.init()
+            }
+            override var registeredTypeIdentifiers: [String] {
+                [UTType.png.identifier]
+            }
+            override func hasItemConformingToTypeIdentifier(_ typeIdentifier: String) -> Bool {
+                typeIdentifier == UTType.png.identifier
+            }
+            override func loadFileRepresentation(
+                forTypeIdentifier typeIdentifier: String,
+                completionHandler: @escaping @Sendable (URL?, (any Error)?) -> Void
+            ) -> Progress {
+                let box = UncheckedProgressBox(progress)
+                DispatchQueue.main.async {
+                    Thread.sleep(forTimeInterval: 0.06)
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(30)) {
+                    box.progress.totalUnitCount = Int64(ShareExtensionAdapter.maximumImageBytes + 4096)
+                }
+                return progress
+            }
+        }
+        let lateProgressProvider = LateProgressAfterDeadlineProvider()
+        let lateProgressItem = NSExtensionItem()
+        lateProgressItem.attachments = [lateProgressProvider]
+        let lateProgressBatch = await ShareExtensionAdapter.stagedPayloads(
+            from: [lateProgressItem],
+            providerLoadTimeout: .milliseconds(20)
+        )
+        defer { lateProgressBatch.cleanup() }
+        #expect(lateProgressBatch.payloads.isEmpty)
+        #expect(lateProgressBatch.rejectedCount == 1)
+        #expect(lateProgressBatch.firstRejection == .providerTimedOut)
+        #expect(lateProgressProvider.progress.isCancelled)
     }
 }
 

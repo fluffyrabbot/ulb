@@ -273,6 +273,11 @@ public enum ShareExtensionAdapter: Sendable {
         }
 
         func completeExceeding(_ value: Value, cancelling progress: Progress) {
+            if ContinuousClock.now >= deadline {
+                progress.cancel()
+                cancel()
+                return
+            }
             // Claim terminal outcome before cancelling progress so early or synchronous callbacks cannot overwrite it.
             completeImmediately(value)
             progress.cancel()
