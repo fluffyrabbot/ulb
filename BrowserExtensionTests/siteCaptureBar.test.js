@@ -2249,7 +2249,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
               name: "Empty First No Match Coat",
               brand: "North Loom",
               hasVariant: [
-                { "@type": "Product", sku: "RED-ONLY", url: "https://shop.example/products/empty-first-nomatch?variant=red", offers: { "@type": "Offer", price: "10.00", priceCurrency: "USD" } },
+                { "@type": "Product", name: "Wrong Red Variant Coat", sku: "RED-ONLY", url: "https://shop.example/products/empty-first-nomatch?variant=red", offers: { "@type": "Offer", price: "10.00", priceCurrency: "USD" } },
               ],
             })}</script>
 <h1 id="empty-first-nomatch-title">Empty First No Match Coat</h1>`,
@@ -2257,6 +2257,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         );
         await page.goto(emptyFirstNoMatchURL);
         const emptyFirstNoMatchSaved = await saveProduct("#empty-first-nomatch-title", "North Loom");
+        assert.equal(emptyFirstNoMatchSaved.title, "Empty First No Match Coat");
         assert.equal(emptyFirstNoMatchSaved.product?.sku, undefined);
         assert.equal(emptyFirstNoMatchSaved.product?.price, undefined);
 
@@ -2731,6 +2732,343 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         const emptyLeadAliasSaved = await saveProduct("#empty-lead-alias-title", "$55.00 · North Loom");
         assert.equal(emptyLeadAliasSaved.url, "https://shop.example/products/empty-lead-coat?variant=blue");
         assert.equal(emptyLeadAliasSaved.product?.price, "$55.00");
+
+        // Exact listing ID value order and parameter key case are preserved.
+        const repeatedIDOrderURL = "https://shop.example/item-order?id=A&id=B";
+        await allSites.context.route(repeatedIDOrderURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Ordered IDs Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Ordered IDs Coat",
+              brand: "North Loom",
+              offers: [
+                { "@type": "Offer", url: "https://shop.example/item-order?id=B&id=A", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: "https://shop.example/item-order?id=A&id=B", price: "45.00", priceCurrency: "USD" },
+              ],
+            })}</script>
+<h1 id="ordered-ids-title">Ordered IDs Coat</h1>`,
+          }),
+        );
+        await page.goto(repeatedIDOrderURL);
+        const repeatedIDOrderSaved = await saveProduct("#ordered-ids-title", "$45.00 · North Loom");
+        assert.equal(repeatedIDOrderSaved.url, "https://shop.example/item-order?id=A&id=B");
+        assert.equal(repeatedIDOrderSaved.product?.price, "$45.00");
+
+        const caseKeyOrderURL = "https://shop.example/item-case?Store=us";
+        await allSites.context.route(caseKeyOrderURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Case Key Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Case Key Coat",
+              brand: "North Loom",
+              offers: [
+                { "@type": "Offer", url: "https://shop.example/item-case?store=us", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: "https://shop.example/item-case?Store=us", price: "45.00", priceCurrency: "USD" },
+              ],
+            })}</script>
+<h1 id="case-key-title">Case Key Coat</h1>`,
+          }),
+        );
+        await page.goto(caseKeyOrderURL);
+        const caseKeyOrderSaved = await saveProduct("#case-key-title", "$45.00 · North Loom");
+        assert.equal(caseKeyOrderSaved.url, "https://shop.example/item-case?Store=us");
+        assert.equal(caseKeyOrderSaved.product?.price, "$45.00");
+
+        // Exact canonical alias Product beats partial browser-path sibling; mainEntityOfPage identifies Coat in mixed graph; same-path og:url does not mask canonical link.
+        const partialBrowserVsExactAliasURL = "https://shop.example/p/partial-vs-alias?variant=blue";
+        await allSites.context.route(partialBrowserVsExactAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Exact Alias Coat</title>
+<link rel="canonical" href="https://shop.example/products/exact-alias-coat?variant=blue">
+<script type="application/ld+json">${JSON.stringify([
+              { "@context": "https://schema.org", "@type": "Product", name: "Hat Sibling", brand: "North Loom", url: "https://shop.example/p/partial-vs-alias", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+              { "@context": "https://schema.org", "@type": "Product", name: "Exact Alias Coat", brand: "North Loom", url: "https://shop.example/products/exact-alias-coat?variant=blue", offers: { "@type": "Offer", price: "65.00", priceCurrency: "USD" } },
+            ])}</script>
+<h1 id="partial-vs-alias-title">Exact Alias Coat</h1>`,
+          }),
+        );
+        await page.goto(partialBrowserVsExactAliasURL);
+        const partialVsExactSaved = await saveProduct("#partial-vs-alias-title", "$65.00 · North Loom");
+        assert.equal(partialVsExactSaved.url, "https://shop.example/products/exact-alias-coat?variant=blue");
+        assert.equal(partialVsExactSaved.title, "Exact Alias Coat — $65.00");
+        assert.equal(partialVsExactSaved.product?.price, "$65.00");
+
+        const mainEntityMixedGraphURL = "https://shop.example/products/main-entity-coat?variant=blue";
+        await allSites.context.route(mainEntityMixedGraphURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Main Entity Coat</title>
+<script type="application/ld+json">${JSON.stringify([
+              { "@context": "https://schema.org", "@type": "Product", name: "Main Entity Blue Coat", brand: "North Loom", mainEntityOfPage: { "@type": "WebPage", "@id": mainEntityMixedGraphURL }, offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+              { "@context": "https://schema.org", "@type": "Product", name: "Related Red Coat", brand: "North Loom", url: "https://shop.example/products/main-entity-coat?variant=red", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+            ])}</script>
+<h1 id="main-entity-title">Main Entity Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(mainEntityMixedGraphURL);
+        const mainEntitySaved = await saveProduct("#main-entity-title", "$45.00 · North Loom");
+        assert.equal(mainEntitySaved.url, mainEntityMixedGraphURL);
+        assert.equal(mainEntitySaved.title, "Main Entity Blue Coat — $45.00");
+        assert.equal(mainEntitySaved.product?.price, "$45.00");
+
+        const samePathOgWithCanonicalAliasURL = "https://shop.example/p/same-og-alias?variant=blue";
+        await allSites.context.route(samePathOgWithCanonicalAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Same OG Coat</title>
+<meta property="og:url" content="${samePathOgWithCanonicalAliasURL}">
+<link rel="canonical" href="https://shop.example/products/same-og-coat?variant=blue">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Same OG Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/products/same-og-coat?variant=blue", price: "65.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="same-og-title">Same OG Coat</h1>`,
+          }),
+        );
+        await page.goto(samePathOgWithCanonicalAliasURL);
+        const sameOgSaved = await saveProduct("#same-og-title", "$65.00 · North Loom");
+        assert.equal(sameOgSaved.url, "https://shop.example/products/same-og-coat?variant=blue");
+        assert.equal(sameOgSaved.product?.price, "$65.00");
+
+        // Price ranges reject mismatched-currency maxPrice, preserve currency from compatible maxPrice spec, and recognize US$.
+        const euroRangeForeignMaxURL = "https://shop.example/products/euro-foreign-max";
+        await allSites.context.route(euroRangeForeignMaxURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Euro Foreign Max Coat</title>
+<meta property="og:type" content="product">
+<meta property="product:price:currency" content="EUR">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Euro Foreign Max Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "€100",
+                priceSpecification: [
+                  { "@type": "UnitPriceSpecification", price: "30", priceCurrency: "EUR" },
+                  { "@type": "PriceSpecification", maxPrice: "120", priceCurrency: "USD" },
+                ],
+              },
+            })}</script>
+<h1 id="euro-foreign-max-title">Euro Foreign Max Coat</h1>`,
+          }),
+        );
+        await page.goto(euroRangeForeignMaxURL);
+        const euroForeignMaxSaved = await saveProduct("#euro-foreign-max-title", "€100 · North Loom");
+        assert.equal(euroForeignMaxSaved.product?.price, "€100");
+
+        const maxSpecOnlyCurrencyURL = "https://shop.example/products/max-spec-only-currency";
+        await allSites.context.route(maxSpecOnlyCurrencyURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Max Spec Currency Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Max Spec Currency Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "100",
+                priceSpecification: [{ "@type": "PriceSpecification", maxPrice: "120", priceCurrency: "USD" }],
+              },
+            })}</script>
+<h1 id="max-spec-currency-title">Max Spec Currency Coat</h1>`,
+          }),
+        );
+        await page.goto(maxSpecOnlyCurrencyURL);
+        const maxSpecCurrencySaved = await saveProduct("#max-spec-currency-title", "$100–$120 · North Loom");
+        assert.equal(maxSpecCurrencySaved.product?.price, "$100–$120");
+        assert.equal(maxSpecCurrencySaved.product?.currency, "USD");
+
+        const usDollarSymbolURL = "https://shop.example/products/us-dollar-symbol";
+        await allSites.context.route(usDollarSymbolURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>US Dollar Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "US Dollar Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "US$100",
+                priceSpecification: [{ "@type": "UnitPriceSpecification", price: "100", priceCurrency: "USD" }],
+              },
+            })}</script>
+<h1 id="us-dollar-title">US Dollar Coat</h1>`,
+          }),
+        );
+        await page.goto(usDollarSymbolURL);
+        const usDollarSaved = await saveProduct("#us-dollar-title", "$100 · North Loom");
+        assert.equal(usDollarSaved.product?.price, "$100");
+        assert.equal(usDollarSaved.product?.currency, "USD");
+
+        // ProductGroup variant identified only by offer URL retains the group's canonical alias destination and offer price.
+        const groupOfferOnlyAliasURL = "https://shop.example/p/group-offer-alias?variant=blue";
+        await allSites.context.route(groupOfferOnlyAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Group Offer Alias Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Group Offer Alias Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/group-alias-coat",
+              hasVariant: [
+                {
+                  "@type": "Product",
+                  sku: "COAT-BLUE",
+                  offers: { "@type": "Offer", url: "https://shop.example/products/group-alias-coat?variant=blue", price: "45.00", priceCurrency: "USD" },
+                },
+              ],
+            })}</script>
+<h1 id="group-offer-alias-title">Group Offer Alias Coat</h1>`,
+          }),
+        );
+        await page.goto(groupOfferOnlyAliasURL);
+        const groupOfferAliasSaved = await saveProduct("#group-offer-alias-title", "$45.00 · North Loom");
+        assert.equal(groupOfferAliasSaved.url, "https://shop.example/products/group-alias-coat?variant=blue");
+        assert.equal(groupOfferAliasSaved.product?.sku, "COAT-BLUE");
+        assert.equal(groupOfferAliasSaved.product?.price, "$45.00");
+
+        // Deep (>520 nested wrappers) articles/bookmarks succeed, and wide 12,000-child slots stay lazy without assignedNodes().
+        const deepAndLazySlotURL = "https://shop.example/journal/deep-and-lazy-slot";
+        const deepLead = Array.from({ length: 42 }, (_, index) => `deepword${index}`).join(" ");
+        const wideSlotLead = Array.from({ length: 42 }, (_, index) => `wideslot${index}`).join(" ");
+        await allSites.context.route(deepAndLazySlotURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Deep and Lazy Slot</title>
+<article id="deep-bookmark-card">
+  <a id="deep-bookmark-link" rel="bookmark" href="https://shop.example/articles/deep-bookmark" style="display: contents"></a>
+  <p id="deep-bookmark-summary">Deep card summary</p>
+</article>
+<article id="deep-prose-article">
+  <h1>Deep Wrapper Story</h1>
+  <p id="deep-prose-trigger">Short trigger.</p>
+  <p id="deep-prose-p"></p>
+</article>
+<div id="wide-slot-card-host"><span slot="title">Wide Slot Bookmark</span></div>
+<div id="wide-slot-article-host"><span id="wide-slot-first-prose">Leading slotted prose ${wideSlotLead}</span></div>
+<script>
+  const wrapDeep = (leaf) => {
+    let outer = leaf;
+    for (let i = 0; i < 520; i += 1) {
+      const span = document.createElement("span");
+      span.appendChild(outer);
+      outer = span;
+    }
+    return outer;
+  };
+  document.getElementById("deep-bookmark-link").appendChild(wrapDeep(document.createTextNode("Deep Bookmark")));
+  document.getElementById("deep-prose-p").appendChild(wrapDeep(document.createTextNode("${deepLead}")));
+
+  const cardHost = document.getElementById("wide-slot-card-host");
+  const cardFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const s = document.createElement("span");
+    s.slot = "title";
+    s.hidden = true;
+    cardFrag.appendChild(s);
+  }
+  cardHost.appendChild(cardFrag);
+  const cardShadow = cardHost.attachShadow({ mode: "open" });
+  cardShadow.innerHTML = '<article><a rel="bookmark" href="https://shop.example/articles/wide-slot-bookmark" style="display: contents"><slot name="title"></slot></a><p id="wide-slot-card-summary">Wide slot card summary</p></article>';
+
+  const artHost = document.getElementById("wide-slot-article-host");
+  const artFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const s = document.createElement("span");
+    s.textContent = "x";
+    artFrag.appendChild(s);
+  }
+  artHost.appendChild(artFrag);
+  const artShadow = artHost.attachShadow({ mode: "open" });
+  artShadow.innerHTML = '<article><h1>Wide Slot Story</h1><p id="wide-slot-p"><slot></slot></p></article>';
+
+  const origAssignedNodes = HTMLSlotElement.prototype.assignedNodes;
+  window.__assignedNodesCalls = 0;
+  HTMLSlotElement.prototype.assignedNodes = function (...args) {
+    window.__assignedNodesCalls += 1;
+    return origAssignedNodes.apply(this, args);
+  };
+</script>`,
+          }),
+        );
+        await page.goto(deepAndLazySlotURL);
+        await page.locator("#deep-bookmark-summary").scrollIntoViewIfNeeded();
+        await rightClick(page, "#deep-bookmark-summary");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Deep bookmark bar to close");
+        const deepBookmarkSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(deepBookmarkSaved.url, "https://shop.example/articles/deep-bookmark");
+        assert.equal(deepBookmarkSaved.title, "Deep Bookmark");
+
+        await page.locator("#deep-prose-trigger").scrollIntoViewIfNeeded();
+        await rightClick(page, "#deep-prose-trigger");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Deep prose bar to close");
+        const deepProseSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.match(deepProseSaved.text, /deepword41/);
+
+        await page.locator("#wide-slot-card-summary").scrollIntoViewIfNeeded();
+        await rightClick(page, "#wide-slot-card-summary");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Wide slot bookmark bar to close");
+        const wideSlotBookmarkSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(wideSlotBookmarkSaved.url, "https://shop.example/articles/wide-slot-bookmark");
+        assert.equal(wideSlotBookmarkSaved.title, "Wide Slot Bookmark");
+
+        await page.locator("#wide-slot-p").scrollIntoViewIfNeeded();
+        await rightClick(page, "#wide-slot-p");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Wide slot article bar to close");
+        const wideSlotProseSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.match(wideSlotProseSaved.text, /Leading slotted prose/);
+        assert.equal(await page.evaluate(() => window.__assignedNodesCalls), 0);
       });
     } finally {
       await page.close();
