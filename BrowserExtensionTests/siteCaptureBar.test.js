@@ -8287,6 +8287,310 @@ ${fillerScripts}
         assert.equal(nonProductBudgetUrlSaved.product?.sku, "BLUE");
         assert.equal(nonProductBudgetUrlSaved.product?.price, "$45.00");
         assert.equal(nonProductBudgetUrlSaved.product?.currency, "USD");
+
+        const redAliasPosition257URL = "https://shop.example/products/red-alias-257?variant=blue";
+        const redAliasBase = "https://shop.example/products/red-alias-257";
+        const redAlias257 = `${redAliasBase}?edition=red-special-257`;
+        const redAliasPayload = JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "ProductGroup",
+          name: "Coat Group",
+          brand: "North Loom",
+          url: redAliasBase,
+          offers: [
+            { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { url: redAlias257 } },
+            { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: redAliasBase },
+          ],
+          hasVariant: [
+            {
+              "@type": "Product",
+              name: "Red Coat",
+              sku: "RED",
+              url: [
+                `${redAliasBase}?variant=red`,
+                ...Array.from({ length: 255 }, (_, index) => `${redAliasBase}?variant=red&step=${index}`),
+                redAlias257,
+              ],
+            },
+            { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: redAliasPosition257URL },
+          ],
+        });
+        assert.ok(Buffer.byteLength(redAliasPayload, "utf8") < 262_144);
+        await allSites.context.route(redAliasPosition257URL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${redAliasPayload}</script>
+<h1 id="red-alias-257-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(redAliasPosition257URL);
+        const redAlias257Saved = await saveProduct("#red-alias-257-title", "$45.00 · North Loom");
+        assert.equal(redAlias257Saved.url, redAliasPosition257URL);
+        assert.equal(redAlias257Saved.title, "Blue Coat — $45.00");
+        assert.equal(redAlias257Saved.product?.sku, "BLUE");
+        assert.equal(redAlias257Saved.product?.price, "$45.00");
+        assert.equal(redAlias257Saved.product?.currency, "USD");
+
+        const blueAliasPosition513URL = "https://shop.example/products/blue-alias-513?variant=blue";
+        const blueAliasBase = "https://shop.example/products/blue-alias-513";
+        const sharedBlueServiceAlias513 = `${blueAliasBase}?gift=wrap`;
+        const blueAliasPayload = JSON.stringify({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Service",
+              "@id": "#gift-wrap",
+              name: "Gift Wrap",
+              url: sharedBlueServiceAlias513,
+            },
+            {
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: blueAliasBase,
+              offers: [
+                { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: blueAliasBase },
+                {
+                  "@type": "Offer",
+                  price: "45.00",
+                  priceCurrency: "USD",
+                  url: blueAliasPosition513URL,
+                  itemOffered: { url: sharedBlueServiceAlias513 },
+                },
+              ],
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: `${blueAliasBase}?variant=red` },
+                {
+                  "@type": "Product",
+                  name: "Blue Coat",
+                  sku: "BLUE",
+                  url: [
+                    blueAliasPosition513URL,
+                    ...Array.from({ length: 511 }, (_, index) => `${blueAliasBase}?variant=blue&step=${index}`),
+                    sharedBlueServiceAlias513,
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        assert.ok(Buffer.byteLength(blueAliasPayload, "utf8") < 262_144);
+        await allSites.context.route(blueAliasPosition513URL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${blueAliasPayload}</script>
+<h1 id="blue-alias-513-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(blueAliasPosition513URL);
+        const blueAlias513Saved = await saveProduct("#blue-alias-513-title", "$45.00 · North Loom");
+        assert.equal(blueAlias513Saved.url, blueAliasPosition513URL);
+        assert.equal(blueAlias513Saved.title, "Blue Coat — $45.00");
+        assert.equal(blueAlias513Saved.product?.sku, "BLUE");
+        assert.equal(blueAlias513Saved.product?.price, "$45.00");
+        assert.equal(blueAlias513Saved.product?.currency, "USD");
+
+        for (const [slug, reverseArray] of [
+          ["1", false],
+          ["2", true],
+        ]) {
+          const baseURL = `https://shop.example/shop-frag-sibling-${slug}`;
+          const redFragURL = `${baseURL}#red`;
+          const pageURL = `${baseURL}?variant=blue`;
+          await allSites.context.route(pageURL, (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "ProductGroup",
+                name: "Coat Group",
+                brand: "North Loom",
+                url: baseURL,
+                offers: [
+                  {
+                    "@type": "Offer",
+                    price: "85.00",
+                    priceCurrency: "USD",
+                    itemOffered: { url: reverseArray ? [redFragURL, baseURL] : [baseURL, redFragURL] },
+                  },
+                  { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { sku: "BLUE" } },
+                ],
+                hasVariant: [
+                  { "@type": "Product", name: "Red Coat", sku: "RED", url: [`${baseURL}?variant=red`, redFragURL] },
+                  { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: pageURL },
+                ],
+              })}</script>
+<h1 id="frag-sibling-${slug}-title">Blue Coat</h1>`,
+            }),
+          );
+          await page.goto(pageURL);
+          const fragSiblingSaved = await saveProduct(`#frag-sibling-${slug}-title`, "$45.00 · North Loom");
+          assert.equal(fragSiblingSaved.url, pageURL);
+          assert.equal(fragSiblingSaved.title, "Blue Coat — $45.00");
+          assert.equal(fragSiblingSaved.product?.sku, "BLUE");
+          assert.equal(fragSiblingSaved.product?.price, "$45.00");
+          assert.equal(fragSiblingSaved.product?.currency, "USD");
+        }
+
+        const truncatedServiceIdBlueUrlURL = "https://shop.example/products/truncated-service-id-blue-url?variant=blue";
+        const truncatedServiceIdPayload = JSON.stringify({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "WebPage",
+              url: "https://shop.example/products/other",
+              mainEntity: {
+                "@type": "Product",
+                name: "Other Coat",
+                offers: {
+                  "@type": "Offer",
+                  price: "10.00",
+                  priceCurrency: "USD",
+                  itemOffered: [
+                    ...Array.from({ length: 16384 }, () => ({})),
+                    {
+                      "@type": "Service",
+                      "@id": truncatedServiceIdBlueUrlURL,
+                      url: "https://shop.example/services/wrap",
+                      name: "Gift Wrap",
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: "https://shop.example/products/truncated-service-id-blue-url",
+              offers: [
+                {
+                  "@type": "Offer",
+                  price: "85.00",
+                  priceCurrency: "USD",
+                  itemOffered: { "@id": truncatedServiceIdBlueUrlURL },
+                },
+                { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { sku: "BLUE" } },
+              ],
+              hasVariant: [
+                {
+                  "@type": "Product",
+                  "@id": "#red",
+                  name: "Red Coat",
+                  sku: "RED",
+                  url: "https://shop.example/products/truncated-service-id-blue-url?variant=red",
+                },
+                {
+                  "@type": "Product",
+                  "@id": "#blue",
+                  name: "Blue Coat",
+                  sku: "BLUE",
+                  url: truncatedServiceIdBlueUrlURL,
+                },
+              ],
+            },
+          ],
+        });
+        assert.ok(Buffer.byteLength(truncatedServiceIdPayload, "utf8") < 262_144);
+        await allSites.context.route(truncatedServiceIdBlueUrlURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${truncatedServiceIdPayload}</script>
+<h1 id="truncated-service-id-blue-url-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(truncatedServiceIdBlueUrlURL);
+        const truncatedServiceIdSaved = await saveProduct("#truncated-service-id-blue-url-title", "$45.00 · North Loom");
+        assert.equal(truncatedServiceIdSaved.url, truncatedServiceIdBlueUrlURL);
+        assert.equal(truncatedServiceIdSaved.title, "Blue Coat — $45.00");
+        assert.equal(truncatedServiceIdSaved.product?.sku, "BLUE");
+        assert.equal(truncatedServiceIdSaved.product?.price, "$45.00");
+        assert.equal(truncatedServiceIdSaved.product?.currency, "USD");
+
+        const groupIdStubServiceTypeURL = "https://shop.example/products/group-stub-service-type?variant=blue";
+        await allSites.context.route(groupIdStubServiceTypeURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              "@id": "#group",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: "https://shop.example/products/group-stub-service-type",
+              offers: [
+                { "@type": "Offer", price: "85.00", priceCurrency: "USD", itemOffered: { "@id": "#group", "@type": "Service" } },
+                { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: { "@id": "#group" } },
+              ],
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: "https://shop.example/products/group-stub-service-type?variant=red" },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: groupIdStubServiceTypeURL },
+              ],
+            })}</script>
+<h1 id="group-stub-service-type-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(groupIdStubServiceTypeURL);
+        const groupStubServiceSaved = await saveProduct("#group-stub-service-type-title", "$45.00 · North Loom");
+        assert.equal(groupStubServiceSaved.url, groupIdStubServiceTypeURL);
+        assert.equal(groupStubServiceSaved.title, "Blue Coat — $45.00");
+        assert.equal(groupStubServiceSaved.product?.sku, "BLUE");
+        assert.equal(groupStubServiceSaved.product?.price, "$45.00");
+        assert.equal(groupStubServiceSaved.product?.currency, "USD");
+
+        const itemOfferedUnsupportedSchemeURL = "https://shop.example/products/unsupported-scheme-array?variant=blue";
+        const unsupportedSchemeBase = "https://shop.example/products/unsupported-scheme-array";
+        await allSites.context.route(itemOfferedUnsupportedSchemeURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              url: unsupportedSchemeBase,
+              offers: [
+                {
+                  "@type": "Offer",
+                  price: "85.00",
+                  priceCurrency: "USD",
+                  itemOffered: { url: [unsupportedSchemeBase, "ftp://external.example/coat"] },
+                },
+                { "@type": "Offer", price: "45.00", priceCurrency: "USD", itemOffered: unsupportedSchemeBase },
+              ],
+              hasVariant: [
+                { "@type": "Product", name: "Red Coat", sku: "RED", url: `${unsupportedSchemeBase}?variant=red` },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", url: itemOfferedUnsupportedSchemeURL },
+              ],
+            })}</script>
+<h1 id="unsupported-scheme-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(itemOfferedUnsupportedSchemeURL);
+        const unsupportedSchemeSaved = await saveProduct("#unsupported-scheme-title", "$45.00 · North Loom");
+        assert.equal(unsupportedSchemeSaved.url, itemOfferedUnsupportedSchemeURL);
+        assert.equal(unsupportedSchemeSaved.title, "Blue Coat — $45.00");
+        assert.equal(unsupportedSchemeSaved.product?.sku, "BLUE");
+        assert.equal(unsupportedSchemeSaved.product?.price, "$45.00");
+        assert.equal(unsupportedSchemeSaved.product?.currency, "USD");
       });
     } finally {
       await page.close();
@@ -8886,6 +9190,80 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
       assert.equal(aliasScaleResult.candidate?.product?.price, "$45.00");
       assert.ok(aliasScaleResult.urlConstructions < 10_000, `expected < 10,000 URL constructions, got ${aliasScaleResult.urlConstructions}`);
       assert.ok(aliasScaleResult.durationMs < 250, `expected 256-alias x 256-offer scan < 250ms, got ${aliasScaleResult.durationMs}ms`);
+
+      const groupAliasBase = "https://shop.example/products/group-alias-scale";
+      const groupAliasScaleURL = `${groupAliasBase}?variant=v255`;
+      const groupAliasScalePayload = JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "ProductGroup",
+        name: "Coat Group",
+        brand: "North Loom",
+        url: [
+          groupAliasBase,
+          ...Array.from({ length: 255 }, (_, index) => `${groupAliasBase}?alias=${index}`),
+        ],
+        hasVariant: Array.from({ length: 256 }, (_, index) => ({
+          "@type": "Product",
+          "@id": `#v${index}`,
+          name: `Variant ${index}`,
+          sku: `SKU-${index}`,
+          offers: {
+            "@type": "Offer",
+            url: `${groupAliasBase}?variant=v${index}`,
+            price: "45.00",
+            priceCurrency: "USD",
+            itemOffered: { "@id": `#v${index}` },
+          },
+        })),
+      });
+      assert.ok(Buffer.byteLength(groupAliasScalePayload, "utf8") < 262_144);
+      await context.unrouteAll?.({ behavior: "ignoreErrors" });
+      await context.route(groupAliasScaleURL, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html>
+<title>Group Alias Scale</title>
+<script type="application/ld+json">${groupAliasScalePayload}</script>
+<h1 id="group-alias-scale-title">Coat Group</h1>`,
+        }),
+      );
+      const groupAliasPage = await context.newPage();
+      await groupAliasPage.addInitScript(() => {
+        globalThis.chrome = {};
+      });
+      await groupAliasPage.goto(groupAliasScaleURL);
+      await groupAliasPage.addScriptTag({ path: path.join(extensionDirectory, "siteScriptCommon.js") });
+      await groupAliasPage.addScriptTag({ path: path.join(extensionDirectory, "captureDetectors.js") });
+      const groupAliasResult = await groupAliasPage.evaluate(() => {
+        const titleEl = document.getElementById("group-alias-scale-title");
+        const OriginalURL = globalThis.URL;
+        let urlConstructions = 0;
+        class CountingURL extends OriginalURL {
+          constructor(input, base) {
+            urlConstructions += 1;
+            super(input, base);
+          }
+        }
+        globalThis.URL = CountingURL;
+        try {
+          const t0 = performance.now();
+          const candidates = globalThis.universalLikeButtonCaptureDetectors.productCandidatesAt([titleEl]);
+          return {
+            durationMs: performance.now() - t0,
+            urlConstructions,
+            candidate: candidates[0] ?? null,
+          };
+        } finally {
+          globalThis.URL = OriginalURL;
+        }
+      });
+      await groupAliasPage.close();
+      assert.equal(groupAliasResult.candidate?.title, "Variant 255 — $45.00");
+      assert.equal(groupAliasResult.candidate?.product?.sku, "SKU-255");
+      assert.equal(groupAliasResult.candidate?.product?.price, "$45.00");
+      assert.ok(groupAliasResult.urlConstructions < 30_000, `expected < 30,000 URL constructions for shared group aliases, got ${groupAliasResult.urlConstructions}`);
+      assert.ok(groupAliasResult.durationMs < 250, `expected 256-group-alias x 256-variant scan < 250ms, got ${groupAliasResult.durationMs}ms`);
     } finally {
       await context.close();
     }
