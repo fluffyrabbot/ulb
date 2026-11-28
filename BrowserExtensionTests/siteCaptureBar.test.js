@@ -1922,6 +1922,7 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
               name: "Conflict Variant Coat",
               brand: "North Loom",
               url: "https://shop.example/products/conflict-coat?variant=red",
+              offers: { "@type": "Offer", url: "https://shop.example/products/conflict-coat?variant=red", price: "99.00", priceCurrency: "USD" },
             })}</script>
 <h1 id="cross-conflict-var-title">Conflict Variant Coat</h1>`,
           }),
@@ -2050,6 +2051,345 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
         await waitFor(async () => (await barCount(page)) === 0, "Capture bar to dismiss without saving after pushState to /checkout");
         assert.equal((await savesFrom(allSites.worker)).length, beforeCheckoutClick);
+
+        // Browser exact currency/multi-variant offers beat partial or conflicting alias offers.
+        const currencyConflictURL = "https://shop.example/p/currency-123?variant=blue&currency=EUR";
+        await allSites.context.route(currencyConflictURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Currency Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Currency Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/currency-coat?variant=blue",
+              offers: [
+                { "@type": "Offer", url: "https://shop.example/products/currency-coat?variant=blue&currency=USD", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: currencyConflictURL, price: "45.00", priceCurrency: "EUR" },
+              ],
+            })}</script>
+<h1 id="currency-coat-title">Currency Coat</h1>`,
+          }),
+        );
+        await page.goto(currencyConflictURL);
+        const currencyConflictSaved = await saveProduct("#currency-coat-title", "€45.00 · North Loom");
+        assert.equal(currencyConflictSaved.product?.price, "€45.00");
+
+        const currencyNonConflictAliasURL = "https://shop.example/p/currency-omitted-123?variant=blue&currency=EUR";
+        await allSites.context.route(currencyNonConflictAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Currency Omitted Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Currency Omitted Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/currency-omitted-coat?variant=blue",
+              offers: [
+                { "@type": "Offer", url: "https://shop.example/products/currency-omitted-coat?variant=blue", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: currencyNonConflictAliasURL, price: "45.00", priceCurrency: "EUR" },
+              ],
+            })}</script>
+<h1 id="currency-omitted-title">Currency Omitted Coat</h1>`,
+          }),
+        );
+        await page.goto(currencyNonConflictAliasURL);
+        const currencyOmittedSaved = await saveProduct("#currency-omitted-title", "€45.00 · North Loom");
+        assert.equal(currencyOmittedSaved.product?.price, "€45.00");
+
+        const multiVariantExactURL = "https://shop.example/p/multi-var-123?variant=blue&var=small";
+        await allSites.context.route(multiVariantExactURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Multi Var Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Multi Var Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/multi-var-coat?variant=blue",
+              offers: [
+                { "@type": "Offer", url: "https://shop.example/products/multi-var-coat?variant=blue", price: "85.00", priceCurrency: "USD" },
+                { "@type": "Offer", url: multiVariantExactURL, price: "45.00", priceCurrency: "USD" },
+              ],
+            })}</script>
+<h1 id="multi-var-coat-title">Multi Var Coat</h1>`,
+          }),
+        );
+        await page.goto(multiVariantExactURL);
+        const multiVarExactSaved = await saveProduct("#multi-var-coat-title", "$45.00 · North Loom");
+        assert.equal(multiVarExactSaved.product?.price, "$45.00");
+
+        // Coupled priceSpecification extraction avoids borrowing currency from differently priced specs and skips maxPrice-only specs.
+        const uncoupledSpecURL = "https://shop.example/products/uncoupled-spec";
+        await allSites.context.route(uncoupledSpecURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Uncoupled Spec Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Uncoupled Spec Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "100",
+                priceSpecification: [{ "@type": "UnitPriceSpecification", price: "80", priceCurrency: "EUR" }],
+              },
+            })}</script>
+<h1 id="uncoupled-spec-title">Uncoupled Spec Coat</h1>`,
+          }),
+        );
+        await page.goto(uncoupledSpecURL);
+        const uncoupledSpecSaved = await saveProduct("#uncoupled-spec-title", "100 · North Loom");
+        assert.equal(uncoupledSpecSaved.product?.price, "100");
+        assert.equal(uncoupledSpecSaved.product?.currency, undefined);
+
+        const currencyOnlySpecURL = "https://shop.example/products/currency-only-spec";
+        await allSites.context.route(currencyOnlySpecURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Currency Spec Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Currency Spec Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "100",
+                priceSpecification: [
+                  { "@type": "PriceSpecification", priceCurrency: "USD" },
+                  { "@type": "UnitPriceSpecification", price: "80", priceCurrency: "EUR" },
+                ],
+              },
+            })}</script>
+<h1 id="currency-only-spec-title">Currency Spec Coat</h1>`,
+          }),
+        );
+        await page.goto(currencyOnlySpecURL);
+        const currencyOnlySpecSaved = await saveProduct("#currency-only-spec-title", "$100 · North Loom");
+        assert.equal(currencyOnlySpecSaved.product?.price, "$100");
+        assert.equal(currencyOnlySpecSaved.product?.currency, "USD");
+
+        const maxFirstSpecURL = "https://shop.example/products/max-first-spec";
+        await allSites.context.route(maxFirstSpecURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Range Spec Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Range Spec Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                priceSpecification: [
+                  { "@type": "PriceSpecification", maxPrice: "120", priceCurrency: "USD" },
+                  { "@type": "UnitPriceSpecification", price: "80", priceCurrency: "USD" },
+                ],
+              },
+            })}</script>
+<h1 id="max-first-spec-title">Range Spec Coat</h1>`,
+          }),
+        );
+        await page.goto(maxFirstSpecURL);
+        const maxFirstSpecSaved = await saveProduct("#max-first-spec-title", "$80–$120 · North Loom");
+        assert.equal(maxFirstSpecSaved.product?.price, "$80–$120");
+
+        // Empty first ?variant= and mixed-case ?Variant= work consistently for hasVariant and canonical aliases.
+        const emptyFirstVariantURL = "https://shop.example/products/empty-first?variant=&variant=blue";
+        await allSites.context.route(emptyFirstVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Empty First Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Empty First Coat",
+              brand: "North Loom",
+              hasVariant: [
+                { "@type": "Product", url: "https://shop.example/products/empty-first?variant=red", offers: { "@type": "Offer", price: "10.00", priceCurrency: "USD" } },
+                { "@type": "Product", url: "https://shop.example/products/empty-first?variant=blue", offers: { "@type": "Offer", price: "30.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="empty-first-title">Empty First Coat</h1>`,
+          }),
+        );
+        await page.goto(emptyFirstVariantURL);
+        const emptyFirstSaved = await saveProduct("#empty-first-title", "$30.00 · North Loom");
+        assert.equal(emptyFirstSaved.product?.price, "$30.00");
+
+        const upperVariantAliasURL = "https://shop.example/p/upper-var?Variant=Blue";
+        await allSites.context.route(upperVariantAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Upper Case Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Upper Case Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/upper-coat",
+              offers: { "@type": "Offer", url: "https://shop.example/products/upper-coat?Variant=Blue", price: "55.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="upper-var-title">Upper Case Coat</h1>`,
+          }),
+        );
+        await page.goto(upperVariantAliasURL);
+        const upperVarSaved = await saveProduct("#upper-var-title", "$55.00 · North Loom");
+        assert.equal(upperVarSaved.url, "https://shop.example/products/upper-coat?Variant=Blue");
+        assert.equal(upperVarSaved.product?.price, "$55.00");
+
+        // Canonical-link-only alias without Product.url still matches canonical alias offers.
+        const linkAliasURL = "https://shop.example/p/link-alias-123?variant=blue";
+        await allSites.context.route(linkAliasURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Link Alias Coat</title>
+<link rel="canonical" href="https://shop.example/products/link-alias-coat?variant=blue">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Link Alias Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/products/link-alias-coat?variant=blue", price: "65.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="link-alias-title">Link Alias Coat</h1>`,
+          }),
+        );
+        await page.goto(linkAliasURL);
+        const linkAliasSaved = await saveProduct("#link-alias-title", "$65.00 · North Loom");
+        assert.equal(linkAliasSaved.url, "https://shop.example/products/link-alias-coat?variant=blue");
+        assert.equal(linkAliasSaved.product?.price, "$65.00");
+
+        // visibility: visible children inside visibility: hidden wrappers are preserved while hidden siblings and nested hidden blocks stay excluded.
+        const visibilityRestoreURL = "https://shop.example/journal/visibility-restore";
+        const visibleRestoreBody = Array.from({ length: 42 }, (_, index) => `restored${index}`).join(" ");
+        await allSites.context.route(visibilityRestoreURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Visibility Restore Article</title>
+<article id="visibility-restore-article">
+  <h1>Restored Visibility Story</h1>
+  <div style="visibility: hidden">
+    <p id="vis-child" style="visibility: visible">${visibleRestoreBody}</p>
+    <p>HIDDEN_SIBLING_SECRET</p>
+  </div>
+  <ul>
+    <li>Visible list text preserved cleanly.<div style="visibility: hidden"><p>HIDDEN_NESTED_LI_SECRET</p></div></li>
+  </ul>
+</article>`,
+          }),
+        );
+        await page.goto(visibilityRestoreURL);
+        await page.locator("#vis-child").scrollIntoViewIfNeeded();
+        await rightClick(page, "#vis-child");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Visibility restore article bar to close");
+        const visibilityRestoreSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.match(visibilityRestoreSaved.text, /restored41/);
+        assert.match(visibilityRestoreSaved.text, /Visible list text preserved cleanly/);
+        assert.doesNotMatch(visibilityRestoreSaved.text, /HIDDEN_SIBLING_SECRET|HIDDEN_NESTED_LI_SECRET/);
+
+        // display: contents bookmarks after >512 hidden children and via <slot> projection remain selectable.
+        const largeContentsBookmarkURL = "https://shop.example/journal/large-contents-bookmark";
+        const sixHundredHiddenSpans = "<span hidden></span>".repeat(600);
+        await allSites.context.route(largeContentsBookmarkURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Contents Bookmark Cases</title>
+<article id="card-600">
+  <a rel="bookmark" href="https://shop.example/articles/after-600" style="display: contents">${sixHundredHiddenSpans}<span>After 600 Bookmark</span></a>
+  <p id="card-600-summary">Summary after 600 hidden children</p>
+</article>
+<div id="shadow-card-host"><span>Slotted Bookmark Title</span></div>
+<script>
+  const shadowCardRoot = document.getElementById("shadow-card-host").attachShadow({ mode: "open" });
+  shadowCardRoot.innerHTML = '<article><a rel="bookmark" href="https://shop.example/articles/slotted-bookmark" style="display: contents"><slot></slot></a><p id="slot-card-body">Shadow card summary</p></article>';
+</script>`,
+          }),
+        );
+        await page.goto(largeContentsBookmarkURL);
+        await page.locator("#card-600-summary").scrollIntoViewIfNeeded();
+        await rightClick(page, "#card-600-summary");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "After-600 bookmark bar to close");
+        const card600Saved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(card600Saved.url, "https://shop.example/articles/after-600");
+        assert.equal(card600Saved.title, "After 600 Bookmark");
+
+        await page.locator("#slot-card-body").scrollIntoViewIfNeeded();
+        await rightClick(page, "#slot-card-body");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save link with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Slotted bookmark bar to close");
+        const slottedBookmarkSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(slottedBookmarkSaved.url, "https://shop.example/articles/slotted-bookmark");
+        assert.equal(slottedBookmarkSaved.title, "Slotted Bookmark Title");
+
+        // Light-DOM bookmark and paragraph inside an <article> projected into a shadow .paywall <slot> are excluded.
+        const mixedSlottedArticleURL = "https://shop.example/journal/mixed-slotted-article";
+        const mixedVisibleBody = Array.from({ length: 42 }, (_, index) => `slotted${index}`).join(" ");
+        await allSites.context.route(mixedSlottedArticleURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Mixed Slotted Article</title>
+<article id="slotted-paywall-article">
+  <h1>Open Slot Story</h1>
+  <a rel="bookmark" slot="gated" href="https://shop.example/gated-secret">Gated Link</a>
+  <p slot="gated">SLOTTED_PAYWALL_SECRET</p>
+  <p id="slotted-visible-body">Visible default slot prose ${mixedVisibleBody}</p>
+</article>
+<script>
+  const articleHost = document.getElementById("slotted-paywall-article");
+  const mixedShadow = articleHost.attachShadow({ mode: "open" });
+  mixedShadow.innerHTML = '<div class="paywall"><slot name="gated"></slot></div><slot></slot>';
+</script>`,
+          }),
+        );
+        await page.goto(mixedSlottedArticleURL);
+        await page.locator("#slotted-visible-body").scrollIntoViewIfNeeded();
+        await rightClick(page, "#slotted-visible-body");
+        await chip("Article").click();
+        await dialog(page).and(page.getByRole("dialog", { name: "Save post with reaction" })).waitFor();
+        await dialog(page).locator(".reactions").getByRole("button", { name: "Like" }).click();
+        await waitFor(async () => (await barCount(page)) === 0, "Mixed slotted article bar to close");
+        const mixedSlottedSaved = (await savesFrom(allSites.worker)).at(-1);
+        assert.equal(mixedSlottedSaved.url, mixedSlottedArticleURL);
+        assert.match(mixedSlottedSaved.text, /Visible default slot prose/);
+        assert.doesNotMatch(mixedSlottedSaved.text, /SLOTTED_PAYWALL_SECRET|Gated Link/);
       });
     } finally {
       await page.close();

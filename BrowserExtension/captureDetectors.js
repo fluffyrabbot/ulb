@@ -97,7 +97,8 @@
       const ebayItem = /^\/itm\/(?:[^/]+\/)?(\d+)(?:\/|$)/i.exec(url.pathname);
       if (ebayItem) {
         const canonical = new URL(`https://www.ebay.${ebayMatch[1]}/itm/${ebayItem[1]}`);
-        for (const rawVar of url.searchParams.getAll("var")) {
+        for (const [key, rawVar] of url.searchParams.entries()) {
+          if (key.toLowerCase() !== "var") continue;
           const trimmed = rawVar.trim();
           if (/^[A-Za-z0-9_-]{1,32}$/.test(trimmed)) {
             canonical.searchParams.append("var", trimmed);
@@ -532,61 +533,97 @@
   const NON_TEXT_TAGS = new Set(["script", "style", "noscript", "template", "svg"]);
   const BLOCK_BREAK_TAGS = new Set(["br", "div", "tr", "dt", "dd", "figcaption"]);
 
-  function isHiddenInlineElement(element) {
+  function isSubtreeHiddenElement(element) {
     if (element.hidden || element.getAttribute("aria-hidden") === "true") return true;
     const style = getComputedStyle(element);
-    return style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0;
+    return style.display === "none" || parseFloat(style.opacity) === 0;
+  }
+
+  function isHiddenInlineElement(element) {
+    if (isSubtreeHiddenElement(element)) return true;
+    const style = getComputedStyle(element);
+    return style.visibility === "hidden" || style.visibility === "collapse";
+  }
+
+  function isSubtreeExcludedOrHidden(element, excludeSelector) {
+    if (!(element instanceof Element)) return true;
+    return Boolean((excludeSelector && element.matches(excludeSelector)) || isSubtreeHiddenElement(element));
+  }
+
+  function isSlottedIntoExcludedOrHidden(node, excludeSelector) {
+    if (node.assignedSlot instanceof Element) {
+      return hasExcludedOrHiddenAncestor(node.assignedSlot, excludeSelector);
+    }
+    if (node.parentElement?.shadowRoot) {
+      return true;
+    }
+    return false;
+  }
+
+  function flatChildNodesOf(element) {
+    if (element instanceof HTMLSlotElement) {
+      const assigned = element.assignedNodes({ flatten: true });
+      if (assigned.length > 0) return assigned;
+    }
+    if (element.shadowRoot) {
+      return element.shadowRoot.childNodes;
+    }
+    return element.childNodes;
   }
 
   function visibleTextExcluding(element, stripInlineSelector, maximumLength = MAXIMUM_LIVE_ARTICLE_LENGTH) {
     const budget = Math.max(0, Math.min(maximumLength, MAXIMUM_LIVE_ARTICLE_LENGTH));
-    if (budget === 0) return "";
+    if (budget === 0 || !(element instanceof Element)) return "";
     const parts = [];
     let inspected = 0;
     let totalLength = 0;
     let endsWithNewline = false;
-    let stopped = false;
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (++inspected > 4096) {
-          stopped = true;
-          return NodeFilter.FILTER_ACCEPT;
-        }
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          if (node !== element && (
-            NON_TEXT_TAGS.has(node.localName) ||
-            (stripInlineSelector && node.matches(stripInlineSelector)) ||
-            isHiddenInlineElement(node)
-          )) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          return BLOCK_BREAK_TAGS.has(node.localName) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
-    for (let count = 0; count < 4096; count++) {
-      const node = walker.nextNode();
-      if (stopped || !node) break;
+    const stack = [{ node: element, visualParent: element, isRoot: true }];
+
+    while (stack.length > 0 && inspected < 4096) {
+      const { node, visualParent, isRoot } = stack.pop();
+      inspected += 1;
       const remainingLength = budget - totalLength;
       if (remainingLength <= 0) break;
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        if (node.localName !== "br" && (totalLength === 0 || endsWithNewline)) {
-          continue;
-        }
+
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (visualParent instanceof Element && isHiddenInlineElement(visualParent)) continue;
+        if (node.parentElement === visualParent && isSlottedIntoExcludedOrHidden(node, stripInlineSelector)) continue;
+        const rawChunk = node.nodeValue ?? "";
+        if (!rawChunk) continue;
+        const chunk = rawChunk.length > remainingLength ? rawChunk.slice(0, remainingLength) : rawChunk;
+        parts.push(chunk);
+        totalLength += chunk.length;
+        endsWithNewline = chunk.endsWith("\n");
+        if (totalLength >= budget) break;
+        continue;
+      }
+
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      if (!isRoot && (
+        NON_TEXT_TAGS.has(node.localName) ||
+        isSubtreeExcludedOrHidden(node, stripInlineSelector) ||
+        (node.parentElement === visualParent && isSlottedIntoExcludedOrHidden(node, stripInlineSelector))
+      )) {
+        continue;
+      }
+
+      if (
+        !isRoot &&
+        BLOCK_BREAK_TAGS.has(node.localName) &&
+        !isHiddenInlineElement(node) &&
+        (node.localName === "br" || (totalLength > 0 && !endsWithNewline))
+      ) {
         parts.push("\n");
         totalLength += 1;
         endsWithNewline = true;
         if (totalLength >= budget) break;
-        continue;
       }
-      const rawChunk = node.nodeValue ?? "";
-      if (!rawChunk) continue;
-      const chunk = rawChunk.length > remainingLength ? rawChunk.slice(0, remainingLength) : rawChunk;
-      parts.push(chunk);
-      totalLength += chunk.length;
-      endsWithNewline = chunk.endsWith("\n");
-      if (totalLength >= budget) break;
+
+      const children = flatChildNodesOf(node);
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: children[index], visualParent: node, isRoot: false });
+      }
     }
     return parts.join("");
   }
@@ -611,7 +648,10 @@
       }
       const matched = [];
       const stack = [];
-      if (root.matches(LIVE_ARTICLE_BLOCK_SELECTOR)) {
+      if (
+        root.matches(LIVE_ARTICLE_BLOCK_SELECTOR) &&
+        isVisibleLeafOrContents(root, ignoredSelector, { ancestorsVerified: true })
+      ) {
         const rootEntry = { element: root, hasNestedBlock: false };
         matched.push(rootEntry);
         stack.push(rootEntry);
@@ -624,7 +664,12 @@
             return NodeFilter.FILTER_ACCEPT;
           }
           remainingVisited -= 1;
-          if (isHiddenOrExcludedSelf(node, ignoredSelector)) return NodeFilter.FILTER_REJECT;
+          if (
+            isSubtreeExcludedOrHidden(node, ignoredSelector) ||
+            isSlottedIntoExcludedOrHidden(node, ignoredSelector)
+          ) {
+            return NodeFilter.FILTER_REJECT;
+          }
           const enclosingPre = node.parentElement?.closest("pre");
           if (enclosingPre && root.contains(enclosingPre)) return NodeFilter.FILTER_REJECT;
           return node.matches(LIVE_ARTICLE_BLOCK_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -633,6 +678,7 @@
       while (remainingVisited > 0) {
         const element = walker.nextNode();
         if (budgetExhausted || !element) break;
+        if (!isVisibleLeafOrContents(element, ignoredSelector, { ancestorsVerified: true })) continue;
         while (stack.length > 0 && !stack[stack.length - 1].element.contains(element)) {
           stack.pop();
         }
@@ -647,7 +693,7 @@
       }
       for (const entry of matched) {
         if (remainingMatches <= 0) break;
-        if (entry.hasNestedBlock || !isVisibleLeafOrContents(entry.element, ignoredSelector, { ancestorsVerified: true })) continue;
+        if (entry.hasNestedBlock) continue;
         remainingMatches -= 1;
         yield entry.element;
       }
@@ -714,42 +760,42 @@
     return root && root.host instanceof Element ? root.host : null;
   }
 
-  function isHiddenOrExcludedSelf(element, excludeSelector) {
-    if (!(element instanceof Element)) return true;
-    return Boolean((excludeSelector && element.matches(excludeSelector)) || isHiddenInlineElement(element));
-  }
-
   function hasVisibleRenderedContent(element, excludeSelector = null) {
     if (!(element instanceof Element)) return false;
     let visited = 0;
-    let exhausted = false;
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (++visited > 512) {
-          exhausted = true;
-          return NodeFilter.FILTER_ACCEPT;
-        }
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          if (isHiddenOrExcludedSelf(node, excludeSelector)) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          return isVisibleElement(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-        }
-        if (node.nodeType === Node.TEXT_NODE && node.nodeValue && node.nodeValue.trim()) {
-          return NodeFilter.FILTER_ACCEPT;
-        }
-        return NodeFilter.FILTER_SKIP;
-      },
-    });
-    const hit = walker.nextNode();
-    return Boolean(hit && !exhausted);
+    const stack = [{ node: element, visualParent: element, isRoot: true }];
+    while (stack.length > 0 && visited < 8192) {
+      const { node, visualParent, isRoot } = stack.pop();
+      visited += 1;
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!node.nodeValue || !node.nodeValue.trim()) continue;
+        if (visualParent instanceof Element && isHiddenInlineElement(visualParent)) continue;
+        if (node.parentElement === visualParent && isSlottedIntoExcludedOrHidden(node, excludeSelector)) continue;
+        return true;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      if (!isRoot && (
+        NON_TEXT_TAGS.has(node.localName) ||
+        isSubtreeExcludedOrHidden(node, excludeSelector) ||
+        (node.parentElement === visualParent && isSlottedIntoExcludedOrHidden(node, excludeSelector))
+      )) {
+        continue;
+      }
+      if (!isRoot && isVisibleElement(node)) return true;
+      const children = flatChildNodesOf(node);
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: children[index], visualParent: node, isRoot: false });
+      }
+    }
+    return false;
   }
 
   function isVisibleLeafOrContents(element, excludeSelector = null, { ancestorsVerified = false } = {}) {
-    if (!(element instanceof Element) || isHiddenInlineElement(element)) return false;
+    if (!(element instanceof Element) || isSubtreeExcludedOrHidden(element, excludeSelector)) return false;
     if (!ancestorsVerified && hasExcludedOrHiddenAncestor(element, excludeSelector)) return false;
     if (isVisibleElement(element)) return true;
-    if (getComputedStyle(element).display === "contents") {
+    const style = getComputedStyle(element);
+    if (style.display === "contents" || style.visibility === "hidden" || style.visibility === "collapse") {
       return hasVisibleRenderedContent(element, excludeSelector);
     }
     return false;
@@ -760,7 +806,8 @@
     let current = element;
     let hops = 0;
     while (current instanceof Element && hops < 4096) {
-      if (isHiddenOrExcludedSelf(current, excludeSelector)) return true;
+      if (isSubtreeExcludedOrHidden(current, excludeSelector)) return true;
+      if (current.parentElement?.shadowRoot && !(current.assignedSlot instanceof Element)) return true;
       current = parentElementOrHost(current);
       hops += 1;
     }
@@ -770,7 +817,7 @@
   function* boundedMatchingElements(root, selector, excludeSelector = null, maximumVisited = 8192) {
     const start = root === document ? (document.body ?? document.documentElement) : root;
     if (!(start instanceof Element)) return;
-    if (excludeSelector && hasExcludedOrHiddenAncestor(start, excludeSelector)) return;
+    if (hasExcludedOrHiddenAncestor(start, excludeSelector)) return;
     let visited = 0;
     let exhausted = false;
     const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT, {
@@ -779,7 +826,10 @@
           exhausted = true;
           return NodeFilter.FILTER_ACCEPT;
         }
-        if (isHiddenOrExcludedSelf(node, excludeSelector)) {
+        if (
+          isSubtreeExcludedOrHidden(node, excludeSelector) ||
+          isSlottedIntoExcludedOrHidden(node, excludeSelector)
+        ) {
           return NodeFilter.FILTER_REJECT;
         }
         return node.matches(selector) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
@@ -1301,6 +1351,22 @@
     return hash.startsWith("#/") || hash.startsWith("#!/") ? hash : "";
   }
 
+  function variantEntriesOf(parsedURL) {
+    const entries = [];
+    if (!parsedURL) return entries;
+    for (const [key, value] of parsedURL.searchParams.entries()) {
+      const lower = key.toLowerCase();
+      if (VARIANT_QUERY_PARAMS.includes(lower) && value) {
+        entries.push([key, lower, value]);
+      }
+    }
+    return entries;
+  }
+
+  function hasAnyVariantParam(parsedURL) {
+    return variantEntriesOf(parsedURL).length > 0;
+  }
+
   function paramValueMap(parsedURL, { onlyVariants = false, excludeVariants = false, sortValues = true } = {}) {
     const map = new Map();
     if (!parsedURL) return map;
@@ -1412,19 +1478,26 @@
     const aliasParsed = parseURL(aliasCanonical);
     const currentParsed = parseURL(currentCanonicalURL);
     if (!aliasParsed || !currentParsed) return aliasCanonical;
+    const aliasNonEmptyKeys = new Set(variantEntriesOf(aliasParsed).map(([, lower]) => lower));
+    const browserEntries = variantEntriesOf(currentParsed);
+    if (browserEntries.length === 0) return aliasCanonical;
     const withVariant = new URL(aliasCanonical);
-    let appended = false;
-    for (const param of VARIANT_QUERY_PARAMS) {
-      const aliasHasParam = aliasParsed.searchParams.getAll(param).some((value) => Boolean(value));
-      if (aliasHasParam) continue;
-      for (const value of currentParsed.searchParams.getAll(param)) {
-        if (value) {
-          withVariant.searchParams.append(param, value);
-          appended = true;
+    const clearedEmptyKeys = new Set();
+    let modified = false;
+    for (const [key, lower, value] of browserEntries) {
+      if (aliasNonEmptyKeys.has(lower)) continue;
+      if (!clearedEmptyKeys.has(lower)) {
+        for (const existingKey of [...withVariant.searchParams.keys()]) {
+          if (existingKey.toLowerCase() === lower) {
+            withVariant.searchParams.delete(existingKey);
+          }
         }
+        clearedEmptyKeys.add(lower);
       }
+      withVariant.searchParams.append(key, value);
+      modified = true;
     }
-    return appended ? (canonicalizeProductURL(withVariant.href) ?? aliasCanonical) : aliasCanonical;
+    return modified ? (canonicalizeProductURL(withVariant.href) ?? aliasCanonical) : aliasCanonical;
   }
 
   function isConflictingSameOriginListing(relation) {
@@ -1484,90 +1557,209 @@
     return values.find(hasUsablePriceValue);
   }
 
+  function trimmedCurrency(raw) {
+    if (typeof raw !== "string") return undefined;
+    const cleaned = collapsed(raw);
+    return cleaned || undefined;
+  }
+
+  function currenciesCompatible(first, second) {
+    return !first || !second || first.toUpperCase() === second.toUpperCase();
+  }
+
+  function samePriceValue(first, second) {
+    if (!hasUsablePriceValue(first) || !hasUsablePriceValue(second)) return false;
+    const norm = (value) => collapsed(String(value));
+    const a = norm(first);
+    const b = norm(second);
+    if (a === b) return true;
+    const stripSymbol = (text) => text.replace(/^(?:CA\$|A\$|US\$|CHF|[$€£¥₩₹])\s*/i, "").replace(/,/g, "");
+    const aNumText = stripSymbol(a);
+    const bNumText = stripSymbol(b);
+    return /^\d+(?:\.\d+)?$/.test(aNumText) && /^\d+(?:\.\d+)?$/.test(bNumText) && Number(aNumText) === Number(bNumText);
+  }
+
   function extractOfferPriceFields(offer) {
     const specList = Array.isArray(offer.priceSpecification)
       ? offer.priceSpecification.filter((entry) => entry && typeof entry === "object")
       : (offer.priceSpecification && typeof offer.priceSpecification === "object" ? [offer.priceSpecification] : []);
-    const spec = specList.find((entry) => (
-      hasUsablePriceValue(entry.price) ||
-      hasUsablePriceValue(entry.minPrice) ||
-      hasUsablePriceValue(entry.maxPrice)
-    )) ?? specList[0] ?? null;
-    return {
-      price: firstUsablePriceValue(offer.lowPrice, offer.price, spec?.price, spec?.minPrice),
-      highPrice: firstUsablePriceValue(offer.highPrice, spec?.maxPrice),
-      priceCurrency: offer.priceCurrency ?? spec?.priceCurrency,
-    };
+    const directPrice = firstUsablePriceValue(offer.lowPrice, offer.price);
+    const offerCurrency = trimmedCurrency(offer.priceCurrency);
+
+    if (hasUsablePriceValue(directPrice)) {
+      const currencySpec = offerCurrency
+        ? null
+        : (specList.find((entry) => {
+          if (!trimmedCurrency(entry.priceCurrency)) return false;
+          const specPrice = firstUsablePriceValue(entry.price, entry.minPrice);
+          return !hasUsablePriceValue(specPrice) || samePriceValue(specPrice, directPrice);
+        }) ?? null);
+      const priceCurrency = offerCurrency ?? trimmedCurrency(currencySpec?.priceCurrency);
+      const highPrice = hasUsablePriceValue(offer.highPrice)
+        ? offer.highPrice
+        : specList.find((entry) => {
+          if (!hasUsablePriceValue(entry.maxPrice)) return false;
+          if (!currenciesCompatible(priceCurrency, trimmedCurrency(entry.priceCurrency))) return false;
+          const specPrice = firstUsablePriceValue(entry.price, entry.minPrice);
+          return !hasUsablePriceValue(specPrice) || samePriceValue(specPrice, directPrice);
+        })?.maxPrice;
+      return { price: directPrice, highPrice, priceCurrency };
+    }
+
+    const pricedSpec = specList.find((entry) => hasUsablePriceValue(entry.price) || hasUsablePriceValue(entry.minPrice)) ?? null;
+    const price = pricedSpec ? firstUsablePriceValue(pricedSpec.price, pricedSpec.minPrice) : undefined;
+    const priceCurrency = trimmedCurrency(pricedSpec?.priceCurrency) ?? offerCurrency;
+    let highPrice;
+    if (hasUsablePriceValue(offer.highPrice) && currenciesCompatible(priceCurrency, offerCurrency)) {
+      highPrice = offer.highPrice;
+    } else if (hasUsablePriceValue(pricedSpec?.maxPrice)) {
+      highPrice = pricedSpec.maxPrice;
+    } else {
+      const maxSpec = specList.find((entry) => (
+        hasUsablePriceValue(entry.maxPrice) &&
+        !hasUsablePriceValue(entry.price) &&
+        !hasUsablePriceValue(entry.minPrice) &&
+        currenciesCompatible(priceCurrency, trimmedCurrency(entry.priceCurrency))
+      )) ?? null;
+      highPrice = maxSpec?.maxPrice;
+    }
+    return { price, highPrice, priceCurrency };
   }
 
-  function extractOfferDetails(offers, referenceCanonicalURLs) {
+  function extractOfferDetails(offers, referenceCanonicalURLs, currentCanonicalURL = null) {
     if (!offers) return {};
     const list = Array.isArray(offers) ? offers.filter((each) => each && typeof each === "object") : (typeof offers === "object" ? [offers] : []);
     if (list.length === 0) return {};
 
-    const hasOfferPrice = (offer) => hasUsablePriceValue(extractOfferPriceFields(offer).price);
-    const selectBestOffer = (candidates) => {
-      if (!candidates || candidates.length === 0) return null;
-      return (
-        candidates.find((offer) => hasOfferPrice(offer) && /InStock/i.test(String(offer.availability ?? ""))) ??
-        candidates.find(hasOfferPrice) ??
-        candidates.find((offer) => /InStock/i.test(String(offer.availability ?? ""))) ??
-        candidates[0]
-      );
-    };
-
     const refs = (Array.isArray(referenceCanonicalURLs) ? referenceCanonicalURLs : [referenceCanonicalURLs]).filter(Boolean);
-    let chosen = null;
-    let fallbackUnpriced = null;
+    const activeBrowserURL = currentCanonicalURL ?? refs[refs.length - 1] ?? null;
+    const candidateRefs = activeBrowserURL && !refs.includes(activeBrowserURL)
+      ? [...refs, activeBrowserURL]
+      : refs;
 
-    if (refs.length > 0) {
-      for (const ref of refs) {
-        const exactMatches = list.filter((offer) => typeof offer.url === "string" && canonicalizeProductURL(offer.url) === ref);
-        if (exactMatches.length > 0) {
-          const priced = exactMatches.filter(hasOfferPrice);
-          if (priced.length > 0) {
-            chosen = selectBestOffer(priced);
-            break;
-          }
-          if (!fallbackUnpriced) {
-            fallbackUnpriced = selectBestOffer(exactMatches);
-          }
+    const targetVariants = new Map();
+    for (const ref of refs) {
+      for (const [key, values] of paramValueMap(parseURL(ref), { onlyVariants: true, sortValues: false }).entries()) {
+        if (!targetVariants.has(key)) {
+          targetVariants.set(key, values);
         }
-        const variantMatches = list.filter(
-          (offer) => typeof offer.url === "string" && isEligibleOfferURL(offer.url, ref, { requireVariantMatch: true }),
+      }
+    }
+    const browserNonVariants = activeBrowserURL
+      ? paramValueMap(parseURL(activeBrowserURL), { excludeVariants: true, sortValues: true })
+      : new Map();
+
+    const scored = [];
+    for (let index = 0; index < list.length; index += 1) {
+      const offer = list[index];
+      const hasPrice = hasUsablePriceValue(extractOfferPriceFields(offer).price);
+      const inStock = /InStock/i.test(String(offer.availability ?? ""));
+
+      if (typeof offer.url !== "string") {
+        scored.push({
+          offer,
+          hasPrice,
+          tier: 1,
+          matchedVariantKeys: 0,
+          matchedBrowserNonVariants: 0,
+          refIndex: 0,
+          inStock,
+          index,
+        });
+        continue;
+      }
+
+      const hasGlobalConflict = candidateRefs.some((ref) => {
+        const rel = classifyProductURLRelation(offer.url, ref);
+        return Boolean(
+          rel &&
+          rel.sameOrigin &&
+          (rel.queryConflict || rel.identityKeyMismatch || rel.hashRelation === "conflict" || rel.variantRelation === "conflict"),
         );
-        if (variantMatches.length > 0) {
-          const priced = variantMatches.filter(hasOfferPrice);
-          if (priced.length > 0) {
-            chosen = selectBestOffer(priced);
-            break;
-          }
-          if (!fallbackUnpriced) {
-            fallbackUnpriced = selectBestOffer(variantMatches);
-          }
+      });
+      if (hasGlobalConflict) continue;
+
+      if (refs.length === 0) {
+        scored.push({
+          offer,
+          hasPrice,
+          tier: 1,
+          matchedVariantKeys: 0,
+          matchedBrowserNonVariants: 0,
+          refIndex: 0,
+          inStock,
+          index,
+        });
+        continue;
+      }
+
+      const offerCanonical = canonicalizeProductURL(offer.url);
+      const offerParsed = offerCanonical ? parseURL(offerCanonical) : parseURL(offer.url, document.baseURI);
+      const offerVariants = paramValueMap(offerParsed, { onlyVariants: true, sortValues: false });
+      let matchedVariantKeys = 0;
+      for (const [key, targetValues] of targetVariants.entries()) {
+        if (sameValueList(offerVariants.get(key), targetValues)) {
+          matchedVariantKeys += 1;
         }
+      }
+      const matchesAllTargetVariants = targetVariants.size > 0 && matchedVariantKeys === targetVariants.size;
+
+      const offerNonVariants = paramValueMap(offerParsed, { excludeVariants: true, sortValues: true });
+      let matchedBrowserNonVariants = 0;
+      for (const [key, browserValues] of browserNonVariants.entries()) {
+        if (sameValueList(offerNonVariants.get(key), browserValues)) {
+          matchedBrowserNonVariants += 1;
+        }
+      }
+
+      let bestTier = 0;
+      let bestRefIndex = refs.length;
+      for (let refIndex = 0; refIndex < refs.length; refIndex += 1) {
+        const ref = refs[refIndex];
+        if (!isEligibleOfferURL(offer.url, ref)) continue;
+        const isExact = Boolean(offerCanonical && offerCanonical === ref);
+        let tier = 1;
+        if (isExact && (targetVariants.size === 0 || matchesAllTargetVariants)) {
+          tier = 5;
+        } else if (matchesAllTargetVariants) {
+          tier = 4;
+        } else if (matchedVariantKeys > 0) {
+          tier = 3;
+        } else if (isExact) {
+          tier = 2;
+        }
+        if (tier > bestTier || (tier === bestTier && refIndex < bestRefIndex)) {
+          bestTier = tier;
+          bestRefIndex = refIndex;
+        }
+      }
+
+      if (bestTier > 0) {
+        scored.push({
+          offer,
+          hasPrice,
+          tier: bestTier,
+          matchedVariantKeys,
+          matchedBrowserNonVariants,
+          refIndex: bestRefIndex,
+          inStock,
+          index,
+        });
       }
     }
 
-    if (!chosen) {
-      const eligible = list.filter((offer) => (
-        typeof offer.url !== "string" ||
-        refs.some((ref) => isEligibleOfferURL(offer.url, ref))
-      ));
-      if (eligible.length > 0) {
-        const pricedEligible = eligible.filter(hasOfferPrice);
-        if (pricedEligible.length > 0) {
-          chosen = selectBestOffer(pricedEligible);
-        } else {
-          chosen = fallbackUnpriced ?? selectBestOffer(eligible);
-        }
-      } else if (fallbackUnpriced) {
-        chosen = fallbackUnpriced;
-      } else {
-        return {};
-      }
-    }
+    if (scored.length === 0) return {};
+    scored.sort((a, b) => {
+      if (a.hasPrice !== b.hasPrice) return a.hasPrice ? -1 : 1;
+      if (a.tier !== b.tier) return b.tier - a.tier;
+      if (a.matchedVariantKeys !== b.matchedVariantKeys) return b.matchedVariantKeys - a.matchedVariantKeys;
+      if (a.matchedBrowserNonVariants !== b.matchedBrowserNonVariants) return b.matchedBrowserNonVariants - a.matchedBrowserNonVariants;
+      if (a.refIndex !== b.refIndex) return a.refIndex - b.refIndex;
+      if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
+      return a.index - b.index;
+    });
 
+    const chosen = scored[0].offer;
     const priceFields = extractOfferPriceFields(chosen);
     return {
       price: priceFields.price,
@@ -1584,7 +1776,7 @@
     if (Array.isArray(node.hasVariant) && node.hasVariant.length > 0) {
       const variants = node.hasVariant.filter((each) => each && typeof each === "object");
       const currentParsed = currentCanonicalURL ? parseURL(currentCanonicalURL) : null;
-      const hasCurrentVariantParam = VARIANT_QUERY_PARAMS.some((param) => Boolean(currentParsed?.searchParams.get(param)));
+      const hasCurrentVariantParam = hasAnyVariantParam(currentParsed);
       if (currentCanonicalURL) {
         const candidateURLOf = (each) => {
           const offerURL = Array.isArray(each.offers) ? each.offers[0]?.url : each.offers?.url;
@@ -1609,9 +1801,19 @@
     const entityURL = variant
       ? (typeof variant.url === "string" ? variant.url : null)
       : (typeof node.url === "string" ? node.url : null);
+    const aliasSourceURL = entityURL ?? ([
+      document.querySelector("meta[property='og:url']")?.getAttribute("content"),
+      document.querySelector("link[rel='canonical']")?.getAttribute("href"),
+    ].find((raw) => {
+      if (!raw || !isAllowedPageProductURL(raw, location.href)) return false;
+      const rel = classifyProductURLRelation(raw, currentCanonicalURL);
+      if (!rel || isConflictingSameOriginListing(rel)) return false;
+      if (!rel.samePath && rel.variantRelation === "conflict") return false;
+      return true;
+    }) ?? null);
     const offerReferenceURLs = [];
-    if (entityURL && isCanonicalPathAlias(entityURL, currentCanonicalURL)) {
-      const rawAliasRef = canonicalizeProductURL(entityURL);
+    if (aliasSourceURL && isCanonicalPathAlias(aliasSourceURL, currentCanonicalURL)) {
+      const rawAliasRef = canonicalizeProductURL(aliasSourceURL);
       const aliasRef = applyBrowserVariantParams(rawAliasRef, currentCanonicalURL);
       if (aliasRef) {
         offerReferenceURLs.push(aliasRef);
@@ -1620,7 +1822,7 @@
     if (currentCanonicalURL && !offerReferenceURLs.includes(currentCanonicalURL)) {
       offerReferenceURLs.push(currentCanonicalURL);
     }
-    const offer = extractOfferDetails(variant?.offers ?? node.offers, offerReferenceURLs);
+    const offer = extractOfferDetails(variant?.offers ?? node.offers, offerReferenceURLs, currentCanonicalURL);
     const rawURL = entityURL ?? offer.offerURL ?? null;
     const entityRelation = entityURL ? classifyProductURLRelation(entityURL, currentCanonicalURL) : null;
     const entityListingConflict = Boolean(
@@ -2012,7 +2214,7 @@
       const rebuilt = new URL(`${addressParsed.origin}${addressParsed.pathname}`);
       const remainingCurrentValues = new Map();
       for (const [key, value] of currentParsed.searchParams.entries()) {
-        if (VARIANT_QUERY_PARAMS.includes(key)) continue;
+        if (VARIANT_QUERY_PARAMS.includes(key.toLowerCase())) continue;
         let values = remainingCurrentValues.get(key);
         if (!values) {
           values = [];
@@ -2023,7 +2225,7 @@
       const consumeConfirmedParams = (sourceParsed) => {
         if (!sourceParsed) return;
         for (const [key, value] of sourceParsed.searchParams.entries()) {
-          if (VARIANT_QUERY_PARAMS.includes(key)) continue;
+          if (VARIANT_QUERY_PARAMS.includes(key.toLowerCase())) continue;
           const remaining = remainingCurrentValues.get(key);
           if (!remaining) continue;
           const matchIndex = remaining.indexOf(value);
@@ -2048,12 +2250,8 @@
           consumeConfirmedParams(offerParsed);
         }
       }
-      for (const param of VARIANT_QUERY_PARAMS) {
-        for (const currentValue of currentParsed.searchParams.getAll(param)) {
-          if (currentValue) {
-            rebuilt.searchParams.append(param, currentValue);
-          }
-        }
+      for (const [key, , currentValue] of variantEntriesOf(currentParsed)) {
+        rebuilt.searchParams.append(key, currentValue);
       }
       if (currentParsed.hash.startsWith("#/") || currentParsed.hash.startsWith("#!/")) {
         rebuilt.hash = currentParsed.hash;
