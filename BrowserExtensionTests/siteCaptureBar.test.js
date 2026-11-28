@@ -5,14 +5,16 @@
 
 import { inspectCaptureBar } from "./closedShadowRoot.test.js";
 import assert from "node:assert/strict";
+import path from "node:path";
 import test, { after, before } from "node:test";
+import { chromium } from "playwright";
 
 import {
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SETTING_KEY,
   OPEN_CAPTURE_BAR_COMMAND,
 } from "../BrowserExtension/protocol.js";
-import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, extensionDirectory, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -3020,13 +3022,6 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
   artHost.appendChild(artFrag);
   const artShadow = artHost.attachShadow({ mode: "open" });
   artShadow.innerHTML = '<article><h1>Wide Slot Story</h1><p id="wide-slot-p"><slot></slot></p></article>';
-
-  const origAssignedNodes = HTMLSlotElement.prototype.assignedNodes;
-  window.__assignedNodesCalls = 0;
-  HTMLSlotElement.prototype.assignedNodes = function (...args) {
-    window.__assignedNodesCalls += 1;
-    return origAssignedNodes.apply(this, args);
-  };
 </script>`,
           }),
         );
@@ -3068,12 +3063,360 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         await waitFor(async () => (await barCount(page)) === 0, "Wide slot article bar to close");
         const wideSlotProseSaved = (await savesFrom(allSites.worker)).at(-1);
         assert.match(wideSlotProseSaved.text, /Leading slotted prose/);
-        assert.equal(await page.evaluate(() => window.__assignedNodesCalls), 0);
+
+        // Shared mainEntityOfPage across hasVariant siblings does not mask per-variant offer URLs; exact browser hash SKU beats hashless alias SKU.
+        const sharedMainEntityHasVariantURL = "https://shop.example/products/shared-mep?variant=blue";
+        await allSites.context.route(sharedMainEntityHasVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Shared MEP Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Shared MEP Coat",
+              brand: "North Loom",
+              hasVariant: [
+                { "@type": "Product", name: "Red Variant Coat", sku: "RED", mainEntityOfPage: sharedMainEntityHasVariantURL, offers: { "@type": "Offer", url: "https://shop.example/products/shared-mep?variant=red", price: "85.00", priceCurrency: "USD" } },
+                { "@type": "Product", name: "Blue Variant Coat", sku: "BLUE", mainEntityOfPage: sharedMainEntityHasVariantURL, offers: { "@type": "Offer", url: sharedMainEntityHasVariantURL, price: "45.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="shared-mep-title">Shared MEP Coat</h1>`,
+          }),
+        );
+        await page.goto(sharedMainEntityHasVariantURL);
+        const sharedMepSaved = await saveProduct("#shared-mep-title", "$45.00 · North Loom");
+        assert.equal(sharedMepSaved.product?.sku, "BLUE");
+        assert.equal(sharedMepSaved.product?.price, "$45.00");
+
+        const hashBrowserVsAliasRequestURL = "https://shop.example/p/group-hash-123?variant=blue";
+        const hashBrowserVsAliasURL = `${hashBrowserVsAliasRequestURL}#/blue`;
+        await allSites.context.route(hashBrowserVsAliasRequestURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Hash Browser Group Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Hash Browser Group Coat",
+              brand: "North Loom",
+              url: "https://shop.example/products/group-hash-coat",
+              hasVariant: [
+                { "@type": "Product", sku: "ALIAS", url: "https://shop.example/products/group-hash-coat?variant=blue", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+                { "@type": "Product", sku: "BROWSER", url: hashBrowserVsAliasURL, offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="hash-browser-group-title">Hash Browser Group Coat</h1>`,
+          }),
+        );
+        await page.goto(hashBrowserVsAliasURL);
+        const hashBrowserGroupSaved = await saveProduct("#hash-browser-group-title", "$45.00 · North Loom");
+        assert.equal(hashBrowserGroupSaved.url, hashBrowserVsAliasURL);
+        assert.equal(hashBrowserGroupSaved.product?.sku, "BROWSER");
+        assert.equal(hashBrowserGroupSaved.product?.price, "$45.00");
+
+        // Reordered distinct-case listing keys retain offer; same-path mainEntityOfPage does not mask canonical link; WebPage.mainEntity and specificity ranking work in multi-product JSON-LD.
+        const distinctCaseIdOrderURL = "https://shop.example/item-distinct-case?id=A&ID=B";
+        await allSites.context.route(distinctCaseIdOrderURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Distinct Case IDs</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Distinct Case Coat",
+              brand: "North Loom",
+              offers: { "@type": "Offer", url: "https://shop.example/item-distinct-case?ID=B&id=A", price: "45.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="distinct-case-title">Distinct Case Coat</h1>`,
+          }),
+        );
+        await page.goto(distinctCaseIdOrderURL);
+        const distinctCaseSaved = await saveProduct("#distinct-case-title", "$45.00 · North Loom");
+        assert.equal(distinctCaseSaved.url, distinctCaseIdOrderURL);
+        assert.equal(distinctCaseSaved.product?.price, "$45.00");
+
+        const samePathMepCanonicalOfferURL = "https://shop.example/p/mep-canon-123";
+        await allSites.context.route(samePathMepCanonicalOfferURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>MEP Canonical Coat</title>
+<link rel="canonical" href="https://shop.example/products/mep-canon-coat">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "MEP Canonical Coat",
+              brand: "North Loom",
+              mainEntityOfPage: samePathMepCanonicalOfferURL,
+              offers: { "@type": "Offer", url: "https://shop.example/products/mep-canon-coat", price: "45.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="mep-canon-title">MEP Canonical Coat</h1>`,
+          }),
+        );
+        await page.goto(samePathMepCanonicalOfferURL);
+        const mepCanonSaved = await saveProduct("#mep-canon-title", "$45.00 · North Loom");
+        assert.equal(mepCanonSaved.url, "https://shop.example/products/mep-canon-coat");
+        assert.equal(mepCanonSaved.product?.price, "$45.00");
+
+        const webPageMainEntityNoURL = "https://shop.example/products/wp-main-entity";
+        await allSites.context.route(webPageMainEntityNoURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>WebPage MainEntity Coat</title>
+<script type="application/ld+json">${JSON.stringify([
+              { "@context": "https://schema.org", "@type": "WebPage", mainEntity: { "@type": "Product", name: "Primary Coat", brand: "North Loom", offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } } },
+              { "@context": "https://schema.org", "@type": "Product", name: "Related Hat", brand: "North Loom", url: "https://shop.example/products/related-hat", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+            ])}</script>
+<h1 id="wp-main-entity-title">Primary Coat</h1>`,
+          }),
+        );
+        await page.goto(webPageMainEntityNoURL);
+        const wpMainEntitySaved = await saveProduct("#wp-main-entity-title", "$45.00 · North Loom");
+        assert.equal(wpMainEntitySaved.title, "Primary Coat — $45.00");
+        assert.equal(wpMainEntitySaved.product?.price, "$45.00");
+
+        const samePathGenericVsVariantProductURL = "https://shop.example/products/spec-product?variant=blue";
+        await allSites.context.route(samePathGenericVsVariantProductURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Specificity Product Coat</title>
+<script type="application/ld+json">${JSON.stringify([
+              { "@context": "https://schema.org", "@type": "Product", name: "Generic Coat", brand: "North Loom", url: "https://shop.example/products/spec-product", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+              { "@context": "https://schema.org", "@type": "Product", name: "Blue West Coat", brand: "North Loom", url: "https://shop.example/products/spec-product?variant=blue&store=west", offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+            ])}</script>
+<h1 id="spec-product-title">Blue West Coat</h1>`,
+          }),
+        );
+        await page.goto(samePathGenericVsVariantProductURL);
+        const specProductSaved = await saveProduct("#spec-product-title", "$45.00 · North Loom");
+        assert.equal(specProductSaved.title, "Blue West Coat — $45.00");
+        assert.equal(specProductSaved.product?.price, "$45.00");
+
+        // Corroborated price range preserves currency, bare $ supports NZD, and NUL bytes in query keys/values never collide.
+        const corroboratedRangeCurrencyURL = "https://shop.example/products/corroborated-range";
+        await allSites.context.route(corroboratedRangeCurrencyURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Corroborated Range Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Corroborated Range Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "100",
+                highPrice: "120",
+                priceSpecification: [{ "@type": "PriceSpecification", maxPrice: "120", priceCurrency: "USD" }],
+              },
+            })}</script>
+<h1 id="corroborated-range-title">Corroborated Range Coat</h1>`,
+          }),
+        );
+        await page.goto(corroboratedRangeCurrencyURL);
+        const corroboratedRangeSaved = await saveProduct("#corroborated-range-title", "$100–$120 · North Loom");
+        assert.equal(corroboratedRangeSaved.product?.price, "$100–$120");
+        assert.equal(corroboratedRangeSaved.product?.currency, "USD");
+
+        const nzdBareDollarURL = "https://shop.example/products/nzd-dollar";
+        await allSites.context.route(nzdBareDollarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>NZD Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "NZD Coat",
+              brand: "North Loom",
+              offers: {
+                "@type": "Offer",
+                price: "$100",
+                priceSpecification: [{ "@type": "UnitPriceSpecification", price: "100", priceCurrency: "NZD" }],
+              },
+            })}</script>
+<h1 id="nzd-title">NZD Coat</h1>`,
+          }),
+        );
+        await page.goto(nzdBareDollarURL);
+        const nzdSaved = await saveProduct("#nzd-title", "100 NZD · North Loom");
+        assert.equal(nzdSaved.product?.price, "100 NZD");
+        assert.equal(nzdSaved.product?.currency, "NZD");
+
+        const nulQueryPairCollisionURL = "https://shop.example/item-nul?tag=a%00b";
+        await allSites.context.route(nulQueryPairCollisionURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>NUL Pair Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "NUL Pair Coat",
+              brand: "North Loom",
+              url: "https://shop.example/item-nul?tag%00a=b",
+            })}</script>
+<h1 id="nul-pair-title">NUL Pair Coat</h1>`,
+          }),
+        );
+        await page.goto(nulQueryPairCollisionURL);
+        const nulPairSaved = await saveProduct("#nul-pair-title", "North Loom");
+        assert.equal(nulPairSaved.url, "https://shop.example/item-nul");
       });
     } finally {
       await page.close();
     }
   } finally {
     await allSites.close();
+  }
+});
+
+test("Same-world lazy slot scanning handles wide declarative/manual slots and 12,000 unrelated host children", { skip }, async () => {
+  const url = "https://shop.example/journal/same-world-slots";
+  const leadText = Array.from({ length: 42 }, (_, index) => `lazyword${index}`).join(" ");
+  const standalone = await chromium.launch({
+    executablePath: chromiumExecutable(),
+    headless: true,
+  });
+  try {
+    const context = await standalone.newContext();
+    try {
+      await context.route(url, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html; charset=utf-8",
+          body: `<!doctype html>
+<title>Same World Slot Tests</title>
+<div id="dec-host"><span slot="title">Declarative Slot Bookmark</span><span id="dec-first" slot="body">Declarative prose ${leadText}</span></div>
+<div id="man-host"><span>Manual Slot Bookmark</span><span id="man-first">Manual prose ${leadText}</span></div>
+<div id="fallback-host"></div>
+<script>
+  const decHost = document.getElementById("dec-host");
+  const decFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const t = document.createElement("span");
+    t.slot = "title";
+    t.hidden = true;
+    const b = document.createElement("span");
+    b.slot = "body";
+    b.textContent = "z";
+    decFrag.appendChild(t);
+    decFrag.appendChild(b);
+  }
+  decHost.appendChild(decFrag);
+  const decShadow = decHost.attachShadow({ mode: "open" });
+  decShadow.innerHTML = '<article id="dec-card"><a rel="bookmark" href="https://shop.example/dec-bookmark" style="display: contents"><slot name="title"></slot></a><p id="dec-summary">Summary</p></article><article id="dec-art"><h1>Declarative Story</h1><p id="dec-p"><slot name="body"></slot></p></article>';
+
+  const manHost = document.getElementById("man-host");
+  const manBookmarkNode = manHost.children[0];
+  const manProseNode = manHost.children[1];
+  const manFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const m = document.createElement("span");
+    m.hidden = true;
+    manFrag.appendChild(m);
+  }
+  manHost.appendChild(manFrag);
+  const manShadow = manHost.attachShadow({ mode: "open", slotAssignment: "manual" });
+  manShadow.innerHTML = '<article id="man-card"><a rel="bookmark" href="https://shop.example/man-bookmark" style="display: contents"><slot id="man-title-slot"></slot></a><p id="man-summary">Summary</p></article><article id="man-art"><h1>Manual Story</h1><p id="man-p"><slot id="man-body-slot"></slot></p></article>';
+  manShadow.getElementById("man-title-slot").assign(manBookmarkNode);
+  manShadow.getElementById("man-body-slot").assign(manProseNode);
+
+  const fallbackHost = document.getElementById("fallback-host");
+  const fbFrag = document.createDocumentFragment();
+  for (let i = 0; i < 12000; i += 1) {
+    const other = document.createElement("span");
+    other.slot = "other";
+    other.textContent = "unrelated";
+    fbFrag.appendChild(other);
+  }
+  fallbackHost.appendChild(fbFrag);
+  const fbShadow = fallbackHost.attachShadow({ mode: "open" });
+  fbShadow.innerHTML = '<article id="fb-named-card"><a rel="bookmark" href="https://shop.example/fb-named-bookmark" style="display: contents"><slot name="empty"><span>Named Fallback Bookmark</span></slot></a><p id="fb-named-summary">Summary</p></article><article id="fb-named-art"><h1>Named Fallback Story</h1><p><slot name="empty-body">Named fallback prose ${leadText}</slot></p></article><article id="fb-default-art"><h1>Default Fallback Story</h1><p><slot>Default fallback prose ${leadText}</slot></p></article><div style="display:none"><slot name="other"></slot></div>';
+</script>`,
+        }),
+      );
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        globalThis.chrome = {};
+      });
+      await page.goto(url);
+      await page.addScriptTag({ path: path.join(extensionDirectory, "siteScriptCommon.js") });
+      await page.addScriptTag({ path: path.join(extensionDirectory, "captureDetectors.js") });
+
+      const result = await page.evaluate(() => {
+        const origAssignedNodes = HTMLSlotElement.prototype.assignedNodes;
+        let assignedNodesCalls = 0;
+        HTMLSlotElement.prototype.assignedNodes = function (...args) {
+          assignedNodesCalls += 1;
+          return origAssignedNodes.apply(this, args);
+        };
+
+        const detectors = globalThis.universalLikeButtonCaptureDetectors;
+        const detectFor = (el) => detectors.blockCandidatesAt([el, el.parentElement], false);
+
+        const decHost = document.getElementById("dec-host").shadowRoot;
+        const decCard = detectFor(decHost.getElementById("dec-summary")).find((c) => c.label === "Article");
+        const decText = detectors.extractLiveArticleText(decHost.getElementById("dec-art"), { minimumLength: 200 });
+        const callsAfterDec = assignedNodesCalls;
+
+        const manHost = document.getElementById("man-host").shadowRoot;
+        const manCard = detectFor(manHost.getElementById("man-summary")).find((c) => c.label === "Article");
+        const manText = detectors.extractLiveArticleText(manHost.getElementById("man-art"), { minimumLength: 200 });
+        const callsAfterMan = assignedNodesCalls;
+
+        const fbShadow = document.getElementById("fallback-host").shadowRoot;
+        const fbNamedCard = detectFor(fbShadow.getElementById("fb-named-summary")).find((c) => c.label === "Article");
+        const fbNamedText = detectors.extractLiveArticleText(fbShadow.getElementById("fb-named-art"), { minimumLength: 200 });
+        const fbDefaultText = detectors.extractLiveArticleText(fbShadow.getElementById("fb-default-art"), { minimumLength: 200 });
+
+        return {
+          callsAfterDec,
+          callsAfterMan,
+          decCardURL: decCard?.address,
+          decCardTitle: decCard?.title,
+          decText,
+          manCardURL: manCard?.address,
+          manCardTitle: manCard?.title,
+          manText,
+          fbNamedCardURL: fbNamedCard?.address,
+          fbNamedCardTitle: fbNamedCard?.title,
+          fbNamedText,
+          fbDefaultText,
+        };
+      });
+
+      assert.equal(result.callsAfterDec, 0);
+      assert.equal(result.callsAfterMan, 0);
+      assert.equal(result.decCardURL, "https://shop.example/dec-bookmark");
+      assert.equal(result.decCardTitle, "Declarative Slot Bookmark");
+      assert.match(result.decText ?? "", /Declarative prose lazyword0/);
+      assert.equal(result.manCardURL, "https://shop.example/man-bookmark");
+      assert.equal(result.manCardTitle, "Manual Slot Bookmark");
+      assert.match(result.manText ?? "", /Manual prose lazyword0/);
+      assert.equal(result.fbNamedCardURL, "https://shop.example/fb-named-bookmark");
+      assert.equal(result.fbNamedCardTitle, "Named Fallback Bookmark");
+      assert.match(result.fbNamedText ?? "", /Named fallback prose lazyword0/);
+      assert.match(result.fbDefaultText ?? "", /Default fallback prose lazyword0/);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await standalone.close();
   }
 });
