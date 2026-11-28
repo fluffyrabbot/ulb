@@ -2030,8 +2030,9 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           }),
         );
         await page.goto(searchStoreURL);
-        const searchSaved = await saveProduct("#search-title");
+        const searchSaved = await saveProduct("#search-title", undefined, "Save link with reaction");
         assert.equal(searchSaved.url, "https://shop.example/products/wool-coat?keywords=coat&source=collection");
+        assert.equal(searchSaved.product?.price, undefined);
 
         // Hash-route SPA checkout closes open capture bar cleanly.
         await rightClick(page, "#search-title");
@@ -4679,6 +4680,317 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(emptyContentsPSaved.url, emptyContentsPArticleURL);
         assert.equal(emptyContentsPSaved.title, "Empty Leaf Prose");
         assert.match(emptyContentsPSaved.text, /VisibleAfterEmpty articleword0/);
+
+        // Final regression guards for variant param merging across product/canonical URLs, metadata-only inline hasVariant, earlier typed Product @id stubs, 4,097+ and ItemList-nested foreign WebPages, inline foreign @id rejection, foreign-identity offer tier priority, cross-origin pageIdentity/og:url isolation.
+        const productAndCanonVariantsURL = "https://shop.example/products/prod-and-canon-var";
+        await allSites.context.route(productAndCanonVariantsURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Long Coat</title>
+<link rel="canonical" href="https://shop.example/products/prod-and-canon-var?var=tall">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Blue Long Coat",
+              brand: "North Loom",
+              sku: "BLUE-LONG",
+              url: "https://shop.example/products/prod-and-canon-var?variant=blue&variant=long",
+              offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="prod-and-canon-var-title">Blue Long Coat</h1>`,
+          }),
+        );
+        await page.goto(productAndCanonVariantsURL);
+        const prodAndCanonSaved = await saveProduct("#prod-and-canon-var-title", "$45.00 · North Loom");
+        assert.equal(prodAndCanonSaved.url, "https://shop.example/products/prod-and-canon-var?variant=blue&variant=long&var=tall");
+        assert.equal(prodAndCanonSaved.title, "Blue Long Coat — $45.00");
+        assert.equal(prodAndCanonSaved.product?.sku, "BLUE-LONG");
+        assert.equal(prodAndCanonSaved.product?.price, "$45.00");
+        assert.equal(prodAndCanonSaved.product?.currency, "USD");
+
+        const crossAliasVarMergeURL = "https://shop.example/p/cross-var-merge";
+        await allSites.context.route(crossAliasVarMergeURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Cross Alias Merge Coat</title>
+<link rel="canonical" href="https://shop.example/products/cross-var-merge?var=tall">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Cross Alias Merge Coat",
+              brand: "North Loom",
+              sku: "CROSS-MERGE",
+              url: "https://shop.example/p/cross-var-merge?variant=blue&variant=long",
+              offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="cross-var-merge-title">Cross Alias Merge Coat</h1>`,
+          }),
+        );
+        await page.goto(crossAliasVarMergeURL);
+        const crossAliasVarMergeSaved = await saveProduct("#cross-var-merge-title", "$45.00 · North Loom");
+        assert.equal(crossAliasVarMergeSaved.url, "https://shop.example/products/cross-var-merge?var=tall&variant=blue&variant=long");
+        assert.equal(crossAliasVarMergeSaved.title, "Cross Alias Merge Coat — $45.00");
+        assert.equal(crossAliasVarMergeSaved.product?.sku, "CROSS-MERGE");
+        assert.equal(crossAliasVarMergeSaved.product?.price, "$45.00");
+        assert.equal(crossAliasVarMergeSaved.product?.currency, "USD");
+
+        const inlineMetaVariantURL = "https://shop.example/products/inline-meta-variant";
+        await allSites.context.route(inlineMetaVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Merino Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Merino Coat",
+              hasVariant: [
+                {
+                  "@type": "Product",
+                  brand: "North Loom",
+                  image: "https://cdn.shop.example/coat-hero.jpg",
+                  description: "Merino wool coat.",
+                },
+              ],
+            })}</script>
+<h1 id="inline-meta-variant-title">Merino Coat</h1>`,
+          }),
+        );
+        await page.goto(inlineMetaVariantURL);
+        const inlineMetaVariantSaved = await saveProduct("#inline-meta-variant-title", "North Loom");
+        assert.equal(inlineMetaVariantSaved.kind, "post");
+        assert.equal(inlineMetaVariantSaved.url, inlineMetaVariantURL);
+        assert.equal(inlineMetaVariantSaved.title, "Merino Coat");
+        assert.equal(inlineMetaVariantSaved.product?.brand, "North Loom");
+        assert.deepEqual(inlineMetaVariantSaved.media, [{ kind: "image", url: "https://cdn.shop.example/coat-hero.jpg" }]);
+        assert.match(inlineMetaVariantSaved.text ?? "", /Merino wool coat\./);
+
+        const typedStubBeforeProductURL = "https://shop.example/products/typed-stub-before?variant=blue";
+        await allSites.context.route(typedStubBeforeProductURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "Review", itemReviewed: { "@type": "Product", "@id": "#b" } },
+                { "@type": "WebPage", mainEntity: { "@id": "#group" } },
+                { "@type": "ProductGroup", "@id": "#group", name: "Coat group", brand: "North Loom", hasVariant: { "@id": "#b" } },
+                { "@type": "Product", "@id": "#b", name: "Blue Coat", sku: "BLUE", url: typedStubBeforeProductURL, offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="typed-stub-before-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(typedStubBeforeProductURL);
+        const typedStubBeforeSaved = await saveProduct("#typed-stub-before-title", "$45.00 · North Loom");
+        assert.equal(typedStubBeforeSaved.url, typedStubBeforeProductURL);
+        assert.equal(typedStubBeforeSaved.title, "Blue Coat — $45.00");
+        assert.equal(typedStubBeforeSaved.product?.sku, "BLUE");
+        assert.equal(typedStubBeforeSaved.product?.price, "$45.00");
+        assert.equal(typedStubBeforeSaved.product?.currency, "USD");
+
+        const manyForeignRefsURL = "https://shop.example/products/many-foreign-refs";
+        const manyHatRefs = Array.from({ length: 4100 }, (_, index) => ({ "@id": `#h${index + 1}` }));
+        await allSites.context.route(manyForeignRefsURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="OG Coat">
+<meta property="og:url" content="${manyForeignRefsURL}">
+<meta property="product:brand" content="North Loom">
+<meta property="product:price:amount" content="45.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "CollectionPage", url: "https://shop.example/collections/hats", mainEntity: manyHatRefs },
+                { "@type": "Product", "@id": "#h4100", name: "Hat 4100", brand: "North Loom", sku: "HAT4100", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="many-foreign-refs-title">OG Coat</h1>`,
+          }),
+        );
+        await page.goto(manyForeignRefsURL);
+        const manyForeignRefsSaved = await saveProduct("#many-foreign-refs-title", "$45.00 · North Loom");
+        assert.equal(manyForeignRefsSaved.url, manyForeignRefsURL);
+        assert.equal(manyForeignRefsSaved.title, "OG Coat — $45.00");
+        assert.equal(manyForeignRefsSaved.product?.sku, undefined);
+        assert.equal(manyForeignRefsSaved.product?.price, "$45.00");
+        assert.equal(manyForeignRefsSaved.product?.currency, "USD");
+
+        const itemListForeignWpURL = "https://shop.example/products/itemlist-foreign-wp";
+        await allSites.context.route(itemListForeignWpURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="OG Coat">
+<meta property="og:url" content="${itemListForeignWpURL}">
+<meta property="product:brand" content="North Loom">
+<meta property="product:price:amount" content="45.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "ItemList",
+                  itemListElement: [
+                    { "@type": "WebPage", url: "https://shop.example/products/hat", mainEntity: { "@id": "#hat" } },
+                  ],
+                },
+                { "@type": "Product", "@id": "#hat", name: "Hat", brand: "North Loom", sku: "HAT", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="itemlist-foreign-wp-title">OG Coat</h1>`,
+          }),
+        );
+        await page.goto(itemListForeignWpURL);
+        const itemListForeignWpSaved = await saveProduct("#itemlist-foreign-wp-title", "$45.00 · North Loom");
+        assert.equal(itemListForeignWpSaved.url, itemListForeignWpURL);
+        assert.equal(itemListForeignWpSaved.title, "OG Coat — $45.00");
+        assert.equal(itemListForeignWpSaved.product?.sku, undefined);
+        assert.equal(itemListForeignWpSaved.product?.price, "$45.00");
+        assert.equal(itemListForeignWpSaved.product?.currency, "USD");
+
+        const inlineForeignIdVariantURL = "https://shop.example/products/inline-foreign-id";
+        await allSites.context.route(inlineForeignIdVariantURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "WebPage", url: "https://shop.example/products/hat", mainEntity: { "@id": "#h" } },
+                {
+                  "@type": "ProductGroup",
+                  name: "Coat Group",
+                  brand: "North Loom",
+                  url: inlineForeignIdVariantURL,
+                  hasVariant: [
+                    { "@type": "Product", "@id": "#h", name: "Hat", sku: "HAT", offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" } },
+                    { "@type": "Product", name: "Coat", sku: "COAT", offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+                  ],
+                },
+              ],
+            })}</script>
+<h1 id="inline-foreign-id-title">Coat</h1>`,
+          }),
+        );
+        await page.goto(inlineForeignIdVariantURL);
+        const inlineForeignIdSaved = await saveProduct("#inline-foreign-id-title", "$45.00 · North Loom");
+        assert.equal(inlineForeignIdSaved.url, inlineForeignIdVariantURL);
+        assert.equal(inlineForeignIdSaved.title, "Coat — $45.00");
+        assert.equal(inlineForeignIdSaved.product?.sku, "COAT");
+        assert.equal(inlineForeignIdSaved.product?.price, "$45.00");
+        assert.equal(inlineForeignIdSaved.product?.currency, "USD");
+
+        const foreignOfferVsExtraParamURL = "https://shop.example/products/foreign-offer-vs-param?variant=blue";
+        await allSites.context.route(foreignOfferVsExtraParamURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "ProductGroup",
+              name: "Coat Group",
+              brand: "North Loom",
+              hasVariant: [
+                { "@type": "Product", name: "Hat", sku: "HAT", mainEntityOfPage: "https://shop.example/products/hat", offers: { "@type": "Offer", url: foreignOfferVsExtraParamURL, price: "85.00", priceCurrency: "USD" } },
+                { "@type": "Product", name: "Blue Coat", sku: "BLUE", mainEntityOfPage: "https://shop.example/products/foreign-offer-vs-param?variant=blue&view=details", offers: { "@type": "Offer", price: "45.00", priceCurrency: "USD" } },
+              ],
+            })}</script>
+<h1 id="foreign-offer-vs-param-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(foreignOfferVsExtraParamURL);
+        const foreignOfferVsExtraSaved = await saveProduct("#foreign-offer-vs-param-title", "$45.00 · North Loom");
+        assert.equal(foreignOfferVsExtraSaved.url, foreignOfferVsExtraParamURL);
+        assert.equal(foreignOfferVsExtraSaved.title, "Blue Coat — $45.00");
+        assert.equal(foreignOfferVsExtraSaved.product?.sku, "BLUE");
+        assert.equal(foreignOfferVsExtraSaved.product?.price, "$45.00");
+        assert.equal(foreignOfferVsExtraSaved.product?.currency, "USD");
+
+        const bareUrlCrossOriginMepURL = "https://shop.example/products/bare-url-cross-mep";
+        await allSites.context.route(bareUrlCrossOriginMepURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>OG Coat</title>
+<link rel="canonical" href="https://shop.example/products/bare-url-cross-mep?variant=blue">
+<meta property="og:type" content="product">
+<meta property="og:title" content="OG Coat">
+<meta property="og:url" content="https://shop.example/products/bare-url-cross-mep?variant=blue">
+<meta property="product:brand" content="North Loom">
+<meta property="product:price:amount" content="45.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Hat",
+              brand: "North Loom",
+              sku: "HAT",
+              url: bareUrlCrossOriginMepURL,
+              mainEntityOfPage: "https://other.example/products/hat?variant=red",
+              offers: { "@type": "Offer", price: "85.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="bare-url-cross-mep-title">OG Coat</h1>`,
+          }),
+        );
+        await page.goto(bareUrlCrossOriginMepURL);
+        const bareUrlCrossOriginSaved = await saveProduct("#bare-url-cross-mep-title", "$45.00 · North Loom");
+        assert.equal(bareUrlCrossOriginSaved.url, "https://shop.example/products/bare-url-cross-mep?variant=blue");
+        assert.equal(bareUrlCrossOriginSaved.title, "OG Coat — $45.00");
+        assert.equal(bareUrlCrossOriginSaved.product?.sku, undefined);
+        assert.equal(bareUrlCrossOriginSaved.product?.price, "$45.00");
+        assert.equal(bareUrlCrossOriginSaved.product?.currency, "USD");
+
+        const crossOriginOgPriceURL = "https://shop.example/products/cross-og-price?variant=blue";
+        await allSites.context.route(crossOriginOgPriceURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Blue Coat</title>
+<meta property="og:type" content="product">
+<meta property="og:title" content="Red Hat">
+<meta property="og:url" content="https://other.example/products/hat?variant=red">
+<meta property="product:price:amount" content="85.00">
+<meta property="product:price:currency" content="USD">
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Blue Coat",
+              brand: "North Loom",
+              sku: "BLUE",
+              url: crossOriginOgPriceURL,
+            })}</script>
+<h1 id="cross-og-price-title">Blue Coat</h1>`,
+          }),
+        );
+        await page.goto(crossOriginOgPriceURL);
+        const crossOriginOgPriceSaved = await saveProduct("#cross-og-price-title", "North Loom");
+        assert.equal(crossOriginOgPriceSaved.url, crossOriginOgPriceURL);
+        assert.equal(crossOriginOgPriceSaved.title, "Blue Coat");
+        assert.equal(crossOriginOgPriceSaved.product?.sku, "BLUE");
+        assert.equal(crossOriginOgPriceSaved.product?.price, undefined);
       });
     } finally {
       await page.close();
@@ -5030,6 +5342,7 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
         let emptyContentsPNextSiblingReads = 0;
         let deepBqManyPCount = 0;
         let deepBqManyPReads = 0;
+        let deepBqAncestorSteps = 0;
         let deepBqManyPDurationMs = 0;
         try {
           nextSiblingReads = 0;
@@ -5045,10 +5358,15 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
           emptyContentsPNextSiblingReads = nextSiblingReads;
 
           nextSiblingReads = 0;
+          const deepMetrics = { ancestorSteps: 0 };
           const t0 = performance.now();
-          const deepManyPText = detectors.extractLiveArticleText(document.getElementById("deep-bq-many-p-art"), { minimumLength: 1 });
+          const deepManyPText = detectors.extractLiveArticleText(document.getElementById("deep-bq-many-p-art"), {
+            minimumLength: 1,
+            metrics: deepMetrics,
+          });
           deepBqManyPDurationMs = performance.now() - t0;
           deepBqManyPReads = nextSiblingReads;
+          deepBqAncestorSteps = deepMetrics.ancestorSteps;
           deepBqManyPCount = deepManyPText ? deepManyPText.split("\n\n").length : 0;
         } finally {
           if (origNextSiblingDesc) {
@@ -5094,6 +5412,7 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
           emptyContentsPNextSiblingReads,
           deepBqManyPCount,
           deepBqManyPReads,
+          deepBqAncestorSteps,
           deepBqManyPDurationMs,
           hiddenNestedBqText,
         };
@@ -5136,6 +5455,7 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
       assert.ok(result.emptyContentsPNextSiblingReads <= 4300, `expected <= 4300 nextSibling reads, got ${result.emptyContentsPNextSiblingReads}`);
       assert.equal(result.deepBqManyPCount, 1024);
       assert.ok(result.deepBqManyPReads <= 8200, `expected <= 8200 nextSibling reads, got ${result.deepBqManyPReads}`);
+      assert.equal(result.deepBqAncestorSteps, 512);
       assert.ok(result.deepBqManyPDurationMs < 1500, `expected < 1500ms, got ${result.deepBqManyPDurationMs}ms`);
       assert.equal(result.hiddenNestedBqText, "> DirectOuterQuote");
     } finally {
