@@ -274,8 +274,7 @@ public enum ShareExtensionAdapter: Sendable {
 
         func completeExceeding(_ value: Value, cancelling progress: Progress) {
             if ContinuousClock.now >= deadline {
-                progress.cancel()
-                cancel()
+                cancel(alsoCancelling: progress)
                 return
             }
             // Claim terminal outcome before cancelling progress so early or synchronous callbacks cannot overwrite it.
@@ -283,7 +282,7 @@ public enum ShareExtensionAdapter: Sendable {
             progress.cancel()
         }
 
-        func cancel() {
+        func cancel(alsoCancelling extraProgress: Progress? = nil) {
             let (progress, observations, continuation) = lock.withLock { state -> (Progress?, [NSKeyValueObservation], CheckedContinuation<Value?, Never>?) in
                 state.cancelled = true
                 state.hasPendingResult = false
@@ -300,6 +299,9 @@ public enum ShareExtensionAdapter: Sendable {
             }
             observations.forEach { $0.invalidate() }
             progress?.cancel()
+            if let extraProgress, extraProgress !== progress {
+                extraProgress.cancel()
+            }
             continuation?.resume(returning: nil)
         }
     }

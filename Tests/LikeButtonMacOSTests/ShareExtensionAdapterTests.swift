@@ -929,10 +929,29 @@ import UniformTypeIdentifiers
                 self.progress = progress
             }
         }
+        final class CancelCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func increment() {
+                lock.lock()
+                value += 1
+                lock.unlock()
+            }
+            var count: Int {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+        }
         final class LateProgressAfterDeadlineProvider: NSItemProvider, @unchecked Sendable {
             let progress = Progress(totalUnitCount: 0)
+            let cancelCounter = CancelCounter()
             override init() {
                 progress.kind = .file
+                let counter = cancelCounter
+                progress.cancellationHandler = {
+                    counter.increment()
+                }
                 super.init()
             }
             override var registeredTypeIdentifiers: [String] {
@@ -967,6 +986,7 @@ import UniformTypeIdentifiers
         #expect(lateProgressBatch.rejectedCount == 1)
         #expect(lateProgressBatch.firstRejection == .providerTimedOut)
         #expect(lateProgressProvider.progress.isCancelled)
+        #expect(lateProgressProvider.cancelCounter.count == 1)
     }
 }
 
