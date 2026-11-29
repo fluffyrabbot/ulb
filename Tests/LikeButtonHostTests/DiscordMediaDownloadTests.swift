@@ -399,4 +399,187 @@ import LikeButtonCore
         #expect(guildReply.ok)
         #expect(copies.values.count == 1)
     }
+
+    @Test func hostSettingsV4MigrationExcludesDiscordSaveWhileFreshV5IncludesItAndNormalizesEmoji() throws {
+        let v4JSON = """
+        {
+          "version": 4,
+          "recordsExternalReactions": true,
+          "excludedExternalReactions": []
+        }
+        """
+        let upgraded = try JSONDecoder().decode(HostSettings.self, from: Data(v4JSON.utf8))
+        #expect(upgraded.version == HostSettings.currentVersion)
+        #expect(upgraded.excludedExternalReactions.contains(ExternalReaction.saveOnDiscord.rawValue))
+        #expect(!upgraded.recordingChoice.records(.saveOnDiscord))
+        #expect(upgraded.discordSaveEmoji == HostSettings.defaultDiscordSaveEmoji)
+        #expect(!upgraded.discordIncludeDirectMessages)
+
+        let freshV5JSON = """
+        {
+          "version": 5,
+          "recordsExternalReactions": true,
+          "excludedExternalReactions": [],
+          "discordSaveEmoji": "  ⭐🎉 ",
+          "discordIncludeDirectMessages": true
+        }
+        """
+        let fresh = try JSONDecoder().decode(HostSettings.self, from: Data(freshV5JSON.utf8))
+        #expect(fresh.version == 5)
+        #expect(fresh.recordingChoice.records(.saveOnDiscord))
+        #expect(fresh.discordSaveEmoji == "⭐")
+        #expect(fresh.discordIncludeDirectMessages)
+
+        #expect(HostSettings.normalizedDiscordSaveEmoji("   ") == "🔖")
+        #expect(HostSettings.normalizedDiscordSaveEmoji("e\u{0301}extra") == "\u{00E9}")
+    }
+
+    @Test func dispatcherRejectsDiscordDirectMessageRecordAndClipboardOriginUnlessOptedIn() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings.json"))
+        try settings.mutate {
+            $0.recordsExternalReactions = true
+            $0.notesClipboardOrigin = true
+            $0.discordIncludeDirectMessages = false
+        }
+
+        let copies = Recorder<PageCopy>()
+        let png = smallestPNG
+        let dispatcher = BrowserRequestDispatcher(
+            store: temporary.store,
+            settings: settings,
+            supportsClipboardOrigin: true,
+            pageCopyDidOccur: { copies.record($0) },
+            downloader: MediaDownloader { _ in .downloaded(.image(png, typeIdentifier: "public.png")) },
+            rates: ReactionRateFile(url: temporary.directory.appending(path: "rates.json")),
+            application: nil
+        )
+
+        let dmPermalink = "https://discord.com/channels/@me/234567890123456789/345678901234567890"
+        let recordRequest = """
+        {
+          "version": 2,
+          "action": "record-external-reaction",
+          "externalReaction": "discord-save",
+          "url": "\(dmPermalink)",
+          "title": "Bob on Discord",
+          "text": "Private DM text",
+          "pageURL": "\(dmPermalink)",
+          "pageTitle": "@Bob | Discord"
+        }
+        """
+        let rejected = await dispatcher.dispatch(message: Data(recordRequest.utf8))
+        #expect(!rejected.ok)
+        #expect(rejected.state?.discordSaveEmoji == "🔖")
+        #expect(rejected.state?.discordIncludeDirectMessages == false)
+        #expect(try temporary.store.items().isEmpty)
+
+        let dmCopyJSON = #"{"version":2,"action":"note-copy","pageURL":"https://discord.com/channels/@me/234567890123456789","pageTitle":"@Bob | Discord","time":1700000000000}"#
+        let ignoredCopy = await dispatcher.dispatch(message: Data(dmCopyJSON.utf8))
+        #expect(ignoredCopy.ok)
+        #expect(copies.values.isEmpty)
+
+        // Opt in to DMs and switch trigger emoji.
+        try settings.mutate {
+            $0.discordIncludeDirectMessages = true
+            $0.discordSaveEmoji = "⭐"
+        }
+
+        let accepted = await dispatcher.dispatch(message: Data(recordRequest.utf8))
+        #expect(accepted.ok)
+        #expect(accepted.saved == "text")
+        #expect(accepted.state?.discordSaveEmoji == "⭐")
+        #expect(accepted.state?.discordIncludeDirectMessages == true)
+        #expect(try temporary.store.items().count == 1)
+
+        let recordedCopy = await dispatcher.dispatch(message: Data(dmCopyJSON.utf8))
+        #expect(recordedCopy.ok)
+        #expect(copies.values.count == 1)
+    }
+
+    @Test func dispatcherSerializesSlowRecordAndFastWithdrawSoStaleMediaNeverCommits() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings.json"))
+        try settings.mutate { $0.recordsExternalReactions = true }
+
+        actor DownloadGate {
+            private var startedContinuation: CheckedContinuation<Void, Never>?
+            private var hasStarted = false
+            private var releaseContinuation: CheckedContinuation<Void, Never>?
+            private var isReleased = false
+
+            func markStartedAndWait() async {
+                hasStarted = true
+                startedContinuation?.resume()
+                startedContinuation = nil
+                if !isReleased {
+                    await withCheckedContinuation { releaseContinuation = $0 }
+                }
+            }
+
+            func waitUntilStarted() async {
+                if !hasStarted {
+                    await withCheckedContinuation { startedContinuation = $0 }
+                }
+            }
+
+            func release() {
+                isReleased = true
+                releaseContinuation?.resume()
+                releaseContinuation = nil
+            }
+        }
+
+        let gate = DownloadGate()
+        let png = smallestPNG
+        let signedAttachmentURL = "https://cdn.discordapp.com/attachments/234567890123456789/999999999999999999/slow.png?ex=7fffffff&is=60000000&hm=\(Self.sentinel)"
+        let dispatcher = BrowserRequestDispatcher(
+            store: temporary.store,
+            settings: settings,
+            downloader: MediaDownloader { _ in
+                await gate.markStartedAndWait()
+                return .downloaded(.image(png, typeIdentifier: "public.png"))
+            },
+            rates: ReactionRateFile(url: temporary.directory.appending(path: "rates.json")),
+            application: nil
+        )
+
+        let recordJSON = """
+        {
+          "version": 2,
+          "action": "record-external-reaction",
+          "externalReaction": "discord-save",
+          "url": "\(Self.guildMessagePermalink.absoluteString)",
+          "title": "Alice on Discord",
+          "text": "Slow download message",
+          "media": [{ "kind": "image", "url": "\(signedAttachmentURL)" }],
+          "pageURL": "\(Self.guildMessagePermalink.absoluteString)",
+          "pageTitle": "#design | Discord"
+        }
+        """
+        let withdrawJSON = """
+        {
+          "version": 2,
+          "action": "withdraw-external-reaction",
+          "externalReaction": "discord-save",
+          "url": "\(Self.guildMessagePermalink.absoluteString)",
+          "pageURL": "\(Self.guildMessagePermalink.absoluteString)",
+          "pageTitle": "#design | Discord"
+        }
+        """
+
+        let recordTask = Task { await dispatcher.dispatch(message: Data(recordJSON.utf8)) }
+        await gate.waitUntilStarted()
+
+        let withdrawReply = await dispatcher.dispatch(message: Data(withdrawJSON.utf8))
+        #expect(withdrawReply.ok)
+
+        await gate.release()
+        let recordReply = await recordTask.value
+        #expect(recordReply.ok)
+        #expect(recordReply.saved == nil)
+        #expect(try temporary.store.items().isEmpty)
+    }
 }

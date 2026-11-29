@@ -6,11 +6,19 @@
 
 (() => {
   const {
+    api,
+    EXTERNAL_REACTION_MESSAGE_TYPE,
+    EXTERNAL_REACTIONS_SETTING_KEY,
+    RECORDED_CHECK_MESSAGE_TYPE,
+    DISCORD_SAVE_EMOJI_SETTING_KEY,
+    DISCORD_INCLUDE_DMS_SETTING_KEY,
+    DEFAULT_DISCORD_SAVE_EMOJI,
     MAXIMUM_COPY_COUNT,
     MAXIMUM_TEXT_LENGTH,
     collapsed,
     isWebAddress,
     matchingElements,
+    normalizeDiscordSaveEmoji,
     parseURL,
     shortened,
   } = globalThis.universalLikeButtonCommon;
@@ -316,4 +324,464 @@
     extractPost,
     candidatesAt,
   };
+
+  // MARK: - Opt-In Trigger-Emoji Watcher (Milestone 1B)
+
+  const PILL_SELECTOR = "button[aria-pressed], [role='button'][aria-pressed]";
+  const PICKER_CONTAINER_SELECTOR = "[role='dialog'], [id*='emoji-picker' i], [class*='emojiPicker' i], [data-emoji-picker]";
+  const PICKER_ITEM_SELECTOR = "button, [role='button'], [role='gridcell'], [role='option']";
+  const PICKER_BIND_TIMEOUT_MS = 15_000;
+  const SETTLE_DELAY_MS = 1200;
+  const SETTLE_QUIET_MS = 120;
+  const VISIBILITY_CHECK_INTERVAL_MS = 30_000;
+
+  function canonicalEmoji(raw) {
+    if (typeof raw !== "string") return "";
+    return raw.trim().normalize("NFC").replace(/\uFE0F/g, "");
+  }
+
+  function emojiFromElement(element) {
+    if (!element) return "";
+    const image = element.querySelector("img[alt]");
+    if (image?.alt) {
+      const alt = canonicalEmoji(image.alt);
+      if (alt) return alt;
+    }
+    const dataEmoji = element.getAttribute("data-emoji") || element.getAttribute("data-name");
+    if (dataEmoji) {
+      const normalized = canonicalEmoji(dataEmoji);
+      if (normalized) return normalized;
+    }
+    return "";
+  }
+
+  function elementMatchesTriggerEmoji(element, triggerEmoji) {
+    if (!element) return false;
+    const target = canonicalEmoji(triggerEmoji);
+    if (!target) return false;
+    const explicit = emojiFromElement(element);
+    if (explicit) return explicit === target;
+    const ariaLabel = canonicalEmoji(element.getAttribute("aria-label") || "");
+    if (ariaLabel && ariaLabel.includes(target)) return true;
+    const textWithoutCounts = canonicalEmoji((element.textContent || "").replace(/[\d,.\s]+/g, ""));
+    return textWithoutCounts === target;
+  }
+
+  function pillIsActive(pill) {
+    if (!pill) return null;
+    const pressed = pill.getAttribute("aria-pressed");
+    if (pressed === "true") return true;
+    if (pressed === "false") return false;
+    return null;
+  }
+
+  function isAddReactionOpener(element) {
+    if (!(element instanceof Element)) return null;
+    const button = element.closest("button, [role='button']");
+    if (!button || button.hasAttribute("aria-pressed")) return null;
+    const label = collapsed(button.getAttribute("aria-label") || button.getAttribute("title") || "").toLowerCase();
+    if (!label || label.includes("super reaction")) return null;
+    if (label.includes("add reaction") || label === "react" || label.startsWith("react ")) {
+      return button;
+    }
+    return null;
+  }
+
+  function findMessageById(channel, messageId) {
+    const direct = document.getElementById(`chat-messages-${channel}-${messageId}`);
+    if (direct && direct.isConnected) {
+      const info = messageAddressOf(direct);
+      if (info && info.channel === channel && info.message === messageId) return direct;
+    }
+    for (const element of matchingElements(document.body, MESSAGE_SELECTOR)) {
+      if (!element.isConnected) continue;
+      const info = messageAddressOf(element);
+      if (info && info.channel === channel && info.message === messageId) return element;
+    }
+    return null;
+  }
+
+  function findTriggerPillInMessage(messageElement, triggerEmoji) {
+    if (!messageElement || !messageElement.isConnected) return null;
+    for (const pill of matchingElements(messageElement, PILL_SELECTOR)) {
+      if (elementMatchesTriggerEmoji(pill, triggerEmoji)) return pill;
+    }
+    return null;
+  }
+
+  function buildReactionMessage(snapshot, given) {
+    const message = {
+      type: EXTERNAL_REACTION_MESSAGE_TYPE,
+      externalReaction: EXTERNAL_REACTION_ID,
+      given,
+      address: snapshot.address,
+    };
+    if (typeof snapshot.title === "string" && snapshot.title) {
+      message.title = snapshot.title.slice(0, 300);
+    }
+    if (given) {
+      if (Array.isArray(snapshot.media) && snapshot.media.length > 0) {
+        message.media = snapshot.media.slice(0, MAXIMUM_COPY_COUNT);
+      }
+      if (typeof snapshot.words === "string" && snapshot.words) {
+        message.words = snapshot.words.slice(0, 100_000);
+      }
+    }
+    return message;
+  }
+
+  function watchDiscordTriggerReactions() {
+    if (!api?.runtime || api.extension?.inIncognitoContext) return;
+    const isLive = () => Boolean(api.runtime?.id);
+    const existing = globalThis.universalLikeButtonDiscordWatcher;
+    if (existing?.isLive()) return;
+    existing?.dispose();
+    if (!isLive()) return;
+
+    let disposed = false;
+    let isRecorded = false;
+    let triggerEmoji = DEFAULT_DISCORD_SAVE_EMOJI;
+    let includeDirectMessages = false;
+    let pendingPicker = null;
+    const activeCleanups = new Set();
+
+    function clearPendingPicker() {
+      if (!pendingPicker) return;
+      clearTimeout(pendingPicker.timer);
+      pendingPicker = null;
+    }
+
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearPendingPicker();
+      for (const cleanup of [...activeCleanups]) cleanup();
+      activeCleanups.clear();
+      try {
+        if (onStorageChanged) api.storage?.onChanged?.removeListener(onStorageChanged);
+      } catch {}
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("click", onClick, { capture: true });
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("popstate", onNavigation);
+      window.removeEventListener("hashchange", onNavigation);
+      if (globalThis.universalLikeButtonDiscordWatcher === handle) {
+        delete globalThis.universalLikeButtonDiscordWatcher;
+      }
+    }
+
+    function ensureLive() {
+      if (disposed || !isLive()) {
+        dispose();
+        return false;
+      }
+      return true;
+    }
+
+    function report(message) {
+      if (!ensureLive()) return;
+      try {
+        Promise.resolve(api.runtime.sendMessage(message)).catch(() => {});
+      } catch {
+        dispose();
+      }
+    }
+
+    function askWhatIsRecorded() {
+      if (!ensureLive()) return;
+      try {
+        Promise.resolve(api.runtime.sendMessage({ type: RECORDED_CHECK_MESSAGE_TYPE })).catch(() => {});
+      } catch {
+        dispose();
+      }
+    }
+
+    function readExternalReactions(setting) {
+      isRecorded = setting?.[EXTERNAL_REACTION_ID] === true;
+      if (!isRecorded) clearPendingPicker();
+    }
+
+    function readTriggerEmoji(raw) {
+      triggerEmoji = normalizeDiscordSaveEmoji(raw);
+    }
+
+    function readIncludeDirectMessages(raw) {
+      includeDirectMessages = raw === true;
+    }
+
+    function onStorageChanged(changes, area) {
+      if (!ensureLive() || area !== "local") return;
+      if (Object.hasOwn(changes, EXTERNAL_REACTIONS_SETTING_KEY)) {
+        readExternalReactions(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
+      }
+      if (Object.hasOwn(changes, DISCORD_SAVE_EMOJI_SETTING_KEY)) {
+        readTriggerEmoji(changes[DISCORD_SAVE_EMOJI_SETTING_KEY].newValue);
+      }
+      if (Object.hasOwn(changes, DISCORD_INCLUDE_DMS_SETTING_KEY)) {
+        readIncludeDirectMessages(changes[DISCORD_INCLUDE_DMS_SETTING_KEY].newValue);
+      }
+    }
+
+    function observeMessageTransition({ info, snapshot, expectedEmoji, wasActive, expectAdditionOnly }) {
+      const initialMessage = findMessageById(info.channel, info.message);
+      if (!initialMessage) return;
+
+      let done = false;
+      let quietTimer = null;
+      let deadlineTimer = null;
+      let observer = null;
+
+      function cleanup() {
+        if (done) return;
+        done = true;
+        clearTimeout(quietTimer);
+        clearTimeout(deadlineTimer);
+        quietTimer = null;
+        deadlineTimer = null;
+        observer?.disconnect();
+        observer = null;
+        activeCleanups.delete(cleanup);
+      }
+
+      function evaluateState() {
+        const mounted = findMessageById(info.channel, info.message);
+        // Guard against virtualized row unmount or channel navigation: never emit a false withdrawal.
+        if (!mounted || !mounted.isConnected) return { settled: false, unmounted: true };
+        const currentPill = findTriggerPillInMessage(mounted, expectedEmoji);
+        if (currentPill) {
+          const nowActive = pillIsActive(currentPill);
+          if (nowActive === null) return { settled: false, unmounted: false };
+          if (expectAdditionOnly) {
+            return nowActive && !wasActive
+              ? { settled: true, given: true, mounted }
+              : { settled: false, unmounted: false };
+          }
+          if (nowActive !== wasActive) {
+            return { settled: true, given: nowActive, mounted };
+          }
+          return { settled: false, unmounted: false };
+        }
+        // The pill itself unmounted while the exact same (channel, messageId) stayed mounted:
+        // that is a real last-pill withdrawal, not a virtualized row unmount.
+        if (!expectAdditionOnly && wasActive === true) {
+          return { settled: true, given: false, mounted };
+        }
+        return { settled: false, unmounted: false };
+      }
+
+      function finish(isDeadline) {
+        if (done || !ensureLive() || !isRecorded) {
+          cleanup();
+          return;
+        }
+        if (info.isDirectMessage && !includeDirectMessages) {
+          cleanup();
+          return;
+        }
+        const outcome = evaluateState();
+        if (outcome.unmounted) {
+          cleanup();
+          return;
+        }
+        if (!outcome.settled) {
+          if (isDeadline) cleanup();
+          return;
+        }
+        const payloadSnapshot = outcome.given ? (extractPost(outcome.mounted) ?? snapshot) : snapshot;
+        cleanup();
+        report(buildReactionMessage(payloadSnapshot, outcome.given));
+      }
+
+      function scheduleQuietCheck() {
+        if (done || !ensureLive()) {
+          cleanup();
+          return;
+        }
+        const outcome = evaluateState();
+        if (outcome.unmounted) {
+          cleanup();
+          return;
+        }
+        if (outcome.settled) {
+          clearTimeout(quietTimer);
+          quietTimer = setTimeout(() => finish(false), SETTLE_QUIET_MS);
+        } else {
+          clearTimeout(quietTimer);
+          quietTimer = null;
+        }
+      }
+
+      if (typeof MutationObserver === "function") {
+        observer = new MutationObserver(scheduleQuietCheck);
+        observer.observe(initialMessage, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["aria-pressed", "class", "aria-label"],
+        });
+      }
+      deadlineTimer = setTimeout(() => finish(true), SETTLE_DELAY_MS);
+      activeCleanups.add(cleanup);
+    }
+
+    function onNavigation() {
+      clearPendingPicker();
+    }
+
+    function onKeyDown(event) {
+      if (!event.isTrusted || !ensureLive()) return;
+      if (event.key === "Escape") {
+        clearPendingPicker();
+      }
+    }
+
+    function onClick(event) {
+      if (!event.isTrusted || !ensureLive() || !isRecorded) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+
+      // Step 2: Confirm trigger-emoji click inside a detached portaled emoji picker.
+      const pickerContainer = target.closest(PICKER_CONTAINER_SELECTOR);
+      if (pickerContainer) {
+        if (!pendingPicker) return;
+        if (location.pathname !== pendingPicker.route) {
+          clearPendingPicker();
+          return;
+        }
+        const item = target.closest(PICKER_ITEM_SELECTOR);
+        if (!item || !pickerContainer.contains(item)) return;
+        const bound = pendingPicker;
+        if (elementMatchesTriggerEmoji(item, bound.triggerEmoji)) {
+          clearPendingPicker();
+          if (bound.info.isDirectMessage && !includeDirectMessages) return;
+          if (!findMessageById(bound.info.channel, bound.info.message)) return;
+          observeMessageTransition({
+            info: bound.info,
+            snapshot: bound.snapshot,
+            expectedEmoji: bound.triggerEmoji,
+            wasActive: bound.wasAlreadyActive,
+            expectAdditionOnly: true,
+          });
+        }
+        return;
+      }
+
+      // Clicking outside a detached picker (backdrop or another control) cancels any pending binding.
+      clearPendingPicker();
+
+      const messageElement = target.closest(MESSAGE_SELECTOR);
+      if (!messageElement) return;
+
+      // Enforce DM exclusion before reading any message text or attachments.
+      const info = messageAddressOf(messageElement);
+      if (!info || (info.isDirectMessage && !includeDirectMessages)) return;
+
+      // Path A: Direct click on an inline reaction pill matching the trigger emoji.
+      const pill = target.closest(PILL_SELECTOR);
+      if (pill && messageElement.contains(pill)) {
+        if (!elementMatchesTriggerEmoji(pill, triggerEmoji)) return;
+        const wasActive = pillIsActive(pill);
+        if (wasActive === null) return;
+        const snapshot = extractPost(messageElement);
+        if (!snapshot?.address) return;
+        observeMessageTransition({
+          info,
+          snapshot,
+          expectedEmoji: triggerEmoji,
+          wasActive,
+          expectAdditionOnly: false,
+        });
+        return;
+      }
+
+      // Path B Step 1: Click on a message's "Add Reaction" opener binds (channel, messageId) for 15s.
+      const opener = isAddReactionOpener(target);
+      if (opener && messageElement.contains(opener)) {
+        const snapshot = extractPost(messageElement);
+        if (!snapshot?.address) return;
+        const existingPill = findTriggerPillInMessage(messageElement, triggerEmoji);
+        const wasAlreadyActive = existingPill ? pillIsActive(existingPill) === true : false;
+        const activeEmoji = triggerEmoji;
+        pendingPicker = {
+          info,
+          snapshot,
+          triggerEmoji: activeEmoji,
+          wasAlreadyActive,
+          route: location.pathname,
+          timer: setTimeout(clearPendingPicker, PICKER_BIND_TIMEOUT_MS),
+        };
+        return;
+      }
+
+      // Path C: Quick-react hover button directly inside the message toolbar matching trigger emoji.
+      const quickButton = target.closest("button, [role='button']");
+      if (
+        quickButton &&
+        messageElement.contains(quickButton) &&
+        !quickButton.hasAttribute("aria-pressed") &&
+        !quickButton.closest("[id^='message-content-']") &&
+        elementMatchesTriggerEmoji(quickButton, triggerEmoji)
+      ) {
+        const snapshot = extractPost(messageElement);
+        if (!snapshot?.address) return;
+        const existingPill = findTriggerPillInMessage(messageElement, triggerEmoji);
+        const wasAlreadyActive = existingPill ? pillIsActive(existingPill) === true : false;
+        observeMessageTransition({
+          info,
+          snapshot,
+          expectedEmoji: triggerEmoji,
+          wasActive: wasAlreadyActive,
+          expectAdditionOnly: true,
+        });
+      }
+    }
+
+    let lastVisibilityCheckAt = 0;
+    function onVisibilityChange() {
+      if (!ensureLive()) return;
+      if (document.visibilityState === "visible") {
+        const now = Date.now();
+        if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_INTERVAL_MS) return;
+        lastVisibilityCheckAt = now;
+        askWhatIsRecorded();
+      }
+    }
+
+    const handle = { isLive, dispose };
+
+    try {
+      if (api.storage?.local) {
+        Promise.resolve(
+          api.storage.local.get([
+            EXTERNAL_REACTIONS_SETTING_KEY,
+            DISCORD_SAVE_EMOJI_SETTING_KEY,
+            DISCORD_INCLUDE_DMS_SETTING_KEY,
+          ]),
+        ).then(
+          (stored) => {
+            if (!ensureLive()) return;
+            readExternalReactions(stored?.[EXTERNAL_REACTIONS_SETTING_KEY]);
+            readTriggerEmoji(stored?.[DISCORD_SAVE_EMOJI_SETTING_KEY]);
+            readIncludeDirectMessages(stored?.[DISCORD_INCLUDE_DMS_SETTING_KEY]);
+          },
+          () => {},
+        );
+      }
+      api.storage?.onChanged?.addListener(onStorageChanged);
+    } catch {
+      dispose();
+      return;
+    }
+
+    askWhatIsRecorded();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("click", onClick, { capture: true, passive: true });
+    window.addEventListener("keydown", onKeyDown, { capture: true, passive: true });
+    window.addEventListener("popstate", onNavigation);
+    window.addEventListener("hashchange", onNavigation);
+
+    globalThis.universalLikeButtonDiscordWatcher = handle;
+  }
+
+  watchDiscordTriggerReactions();
 })();

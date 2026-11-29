@@ -26,6 +26,9 @@
   const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
   const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
   const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
+  const DISCORD_SAVE_EMOJI_SETTING_KEY = "discordSaveEmoji";
+  const DISCORD_INCLUDE_DMS_SETTING_KEY = "discordIncludeDirectMessages";
+  const DEFAULT_DISCORD_SAVE_EMOJI = "🔖";
 
   const MAXIMUM_SEEN_ADDRESSES = 200;
   const MAXIMUM_COPY_COUNT = 4;
@@ -288,6 +291,23 @@
     return text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
   }
 
+  /** Normalizes a Discord trigger emoji to NFC, keeping only the first grapheme cluster. */
+  function normalizeDiscordSaveEmoji(raw) {
+    if (typeof raw !== "string") return DEFAULT_DISCORD_SAVE_EMOJI;
+    const trimmed = raw.trim().normalize("NFC");
+    if (!trimmed) return DEFAULT_DISCORD_SAVE_EMOJI;
+    let single;
+    if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+      const iterator = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed)[Symbol.iterator]();
+      single = iterator.next().value?.segment ?? "";
+    } else {
+      single = Array.from(trimmed)[0] ?? "";
+    }
+    if (!single) return DEFAULT_DISCORD_SAVE_EMOJI;
+    const byteLength = typeof TextEncoder === "function" ? new TextEncoder().encode(single).length : single.length * 4;
+    return byteLength <= 32 ? single : DEFAULT_DISCORD_SAVE_EMOJI;
+  }
+
   const CHECKOUT_PAYMENT_HOSTS = new Set([
     "checkout.stripe.com",
     "pay.google.com",
@@ -380,6 +400,9 @@
     POSTS_SEEN_SETTING_KEY,
     POSTS_SEEN_MESSAGE_TYPE,
     REACTION_COUNTED_MESSAGE_TYPE,
+    DISCORD_SAVE_EMOJI_SETTING_KEY,
+    DISCORD_INCLUDE_DMS_SETTING_KEY,
+    DEFAULT_DISCORD_SAVE_EMOJI,
     MAXIMUM_SEEN_ADDRESSES,
     MAXIMUM_COPY_COUNT,
     MAXIMUM_TEXT_LENGTH,
@@ -390,6 +413,7 @@
     withoutQuery,
     matchingElements,
     normalizeHost,
+    normalizeDiscordSaveEmoji,
     canonicalCaptureTargets,
     availabilityForTargets,
     normalizeCaptureBarConfiguration,

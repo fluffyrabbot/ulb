@@ -585,6 +585,10 @@ export const COUNT_SEND_ALARM_NAME = "count-send";
 export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
 
 export const CLIPBOARD_ORIGIN_SETTING_KEY = "notesClipboardOrigin";
+export const DISCORD_SAVE_EMOJI_SETTING_KEY = "discordSaveEmoji";
+export const DISCORD_INCLUDE_DMS_SETTING_KEY = "discordIncludeDirectMessages";
+export const DEFAULT_DISCORD_SAVE_EMOJI = "🔖";
+export const normalizeDiscordSaveEmoji = globalThis.universalLikeButtonCommon.normalizeDiscordSaveEmoji;
 
 export function isNotingClipboardOrigin(stored) {
   return stored === true;
@@ -626,13 +630,17 @@ async function keepRecordedSetting(api, reply) {
   const hasClipboard = typeof state?.notesClipboardOrigin === "boolean";
   const hasCounting = typeof state?.countsPostsSeen === "boolean";
   const hasCaptureBar = state?.captureBar && typeof state.captureBar === "object";
-  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar) return;
+  const hasDiscordEmoji = typeof state?.discordSaveEmoji === "string";
+  const hasDiscordDMs = typeof state?.discordIncludeDirectMessages === "boolean";
+  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs) return;
   try {
     const keys = [];
     if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
     if (hasCounting) keys.push(POSTS_SEEN_SETTING_KEY);
     if (setting) keys.push(EXTERNAL_REACTIONS_SETTING_KEY);
     if (hasCaptureBar) keys.push(CAPTURE_BAR_SETTING_KEY);
+    if (hasDiscordEmoji) keys.push(DISCORD_SAVE_EMOJI_SETTING_KEY);
+    if (hasDiscordDMs) keys.push(DISCORD_INCLUDE_DMS_SETTING_KEY);
     const stored = await api.storage.local.get(keys);
     const updates = {};
     if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
@@ -653,6 +661,15 @@ async function keepRecordedSetting(api, reply) {
       if (!previous || JSON.stringify(normalizeCaptureBarConfiguration(previous)) !== JSON.stringify(normalized)) {
         updates[CAPTURE_BAR_SETTING_KEY] = normalized;
       }
+    }
+    if (hasDiscordEmoji) {
+      const normalizedEmoji = normalizeDiscordSaveEmoji(state.discordSaveEmoji);
+      if (stored[DISCORD_SAVE_EMOJI_SETTING_KEY] !== normalizedEmoji) {
+        updates[DISCORD_SAVE_EMOJI_SETTING_KEY] = normalizedEmoji;
+      }
+    }
+    if (hasDiscordDMs && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== state.discordIncludeDirectMessages) {
+      updates[DISCORD_INCLUDE_DMS_SETTING_KEY] = state.discordIncludeDirectMessages;
     }
     if (Object.keys(updates).length > 0) {
       await api.storage.local.set(updates);

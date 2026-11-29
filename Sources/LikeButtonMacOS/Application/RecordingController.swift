@@ -51,6 +51,34 @@ final class RecordingController {
         }
     }
 
+    /// Trigger emoji watched on Discord Web when `saveOnDiscord` is enabled (NFC-normalized).
+    var discordSaveEmoji: String {
+        get {
+            access(keyPath: \.choice)
+            return HostSettings.normalizedDiscordSaveEmoji(settings.read().discordSaveEmoji)
+        }
+        set {
+            let normalized = HostSettings.normalizedDiscordSaveEmoji(newValue)
+            withMutation(keyPath: \.choice) {
+                settings.mutateLoggingFailure { $0.discordSaveEmoji = normalized }
+            }
+        }
+    }
+
+    /// Whether Discord Direct Messages (`discord.com/channels/@me/...`) are included in
+    /// automatic trigger-emoji watching and clipboard-origin attribution (default `false`).
+    var discordIncludeDirectMessages: Bool {
+        get {
+            access(keyPath: \.choice)
+            return settings.read().discordIncludeDirectMessages
+        }
+        set {
+            withMutation(keyPath: \.choice) {
+                settings.mutateLoggingFailure { $0.discordIncludeDirectMessages = newValue }
+            }
+        }
+    }
+
     /// Whether an external reaction's own switch is on, whatever the one over all says.
     func includes(_ external: ExternalReaction) -> Bool {
         choice.includes(external)

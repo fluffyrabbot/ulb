@@ -32,6 +32,7 @@ package struct BrowserRequestDispatcher: Sendable {
     let picture: @Sendable (URL) -> Data?
     let pendingMediaQueue: @Sendable (URL) -> PendingMediaQueue?
     let pendingMediaDidChange: @Sendable () -> Void
+    private let subjectGate = ExternalReactionSubjectGate()
 
     init(
         resolveStore: @escaping @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool),
@@ -350,7 +351,9 @@ package struct BrowserRequestDispatcher: Sendable {
             includedExternalReactions: choice.included.map(\.rawValue).sorted(),
             countsPostsSeen: choice.countsPostsSeen,
             captureBar: currentSettings.captureBar,
-            notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil
+            notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil,
+            discordSaveEmoji: HostSettings.normalizedDiscordSaveEmoji(currentSettings.discordSaveEmoji),
+            discordIncludeDirectMessages: currentSettings.discordIncludeDirectMessages
         )
         return result
     }
@@ -439,6 +442,11 @@ package struct BrowserRequestDispatcher: Sendable {
             guard currentSettings.recordingChoice.records(event.externalReaction) else {
                 return (.failure(.notRecorded), currentSettings)
             }
+            if event.externalReaction == .saveOnDiscord,
+               DiscordAddress.isDirectMessageURL(event.subject.address),
+               !currentSettings.discordIncludeDirectMessages {
+                return (.failure(.notRecorded), currentSettings)
+            }
             do {
                 return (try await record(event, in: store), currentSettings)
             } catch {
@@ -451,7 +459,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (.failure(.notRecorded), currentSettings)
             }
             do {
-                return (try withdraw(event, in: store), currentSettings)
+                return (try await withdraw(event, in: store), currentSettings)
             } catch {
                 HostLog.error("Withdrawing an external reaction failed: \(String(describing: error))")
                 return (.failure(.storeFailed), currentSettings)
@@ -484,8 +492,8 @@ package struct BrowserRequestDispatcher: Sendable {
             guard supportsClipboardOrigin, currentSettings.notesClipboardOrigin else {
                 return (.failure(.originNotNoted), currentSettings)
             }
-            // Exclude Discord DM page attribution by default to avoid leaking DM metadata into clipboard notes.
-            if DiscordAddress.isDirectMessageURL(copy.pageURL) {
+            // Exclude Discord DM page attribution unless the user explicitly opted in to DMs.
+            if !currentSettings.discordIncludeDirectMessages, DiscordAddress.isDirectMessageURL(copy.pageURL) {
                 return (BrowserReply(ok: true), currentSettings)
             }
             copy.application = application
@@ -518,6 +526,7 @@ package struct BrowserRequestDispatcher: Sendable {
     /// the page showed of it, fetched together from the site's own hosts for them; where
     /// none can be had, the words of a post; and where there are none, a link.
     private func record(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
+        let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
         defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
@@ -539,11 +548,31 @@ package struct BrowserRequestDispatcher: Sendable {
             }
         }
         let allDownloadsFailed = attemptedMediaDownloads && copies.isEmpty
-        if copies.isEmpty, let words = event.words { copies = [.words(words)] }
-        let items = try store.record(
-            event.externalReaction, givenTo: event.subject, title: event.title,
-            pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
-        )
+        if event.externalReaction == .saveOnDiscord {
+            if let words = event.words, !words.isEmpty {
+                copies.insert(.words(words), at: 0)
+            }
+        } else if copies.isEmpty, let words = event.words {
+            copies = [.words(words)]
+        }
+
+        let latestGeneration = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
+        let items: [Item]
+        do {
+            guard latestGeneration == myGeneration else {
+                await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+                return BrowserReply(ok: true)
+            }
+            items = try store.record(
+                event.externalReaction, givenTo: event.subject, title: event.title,
+                pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
+            )
+            await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+        } catch {
+            await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+            throw error
+        }
+
         guard let first = items.first else { return BrowserReply(ok: true) }
         if let reaction = store.reaction(holding: event.externalReaction) {
             if allDownloadsFailed {
@@ -576,8 +605,17 @@ package struct BrowserRequestDispatcher: Sendable {
     }
 
     /// Withdraws the record of an external reaction that was taken back.
-    private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) throws -> BrowserReply {
-        let removed = try store.withdraw(event.externalReaction, from: event.subject)
+    private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
+        _ = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
+        _ = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
+        let removed: Int
+        do {
+            removed = try store.withdraw(event.externalReaction, from: event.subject)
+            await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+        } catch {
+            await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+            throw error
+        }
         if removed > 0, let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
         return BrowserReply(ok: true, removed: removed)
     }
@@ -774,6 +812,64 @@ package struct BrowserRequestDispatcher: Sendable {
             pendingMediaDidChange()
         } catch {
             HostLog.error("Enqueueing deferred media upgrade failed: \(String(describing: error))")
+        }
+    }
+}
+
+/// Serializes `record` and `withdraw` mutations per `(externalReaction, subjectKey)`
+/// while tracking monotonic generations so a slow media download cannot commit stale
+/// files after a newer `withdraw` has already invalidated it.
+private actor ExternalReactionSubjectGate {
+    private struct Key: Hashable {
+        let reaction: ExternalReaction
+        let subjectKey: String
+    }
+
+    private struct Entry {
+        var generation: UInt64 = 0
+        var isLocked = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private var entries: [Key: Entry] = [:]
+
+    func stamp(reaction: ExternalReaction, subjectKey: String) -> UInt64 {
+        let key = Key(reaction: reaction, subjectKey: subjectKey)
+        var entry = entries[key, default: Entry()]
+        entry.generation &+= 1
+        let generation = entry.generation
+        entries[key] = entry
+        return generation
+    }
+
+    /// Acquires exclusive access for `(reaction, subjectKey)` in FIFO order and returns
+    /// the latest generation observed once exclusive access is held.
+    func acquire(reaction: ExternalReaction, subjectKey: String) async -> UInt64 {
+        let key = Key(reaction: reaction, subjectKey: subjectKey)
+        var entry = entries[key, default: Entry()]
+        if !entry.isLocked {
+            entry.isLocked = true
+            let generation = entry.generation
+            entries[key] = entry
+            return generation
+        }
+        await withCheckedContinuation { continuation in
+            entry.waiters.append(continuation)
+            entries[key] = entry
+        }
+        return entries[key]?.generation ?? 0
+    }
+
+    func release(reaction: ExternalReaction, subjectKey: String) {
+        let key = Key(reaction: reaction, subjectKey: subjectKey)
+        guard var entry = entries[key] else { return }
+        if !entry.waiters.isEmpty {
+            let next = entry.waiters.removeFirst()
+            entries[key] = entry
+            next.resume()
+        } else {
+            entry.isLocked = false
+            entries[key] = entry
         }
     }
 }

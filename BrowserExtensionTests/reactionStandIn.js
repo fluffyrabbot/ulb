@@ -2,7 +2,15 @@
 // the place of the native messaging host in the extension's service worker, keeps what
 // it is asked, and answers as the application does.
 
-import { CAPTURE_BAR_DEFAULTS, EXTERNAL_REACTIONS, EXTERNAL_REACTIONS_SETTING_KEY, RETRY_ALARM_NAME } from "../BrowserExtension/protocol.js";
+import {
+  CAPTURE_BAR_DEFAULTS,
+  DEFAULT_DISCORD_SAVE_EMOJI,
+  DISCORD_INCLUDE_DMS_SETTING_KEY,
+  DISCORD_SAVE_EMOJI_SETTING_KEY,
+  EXTERNAL_REACTIONS,
+  EXTERNAL_REACTIONS_SETTING_KEY,
+  RETRY_ALARM_NAME,
+} from "../BrowserExtension/protocol.js";
 import { installMockNativeTransport, waitFor } from "./support.js";
 
 /** Every external reaction the extension knows, in the order the application lists them. */
@@ -16,10 +24,30 @@ export const EVERY_EXTERNAL_REACTION = EXTERNAL_REACTIONS.map((each) => each.ide
  * does not record. `heard` is what the browser last heard of the setting, which is
  * the same unless given.
  */
-export async function standIn(worker, { recorded = true, heard = recorded, everything = EVERY_EXTERNAL_REACTION } = {}) {
+export async function standIn(
+  worker,
+  {
+    recorded = true,
+    heard = recorded,
+    everything = EVERY_EXTERNAL_REACTION,
+    discordSaveEmoji = DEFAULT_DISCORD_SAVE_EMOJI,
+    discordIncludeDirectMessages = false,
+  } = {},
+) {
   const listOf = (setting) => (setting === true ? everything : setting === false ? [] : setting);
   await worker.evaluate(
-    async ({ key, retryAlarm, recorded, heard, everything, captureBar }) => {
+    async ({
+      key,
+      discordEmojiKey,
+      discordDMsKey,
+      retryAlarm,
+      recorded,
+      heard,
+      everything,
+      captureBar,
+      discordSaveEmoji,
+      discordIncludeDirectMessages,
+    }) => {
       await chrome.alarms.clear(retryAlarm);
       globalThis.requests = [];
       globalThis.listed ??= 0;
@@ -32,6 +60,8 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
             includedExternalReactions: everything,
             countsPostsSeen: false,
             captureBar,
+            discordSaveEmoji,
+            discordIncludeDirectMessages,
           },
         };
         if (request.action === "list-reactions") {
@@ -46,9 +76,24 @@ export async function standIn(worker, { recorded = true, heard = recorded, every
         if (request.action === "record-external-reaction") return { ok: true, saved: hasImage ? "image" : "link", ...common };
         return { ok: true, removed: 1, ...common };
       };
-      await chrome.storage.local.set({ [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])) });
+      await chrome.storage.local.set({
+        [key]: Object.fromEntries(everything.map((each) => [each, heard.includes(each)])),
+        [discordEmojiKey]: discordSaveEmoji,
+        [discordDMsKey]: discordIncludeDirectMessages,
+      });
     },
-    { key: EXTERNAL_REACTIONS_SETTING_KEY, retryAlarm: RETRY_ALARM_NAME, recorded: listOf(recorded), heard: listOf(heard), everything, captureBar: CAPTURE_BAR_DEFAULTS },
+    {
+      key: EXTERNAL_REACTIONS_SETTING_KEY,
+      discordEmojiKey: DISCORD_SAVE_EMOJI_SETTING_KEY,
+      discordDMsKey: DISCORD_INCLUDE_DMS_SETTING_KEY,
+      retryAlarm: RETRY_ALARM_NAME,
+      recorded: listOf(recorded),
+      heard: listOf(heard),
+      everything,
+      captureBar: CAPTURE_BAR_DEFAULTS,
+      discordSaveEmoji,
+      discordIncludeDirectMessages,
+    },
   );
   await installMockNativeTransport(worker);
 }

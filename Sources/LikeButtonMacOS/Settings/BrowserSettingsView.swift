@@ -79,6 +79,7 @@ struct BrowserSettingsView: View {
     @Bindable var captureBar: CaptureBarController
     let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
     @State private var isShowingCaptureBarSheet = false
+    @State private var isShowingDiscordOptionsSheet = false
 
     /// What the pane says of the records it has switches for.
     static let recordNote = "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
@@ -90,6 +91,8 @@ struct BrowserSettingsView: View {
     /// so they are told, where the browser is connected, and given the way out.
     static let noticeTitle = "Reactions you give on sites are recorded"
 
+    static let discordTriggerEmojiChoices = ["🔖", "⭐", "📌", "📎", "❤️", "🔥"]
+
     static func siteCaption(for site: ExternalReaction.Site) -> String? {
         switch site {
         case .reddit:
@@ -97,6 +100,14 @@ struct BrowserSettingsView: View {
         default:
             nil
         }
+    }
+
+    private func rowCaption(for site: ExternalReaction.Site) -> String? {
+        if site == .discord {
+            let dmState = recording.discordIncludeDirectMessages ? "DMs included" : "DMs excluded"
+            return "Trigger emoji: \(recording.discordSaveEmoji) · \(dmState)"
+        }
+        return Self.siteCaption(for: site)
     }
 
     static var noticeText: String {
@@ -190,14 +201,19 @@ struct BrowserSettingsView: View {
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(site.name)
-                                if let caption = Self.siteCaption(for: site) {
+                                if let caption = rowCaption(for: site) {
                                     Text(caption)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             }
                             Spacer(minLength: 8)
-                            HStack(spacing: 14) {
+                            HStack(spacing: 12) {
+                                if site == .discord {
+                                    Button("Options…") { isShowingDiscordOptionsSheet = true }
+                                        .controlSize(.small)
+                                        .disabled(!recording.includes(.saveOnDiscord))
+                                }
                                 ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
                                     Toggle(external.gesture.recordTitle, isOn: includes(external))
                                         .toggleStyle(.checkbox)
@@ -231,6 +247,55 @@ struct BrowserSettingsView: View {
         .sheet(isPresented: $isShowingCaptureBarSheet) {
             CaptureBarSettingsSheet(captureBar: captureBar)
         }
+        .sheet(isPresented: $isShowingDiscordOptionsSheet) {
+            DiscordRecordingOptionsSheet(recording: recording)
+        }
+    }
+}
+
+/// Configuration sheet for Discord Web trigger-emoji saving and DM exclusion.
+private struct DiscordRecordingOptionsSheet: View {
+    @Bindable var recording: RecordingController
+    @Environment(\.dismiss) private var dismiss
+
+    private var emojiChoices: [String] {
+        BrowserSettingsView.discordTriggerEmojiChoices.contains(recording.discordSaveEmoji)
+            ? BrowserSettingsView.discordTriggerEmojiChoices
+            : [recording.discordSaveEmoji] + BrowserSettingsView.discordTriggerEmojiChoices
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    Picker("Trigger emoji", selection: $recording.discordSaveEmoji) {
+                        ForEach(emojiChoices, id: \.self) { emoji in
+                            Text(emoji).tag(emoji)
+                        }
+                    }
+                    Toggle(isOn: $recording.discordIncludeDirectMessages) {
+                        Text("Include Discord direct messages")
+                        Text("Excluded by default so private DMs are not captured automatically or noted in clipboard origin.")
+                    }
+                } header: {
+                    Text("Discord Web")
+                } footer: {
+                    Text("Clicking the trigger emoji adds a visible reaction on Discord. Changing the trigger emoji affects future clicks only.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+        }
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

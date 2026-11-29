@@ -9,7 +9,8 @@ import LikeButtonCore
 /// mutations refuse to overwrite corrupt files so bad disk state cannot silently wipe
 /// settings.
 package struct HostSettings: Codable, Equatable, Sendable {
-    package static let currentVersion = 4
+    package static let currentVersion = 5
+    package static let defaultDiscordSaveEmoji = "🔖"
 
     package var version = Self.currentVersion
     package var storeDirectory: String? = nil
@@ -21,6 +22,8 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var captureBar: CaptureBarConfiguration = .default
     package var notesClipboardOrigin: Bool = false
     package var linkIndexingEnabled: Bool = false
+    package var discordSaveEmoji: String = Self.defaultDiscordSaveEmoji
+    package var discordIncludeDirectMessages: Bool = false
     package var discordWebhooks: [DiscordWebhookDestination] = []
     package var reactionWebhookBindings: [String: UUID] = [:]
 
@@ -31,7 +34,17 @@ package struct HostSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version, storeDirectory, storeDirectoryBookmark, symbolStyle, recordsExternalReactions
         case excludedExternalReactions, countsPostsSeen, captureBar, notesClipboardOrigin, linkIndexingEnabled
+        case discordSaveEmoji, discordIncludeDirectMessages
         case discordWebhooks, reactionWebhookBindings
+    }
+
+    /// Normalizes a user-supplied Discord trigger emoji to NFC, keeping only the first grapheme
+    /// cluster (falling back to `🔖` when blank or excessively long).
+    package static func normalizedDiscordSaveEmoji(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        guard let first = trimmed.first else { return defaultDiscordSaveEmoji }
+        let single = String(first)
+        return single.utf8.count <= 32 ? single : defaultDiscordSaveEmoji
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -49,6 +62,13 @@ package struct HostSettings: Codable, Equatable, Sendable {
         try captureBar.encode(to: captureEncoder)
         try fields.encode(notesClipboardOrigin, forKey: .notesClipboardOrigin)
         try fields.encode(linkIndexingEnabled, forKey: .linkIndexingEnabled)
+        let normalizedEmoji = Self.normalizedDiscordSaveEmoji(discordSaveEmoji)
+        if normalizedEmoji != Self.defaultDiscordSaveEmoji {
+            try fields.encode(normalizedEmoji, forKey: .discordSaveEmoji)
+        }
+        if discordIncludeDirectMessages {
+            try fields.encode(discordIncludeDirectMessages, forKey: .discordIncludeDirectMessages)
+        }
         if !discordWebhooks.isEmpty {
             try fields.encode(discordWebhooks, forKey: .discordWebhooks)
         }
@@ -67,18 +87,27 @@ package struct HostSettings: Codable, Equatable, Sendable {
             unknownCaptureBarFields = fields.filter { !known.contains($0.key) }
         }
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
+        version = max(decodedVersion, Self.currentVersion)
         storeDirectory = try container.decodeIfPresent(String.self, forKey: .storeDirectory)
         storeDirectoryBookmark = try container.decodeIfPresent(Data.self, forKey: .storeDirectoryBookmark)
         // Unknown future styles or capture-bar values fall back to defaults while keeping other settings intact.
         symbolStyle = (try? container.decodeIfPresent(String.self, forKey: .symbolStyle))
             .flatMap(SymbolStyle.init(rawValue:)) ?? .emoji
         recordsExternalReactions = try container.decodeIfPresent(Bool.self, forKey: .recordsExternalReactions) ?? true
-        excludedExternalReactions = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
+        var excluded = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
+        // Upgrading from v4 keeps Discord trigger-emoji watching off until the user opts in explicitly.
+        if decodedVersion == 4, recordsExternalReactions, !excluded.contains(ExternalReaction.saveOnDiscord.rawValue) {
+            excluded.append(ExternalReaction.saveOnDiscord.rawValue)
+        }
+        excludedExternalReactions = excluded
         countsPostsSeen = try container.decodeIfPresent(Bool.self, forKey: .countsPostsSeen) ?? false
         captureBar = (try? container.decodeIfPresent(CaptureBarConfiguration.self, forKey: .captureBar)) ?? .default
         notesClipboardOrigin = try container.decodeIfPresent(Bool.self, forKey: .notesClipboardOrigin) ?? false
         linkIndexingEnabled = try container.decodeIfPresent(Bool.self, forKey: .linkIndexingEnabled) ?? false
+        let rawEmoji = (try? container.decodeIfPresent(String.self, forKey: .discordSaveEmoji)) ?? Self.defaultDiscordSaveEmoji
+        discordSaveEmoji = Self.normalizedDiscordSaveEmoji(rawEmoji)
+        discordIncludeDirectMessages = try container.decodeIfPresent(Bool.self, forKey: .discordIncludeDirectMessages) ?? false
         discordWebhooks = (try? container.decodeIfPresent([DiscordWebhookDestination].self, forKey: .discordWebhooks)) ?? []
         reactionWebhookBindings = (try? container.decodeIfPresent([String: UUID].self, forKey: .reactionWebhookBindings)) ?? [:]
     }

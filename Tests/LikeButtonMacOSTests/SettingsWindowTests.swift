@@ -414,6 +414,24 @@ import LikeButtonHost
         #expect(fixture.temporaryStore.settings.read().recordingChoice.included == ExternalReaction.allCases)
     }
 
+    @Test func recordingControllerPersistsDiscordTriggerEmojiAndDirectMessagePreference() throws {
+        let fixture = try Fixture()
+        #expect(fixture.recordingController.discordSaveEmoji == "🔖")
+        #expect(!fixture.recordingController.discordIncludeDirectMessages)
+
+        fixture.recordingController.discordSaveEmoji = "  ⭐🎉 "
+        fixture.recordingController.discordIncludeDirectMessages = true
+
+        #expect(fixture.recordingController.discordSaveEmoji == "⭐")
+        #expect(fixture.recordingController.discordIncludeDirectMessages)
+        let stored = fixture.temporaryStore.settings.read()
+        #expect(stored.discordSaveEmoji == "⭐")
+        #expect(stored.discordIncludeDirectMessages)
+
+        fixture.recordingController.discordSaveEmoji = "   "
+        #expect(fixture.recordingController.discordSaveEmoji == "🔖")
+    }
+
     @Test func everyPaneIsDrawnInTheWindow() async throws {
         let fixture = try Fixture()
         for pane in SettingsPane.allCases {

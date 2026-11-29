@@ -22,6 +22,11 @@ package struct HostState: Codable, Sendable, Equatable {
     package var captureBar: CaptureBarConfiguration
     /// Whether the application notes clipboard origin on macOS; nil on headless hosts.
     package var notesClipboardOrigin: Bool?
+    /// Trigger emoji watched on Discord Web when `discord-save` is enabled (NFC-normalized).
+    package var discordSaveEmoji: String
+    /// Whether Discord Direct Messages (`discord.com/channels/@me/...`) are included in
+    /// automatic trigger-emoji watching and clipboard-origin attribution (default `false`).
+    package var discordIncludeDirectMessages: Bool
 
     package init(
         revision: String? = nil,
@@ -30,7 +35,9 @@ package struct HostState: Codable, Sendable, Equatable {
         includedExternalReactions: [String] = [],
         countsPostsSeen: Bool = false,
         captureBar: CaptureBarConfiguration = .default,
-        notesClipboardOrigin: Bool? = nil
+        notesClipboardOrigin: Bool? = nil,
+        discordSaveEmoji: String = HostSettings.defaultDiscordSaveEmoji,
+        discordIncludeDirectMessages: Bool = false
     ) {
         self.revision = revision
         self.recordedExternalReactions = recordedExternalReactions
@@ -39,6 +46,8 @@ package struct HostState: Codable, Sendable, Equatable {
         self.countsPostsSeen = countsPostsSeen
         self.captureBar = captureBar
         self.notesClipboardOrigin = notesClipboardOrigin
+        self.discordSaveEmoji = discordSaveEmoji
+        self.discordIncludeDirectMessages = discordIncludeDirectMessages
     }
 }
 

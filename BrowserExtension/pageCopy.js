@@ -13,7 +13,11 @@
 // the one named in protocol.js.
 
 (() => {
-  const { api, PAGE_COPY_MESSAGE_TYPE } = globalThis.universalLikeButtonCommon;
+  const {
+    api,
+    PAGE_COPY_MESSAGE_TYPE,
+    DISCORD_INCLUDE_DMS_SETTING_KEY,
+  } = globalThis.universalLikeButtonCommon;
   if (api.extension?.inIncognitoContext) return;
   /** Whether this copy of the script can still reach its extension, which a reload or removal ends. */
   const isLive = () => Boolean(api.runtime?.id);
@@ -21,7 +25,36 @@
   if (globalThis.universalLikeButtonPageCopy?.isLive()) return;
   globalThis.universalLikeButtonPageCopy = { isLive };
 
+  let includeDiscordDirectMessages = false;
+  let onStorageChanged = null;
+  if (api.storage?.local && DISCORD_INCLUDE_DMS_SETTING_KEY) {
+    try {
+      Promise.resolve(api.storage.local.get([DISCORD_INCLUDE_DMS_SETTING_KEY]))
+        .then((stored) => {
+          if (isLive()) {
+            includeDiscordDirectMessages = stored?.[DISCORD_INCLUDE_DMS_SETTING_KEY] === true;
+          }
+        })
+        .catch(() => {});
+      if (api.storage.onChanged?.addListener) {
+        onStorageChanged = (changes, area) => {
+          if (!isLive()) {
+            try { api.storage.onChanged.removeListener(onStorageChanged); } catch {}
+            return;
+          }
+          if (area === "local" && Object.hasOwn(changes, DISCORD_INCLUDE_DMS_SETTING_KEY)) {
+            includeDiscordDirectMessages = changes[DISCORD_INCLUDE_DMS_SETTING_KEY].newValue === true;
+          }
+        };
+        api.storage.onChanged.addListener(onStorageChanged);
+      }
+    } catch {
+      // Extension context may be unavailable in tests or after reload.
+    }
+  }
+
   function isExcludedDirectMessagePage() {
+    if (includeDiscordDirectMessages) return false;
     return typeof location !== "undefined" &&
       location.hostname?.toLowerCase() === "discord.com" &&
       location.pathname?.startsWith("/channels/@me");
@@ -33,6 +66,9 @@
     if (!isLive()) {
       document.removeEventListener("copy", tellOfCopy, true);
       document.removeEventListener("cut", tellOfCopy, true);
+      if (onStorageChanged) {
+        try { api.storage?.onChanged?.removeListener(onStorageChanged); } catch {}
+      }
       return;
     }
     try {
