@@ -71,6 +71,15 @@ npm run package-extension
 | `http://*/*`, `https://*/*` (`optional_host_permissions`) | Optional and off until granted on the welcome page or popup; revoked via `chrome.permissions.remove` when switching away from **All sites**. Powers the right-click pointer capture bar across non-bundled sites. |
 | 7 static `content_scripts` sites (`x.com`/`twitter.com`, `youtube.com`, `reddit.com`, `github.com`, `bsky.app`, `pinterest.*`, `discord.com`) | Watches trusted clicks/keys on native site reaction controls and powers the pointer capture bar (including Discord message/attachment capture with canonical permalinks and no post-impression counting); `"incognito": "not_allowed"` disables all execution in private windows. |
 
+### Chrome Web Store Privacy Practices
+
+Answers for the Developer Dashboard **Privacy practices** tab. Every item below is handled on the user's device and passed only to the local native host over `nativeMessaging`; the extension has no server and transmits nothing to the developer.
+
+- **Host permission justification (`https://discord.com/*`):** Runs the content script that, on the user's right-click or keyboard shortcut, extracts the clicked Discord message's text, attachments, and permalink for a local save, and, when the user enables it, records messages the user reacts to with their chosen trigger emoji. Direct Messages are excluded from reaction recording unless the user includes them.
+- **Data types to declare:** *Website content* (page titles, addresses, text, images, and video the user saves or reacts to) and *Personal communications* (Discord message text and attachments the user saves or reacts to).
+- **Certifications:** user data is not sold to third parties, not used or transferred for purposes unrelated to the single purpose, and not used or transferred to determine creditworthiness or for lending.
+- **Update review:** adding a host permission makes Chrome show existing users a "Read and change your data on discord.com" prompt and disable the extension until they accept it. Say so in the release notes, and after publishing, install the previous store version, update it, and confirm the prompt and re-enable path.
+
 ## Full Verification Gate
 
 Run all unit, integration, and browser suites on macOS with:
