@@ -153,6 +153,16 @@ final class ItemFormatter {
         item.provenance.product?.sanitized()?.price
     }
 
+    /// Display title for a list row, trimming a trailing ` — <price>` suffix when the
+    /// item's captured price is already shown in the dedicated Price column.
+    nonisolated static func listTitle(of item: Item, resolvedTitle: String?, showingPriceColumn: Bool) -> String {
+        let raw = resolvedTitle ?? Self.title(of: item)
+        guard showingPriceColumn, let price = Self.productPriceBadge(of: item) else { return raw }
+        let suffix = " — \(price)"
+        guard raw.count > suffix.count, raw.hasSuffix(suffix) else { return raw }
+        return String(raw.dropLast(suffix.count))
+    }
+
     /// Compact brand/merchant and availability subtitle under a grid cell's title.
     nonisolated static func productSubtitle(of item: Item) -> String? {
         guard let product = item.provenance.product?.sanitized() else { return nil }

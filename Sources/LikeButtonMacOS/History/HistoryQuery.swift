@@ -277,7 +277,7 @@ final class HistoryQuery {
                 contents.index.titlesByID[$0.id] ?? ItemFormatter.title(of: $0)
             }
         case .price:
-            return ordered(items, ascending: sort.isAscending, by: Self.compare) {
+            return ordered(items, ascending: sort.isAscending, tieBreakNewestFirst: true, by: Self.compare) {
                 $0.provenance.product?.priceAmount
             }
         case .reaction:
@@ -314,18 +314,32 @@ final class HistoryQuery {
 
     /// Items in the order of a value each has or lacks, the way the list is sorted.
     private func ordered<Value>(
-        _ items: [Item], ascending isAscending: Bool, by compare: (Value, Value) -> ComparisonResult, _ value: (Item) -> Value?
+        _ items: [Item],
+        ascending isAscending: Bool,
+        tieBreakNewestFirst: Bool = false,
+        by compare: (Value, Value) -> ComparisonResult,
+        _ value: (Item) -> Value?
     ) -> [Item] {
         let ascending: ComparisonResult = isAscending ? .orderedAscending : .orderedDescending
         return items.enumerated().map { (place: $0.offset, item: $0.element, value: value($0.element)) }
             .sorted { one, other in
                 switch (one.value, other.value) {
-                case (nil, nil): return one.place < other.place
+                case (nil, nil):
+                    if tieBreakNewestFirst && one.item.captureDate != other.item.captureDate {
+                        return one.item.captureDate > other.item.captureDate
+                    }
+                    return one.place < other.place
                 case (nil, _): return false
                 case (_, nil): return true
                 case (let left?, let right?):
                     let result = compare(left, right)
-                    return result == .orderedSame ? one.place < other.place : result == ascending
+                    if result == .orderedSame {
+                        if tieBreakNewestFirst && one.item.captureDate != other.item.captureDate {
+                            return one.item.captureDate > other.item.captureDate
+                        }
+                        return one.place < other.place
+                    }
+                    return result == ascending
                 }
             }
             .map(\.item)

@@ -51,10 +51,19 @@ struct HistorySidebar: View {
         )
     }
 
+    /// Whether the sidebar's Review command can start a review for `section`.
+    /// For the currently displayed section, respects active search filtering.
+    static func canReview(_ section: HistorySection, in history: History) -> Bool {
+        if section == history.section {
+            return !history.visibleItems.isEmpty
+        }
+        return history.count(in: section) > 0
+    }
+
     /// The command, in a section's menu, that goes through its items one at a time.
     private func reviewButton(of section: HistorySection) -> some View {
         Button("Review") { history.beginReview(of: section) }
-            .disabled(history.count(in: section) == 0)
+            .disabled(!Self.canReview(section, in: history))
     }
 
     var body: some View {

@@ -144,7 +144,11 @@ struct ItemRow: View {
         case .title:
             HStack(spacing: 6) {
                 icon.frame(width: Self.iconSide, height: Self.iconSide)
-                Text(history.text(in: column, of: item) ?? "")
+                Text(ItemFormatter.listTitle(
+                    of: item,
+                    resolvedTitle: history.text(in: column, of: item),
+                    showingPriceColumn: columns.contains(.price)
+                ))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)

@@ -370,5 +370,50 @@ import Testing
         let notice = EmptySectionNotice(of: .products, reaction: { _ in nil })
         #expect(notice.title == "No products yet")
         #expect(notice.symbolName == "bag")
+
+        // Sidebar Review disables for the active section when search filters it to zero items.
+        #expect(HistorySidebar.canReview(.products, in: history))
+        history.searchText = "NoMatchingProductQuery"
+        #expect(history.visibleItems.isEmpty)
+        #expect(!HistorySidebar.canReview(.products, in: history))
+        #expect(HistorySidebar.canReview(.all, in: history))
+        history.searchText = ""
+
+        // Equal prices stay newest-first even under relevance-ranked search.
+        let olderTitleMatch = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/rain-coat"))),
+                title: "Rain Coat — $99.00",
+                product: ProductSnapshot(price: "$99.00", currency: "USD", brand: "Alpha")
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start.addingTimeInterval(360)
+        )
+        let newerBrandMatch = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/parka"))),
+                title: "Field Parka — $99.00",
+                product: ProductSnapshot(price: "$99.00", currency: "USD", brand: "Coat Co")
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start.addingTimeInterval(420)
+        )
+        history.reload()
+        history.searchRanking = .relevance
+        history.searchText = "coat"
+        history.layout = .list
+        history.sort = HistorySort(column: .price, isAscending: true)
+        let matching99Asc = history.visibleItems.filter { $0.id == olderTitleMatch.id || $0.id == newerBrandMatch.id }
+        #expect(matching99Asc.map(\.id) == [newerBrandMatch.id, olderTitleMatch.id])
+        history.sort = HistorySort(column: .price, isAscending: false)
+        let matching99Desc = history.visibleItems.filter { $0.id == olderTitleMatch.id || $0.id == newerBrandMatch.id }
+        #expect(matching99Desc.map(\.id) == [newerBrandMatch.id, olderTitleMatch.id])
+
+        // List title trims trailing " — <price>" only when the dedicated Price column is visible.
+        #expect(ItemFormatter.listTitle(of: olderTitleMatch, resolvedTitle: "Rain Coat — $99.00", showingPriceColumn: true) == "Rain Coat")
+        #expect(ItemFormatter.listTitle(of: olderTitleMatch, resolvedTitle: "Rain Coat — $99.00", showingPriceColumn: false) == "Rain Coat — $99.00")
+        #expect(ItemFormatter.listTitle(of: cheap, resolvedTitle: "Ceramic Mug", showingPriceColumn: true) == "Ceramic Mug")
     }
 }
