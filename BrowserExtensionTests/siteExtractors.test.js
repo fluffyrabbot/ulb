@@ -726,7 +726,7 @@ test("Discord Tier-1 extractor resolves message permalinks, attachments, transcr
         <li id="chat-messages-${channelId}-${messageId}" data-list-item-id="chat-messages___chat-messages-${channelId}-${messageId}">
           <img src="https://cdn.discordapp.com/avatars/111111111111111111/avatar.png" alt="avatar" width="40" height="40">
           <div id="message-reply-context-${messageId}">Bob: Check the diagram</div>
-          <h3><span id="message-username-${messageId}">Alice</span></h3>
+          <h3><span id="message-username-${messageId}"><span data-text="Alice" role="button" tabindex="0">Alice</span><span role="img" aria-label="App"><span>APP</span></span></span></h3>
           <div id="message-content-${messageId}">
             <span>Here is the spec</span>
             <pre><code>let x = 42</code></pre>
@@ -781,6 +781,8 @@ test("Discord Tier-1 extractor resolves message permalinks, attachments, transcr
     assert.equal(result.identifier, "discord");
     assert.equal(result.supportsSeenCounting, false);
     assert.equal(result.extracted.address, expectedPermalink);
+    // Discord's APP/BOT badge sits inside the username node (live discord.com, 2026-11-29) and is not part of the name.
+    assert.match(result.extracted.title, /^Alice on Discord: /);
     assert.ok(result.extracted.words.includes("> Bob: Check the diagram"));
     assert.ok(result.extracted.words.includes("Here is the spec"));
     assert.ok(result.extracted.words.includes("let x = 42"));

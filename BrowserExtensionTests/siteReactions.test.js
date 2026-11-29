@@ -541,7 +541,7 @@ const discordQuick = (id, name, emoji) =>
   `<div id="${id}" class="hoverBarButton" role="button" tabindex="0" aria-label="Click to react with ${name}"><div class="buttonContent"><img class="emoji" data-type="emoji" data-name="${emoji}" alt="${emoji}" src="https://discord.com/assets/e.svg"></div></div>`;
 const discordMessage = (messageId, author, text, inner) =>
   `<li id="chat-messages-${DISCORD_CHANNEL}-${messageId}"><div role="article" data-list-item-id="chat-messages___chat-messages-${DISCORD_CHANNEL}-${messageId}">
-    <h3><span id="message-username-${messageId}">${author}</span></h3>
+    <h3><span id="message-username-${messageId}"><span data-text="${author}" role="button" tabindex="0">${author}</span><span role="img" aria-label="App"><span>APP</span></span></span></h3>
     <div id="message-content-${messageId}">${text}</div>
     ${inner}
   </div></li>`;

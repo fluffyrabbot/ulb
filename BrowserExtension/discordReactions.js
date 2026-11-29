@@ -107,8 +107,14 @@
     const usernameNode =
       messageElement.querySelector("[id^='message-username-']") ??
       messageElement.querySelector("h3 [role='button'], h3 span[class*='username'], span[class*='username']");
-    const name = collapsed(usernameNode?.textContent);
-    return name || null;
+    if (!usernameNode) return null;
+    // Live Discord (2026-11-29) nests the name in `[data-text]` beside a `[role=img]` APP/BOT badge.
+    const named = usernameNode.matches("[data-text]") ? usernameNode : usernameNode.querySelector("[data-text]");
+    const labelled = collapsed(named?.getAttribute("data-text"));
+    if (labelled) return labelled;
+    const unbadged = usernameNode.cloneNode(true);
+    for (const badge of matchingElements(unbadged, "[role='img']")) badge.remove();
+    return collapsed(unbadged.textContent) || null;
   }
 
   function transcriptOf(messageElement) {
