@@ -356,12 +356,19 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
   if (candidate.address && isCheckoutOrPaymentURL(candidate.address)) return null;
   if (resolved?.address && isCheckoutOrPaymentURL(resolved.address)) return null;
 
+  let effectivePageURL = tab?.url;
+  if (candidate.pageURL !== undefined) {
+    if (!isWebAddress(candidate.pageURL) || isCheckoutOrPaymentURL(candidate.pageURL)) return null;
+    if (new URL(candidate.pageURL).origin !== new URL(tab.url).origin) return null;
+    effectivePageURL = candidate.pageURL;
+  }
+
   const base = {
     version: PROTOCOL_VERSION,
     action: "save",
     reaction: reactionId,
     kind: candidate.kind,
-    pageURL: tab?.url,
+    pageURL: effectivePageURL,
     pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   const trimmedTitle = typeof candidate.title === "string" ? candidate.title.trim() : "";
@@ -488,6 +495,7 @@ export const EXTERNAL_REACTIONS = [
   ["bluesky-like", "Bluesky", "Likes", "Like"],
   ["bluesky-save", "Bluesky", "Saves", "Save"],
   ["pinterest-save", "Pinterest", "Saves", "Save"],
+  ["discord-save", "Discord", "Saves", "Save"],
 ].map(([identifier, site, label, one]) => ({
   identifier,
   site,
@@ -689,7 +697,7 @@ export function isFromAnotherVersion(message, runtime) {
   return VERSIONED_MESSAGE_TYPES.includes(message.type) && message.version !== runtime.getManifest().version;
 }
 
-const candidateFields = ["id", "kind", "family", "source", "site", "label", "detail", "title", "text", "address", "media", "videoDescriptor", "product"];
+const candidateFields = ["id", "kind", "family", "source", "site", "label", "detail", "title", "text", "address", "pageURL", "media", "videoDescriptor", "product"];
 const onlyFields = (value, fields) => value !== null && typeof value === "object" && !Array.isArray(value) &&
   Object.keys(value).every(key => fields.includes(key));
 const optionalText = (value, limit) => value === undefined || (typeof value === "string" && value.length <= limit);
@@ -767,6 +775,7 @@ export function validInternalMessage(message, sender, runtime) {
           !optionalText(candidate.id, 256) || !optionalText(candidate.family, 32) || !optionalText(candidate.site, 32) ||
           !optionalText(candidate.label, 80) || !optionalText(candidate.detail, 80) || !optionalText(candidate.source, 32) ||
           !optionalText(candidate.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) || !optionalText(candidate.text, MAXIMUM_WORDS_LENGTH) ||
+          !optionalText(candidate.pageURL, 8_192) ||
           !validMediaList(candidate.media) || !validProductSnapshot(candidate.product)) return false;
       if (candidate.videoDescriptor !== undefined) {
         const url = new URL(tab.url);

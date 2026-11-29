@@ -108,8 +108,8 @@ public struct ArchiveProfile: Equatable, Identifiable, Sendable {
         ArchiveProfile(
             id: "passive-archive",
             title: "Passive Feed Archive",
-            summary: "Record likes, bookmarks, upvotes, stars and pins across all six sites in the background, with the desktop button hidden.",
-            behaviorSummary: "Button hidden · All 6 sites · Grid by session",
+            summary: "Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.",
+            behaviorSummary: "Button hidden · All 7 sites · Grid by session",
             reactionSet: ReactionSet(entries: [.like, .love]),
             symbolStyle: .icons,
             showsFloatingButton: false,

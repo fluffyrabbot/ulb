@@ -708,3 +708,105 @@ test("Pinterest extractor handles closeup pins, listed grid pins, srcset resolut
     await fixture.close();
   }
 });
+
+test("Discord Tier-1 extractor resolves message permalinks, attachments, transcripts, links, and skips editable composer", { skip }, async () => {
+  const guildId = "123456789012345678";
+  const channelId = "234567890123456789";
+  const messageId = "345678901234567890";
+  const expectedPermalink = `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
+  const fullImageURL = `https://cdn.discordapp.com/attachments/${channelId}/999999999999999999/diagram.png?ex=7fffffff&is=60000000&hm=abc`;
+  const proxyImageURL = `https://media.discordapp.net/attachments/${channelId}/999999999999999999/diagram.png?ex=7fffffff&is=60000000&hm=abc&width=640`;
+  const videoURL = `https://cdn.discordapp.com/attachments/${channelId}/888888888888888888/demo.mp4?ex=7fffffff&is=60000000&hm=def`;
+
+  const fixture = await openFixture({
+    url: `https://discord.com/channels/${guildId}/${channelId}`,
+    html: `<!doctype html>
+      <title>#design | Studio | Discord</title>
+      <ol>
+        <li id="chat-messages-${channelId}-${messageId}" data-list-item-id="chat-messages___chat-messages-${channelId}-${messageId}">
+          <img src="https://cdn.discordapp.com/avatars/111111111111111111/avatar.png" alt="avatar" width="40" height="40">
+          <div id="message-reply-context-${messageId}">Bob: Check the diagram</div>
+          <h3><span id="message-username-${messageId}">Alice</span></h3>
+          <div id="message-content-${messageId}">
+            <span>Here is the spec</span>
+            <pre><code>let x = 42</code></pre>
+            <img src="https://cdn.discordapp.com/emojis/777777777777777777.png" alt=":shipit:" width="20" height="20">
+            <a id="ext-link" href="https://example.org/spec">Design Spec</a>
+          </div>
+          <div id="message-accessories-${messageId}">
+            <a id="img-link" href="${fullImageURL}">
+              <img id="att-img" src="${proxyImageURL}" width="320" height="180">
+            </a>
+            <video id="att-video" src="${videoURL}" width="320" height="180"></video>
+          </div>
+        </li>
+      </ol>
+      <div id="composer" role="textbox" contenteditable="true">Draft message</div>
+    `,
+    scripts: ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", "captureDetectors.js"],
+  });
+  try {
+    const result = await fixture.page.evaluate(() => {
+      const extractor = globalThis.universalLikeButtonSiteExtractors.discord;
+      const detectors = globalThis.universalLikeButtonCaptureDetectors;
+      const atElement = (selector) => {
+        const el = document.querySelector(selector);
+        const box = el.getBoundingClientRect();
+        let captured = [];
+        const onContextMenu = (ev) => {
+          captured = detectors.resolveCandidates(ev);
+        };
+        el.addEventListener("contextmenu", onContextMenu, { once: true });
+        const event = new MouseEvent("contextmenu", {
+          bubbles: true,
+          composed: true,
+          clientX: box.left + box.width / 2,
+          clientY: box.top + box.height / 2,
+        });
+        el.dispatchEvent(event);
+        return captured;
+      };
+      const message = document.querySelector("li");
+      return {
+        identifier: extractor.identifier,
+        supportsSeenCounting: extractor.supportsSeenCounting,
+        extracted: extractor.extractPost(message),
+        onImage: atElement("#att-img"),
+        onVideo: atElement("#att-video"),
+        onLink: atElement("#ext-link"),
+        onComposer: atElement("#composer"),
+      };
+    });
+
+    assert.equal(result.identifier, "discord");
+    assert.equal(result.supportsSeenCounting, false);
+    assert.equal(result.extracted.address, expectedPermalink);
+    assert.ok(result.extracted.words.includes("> Bob: Check the diagram"));
+    assert.ok(result.extracted.words.includes("Here is the spec"));
+    assert.ok(result.extracted.words.includes("let x = 42"));
+    // Avatars and custom emojis are excluded from attachments; original cdn.discordapp.com URL is preferred over proxy.
+    assert.deepEqual(result.extracted.media, [
+      { kind: "video", address: videoURL },
+      { kind: "image", address: fullImageURL },
+    ]);
+
+    const imgCandidate = result.onImage.find((c) => c.kind === "image" && c.site === "discord");
+    assert.equal(imgCandidate?.address, fullImageURL);
+    assert.equal(imgCandidate?.pageURL, expectedPermalink);
+    const postCandidate = result.onImage.find((c) => c.kind === "post" && c.site === "discord");
+    assert.equal(postCandidate?.address, expectedPermalink);
+    assert.equal(postCandidate?.pageURL, expectedPermalink);
+
+    const videoCandidate = result.onVideo.find((c) => c.kind === "video" && c.site === "discord");
+    assert.equal(videoCandidate?.address, videoURL);
+    assert.equal(videoCandidate?.pageURL, expectedPermalink);
+
+    const linkCandidate = result.onLink.find((c) => c.kind === "link" && c.site === "discord");
+    assert.equal(linkCandidate?.address, "https://example.org/spec");
+    assert.equal(linkCandidate?.pageURL, expectedPermalink);
+
+    assert.deepEqual(result.onComposer, []);
+  } finally {
+    await fixture.close();
+  }
+});

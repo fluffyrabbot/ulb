@@ -172,6 +172,7 @@ import Testing
             .gitHub: "https://github.com/swiftlang/swift",
             .bluesky: "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l",
             .pinterest: "https://www.pinterest.com/pin/99360735500167749/",
+            .discord: "https://discord.com/channels/123456789012345678/234567890123456789/345678901234567890",
         ]
         #expect(Set(addresses.keys) == Set(ExternalReaction.Site.allCases))
         for external in ExternalReaction.allCases {
@@ -199,6 +200,8 @@ import Testing
             (.likeOnBluesky, .image, "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu"),
             (.upvoteOnReddit, .image, "https://i.redd.it/abcdef123.jpeg"),
             (.saveOnPinterest, .image, pictureAddress.absoluteString),
+            (.saveOnDiscord, .image, "https://cdn.discordapp.com/attachments/123456789012345678/234567890123456789/photo.png?ex=7fffffff&is=60000000&hm=abc"),
+            (.saveOnDiscord, .video, "https://media.discordapp.net/attachments/123456789012345678/234567890123456789/clip.mp4?ex=7fffffff&is=60000000&hm=abc"),
         ]
         for (external, media, address) in kept {
             let url = try #require(URL(string: address))
@@ -219,11 +222,13 @@ import Testing
             (.saveOnPinterest, .image, "https://i.pinimg.com.example.com/a.jpg"),
             (.saveOnPinterest, .image, "https://pinimg.com/a.jpg"),
             (.saveOnPinterest, .image, "https://pbs.twimg.com/media/a.jpg"),
+            (.saveOnDiscord, .image, "https://cdn.discordapp.com/avatars/123456789012345678/avatar.png"),
+            (.saveOnDiscord, .image, "https://cdn.discordapp.com/emojis/123456789012345678.png"),
         ]
         for (external, media, address) in refused {
             #expect(external.copy(of: media, at: try #require(URL(string: address))) == nil, "\(external.rawValue) refuses \(address)")
         }
-        #expect(ExternalReaction.allCases.filter(\.keepsWords) == [.likeOnX, .bookmarkOnX, .upvoteOnReddit, .saveOnReddit, .likeOnBluesky, .saveOnBluesky])
+        #expect(ExternalReaction.allCases.filter(\.keepsWords) == [.likeOnX, .bookmarkOnX, .upvoteOnReddit, .saveOnReddit, .likeOnBluesky, .saveOnBluesky, .saveOnDiscord])
     }
 
     @Test func aPinIsRecordedAsItsPictureWithThePinsOwnPageAndIsFoundAgainByIt() throws {

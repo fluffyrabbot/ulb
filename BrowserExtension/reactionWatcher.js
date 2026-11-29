@@ -155,7 +155,7 @@
     }
 
     function readCounting(stored) {
-      counting = stored === true && Boolean(site.identifier);
+      counting = stored === true && Boolean(site.identifier) && site.supportsSeenCounting !== false;
       if (counting && !disposed) seenCounter.start();
       else seenCounter.stop();
     }

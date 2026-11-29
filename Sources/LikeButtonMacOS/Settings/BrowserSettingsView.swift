@@ -181,23 +181,33 @@ struct BrowserSettingsView: View {
                     Text("What you give with a site’s own control. Off, nothing is recorded, and each choice below stays as it is.")
                 }
             }
-            // A row for each site, with a switch for each gesture given on it. One
-            // section to a site made a pane taller than a screen once there were six.
+            // Compact rows for all seven sites inside one grouped form row so the pane
+            // fits comfortably on small displays even while the initial notice is visible.
             Section {
-                ForEach(ExternalReaction.Site.allCases, id: \.self) { site in
-                    LabeledContent {
-                        HStack(spacing: 16) {
-                            ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
-                                Toggle(external.gesture.recordTitle, isOn: includes(external))
-                                    .toggleStyle(.checkbox)
-                                    .accessibilityLabel(external.recordTitle)
-                                    .accessibilityHint(external == .saveOnReddit ? "Records post saves on both www.reddit.com and old.reddit.com." : "")
+                VStack(spacing: 6) {
+                    let sites = ExternalReaction.Site.allCases
+                    ForEach(Array(sites.enumerated()), id: \.element) { index, site in
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(site.name)
+                                if let caption = Self.siteCaption(for: site) {
+                                    Text(caption)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            HStack(spacing: 14) {
+                                ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
+                                    Toggle(external.gesture.recordTitle, isOn: includes(external))
+                                        .toggleStyle(.checkbox)
+                                        .accessibilityLabel(external.recordTitle)
+                                        .accessibilityHint(external == .saveOnReddit ? "Records post saves on both www.reddit.com and old.reddit.com." : "")
+                                }
                             }
                         }
-                    } label: {
-                        Text(site.name)
-                        if let caption = Self.siteCaption(for: site) {
-                            Text(caption)
+                        if index + 1 < sites.count {
+                            Divider()
                         }
                     }
                 }

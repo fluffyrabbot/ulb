@@ -484,6 +484,10 @@ package struct BrowserRequestDispatcher: Sendable {
             guard supportsClipboardOrigin, currentSettings.notesClipboardOrigin else {
                 return (.failure(.originNotNoted), currentSettings)
             }
+            // Exclude Discord DM page attribution by default to avoid leaking DM metadata into clipboard notes.
+            if DiscordAddress.isDirectMessageURL(copy.pageURL) {
+                return (BrowserReply(ok: true), currentSettings)
+            }
             copy.application = application
             pageCopyDidOccur(copy)
             return (BrowserReply(ok: true), currentSettings)
@@ -605,6 +609,7 @@ package struct BrowserRequestDispatcher: Sendable {
             }
         case .post(let post):
             var postCaptures: [Capture] = []
+            var failedAttachmentCount = 0
             if !post.media.isEmpty {
                 let fetched = await fetchMedia(post.media)
                 for (download, result) in zip(post.media, fetched) {
@@ -615,16 +620,64 @@ package struct BrowserRequestDispatcher: Sendable {
                         downloadDirectories.append(file.deletingLastPathComponent())
                         postCaptures.append(download.capture(file: file))
                     case nil:
-                        break
+                        failedAttachmentCount += 1
                     }
                 }
             }
-            if postCaptures.isEmpty {
+            let isDiscordMessage = DiscordAddress.message(from: post.url) != nil
+            let safePostURL = DiscordAddress.sanitizingProvenanceURL(post.url)
+            let safePageURL = post.pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+
+            if isDiscordMessage {
+                // Always preserve the message transcript alongside downloaded attachments so
+                // "Save message" never drops prose when an attachment succeeds, and surface any
+                // failed attachments explicitly without persisting signed CDN URLs.
+                let failureNote: String? = failedAttachmentCount > 0
+                    ? (failedAttachmentCount == 1
+                        ? "[Note: 1 Discord attachment could not be downloaded and may have expired.]"
+                        : "[Note: \(failedAttachmentCount) Discord attachments could not be downloaded and may have expired.]")
+                    : nil
+                if let text = post.text {
+                    let body = failureNote.map { "\(text)\n\n\($0)" } ?? text
+                    postCaptures.insert(
+                        Capture(
+                            content: .text(body),
+                            sourceURL: safePostURL,
+                            title: post.title,
+                            pageURL: safePostURL,
+                            pageTitle: nil,
+                            product: post.product
+                        ),
+                        at: 0
+                    )
+                } else if postCaptures.isEmpty {
+                    let fallbackTitle: String? = if let failureNote, let title = post.title {
+                        "\(title) \(failureNote)"
+                    } else {
+                        post.title ?? failureNote
+                    }
+                    postCaptures.append(Capture(
+                        content: .link(safePostURL),
+                        sourceURL: safePostURL,
+                        title: fallbackTitle,
+                        pageURL: safePageURL ?? safePostURL,
+                        pageTitle: post.pageTitle,
+                        product: post.product
+                    ))
+                } else if let failureNote {
+                    postCaptures.append(Capture(
+                        content: .text(failureNote),
+                        sourceURL: safePostURL,
+                        title: post.title,
+                        pageURL: safePostURL,
+                        pageTitle: nil,
+                        product: post.product
+                    ))
+                }
+            } else if postCaptures.isEmpty {
                 if !post.media.isEmpty {
                     failedDownloads = post.media.filter { !DiscordAddress.containsSignedAttachmentToken($0.url) }
                 }
-                let safePostURL = DiscordAddress.sanitizingProvenanceURL(post.url)
-                let safePageURL = post.pageURL.map(DiscordAddress.sanitizingProvenanceURL)
                 if let text = post.text {
                     postCaptures.append(Capture(
                         content: .text(text),

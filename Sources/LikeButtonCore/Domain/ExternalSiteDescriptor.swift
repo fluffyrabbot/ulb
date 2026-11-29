@@ -104,6 +104,18 @@ public struct ExternalSiteDescriptor: Sendable {
             ],
             parseSubject: { host, parts, _ in pinOnPinterest(host: host, parts: parts) }
         ),
+        ExternalSiteDescriptor(
+            site: .discord,
+            name: "Discord",
+            keepsWords: true,
+            mediaRules: [
+                MediaRule(media: .image, host: "cdn.discordapp.com", pathPrefix: "/attachments/"),
+                MediaRule(media: .video, host: "cdn.discordapp.com", pathPrefix: "/attachments/"),
+                MediaRule(media: .image, host: "media.discordapp.net", pathPrefix: "/attachments/"),
+                MediaRule(media: .video, host: "media.discordapp.net", pathPrefix: "/attachments/"),
+            ],
+            parseSubject: { _, _, address in DiscordAddress.message(from: address)?.subject }
+        ),
     ]
 
     private static func isWord(_ text: String, of count: ClosedRange<Int>, also allowed: Set<Character> = []) -> Bool {

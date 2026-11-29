@@ -188,6 +188,7 @@ const SITE_FAMILIES = [
   { name: "GitHub", hosts: new Set(["github.com"]) },
   { name: "Bluesky", hosts: new Set(["bsky.app"]) },
   { name: "Pinterest", test: (host) => /^(?:\*\.)?pinterest\.[a-z.]+$/.test(host) },
+  { name: "Discord", hosts: new Set(["discord.com"]) },
 ];
 
 function siteNameForPattern(pattern) {
@@ -206,7 +207,7 @@ test("the page documents every site in the extension manifest", async () => {
   for (const script of manifest.content_scripts ?? []) {
     for (const pattern of script.matches ?? []) manifestSites.add(siteNameForPattern(pattern));
   }
-  assert.ok(manifestSites.size >= 6);
+  assert.ok(manifestSites.size >= 7);
 
   const sitesSection = /<section\b[^>]*id="sites"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0];
   const privacySection = /<section\b[^>]*id="privacy"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0];

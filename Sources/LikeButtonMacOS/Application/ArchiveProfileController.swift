@@ -106,7 +106,7 @@ final class ArchiveProfileController {
         parts.append(buttonText)
         if profile.recordingChoice.isRecording {
             let siteCount = profile.recordedSites.count
-            parts.append(siteCount == ExternalReaction.Site.allCases.count ? "records all 6 sites" : (siteCount == 1 ? "records 1 site" : "records \(siteCount) sites"))
+            parts.append(siteCount == ExternalReaction.Site.allCases.count ? "records all \(siteCount) sites" : (siteCount == 1 ? "records 1 site" : "records \(siteCount) sites"))
         } else {
             parts.append("turns site recording off")
         }

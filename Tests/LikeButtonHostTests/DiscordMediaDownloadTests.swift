@@ -325,4 +325,78 @@ import LikeButtonCore
         )
         #expect(oversized == .sizeExceeded)
     }
+
+    @Test func discordPostSavePreservesTranscriptAlongsideAttachmentsAndExcludesDMNoteCopy() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings.json"))
+        try settings.mutate { $0.notesClipboardOrigin = true }
+
+        let goodURL = "https://cdn.discordapp.com/attachments/234567890123456789/999999999999999999/ok.png?ex=7fffffff&is=60000000&hm=\(Self.sentinel)"
+        let badURL = "https://cdn.discordapp.com/attachments/234567890123456789/888888888888888888/gone.png?ex=7fffffff&is=60000000&hm=\(Self.sentinel)"
+        let png = smallestPNG
+        let copies = Recorder<PageCopy>()
+
+        let dispatcher = BrowserRequestDispatcher(
+            store: temporary.store,
+            settings: settings,
+            supportsClipboardOrigin: true,
+            pageCopyDidOccur: { copies.record($0) },
+            downloader: MediaDownloader { request in
+                request.url.absoluteString.contains("ok.png")
+                    ? .downloaded(.image(png, typeIdentifier: "public.png"))
+                    : .httpError(404)
+            },
+            rates: ReactionRateFile(url: temporary.directory.appending(path: "rates.json")),
+            application: nil
+        )
+
+        let postJSON = """
+        {
+          "version": 2,
+          "action": "save",
+          "reaction": "thumbs-up",
+          "kind": "post",
+          "url": "\(Self.guildMessagePermalink.absoluteString)",
+          "pageURL": "\(Self.guildMessagePermalink.absoluteString)",
+          "title": "Alice on Discord",
+          "text": "Important architecture note with attachments.",
+          "media": [
+            { "kind": "image", "url": "\(goodURL)" },
+            { "kind": "image", "url": "\(badURL)" }
+          ]
+        }
+        """
+        let reply = await dispatcher.dispatch(message: Data(postJSON.utf8))
+        #expect(reply.ok)
+
+        let items = try temporary.store.items()
+        #expect(items.count == 2)
+        let texts = items.compactMap { item -> String? in
+            if case .text(let value) = item.payload { return temporary.store.fullText(of: item) ?? value }
+            return nil
+        }
+        #expect(texts.count == 1)
+        #expect(texts[0].contains("Important architecture note with attachments."))
+        #expect(texts[0].contains("1 Discord attachment could not be downloaded"))
+        #expect(!texts[0].contains(Self.sentinel))
+
+        let imageItems = items.filter {
+            if case .image = $0.payload { return true }
+            return false
+        }
+        #expect(imageItems.count == 1)
+        #expect(imageItems[0].provenance.pageURL == Self.guildMessagePermalink)
+
+        // DM note-copy is silently ignored; guild note-copy is recorded.
+        let dmCopyJSON = #"{"version":2,"action":"note-copy","pageURL":"https://discord.com/channels/@me/234567890123456789","pageTitle":"@Bob | Discord","time":1700000000000}"#
+        let dmReply = await dispatcher.dispatch(message: Data(dmCopyJSON.utf8))
+        #expect(dmReply.ok)
+        #expect(copies.values.isEmpty)
+
+        let guildCopyJSON = ##"{"version":2,"action":"note-copy","pageURL":"https://discord.com/channels/123456789012345678/234567890123456789","pageTitle":"#design | Discord","time":1700000001000}"##
+        let guildReply = await dispatcher.dispatch(message: Data(guildCopyJSON.utf8))
+        #expect(guildReply.ok)
+        #expect(copies.values.count == 1)
+    }
 }

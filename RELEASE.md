@@ -69,7 +69,7 @@ npm run package-extension
 | `storage` | Mirrors local app toggles (`storage.local`) and caches menu reactions plus volatile daily post-impression FNV-1a digests (`storage.session`, when enabled). |
 | `https://cdn.syndication.twimg.com/*` | Resolves direct MP4 URLs when the user explicitly saves or reacts to a video on X. |
 | `http://*/*`, `https://*/*` (`optional_host_permissions`) | Optional and off until granted on the welcome page or popup; revoked via `chrome.permissions.remove` when switching away from **All sites**. Powers the right-click pointer capture bar across non-bundled sites. |
-| 6 static `content_scripts` sites (`x.com`/`twitter.com`, `youtube.com`, `reddit.com`, `github.com`, `bsky.app`, `pinterest.*`) | Watches trusted clicks/keys on native site reaction controls and powers the pointer capture bar; disabled in incognito windows. |
+| 7 static `content_scripts` sites (`x.com`/`twitter.com`, `youtube.com`, `reddit.com`, `github.com`, `bsky.app`, `pinterest.*`, `discord.com`) | Watches trusted clicks/keys on native site reaction controls and powers the pointer capture bar (including Discord message/attachment capture with canonical permalinks and no post-impression counting); `"incognito": "not_allowed"` disables all execution in private windows. |
 
 ## Full Verification Gate
 

@@ -526,6 +526,7 @@ import Network
             (.likeOnBluesky, "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"),
             (.saveOnBluesky, "https://bsky.app/profile/bsky.app/post/3l6oveex3ii2l"),
             (.saveOnPinterest, "https://www.pinterest.com/pin/99360735500167749/"),
+            (.saveOnDiscord, "https://discord.com/channels/123456789012345678/234567890123456789/345678901234567890"),
         ]
         for (external, address) in addresses {
             let reply = await host.reply(to: message(

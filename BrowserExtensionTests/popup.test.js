@@ -590,6 +590,7 @@ for (const width of widths) {
         "On GitHub": [["Stars", true]],
         "On Bluesky": [["Likes", true], ["Saves", true]],
         "On Pinterest": [["Saves", true]],
+        "On Discord": [["Saves", true]],
       });
       await page.getByRole("group", { name: "On Bluesky", exact: true }).getByRole("checkbox", { name: "Likes" }).uncheck();
       await page.waitForFunction(() => window.setting.excluded.includes("bluesky-like"));
@@ -606,7 +607,7 @@ for (const width of widths) {
           return { legend: { x: legend.x, y: legend.y, width: legend.width, height: legend.height }, labels };
         }),
       );
-      assert.equal(layout.length, 6);
+      assert.equal(layout.length, 7);
       const legendX = layout[0].legend.x;
       const firstX = layout[0].labels[0].x;
       const secondRows = layout.filter((row) => row.labels.length > 1);

@@ -32,6 +32,8 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
     case saveOnBluesky = "bluesky-save"
     /// A pin on Pinterest saved to one of the person's boards there.
     case saveOnPinterest = "pinterest-save"
+    /// A message on Discord marked with the save reaction.
+    case saveOnDiscord = "discord-save"
 
     /// A site reactions are given on.
     public enum Site: String, CaseIterable, Sendable {
@@ -41,6 +43,7 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         case gitHub = "github"
         case bluesky
         case pinterest
+        case discord
 
         /// What the site is called.
         public var name: String {
@@ -93,6 +96,7 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         .likeOnBluesky: Metadata(site: .bluesky, gesture: .like, emoji: "🩵", icon: ReactionIcon(name: "brand-bluesky", tint: .blue)),
         .saveOnBluesky: Metadata(site: .bluesky, gesture: .save, emoji: "🦋", icon: ReactionIcon(name: "bookmarks", tint: .blue)),
         .saveOnPinterest: Metadata(site: .pinterest, gesture: .save, emoji: "📍", icon: ReactionIcon(name: "brand-pinterest", tint: .pink)),
+        .saveOnDiscord: Metadata(site: .discord, gesture: .save, emoji: "📎", icon: ReactionIcon(name: "brand-discord", tint: .indigo)),
     ]
 
     private var metadata: Metadata {

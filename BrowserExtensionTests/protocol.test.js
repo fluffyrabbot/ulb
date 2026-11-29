@@ -356,8 +356,10 @@ test("an unusable reply becomes a failure", async () => {
   assert.equal((await sendToHost(api, listReactionsRequest())).ok, false);
 });
 
-test("the manifest's standing site access bundles the capture bar across all six sites, and dynamic injection excludes them", async () => {
+test("the manifest's standing site access bundles the capture bar across all seven sites, and dynamic injection excludes them", async () => {
   const manifest = await readManifest();
+  assert.equal(manifest.incognito, "not_allowed");
+  assert.ok(manifest.description.length <= 132, `manifest description too long: ${manifest.description.length}`);
   assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "alarms", "contextMenus", "nativeMessaging", "scripting", "storage"]);
   assert.deepEqual(manifest.optional_host_permissions, ALL_SITES);
   const script = captureBarScript(manifest);
@@ -374,6 +376,7 @@ test("the manifest's standing site access bundles the capture bar across all six
     ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js", "captureDetectors.js", "captureBar.js"],
     ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", "captureDetectors.js", "captureBar.js"],
     ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", "captureDetectors.js", "captureBar.js"],
   ]);
   const sitesOf = (entry) => [
     ...new Set(
@@ -384,8 +387,8 @@ test("the manifest's standing site access bundles the capture bar across all six
       }),
     ),
   ];
-  assert.deepEqual(manifest.content_scripts.map(sitesOf), [["x", "twitter"], ["youtube"], ["reddit"], ["github"], ["bsky"], ["pinterest"]]);
-  const pinterest = manifest.content_scripts.at(-1).matches;
+  assert.deepEqual(manifest.content_scripts.map(sitesOf), [["x", "twitter"], ["youtube"], ["reddit"], ["github"], ["bsky"], ["pinterest"], ["discord"]]);
+  const pinterest = manifest.content_scripts.find((entry) => entry.js.includes("pinterestReactions.js")).matches;
   assert.ok(pinterest.includes("https://*.pinterest.com/*") && pinterest.includes("https://pinterest.co.uk/*"));
   assert.ok(pinterest.every((pattern) => /^https:\/\/(\*\.)?pinterest\.[a-z]{2,3}(\.[a-z]{2})?\/\*$/.test(pattern)));
   assert.ok(manifest.commands?.[OPEN_CAPTURE_BAR_COMMAND]?.description);
@@ -427,7 +430,7 @@ test("the browser records only what the application was heard to record", () => 
 const storedOnly = (...recorded) =>
   Object.fromEntries(EXTERNAL_REACTIONS.map((each) => [each.identifier, recorded.includes(each.identifier)]));
 
-test("an external reaction is one gesture on one site, and the extension knows those of six sites", () => {
+test("an external reaction is one gesture on one site, and the extension knows those of seven sites", () => {
   assert.deepEqual(
     EXTERNAL_REACTIONS.map((reaction) => [reaction.identifier, reaction.site, reaction.label]),
     [
@@ -440,6 +443,7 @@ test("an external reaction is one gesture on one site, and the extension knows t
       ["bluesky-like", "Bluesky", "Likes"],
       ["bluesky-save", "Bluesky", "Saves"],
       ["pinterest-save", "Pinterest", "Saves"],
+      ["discord-save", "Discord", "Saves"],
     ],
   );
   const sites = EXTERNAL_REACTIONS.map((reaction) => reaction.site);
@@ -447,7 +451,31 @@ test("an external reaction is one gesture on one site, and the extension knows t
   assert.equal(externalReaction("x-bookmark").given, "Bookmark on X recorded");
   assert.equal(externalReaction("reddit-upvote").withdrawn, "Upvote on Reddit withdrawn from the record");
   assert.equal(externalReaction("github-star").present, "Star on GitHub already on record");
+  assert.equal(externalReaction("discord-save").given, "Save on Discord recorded");
   assert.equal(externalReaction("applause"), undefined);
+});
+
+test("saveRequestForCandidate preserves same-origin per-candidate pageURL and rejects cross-origin pageURL", () => {
+  const discordTab = {
+    url: "https://discord.com/channels/123456789012345678/234567890123456789",
+    title: "#design | Discord",
+  };
+  const permalink = "https://discord.com/channels/123456789012345678/234567890123456789/345678901234567890";
+  const imageRequest = saveRequestForCandidate(discordTab, "heart", {
+    kind: "image",
+    address: "https://cdn.discordapp.com/attachments/234567890123456789/999999999999999999/pic.png?ex=7fffffff&is=60000000&hm=abc",
+    pageURL: permalink,
+    title: "Alice on Discord",
+  });
+  assert.equal(imageRequest?.pageURL, permalink);
+  assert.equal(imageRequest?.kind, "image");
+
+  const spoofed = saveRequestForCandidate(discordTab, "heart", {
+    kind: "image",
+    address: "https://cdn.discordapp.com/attachments/234567890123456789/999999999999999999/pic.png",
+    pageURL: "https://evil.example/channels/1/2/3",
+  });
+  assert.equal(spoofed, null);
 });
 
 test("the copies of what a reaction was given to go with the report that it was given, and with no other", () => {

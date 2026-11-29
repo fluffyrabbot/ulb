@@ -17,7 +17,7 @@ package enum PageAssetGenerator {
         "palette", "diamond", "shopping-cart", "gift", "home", "code", "receipt",
         "download", "photo", "movie", "link", "file", "file-text", "folder", "search", "plus", "trash",
         "puzzle", "chevron-right", "lock", "cloud-off", "hand-move", "layout-grid", "terminal", "share",
-        "brand-github", "brand-chrome",
+        "brand-github", "brand-chrome", "brand-discord",
         "device-mobile", "key", "scan", "markdown", "world-search", "database-off", "shield-check",
     ]
 

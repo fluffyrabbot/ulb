@@ -198,11 +198,11 @@ test("the bar's script uses the message types the service worker answers", async
   assert.ok(script.includes("CAPTURE_BAR_SAVE_MESSAGE_TYPE"));
 });
 
-test("the manifest bundles the pointer capture bar on all six supported sites and reads X's embedding service", async () => {
+test("the manifest bundles the pointer capture bar on all seven supported sites and reads X's embedding service", async () => {
   const manifest = await readManifest();
   assert.equal(manifest.host_permissions[0], "https://cdn.syndication.twimg.com/*");
   const withBar = manifest.content_scripts.filter((script) => script.js.includes("captureBar.js"));
-  assert.equal(withBar.length, 6);
+  assert.equal(withBar.length, 7);
   assert.deepEqual(withBar[0].js, ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "captureDetectors.js", "captureBar.js"]);
   for (const pattern of withBar[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);

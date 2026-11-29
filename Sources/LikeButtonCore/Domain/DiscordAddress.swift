@@ -83,6 +83,18 @@ public enum DiscordAddress: Sendable {
         (17...20).contains(value.count) && value.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
+    /// Whether `url` points to a Discord Direct Message view or message (`discord.com/channels/@me/...`).
+    public static func isDirectMessageURL(_ url: URL) -> Bool {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              let rawHost = components.host?.lowercased()
+        else { return false }
+        let normalizedHost = WebURL.host(rawHost, withoutPrefixes: ["www."])
+        guard messageHosts.contains(normalizedHost) else { return false }
+        let parts = components.path.split(separator: "/").map(String.init)
+        return parts.count >= 2 && parts[0] == "channels" && parts[1] == "@me"
+    }
+
     /// Parses a Discord message permalink into its canonical representation.
     public static func message(from url: URL) -> DiscordMessage? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),

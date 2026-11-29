@@ -21,8 +21,15 @@
   if (globalThis.universalLikeButtonPageCopy?.isLive()) return;
   globalThis.universalLikeButtonPageCopy = { isLive };
 
+  function isExcludedDirectMessagePage() {
+    return typeof location !== "undefined" &&
+      location.hostname?.toLowerCase() === "discord.com" &&
+      location.pathname?.startsWith("/channels/@me");
+  }
+
   function tellOfCopy(event) {
     if (!event.isTrusted) return;
+    if (isExcludedDirectMessagePage()) return;
     if (!isLive()) {
       document.removeEventListener("copy", tellOfCopy, true);
       document.removeEventListener("cut", tellOfCopy, true);

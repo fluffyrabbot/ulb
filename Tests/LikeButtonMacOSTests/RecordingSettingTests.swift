@@ -211,7 +211,7 @@ import LikeButtonCore
     }
 
     @Test func theBrowserPaneHasASwitchForEachGestureUnderItsSiteWithWhatIsKept() {
-        #expect(ExternalReaction.Site.allCases.map(\.name) == ["X", "YouTube", "Reddit", "GitHub", "Bluesky", "Pinterest"])
+        #expect(ExternalReaction.Site.allCases.map(\.name) == ["X", "YouTube", "Reddit", "GitHub", "Bluesky", "Pinterest", "Discord"])
         #expect(ExternalReaction.reactions(on: .x).map(\.gesture.recordTitle) == ["Likes", "Bookmarks"])
         #expect(ExternalReaction.reactions(on: .reddit).map(\.gesture.recordTitle) == ["Upvotes", "Saves"])
         #expect(ExternalReaction.reactions(on: .gitHub).map(\.gesture.recordTitle) == ["Stars"])
@@ -221,7 +221,7 @@ import LikeButtonCore
         #expect(BrowserSettingsView.recordNote.contains("Nothing is recorded in a private window."))
         #expect(BrowserSettingsView.recordNote.contains("a copy of what you reacted to"))
         #expect(BrowserSettingsView.sitesTitle == "On Each Site")
-        #expect(BrowserSettingsView.noticeText == "The likes, bookmarks, upvotes, saves, and stars you give on X, YouTube, Reddit, GitHub, Bluesky, and Pinterest are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
+        #expect(BrowserSettingsView.noticeText == "The likes, bookmarks, upvotes, saves, and stars you give on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
     }
 }
 

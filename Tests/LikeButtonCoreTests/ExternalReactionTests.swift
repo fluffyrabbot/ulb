@@ -75,7 +75,7 @@ import Testing
     @Test func anExternalReactionIsAGestureOnASiteAndIsNamedByBoth() {
         #expect(ExternalReaction.allCases.map(\.rawValue) == [
             "x-like", "x-bookmark", "youtube-like", "reddit-upvote", "reddit-save", "github-star",
-            "bluesky-like", "bluesky-save", "pinterest-save",
+            "bluesky-like", "bluesky-save", "pinterest-save", "discord-save",
         ])
         for external in ExternalReaction.allCases {
             #expect(external.rawValue == "\(external.site.rawValue)-\(external.gesture.rawValue)")
@@ -84,11 +84,11 @@ import Testing
         #expect(ExternalReaction.reactions(on: .reddit) == [.upvoteOnReddit, .saveOnReddit])
         #expect(ExternalReaction.allCases.map(\.title) == [
             "Liked on X", "Bookmarked on X", "Liked on YouTube", "Upvoted on Reddit", "Saved on Reddit",
-            "Starred on GitHub", "Liked on Bluesky", "Saved on Bluesky", "Saved on Pinterest",
+            "Starred on GitHub", "Liked on Bluesky", "Saved on Bluesky", "Saved on Pinterest", "Saved on Discord",
         ])
         #expect(ExternalReaction.allCases.map(\.recordTitle) == [
             "Likes on X", "Bookmarks on X", "Likes on YouTube", "Upvotes on Reddit", "Saves on Reddit",
-            "Stars on GitHub", "Likes on Bluesky", "Saves on Bluesky", "Saves on Pinterest",
+            "Stars on GitHub", "Likes on Bluesky", "Saves on Bluesky", "Saves on Pinterest", "Saves on Discord",
         ])
         // Every mark is one the icon font holds.
         for external in ExternalReaction.allCases {

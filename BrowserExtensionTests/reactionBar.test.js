@@ -194,7 +194,7 @@ const expectedRequest = (kind, fields) => ({
   pageTitle: "An article",
 });
 
-test("with every site allowed, the capture bar script is registered on all sites except the six bundled sites", { skip }, async () => {
+test("with every site allowed, the capture bar script is registered on all sites except the seven bundled sites", { skip }, async () => {
   await waitFor(isRegistered, "the capture bar script to be registered");
   const [script] = await worker.evaluate(
     (id) => chrome.scripting.getRegisteredContentScripts({ ids: [id] }),
@@ -209,6 +209,7 @@ test("with every site allowed, the capture bar script is registered on all sites
     "https://www.youtube.com/*",
     "https://github.com/*",
     "https://*.pinterest.com/*",
+    "https://discord.com/*",
   ]) {
     assert.ok(script.excludeMatches.includes(hostPattern), `expected ${hostPattern} in excludeMatches`);
   }
