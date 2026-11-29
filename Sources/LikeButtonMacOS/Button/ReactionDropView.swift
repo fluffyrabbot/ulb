@@ -54,6 +54,16 @@ final class ReactionDropView: NSView {
         didSet { needsDisplay = true }
     }
 
+    /// Optional bound Discord destination name for each reaction in the active store.
+    /// Bound reactions display an outbound badge and show their target name on drag hover.
+    var outboundDestinationName: (Reaction) -> String? = { _ in nil } {
+        didSet { needsDisplay = true }
+    }
+
+    /// Number of items carried by the active drag pasteboard, shown in the hover label for
+    /// outbound-bound reactions so the user confirms item count before releasing.
+    private(set) var draggingItemCount = 0
+
     /// The way the cells after the first lie from it, so that a button near the edge
     /// of a screen opens toward the screen's interior. Opening leftward the first cell
     /// is the rightmost, opening upward the lowest; collapsed it alone is drawn either
@@ -305,8 +315,37 @@ final class ReactionDropView: NSView {
                 in: NSRect(x: cell.midX - side / 2, y: cell.midY - side / 2, width: side, height: side),
                 from: .zero, operation: .sourceOver, fraction: opacity
             )
+            if outboundDestinationName(reaction) != nil {
+                Self.drawOutboundBadge(in: cell, opacity: opacity)
+            }
             if index == confirmedIndex { Self.drawConfirmationMark(in: cell) }
         }
+    }
+
+    /// The side of the outbound drop-chute badge drawn at the upper right of a bound cell.
+    static let outboundBadgeSide: CGFloat = 15
+
+    /// Draws a paperplane badge on the accent color at the upper right of a bound cell so it
+    /// remains distinct from the lower-right green confirmation mark in every layout.
+    private static func drawOutboundBadge(in cell: NSRect, opacity: CGFloat) {
+        let side = outboundBadgeSide
+        let mark = NSRect(x: cell.maxX - side - 5, y: cell.maxY - side - 5, width: side, height: side)
+        NSColor.windowBackgroundColor.withAlphaComponent(opacity).setFill()
+        NSBezierPath(ovalIn: mark.insetBy(dx: -1.5, dy: -1.5)).fill()
+        NSColor.controlAccentColor.withAlphaComponent(opacity).setFill()
+        NSBezierPath(ovalIn: mark).fill()
+        let configuration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        guard let glyph = NSImage(systemSymbolName: "paperplane.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        else { return }
+        let size = glyph.size
+        glyph.draw(
+            in: NSRect(x: mark.midX - size.width / 2, y: mark.midY - size.height / 2, width: size.width, height: size.height),
+            from: .zero,
+            operation: .sourceOver,
+            fraction: opacity
+        )
     }
 
     /// The side of the mark that says a reaction has just been used.
@@ -335,22 +374,26 @@ final class ReactionDropView: NSView {
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         dragSourceApplication = Self.frontmostOtherApplication()
+        draggingItemCount = max(1, sender.draggingPasteboard.pasteboardItems?.count ?? 1)
         expand()
         return draggingUpdated(sender)
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        draggingItemCount = max(1, sender.draggingPasteboard.pasteboardItems?.count ?? 1)
         highlightedIndex = reactionIndex(at: convert(sender.draggingLocation, from: nil))
         guard highlightedIndex != nil else { return [] }
         return Self.dragOperation(for: sender.draggingSourceOperationMask)
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        draggingItemCount = 0
         highlightedIndex = nil
         collapse(after: .milliseconds(400))
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        defer { draggingItemCount = 0 }
         guard let index = reactionIndex(at: convert(sender.draggingLocation, from: nil)) else {
             collapse()
             return false

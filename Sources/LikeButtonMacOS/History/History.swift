@@ -132,6 +132,9 @@ final class History {
     @ObservationIgnored let license: any LicenseProviding
     @ObservationIgnored let indexing: any StoreIndexing
     @ObservationIgnored let markdownExport: any MarkdownExporting
+    @ObservationIgnored let webhooks: DiscordWebhookController?
+    /// Active outbound Discord send preview sheet, when triggered from History or Review.
+    var pendingDiscordSend: DiscordSendRequest?
     private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     private(set) var enrichmentGeneration = 0
@@ -150,7 +153,8 @@ final class History {
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
         license: any LicenseProviding = NoOpLicenseProvider(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
-        markdownExport: any MarkdownExporting = NoOpMarkdownExporter()
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        webhooks: DiscordWebhookController? = nil
     ) {
         self.contents = HistoryContents(store: store, catalog: catalog)
         self.query = HistoryQuery(enrichment: enrichment)
@@ -160,6 +164,7 @@ final class History {
         self.license = license
         self.indexing = indexing
         self.markdownExport = markdownExport
+        self.webhooks = webhooks
         self.licenseStatus = license.status
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
@@ -544,6 +549,32 @@ final class History {
     /// Nil when there is nothing to take back.
     var undoTitle: String? {
         undoStack.undoTitle { catalog.reaction($0)?.title }
+    }
+
+    /// Tooltip clarifying local-only undo semantics when Discord webhooks are configured.
+    var undoHelpText: String {
+        guard let title = undoTitle else { return "Nothing to undo" }
+        if webhooks?.destinations.isEmpty == false {
+            return "\(title) (Command-Z) — Local only; Discord messages already sent are not deleted."
+        }
+        return "\(title) (Command-Z)"
+    }
+
+    func beginDiscordSend(for items: [Item]) {
+        guard webhooks != nil, !items.isEmpty else { return }
+        pendingDiscordSend = DiscordSendRequest(content: .items(items))
+    }
+
+    func beginDiscordDigestSend(for items: [Item], heading: String? = nil) {
+        guard webhooks != nil, !items.isEmpty else { return }
+        let digest = HistoryActions.discordDigest(
+            for: items,
+            heading: heading,
+            in: self,
+            target: .webhook
+        )
+        guard !digest.parts.isEmpty else { return }
+        pendingDiscordSend = DiscordSendRequest(content: .digest(digest, heading: heading))
     }
 
     /// Takes back the latest move or removal: moved items go back under the reactions

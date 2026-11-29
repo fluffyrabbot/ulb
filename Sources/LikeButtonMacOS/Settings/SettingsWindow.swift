@@ -85,6 +85,7 @@ final class SettingsWindow: NSWindow {
         updateController: UpdateController? = nil,
         license: any LicenseProviding = NoOpLicenseProvider(),
         archiveController: ArchiveSettingsController? = nil,
+        discordWebhooks: DiscordWebhookController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         isClipboardShortcutAvailable: Bool = true,
         desktop: Desktop = .live,
@@ -116,6 +117,7 @@ final class SettingsWindow: NSWindow {
             markdownExport: markdownExport,
             license: license
         )
+        let discordWebhooks = discordWebhooks ?? DiscordWebhookController(settings: settings)
         self.loginItemController = loginItemController
         self.updateController = updateController
         super.init(
@@ -151,7 +153,10 @@ final class SettingsWindow: NSWindow {
                     as: pane
                 )
             case .reactions:
-                controller = hosting(ReactionsView(catalog: catalog, chooseReactions: chooseReactions), as: pane)
+                controller = hosting(
+                    ReactionsView(catalog: catalog, webhooks: discordWebhooks, chooseReactions: chooseReactions),
+                    as: pane
+                )
             case .browser:
                 controller = hosting(
                     BrowserSettingsView(

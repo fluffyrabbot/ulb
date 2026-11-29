@@ -22,7 +22,7 @@ struct HistoryView: View {
             HistorySidebar(history: history, onEditReactions: onEditReactions)
                 .navigationSplitViewColumnWidth(min: 160, ideal: 190, max: 260)
         } detail: {
-            HistoryContent(history: history)
+            HistoryContent(history: history, onEditReactions: onEditReactions)
         }
         .frame(minWidth: 620, maxWidth: .infinity, minHeight: 380, maxHeight: .infinity)
     }
@@ -30,6 +30,9 @@ struct HistoryView: View {
 
 struct HistoryContent: View {
     @Bindable var history: History
+    var onEditReactions: () -> Void = {
+        NSApplication.shared.sendAction(#selector(ApplicationController.showReactions), to: nil, from: nil)
+    }
     private enum Field: Hashable { case grid }
     @FocusState private var focus: Field?
     /// The item the grid is to scroll to, which a key moved the selection to.
@@ -104,6 +107,16 @@ struct HistoryContent: View {
             }
             focus = .grid
         }
+        .sheet(item: $history.pendingDiscordSend) { request in
+            if let webhooks = history.webhooks {
+                DiscordSendSheet(
+                    request: request,
+                    store: history.store,
+                    controller: webhooks,
+                    onManageWebhooks: onEditReactions
+                )
+            }
+        }
     }
 
     private func respondInReview(to press: KeyPress) -> KeyPress.Result {
@@ -118,6 +131,12 @@ struct HistoryContent: View {
                 HistoryActions.removeReviewedItem(in: history)
             } else if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
+                case "d" where press.modifiers.contains(.shift):
+                    if let item = history.reviewedItem, history.webhooks != nil {
+                        history.beginDiscordSend(for: [item])
+                    } else {
+                        return .ignored
+                    }
                 case "z" where press.modifiers.contains(.shift): HistoryActions.redo(in: history)
                 case "z": HistoryActions.undo(in: history)
                 default: return .ignored
@@ -318,6 +337,9 @@ struct HistoryContent: View {
             if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
                 case "a": history.selectAll()
+                case "d" where extending:
+                    guard history.webhooks != nil, !history.selectedItems.isEmpty else { return .ignored }
+                    history.beginDiscordSend(for: history.selectedItems)
                 case "z" where extending: HistoryActions.redo(in: history)
                 case "z": HistoryActions.undo(in: history)
                 default: return .ignored

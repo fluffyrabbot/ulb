@@ -184,6 +184,16 @@ struct ItemInteraction: ViewModifier {
                 }
             }
         }
+        if history.webhooks != nil {
+            Button("Send to Discord…") {
+                history.beginDiscordSend(for: targets)
+            }
+            if targets.count > 1 {
+                Button("Send Selection as Discord Digest…") {
+                    history.beginDiscordDigestSend(for: targets)
+                }
+            }
+        }
         Divider()
         // A record of a reaction given on a site is copied, and stays on record.
         Menu(targets.allSatisfy(history.isRecord) ? "Copy To" : "Move To") {

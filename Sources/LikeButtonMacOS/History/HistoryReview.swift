@@ -36,7 +36,7 @@ struct HistoryReview: View {
                     .help("Go back to all the items (Escape)")
                 if let undoTitle = history.undoTitle {
                     Button(undoTitle) { HistoryActions.undo(in: history) }
-                        .help("\(undoTitle) (Command-Z)")
+                        .help(history.undoHelpText)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,8 +132,17 @@ struct ReviewControls: View {
                     Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
+                if history.webhooks != nil {
+                    Button {
+                        history.beginDiscordSend(for: [item])
+                    } label: {
+                        Image(systemName: "paperplane")
+                    }
+                    .help("Send to Discord… (Shift-Command-D)")
+                    .accessibilityLabel("Send to Discord")
+                }
                 Button { HistoryActions.undo(in: history) } label: { Image(systemName: "arrow.uturn.backward") }
-                    .help(history.undoTitle.map { "\($0) (Command-Z)" } ?? "Nothing to undo")
+                    .help(history.undoHelpText)
                     .accessibilityLabel(history.undoTitle ?? "Undo")
                     .disabled(history.undoTitle == nil)
                 Button(role: .destructive) {

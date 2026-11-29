@@ -8,6 +8,7 @@ import SwiftUI
 /// button's reactions from the registry.
 struct ReactionsView: View {
     let catalog: ReactionCatalog
+    var webhooks: DiscordWebhookController? = nil
     /// Opens the choosing of the button's reactions.
     var chooseReactions: () -> Void = {}
 
@@ -17,6 +18,7 @@ struct ReactionsView: View {
     @State private var rowHeights: [Reaction.ID: CGFloat] = [:]
     /// The row being dragged to another place, while it is.
     @State private var move: RowMove?
+    @State private var isShowingWebhooks = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.desktop) private var desktop
 
@@ -36,6 +38,25 @@ struct ReactionsView: View {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
                     .font(.callout)
+            }
+            if let webhooks {
+                HStack(spacing: 8) {
+                    Label(
+                        webhooks.destinations.isEmpty
+                            ? "Discord Webhooks"
+                            : (webhooks.destinations.count == 1
+                                ? "1 Discord webhook configured"
+                                : "\(webhooks.destinations.count) Discord webhooks configured"),
+                        systemImage: "paperplane"
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Discord Webhooks…") {
+                        isShowingWebhooks = true
+                    }
+                    .help("Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.")
+                }
             }
             HStack {
                 Button {
@@ -57,6 +78,11 @@ struct ReactionsView: View {
         .padding(20)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
+        .sheet(isPresented: $isShowingWebhooks) {
+            if let webhooks {
+                DiscordWebhooksSheet(controller: webhooks)
+            }
+        }
     }
 
     /// The reactions, one to a row. The rows are not a list's: a list is a table, and a
@@ -66,7 +92,7 @@ struct ReactionsView: View {
         let reactions = catalog.reactions
         return VStack(spacing: 0) {
             ForEach(Array(reactions.enumerated()), id: \.element.id) { index, reaction in
-                ReactionRow(catalog: catalog, reaction: reaction, isFirst: index == 0) {
+                ReactionRow(catalog: catalog, reaction: reaction, isFirst: index == 0, webhooks: webhooks) {
                     handle(of: reaction, at: index, among: reactions)
                 }
                 .padding(.horizontal, 10)

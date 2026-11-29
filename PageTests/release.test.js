@@ -172,6 +172,9 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
   assert.match(privacySection, /100% offline/i);
   assert.match(privacySection, /Control-Shift-L/);
   assert.match(privacySection, /revokes that host permission/i);
+  assert.match(privacySection, /Discord channel or thread webhook/i);
+  assert.match(privacySection, /macOS login keychain/i);
+  assert.doesNotMatch(privacySection, /nothing else leaves your Mac/i);
 
   assert.match(markup, /On iPhone\? Send this link to your Mac/);
   assert.ok(demoSection, "missing #demo section in docs/index.html");

@@ -83,11 +83,25 @@ struct HistorySidebar: View {
             }
             Section {
                 ForEach(history.reactions) { reaction in
-                    Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }
+                    let boundDestination = history.webhooks?.boundDestination(for: reaction, in: history.store.rootDirectory)
+                    Label {
+                        HStack(spacing: 5) {
+                            Text(reaction.title)
+                            if boundDestination != nil {
+                                Image(systemName: "paperplane.fill")
+                                    .imageScale(.small)
+                                    .foregroundStyle(Color.accentColor)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    } icon: {
+                        ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16)
+                    }
                         .badge(history.count(in: .reaction(reaction.id)))
                         // The whole row takes the drop, not only its words.
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
+                        .help(boundDestination.map { "Saves locally and sends to \($0.name)" } ?? reaction.title)
                         .onDrop(of: [History.draggedItemsType], isTargeted: isDropTarget(reaction)) { providers in
                             HistoryActions.move(itemsDraggedIn: providers, to: reaction, in: history)
                         }

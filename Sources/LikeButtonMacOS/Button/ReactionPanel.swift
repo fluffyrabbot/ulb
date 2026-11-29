@@ -196,7 +196,13 @@ final class ReactionPanel: NSPanel {
             }
             return
         }
-        nameLabel.name = dropView.reactions[index].title
+        let reaction = dropView.reactions[index]
+        if let destinationName = dropView.outboundDestinationName(reaction) {
+            let countSuffix = dropView.draggingItemCount > 1 ? " (\(dropView.draggingItemCount) items)" : ""
+            nameLabel.name = "\(reaction.title) → \(destinationName)\(countSuffix)"
+        } else {
+            nameLabel.name = reaction.title
+        }
         let cell = dropView.cellRect(at: index).offsetBy(dx: frame.minX, dy: frame.minY)
         // On no screen, which a drag cannot reach, the name simply goes above the cell.
         let screen = screenFrames().first { $0.intersects(cell) } ?? cell.insetBy(dx: -10_000, dy: -10_000)

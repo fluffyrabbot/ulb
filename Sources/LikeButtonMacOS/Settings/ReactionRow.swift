@@ -2,6 +2,7 @@
 
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import SwiftUI
 
 /// The part of a row it is dragged by. It follows the mouse itself, in the window's
@@ -110,6 +111,7 @@ struct ReactionRow<Handle: View>: View {
     let catalog: ReactionCatalog
     let reaction: Reaction
     let isFirst: Bool
+    var webhooks: DiscordWebhookController? = nil
     /// What the row is dragged by, drawn at its leading end.
     let handle: Handle
     @State private var title: String
@@ -117,12 +119,23 @@ struct ReactionRow<Handle: View>: View {
     @State private var isConfirmingRemoval = false
     @FocusState private var isEditingTitle: Bool
 
-    init(catalog: ReactionCatalog, reaction: Reaction, isFirst: Bool, @ViewBuilder handle: () -> Handle) {
+    init(
+        catalog: ReactionCatalog,
+        reaction: Reaction,
+        isFirst: Bool,
+        webhooks: DiscordWebhookController? = nil,
+        @ViewBuilder handle: () -> Handle
+    ) {
         self.catalog = catalog
         self.reaction = reaction
         self.isFirst = isFirst
+        self.webhooks = webhooks
         self.handle = handle()
         _title = State(initialValue: reaction.title)
+    }
+
+    private var boundDestination: DiscordWebhookDestination? {
+        webhooks?.boundDestination(for: reaction, in: catalog.store.rootDirectory)
     }
 
     private var problem: ReactionProblem? {
@@ -176,6 +189,10 @@ struct ReactionRow<Handle: View>: View {
                     .accessibilityLabel("Name")
                 if let problem, title != reaction.title {
                     Text(problem.message).font(.caption).foregroundStyle(.red)
+                } else if let boundDestination {
+                    Label("Drop sends to \(boundDestination.name)", systemImage: "paperplane.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
                 } else if isFirst {
                     Label("Clipboard shortcut saves here", systemImage: "keyboard")
                         .font(.caption)
@@ -186,6 +203,39 @@ struct ReactionRow<Handle: View>: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 60, alignment: .trailing)
+            if let webhooks, !webhooks.destinations.isEmpty {
+                Menu {
+                    Button {
+                        webhooks.setBinding(nil, for: reaction, in: catalog.store.rootDirectory)
+                    } label: {
+                        if boundDestination == nil {
+                            Label("Local Only", systemImage: "checkmark")
+                        } else {
+                            Text("Local Only")
+                        }
+                    }
+                    Divider()
+                    ForEach(webhooks.destinations) { destination in
+                        Button {
+                            webhooks.setBinding(destination.id, for: reaction, in: catalog.store.rootDirectory)
+                        } label: {
+                            let label = destination.hasThreadTarget ? "\(destination.name) (Thread)" : destination.name
+                            if boundDestination?.id == destination.id {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: boundDestination == nil ? "paperplane" : "paperplane.fill")
+                        .foregroundStyle(boundDestination == nil ? Color.secondary : Color.accentColor)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(boundDestination.map { "Saves locally and sends to \($0.name)" } ?? "Bind drop-to-send Discord webhook")
+                .accessibilityLabel(boundDestination.map { "Discord destination for \(reaction.title): \($0.name)" } ?? "Bind Discord webhook for \(reaction.title)")
+            }
             Button {
                 isConfirmingRemoval = true
             } label: {

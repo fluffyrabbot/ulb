@@ -19,6 +19,7 @@ final class ApplicationParts {
     let capabilities: ProCapabilities
     let catalog: ReactionCatalog
     let captureController: CaptureController
+    let discordWebhooks: DiscordWebhookController
     let history: History
     let clickController: ClickController
     let buttonOrientation: OrientationController
@@ -52,7 +53,9 @@ final class ApplicationParts {
         preferences: Preferences,
         desktop: Desktop = .live,
         updateDriver: (any UpdateDriver)? = nil,
-        capabilities: ProCapabilities = .openSource
+        capabilities: ProCapabilities = .openSource,
+        discordWebhookSecretStore: any DiscordWebhookSecretStoring = DiscordWebhookKeychain(),
+        discordWebhookSend: DiscordWebhookController.SendPayload? = nil
     ) {
         self.settings = settings
         self.preferences = preferences
@@ -73,6 +76,11 @@ final class ApplicationParts {
             items: []
         )
         captureController = CaptureController(store: store)
+        discordWebhooks = DiscordWebhookController(
+            settings: settings,
+            secretStore: discordWebhookSecretStore,
+            sendPayload: discordWebhookSend
+        )
         history = History(
             store: store,
             catalog: catalog,
@@ -82,7 +90,8 @@ final class ApplicationParts {
             enrichment: capabilities.enrichment,
             license: capabilities.license,
             indexing: capabilities.indexing,
-            markdownExport: capabilities.markdownExport
+            markdownExport: capabilities.markdownExport,
+            webhooks: discordWebhooks
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
@@ -178,6 +187,8 @@ final class ApplicationParts {
         captureController.setStore(nextStore)
         catalog.setStore(nextStore)
         history.setStore(nextStore)
+        discordWebhooks.reload()
+        discordWebhooks.onBindingsChanged()
         startStoreServices(for: nextStore)
         requestStoreReload(preparing: false)
     }

@@ -181,7 +181,16 @@ final class ReactionCatalog {
     /// that changed, or nil if it could not be done.
     @discardableResult
     func apply(_ set: ReactionSet) -> ReactionSetChange? {
-        edit { try store.apply(set) }
+        let change = edit { try store.apply(set) }
+        if let removed = change?.removed, !removed.isEmpty {
+            let storeDirectory = store.rootDirectory
+            settings.mutateLoggingFailure { hostSettings in
+                for reaction in removed {
+                    hostSettings.clearWebhookBinding(for: reaction.id, in: storeDirectory)
+                }
+            }
+        }
+        return change
     }
 
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
@@ -240,6 +249,15 @@ final class ReactionCatalog {
 
     /// Moves a reaction's folder to the Trash, first moving its items to `destination` if given.
     func remove(_ reaction: Reaction, movingItemsTo destination: Reaction? = nil) {
-        edit { try store.removeReaction(reaction.id, movingItemsTo: destination?.id) }
+        let succeeded = edit {
+            try store.removeReaction(reaction.id, movingItemsTo: destination?.id)
+            return true
+        } ?? false
+        if succeeded {
+            let storeDirectory = store.rootDirectory
+            settings.mutateLoggingFailure { hostSettings in
+                hostSettings.clearWebhookBinding(for: reaction.id, in: storeDirectory)
+            }
+        }
     }
 }

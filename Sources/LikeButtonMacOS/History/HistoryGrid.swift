@@ -96,6 +96,19 @@ struct HistoryGrid: View {
                                         .help("Copy for Discord (\(digest.parts.count) parts)")
                                         .accessibilityLabel("Copy \(group.title) for Discord")
                                     }
+                                    if history.webhooks != nil, !group.items.isEmpty {
+                                        Button {
+                                            history.beginDiscordDigestSend(for: group.items, heading: group.title)
+                                        } label: {
+                                            Image(systemName: "paperplane")
+                                                .imageScale(.small)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .focusable(false)
+                                        .help("Send sitting digest to Discord…")
+                                        .accessibilityLabel("Send \(group.title) to Discord")
+                                    }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 4)

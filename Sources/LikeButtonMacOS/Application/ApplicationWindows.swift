@@ -31,6 +31,30 @@ final class ApplicationWindows {
         alert.informativeText = failure.explanation
         alert.runModal()
     }
+    var presentDropChuteOutcome: @MainActor (DiscordDropChuteOutcome, @escaping @MainActor () -> Void) -> Void = { outcome, retry in
+        guard !outcome.report.isAllConfirmed else { return }
+        NSApplication.shared.activateRegardless()
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if outcome.report.hasDeliveryUnknown {
+            alert.messageText = "Discord delivery status is unknown for \(outcome.destination.name)."
+            alert.informativeText = "Your item was saved locally, but the connection dropped after sending. Check \(outcome.destination.name) in Discord before resending."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+        } else {
+            let reason = outcome.report.entries.first(where: {
+                if case .unsent = $0.status { return true }
+                return false
+            })?.status.detailText ?? "The Discord webhook rejected the upload."
+            alert.messageText = "Saved locally, but could not send to \(outcome.destination.name)."
+            alert.informativeText = "\(reason)\n\nYour local file in \(outcome.reaction.title) was not changed."
+            alert.addButton(withTitle: "Retry")
+            alert.addButton(withTitle: "Dismiss")
+            if alert.runModal() == .alertFirstButtonReturn {
+                retry()
+            }
+        }
+    }
 
     init(parts: ApplicationParts) {
         self.parts = parts
@@ -53,6 +77,27 @@ final class ApplicationWindows {
         parts.catalog.observe { [weak self] in
             self?.reactionsDidChange()
         }
+        parts.discordWebhooks.onBindingsChanged = { [weak self] in
+            self?.refreshOutboundBadges()
+        }
+        parts.discordWebhooks.onDropChuteCompleted = { [weak self] outcome in
+            guard let self, !outcome.report.isAllConfirmed else { return }
+            self.presentDropChuteOutcome(outcome) { [weak self] in
+                guard let self else { return }
+                let targetStore = ItemStore(
+                    rootDirectory: outcome.storeDirectory,
+                    catalogCacheFile: StoreCatalogCache.defaultFile(for: outcome.storeDirectory)
+                )
+                Task { @MainActor in
+                    await self.parts.discordWebhooks.dispatchDropChute(
+                        items: outcome.items,
+                        in: targetStore,
+                        reaction: outcome.reaction,
+                        destination: outcome.destination
+                    )
+                }
+            }
+        }
     }
 
     var isButtonVisible: Bool {
@@ -62,9 +107,31 @@ final class ApplicationWindows {
     func installPanel(contextMenu: NSMenu?) {
         let panel = ReactionPanel(reactions: parts.catalog.buttonReactions, preferences: parts.preferences)
         panel.dropView.face = { [catalog = parts.catalog] reaction in catalog.face(of: reaction) }
-        panel.dropView.dropHandler = { [captureController = parts.captureController] pasteboard, reaction, application in
-            guard captureController.canSave(contentsOf: pasteboard) else { return false }
-            captureController.save(contentsOf: pasteboard, reaction: reaction, method: .drop, application: application)
+        panel.dropView.outboundDestinationName = { [parts] reaction in
+            parts.discordWebhooks.boundDestination(for: reaction, in: parts.store.rootDirectory)?.name
+        }
+        panel.dropView.dropHandler = { [parts] pasteboard, reaction, application in
+            guard parts.captureController.canSave(contentsOf: pasteboard) else { return false }
+            let targetStore = parts.store
+            let boundDestination = parts.discordWebhooks.boundDestination(for: reaction, in: targetStore.rootDirectory)
+            let saveTask = parts.captureController.save(
+                contentsOf: pasteboard,
+                reaction: reaction,
+                method: .drop,
+                application: application
+            )
+            if let boundDestination {
+                Task { @MainActor in
+                    let savedItems = await saveTask.value
+                    guard !savedItems.isEmpty else { return }
+                    await parts.discordWebhooks.dispatchDropChute(
+                        items: savedItems,
+                        in: targetStore,
+                        reaction: reaction,
+                        destination: boundDestination
+                    )
+                }
+            }
             return true
         }
         parts.clickController.showHistory = { [weak self] reaction in
@@ -107,6 +174,15 @@ final class ApplicationWindows {
     func reactionsDidChange() {
         panel?.show(parts.catalog.buttonReactions)
         panel?.dropView.face = { [catalog = parts.catalog] reaction in catalog.face(of: reaction) }
+        refreshOutboundBadges()
+    }
+
+    /// Updates outbound drop-chute badges on the floating button for the active store.
+    func refreshOutboundBadges() {
+        parts.discordWebhooks.reload()
+        panel?.dropView.outboundDestinationName = { [parts] reaction in
+            parts.discordWebhooks.boundDestination(for: reaction, in: parts.store.rootDirectory)?.name
+        }
     }
 
     func toggleButton() {
@@ -204,6 +280,7 @@ final class ApplicationWindows {
                 updateController: parts.updateController,
                 license: parts.capabilities.license,
                 archiveController: archiveController,
+                discordWebhooks: parts.discordWebhooks,
                 registrationStatus: ApplicationParts.currentRegistrationStatus,
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                 desktop: parts.desktop,
