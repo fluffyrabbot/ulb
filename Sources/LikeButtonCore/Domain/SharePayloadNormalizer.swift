@@ -106,15 +106,16 @@ public enum SharePayloadNormalizer: Sendable {
         let inferredTitle = explicitTitle ?? cleanedProseTitle(from: payload.text, removing: extracted?.textRange)
 
         if let fileURL = payload.fileURL, (try? VerifiedPath.validate(fileURL)) != nil {
+            let safeSourceURL = canonicalURL.map(DiscordAddress.sanitizingProvenanceURL)
             let capture = Capture(
                 content: .file(fileURL.resolvedFilePathURL),
-                sourceURL: canonicalURL,
+                sourceURL: safeSourceURL,
                 title: inferredTitle,
                 product: sanitizedProduct
             )
             return NormalizedShareCapture(
                 capture: capture,
-                resolvedURL: canonicalURL,
+                resolvedURL: safeSourceURL,
                 wasShortlinkResolved: wasShortlinkResolved
             )
         }
@@ -123,20 +124,49 @@ public enum SharePayloadNormalizer: Sendable {
            !image.data.isEmpty,
            ImageFormat.isImage(typeIdentifier: image.typeIdentifier)
         {
+            let safePageURL = canonicalURL.map(DiscordAddress.sanitizingProvenanceURL)
             let capture = Capture(
                 content: .image(image.data, typeIdentifier: image.typeIdentifier),
                 title: inferredTitle,
-                pageURL: canonicalURL,
+                pageURL: safePageURL,
                 product: sanitizedProduct
             )
             return NormalizedShareCapture(
                 capture: capture,
-                resolvedURL: canonicalURL,
+                resolvedURL: safePageURL,
                 wasShortlinkResolved: wasShortlinkResolved
             )
         }
 
         if let canonicalURL {
+            if let discordMessage = DiscordAddress.message(from: canonicalURL) {
+                let remainingProse = extractedProseBody(from: payload.text, removing: extracted?.textRange)
+                if let remainingProse {
+                    let capture = Capture(
+                        content: .text(String(remainingProse.prefix(StoreCodec.maximumTextSize))),
+                        sourceURL: discordMessage.canonicalURL,
+                        title: inferredTitle,
+                        pageURL: discordMessage.canonicalURL,
+                        product: sanitizedProduct
+                    )
+                    return NormalizedShareCapture(
+                        capture: capture,
+                        resolvedURL: discordMessage.canonicalURL,
+                        wasShortlinkResolved: wasShortlinkResolved
+                    )
+                }
+                let capture = Capture(
+                    content: .link(discordMessage.canonicalURL),
+                    title: inferredTitle,
+                    pageURL: discordMessage.canonicalURL,
+                    product: sanitizedProduct
+                )
+                return NormalizedShareCapture(
+                    capture: capture,
+                    resolvedURL: discordMessage.canonicalURL,
+                    wasShortlinkResolved: wasShortlinkResolved
+                )
+            }
             let capture = Capture(
                 content: .link(canonicalURL),
                 title: inferredTitle,
@@ -161,6 +191,24 @@ public enum SharePayloadNormalizer: Sendable {
         }
 
         return nil
+    }
+
+    /// Whether `payload` carries a bare Discord attachment or signed CDN URL (with no accompanying
+    /// file or image bytes) that requires async local media download before saving.
+    public static func hasDiscordAttachmentLink(in payload: SharePayload) -> Bool {
+        guard payload.fileURL == nil, payload.image == nil else { return false }
+        guard let url = extractedWebURL(from: payload)?.url else { return false }
+        return DiscordAddress.attachment(from: url) != nil || DiscordAddress.containsSignedAttachmentToken(url)
+    }
+
+    private static func extractedProseBody(from rawText: String?, removing urlRange: Range<String.Index>?) -> String? {
+        guard let rawText else { return nil }
+        var body = rawText
+        if let urlRange {
+            body.removeSubrange(urlRange)
+        }
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func extractedWebURL(from payload: SharePayload) -> (url: URL, textRange: Range<String.Index>?)? {

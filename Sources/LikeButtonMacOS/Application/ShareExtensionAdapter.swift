@@ -887,12 +887,14 @@ public enum ShareExtensionAdapter: Sendable {
         )
     }
 
-    /// Whether normalizing and saving `payload` requires asynchronous shortlink redirect resolution.
+    /// Whether normalizing and saving `payload` requires asynchronous shortlink redirect
+    /// resolution or Discord attachment media rescue.
     public static func requiresAsyncResolution(for payload: SharePayload) -> Bool {
         SharePayloadNormalizer.hasRetailShortlink(in: payload)
+            || SharePayloadNormalizer.hasDiscordAttachmentLink(in: payload)
     }
 
-    /// Synchronously normalizes and saves a non-shortlink `SharePayload` under `.shareSheet`.
+    /// Synchronously normalizes and saves a non-shortlink, non-Discord-attachment `SharePayload` under `.shareSheet`.
     public static func normalizeAndSaveSynchronously(
         payload: SharePayload,
         reaction: Reaction,
@@ -901,9 +903,13 @@ public enum ShareExtensionAdapter: Sendable {
         date: Date = Date(),
         notifyHost: Bool = false
     ) throws -> Item? {
-        guard let normalized = SharePayloadNormalizer.normalize(payload) else {
+        guard var normalized = SharePayloadNormalizer.normalize(payload) else {
             return nil
         }
+        if DiscordMediaPreparation.needsAsyncRescue(normalized.capture) {
+            throw DiscordMediaPreparationError.downloadFailed
+        }
+        normalized.capture = DiscordMediaPreparation.sanitizingProvenance(of: normalized.capture)
         return try saveNormalizedCapture(
             normalized,
             reaction: reaction,
@@ -914,8 +920,8 @@ public enum ShareExtensionAdapter: Sendable {
         )
     }
 
-    /// Normalizes a `SharePayload` (resolving retail shortlinks via `SafeFetch` when needed) and
-    /// saves it to `store` under `.shareSheet` provenance.
+    /// Normalizes a `SharePayload` (resolving retail shortlinks and rescuing expiring Discord
+    /// attachment links via `SafeFetch` when needed) and saves it to `store` under `.shareSheet`.
     @discardableResult
     public static func normalizeAndSave(
         payload: SharePayload,
@@ -928,9 +934,37 @@ public enum ShareExtensionAdapter: Sendable {
         date: Date = Date(),
         notifyHost: Bool = false
     ) async throws -> Item? {
-        guard let normalized = await SharePayloadNormalizer.normalize(payload, resolveShortlink: resolveShortlink) else {
+        try await normalizeAndSave(
+            payload: payload,
+            reaction: reaction,
+            in: store,
+            application: application,
+            resolveShortlink: resolveShortlink,
+            downloader: .live,
+            date: date,
+            notifyHost: notifyHost
+        )
+    }
+
+    @discardableResult
+    static func normalizeAndSave(
+        payload: SharePayload,
+        reaction: Reaction,
+        in store: ItemStore,
+        application: SourceApplication? = nil,
+        resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
+            await SafeRedirectResolver().resolveRetailShortlink($0)
+        },
+        downloader: MediaDownloader,
+        date: Date = Date(),
+        notifyHost: Bool = false
+    ) async throws -> Item? {
+        guard var normalized = await SharePayloadNormalizer.normalize(payload, resolveShortlink: resolveShortlink) else {
             return nil
         }
+        let prepared = try await DiscordMediaPreparation.prepare(normalized.capture, downloader: downloader)
+        defer { prepared.cleanup() }
+        normalized.capture = prepared.capture
         return try saveNormalizedCapture(
             normalized,
             reaction: reaction,
@@ -1008,8 +1042,8 @@ public enum ShareExtensionAdapter: Sendable {
         return BatchSaveOutcome(savedItems: savedItems, failedCount: failedCount, firstError: firstError)
     }
 
-    /// Asynchronously resolves shortlinks and saves every payload in `batch`, returning partial
-    /// successes and exact failure counts while always cleaning up staged temporary files.
+    /// Asynchronously resolves shortlinks and Discord attachments and saves every payload in `batch`,
+    /// returning partial successes and exact failure counts while always cleaning up staged files.
     @discardableResult
     public static func saveBatch(
         _ batch: StagedShareBatch,
@@ -1019,6 +1053,31 @@ public enum ShareExtensionAdapter: Sendable {
         resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
             await SafeRedirectResolver().resolveRetailShortlink($0)
         },
+        date: Date = Date(),
+        notifyHost: Bool = false
+    ) async -> BatchSaveOutcome {
+        await saveBatch(
+            batch,
+            reaction: reaction,
+            in: store,
+            application: application,
+            resolveShortlink: resolveShortlink,
+            downloader: .live,
+            date: date,
+            notifyHost: notifyHost
+        )
+    }
+
+    @discardableResult
+    static func saveBatch(
+        _ batch: StagedShareBatch,
+        reaction: Reaction,
+        in store: ItemStore,
+        application: SourceApplication? = nil,
+        resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
+            await SafeRedirectResolver().resolveRetailShortlink($0)
+        },
+        downloader: MediaDownloader,
         date: Date = Date(),
         notifyHost: Bool = false
     ) async -> BatchSaveOutcome {
@@ -1035,6 +1094,7 @@ public enum ShareExtensionAdapter: Sendable {
                     in: store,
                     application: application,
                     resolveShortlink: resolveShortlink,
+                    downloader: downloader,
                     date: date,
                     notifyHost: false
                 ) {

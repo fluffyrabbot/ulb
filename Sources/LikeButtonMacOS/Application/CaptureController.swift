@@ -2,6 +2,7 @@
 
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import os
 
 /// What a request to save the clipboard came to.
@@ -56,6 +57,8 @@ final class CaptureController {
     }
 
     private(set) var store: ItemStore
+    /// Media downloader used to rescue expiring desktop Discord attachment links locally.
+    var downloader: MediaDownloader
     /// Called on the main actor after items are saved.
     var itemsDidChange: () -> Void = {}
     /// Called on the main actor once a save has stored something, with the reaction it
@@ -72,8 +75,9 @@ final class CaptureController {
     /// Kept in memory only: after a relaunch the same clipboard can be saved once more.
     private var savedChangeCounts: [ClipboardSave: Int] = [:]
 
-    init(store: ItemStore) {
+    init(store: ItemStore, downloader: MediaDownloader = .live) {
         self.store = store
+        self.downloader = downloader
     }
 
     func setStore(_ store: ItemStore) {
@@ -129,13 +133,28 @@ final class CaptureController {
         application: SourceApplication?,
         origin: ClipboardOrigin? = nil
     ) -> Task<[Item], Never> {
+        let targetStore = self.store
+        let downloader = self.downloader
         let captures = PasteboardReader.captures(from: pasteboard).map { origin?.applied(to: $0) ?? $0 }
         let receivers = Self.prefersPromisedFiles(to: captures)
             ? PasteboardReader.filePromiseReceivers(in: pasteboard)
             : []
         guard !receivers.isEmpty else {
-            let items = store(captures, reaction: reaction, method: method, application: application)
-            return Task { items }
+            if !captures.contains(where: DiscordMediaPreparation.needsAsyncRescue) {
+                let sanitized = captures.map(DiscordMediaPreparation.sanitizingProvenance(of:))
+                let items = store(sanitized, in: targetStore, reaction: reaction, method: method, application: application)
+                return Task { items }
+            }
+            return Task {
+                await self.prepareAndStore(
+                    captures,
+                    in: targetStore,
+                    reaction: reaction,
+                    method: method,
+                    application: application,
+                    downloader: downloader
+                )
+            }
         }
 
         // A promised file is the original the source holds, so it is preferred to the
@@ -161,7 +180,14 @@ final class CaptureController {
                     ))
                     return []
                 }
-                return self.store(captures, reaction: reaction, method: method, application: application)
+                return await self.prepareAndStore(
+                    captures,
+                    in: targetStore,
+                    reaction: reaction,
+                    method: method,
+                    application: application,
+                    downloader: downloader
+                )
             }
             let fileCaptures = files.enumerated().map { index, file in
                 // Address and title pair with a file only when the counts line up.
@@ -169,7 +195,8 @@ final class CaptureController {
                 let capture = Capture(content: .file(file), sourceURL: companion?.sourceURL, title: companion?.title)
                 return origin?.applied(to: capture) ?? capture
             }
-            return self.store(fileCaptures, reaction: reaction, method: method, application: application)
+            let sanitized = fileCaptures.map(DiscordMediaPreparation.sanitizingProvenance(of:))
+            return self.store(sanitized, in: targetStore, reaction: reaction, method: method, application: application)
         }
     }
 
@@ -186,8 +213,39 @@ final class CaptureController {
         }
     }
 
+    private func prepareAndStore(
+        _ captures: [Capture],
+        in targetStore: ItemStore,
+        reaction: Reaction,
+        method: Provenance.Method,
+        application: SourceApplication?,
+        downloader: MediaDownloader
+    ) async -> [Item] {
+        var items: [Item] = []
+        var errors: [any Error] = []
+        for capture in captures {
+            do {
+                let prepared = try await DiscordMediaPreparation.prepare(capture, downloader: downloader)
+                defer { prepared.cleanup() }
+                items.append(try targetStore.save(prepared.capture, reaction: reaction, method: method, application: application))
+            } catch {
+                Self.logger.error("Preparing or saving a capture failed: \(String(describing: error), privacy: .public)")
+                errors.append(error)
+            }
+        }
+        if !items.isEmpty {
+            itemsDidChange()
+            saveDidSucceed(reaction)
+        }
+        if let first = errors.first {
+            saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
+        }
+        return items
+    }
+
     private func store(
         _ captures: [Capture],
+        in targetStore: ItemStore,
         reaction: Reaction,
         method: Provenance.Method,
         application: SourceApplication?
@@ -196,7 +254,7 @@ final class CaptureController {
         var errors: [any Error] = []
         for capture in captures {
             do {
-                items.append(try store.save(capture, reaction: reaction, method: method, application: application))
+                items.append(try targetStore.save(capture, reaction: reaction, method: method, application: application))
             } catch {
                 Self.logger.error("Saving a capture failed: \(String(describing: error), privacy: .public)")
                 errors.append(error)
