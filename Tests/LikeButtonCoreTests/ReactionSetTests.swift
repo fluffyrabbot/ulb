@@ -88,4 +88,21 @@ import Testing
         let longest = "1.0" + String(repeating: ".1", count: (ReactionSet.maximumCodeLength - 3) / 2)
         #expect(ReactionSet(code: longest)?.entries.map(\.id) == ["thumbs-up"])
     }
+
+    @Test func discordSummaryIncludesRegistryEntriesCustomCountAndOptionalPreviewAddress() throws {
+        let singleCustom = ReactionSet(entries: try entries("thumbs-up", "heart"), customCount: 1)
+        let withoutPage = singleCustom.discordSummary(pageAddress: nil)
+        #expect(withoutPage.contains("**Universal Like Button — Reaction Set**"))
+        #expect(withoutPage.contains("👍 Like · ❤️ Love · + 1 custom reaction"))
+        #expect(!withoutPage.contains("Preview & import:"))
+
+        let page = try #require(URL(string: "https://example.com/ulb/"))
+        let pluralCustom = ReactionSet(entries: try entries("thumbs-up", "star"), customCount: 3)
+        let withPage = pluralCustom.discordSummary(pageAddress: page)
+        #expect(withPage.contains("👍 Like · ⭐️ Favorite · + 3 custom reactions"))
+        #expect(withPage.contains("Preview & import: https://example.com/ulb/#set=\(pluralCustom.code)"))
+
+        let noCustom = ReactionSet(entries: try entries("thumbs-up"))
+        #expect(!noCustom.discordSummary(pageAddress: nil).contains("custom reaction"))
+    }
 }

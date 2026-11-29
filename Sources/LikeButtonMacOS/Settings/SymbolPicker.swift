@@ -13,6 +13,9 @@ struct SymbolPicker: View {
     @State private var page: Page
     @State private var emojiText = ""
     @State private var search = ""
+    @State private var discordEmojiURLText = ""
+    @State private var isLoadingDiscordEmoji = false
+    @State private var discordEmojiError: String?
     @Environment(\.desktop) private var desktop
 
     init(catalog: ReactionCatalog, reactionIdentifier: ReactionID) {
@@ -169,15 +172,55 @@ struct SymbolPicker: View {
             HStack {
                 Button("Choose Image…") {
                     guard let file = desktop.choosePicture(reaction.title) else { return }
+                    discordEmojiError = nil
                     catalog.setPicture(of: reaction, from: file)
                 }
                 if reaction.hasImage {
                     Button("Remove Picture") { catalog.removePicture(of: reaction) }
                 }
             }
-            Text("You can also drop an image onto the symbol in the list.")
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Discord custom emoji")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    TextField("https://cdn.discordapp.com/emojis/…", text: $discordEmojiURLText)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(isLoadingDiscordEmoji)
+                        .onSubmit { importDiscordEmoji(for: reaction) }
+                    Button("Use") {
+                        importDiscordEmoji(for: reaction)
+                    }
+                    .disabled(discordEmojiURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoadingDiscordEmoji)
+                }
+                if let discordEmojiError {
+                    Text(discordEmojiError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text("You can also drop an image or Discord custom emoji URL onto the symbol in the list.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func importDiscordEmoji(for reaction: Reaction) {
+        let raw = discordEmojiURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, !isLoadingDiscordEmoji else { return }
+        discordEmojiError = nil
+        isLoadingDiscordEmoji = true
+        Task { @MainActor in
+            defer { isLoadingDiscordEmoji = false }
+            do {
+                let png = try await DiscordEmojiArtwork.fetchPNGData(from: raw)
+                catalog.setPicture(of: reaction, imageData: png)
+                discordEmojiURLText = ""
+            } catch {
+                discordEmojiError = error.localizedDescription
+            }
         }
     }
 }

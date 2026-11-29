@@ -98,21 +98,40 @@ enum ReactionArtwork {
 
     /// The side, in pixels, a reaction's picture is stored at.
     nonisolated static let pictureSide = 128
+    /// Maximum decoded width or height permitted for reaction artwork to prevent decompression bombs.
+    nonisolated static let maximumPixelDimension = 4_096
 
     /// An image file scaled to fit a square of `side` pixels and encoded as PNG; nil for
     /// a file that is not an image.
     nonisolated static func pictureData(from file: URL, side: Int = pictureSide) -> Data? {
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
-        return pictureData(from: source, side: side)
+        return pictureData(from: source, side: side, maximumDimension: nil)
     }
 
     /// Image data scaled to fit a square of `side` pixels and encoded as PNG.
-    nonisolated static func pictureData(from data: Data, side: Int = pictureSide) -> Data? {
+    /// Pass `maximumPixelDimension` to enforce a pre-decode pixel width/height ceiling.
+    nonisolated static func pictureData(
+        from data: Data,
+        side: Int = pictureSide,
+        maximumPixelDimension: Int? = nil
+    ) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return pictureData(from: source, side: side)
+        return pictureData(from: source, side: side, maximumDimension: maximumPixelDimension)
     }
 
-    nonisolated private static func pictureData(from source: CGImageSource, side: Int) -> Data? {
+    nonisolated private static func pictureData(
+        from source: CGImageSource,
+        side: Int,
+        maximumDimension: Int?
+    ) -> Data? {
+        if let maximumDimension {
+            guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                  let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                  width > 0, height > 0,
+                  width <= maximumDimension, height <= maximumDimension
+            else { return nil }
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

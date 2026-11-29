@@ -250,6 +250,9 @@ struct ReactionPickerView: View {
                     copied = picker.copyAddress() ? "The link is copied." : nil
                 }
                 .disabled(picker.address == nil)
+                Button("Copy for Discord") {
+                    copied = picker.copyForDiscord() ? "The Discord summary is copied." : nil
+                }
             }
             if picker.address == nil {
                 Text(Self.unpublishedText)

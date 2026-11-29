@@ -34,6 +34,7 @@ package enum MediaDownloadResult: Sendable, Equatable {
 package struct MediaDownloader: Sendable {
     package static let maximumImageSize = 50 * 1024 * 1024
     package static let maximumSVGSize = 5 * 1024 * 1024
+    package static let maximumDiscordEmojiSize = 5 * 1024 * 1024
     package static let maximumVideoSize = 250 * 1024 * 1024
     package static let allowLoopbackEnvironmentKey = "LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS"
 
@@ -177,11 +178,41 @@ package struct MediaDownloader: Sendable {
         )
     }
 
+    /// Fetches a validated Discord custom emoji (`?size=128`) under a strict 5 MiB streaming byte cap.
+    package static func downloadDiscordEmoji(
+        _ emoji: DiscordCustomEmoji,
+        allowLoopback: Bool = false,
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+        timeout: TimeInterval = totalTimeout,
+        resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
+        executeHop: SafeHTTPTransport.HopExecutor? = nil
+    ) async -> MediaDownloadResult {
+        let request = BrowserMediaDownload(
+            media: .image,
+            url: emoji.fetchURL,
+            title: nil,
+            pageURL: nil,
+            pageTitle: nil,
+            externalReaction: nil,
+            product: nil
+        )
+        return await downloadSingleURL(
+            request,
+            allowLoopback: allowLoopback,
+            temporaryDirectory: temporaryDirectory,
+            timeout: timeout,
+            maximumBytesOverride: maximumDiscordEmojiSize,
+            resolveAddresses: resolveAddresses,
+            executeHop: executeHop
+        )
+    }
+
     private static func downloadSingleURL(
         _ download: BrowserMediaDownload,
         allowLoopback: Bool,
         temporaryDirectory: URL,
         timeout: TimeInterval,
+        maximumBytesOverride: Int? = nil,
         resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses,
         executeHop: SafeHTTPTransport.HopExecutor?
     ) async -> MediaDownloadResult {
@@ -202,7 +233,7 @@ package struct MediaDownloader: Sendable {
         var keepsDirectory = false
         defer { if !keepsDirectory { try? FileManager.default.removeItem(at: directory) } }
 
-        let maximumSize = maximumSize(of: download.media)
+        let maximumSize = maximumBytesOverride ?? maximumSize(of: download.media)
         let file = directory.appending(path: "download")
         let sink = FileDownloadSink(destination: file, maximumSize: Int64(maximumSize))
 

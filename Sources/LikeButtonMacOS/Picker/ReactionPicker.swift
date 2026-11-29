@@ -360,4 +360,12 @@ final class ReactionPicker {
         pasteboard.clearContents()
         return pasteboard.writeObjects([address as NSURL, address.absoluteString as NSString])
     }
+
+    /// Formats the button's `ReactionSet` as a Discord-ready message and copies it to `pasteboard`.
+    @discardableResult
+    func copyForDiscord(to pasteboard: NSPasteboard = .general) -> Bool {
+        let text = buttonSet.discordSummary(pageAddress: pageAddress)
+        pasteboard.clearContents()
+        return pasteboard.setString(text, forType: .string)
+    }
 }

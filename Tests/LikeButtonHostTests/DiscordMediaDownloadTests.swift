@@ -281,4 +281,48 @@ import LikeButtonCore
         #expect(!FileManager.default.fileExists(atPath: queueFile.path(percentEncoded: false)))
         #expect(download.validatedDownload(expectedExternalReaction: nil) == nil)
     }
+
+    @Test func downloadDiscordEmojiUsesSizedURLAndEnforcesFiveMiBStreamingCap() async throws {
+        let emojiURL = try #require(URL(string: "https://cdn.discordapp.com/emojis/123456789012345678.png?size=96&quality=lossless"))
+        let emoji = try #require(DiscordAddress.customEmoji(from: emojiURL))
+        let hops = Recorder<URL>()
+        let png = smallestPNG
+
+        let fetched = await MediaDownloader.downloadDiscordEmoji(
+            emoji,
+            allowLoopback: false,
+            resolveAddresses: { _, _ in [Self.publicIP] },
+            executeHop: { request, onHeaders, onBodyChunk in
+                hops.record(request.url)
+                #expect(request.maximumBytes == Int64(MediaDownloader.maximumDiscordEmojiSize))
+                let head = SafeHTTPResponseHead(statusCode: 200, headers: [("Content-Type", "image/png")])
+                let action = try onHeaders(head)
+                if action == .streamBody {
+                    try onBodyChunk(png)
+                }
+                return head
+            }
+        )
+
+        #expect(fetched == .downloaded(.image(png, typeIdentifier: "public.png")))
+        #expect(hops.values == [URL(string: "https://cdn.discordapp.com/emojis/123456789012345678.png?size=128")!])
+
+        let oversized = await MediaDownloader.downloadDiscordEmoji(
+            emoji,
+            allowLoopback: false,
+            resolveAddresses: { _, _ in [Self.publicIP] },
+            executeHop: { _, onHeaders, onBodyChunk in
+                let head = SafeHTTPResponseHead(statusCode: 200, headers: [("Content-Type", "image/png")])
+                let action = try onHeaders(head)
+                if action == .streamBody {
+                    let chunk = Data(repeating: 0x41, count: 1024 * 1024)
+                    for _ in 0..<6 {
+                        try onBodyChunk(chunk)
+                    }
+                }
+                return head
+            }
+        )
+        #expect(oversized == .sizeExceeded)
+    }
 }

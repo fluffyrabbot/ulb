@@ -33,4 +33,26 @@ public struct ReactionSet: Equatable, Sendable {
 
     /// The reactions a new store starts with.
     public static let standard = ReactionSet(entries: [.like, .love, .favorite, .readLater, .funny])
+
+    /// Formats this reaction set as a clean Discord message carrying registry entries,
+    /// an explicit custom-reaction count when present, mention neutralization, and an
+    /// optional preview URL (`#set=<code>`).
+    public func discordSummary(pageAddress: URL? = ReactionSet.publishedPageAddress) -> String {
+        var segments = entries.map { entry in
+            let label = entry.reaction.emoji.map { "\($0) \(entry.reaction.title)" } ?? entry.reaction.title
+            return SessionDigestFormatter.neutralizeDiscordMentions(in: label)
+        }
+        if customCount > 0 {
+            segments.append(customCount == 1 ? "+ 1 custom reaction" : "+ \(customCount) custom reactions")
+        }
+        var lines = ["**Universal Like Button — Reaction Set**"]
+        if !segments.isEmpty {
+            lines.append(segments.joined(separator: " · "))
+        }
+        if let pageAddress {
+            let shareURL = address(onPageAt: pageAddress)
+            lines.append("Preview & import: \(shareURL.absoluteString)")
+        }
+        return lines.joined(separator: "\n")
+    }
 }

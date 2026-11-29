@@ -148,6 +148,20 @@ struct ReactionRow<Handle: View>: View {
             .popover(isPresented: $isPickingSymbol, arrowEdge: .bottom) {
                 SymbolPicker(catalog: catalog, reactionIdentifier: reaction.id)
             }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let url = urls.first else { return false }
+                if url.isFileURL {
+                    catalog.setPicture(of: reaction, from: url)
+                    return true
+                }
+                guard DiscordAddress.customEmoji(from: url) != nil else { return false }
+                Task { @MainActor in
+                    if let png = try? await DiscordEmojiArtwork.fetchPNGData(from: url) {
+                        catalog.setPicture(of: reaction, imageData: png)
+                    }
+                }
+                return true
+            }
             .dropDestination(for: Data.self) { items, _ in
                 guard let data = items.first else { return false }
                 catalog.setPicture(of: reaction, imageData: data)
