@@ -48,6 +48,37 @@ enum HistoryActions {
         pasteboard.setString(text, forType: .string)
     }
 
+    static func discordDigest(
+        for items: [Item],
+        heading: String? = nil,
+        in history: History,
+        target: SessionDigestFormatter.DeliveryTarget = .clipboard,
+        maximumPartLength: Int = SessionDigestFormatter.defaultMaximumPartLength
+    ) -> DiscordSittingDigest {
+        var reactionsByID: [ReactionID: Reaction] = [:]
+        for item in items {
+            if reactionsByID[item.reactionIdentifier] == nil, let reaction = history.reaction(of: item) {
+                reactionsByID[item.reactionIdentifier] = reaction
+            }
+        }
+        return SessionDigestFormatter.format(
+            items: items,
+            heading: heading,
+            reactionsByID: reactionsByID,
+            target: target,
+            maximumPartLength: maximumPartLength
+        )
+    }
+
+    static func copyDiscordDigestPart(
+        _ digest: DiscordSittingDigest,
+        partIndex: Int = 0,
+        to pasteboard: NSPasteboard = .general
+    ) {
+        guard digest.parts.indices.contains(partIndex) else { return }
+        copyText(digest.parts[partIndex], to: pasteboard)
+    }
+
     /// Moves the items a drag within the history carries to a reaction. Returns whether
     /// the drag carries any, which is known before they are read.
     static func move(itemsDraggedIn providers: [NSItemProvider], to reaction: Reaction, in history: History) -> Bool {
@@ -136,6 +167,20 @@ struct ItemInteraction: ViewModifier {
                ) {
                 Button("Copy as Markdown") {
                     HistoryActions.copyText(markdown)
+                }
+            }
+        }
+        let discordDigest = HistoryActions.discordDigest(for: targets, in: history)
+        if discordDigest.parts.count == 1 {
+            Button(targets.count == 1 ? "Copy for Discord" : "Copy Selection for Discord") {
+                HistoryActions.copyDiscordDigestPart(discordDigest)
+            }
+        } else if discordDigest.parts.count > 1 {
+            Menu("Copy Selection for Discord") {
+                ForEach(Array(discordDigest.parts.enumerated()), id: \.offset) { index, _ in
+                    Button("Copy Part \(index + 1) of \(discordDigest.parts.count)") {
+                        HistoryActions.copyDiscordDigestPart(discordDigest, partIndex: index)
+                    }
                 }
             }
         }

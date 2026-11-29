@@ -47,6 +47,11 @@ struct HistoryGrid: View {
                                     .id(item.id)
                                 }
                             } header: {
+                                let digest = HistoryActions.discordDigest(
+                                    for: group.items,
+                                    heading: group.title,
+                                    in: history
+                                )
                                 HStack(spacing: 6) {
                                     Text(group.title)
                                         .font(.subheadline.weight(.semibold))
@@ -55,6 +60,41 @@ struct HistoryGrid: View {
                                         .truncationMode(.middle)
                                     if history.grouping.headingStatesItemCount {
                                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    if digest.parts.count == 1 {
+                                        Button {
+                                            HistoryActions.copyDiscordDigestPart(digest)
+                                        } label: {
+                                            Image(systemName: "doc.on.doc")
+                                                .imageScale(.small)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .focusable(false)
+                                        .help("Copy for Discord")
+                                        .accessibilityLabel("Copy \(group.title) for Discord")
+                                    } else if digest.parts.count > 1 {
+                                        Menu {
+                                            ForEach(Array(digest.parts.enumerated()), id: \.offset) { index, _ in
+                                                Button("Copy Part \(index + 1) of \(digest.parts.count)") {
+                                                    HistoryActions.copyDiscordDigestPart(digest, partIndex: index)
+                                                }
+                                            }
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "doc.on.doc")
+                                                    .imageScale(.small)
+                                                Text("\(digest.parts.count) parts")
+                                                    .font(.caption)
+                                            }
+                                            .foregroundStyle(.secondary)
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+                                        .focusable(false)
+                                        .help("Copy for Discord (\(digest.parts.count) parts)")
+                                        .accessibilityLabel("Copy \(group.title) for Discord")
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)

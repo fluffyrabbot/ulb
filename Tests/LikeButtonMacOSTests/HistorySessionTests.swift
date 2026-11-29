@@ -142,4 +142,27 @@ import LikeButtonCore
         _ = try await render(history, size: NSSize(width: 430, height: 420), named: "grouping-session-narrow")
         #expect(history.visibleGroups().map { $0.items.count } == [1, 1, 1])
     }
+
+    @Test func copySittingForDiscordFormatsOnlyVisibleFilteredItems() throws {
+        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 10, 20])
+        let now = start.addingTimeInterval(3600)
+        // Filter to reaction[0] — hides the item at minute 10 (under reaction[1]) even though it is in the same sitting.
+        history.section = .reaction(reactions[0].id)
+        let groups = history.visibleGroups(now: now, calendar: calendar)
+        #expect(groups.count == 1)
+        #expect(groups[0].items.count == 2)
+
+        let digest = HistoryActions.discordDigest(for: groups[0].items, heading: groups[0].title, in: history)
+        #expect(digest.itemCount == 2)
+        #expect(digest.parts.count == 1)
+
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        HistoryActions.copyDiscordDigestPart(digest, to: pasteboard)
+        let copied = try #require(pasteboard.string(forType: .string))
+        #expect(copied.contains("minute 20"))
+        #expect(copied.contains("minute 0"))
+        #expect(!copied.contains("minute 10"))
+        #expect(try temporary.store.items().count == 3)
+    }
 }
