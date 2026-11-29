@@ -41,27 +41,61 @@ package struct BrowserMediaDownload: Sendable, Equatable {
         ReferrerPolicy.referrer(for: url, from: pageURL)
     }
 
+    /// Durable provenance source URL with ephemeral Discord CDN signature tokens stripped.
+    package var durableSourceURL: URL {
+        DiscordAddress.sanitizingProvenanceURL(url)
+    }
+
+    /// Durable provenance page URL with ephemeral Discord CDN signature tokens stripped.
+    package var durablePageURL: URL? {
+        pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+    }
+
     /// The capture for a fetched video. `file` is one the application itself wrote:
     /// a request never names a file.
     package func capture(file: URL) -> Capture {
-        Capture(content: .file(file), sourceURL: url, title: title, pageURL: pageURL, pageTitle: pageTitle, product: product)
+        Capture(
+            content: .file(file),
+            sourceURL: durableSourceURL,
+            title: title,
+            pageURL: durablePageURL,
+            pageTitle: pageTitle,
+            product: product
+        )
     }
 
     /// The capture for a fetched image's bytes.
     package func capture(data: Data, typeIdentifier: String) -> Capture {
         Capture(
             content: .image(data, typeIdentifier: typeIdentifier),
-            sourceURL: url,
+            sourceURL: durableSourceURL,
             title: title,
-            pageURL: pageURL,
+            pageURL: durablePageURL,
             pageTitle: pageTitle,
             product: product
         )
     }
 
-    /// The capture stored when the image or video cannot be fetched: a link to it.
-    package var fallback: Capture {
-        Capture(content: .link(url), title: title, pageURL: pageURL, pageTitle: pageTitle, product: product)
+    /// The capture stored when the image or video cannot be fetched.
+    ///
+    /// For signed Discord attachment URLs (`ex`/`is`/`hm`), falls back to a non-signed
+    /// `pageURL` (such as a canonical Discord message permalink) rather than persisting the
+    /// ephemeral bearer token in a shortcut file; returns `nil` if no durable URL exists.
+    package var fallback: Capture? {
+        if DiscordAddress.containsSignedAttachmentToken(url) {
+            guard let pageURL, !DiscordAddress.containsSignedAttachmentToken(pageURL) else {
+                return nil
+            }
+            let safePageURL = DiscordAddress.sanitizingProvenanceURL(pageURL)
+            return Capture(
+                content: .link(safePageURL),
+                title: title,
+                pageURL: safePageURL,
+                pageTitle: pageTitle,
+                product: product
+            )
+        }
+        return Capture(content: .link(url), title: title, pageURL: durablePageURL, pageTitle: pageTitle, product: product)
     }
 }
 

@@ -987,6 +987,52 @@ package enum DarwinPinnedTransport {
 }
 #endif
 
+/// Builds process arguments and private stdin `--config -` input for `curl` so URLs
+/// (including signed Discord attachment tokens) and referers never appear in `argv`.
+package enum CurlPinnedConfig: Sendable {
+    package static func arguments(for request: SafeHTTPHopRequest, address: SafeResolvedAddress) -> [String] {
+        let port = request.url.port ?? (request.url.scheme?.lowercased() == "https" ? 443 : 80)
+        let host = address.family == .ipv6 ? "[\(address.addressString)]" : address.addressString
+        var arguments = [
+            "--disable", "--silent", "--globoff", "--http1.1", "--proto", "=http,https",
+            "--noproxy", "*", "--connect-to", "::\(host):\(port)", "--include", "--raw", "--no-buffer",
+            "--max-time", String(max(request.timeout, 0.001)),
+            "--config", "-",
+        ]
+        if request.acceptEncodingIdentity {
+            arguments += ["--header", "Accept-Encoding: identity"]
+        }
+        return arguments
+    }
+
+    package static func standardInputConfig(for request: SafeHTTPHopRequest) throws -> Data {
+        var lines: [String] = []
+        if let referer = request.referer {
+            guard let escapedReferer = escapeConfigValue(referer) else {
+                throw SafeFetchError.invalidURL
+            }
+            lines.append("referer = \"\(escapedReferer)\"")
+        }
+        guard let escapedURL = escapeConfigValue(request.url.absoluteString) else {
+            throw SafeFetchError.invalidURL
+        }
+        lines.append("url = \"\(escapedURL)\"")
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    private static func escapeConfigValue(_ raw: String) -> String? {
+        guard !raw.isEmpty else { return nil }
+        for scalar in raw.unicodeScalars {
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                return nil
+            }
+        }
+        return raw
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+}
+
 // The system curl supports connecting to a numeric address independently of TLS
 // hostname verification and SNI. Each invocation performs exactly one HTTP hop.
 #if !canImport(Network)
@@ -998,6 +1044,7 @@ private enum CurlPinnedTransport {
     ) async throws -> SafeHTTPResponseHead {
         guard let address = request.resolvedAddresses.first, address.isAllowed(allowLoopback: request.allowLoopback)
         else { throw SafeFetchError.disallowedAddress }
+        let configData = try CurlPinnedConfig.standardInputConfig(for: request)
         let process = Process()
         #if os(Windows)
         var directory = [WCHAR](repeating: 0, count: 32768)
@@ -1009,23 +1056,23 @@ private enum CurlPinnedTransport {
         #else
         process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         #endif
-        let port = request.url.port ?? (request.url.scheme?.lowercased() == "https" ? 443 : 80)
-        let host = address.family == .ipv6 ? "[\(address.addressString)]" : address.addressString
-        var arguments = ["--disable", "--silent", "--globoff", "--http1.1", "--proto", "=http,https",
-                         "--noproxy", "*", "--connect-to", "::\(host):\(port)", "--include", "--raw", "--no-buffer",
-                         "--max-time", String(max(request.timeout, 0.001))]
-        if request.acceptEncodingIdentity { arguments += ["--header", "Accept-Encoding: identity"] }
-        if let referer = request.referer {
-            arguments += ["--referer", referer]
-        }
-        arguments += ["--url", request.url.absoluteString]
-        process.arguments = arguments
+        process.arguments = CurlPinnedConfig.arguments(for: request, address: address)
         let pipe = Pipe()
+        let stdinPipe = Pipe()
         process.standardOutput = pipe
-        process.standardInput = FileHandle.nullDevice
+        process.standardInput = stdinPipe
         process.standardError = FileHandle.nullDevice
         try Task.checkCancellation()
         try process.run()
+        try? stdinPipe.fileHandleForReading.close()
+        do {
+            try stdinPipe.fileHandleForWriting.write(contentsOf: configData)
+            try stdinPipe.fileHandleForWriting.close()
+        } catch {
+            try? stdinPipe.fileHandleForWriting.close()
+            if process.isRunning { process.terminate() }
+            throw SafeFetchError.networkFailure("Failed to deliver request configuration to curl.")
+        }
         return try await withTaskCancellationHandler {
             let head: SafeHTTPResponseHead = try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global().async {

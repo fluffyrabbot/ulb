@@ -524,11 +524,11 @@ package struct BrowserRequestDispatcher: Sendable {
             for (download, result) in zip(event.media, fetched) {
                 switch result {
                 case .image(let data, let typeIdentifier):
-                    copies.append(.image(data, typeIdentifier: typeIdentifier, address: download.url))
+                    copies.append(.image(data, typeIdentifier: typeIdentifier, address: download.durableSourceURL))
                 case .video(let file):
                     // The store copies the file; the downloader's directory goes when this returns.
                     downloadDirectories.append(file.deletingLastPathComponent())
-                    copies.append(.video(file: file, address: download.url))
+                    copies.append(.video(file: file, address: download.durableSourceURL))
                 case nil:
                     break
                 }
@@ -595,8 +595,13 @@ package struct BrowserRequestDispatcher: Sendable {
                 downloadDirectories.append(file.deletingLastPathComponent())
                 captures = [download.capture(file: file)]
             case nil:
-                failedDownloads = [download]
-                captures = [download.fallback]
+                guard let fallback = download.fallback else {
+                    return .failure(.mediaUnavailable)
+                }
+                if !DiscordAddress.containsSignedAttachmentToken(download.url) {
+                    failedDownloads = [download]
+                }
+                captures = [fallback]
             }
         case .post(let post):
             var postCaptures: [Capture] = []
@@ -616,26 +621,39 @@ package struct BrowserRequestDispatcher: Sendable {
             }
             if postCaptures.isEmpty {
                 if !post.media.isEmpty {
-                    failedDownloads = post.media
+                    failedDownloads = post.media.filter { !DiscordAddress.containsSignedAttachmentToken($0.url) }
                 }
+                let safePostURL = DiscordAddress.sanitizingProvenanceURL(post.url)
+                let safePageURL = post.pageURL.map(DiscordAddress.sanitizingProvenanceURL)
                 if let text = post.text {
                     postCaptures.append(Capture(
                         content: .text(text),
-                        sourceURL: post.url,
+                        sourceURL: safePostURL,
                         title: post.title,
-                        pageURL: post.url,
+                        pageURL: safePostURL,
                         pageTitle: nil,
                         product: post.product
                     ))
-                } else {
+                } else if !DiscordAddress.containsSignedAttachmentToken(post.url) {
                     postCaptures.append(Capture(
-                        content: .link(post.url),
-                        sourceURL: post.url,
+                        content: .link(safePostURL),
+                        sourceURL: safePostURL,
                         title: post.title,
-                        pageURL: post.pageURL,
+                        pageURL: safePageURL,
                         pageTitle: post.pageTitle,
                         product: post.product
                     ))
+                } else if let safePageURL, !DiscordAddress.containsSignedAttachmentToken(post.pageURL ?? safePageURL) {
+                    postCaptures.append(Capture(
+                        content: .link(safePageURL),
+                        sourceURL: safePageURL,
+                        title: post.title,
+                        pageURL: safePageURL,
+                        pageTitle: post.pageTitle,
+                        product: post.product
+                    ))
+                } else {
+                    return .failure(.mediaUnavailable)
                 }
             }
             captures = postCaptures
@@ -679,7 +697,8 @@ package struct BrowserRequestDispatcher: Sendable {
         product: ProductSnapshot? = nil,
         downloads: [BrowserMediaDownload]
     ) {
-        guard !downloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return }
+        let persistableDownloads = downloads.filter { !DiscordAddress.containsSignedAttachmentToken($0.url) }
+        guard !persistableDownloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return }
         let now = Date()
         let job = PendingMediaJob(
             storePath: NativeMessagingHost.storePath(of: store.rootDirectory),
@@ -690,11 +709,11 @@ package struct BrowserRequestDispatcher: Sendable {
             externalReactionRawValue: externalReaction?.rawValue,
             subjectURL: subjectURL,
             title: title,
-            pageURL: pageURL,
+            pageURL: pageURL.map(DiscordAddress.sanitizingProvenanceURL),
             pageTitle: pageTitle,
             application: application,
             product: product,
-            downloads: downloads.map(PendingMediaJob.Download.init),
+            downloads: persistableDownloads.map(PendingMediaJob.Download.init),
             enqueuedAtMilliseconds: now.unixMilliseconds
         )
         do {

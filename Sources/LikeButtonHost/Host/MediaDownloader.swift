@@ -14,6 +14,22 @@ package enum DownloadedMedia: Sendable, Equatable {
     case video(file: URL)
 }
 
+/// Typed outcome of a `MediaDownloader` attempt so callers can distinguish HTTP `403`/`404`
+/// fallback conditions from `429` rate limits, expired signed URLs, size limits, and format errors.
+package enum MediaDownloadResult: Sendable, Equatable {
+    case downloaded(DownloadedMedia)
+    case httpError(Int)
+    case expired
+    case sizeExceeded
+    case invalidFormat
+    case transportError
+
+    package var media: DownloadedMedia? {
+        guard case .downloaded(let media) = self else { return nil }
+        return media
+    }
+}
+
 /// Fetches an image or video the browser extension named by address.
 package struct MediaDownloader: Sendable {
     package static let maximumImageSize = 50 * 1024 * 1024
@@ -21,12 +37,26 @@ package struct MediaDownloader: Sendable {
     package static let maximumVideoSize = 250 * 1024 * 1024
     package static let allowLoopbackEnvironmentKey = "LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS"
 
+    /// Typed download operation returning `MediaDownloadResult`.
+    package var download: @Sendable (BrowserMediaDownload) async -> MediaDownloadResult
+
     /// The fetched content, or `nil` when the address does not yield an image or video
     /// of acceptable size in time.
-    package var fetch: @Sendable (BrowserMediaDownload) async -> DownloadedMedia?
+    package func fetch(_ request: BrowserMediaDownload) async -> DownloadedMedia? {
+        await download(request).media
+    }
+
+    package init(download: @escaping @Sendable (BrowserMediaDownload) async -> MediaDownloadResult) {
+        self.download = download
+    }
 
     package init(fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia?) {
-        self.fetch = fetch
+        self.download = { request in
+            if let media = await fetch(request) {
+                return .downloaded(media)
+            }
+            return .transportError
+        }
     }
 
     /// The whole fetch must end well inside the half minute a browser keeps an idle
@@ -45,34 +75,34 @@ package struct MediaDownloader: Sendable {
         }
     }
 
-    package static let live = MediaDownloader { download in
-        await downloadLive(
-            download,
+    package static let live = MediaDownloader(download: { request in
+        await downloadResultLive(
+            request,
             allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
             timeout: totalTimeout
         )
-    }
+    })
 
-    package static let background = MediaDownloader { download in
-        await downloadLive(
-            download,
+    package static let background = MediaDownloader(download: { request in
+        await downloadResultLive(
+            request,
             allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
             timeout: backgroundTimeout
         )
-    }
+    })
 
     static func downloadLive(
         _ download: BrowserMediaDownload,
         allowLoopback: Bool,
         timeout: TimeInterval = totalTimeout
     ) async -> DownloadedMedia? {
-        await downloadLive(
+        await downloadResultLive(
             download,
             allowLoopback: allowLoopback,
             timeout: timeout,
             resolveAddresses: SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
             executeHop: nil
-        )
+        ).media
     }
 
     package static func downloadLive(
@@ -83,19 +113,91 @@ package struct MediaDownloader: Sendable {
         resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
         executeHop: SafeHTTPTransport.HopExecutor? = nil
     ) async -> DownloadedMedia? {
+        await downloadResultLive(
+            download,
+            allowLoopback: allowLoopback,
+            temporaryDirectory: temporaryDirectory,
+            timeout: timeout,
+            resolveAddresses: resolveAddresses,
+            executeHop: executeHop
+        ).media
+    }
+
+    package static func downloadResultLive(
+        _ download: BrowserMediaDownload,
+        allowLoopback: Bool,
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+        timeout: TimeInterval = totalTimeout,
+        now: @escaping @Sendable () -> Date = Date.init,
+        resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
+        executeHop: SafeHTTPTransport.HopExecutor? = nil
+    ) async -> MediaDownloadResult {
+        if let attachment = DiscordAddress.attachment(from: download.url) {
+            if attachment.isExpired(at: now()) {
+                return .expired
+            }
+            let candidates = attachment.fetchCandidates
+            for (index, candidateURL) in candidates.enumerated() {
+                let candidateDownload = BrowserMediaDownload(
+                    media: download.media,
+                    url: candidateURL,
+                    title: download.title,
+                    pageURL: download.pageURL,
+                    pageTitle: download.pageTitle,
+                    externalReaction: download.externalReaction,
+                    product: download.product
+                )
+                let outcome = await downloadSingleURL(
+                    candidateDownload,
+                    allowLoopback: allowLoopback,
+                    temporaryDirectory: temporaryDirectory,
+                    timeout: timeout,
+                    resolveAddresses: resolveAddresses,
+                    executeHop: executeHop
+                )
+                switch outcome {
+                case .downloaded:
+                    return outcome
+                case .httpError(let status) where (status == 403 || status == 404) && index + 1 < candidates.count:
+                    continue
+                default:
+                    return outcome
+                }
+            }
+            return .transportError
+        }
+
+        return await downloadSingleURL(
+            download,
+            allowLoopback: allowLoopback,
+            temporaryDirectory: temporaryDirectory,
+            timeout: timeout,
+            resolveAddresses: resolveAddresses,
+            executeHop: executeHop
+        )
+    }
+
+    private static func downloadSingleURL(
+        _ download: BrowserMediaDownload,
+        allowLoopback: Bool,
+        temporaryDirectory: URL,
+        timeout: TimeInterval,
+        resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses,
+        executeHop: SafeHTTPTransport.HopExecutor?
+    ) async -> MediaDownloadResult {
         guard isAllowedAddress(
             download.url,
             externalReaction: download.externalReaction,
             media: download.media,
             allowLoopback: allowLoopback
         ) else {
-            return nil
+            return .transportError
         }
 
         let directory = temporaryDirectory
             .appending(path: "LikeButtonDownload-\(UUID().uuidString)", directoryHint: .isDirectory)
         guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil else {
-            return nil
+            return .transportError
         }
         var keepsDirectory = false
         defer { if !keepsDirectory { try? FileManager.default.removeItem(at: directory) } }
@@ -129,35 +231,48 @@ package struct MediaDownloader: Sendable {
                 executeHop: executeHop
             )
             try sink.close()
+        } catch let error as SafeFetchError {
+            try? sink.close()
+            switch error {
+            case .unexpectedStatusCode(let status):
+                return .httpError(status)
+            case .responseTooLarge:
+                return .sizeExceeded
+            default:
+                return .transportError
+            }
         } catch {
             try? sink.close()
-            return nil
+            return .transportError
         }
 
         guard result.receivedBody,
-              (200..<300).contains(result.head.statusCode),
-              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0, size <= maximumSize
-        else { return nil }
+              (200..<300).contains(result.head.statusCode)
+        else { return .httpError(result.head.statusCode) }
+
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0
+        else { return .invalidFormat }
+        guard size <= maximumSize else { return .sizeExceeded }
 
         let mimeType = result.head.contentTypeComponents.mimeType
-        guard !isXMLType(mimeType) else { return nil }
+        guard !isXMLType(mimeType) else { return .invalidFormat }
         switch download.media {
         case .image:
             guard let data = try? Data(contentsOf: file),
                   let typeIdentifier = imageType(of: data, mimeType: mimeType)
-            else { return nil }
-            return .image(data, typeIdentifier: typeIdentifier)
+            else { return .invalidFormat }
+            return .downloaded(.image(data, typeIdentifier: typeIdentifier))
         case .video:
-            guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+            guard let handle = try? FileHandle(forReadingFrom: file) else { return .transportError }
             let start = (try? handle.read(upToCount: 64)) ?? Data()
             try? handle.close()
             // The stored name comes from the bytes, never from the address.
-            guard !containsXMLMarkup(start), let fileExtension = videoFileExtension(ofFileStartingWith: start) else { return nil }
+            guard !containsXMLMarkup(start), let fileExtension = videoFileExtension(ofFileStartingWith: start) else { return .invalidFormat }
             let video = directory.appending(path: "video.\(fileExtension)")
-            guard (try? FileManager.default.moveItem(at: file, to: video)) != nil else { return nil }
+            guard (try? FileManager.default.moveItem(at: file, to: video)) != nil else { return .transportError }
             keepsDirectory = true
-            return .video(file: video)
+            return .downloaded(.video(file: video))
         }
     }
 

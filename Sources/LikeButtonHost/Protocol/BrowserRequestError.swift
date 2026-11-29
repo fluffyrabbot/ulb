@@ -39,6 +39,8 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     case originNotNoted
     /// A request to turn the noting of the clipboard's origin on or off does not say which.
     case missingNoting
+    /// A temporary signed media URL could not be downloaded and had no durable fallback page.
+    case mediaUnavailable
 
     /// The text shown to the person in the browser.
     package var message: String {
@@ -75,6 +77,7 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
         case .originNotNoted:
             "Noting where copies come from is turned off in the application, so nothing was noted."
         case .missingNoting: "The request does not say whether to note where copies come from."
+        case .mediaUnavailable: "The media could not be downloaded from its temporary link, so nothing was saved."
         }
     }
 }

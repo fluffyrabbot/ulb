@@ -52,7 +52,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         /// reaction CDN allowlists so tampered queue entries fail closed.
         package func validatedDownload(expectedExternalReaction: ExternalReaction?) -> BrowserMediaDownload? {
             guard let media = BrowserMedia(rawValue: mediaRawValue),
-                  let validatedURL = BrowserCapturePlanner.webAddress(url.absoluteString)
+                  let validatedURL = BrowserCapturePlanner.webAddress(url.absoluteString),
+                  !DiscordAddress.containsSignedAttachmentToken(validatedURL)
             else { return nil }
             let validatedPageURL = pageURL.flatMap { BrowserCapturePlanner.webAddress($0.absoluteString) }
             let validatedTitle = title.flatMap(BrowserCapturePlanner.title)
@@ -237,9 +238,11 @@ package struct PendingMediaQueue: Sendable {
     }
 
     /// Enqueues `job`, pruning expired entries, deduplicating by `(storePath, placeholderItemIdentifier)`,
-    /// and enforcing `maximumJobCount`.
+    /// and enforcing `maximumJobCount`. Refuses to serialize signed Discord attachment URLs to disk.
     package func enqueue(_ job: PendingMediaJob, now: Date = Date()) throws {
-        guard !job.downloads.isEmpty else { return }
+        guard !job.downloads.isEmpty,
+              !job.downloads.contains(where: { DiscordAddress.containsSignedAttachmentToken($0.url) })
+        else { return }
         try mutate(now: now) { entries in
             if let existingIndex = entries.firstIndex(where: {
                 $0.storePath == job.storePath && $0.placeholderItemIdentifier == job.placeholderItemIdentifier
