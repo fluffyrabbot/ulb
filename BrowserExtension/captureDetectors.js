@@ -3178,7 +3178,8 @@
     const bylineBrand = bylineText
       .replace(/^Visit the\s+(.+?)\s+Store$/i, "$1")
       .replace(/^Brand:\s*/i, "").trim();
-    const brand = byline?.querySelector(".author") ? undefined : bylineBrand || storeBrand;
+    const overviewBrand = visibleElementText(document.querySelector(".po-brand .po-break-word, tr.po-brand td:last-child"));
+    const brand = byline?.querySelector(".author") ? undefined : bylineBrand || storeBrand || overviewBrand || undefined;
     return { ...product, brand, ...amazonPhysicalOffer(currentCanonicalURL, asin, name) };
   }
 

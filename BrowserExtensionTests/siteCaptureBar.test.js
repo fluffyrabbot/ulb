@@ -1196,10 +1196,15 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         await page.locator("#buybox").evaluate((buyBox) => {
           buyBox.innerHTML = `<span class="a-price" data-a-strike="true"><span class="a-offscreen">$399.99</span></span>
             <span class="a-price"><span class="a-offscreen"></span><span aria-hidden="true">$259.00</span></span>`;
+          document.getElementById("visitStoreDesktopUrl")?.remove();
+          const table = document.createElement("table");
+          table.innerHTML = `<tr class="po-brand"><td>Brand</td><td class="po-break-word">Sony</td></tr>`;
+          document.body.appendChild(table);
         });
         const primary = await saveProduct("#productTitle", "$259.00 · Sony");
         assert.equal(primary.product.price, "$259.00");
         assert.equal(primary.product.currency, "USD");
+        assert.equal(primary.product.brand, "Sony");
       });
 
       await suite.test("Bellroy captures the rendered SKU, sale price, and gallery without Product JSON-LD", async () => {
