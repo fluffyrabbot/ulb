@@ -531,90 +531,94 @@ const DISCORD_MSG_INLINE = "333333333333333334";
 const DISCORD_MSG_QUICK = "333333333333333335";
 const DISCORD_ATTACHMENT_URL = `https://cdn.discordapp.com/attachments/${DISCORD_CHANNEL}/444444444444444444/diagram.png?ex=6666&is=5555&hm=abcd`;
 
+// Markup copied from live discord.com on 2026-11-29: message rows are `li#chat-messages-*` around a
+// `div[role=article]`, reaction pills and toolbar buttons are `div[role=button]`, pills carry the glyph
+// in `img.emoji[alt][data-name]`, and the portaled picker's Unicode items carry it only in
+// `button[data-surrogates]` (their `data-name` is the shortcode, the picture a sprite).
+const discordPill = (emoji, count, pressed, extra = "") =>
+  `<div class="reactionInner" role="button" tabindex="0" aria-pressed="${pressed}" data-count="${count}" aria-label="${emoji}, ${count} reactions"${extra}><div><img class="emoji" data-type="emoji" data-name="${emoji}" alt="${emoji}" src="https://discord.com/assets/e.svg"></div><div class="count">${count}</div></div>`;
+const discordQuick = (id, name, emoji) =>
+  `<div id="${id}" class="hoverBarButton" role="button" tabindex="0" aria-label="Click to react with ${name}"><div class="buttonContent"><img class="emoji" data-type="emoji" data-name="${emoji}" alt="${emoji}" src="https://discord.com/assets/e.svg"></div></div>`;
+const discordMessage = (messageId, author, text, inner) =>
+  `<li id="chat-messages-${DISCORD_CHANNEL}-${messageId}"><div role="article" data-list-item-id="chat-messages___chat-messages-${DISCORD_CHANNEL}-${messageId}">
+    <h3><span id="message-username-${messageId}">${author}</span></h3>
+    <div id="message-content-${messageId}">${text}</div>
+    ${inner}
+  </div></li>`;
+
 const DISCORD_PAGE = `<!doctype html>
 <title>#design | Discord</title>
 ${STYLE}
 <div id="backdrop" style="padding: 8px; border: 1px dashed #aaa;">Backdrop</div>
 <ol id="messages">
-  <li id="chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_PICKER}" data-list-item-id="chat-messages___chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_PICKER}">
-    <h3><span id="message-username-${DISCORD_MSG_PICKER}">Alice</span></h3>
-    <div id="message-content-${DISCORD_MSG_PICKER}">Ship the spec</div>
+  ${discordMessage(DISCORD_MSG_PICKER, "Alice", "Ship the spec", `
     <div id="message-accessories-${DISCORD_MSG_PICKER}">
       <a href="${DISCORD_ATTACHMENT_URL}"><img alt="diagram" src="${DISCORD_ATTACHMENT_URL}"></a>
     </div>
     <div class="reactions"></div>
-    <div class="toolbar"><button id="open-picker-1" type="button" aria-label="Add Reaction">+</button></div>
-  </li>
-  <li id="chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_INLINE}" data-list-item-id="chat-messages___chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_INLINE}">
-    <h3><span id="message-username-${DISCORD_MSG_INLINE}">Bob</span></h3>
-    <div id="message-content-${DISCORD_MSG_INLINE}">Inline reaction toggle</div>
+    <div class="toolbar"><div id="open-picker-1" class="hoverBarButton" role="button" tabindex="0" aria-label="Add Reaction">+</div></div>`)}
+  ${discordMessage(DISCORD_MSG_INLINE, "Bob", "Inline reaction toggle", `
     <div class="reactions">
-      <button id="inline-bookmark" type="button" aria-pressed="true" data-count="2" aria-label="🔖, 2 reactions"><img alt="🔖" src="https://cdn.discordapp.com/attachments/1/2/e.png"><span>2</span></button>
-      <button id="inline-unmount" type="button" aria-pressed="true" data-count="1" data-unmount-row="true" aria-label="🔖, 1 reaction"><img alt="🔖" src="https://cdn.discordapp.com/attachments/1/2/e.png"><span>1</span></button>
-    </div>
-  </li>
-  <li id="chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_QUICK}" data-list-item-id="chat-messages___chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_QUICK}">
-    <h3><span id="message-username-${DISCORD_MSG_QUICK}">Carol</span></h3>
-    <div id="message-content-${DISCORD_MSG_QUICK}">Quick react message</div>
+      ${discordPill("🔖", 2, true, ' id="inline-bookmark"')}
+      ${discordPill("🔖", 1, true, ' id="inline-unmount" data-unmount-row="true"')}
+    </div>`)}
+  ${discordMessage(DISCORD_MSG_QUICK, "Carol", "Quick react message", `
     <div class="reactions"></div>
     <div class="toolbar">
-      <button id="quick-bookmark" type="button" aria-label="Click to react with 🔖"><img alt="🔖" src="https://cdn.discordapp.com/attachments/1/2/e.png"></button>
-      <button id="quick-star" type="button" aria-label="Click to react with ⭐"><img alt="⭐" src="https://cdn.discordapp.com/attachments/1/2/s.png"></button>
-    </div>
-  </li>
+      ${discordQuick("quick-bookmark", "bookmark", "🔖")}
+      ${discordQuick("quick-star", "star", "⭐")}
+    </div>`)}
 </ol>
 <script>
+  const pillMarkup = ${discordPill.toString()};
   let pickerTargetMessage = null;
   function closePicker() {
-    document.getElementById("emoji-picker-portal")?.remove();
+    document.getElementById("emoji-picker-tab-panel")?.remove();
     pickerTargetMessage = null;
   }
   function addOrActivatePill(messageEl, emoji) {
     const reactions = messageEl.querySelector(".reactions");
-    let pill = [...reactions.querySelectorAll("button[aria-pressed]")].find((b) => b.querySelector("img")?.alt === emoji);
+    let pill = [...reactions.querySelectorAll("[aria-pressed]")].find((b) => b.querySelector("img")?.alt === emoji);
     if (!pill) {
-      pill = document.createElement("button");
-      pill.type = "button";
-      pill.dataset.count = "1";
-      pill.setAttribute("aria-pressed", "true");
-      pill.setAttribute("aria-label", emoji + ", 1 reaction");
-      pill.innerHTML = '<img alt="' + emoji + '" src="https://cdn.discordapp.com/attachments/1/2/e.png"><span>1</span>';
-      reactions.append(pill);
+      reactions.insertAdjacentHTML("beforeend", pillMarkup(emoji, 1, true));
     } else {
       pill.setAttribute("aria-pressed", "true");
     }
   }
+  const pickerItem = (name, surrogates, column) =>
+    '<li role="gridcell" id="emoji-picker-grid-' + column + '-0"><button id="picker-' + name + '" tabindex="-1" class="emojiItem" data-type="emoji" data-name="' + name + '" data-surrogates="' + surrogates + '"><div class="emojiSpriteImage"><span class="hiddenVisually">:' + name + ':</span></div></button></li>';
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePicker();
   });
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    const pickerEmoji = target.closest("#emoji-picker-portal button[data-emoji]");
+    const pickerEmoji = target.closest("#emoji-picker-tab-panel button[data-type='emoji']");
     if (pickerEmoji) {
-      const emoji = pickerEmoji.dataset.emoji;
+      const emoji = pickerEmoji.dataset.surrogates;
       const bound = pickerTargetMessage;
       closePicker();
-      if (bound) addOrActivatePill(bound, emoji);
+      if (bound && emoji) addOrActivatePill(bound, emoji);
       return;
     }
-    if (target.closest("#emoji-picker-portal button[role='tab']")) return;
+    if (target.closest("#emoji-picker-tab-panel [role='tab']")) return;
     if (target.closest("#backdrop")) {
       closePicker();
       return;
     }
-    const opener = target.closest("button[aria-label='Add Reaction']");
+    const opener = target.closest("[aria-label='Add Reaction']");
     if (opener) {
       closePicker();
       pickerTargetMessage = opener.closest("li");
       const dialog = document.createElement("div");
-      dialog.id = "emoji-picker-portal";
+      dialog.id = "emoji-picker-tab-panel";
       dialog.setAttribute("role", "dialog");
       dialog.innerHTML =
-        '<button id="picker-tab-objects" type="button" role="tab" aria-label="Objects">Objects</button>' +
-        '<button id="picker-bookmark" type="button" data-emoji="🔖" aria-label="🔖"><img alt="🔖" src="https://cdn.discordapp.com/attachments/1/2/e.png"></button>' +
-        '<button id="picker-star" type="button" data-emoji="⭐" aria-label="⭐"><img alt="⭐" src="https://cdn.discordapp.com/attachments/1/2/s.png"></button>' +
-        '<button id="picker-fire" type="button" data-emoji="🔥" aria-label="🔥"><img alt="🔥" src="https://cdn.discordapp.com/attachments/1/2/f.png"></button>';
+        '<div class="emojiPicker"><div id="picker-tab-objects" role="tab" aria-label="Objects">Objects</div>' +
+        '<ul id="emoji-picker-grid" role="grid">' +
+        '<li role="gridcell" id="emoji-picker-grid-0-0"><button id="picker-red-bookmark" tabindex="0" class="emojiItem" data-type="emoji" data-id="695723866990968972" data-name="red_bookmark"><img alt=":red_bookmark:" aria-label=":red_bookmark: from The Bookery" src="https://cdn.discordapp.com/emojis/695723866990968972.webp"></button></li>' +
+        pickerItem("bookmark", "🔖", 1) + pickerItem("star", "⭐", 2) + pickerItem("fire", "🔥", 3) +
+        '</ul></div>';
       document.body.append(dialog);
       return;
     }
@@ -624,7 +628,7 @@ ${STYLE}
       if (emoji) addOrActivatePill(quick.closest("li"), emoji);
       return;
     }
-    const pill = target.closest("button[aria-pressed]");
+    const pill = target.closest("[aria-pressed]");
     if (pill) {
       if (pill.dataset.unmountRow === "true") {
         // Simulate Discord's virtualized list unmounting the entire message row.
@@ -639,7 +643,7 @@ ${STYLE}
         const nextCount = active ? count - 1 : count + 1;
         pill.dataset.count = String(nextCount);
         pill.setAttribute("aria-pressed", String(!active));
-        pill.querySelector("span").textContent = String(nextCount);
+        pill.querySelector(".count").textContent = String(nextCount);
       }
     }
   });
@@ -1169,7 +1173,7 @@ test("Discord trigger-emoji reactions work across detached picker, inline toggle
     // 1. Detached portaled emoji picker (switching category tab keeps binding intact).
     await page.locator("#open-picker-1").click();
     await page.locator("#picker-tab-objects").click();
-    await page.locator("#picker-bookmark").click();
+    await page.locator("#picker-bookmark span").click();
     await reported(1);
     assert.deepEqual((await requests())[0], {
       version: 2,
@@ -1184,7 +1188,7 @@ test("Discord trigger-emoji reactions work across detached picker, inline toggle
     });
 
     // 2. Last-pill removal (pill unmounts while message stays mounted) emits withdrawal.
-    await page.locator(`#chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_PICKER} button[aria-pressed="true"]`).click();
+    await page.locator(`#chat-messages-${DISCORD_CHANNEL}-${DISCORD_MSG_PICKER} [aria-pressed="true"]`).click();
     await reported(2);
     assert.deepEqual(asked((await requests())[1]), [
       "withdraw-external-reaction",

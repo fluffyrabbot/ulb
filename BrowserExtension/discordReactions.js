@@ -340,17 +340,27 @@
     return raw.trim().normalize("NFC").replace(/\uFE0F/g, "");
   }
 
+  /** A glyph, not a shortcode: Discord's `data-name` and custom-emoji `alt` hold names such as `bookmark` or `:tiny:`. */
+  function emojiGlyph(raw) {
+    const normalized = canonicalEmoji(raw ?? "");
+    return normalized && !/[A-Za-z_:~]/.test(normalized) ? normalized : "";
+  }
+
+  /**
+   * The Unicode emoji an element shows, from the element or its descendants. Live Discord (2026-11-29) puts
+   * the glyph in `data-surrogates` on picker items (whose picture is a sprite) and in `img.emoji[alt][data-name]`
+   * on reaction pills; custom emoji carry only names and yield "".
+   */
   function emojiFromElement(element) {
     if (!element) return "";
-    const image = element.querySelector("img[alt]");
-    if (image?.alt) {
-      const alt = canonicalEmoji(image.alt);
-      if (alt) return alt;
-    }
-    const dataEmoji = element.getAttribute("data-emoji") || element.getAttribute("data-name");
-    if (dataEmoji) {
-      const normalized = canonicalEmoji(dataEmoji);
-      if (normalized) return normalized;
+    const nodes = [element, ...element.querySelectorAll("[data-surrogates], [data-emoji], img[alt], [data-name]")];
+    for (const node of nodes) {
+      const glyph =
+        emojiGlyph(node.getAttribute("data-surrogates")) ||
+        emojiGlyph(node.getAttribute("data-emoji")) ||
+        (node instanceof HTMLImageElement ? emojiGlyph(node.getAttribute("alt")) : "") ||
+        emojiGlyph(node.getAttribute("data-name"));
+      if (glyph) return glyph;
     }
     return "";
   }
