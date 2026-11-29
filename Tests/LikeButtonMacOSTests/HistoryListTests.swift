@@ -38,7 +38,9 @@ import LikeButtonCore
 
     @Test func aNarrowerListLeavesOutTheLeastNeededColumnsAndAlwaysShowsTheName() {
         #expect(HistoryColumn.columns(fitting: 2000) == [.title, .reaction, .kind, .site, .application, .date, .size])
-        #expect(HistoryColumn.columns(fitting: 847) == HistoryColumn.allCases)
+        #expect(HistoryColumn.columns(fitting: 847) == [.title, .reaction, .kind, .site, .application, .date, .size])
+        #expect(HistoryColumn.columns(fitting: 943, showsPrice: true) == HistoryColumn.allCases)
+        #expect(HistoryColumn.columns(fitting: 360, showsPrice: true) == [.title, .price])
         #expect(HistoryColumn.columns(fitting: 846) == [.title, .reaction, .kind, .site, .date, .size])
         #expect(HistoryColumn.columns(fitting: 725) == [.title, .reaction, .kind, .site, .date, .size])
         #expect(HistoryColumn.columns(fitting: 724) == [.title, .reaction, .kind, .site, .date])

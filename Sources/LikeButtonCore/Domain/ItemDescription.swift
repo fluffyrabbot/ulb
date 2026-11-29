@@ -164,6 +164,8 @@ public struct ItemQuery: Sendable, Equatable {
     public var earliestDate: Date?
     /// The moment before which an item must have been saved.
     public var dateLimit: Date?
+    /// When `true`, limits results to items carrying structured product provenance.
+    public var productsOnly: Bool
     /// When `true` with no specific reaction filter, keeps external reaction records even
     /// if a copy was filed under a button reaction.
     public var includeFiledExternalRecords: Bool?
@@ -179,6 +181,7 @@ public struct ItemQuery: Sendable, Equatable {
         sourceApplication: String? = nil,
         earliestDate: Date? = nil,
         dateLimit: Date? = nil,
+        productsOnly: Bool = false,
         includeFiledExternalRecords: Bool? = nil
     ) {
         self.words = words
@@ -191,6 +194,7 @@ public struct ItemQuery: Sendable, Equatable {
         self.sourceApplication = sourceApplication
         self.earliestDate = earliestDate
         self.dateLimit = dateLimit
+        self.productsOnly = productsOnly
         self.includeFiledExternalRecords = includeFiledExternalRecords
     }
 

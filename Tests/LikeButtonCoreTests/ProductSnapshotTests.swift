@@ -518,4 +518,68 @@ import Testing
         #endif
     }
     #endif
+
+    @Test func parsesLeadingPriceAmountsAcrossCurrenciesAndFormats() {
+        #expect(ProductSnapshot(price: "$77").priceAmount == Decimal(77))
+        #expect(ProductSnapshot(price: "$71.25").priceAmount == Decimal(string: "71.25"))
+        #expect(ProductSnapshot(price: "£63.00").priceAmount == Decimal(63))
+        #expect(ProductSnapshot(price: "$1,299.50").priceAmount == Decimal(string: "1299.50"))
+        #expect(ProductSnapshot(price: "€1.299,50").priceAmount == Decimal(string: "1299.50"))
+        #expect(ProductSnapshot(price: "€45,99").priceAmount == Decimal(string: "45.99"))
+        #expect(ProductSnapshot(price: "¥12,800").priceAmount == Decimal(12800))
+        #expect(ProductSnapshot(price: "1 299,50 €").priceAmount == Decimal(string: "1299.50"))
+        #expect(ProductSnapshot(price: "CA$120.00").priceAmount == Decimal(120))
+        #expect(ProductSnapshot(price: "$45.00 – $85.00").priceAmount == Decimal(45))
+        #expect(ProductSnapshot(price: "USD 0.99").priceAmount == Decimal(string: "0.99"))
+        #expect(ProductSnapshot(price: "Free").priceAmount == nil)
+        #expect(ProductSnapshot(price: "").priceAmount == nil)
+        #expect(ProductSnapshot(price: "-12.00").priceAmount == nil)
+        #expect(ProductSnapshot(price: "$-12.00").priceAmount == nil)
+        #expect(ProductSnapshot(price: "1,23,456").priceAmount == nil)
+    }
+
+    @Test func queryServiceFiltersProductsOnly() throws {
+        let temporary = try TemporaryStore()
+        let reaction = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let productItem = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/coat"))),
+                title: "Wool Coat",
+                product: ProductSnapshot(price: "$149.00", currency: "USD", brand: "North Loom")
+            ),
+            reaction: reaction,
+            method: .browserExtension,
+            date: date
+        )
+        _ = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://blog.example/wool-coat-review"))),
+                title: "Wool Coat Review"
+            ),
+            reaction: reaction,
+            method: .browserExtension,
+            date: date.addingTimeInterval(60)
+        )
+        _ = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/empty-product"))),
+                title: "Empty Product Metadata",
+                product: ProductSnapshot(price: "   ")
+            ),
+            reaction: reaction,
+            method: .browserExtension,
+            date: date.addingTimeInterval(120)
+        )
+
+        let snapshot = temporary.store.snapshot()
+        let allProducts = ItemQuery(productsOnly: true).items(of: snapshot, store: temporary.store)
+        #expect(allProducts.map(\.id) == [productItem.id])
+
+        let matchingWord = ItemQuery(words: ["coat"], productsOnly: true).items(of: snapshot, store: temporary.store)
+        #expect(matchingWord.map(\.id) == [productItem.id])
+
+        let nonMatchingWord = ItemQuery(words: ["review"], productsOnly: true).items(of: snapshot, store: temporary.store)
+        #expect(nonMatchingWord.isEmpty)
+    }
 }

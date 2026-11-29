@@ -66,6 +66,12 @@ struct HistorySidebar: View {
                 .badge(history.count(in: .all))
                 .tag(HistorySection.all)
                 .contextMenu { reviewButton(of: .all) }
+            if history.count(in: .products) > 0 || history.section == .products {
+                Label("Products", systemImage: "bag")
+                    .badge(history.count(in: .products))
+                    .tag(HistorySection.products)
+                    .contextMenu { reviewButton(of: .products) }
+            }
             Section {
                 ForEach(history.reactions) { reaction in
                     Label { Text(reaction.title) } icon: { ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16) }

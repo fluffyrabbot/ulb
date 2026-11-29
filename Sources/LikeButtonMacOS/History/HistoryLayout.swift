@@ -69,11 +69,12 @@ struct HistoryItemSize: Equatable, Sendable {
 
 /// A column of the list: one thing said of every item, which the list can sort by.
 enum HistoryColumn: String, CaseIterable, Hashable, Sendable {
-    case title, reaction, kind, site, application, date, size
+    case title, price, reaction, kind, site, application, date, size
 
     var title: String {
         switch self {
         case .title: "Name"
+        case .price: "Price"
         case .reaction: "Reaction"
         case .kind: "Kind"
         case .site: "Site"
@@ -88,6 +89,7 @@ enum HistoryColumn: String, CaseIterable, Hashable, Sendable {
     var width: CGFloat {
         switch self {
         case .title: 150
+        case .price: 84
         case .reaction: 96
         case .kind: 60
         case .site: 130
@@ -107,8 +109,12 @@ enum HistoryColumn: String, CaseIterable, Hashable, Sendable {
     /// The columns a list of the given width shows, in the order shown. A column is
     /// left out when it does not fit, the least needed first: the application, then
     /// the size, the kind, the site, the reaction, the date. The name is always shown.
-    static func columns(fitting width: CGFloat) -> [HistoryColumn] {
-        let byNeed: [HistoryColumn] = [.title, .date, .reaction, .site, .kind, .size, .application]
+    /// When `showsPrice` is true (e.g., viewing products or sorting by price), the
+    /// price column is included right after the name.
+    static func columns(fitting width: CGFloat, showsPrice: Bool = false) -> [HistoryColumn] {
+        let byNeed: [HistoryColumn] = showsPrice
+            ? [.title, .price, .date, .reaction, .site, .kind, .size, .application]
+            : [.title, .date, .reaction, .site, .kind, .size, .application]
         var shown: Set<HistoryColumn> = []
         var used = spacing
         for column in byNeed {

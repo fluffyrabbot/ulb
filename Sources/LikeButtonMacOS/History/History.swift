@@ -47,6 +47,7 @@ extension ItemKind {
 /// reaction besides.
 enum HistorySection: Hashable, Sendable {
     case all
+    case products
     case reaction(ReactionID)
     /// The reactions of a group, by the group's identifier (see `ReactionGroup`).
     case group(ReactionGroupID)

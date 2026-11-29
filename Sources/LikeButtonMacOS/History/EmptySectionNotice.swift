@@ -25,6 +25,13 @@ struct EmptySectionNotice: Equatable {
         switch section {
         case .all:
             self = .ofEverything
+        case .products:
+            self.init(
+                title: "No products yet",
+                symbolName: "bag",
+                description: "Products saved from web stores are listed here, under any reaction.",
+                folderReaction: nil
+            )
         case .reaction(let identifier):
             guard let reaction = reaction(identifier) else {
                 self = .ofEverything

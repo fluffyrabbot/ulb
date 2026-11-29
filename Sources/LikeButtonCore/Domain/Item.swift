@@ -164,6 +164,11 @@ public enum ItemKind: String, CaseIterable, Hashable, Sendable {
 }
 
 extension Item {
+    /// Whether this item carries non-empty structured product provenance.
+    public var isProduct: Bool {
+        provenance.product?.sanitized() != nil
+    }
+
     /// The site an item came from: the host of the page it was on, else of its own
     /// address, else of the address a link leads to (see `site(of:)`). So an image
     /// saved from a post is of the site of the post, not of the server that holds its file.

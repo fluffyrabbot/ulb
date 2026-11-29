@@ -126,6 +126,7 @@ private extension HistoryIndex {
         itemsByID: [Item.ID: Item],
         countsByReaction: [ReactionID: Int],
         countsByKind: [ItemKind: Int],
+        productCount: Int,
         sites: [HistorySite],
         siteCounts: [String: Int],
         sessionsByID: [Item.ID: DateInterval],
@@ -139,6 +140,7 @@ private extension HistoryIndex {
         self.itemsByID = itemsByID
         self.countsByReaction = countsByReaction
         self.countsByKind = countsByKind
+        self.productCount = productCount
         self.sites = sites
         self.siteCounts = siteCounts
         self.sessionsByID = sessionsByID
@@ -242,6 +244,7 @@ private extension HistoryIndex {
 
         let nextListed: [Item]
         var nextKindCounts: [ItemKind: Int]
+        var nextProductCount: Int
         var nextSiteCounts: [String: Int]
         let usedIncrementalMediaCounts: Bool
         var pdfListedDelta = 0
@@ -256,6 +259,7 @@ private extension HistoryIndex {
             ).items
 
             nextKindCounts = countsByKind
+            nextProductCount = productCount
             nextSiteCounts = siteCounts
             for removed in removedItems {
                 let kind = History.kind(of: removed)
@@ -265,6 +269,7 @@ private extension HistoryIndex {
                 } else {
                     nextKindCounts.removeValue(forKey: kind)
                 }
+                if removed.isProduct { nextProductCount = max(0, nextProductCount - 1) }
                 if let site = HistoryGrouping.site(of: removed) {
                     let remainingSite = (nextSiteCounts[site] ?? 0) - 1
                     if remainingSite > 0 {
@@ -277,6 +282,7 @@ private extension HistoryIndex {
             }
             for added in sortedAdded {
                 nextKindCounts[History.kind(of: added), default: 0] += 1
+                if added.isProduct { nextProductCount += 1 }
                 if let site = HistoryGrouping.site(of: added) {
                     nextSiteCounts[site, default: 0] += 1
                 }
@@ -286,9 +292,11 @@ private extension HistoryIndex {
             usedIncrementalMediaCounts = false
             nextListed = ExternalReaction.withoutFiledRecords(nextItems) { nextExternalIDs.contains($0.reactionIdentifier) }
             nextKindCounts = [:]
+            nextProductCount = 0
             nextSiteCounts = [:]
             for item in nextListed {
                 nextKindCounts[History.kind(of: item), default: 0] += 1
+                if item.isProduct { nextProductCount += 1 }
                 if let site = HistoryGrouping.site(of: item) {
                     nextSiteCounts[site, default: 0] += 1
                 }
@@ -336,6 +344,7 @@ private extension HistoryIndex {
             itemsByID: byID,
             countsByReaction: reactionCounts,
             countsByKind: nextKindCounts,
+            productCount: nextProductCount,
             sites: nextSites,
             siteCounts: nextSiteCounts,
             sessionsByID: nextSessions,

@@ -191,6 +191,8 @@ final class HistoryQuery {
             switch key.section {
             case .all:
                 break
+            case .products:
+                sectionQuery.productsOnly = true
             case .reaction(let identifier):
                 sectionQuery.reactionIdentifier = identifier
             case .group(let identifier):
@@ -273,6 +275,10 @@ final class HistoryQuery {
         case .title:
             return ordered(items, ascending: sort.isAscending, by: Self.compareText) {
                 contents.index.titlesByID[$0.id] ?? ItemFormatter.title(of: $0)
+            }
+        case .price:
+            return ordered(items, ascending: sort.isAscending, by: Self.compare) {
+                $0.provenance.product?.priceAmount
             }
         case .reaction:
             // In the order of the button, which is the order the sidebar lists them in.

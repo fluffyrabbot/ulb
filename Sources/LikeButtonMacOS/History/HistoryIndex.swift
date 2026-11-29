@@ -13,6 +13,7 @@ struct HistoryIndex: Sendable {
     let itemsByID: [Item.ID: Item]
     let countsByReaction: [ReactionID: Int]
     let countsByKind: [ItemKind: Int]
+    let productCount: Int
     let sites: [HistorySite]
     let siteCounts: [String: Int]
     let sessionsByID: [Item.ID: DateInterval]
@@ -59,14 +60,17 @@ struct HistoryIndex: Sendable {
         self.titlesByID = titles
 
         var kindCounts: [ItemKind: Int] = [:]
+        var products = 0
         var siteCounts: [String: Int] = [:]
         for item in listed {
             kindCounts[History.kind(of: item), default: 0] += 1
+            if item.isProduct { products += 1 }
             if let site = HistoryGrouping.site(of: item) {
                 siteCounts[site, default: 0] += 1
             }
         }
         self.countsByKind = kindCounts
+        self.productCount = products
         self.siteCounts = siteCounts
         self.sites = siteCounts.map { HistorySite(name: $0.key, itemCount: $0.value) }
             .sorted { $0.itemCount != $1.itemCount ? $0.itemCount > $1.itemCount : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -76,6 +80,7 @@ struct HistoryIndex: Sendable {
     func count(in section: HistorySection, groups: [ReactionGroup]) -> Int {
         switch section {
         case .all: listedItems.count
+        case .products: productCount
         case .reaction(let identifier): countsByReaction[identifier] ?? 0
         case .group(let identifier):
             groups.first { $0.id == identifier }?.members.reduce(0) { $0 + (countsByReaction[$1] ?? 0) } ?? 0
@@ -87,6 +92,7 @@ struct HistoryIndex: Sendable {
     func items(in section: HistorySection, groups: [ReactionGroup]) -> [Item] {
         switch section {
         case .all: return listedItems
+        case .products: return listedItems.filter(\.isProduct)
         case .reaction(let identifier): return items.filter { $0.reactionIdentifier == identifier }
         case .group(let identifier):
             let members = Set(groups.first { $0.id == identifier }?.members ?? [])

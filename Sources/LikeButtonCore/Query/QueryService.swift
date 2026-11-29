@@ -174,6 +174,7 @@ public struct QueryService: Sendable {
 
         for item in candidates {
             guard !query.excludedReactions.contains(item.reactionIdentifier) else { continue }
+            if query.productsOnly && !item.isProduct { continue }
             if let kind = query.kind, ItemKind(of: item) != kind { continue }
             if let normalizedSite, item.site != normalizedSite { continue }
             if !normalizedExcludedSites.isEmpty, let itemSite = item.site, normalizedExcludedSites.contains(itemSite) {

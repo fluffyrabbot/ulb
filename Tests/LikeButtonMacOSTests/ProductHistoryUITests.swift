@@ -274,4 +274,101 @@ import Testing
         let reviewNarrow = try await render(history, size: NSSize(width: 430, height: 380), named: "product-review-narrow")
         #expect(reviewNarrow.pixelsWide > 0)
     }
+
+    @Test func productsSectionAndPriceSortingOrderProductsDeterministically() throws {
+        let temporary = try TemporaryStore()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let reactions = Reaction.standard
+
+        let midOlder = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/scarf"))),
+                title: "Cashmere Scarf",
+                product: ProductSnapshot(price: "$75.00", currency: "USD", brand: "North Loom")
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start
+        )
+        let cheap = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/mug"))),
+                title: "Ceramic Mug",
+                product: ProductSnapshot(price: "€19,50", currency: "EUR", brand: "Kiln")
+            ),
+            reaction: reactions[1],
+            method: .browserExtension,
+            date: start.addingTimeInterval(60)
+        )
+        let midNewer = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/hat"))),
+                title: "Wool Hat",
+                product: ProductSnapshot(price: "$75", currency: "USD", brand: "North Loom")
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start.addingTimeInterval(120)
+        )
+        let unpricedProduct = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://www.amazon.com/dp/B09XS7JWHH"))),
+                title: "Sony Headphones",
+                product: ProductSnapshot(brand: "Sony", merchant: "amazon.com")
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start.addingTimeInterval(180)
+        )
+        let expensive = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example/products/coat"))),
+                title: "Tailored Coat",
+                product: ProductSnapshot(price: "$1,250.00", currency: "USD", brand: "North Loom")
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start.addingTimeInterval(240)
+        )
+        let nonProduct = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://blog.example/wool-notes"))),
+                title: "Wool Notes"
+            ),
+            reaction: reactions[0],
+            method: .browserExtension,
+            date: start.addingTimeInterval(300)
+        )
+
+        let history = History(store: temporary.store)
+        #expect(history.count(in: .all) == 6)
+        #expect(history.count(in: .products) == 5)
+
+        history.section = .products
+        #expect(history.visibleItems.map(\.id) == [expensive.id, unpricedProduct.id, midNewer.id, cheap.id, midOlder.id])
+        #expect(!history.visibleItems.contains { $0.id == nonProduct.id })
+
+        // Search inside Products stays scoped to products.
+        history.searchText = "Wool"
+        #expect(history.visibleItems.map(\.id) == [midNewer.id])
+        history.searchText = ""
+
+        // List sort by Price: ascending first (equal prices stay newest-first, unpriced last).
+        history.layout = .list
+        history.sort(by: .price)
+        #expect(history.sort == HistorySort(column: .price, isAscending: true))
+        #expect(history.visibleItems.map(\.id) == [cheap.id, midNewer.id, midOlder.id, expensive.id, unpricedProduct.id])
+        #expect(history.text(in: .price, of: cheap) == "€19,50")
+        #expect(history.text(in: .price, of: unpricedProduct) == nil)
+
+        // Second click sorts descending; unpriced items still stay last.
+        history.sort(by: .price)
+        #expect(history.sort == HistorySort(column: .price, isAscending: false))
+        #expect(history.visibleItems.map(\.id) == [expensive.id, midNewer.id, midOlder.id, cheap.id, unpricedProduct.id])
+
+        // Empty notice for Products section.
+        let notice = EmptySectionNotice(of: .products, reaction: { _ in nil })
+        #expect(notice.title == "No products yet")
+        #expect(notice.symbolName == "bag")
+    }
 }

@@ -5,9 +5,9 @@ import SwiftUI
 import LikeButtonCore
 
 extension HistoryColumn {
-    /// The side of its space a column's text is set against: a size against the right,
-    /// as numbers are, and everything else against the left.
-    var alignment: Alignment { self == .size ? .trailing : .leading }
+    /// The side of its space a column's text is set against: sizes and prices against
+    /// the right, as numbers are, and everything else against the left.
+    var alignment: Alignment { self == .size || self == .price ? .trailing : .leading }
 }
 
 private extension View {
@@ -31,8 +31,11 @@ struct HistoryList: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let columns = HistoryColumn.columns(fitting: geometry.size.width)
             let items = history.visibleItems
+            let showsPrice = history.section == .products
+                || history.sort.column == .price
+                || items.contains(where: \.isProduct)
+            let columns = HistoryColumn.columns(fitting: geometry.size.width, showsPrice: showsPrice)
             VStack(spacing: 0) {
                 HistoryListHeadings(history: history, columns: columns)
                 Divider()
@@ -145,7 +148,8 @@ struct ItemRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
-                if let badge = ItemFormatter.productListBadge(of: item) {
+                if let badge = ItemFormatter.productListBadge(of: item),
+                   !(columns.contains(.price) && badge == ItemFormatter.productPriceBadge(of: item)) {
                     Text(badge)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -158,6 +162,8 @@ struct ItemRow: View {
                         .layoutPriority(0)
                 }
             }
+        case .price:
+            text(in: column).monospacedDigit()
         case .reaction:
             HStack(spacing: 4) {
                 if let reaction = history.reaction(of: item) {

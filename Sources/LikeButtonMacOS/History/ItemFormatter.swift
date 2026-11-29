@@ -138,6 +138,7 @@ final class ItemFormatter {
     ) -> String? {
         switch column {
         case .title: resolvedTitle ?? Self.title(of: item)
+        case .price: Self.productPriceBadge(of: item)
         case .reaction: reactionTitle
         case .kind: Self.kind(of: item).singularTitle
         case .site: HistoryGrouping.site(of: item)
