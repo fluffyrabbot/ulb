@@ -1197,9 +1197,13 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           buyBox.innerHTML = `<span class="a-price" data-a-strike="true"><span class="a-offscreen">$399.99</span></span>
             <span class="a-price"><span class="a-offscreen"></span><span aria-hidden="true">$259.00</span></span>`;
           document.getElementById("visitStoreDesktopUrl")?.remove();
-          const table = document.createElement("table");
-          table.innerHTML = `<tr class="po-brand"><td>Brand</td><td class="po-break-word">Sony</td></tr>`;
-          document.body.appendChild(table);
+          const hiddenTable = document.createElement("table");
+          hiddenTable.innerHTML = `<tr class="po-brand" hidden><td>Brand</td><td class="po-break-word">Other</td></tr>`;
+          document.body.appendChild(hiddenTable);
+          const overview = document.createElement("div");
+          overview.id = "productOverview_feature_div";
+          overview.innerHTML = `<table><tr class="po-brand"><td>Brand</td><td class="po-break-word">Sony</td></tr></table>`;
+          document.body.appendChild(overview);
         });
         const primary = await saveProduct("#productTitle", "$259.00 · Sony");
         assert.equal(primary.product.price, "$259.00");

@@ -59,59 +59,79 @@ public struct ProductSnapshot: Codable, Sendable, Equatable {
     /// Leading numeric price amount parsed from `price` for sorting, or `nil` when absent or non-numeric.
     /// For ranges such as `$45.00 – $85.00`, returns the lower bound (`45.00`).
     public var priceAmount: Decimal? {
-        guard let cleanPrice = sanitized()?.price else { return nil }
-        return Self.parsePriceAmount(cleanPrice)
+        guard let clean = sanitized(), let cleanPrice = clean.price else { return nil }
+        return Self.parsePriceAmount(cleanPrice, currency: clean.currency)
     }
 
-    /// Parses a leading non-negative price token from display text (supporting `$`, `£`, `€`,
-    /// ISO currency prefixes/suffixes, US/UK and European separators, and price ranges).
-    public static func parsePriceAmount(_ raw: String) -> Decimal? {
-        let chars = Array(raw)
-        guard let firstDigitIndex = chars.firstIndex(where: { $0.isASCII && $0.isNumber }) else {
-            return nil
-        }
-        // Reject negative numbers such as "-12.00" or "$-12.00".
-        var prevIndex = firstDigitIndex - 1
-        while prevIndex >= 0 && chars[prevIndex].isWhitespace {
-            prevIndex -= 1
-        }
-        if prevIndex >= 0 && (chars[prevIndex] == "-" || chars[prevIndex] == "−") {
+    private static let dotThousandsCurrencies: Set<String> = [
+        "EUR", "CHF", "DKK", "NOK", "SEK", "PLN", "CZK", "HUF", "RON",
+        "BRL", "ARS", "CLP", "COP", "IDR", "VND", "TRY",
+    ]
+
+    /// Parses a leading non-negative price token from display text (supporting `$`, `£`, `€`, `¥`,
+    /// full-width and Arabic-Indic digits, Swiss apostrophe separators, US/UK and European
+    /// separators, ISO currency prefixes/suffixes, and price ranges).
+    public static func parsePriceAmount(_ raw: String, currency: String? = nil) -> Decimal? {
+        // Normalize full-width characters, Arabic-Indic / Eastern Arabic-Indic digits and
+        // separators, and trim surrounding whitespace.
+        let normalizedRaw = Self.normalizeLocalizedDigitsAndPunctuation(raw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedRaw.isEmpty else { return nil }
+
+        // For price ranges such as "$45.00 – $85.00" or "$45.00 - $85.00", parse the leading bound.
+        let leadingSegment = Self.leadingRangeSegment(normalizedRaw)
+        guard !leadingSegment.isEmpty else { return nil }
+
+        // Reject any negative sign before or inside the currency prefix (e.g. "-12.00", "-$12.00", "$-12.00").
+        if leadingSegment.contains("-") || leadingSegment.contains("−") {
             return nil
         }
 
-        // Collect digits and valid internal separators (`.` `,` or space-before-3-digits).
+        // Strip a single optional leading currency prefix and/or trailing currency suffix.
+        let usesDotThousandsCurrency = Self.indicatesDotThousandsCurrency(leadingSegment, currency: currency)
+        let core = Self.stripLeadingAndTrailingCurrency(leadingSegment)
+        guard !core.isEmpty else { return nil }
+
+        // Every character in `core` must belong to the numeric token; reject partial matches
+        // such as "2 for $10", "12..99", or scientific notation "1e309".
+        let chars = Array(core)
         var token = ""
-        var index = firstDigitIndex
+        var index = 0
         while index < chars.count {
             let ch = chars[index]
             if ch.isASCII && ch.isNumber {
                 token.append(ch)
                 index += 1
             } else if ch == "." || ch == "," {
-                let nextIndex = index + 1
-                guard nextIndex < chars.count, chars[nextIndex].isASCII && chars[nextIndex].isNumber else {
-                    break
+                // Allow leading decimal (".99", ",99") or interior separator between digits.
+                let nextIsDigit = (index + 1 < chars.count) && chars[index + 1].isASCII && chars[index + 1].isNumber
+                guard nextIsDigit else { return nil }
+                if index > 0 {
+                    let prev = chars[index - 1]
+                    guard prev.isASCII && prev.isNumber else { return nil }
                 }
                 token.append(ch)
                 index += 1
-            } else if ch == " " || ch == "\u{00A0}" || ch == "\u{202F}" {
-                // Only treat a space as a thousands separator when followed by exactly 3 digits
-                // (not another digit after the 3rd).
-                if index + 3 < chars.count,
-                   chars[index + 1].isASCII && chars[index + 1].isNumber,
-                   chars[index + 2].isASCII && chars[index + 2].isNumber,
-                   chars[index + 3].isASCII && chars[index + 3].isNumber,
-                   (index + 4 >= chars.count || !(chars[index + 4].isASCII && chars[index + 4].isNumber)) {
-                    index += 1
-                    continue
-                }
-                break
+            } else if ch == "'" || ch == "’" || ch == " " || ch == "\u{00A0}" || ch == "\u{202F}" {
+                // Thousands grouping separator: must be preceded by a digit and followed by exactly 3 digits.
+                guard index > 0,
+                      chars[index - 1].isASCII && chars[index - 1].isNumber,
+                      index + 3 < chars.count,
+                      chars[index + 1].isASCII && chars[index + 1].isNumber,
+                      chars[index + 2].isASCII && chars[index + 2].isNumber,
+                      chars[index + 3].isASCII && chars[index + 3].isNumber,
+                      (index + 4 >= chars.count || !(chars[index + 4].isASCII && chars[index + 4].isNumber))
+                else { return nil }
+                index += 1
             } else {
-                break
+                return nil
             }
         }
 
         guard !token.isEmpty else { return nil }
+        if token.hasPrefix(".") || token.hasPrefix(",") {
+            token = "0" + token
+        }
 
         let dotCount = token.filter { $0 == "." }.count
         let commaCount = token.filter { $0 == "," }.count
@@ -151,6 +171,15 @@ public struct ProductSnapshot: Codable, Sendable, Equatable {
         } else if dotCount > 1 {
             guard Self.isValidGroupedInteger(Substring(token), separator: ".") else { return nil }
             normalized = token.replacingOccurrences(of: ".", with: "")
+        } else if dotCount == 1 {
+            let parts = token.split(separator: ".", maxSplits: 1)
+            if usesDotThousandsCurrency,
+               parts[0] != "0",
+               Self.isValidGroupedInteger(Substring(token), separator: ".") {
+                normalized = token.replacingOccurrences(of: ".", with: "")
+            } else {
+                normalized = token
+            }
         } else {
             normalized = token
         }
@@ -160,6 +189,86 @@ public struct ProductSnapshot: Codable, Sendable, Equatable {
               amount >= 0
         else { return nil }
         return amount
+    }
+
+    private static func normalizeLocalizedDigitsAndPunctuation(_ raw: String) -> String {
+        var out = String.UnicodeScalarView()
+        out.reserveCapacity(raw.unicodeScalars.count)
+        for scalar in raw.unicodeScalars {
+            switch scalar.value {
+            case 0xFF10...0xFF19: // Full-width 0-9
+                out.append(UnicodeScalar(0x30 + (scalar.value - 0xFF10))!)
+            case 0x0660...0x0669: // Arabic-Indic 0-9
+                out.append(UnicodeScalar(0x30 + (scalar.value - 0x0660))!)
+            case 0x06F0...0x06F9: // Eastern Arabic-Indic 0-9
+                out.append(UnicodeScalar(0x30 + (scalar.value - 0x06F0))!)
+            case 0xFF0E, 0x066B: // Full-width '.', Arabic decimal separator
+                out.append(".")
+            case 0xFF0C, 0x066C: // Full-width ',', Arabic thousands separator
+                out.append(",")
+            case 0xFF04: out.append("$")
+            case 0xFFE5: out.append("¥")
+            case 0xFFE1: out.append("£")
+            case 0xFFE6: out.append("₩")
+            case 0xFF0D: out.append("-")
+            case 0xFF07: out.append("'")
+            default:
+                out.append(scalar)
+            }
+        }
+        return String(out)
+    }
+
+    private static func leadingRangeSegment(_ text: String) -> String {
+        for separator in ["–", "—", " - ", " − ", " to "] {
+            if let range = text.range(of: separator) {
+                return String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return text
+    }
+
+    private static func indicatesDotThousandsCurrency(_ text: String, currency: String?) -> Bool {
+        if let code = currency?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           dotThousandsCurrencies.contains(code) {
+            return true
+        }
+        if text.contains("€") || text.contains("zł") || text.contains("R$") || text.contains("₫") || text.contains("₺") {
+            return true
+        }
+        let upper = text.uppercased()
+        return dotThousandsCurrencies.contains { code in
+            upper.hasPrefix(code + " ") || upper.hasSuffix(" " + code) || upper.hasPrefix(code + "\u{00A0}") || upper.hasSuffix("\u{00A0}" + code)
+        }
+    }
+
+    private static func stripLeadingAndTrailingCurrency(_ text: String) -> String {
+        var slice = Substring(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Strip leading ISO/regional prefix like "CA$", "US$", "A$", "NZ$", "HK$", "S$", "NT$", "R$", "CHF", "USD", "kr", or currency symbol.
+        let prefixPatterns = [
+            #"^(?:CA|US|AU|NZ|HK|SG|NT|MX|AR|CL|CO|A|S|R)\$\s*"#,
+            #"^[A-Za-z]{3}\s+"#,
+            #"^(?:kr|zł|Rp)\s*"#,
+            #"^\p{Sc}\s*"#,
+        ]
+        for pattern in prefixPatterns {
+            if let range = slice.range(of: pattern, options: .regularExpression) {
+                slice = String(slice[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        // Strip trailing currency symbol or 3-letter ISO code.
+        let suffixPatterns = [
+            #"\s*\p{Sc}$"#,
+            #"\s+(?:kr|zł|Rp|[A-Za-z]{3})$"#,
+        ]
+        for pattern in suffixPatterns {
+            if let range = slice.range(of: pattern, options: .regularExpression) {
+                slice = String(slice[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        return slice
     }
 
     private static func isValidGroupedInteger(_ slice: Substring, separator: Character) -> Bool {
