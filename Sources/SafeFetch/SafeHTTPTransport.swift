@@ -23,6 +23,7 @@ public enum SafeFetchError: Error, LocalizedError, Sendable, Equatable {
     case invalidResponse
     case networkFailure(String)
     case timedOut
+    case deliveryUnknown(String)
 
     public var errorDescription: String? {
         switch self {
@@ -48,6 +49,8 @@ public enum SafeFetchError: Error, LocalizedError, Sendable, Equatable {
             "The network request failed: \(detail)"
         case .timedOut:
             "The request timed out."
+        case .deliveryUnknown(let detail):
+            "The connection ended after sending the request (\(detail)). Check the destination channel before resending."
         }
     }
 }
@@ -198,6 +201,10 @@ package struct SafeHTTPHopRequest: Sendable {
     package let timeout: TimeInterval
     package let maximumBytes: Int64
     package let allowLoopback: Bool
+    package let method: String
+    package let contentType: String?
+    package let userAgent: String
+    package let body: Data?
 
     package init(
         url: URL,
@@ -206,7 +213,11 @@ package struct SafeHTTPHopRequest: Sendable {
         referer: String?,
         timeout: TimeInterval,
         maximumBytes: Int64,
-        allowLoopback: Bool
+        allowLoopback: Bool,
+        method: String = "GET",
+        contentType: String? = nil,
+        userAgent: String = "UniversalLikeButton/1.0",
+        body: Data? = nil
     ) {
         self.url = url
         self.resolvedAddresses = resolvedAddresses
@@ -215,6 +226,10 @@ package struct SafeHTTPHopRequest: Sendable {
         self.timeout = timeout
         self.maximumBytes = maximumBytes
         self.allowLoopback = allowLoopback
+        self.method = method
+        self.contentType = contentType
+        self.userAgent = userAgent
+        self.body = body
     }
 }
 
@@ -789,7 +804,12 @@ package enum DarwinPinnedTransport {
             self.continuation = continuation
 
             let work = DispatchWorkItem { [weak self] in
-                self?.fail(with: SafeFetchError.timedOut)
+                guard let self else { return }
+                if self.didSendRequest && self.request.method != "GET" {
+                    self.fail(with: SafeFetchError.deliveryUnknown("request timed out after transmission"))
+                } else {
+                    self.fail(with: SafeFetchError.timedOut)
+                }
             }
             timeoutWorkItem = work
             queue.asyncAfter(deadline: deadline, execute: work)
@@ -825,6 +845,8 @@ package enum DarwinPinnedTransport {
             case .failed(let error):
                 if !didSendRequest {
                     fail(with: ConnectionEstablishFailure(underlying: SafeFetchError.networkFailure(error.localizedDescription)))
+                } else if request.method != "GET" {
+                    fail(with: SafeFetchError.deliveryUnknown(error.localizedDescription))
                 } else {
                     fail(with: SafeFetchError.networkFailure(error.localizedDescription))
                 }
@@ -839,9 +861,9 @@ package enum DarwinPinnedTransport {
 
         private func sendHTTPRequest() {
             var lines = [
-                "GET \(requestTarget) HTTP/1.1",
+                "\(request.method) \(requestTarget) HTTP/1.1",
                 "Host: \(hostHeader)",
-                "User-Agent: UniversalLikeButton/1.0",
+                "User-Agent: \(request.userAgent)",
                 "Connection: close",
             ]
             if request.acceptEncodingIdentity {
@@ -850,11 +872,24 @@ package enum DarwinPinnedTransport {
             if let referer = request.referer, !referer.isEmpty {
                 lines.append("Referer: \(referer)")
             }
-            let payload = Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8)
+            if let contentType = request.contentType, !contentType.isEmpty {
+                lines.append("Content-Type: \(contentType)")
+            }
+            if let body = request.body {
+                lines.append("Content-Length: \(body.count)")
+            }
+            var payload = Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8)
+            if let body = request.body {
+                payload.append(body)
+            }
             connection.send(content: payload, completion: .contentProcessed { [weak self] error in
                 guard let self, !self.didFinish else { return }
                 if let error {
-                    self.fail(with: SafeFetchError.networkFailure(error.localizedDescription))
+                    if self.request.method != "GET" {
+                        self.fail(with: SafeFetchError.deliveryUnknown(error.localizedDescription))
+                    } else {
+                        self.fail(with: SafeFetchError.networkFailure(error.localizedDescription))
+                    }
                     return
                 }
                 self.receiveNext()

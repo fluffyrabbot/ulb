@@ -21,6 +21,8 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var captureBar: CaptureBarConfiguration = .default
     package var notesClipboardOrigin: Bool = false
     package var linkIndexingEnabled: Bool = false
+    package var discordWebhooks: [DiscordWebhookDestination] = []
+    package var reactionWebhookBindings: [String: UUID] = [:]
 
     private var unknownFields: [String: JSONValue] = [:]
 
@@ -29,6 +31,7 @@ package struct HostSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version, storeDirectory, storeDirectoryBookmark, symbolStyle, recordsExternalReactions
         case excludedExternalReactions, countsPostsSeen, captureBar, notesClipboardOrigin, linkIndexingEnabled
+        case discordWebhooks, reactionWebhookBindings
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -46,6 +49,12 @@ package struct HostSettings: Codable, Equatable, Sendable {
         try captureBar.encode(to: captureEncoder)
         try fields.encode(notesClipboardOrigin, forKey: .notesClipboardOrigin)
         try fields.encode(linkIndexingEnabled, forKey: .linkIndexingEnabled)
+        if !discordWebhooks.isEmpty {
+            try fields.encode(discordWebhooks, forKey: .discordWebhooks)
+        }
+        if !reactionWebhookBindings.isEmpty {
+            try fields.encode(reactionWebhookBindings, forKey: .reactionWebhookBindings)
+        }
     }
 
     package init() {}
@@ -70,6 +79,48 @@ package struct HostSettings: Codable, Equatable, Sendable {
         captureBar = (try? container.decodeIfPresent(CaptureBarConfiguration.self, forKey: .captureBar)) ?? .default
         notesClipboardOrigin = try container.decodeIfPresent(Bool.self, forKey: .notesClipboardOrigin) ?? false
         linkIndexingEnabled = try container.decodeIfPresent(Bool.self, forKey: .linkIndexingEnabled) ?? false
+        discordWebhooks = (try? container.decodeIfPresent([DiscordWebhookDestination].self, forKey: .discordWebhooks)) ?? []
+        reactionWebhookBindings = (try? container.decodeIfPresent([String: UUID].self, forKey: .reactionWebhookBindings)) ?? [:]
+    }
+
+    /// Resolves the bound webhook destination strictly for `(storeDirectory, reactionID)`,
+    /// returning `nil` for other stores or unbound/external reactions.
+    package func webhookDestination(for reaction: Reaction, in storeDirectory: URL) -> DiscordWebhookDestination? {
+        guard !reaction.isExternal else { return nil }
+        let key = StoreScopedReactionKey.make(storeDirectory: storeDirectory, reactionID: reaction.id).storageKey
+        guard let destinationID = reactionWebhookBindings[key] else { return nil }
+        return discordWebhooks.first { $0.id == destinationID }
+    }
+
+    /// Binds or clears a personal button reaction to a configured webhook destination for `storeDirectory`.
+    /// External-reaction folders (`Given Elsewhere`) cannot be bound.
+    @discardableResult
+    package mutating func setWebhookBinding(
+        _ destinationID: UUID?,
+        for reaction: Reaction,
+        in storeDirectory: URL
+    ) -> Bool {
+        guard !reaction.isExternal else { return false }
+        let key = StoreScopedReactionKey.make(storeDirectory: storeDirectory, reactionID: reaction.id).storageKey
+        if let destinationID {
+            guard discordWebhooks.contains(where: { $0.id == destinationID }) else { return false }
+            reactionWebhookBindings[key] = destinationID
+        } else {
+            reactionWebhookBindings.removeValue(forKey: key)
+        }
+        return true
+    }
+
+    /// Clears any binding for `reactionID` inside `storeDirectory` (called when a reaction is deleted or replaced).
+    package mutating func clearWebhookBinding(for reactionID: ReactionID, in storeDirectory: URL) {
+        let key = StoreScopedReactionKey.make(storeDirectory: storeDirectory, reactionID: reactionID).storageKey
+        reactionWebhookBindings.removeValue(forKey: key)
+    }
+
+    /// Removes `destinationID` and every store-scoped reaction binding referencing it.
+    package mutating func removeWebhookDestination(id destinationID: UUID) {
+        discordWebhooks.removeAll { $0.id == destinationID }
+        reactionWebhookBindings = reactionWebhookBindings.filter { $0.value != destinationID }
     }
 
     package var recordingChoice: RecordingChoice {

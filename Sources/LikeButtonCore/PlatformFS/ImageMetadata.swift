@@ -9,7 +9,7 @@ import Foundation
 /// `SOI`/`APP0` for JPEG) so recovery reads only a bounded 64 KB file prefix even on large
 /// images, and is consulted only when platform extended attributes are absent (for example
 /// after copying a store through Dropbox, Google Drive, OneDrive, Git, or removable media).
-enum ImageMetadata {
+public enum ImageMetadata {
     static let pngKeyword = Data("com.memorysynchub.universal-like-button.record".utf8)
     static let jpegPrefix = Data("ULB1:".utf8)
     static let maximumPayloadBytes = 60 * 1024
@@ -19,6 +19,19 @@ enum ImageMetadata {
     private static let pngIHDRType: [UInt8] = [0x49, 0x48, 0x44, 0x52] // "IHDR"
     private static let pngITXtType: [UInt8] = [0x69, 0x54, 0x58, 0x74] // "iTXt"
     private static let pngIENDType: [UInt8] = [0x49, 0x45, 0x4E, 0x44] // "IEND"
+
+    /// Losslessly removes any embedded ULB provenance metadata (`iTXt` chunk in PNG or
+    /// `ULB1:` `COM` segment in JPEG) without re-encoding image pixels. Leaves all other
+    /// container metadata (such as ICC color profiles) and other formats untouched.
+    public static func strippingULBRecord(from data: Data) -> Data {
+        if data.count >= 33, data.starts(with: pngSignature) {
+            return stripPNG(from: data) ?? data
+        }
+        if data.count >= 4, data[data.startIndex] == 0xFF, data[data.startIndex + 1] == 0xD8 {
+            return stripJPEG(from: data) ?? data
+        }
+        return data
+    }
 
     /// Embeds `record` losslessly into `data` when `typeIdentifier` and binary framing match
     /// a valid PNG or JPEG container. Returns `data` unchanged for other formats, oversized
@@ -151,6 +164,43 @@ enum ImageMetadata {
         return nil
     }
 
+    private static func stripPNG(from data: Data) -> Data? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 33,
+              Array(bytes[0..<8]) == pngSignature,
+              readBigEndianUInt32(bytes, at: 8) == 13,
+              Array(bytes[12..<16]) == pngIHDRType
+        else { return nil }
+
+        var output = Data()
+        output.reserveCapacity(bytes.count)
+        output.append(contentsOf: bytes[0..<33])
+        var offset = 33
+        var removedAny = false
+
+        while offset + 12 <= bytes.count {
+            let lengthU32 = readBigEndianUInt32(bytes, at: offset)
+            guard let length = Int(exactly: lengthU32), length >= 0, offset + 12 + length <= bytes.count else {
+                return nil
+            }
+            let chunkEnd = offset + 12 + length
+            let type = Array(bytes[(offset + 4)..<(offset + 8)])
+            if type == pngITXtType, isULBKeywordChunk(bytes, dataStart: offset + 8, length: length) {
+                removedAny = true
+            } else {
+                output.append(contentsOf: bytes[offset..<chunkEnd])
+            }
+            offset = chunkEnd
+            if type == pngIENDType {
+                if offset < bytes.count {
+                    output.append(contentsOf: bytes[offset..<bytes.count])
+                }
+                break
+            }
+        }
+        return removedAny ? output : data
+    }
+
     private static func isULBKeywordChunk(_ bytes: [UInt8], dataStart: Int, length: Int) -> Bool {
         guard length > pngKeyword.count else { return false }
         for index in 0..<pngKeyword.count {
@@ -250,6 +300,60 @@ enum ImageMetadata {
             offset += segLength
         }
         return nil
+    }
+
+    private static func stripJPEG(from data: Data) -> Data? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return nil }
+
+        var output = Data()
+        output.reserveCapacity(bytes.count)
+        output.append(contentsOf: bytes[0..<2])
+        var offset = 2
+        var removedAny = false
+
+        while offset < bytes.count {
+            let segmentStart = offset
+            guard bytes[offset] == 0xFF else {
+                output.append(contentsOf: bytes[offset..<bytes.count])
+                break
+            }
+            while offset < bytes.count, bytes[offset] == 0xFF { offset += 1 }
+            guard offset < bytes.count else {
+                output.append(contentsOf: bytes[segmentStart..<bytes.count])
+                break
+            }
+            let marker = bytes[offset]
+            offset += 1
+
+            // Start of Scan (0xDA) or End of Image (0xD9): copy rest verbatim.
+            if marker == 0xDA || marker == 0xD9 {
+                output.append(contentsOf: bytes[segmentStart..<bytes.count])
+                break
+            }
+            // Standalone markers without length field.
+            if (0xD0...0xD8).contains(marker) || marker == 0x01 {
+                output.append(contentsOf: bytes[segmentStart..<offset])
+                continue
+            }
+            guard offset + 2 <= bytes.count else { return nil }
+            let segLength = Int(readBigEndianUInt16(bytes, at: offset))
+            guard segLength >= 2, offset + segLength <= bytes.count else { return nil }
+            let bodyStart = offset + 2
+            let bodyLength = segLength - 2
+            let segmentEnd = offset + segLength
+
+            if marker == 0xFE,
+               bodyLength >= jpegPrefix.count,
+               Array(bytes[bodyStart..<(bodyStart + jpegPrefix.count)]) == [UInt8](jpegPrefix)
+            {
+                removedAny = true
+            } else {
+                output.append(contentsOf: bytes[segmentStart..<segmentEnd])
+            }
+            offset = segmentEnd
+        }
+        return removedAny ? output : data
     }
 
     // MARK: - Binary Helpers & IEEE CRC-32
