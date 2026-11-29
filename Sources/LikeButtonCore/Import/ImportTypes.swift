@@ -8,6 +8,7 @@ public enum ArchiveImportFormat: String, CaseIterable, Sendable, Identifiable {
     case xLikesJS
     case githubStarsJSON
     case blueskyLikesJSON
+    case discordArchiveJSON
 
     public var id: String { rawValue }
 
@@ -17,6 +18,7 @@ public enum ArchiveImportFormat: String, CaseIterable, Sendable, Identifiable {
         case .xLikesJS: "X Likes Archive (like.js)"
         case .githubStarsJSON: "GitHub Stars (JSON)"
         case .blueskyLikesJSON: "Bluesky Likes (JSON)"
+        case .discordArchiveJSON: "Discord Channel Export (JSON/CSV)"
         }
     }
 
@@ -26,7 +28,13 @@ public enum ArchiveImportFormat: String, CaseIterable, Sendable, Identifiable {
         case .xLikesJS: ["js", "json"]
         case .githubStarsJSON: ["json"]
         case .blueskyLikesJSON: ["json"]
+        case .discordArchiveJSON: ["json", "csv"]
         }
+    }
+
+    /// Whether the user may select an archive directory (such as a Discord Data Package channel folder).
+    public var acceptsDirectories: Bool {
+        self == .discordArchiveJSON
     }
 }
 
@@ -45,8 +53,7 @@ public enum ArchiveImportError: Error, LocalizedError, Equatable {
     }
 }
 
-/// One entry read from an archive: a web page, and, for an entry that records a
-/// reaction given on a site, that reaction and what it was given to.
+/// One entry read from an archive: a web page, text message, or reaction given on a site.
 public struct ImportedEntry: Sendable, Equatable {
     /// A reaction given on a site, and what it was given to as the site's own reader
     /// of addresses names it (see `ExternalReaction.subject(at:)`).
@@ -56,17 +63,37 @@ public struct ImportedEntry: Sendable, Equatable {
     }
 
     public let external: External?
-    public let url: URL
+    /// Primary web address of the item, or `nil` for pure text entries lacking a verified permalink.
+    public let url: URL?
+    /// Optional origin page URL (for example, a canonical Discord message permalink for a link-only message).
+    public let pageURL: URL?
+    /// Optional deterministic key for non-external entries (for example, `discord:<channel>/<message>`).
+    public let deduplicationKey: String?
     public let title: String?
-    /// The words of a post, which the item keeps in place of its address.
+    /// The words of a post or message, saved as `.txt` when non-empty.
     public let text: String?
     public let captureDate: Date
-    /// The address as it is compared with those already saved.
-    public let canonicalURL: String
+    /// The canonicalized address as it is compared with those already saved, or `nil` when `url == nil`.
+    public let canonicalURL: String?
 
-    /// A bookmark: a web page with no reaction on a site.
-    public init(url: URL, title: String? = nil, text: String? = nil, captureDate: Date) {
-        self.init(external: nil, url: url, title: title, text: text, captureDate: captureDate)
+    /// A bookmark or archived message with no external site reaction.
+    public init(
+        url: URL?,
+        pageURL: URL? = nil,
+        deduplicationKey: String? = nil,
+        title: String? = nil,
+        text: String? = nil,
+        captureDate: Date
+    ) {
+        self.init(
+            external: nil,
+            url: url,
+            pageURL: pageURL,
+            deduplicationKey: deduplicationKey,
+            title: title,
+            text: text,
+            captureDate: captureDate
+        )
     }
 
     /// A reaction given on a site to what is at `address`; nil when the address is
@@ -75,17 +102,32 @@ public struct ImportedEntry: Sendable, Equatable {
         guard WebURL(address) != nil, let subject = reaction.subject(at: address) else { return nil }
         self.init(
             external: External(reaction: reaction, subject: subject),
-            url: subject.address, title: title, text: text, captureDate: captureDate
+            url: subject.address,
+            pageURL: nil,
+            deduplicationKey: nil,
+            title: title,
+            text: text,
+            captureDate: captureDate
         )
     }
 
-    private init(external: External?, url: URL, title: String?, text: String?, captureDate: Date) {
+    private init(
+        external: External?,
+        url: URL?,
+        pageURL: URL?,
+        deduplicationKey: String?,
+        title: String?,
+        text: String?,
+        captureDate: Date
+    ) {
         self.external = external
         self.url = url
+        self.pageURL = pageURL
+        self.deduplicationKey = deduplicationKey
         self.title = title?.components(separatedBy: .controlCharacters).joined(separator: " ")
         self.text = text?.components(separatedBy: CharacterSet.controlCharacters.subtracting(.newlines)).joined(separator: " ")
         self.captureDate = captureDate
-        self.canonicalURL = ImportDeduplicator.canonicalURLString(for: url)
+        self.canonicalURL = url.map(ImportDeduplicator.canonicalURLString(for:))
     }
 }
 
@@ -94,10 +136,21 @@ public struct ImportedEntry: Sendable, Equatable {
 public struct ParsedArchive: Sendable, Equatable {
     public var entries: [ImportedEntry]
     public var leftOutCount: Int
+    /// Optional suggested destination folder name inferred from the archive (such as a channel name).
+    public var suggestedFolderName: String?
+    /// Optional provenance notice distinguishing archive producers (for example, Data Package vs. channel export).
+    public var sourceNotice: String?
 
-    public init(entries: [ImportedEntry] = [], leftOutCount: Int = 0) {
+    public init(
+        entries: [ImportedEntry] = [],
+        leftOutCount: Int = 0,
+        suggestedFolderName: String? = nil,
+        sourceNotice: String? = nil
+    ) {
         self.entries = entries
         self.leftOutCount = leftOutCount
+        self.suggestedFolderName = suggestedFolderName
+        self.sourceNotice = sourceNotice
     }
 }
 
@@ -105,8 +158,15 @@ public struct ParsedArchive: Sendable, Equatable {
 public struct ImportReport: Sendable, Equatable {
     /// An entry that could not be saved, and why.
     public struct Failure: Sendable, Equatable {
-        public let url: URL
+        public let url: URL?
+        public let label: String
         public let reason: String
+
+        public init(url: URL?, label: String? = nil, reason: String) {
+            self.url = url
+            self.label = label ?? url?.absoluteString ?? "entry"
+            self.reason = reason
+        }
     }
 
     /// The archive's entries, not counting those left out.

@@ -11,6 +11,7 @@ public struct ImportDeduplicator: Sendable {
 
     private var seenExternalKeys: [ExternalReaction: Set<String>] = [:]
     private var seenCanonicalURLs: Set<String> = []
+    private var seenDeduplicationKeys: Set<String> = []
 
     public init(store: ItemStore) throws {
         for item in try store.items() {
@@ -23,13 +24,20 @@ public struct ImportDeduplicator: Sendable {
 
     private mutating func recordURLs(from item: Item) {
         if case .link(let url) = item.payload {
-            seenCanonicalURLs.insert(Self.canonicalURLString(for: url))
+            record(url: url)
         }
         if let pageURL = item.provenance.pageURL {
-            seenCanonicalURLs.insert(Self.canonicalURLString(for: pageURL))
+            record(url: pageURL)
         }
         if let sourceURL = item.provenance.sourceURL {
-            seenCanonicalURLs.insert(Self.canonicalURLString(for: sourceURL))
+            record(url: sourceURL)
+        }
+    }
+
+    private mutating func record(url: URL) {
+        seenCanonicalURLs.insert(Self.canonicalURLString(for: url))
+        if let message = DiscordAddress.message(from: url) {
+            seenDeduplicationKeys.insert("discord:\(message.subjectKey)")
         }
     }
 
@@ -42,21 +50,48 @@ public struct ImportDeduplicator: Sendable {
             }
             return false
         }
-        return seenCanonicalURLs.contains(entry.canonicalURL)
+        if let key = entry.deduplicationKey, seenDeduplicationKeys.contains(key) {
+            return true
+        }
+        if let pageURL = entry.pageURL {
+            if seenCanonicalURLs.contains(Self.canonicalURLString(for: pageURL)) {
+                return true
+            }
+            if let message = DiscordAddress.message(from: pageURL),
+               seenDeduplicationKeys.contains("discord:\(message.subjectKey)")
+            {
+                return true
+            }
+        }
+        if let canonicalURL = entry.canonicalURL {
+            return seenCanonicalURLs.contains(canonicalURL)
+        }
+        return false
     }
 
     public mutating func markImported(_ entry: ImportedEntry) {
         if let external = entry.external {
             seenExternalKeys[external.reaction, default: []].insert(external.subject.key)
         } else {
-            seenCanonicalURLs.insert(entry.canonicalURL)
+            if let key = entry.deduplicationKey {
+                seenDeduplicationKeys.insert(key)
+            }
+            if let pageURL = entry.pageURL {
+                record(url: pageURL)
+            }
+            if let url = entry.url {
+                record(url: url)
+            }
         }
     }
 
-    /// Canonicalizes HTTP(S) URLs for deduplication: lowercases scheme & host, strips leading `www.`,
-    /// removes tracking query parameters (`utm_*`, `fbclid`, etc.), sorts remaining query items,
-    /// and removes trailing slashes on non-root paths.
+    /// Canonicalizes HTTP(S) URLs for deduplication: normalizes Discord message hosts, lowercases
+    /// scheme & host, strips leading `www.`, removes tracking query parameters (`utm_*`, `fbclid`,
+    /// etc.), sorts remaining query items, and removes trailing slashes on non-root paths.
     public static func canonicalURLString(for url: URL) -> String {
+        if let message = DiscordAddress.message(from: url) {
+            return message.canonicalURL.absoluteString
+        }
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",

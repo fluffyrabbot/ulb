@@ -180,6 +180,36 @@ import LikeButtonCore
         #expect(controller.isExporting == false)
     }
 
+    @Test func discordPackageDirectoryImportsIntoExplicitTargetReactionWithSourceNotice() throws {
+        let temporary = try TemporaryStore()
+        let channelDir = temporary.directory.appending(path: "c23456789012345678", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: channelDir, withIntermediateDirectories: true)
+        try Data(#"{"id":"234567890123456789","type":"GUILD_TEXT","name":"inspo","guild":{"id":"123456789012345678"}}"#.utf8)
+            .write(to: channelDir.appending(path: "channel.json"))
+        try Data(#"[{"ID":"345678901234567890","Timestamp":"2026-11-10 09:00:00","Contents":"Keep this UI pattern","Attachments":""}]"#.utf8)
+            .write(to: channelDir.appending(path: "messages.json"))
+
+        let love = Reaction.standard[1]
+        let controller = ArchiveSettingsController(store: temporary.store)
+        controller.selectedTargetReactionID = love.id
+        controller.selectFile(channelDir)
+
+        #expect(controller.selectedFormat == .discordArchiveJSON)
+        #expect(controller.previewSourceNotice == DiscordArchiveParser.dataPackageNotice)
+        #expect(controller.previewReport?.importedCount == 1)
+
+        controller.runImport()
+        #expect(controller.lastImportReport?.importedCount == 1)
+        let items = try temporary.store.items()
+        #expect(items.count == 1)
+        #expect(items[0].reactionIdentifier == love.id)
+        if case .text(let savedText) = items[0].payload {
+            #expect(savedText == "Keep this UI pattern")
+        } else {
+            Issue.record("Expected .text item from Discord Data Package import.")
+        }
+    }
+
     private func waitUntil(condition: @escaping @MainActor () async -> Bool) async throws {
         for _ in 0..<50 {
             if await condition() { return }

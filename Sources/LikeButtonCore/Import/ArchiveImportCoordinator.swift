@@ -8,20 +8,51 @@ import Foundation
 public struct ArchiveImportCoordinator: Sendable {
     public init() {}
 
-    /// - Parameter dryRun: counts what would be saved without mutating disk state.
-    public func run(_ archive: ParsedArchive, in store: ItemStore, dryRun: Bool = false) throws -> ImportReport {
+    /// - Parameters:
+    ///   - archive: parsed entries to import.
+    ///   - store: destination store.
+    ///   - targetReactionID: optional explicit non-external reaction destination; defaults to the
+    ///     store's first non-external reaction when `nil`.
+    ///   - dryRun: counts what would be saved without mutating disk state.
+    public func run(
+        _ archive: ParsedArchive,
+        in store: ItemStore,
+        targetReactionID: ReactionID? = nil,
+        dryRun: Bool = false
+    ) throws -> ImportReport {
         guard archive.entries.count <= ArchiveImporter.maximumRecords else { throw ArchiveImportError.malformedArchive("Too many records.") }
         var deduplicator = try ImportDeduplicator(store: store)
         var report = ImportReport(totalCandidates: archive.entries.count, leftOutCount: archive.leftOutCount)
         let currentReactions = dryRun
             ? (store.reactionsIfPrepared() ?? Reaction.standard)
             : try store.prepareReactions()
-        let bookmarkReaction = currentReactions.first { !$0.isExternal }
+        let bookmarkReaction: Reaction? = if let targetReactionID {
+            currentReactions.first { !$0.isExternal && $0.id == targetReactionID }
+        } else {
+            currentReactions.first { !$0.isExternal }
+        }
         var externalState: [ExternalReaction: (reaction: Reaction, keys: Set<String>)] = [:]
 
         for entry in archive.entries {
-            guard WebURL(entry.url) != nil, entry.url.absoluteString.utf8.count <= LinkFile.maximumURLByteLength,
-                  abs(entry.captureDate.timeIntervalSince1970) < 9e15 else { report.leftOutCount += 1; continue }
+            let trimmedText = entry.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasText = trimmedText.map { !$0.isEmpty } ?? false
+            let hasValidURL: Bool = if let url = entry.url {
+                WebURL(url) != nil
+                    && url.absoluteString.utf8.count <= LinkFile.maximumURLByteLength
+                    && !DiscordAddress.containsSignedAttachmentToken(url)
+            } else {
+                false
+            }
+            if entry.url != nil && !hasValidURL {
+                report.leftOutCount += 1
+                continue
+            }
+            guard (hasValidURL || hasText),
+                  abs(entry.captureDate.timeIntervalSince1970) < 9e15
+            else {
+                report.leftOutCount += 1
+                continue
+            }
             if deduplicator.isDuplicate(entry) {
                 report.skippedDuplicateCount += 1
                 continue
@@ -48,7 +79,11 @@ public struct ArchiveImportCoordinator: Sendable {
                     report.importedItemIDs += saved.map(\.id)
                 }
             } catch {
-                report.failures.append(ImportReport.Failure(url: entry.url, reason: error.localizedDescription))
+                report.failures.append(ImportReport.Failure(
+                    url: entry.url,
+                    label: entry.title ?? entry.url?.absoluteString ?? "entry",
+                    reason: error.localizedDescription
+                ))
             }
         }
         return report
@@ -85,8 +120,28 @@ public struct ArchiveImportCoordinator: Sendable {
             }
         }
         guard let bookmarkReaction else { throw ArchiveImportError.noReactionsInStore }
+        let safePageURL = (entry.pageURL ?? entry.url).map(DiscordAddress.sanitizingProvenanceURL)
+        let safeSourceURL = entry.url.map(DiscordAddress.sanitizingProvenanceURL)
+        let capture: Capture
+        if let text = entry.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            capture = Capture(
+                content: .text(text),
+                sourceURL: safeSourceURL,
+                title: entry.title,
+                pageURL: safePageURL
+            )
+        } else if let url = entry.url {
+            capture = Capture(
+                content: .link(url),
+                sourceURL: safeSourceURL,
+                title: entry.title,
+                pageURL: entry.pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+            )
+        } else {
+            throw ArchiveImportError.malformedArchive("Entry has neither URL nor text.")
+        }
         return [try store.itemRepository.save(
-            Capture(content: .link(entry.url), title: entry.title),
+            capture,
             reaction: bookmarkReaction,
             verifiedReaction: bookmarkReaction,
             method: .archiveImport,

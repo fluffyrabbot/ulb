@@ -42,9 +42,17 @@ struct ArchiveSettingsView: View {
                         Text(format.title).tag(format)
                     }
                 }
+                if controller.selectedFormat == .bookmarksHTML || controller.selectedFormat == .discordArchiveJSON {
+                    Picker("Destination", selection: $controller.selectedTargetReactionID) {
+                        Text("Default reaction").tag(Optional<ReactionID>.none)
+                        ForEach(controller.availableDestinationReactions, id: \.id) { reaction in
+                            Text(reaction.title).tag(Optional(reaction.id))
+                        }
+                    }
+                }
                 LabeledContent {
                     HStack(spacing: 8) {
-                        Button("Choose File…") {
+                        Button(controller.selectedFormat.acceptsDirectories ? "Choose File or Folder…" : "Choose File…") {
                             chooseArchiveFile()
                         }
                         .disabled(controller.isImporting)
@@ -54,7 +62,7 @@ struct ArchiveSettingsView: View {
                         .disabled(controller.selectedFileURL == nil || controller.isImporting)
                     }
                 } label: {
-                    Text("Source file")
+                    Text(controller.selectedFormat.acceptsDirectories ? "Source file or folder" : "Source file")
                     Text(controller.selectedFileURL?.lastPathComponent ?? "No file chosen")
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -62,6 +70,12 @@ struct ArchiveSettingsView: View {
                 }
                 if let preview = controller.previewSummary {
                     Text(preview)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let notice = controller.previewSourceNotice {
+                    Text(notice)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -194,7 +208,7 @@ struct ArchiveSettingsView: View {
     private func chooseArchiveFile() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
-        panel.canChooseDirectories = false
+        panel.canChooseDirectories = controller.selectedFormat.acceptsDirectories
         panel.allowsMultipleSelection = false
         let types = controller.selectedFormat.acceptedExtensions.compactMap { UTType(filenameExtension: $0) }
         if !types.isEmpty {

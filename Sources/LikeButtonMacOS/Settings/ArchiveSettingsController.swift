@@ -29,11 +29,19 @@ final class ArchiveSettingsController {
 
     var store: ItemStore { storeProvider() }
     var selectedFormat: ArchiveImportFormat = .bookmarksHTML
+    var selectedTargetReactionID: ReactionID?
     var selectedFileURL: URL?
     var previewReport: ImportReport?
+    var previewSourceNotice: String?
     var lastImportReport: ImportReport?
     var lastError: String?
     var isImporting = false
+
+    /// Non-external button reactions available as explicit destinations for bookmark and Discord imports.
+    var availableDestinationReactions: [Reaction] {
+        let existing = store.reactions()
+        return (existing.isEmpty ? Reaction.standard : existing).filter { !$0.isExternal }
+    }
 
     var exportDestinationURL: URL?
     var copyMediaOnExport = true
@@ -176,7 +184,7 @@ final class ArchiveSettingsController {
             summary += ". " + leftOut
         }
         if let failure = report.failures.first {
-            summary += ". \(failure.url.absoluteString) was not saved: \(failure.reason)"
+            summary += ". \(failure.label) was not saved: \(failure.reason)"
         }
         return summary
     }
@@ -217,16 +225,21 @@ final class ArchiveSettingsController {
     func selectFile(_ url: URL) {
         lastError = nil
         lastImportReport = nil
+        previewSourceNotice = nil
         selectedFileURL = url
         do {
-            let data = try ArchiveImporter.readFile(url)
-            if let detected = ArchiveImporter.detectFormat(fileName: url.lastPathComponent, data: data) {
-                selectedFormat = detected
-            }
-            let archive = try ArchiveImporter.parse(data, format: selectedFormat)
-            previewReport = try ArchiveImportCoordinator().run(archive, in: store, dryRun: true)
+            let (detected, archive) = try ArchiveImporter.load(from: url, preferredFormat: selectedFormat)
+            selectedFormat = detected
+            previewSourceNotice = archive.sourceNotice
+            previewReport = try ArchiveImportCoordinator().run(
+                archive,
+                in: store,
+                targetReactionID: selectedTargetReactionID,
+                dryRun: true
+            )
         } catch {
             previewReport = nil
+            previewSourceNotice = nil
             lastError = error.localizedDescription
         }
     }
@@ -244,10 +257,15 @@ final class ArchiveSettingsController {
             onResumeWatcher(shouldFlushWatcher)
         }
         do {
-            let data = try ArchiveImporter.readFile(url)
-            let archive = try ArchiveImporter.parse(data, format: selectedFormat)
-            lastImportReport = try ArchiveImportCoordinator().run(archive, in: store)
+            let (detected, archive) = try ArchiveImporter.load(from: url, preferredFormat: selectedFormat)
+            selectedFormat = detected
+            lastImportReport = try ArchiveImportCoordinator().run(
+                archive,
+                in: store,
+                targetReactionID: selectedTargetReactionID
+            )
             previewReport = nil
+            previewSourceNotice = nil
             shouldFlushWatcher = false
             onDidImport()
         } catch {

@@ -38,7 +38,7 @@ import Testing
         #expect(xEntries.count == 1)
         #expect(xEntries[0].external?.reaction == .likeOnX)
         #expect(xEntries[0].external?.subject.key == "1234567890")
-        #expect(xEntries[0].url.absoluteString == "https://x.com/user/status/1234567890")
+        #expect(xEntries[0].url?.absoluteString == "https://x.com/user/status/1234567890")
         // A number given before X numbered posts by time says no date.
         #expect(xEntries[0].captureDate == start)
         #expect(xEntries[0].text == "Local-first archives outlive platforms.")
@@ -219,7 +219,7 @@ import Testing
             ]
             """
         let starArchive = try GitHubStarsParser.parse(Data(stars.utf8))
-        #expect(starArchive.entries.map(\.url.absoluteString) == ["https://github.com/apple/swift"])
+        #expect(starArchive.entries.compactMap(\.url?.absoluteString) == ["https://github.com/apple/swift"])
         #expect(starArchive.leftOutCount == 2)
 
         let likes = """
@@ -252,7 +252,7 @@ import Testing
 
         let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
         #expect(report.importedCount == 0)
-        #expect(report.failures.map(\.url.absoluteString) == ["https://example.com/page"])
+        #expect(report.failures.compactMap(\.url?.absoluteString) == ["https://example.com/page"])
         #expect(report.failures.first?.reason.isEmpty == false)
     }
 }

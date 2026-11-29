@@ -11,11 +11,11 @@ public enum ArchiveImporter: Sendable {
         try VerifiedPath.data(url, limit: maximumBytes)
     }
 
-    fileprivate static func checkSize(_ data: Data) throws {
+    static func checkSize(_ data: Data) throws {
         guard data.count <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
     }
 
-    fileprivate static func checkRecords(_ count: Int) throws {
+    static func checkRecords(_ count: Int) throws {
         guard count <= maximumRecords else { throw ArchiveImportError.malformedArchive("Too many records.") }
     }
 
@@ -48,9 +48,30 @@ public enum ArchiveImporter: Sendable {
         return depth == 0 && !quoted
     }
 
-    fileprivate static func json(_ data: Data) throws -> Any {
+    static func json(_ data: Data) throws -> Any {
         guard validJSONStructure(data) else { throw ArchiveImportError.malformedArchive("Invalid or excessive JSON nesting or size.") }
         return try JSONSerialization.jsonObject(with: data)
+    }
+
+    /// Loads an archive from a file or (for Discord Data Packages) a channel directory,
+    /// returning the resolved format and parsed entries.
+    public static func load(
+        from url: URL,
+        preferredFormat: ArchiveImportFormat? = nil,
+        defaultDate: Date = Date()
+    ) throws -> (format: ArchiveImportFormat, archive: ParsedArchive) {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory),
+           isDirectory.boolValue
+        {
+            return (.discordArchiveJSON, try DiscordArchiveParser.load(from: url, defaultDate: defaultDate))
+        }
+        let data = try readFile(url)
+        let format = detectFormat(fileName: url.lastPathComponent, data: data) ?? preferredFormat ?? .bookmarksHTML
+        if format == .discordArchiveJSON {
+            return (.discordArchiveJSON, try DiscordArchiveParser.load(from: url, defaultDate: defaultDate))
+        }
+        return (format, try parse(data, format: format, defaultDate: defaultDate))
     }
 
     /// - Parameter defaultDate: the date of an entry whose record gives none.
@@ -68,6 +89,8 @@ public enum ArchiveImporter: Sendable {
             try GitHubStarsParser.parse(data, defaultDate: defaultDate)
         case .blueskyLikesJSON:
             try BlueskyLikesParser.parse(data, defaultDate: defaultDate)
+        case .discordArchiveJSON:
+            try DiscordArchiveParser.parse(data, defaultDate: defaultDate)
         }
     }
 
@@ -79,6 +102,9 @@ public enum ArchiveImporter: Sendable {
         }
         if lower.hasSuffix(".js") || lower.contains("like.js") {
             return .xLikesJS
+        }
+        if DiscordArchiveParser.matches(fileName: fileName, data: data) {
+            return .discordArchiveJSON
         }
         let sample = String(decoding: data.prefix(8192), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         if sample.hasPrefix("window.YTD.like") {
@@ -115,7 +141,7 @@ public enum ArchiveImporter: Sendable {
         return nil
     }
 
-    fileprivate static func parseISO8601(_ raw: String?) -> Date? {
+    static func parseISO8601(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw) {
             return date
