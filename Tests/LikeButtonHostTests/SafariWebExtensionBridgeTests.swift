@@ -111,6 +111,43 @@ import Testing
         #expect(try !JSONDecoder().decode(BrowserReply.self, from: oversized).ok)
     }
 
+    #if os(macOS)
+    @Test func socketBridgeForwardsSaveWithdrawAndReportsAppUnavailableWhenStopped() async throws {
+        let temporary = try TemporaryStore()
+        let settings = try configuredSettings(in: temporary)
+        let bridge = SafariWebExtensionBridge(settingsFile: settings.file)
+        let socketDirectory = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-sock-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: socketDirectory) }
+        let socketURL = socketDirectory.appending(path: SafariBridgeLocation.socketFileName)
+
+        let client = SafariBridgeClient(socketURL: socketURL, timeoutSeconds: 5)
+        let beforeStart = await client.send(message: ["version": 2, "action": "list-reactions"])
+        #expect(beforeStart["ok"] as? Bool == false)
+        #expect(beforeStart["error"] as? String == SafariBridgeClient.appUnavailableMessage)
+
+        let server = SafariBridgeServer(socketURL: socketURL, bridge: bridge)
+        try server.start()
+        defer { server.stop() }
+
+        let listReply = await client.send(message: [
+            "version": 2, "action": "list-reactions", "requestId": "sock-list"
+        ])
+        #expect(listReply["ok"] as? Bool == true)
+        #expect(listReply["requestId"] as? String == "sock-list")
+
+        let saveReply = await client.send(message: [
+            "version": 2, "action": "save", "reaction": "heart", "kind": "link",
+            "url": "https://example.com/safari-socket", "title": "Safari Socket"
+        ])
+        #expect(saveReply["ok"] as? Bool == true)
+        #expect(try temporary.store.items().count == 1)
+
+        server.stop()
+        #expect(!FileManager.default.fileExists(atPath: socketURL.path(percentEncoded: false)))
+    }
+    #endif
+
     private func configuredSettings(in temporary: TemporaryStore) throws -> HostSettingsStore {
         let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings/settings.json"))
         try settings.mutate {

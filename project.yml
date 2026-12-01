@@ -43,6 +43,7 @@ targets:
         SUFeedURL: $(SPARKLE_FEED_URL)
         SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
         SUEnableAutomaticChecks: true
+        ULBSafariAppGroup: "$(TeamIdentifierPrefix)com.memorysynchub.ulb"
         NSServices:
           - NSMenuItem:
               default: Save to Universal Like Button
@@ -79,6 +80,9 @@ targets:
     platform: macOS
     sources:
       - path: Application/SafariExtension
+        excludes:
+          - Info.plist
+          - SafariExtension.entitlements
     dependencies:
       - package: UniversalLikeButton
         product: LikeButtonHost
@@ -88,6 +92,7 @@ targets:
         CFBundleDisplayName: Universal Like Button for Safari
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
+        ULBSafariAppGroup: "$(TeamIdentifierPrefix)com.memorysynchub.ulb"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
@@ -99,8 +104,9 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=Apple Development)"
         DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
+        CODE_SIGN_ENTITLEMENTS: Application/SafariExtension/SafariExtension.entitlements
         ENABLE_HARDENED_RUNTIME: true
-        ENABLE_APP_SANDBOX: false
+        ENABLE_APP_SANDBOX: true
         ENABLE_USER_SCRIPT_SANDBOXING: false
     postBuildScripts:
       - name: Stage Safari Web Extension

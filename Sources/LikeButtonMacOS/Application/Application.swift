@@ -139,6 +139,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     private let windows: ApplicationWindows
     private var menuBarItem: MenuBarItem?
     private var hostAnnouncements: HostAnnouncements?
+    private var safariBridgeServer: SafariBridgeServer?
     private var clipboardHotkey: GlobalHotkey?
     private var shortcutMonitor: Any?
 
@@ -179,6 +180,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
 
         hostAnnouncements = HostAnnouncements(parts: parts)
+        startSafariBridgeIfConfigured()
 
         // Control-Option-Command-L saves the clipboard under the first reaction.
         clipboardHotkey = GlobalHotkey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
@@ -253,6 +255,20 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             error?.pointee = "Nothing to save from the selected content."
             NSSound.beep()
             return
+        }
+    }
+
+    private func startSafariBridgeIfConfigured() {
+        guard let group = SafariBridgeLocation.appGroupIdentifier(in: .main),
+              let socketURL = SafariBridgeLocation.socketURL(forAppGroup: group, createContainerDirectory: true)
+        else { return }
+        let bridge = SafariWebExtensionBridge(settingsFile: parts.settings.file)
+        let server = SafariBridgeServer(socketURL: socketURL, bridge: bridge)
+        do {
+            try server.start()
+            safariBridgeServer = server
+        } catch {
+            Self.logger.error("Could not start Safari bridge socket: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -379,6 +395,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
         hostAnnouncements?.stop()
         hostAnnouncements = nil
+        safariBridgeServer?.stop()
+        safariBridgeServer = nil
         if let shortcutMonitor {
             NSEvent.removeMonitor(shortcutMonitor)
             self.shortcutMonitor = nil

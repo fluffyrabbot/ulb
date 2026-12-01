@@ -76,7 +76,7 @@ The bundled macOS Safari Web Extension, iOS 17 SwiftPM support (`LikeButtonCore`
 
 1. **Bundled macOS Safari Web Extension (`Application/SafariExtension`):**
    - XcodeGen embeds `UniversalLikeButtonSafariExtension` in `Universal Like Button.app`. `Scripts/stage-safari-extension.mjs` stages the shared Manifest V3 runtime, including all seven site adapters, and removes Chrome's development key.
-   - `SafariWebExtensionHandler` receives one-shot native messages from Safari. `SafariWebExtensionBridge` validates the JSON and delegates to `BrowserRequestDispatcher`. The unsandboxed extension uses the desktop settings file by default and supports an existing writable `settings.json` in the optional `group.com.memorysynchub.universal-like-button` container.
+   - `SafariWebExtensionHandler` receives one-shot native messages inside the macOS App Sandbox (`ENABLE_APP_SANDBOX: true`, team-prefixed App Group `$(TeamIdentifierPrefix)com.memorysynchub.ulb`) and forwards them via `SafariBridgeClient` over a `0o600`, same-UID (`getpeereid`) App Group Unix domain socket (`s.sock`) to `SafariBridgeServer` hosted by the running unsandboxed containing macOS app, which executes `SafariWebExtensionBridge` / `BrowserRequestDispatcher` against the configured store.
    - Safari routes messages to the bundled extension directly. Users enable the extension in Safari Settings.
 2. **Thin iOS Companion, Share Extension, and Safari Web Extension (`iOS/`):**
    - `iOS/project.yml` builds `UniversalLikeButtoniOS`, `UniversalLikeButtoniOSShareExtension`, `UniversalLikeButtoniOSSafariExtension`, and `UniversalLikeButtoniOSTests` against the iOS 17 `LikeButtonCore`, `SafeFetch`, and `LikeButtonHost` products in `Package.swift`.
