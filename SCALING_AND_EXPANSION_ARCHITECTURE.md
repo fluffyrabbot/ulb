@@ -68,9 +68,9 @@ Universal Like Button optimizes a constrained lexicographic objective:
 
 ---
 
-## Milestone 4: Safari Web Extension and Thin iOS Share Sheet
+## Milestone 4: Safari Web Extension and Thin iOS Share Sheet *(Implemented)*
 
-The bundled macOS Safari Web Extension and iOS 17 SwiftPM platform declaration are implemented. The iOS companion and Share Extension remain follow-up work.
+The bundled macOS Safari Web Extension, iOS 17 SwiftPM support (`LikeButtonCore`, `SafeFetch`, and `LikeButtonHost`), and the `iOS/` companion app, Share Extension, and iOS Safari Web Extension are implemented.
 
 ### Architecture
 
@@ -78,10 +78,11 @@ The bundled macOS Safari Web Extension and iOS 17 SwiftPM platform declaration a
    - XcodeGen embeds `UniversalLikeButtonSafariExtension` in `Universal Like Button.app`. `Scripts/stage-safari-extension.mjs` stages the shared Manifest V3 runtime, including all seven site adapters, and removes Chrome's development key.
    - `SafariWebExtensionHandler` receives one-shot native messages from Safari. `SafariWebExtensionBridge` validates the JSON and delegates to `BrowserRequestDispatcher`. The unsandboxed extension uses the desktop settings file by default and supports an existing writable `settings.json` in the optional `group.com.memorysynchub.universal-like-button` container.
    - Safari routes messages to the bundled extension directly. Users enable the extension in Safari Settings.
-2. **Thin iOS Companion and Share Extension (`iOS/`):**
-   - Build against the iOS 17 `LikeButtonCore` and `SafeFetch` products declared in `Package.swift`.
-   - Point `ItemStore` at the user's selected iCloud Drive folder (`NSFileCoordinator` path already implemented in `FileCoordination`).
-   - The Share Extension accepts URLs, images, videos, files, and selected text from X, Bluesky, Reddit, YouTube, Pinterest, Safari, Photos, and native iOS shopping apps (Amazon, Etsy, eBay, Shop, Depop, Target, IKEA), presenting the user's reaction strip (read from `.reaction-order` and `.reaction.json` without faulting item files) and writing directly into the matching reaction folder using `ExclusiveRename` + `StoreCodec` + embedded image provenance.
+2. **Thin iOS Companion, Share Extension, and Safari Web Extension (`iOS/`):**
+   - `iOS/project.yml` builds `UniversalLikeButtoniOS`, `UniversalLikeButtoniOSShareExtension`, `UniversalLikeButtoniOSSafariExtension`, and `UniversalLikeButtoniOSTests` against the iOS 17 `LikeButtonCore`, `SafeFetch`, and `LikeButtonHost` products in `Package.swift`.
+   - `StoreBookmark` persists the user's selected iCloud Drive or Files folder via security-scoped bookmarks (falling back to the App Group container or on-device Documents folder) and balances `startAccessingSecurityScopedResource()` / `stopAccessingSecurityScopedResource()` around every `ItemStore` operation (`NSFileCoordinator` coordination is automatic inside `ItemStore` via `FileCoordination`).
+   - `UniversalLikeButtoniOSShareExtension` (`ShareViewController` + `IOSShareExtractor`) accepts URLs, images, videos, files, and selected text from X, Bluesky, Reddit, YouTube, Pinterest, Safari, Photos, and native iOS shopping apps (Amazon, Etsy, eBay, Shop, Depop, Target, IKEA) under strict attachment/size/dimension/timeout bounds, resolves retail shortlinks through `SafeRedirectResolver` + `SharePayloadNormalizer`, presents the user's reaction strip from `ItemStore.prepareReactions()`, and writes directly into the chosen reaction folder with embedded image provenance.
+   - `UniversalLikeButtoniOSSafariExtension` stages the shared MV3 runtime via `Scripts/stage-safari-extension.mjs` and forwards Safari native messages to `SafariWebExtensionBridge(storeDirectory:settingsFile:)` while holding security-scoped access to the active store.
    - **Shopping-App Share Sheet and macOS Services Capture (Implemented in `LikeButtonCore`, `SafeFetch`, and `LikeButtonMacOS`; sandboxed `.appex` target remaining):**
      - `SharePayloadNormalizer` normalizes compound `NSItemProvider` payloads combining a product title/blurb, shortlink (`a.co/d/...`, `amzn.to/...`, `etsy.me/...`, `ebay.us/...`) or referral-laden URL, and preview image: it strips mobile boilerplate, pairs any shared preview image as the primary visual payload alongside canonical `pageURL` provenance (falling back to `.webloc`/`.url` when no image is provided), and strips tracking/referral parameters while preserving variant identifiers.
      - `SafeRedirectResolver.resolveRetailShortlink` + `ProductURLCanonicalizer` resolve known mobile retail shortlink hosts (`a.co`, `amzn.to`, `etsy.me`, `ebay.us`) strictly through `SafeFetch` (SSRF/DNS pinning, max 5 redirects, 0 body bytes, HTTPS downgrade blocking, no cookies or credentials, bounded timeout) and fall back cleanly to the original URL on failure, followed by marketplace canonicalization (`/dp/<ASIN>`, `/listing/<id>`, `/itm/<id>`, `/products/<handle>`).
@@ -116,7 +117,7 @@ Extend the existing `ProCapabilities` boundary (`EnrichmentReading` + `StoreInde
 flowchart LR
     M1["M1: Disposable Catalog + O(1) External Index + Trigram Search (Done)"] --> M2["M2: Multiplexed IPC + MCP Sessions Tool (Done)"]
     M2 --> M3["M3: Detached Async Media Queue + Live-DOM Snapshot + Portable Provenance (Done)"]
-    M1 --> M4["M4: Bundled Safari Web Extension + Thin iOS Share Sheet"]
+    M1 --> M4["M4: Bundled Safari Web Extension + Thin iOS Companion & Extensions (Done)"]
     M1 --> M5["M5: Pro Multimodal Embeddings + RRF Hybrid Search + Related MCP Tool"]
     M2 --> M5
 ```

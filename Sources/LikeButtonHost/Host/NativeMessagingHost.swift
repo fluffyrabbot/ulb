@@ -318,7 +318,7 @@ package struct NativeMessagingHost: Sendable {
 
     /// The browser that started this process, found from the parent's executable path.
     package static func parentApplication() -> SourceApplication? {
-        #if canImport(Darwin)
+        #if os(macOS)
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         guard proc_pidpath(getppid(), &buffer, UInt32(buffer.count)) > 0 else { return nil }
         let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)

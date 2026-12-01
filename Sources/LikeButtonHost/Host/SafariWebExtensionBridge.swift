@@ -18,6 +18,18 @@ public struct SafariWebExtensionBridge: Sendable {
         ).dispatcher)
     }
 
+    /// Creates a bridge bound to an explicit store directory (used by iOS when accessing a
+    /// security-scoped iCloud Drive or Files folder).
+    public init(storeDirectory: URL, settingsFile: URL? = nil) {
+        let settings = HostSettingsStore(file: settingsFile ?? Self.defaultSettingsFile())
+        self.init(dispatcher: NativeMessagingHost.live(
+            storeDirectory: storeDirectory,
+            settings: settings,
+            supportsClipboardOrigin: true,
+            application: SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+        ).dispatcher)
+    }
+
     package init(dispatcher: BrowserRequestDispatcher) {
         self.dispatcher = dispatcher
     }

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+import ImageIO
+import LikeButtonCore
+import LikeButtonHost
+import UniformTypeIdentifiers
+@testable import UniversalLikeButtoniOS
+import XCTest
+
+final class IOSShareAndBookmarkTests: XCTestCase {
+    private var temporaryDirectory: URL!
+    private var defaultsSuiteName: String!
+    private var defaults: UserDefaults!
+
+    override func setUpWithError() throws {
+        temporaryDirectory = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-ios-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        defaultsSuiteName = "com.memorysynchub.universal-like-button.ios.tests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: defaultsSuiteName)!
+    }
+
+    override func tearDownWithError() throws {
+        defaults.removePersistentDomain(forName: defaultsSuiteName)
+        try? FileManager.default.removeItem(at: temporaryDirectory)
+    }
+
+    func testStoreBookmarkRoundTripAndFallback() throws {
+        let fallback = temporaryDirectory.appending(path: "Fallback", directoryHint: .isDirectory)
+        let initial = StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
+        defer { initial.endAccess() }
+        XCTAssertFalse(initial.isCustomFolder)
+        XCTAssertEqual(initial.directory.standardizedFileURL, fallback.standardizedFileURL)
+
+        let chosen = temporaryDirectory.appending(path: "CustomStore", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        try StoreBookmark.saveSelection(chosen, defaults: defaults)
+
+        let resolved = StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
+        defer { resolved.endAccess() }
+        XCTAssertTrue(resolved.isCustomFolder)
+        XCTAssertEqual(resolved.directory.resolvingSymlinksInPath(), chosen.resolvingSymlinksInPath())
+        XCTAssertEqual(resolved.displayName, "CustomStore")
+
+        StoreBookmark.clearSelection(defaults: defaults)
+        let reset = StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
+        defer { reset.endAccess() }
+        XCTAssertFalse(reset.isCustomFolder)
+    }
+
+    func testShareExtractorExtractsAndSavesCompoundRetailShare() async throws {
+        let storeDir = temporaryDirectory.appending(path: "Store", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        let store = ItemStore(rootDirectory: storeDir)
+        let reactions = try store.prepareReactions()
+        let reaction = try XCTUnwrap(reactions.first)
+
+        let pngData = makeOneByOnePNG()
+        let item = NSExtensionItem()
+        item.attributedTitle = NSAttributedString(string: "Check out this product: Cast Iron Skillet")
+        item.attributedContentText = NSAttributedString(string: "https://a.co/d/example123")
+        item.attachments = [
+            NSItemProvider(item: pngData as NSData, typeIdentifier: UTType.png.identifier),
+            NSItemProvider(item: URL(string: "https://a.co/d/example123")! as NSURL, typeIdentifier: UTType.url.identifier),
+        ]
+
+        let batch = await IOSShareExtractor.extract(from: [item])
+        XCTAssertEqual(batch.payloads.count, 1)
+        XCTAssertEqual(batch.rejectedCount, 0)
+
+        let outcome = await IOSShareExtractor.save(
+            batch,
+            to: reaction,
+            in: store,
+            resolveShortlink: { _ in
+                URL(string: "https://www.amazon.com/dp/B00006JSUA?utm_source=share&ref=cm_sw_r")
+            }
+        )
+        XCTAssertEqual(outcome.failedCount, 0)
+        XCTAssertEqual(outcome.savedItems.count, 1)
+        let saved = try XCTUnwrap(outcome.savedItems.first)
+        XCTAssertEqual(saved.provenance.method, .shareSheet)
+        XCTAssertEqual(saved.provenance.pageURL?.absoluteString, "https://www.amazon.com/dp/B00006JSUA")
+    }
+
+    func testShareExtractorRejectsSymlinkFileAttachment() async throws {
+        let target = temporaryDirectory.appending(path: "secret.txt")
+        try Data("secret".utf8).write(to: target)
+        let link = temporaryDirectory.appending(path: "symlink.txt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        let item = NSExtensionItem()
+        item.attachments = [
+            NSItemProvider(item: link as NSURL, typeIdentifier: UTType.url.identifier),
+        ]
+
+        let batch = await IOSShareExtractor.extract(from: [item])
+        defer { batch.cleanup() }
+        XCTAssertTrue(batch.payloads.isEmpty)
+        XCTAssertEqual(batch.rejectedCount, 1)
+        XCTAssertEqual(batch.firstRejection, .fileUnreadable)
+    }
+
+    func testSafariWebExtensionBridgeSavesToExplicitIOSStore() async throws {
+        let storeDir = temporaryDirectory.appending(path: "SafariStore", directoryHint: .isDirectory)
+        let settingsFile = temporaryDirectory.appending(path: "settings.json")
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        let store = ItemStore(rootDirectory: storeDir)
+        let reactions = try store.prepareReactions()
+        let reaction = try XCTUnwrap(reactions.first)
+
+        let bridge = SafariWebExtensionBridge(storeDirectory: storeDir, settingsFile: settingsFile)
+        let listReply = await bridge.handle(message: [
+            "version": 2,
+            "action": "list-reactions",
+        ])
+        XCTAssertEqual(listReply["ok"] as? Bool, true)
+
+        let saveReply = await bridge.handle(message: [
+            "version": 2,
+            "action": "save",
+            "reaction": reaction.id.rawValue,
+            "kind": "link",
+            "url": "https://example.com/ios-safari",
+            "title": "iOS Safari Link",
+        ])
+        XCTAssertEqual(saveReply["ok"] as? Bool, true)
+
+        let savedItems = try store.items()
+        XCTAssertEqual(savedItems.count, 1)
+        XCTAssertEqual(savedItems.first?.provenance.application?.identifier, "com.apple.Safari")
+    }
+
+    private func makeOneByOnePNG() -> Data {
+        Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+    }
+}

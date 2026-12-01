@@ -1,0 +1,162 @@
+name: UniversalLikeButtoniOS
+options:
+  bundleIdPrefix: com.memorysynchub
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    ENABLE_DEBUG_DYLIB: false
+packages:
+  UniversalLikeButton:
+    path: ..
+targets:
+  UniversalLikeButtoniOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+    dependencies:
+      - package: UniversalLikeButton
+        product: LikeButtonHost
+      - target: UniversalLikeButtoniOSShareExtension
+        embed: true
+      - target: UniversalLikeButtoniOSSafariExtension
+        embed: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Universal Like Button
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button.ios
+        PRODUCT_NAME: Universal Like Button
+        PRODUCT_MODULE_NAME: UniversalLikeButtoniOS
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
+        DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
+    scheme:
+      testTargets:
+        - UniversalLikeButtoniOSTests
+  UniversalLikeButtoniOSShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+      - path: Shared
+    dependencies:
+      - package: UniversalLikeButton
+        product: LikeButtonHost
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Save to Like Button
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 16
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 16
+              NSExtensionActivationSupportsMovieWithMaxCount: 4
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsFileWithMaxCount: 16
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button.ios.share
+        PRODUCT_NAME: Universal Like Button Share
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
+        DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
+  UniversalLikeButtoniOSSafariExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SafariExtension
+      - path: Shared/StoreBookmark.swift
+    dependencies:
+      - package: UniversalLikeButton
+        product: LikeButtonHost
+    info:
+      path: SafariExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Universal Like Button for Safari
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button.ios.safari
+        PRODUCT_NAME: Universal Like Button Safari Extension
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
+        DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+    postBuildScripts:
+      - name: Stage Safari Web Extension
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+          if ! command -v node >/dev/null; then
+            export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+            if [ -s "$NVM_DIR/nvm.sh" ]; then
+              . "$NVM_DIR/nvm.sh" --no-use
+              nvm use --silent default || true
+            fi
+          fi
+          if ! command -v node >/dev/null; then
+            echo "error: Node.js is required to stage the Safari Web Extension." >&2
+            exit 1
+          fi
+          node "$SRCROOT/../Scripts/stage-safari-extension.mjs" --output "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+  UniversalLikeButtoniOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: UniversalLikeButtoniOS
+      - package: UniversalLikeButton
+        product: LikeButtonHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Universal Like Button.app/Universal Like Button"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
+        DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
