@@ -40,7 +40,9 @@ import Testing
         // A client that reads only the content is given the same JSON as the structured content.
         let structured = try #require(result["structuredContent"] as? [String: Any])
         let written = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-        #expect(NSDictionary(dictionary: written).isEqual(to: structured))
+        let writtenCanonical = try JSONSerialization.data(withJSONObject: written, options: [.sortedKeys])
+        let structuredCanonical = try JSONSerialization.data(withJSONObject: structured, options: [.sortedKeys])
+        #expect(writtenCanonical == structuredCanonical)
         return structured
     }
 

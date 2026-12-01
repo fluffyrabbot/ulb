@@ -10,16 +10,6 @@
 
 #include "CWindowsHost.h"
 
-int32_t windows_read_available(int32_t descriptor, uint8_t *buffer, uint32_t capacity) {
-    if (descriptor < 0 || buffer == NULL || capacity == 0 || capacity > INT32_MAX) return -1;
-    intptr_t handle = _get_osfhandle(descriptor);
-    if (handle == -1) return -1;
-    DWORD count = 0;
-    if (ReadFile((HANDLE)handle, buffer, capacity, &count, NULL)) return (int32_t)count;
-    DWORD error = GetLastError();
-    return (error == ERROR_BROKEN_PIPE || error == ERROR_HANDLE_EOF) ? 0 : -1;
-}
-
 int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value) {
     if (key == NULL || value == NULL) return WINDOWS_HOST_FAILED;
     size_t value_length = wcslen((const wchar_t *)value);

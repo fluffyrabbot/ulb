@@ -9,9 +9,6 @@
 
 #define WINDOWS_HOST_FAILED 1
 
-/// Reads one available chunk, returning zero at EOF or -1 on failure.
-int32_t windows_read_available(int32_t descriptor, uint8_t *buffer, uint32_t capacity);
-
 /// Writes the unnamed `REG_SZ` value of `key` under `HKEY_CURRENT_USER`, creating
 /// intermediate keys as needed. Returns 0 on success.
 int32_t windows_set_registry_value(const uint16_t *key, const uint16_t *value);

@@ -159,6 +159,7 @@ package enum HeadlessCommand {
     ) async -> Result {
         await withCheckedContinuation { continuation in
             let thread = Thread {
+                Thread.current.name = name
                 continuation.resume(returning: work())
             }
             thread.name = name
