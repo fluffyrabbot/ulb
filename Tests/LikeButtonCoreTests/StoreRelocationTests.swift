@@ -204,29 +204,24 @@ struct StoreRelocationTests {
         #expect(!ItemStore(rootDirectory: destination).isBeingMoved())
     }
 
-    @Test func whatWasPutIntoAFolderAfterItWasCopiedIsCopiedBeforeTheOriginalGoes() throws {
+    @Test(arguments: [false, true])
+    func crossVolumeMoveKeepsTheOriginalWhenAnEditOrArrivalFollowsStaging(isLateArrival: Bool) throws {
         let temporary = try TemporaryStore()
         let store = temporary.store
-        let first = try saveText("first", in: store)
-        let folder = store.folder(of: try reaction(store))
+        let saved = try saveText("original", in: store)
+        let original = store.fileURL(of: saved)
+        let changed = isLateArrival ? original.deletingLastPathComponent().appending(component: "late.txt") : original
         let destination = try makeFolder(temporary, "copied")
-        let copy = destination.appending(path: folder.lastPathComponent, directoryHint: .isDirectory)
-        try FileManager.default.copyItem(at: folder, to: copy)
-        try ItemStore.copyRecords(from: folder, to: copy)
+        let contents = Data("preserve this edit".utf8)
 
-        // A save that found the store unmarked places its item once the folder is copied.
-        let late = try store.save(
-            Capture(content: .text("late"), sourceURL: URL(string: "https://example.com/late"), title: "late"),
-            reaction: reaction(store), method: .browserExtension
-        )
-        try ItemStore.copyWhatArrivedLater(in: folder, to: copy)
-
-        let copied = try ItemStore(rootDirectory: destination).items()
-        #expect(Set(copied.map(\.id)) == [first.id, late.id])
-        #expect(copied.first { $0.id == late.id }?.provenance == late.provenance)
-        #expect(copied.first { $0.id == late.id }?.captureDate == late.captureDate)
-        // What the copy held already is left as it is.
-        #expect(temporary.names(in: copy).count == temporary.names(in: folder).count)
+        #expect(throws: StoreRelocationError.sourceChanged(store.rootDirectory)) {
+            try store.relocator.moveEntries(to: destination, isOnSameVolume: false) {
+                try contents.write(to: changed)
+            }
+        }
+        #expect(try Data(contentsOf: changed) == contents)
+        #expect(FileManager.default.fileExists(atPath: original.nativePath))
+        #expect(temporary.names(in: destination).isEmpty)
     }
 
     @Test func aNewStoreIsInTheHomeFolderAndStandardFoldersAreRecognized() {

@@ -255,6 +255,7 @@ import Testing
             storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
             reactionIdentifier: like.id,
             placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
             captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
             method: .browserExtension,
             downloads: [
@@ -277,6 +278,7 @@ import Testing
             storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
             reactionIdentifier: xReaction.id,
             placeholderItemIdentifier: xPlaceholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: xPlaceholder),
             captureDateMilliseconds: xPlaceholder.captureDate.unixMilliseconds,
             method: .externalReaction,
             externalReactionRawValue: ExternalReaction.likeOnX.rawValue,
@@ -315,12 +317,9 @@ import Testing
         #expect(report.remainingCount == 0)
     }
 
-    @Test func repeatedFailuresBackOffAndEvictAfterMaximumAttemptsAndCorruptFileRecovers() async throws {
+    @Test func repeatedFailuresBackOffAndEvictAfterMaximumAttempts() async throws {
         let workspace = try Self.makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.directory) }
-
-        try Data("not valid json {{{".utf8).write(to: workspace.queue.file)
-        #expect(workspace.queue.jobs().isEmpty)
 
         let like = try #require(workspace.store.reactions().first)
         let placeholder = try workspace.store.save(
@@ -334,6 +333,7 @@ import Testing
             storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
             reactionIdentifier: like.id,
             placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
             captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
             method: .browserExtension,
             downloads: [
@@ -371,6 +371,152 @@ import Testing
         #expect(r3.droppedCount == 1)
         #expect(r3.remainingCount == 0)
         #expect(workspace.queue.jobs().isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aLegacyJobOrPlaceholderEditedDuringDownloadLeavesTheOriginal(legacy: Bool) async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let reaction = try #require(workspace.store.reactions().first)
+        let placeholder = try workspace.store.save(
+            Capture(content: .text("old text")), reaction: reaction, method: .browserExtension
+        )
+        let file = workspace.store.fileURL(of: placeholder)
+        let now = Date()
+        try workspace.queue.enqueue(PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: reaction.id,
+            placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: legacy ? nil : try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [.init(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/image.png")!)],
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        ), now: now)
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { _ in
+                #expect(!legacy)
+                do {
+                    // In-place and same-sized, leaving the stored capture-date metadata intact.
+                    try Data("new text".utf8).write(to: file)
+                } catch {
+                    Issue.record("Could not simulate a placeholder edit: \(error)")
+                }
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            resolveStore: { _ in workspace.store },
+            onItemsDidChange: { _, _ in Issue.record("A skipped upgrade posted an item notification") }
+        )
+        let report = await coordinator.drain(now: now)
+        #expect(report.upgradedCount == 0)
+        #expect(report.droppedCount == 1)
+        #expect(try workspace.store.items().map(\.id) == [placeholder.id])
+        #expect(try Data(contentsOf: file) == Data((legacy ? "old text" : "new text").utf8))
+    }
+
+    @Test func overlappingCoordinatorsPublishOnlyOneUpgrade() async throws {
+        actor DownloadBarrier {
+            var first: CheckedContinuation<Void, Never>?
+
+            func waitForBothDownloads() async {
+                if let first {
+                    first.resume()
+                    self.first = nil
+                } else {
+                    await withCheckedContinuation { first = $0 }
+                }
+            }
+        }
+
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let reaction = try #require(workspace.store.reactions().first)
+        let placeholder = try workspace.store.save(Capture(content: .text("original")), reaction: reaction, method: .browserExtension)
+        let now = Date()
+        try workspace.queue.enqueue(PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: reaction.id,
+            placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [.init(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/image.png")!)],
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        ), now: now)
+        let barrier = DownloadBarrier()
+        let downloader = MediaDownloader { _ in
+            await barrier.waitForBothDownloads()
+            return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+        }
+        let first = MediaArchiveCoordinator(queue: workspace.queue, downloader: downloader, resolveStore: { _ in workspace.store })
+        let second = MediaArchiveCoordinator(queue: workspace.queue, downloader: downloader, resolveStore: { _ in workspace.store })
+        async let firstReport = first.drain(now: now)
+        async let secondReport = second.drain(now: now)
+        let reports = await [firstReport, secondReport]
+
+        #expect(reports.map(\.upgradedCount).sorted() == [0, 1])
+        let items = try workspace.store.items()
+        #expect(items.count == 1)
+        #expect(items.first?.id != placeholder.id)
+        #expect(workspace.queue.jobs().isEmpty)
+    }
+
+    @Test func failedPlaceholderRetirementRollsBackAllPublishedMedia() throws {
+        enum Refusal: Error { case retirement }
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let store = ItemStore(rootDirectory: workspace.store.rootDirectory) { _ in throw Refusal.retirement }
+        let reaction = try #require(store.reactions().first)
+        let placeholder = try store.save(Capture(content: .text("keep me")), reaction: reaction, method: .browserExtension)
+        let fingerprint = try store.placeholderFingerprint(of: placeholder)
+        let capture = Capture(content: .image(Self.minimalValidPNG, typeIdentifier: "public.png"))
+
+        #expect(throws: Refusal.retirement) {
+            try store.upgradePlaceholder(
+                placeholder.id, reaction: reaction.id, fingerprint: fingerprint, with: [capture, capture],
+                method: .browserExtension, externalReaction: nil, application: nil, date: placeholder.captureDate
+            )
+        }
+        #expect(try store.items() == [placeholder])
+        #expect(try store.placeholderFingerprint(of: placeholder) == fingerprint)
+    }
+
+    @Test func queueRejectsOversizedWritesAndPreservesCorruptInput() throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let now = Date()
+        let signedPage = URL(string: "https://cdn.discordapp.com/attachments/1/2/photo.png?ex=1&is=2&hm=3")!
+        func job(_ identifier: ItemID, title: String? = nil) -> PendingMediaJob {
+            PendingMediaJob(
+                storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+                reactionIdentifier: "love",
+                placeholderItemIdentifier: identifier,
+                captureDateMilliseconds: now.unixMilliseconds,
+                method: .browserExtension,
+                title: title,
+                pageURL: signedPage,
+                downloads: [.init(
+                    mediaRawValue: "image", url: URL(string: "https://cdn.example.com/image.png")!, pageURL: signedPage
+                )],
+                enqueuedAtMilliseconds: now.unixMilliseconds
+            )
+        }
+        try workspace.queue.enqueue(job("folder/original.txt"), now: now)
+        let original = try Data(contentsOf: workspace.queue.file)
+        let stored = try #require(workspace.queue.jobs().first)
+        #expect(!DiscordAddress.containsSignedAttachmentToken(try #require(stored.pageURL)))
+        #expect(!DiscordAddress.containsSignedAttachmentToken(try #require(stored.downloads.first?.pageURL)))
+        let oversized = job("folder/oversized.txt", title: String(repeating: "a", count: PendingMediaQueue.maximumFileBytes))
+        #expect(throws: PendingMediaQueue.QueueError.byteBudgetExceeded) {
+            try workspace.queue.enqueue(oversized, now: now)
+        }
+        #expect(try Data(contentsOf: workspace.queue.file) == original)
+
+        let damaged = Data("corrupt".utf8)
+        try damaged.write(to: workspace.queue.file)
+        #expect(throws: (any Error).self) { try workspace.queue.enqueue(job("folder/another.txt"), now: now) }
+        #expect(try Data(contentsOf: workspace.queue.file) == damaged)
     }
 
     @Test func headlessDrainMediaCommandRecognizesArgumentAndReportsInvalidOptions() async throws {

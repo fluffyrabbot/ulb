@@ -42,9 +42,14 @@ enum ReactionArtwork {
     }
 
     /// A face drawn in a square of `side` points.
-    static func image(of face: ReactionFace, side: CGFloat) -> NSImage {
+    static func image(
+        of face: ReactionFace, side: CGFloat, isDataless: (URL) -> Bool = FileAvailability.isDataless
+    ) -> NSImage {
         switch face {
         case .picture(let file):
+            guard !isDataless(file), !FileAvailability.hasCloudPlaceholder(for: file) else {
+                return emojiImage("•", side: side)
+            }
             let roundedKey = "\(file.path(percentEncoded: false))|\(Double(side))" as NSString
             if let cached = roundedPictures.object(forKey: roundedKey) { return cached }
             if let picture = picture(at: file) {
@@ -91,7 +96,8 @@ enum ReactionArtwork {
     private static func picture(at file: URL) -> NSImage? {
         let key = file.path(percentEncoded: false) as NSString
         if let cached = pictures.object(forKey: key) { return cached }
-        guard let image = NSImage(contentsOf: file) else { return nil }
+        guard let data = try? VerifiedPath.localData(file, limit: 4 * 1024 * 1024),
+              let image = NSImage(data: data) else { return nil }
         pictures.setObject(image, forKey: key)
         return image
     }
@@ -104,7 +110,8 @@ enum ReactionArtwork {
     /// An image file scaled to fit a square of `side` pixels and encoded as PNG; nil for
     /// a file that is not an image.
     nonisolated static func pictureData(from file: URL, side: Int = pictureSide) -> Data? {
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        guard let data = try? VerifiedPath.localData(file, limit: 50 * 1024 * 1024),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return pictureData(from: source, side: side, maximumDimension: nil)
     }
 

@@ -82,110 +82,79 @@ public enum FileAvailability: Sendable {
         #endif
     }
 
-    /// Reads a regular local file up to `maximumBytes` without faulting iCloud Drive / FileProvider
-    /// dataless files (`IOPOL_MATERIALIZE_DATALESS_FILES_OFF` + `O_NOFOLLOW` descriptor check on Darwin).
-    ///
-    /// Executes on a dedicated thread on Darwin so the thread's materialization policy is cleanly
-    /// scoped and restored before returning, eliminating TOCTOU races between `isDataless` and `open`.
+    /// Reads a regular file without requesting cloud materialization.
     public static func readLocalFileWithoutMaterializing(_ url: URL, maximumBytes: Int) throws -> Data {
-        guard maximumBytes >= 0 else { throw LocalFileReadError.fileTooLarge(maximumBytes: 0) }
-        try VerifiedPath.validate(url)
-        #if canImport(Darwin)
-        final class ReadBox: @unchecked Sendable {
-            var result: Result<Data, Error>?
-        }
-        let box = ReadBox()
-        let semaphore = DispatchSemaphore(value: 0)
-        let thread = Thread {
-            box.result = Result {
-                try darwinReadWithoutMaterializing(url, maximumBytes: maximumBytes)
-            }
-            semaphore.signal()
-        }
-        thread.name = "ulb.local-file-read"
-        thread.start()
-        semaphore.wait()
-        return try (box.result ?? .failure(LocalFileReadError.unreadable("Read thread did not complete."))).get()
-        #else
         do {
-            return try VerifiedPath.data(url, limit: maximumBytes)
-        } catch let error as CocoaError where error.code == .fileReadTooLarge {
+            return try VerifiedPath.localData(url, limit: maximumBytes)
+        } catch CocoaError.fileReadTooLarge {
             throw LocalFileReadError.fileTooLarge(maximumBytes: maximumBytes)
+        } catch let error as LocalFileReadError {
+            throw error
+        } catch let error as POSIXError where error.code == .EDEADLK {
+            throw LocalFileReadError.datalessCloudFile
+        } catch let error as POSIXError where error.code == .EINVAL || error.code == .ELOOP {
+            throw LocalFileReadError.notRegularFile
         } catch {
             throw LocalFileReadError.unreadable(error.localizedDescription)
         }
-        #endif
     }
-
-    #if canImport(Darwin)
-    private static func darwinReadWithoutMaterializing(_ url: URL, maximumBytes: Int) throws -> Data {
-        let previousPolicy = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
-        _ = setiopolicy_np(
-            IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES,
-            IOPOL_SCOPE_THREAD,
-            IOPOL_MATERIALIZE_DATALESS_FILES_OFF
-        )
-        defer {
-            if previousPolicy >= 0 {
-                _ = setiopolicy_np(
-                    IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES,
-                    IOPOL_SCOPE_THREAD,
-                    previousPolicy
-                )
-            }
-        }
-
-        let fd = url.withUnsafeFileSystemRepresentation { path -> Int32 in
-            guard let path else { return -1 }
-            return open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        }
-        if fd < 0 {
-            let code = errno
-            if code == EDEADLK { throw LocalFileReadError.datalessCloudFile }
-            if code == ELOOP { throw LocalFileReadError.notRegularFile }
-            throw LocalFileReadError.unreadable(String(cString: strerror(code)))
-        }
-        defer { close(fd) }
-
-        var info = stat()
-        guard fstat(fd, &info) == 0 else {
-            throw LocalFileReadError.unreadable(String(cString: strerror(errno)))
-        }
-        guard (info.st_mode & S_IFMT) == S_IFREG else {
-            throw LocalFileReadError.notRegularFile
-        }
-        if (info.st_flags & UInt32(SF_DATALESS)) != 0 {
-            throw LocalFileReadError.datalessCloudFile
-        }
-        if info.st_size > Int64(maximumBytes) {
-            throw LocalFileReadError.fileTooLarge(maximumBytes: maximumBytes)
-        }
-
-        var result = Data()
-        if info.st_size > 0 {
-            result.reserveCapacity(Int(info.st_size))
-        }
-        var buffer = [UInt8](repeating: 0, count: 65_536)
-        while true {
-            let count = buffer.withUnsafeMutableBytes { raw in
-                Darwin.read(fd, raw.baseAddress, raw.count)
-            }
-            if count == 0 { break }
-            if count < 0 {
-                let code = errno
-                if code == EINTR { continue }
-                if code == EDEADLK { throw LocalFileReadError.datalessCloudFile }
-                throw LocalFileReadError.unreadable(String(cString: strerror(code)))
-            }
-            if result.count + count > maximumBytes {
-                throw LocalFileReadError.fileTooLarge(maximumBytes: maximumBytes)
-            }
-            result.append(contentsOf: buffer.prefix(count))
-        }
-        return result
-    }
-    #endif
 }
+
+#if canImport(Darwin)
+/// Retains a dedicated thread with materialization disabled for its entire lifetime.
+final class LocalFileWorker: @unchecked Sendable {
+    static let shared = LocalFileWorker()
+
+    private let condition = NSCondition()
+    private var pending: [@Sendable (Bool) -> Void] = []
+
+    private final class Completion<Value: Sendable>: @unchecked Sendable {
+        let ready = DispatchSemaphore(value: 0)
+        var result: Result<Value, any Error>?
+    }
+
+    private init() {
+        let thread = Thread { [self] in
+            let policyInstalled = setiopolicy_np(
+                IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES,
+                IOPOL_SCOPE_THREAD,
+                IOPOL_MATERIALIZE_DATALESS_FILES_OFF
+            ) == 0
+            while true {
+                condition.lock()
+                while pending.isEmpty { condition.wait() }
+                let batch = pending
+                pending.removeAll(keepingCapacity: true)
+                condition.unlock()
+                for operation in batch { autoreleasepool { operation(policyInstalled) } }
+            }
+        }
+        thread.name = "ulb.local-file-read"
+        thread.start()
+    }
+
+    func perform<Value: Sendable>(_ body: @escaping @Sendable () throws -> Value) throws -> Value {
+        let completion = Completion<Value>()
+        condition.lock()
+        pending.append { policyInstalled in
+            completion.result = Result {
+                guard policyInstalled else {
+                    throw LocalFileReadError.unreadable("Could not disable cloud file materialization.")
+                }
+                return try body()
+            }
+            completion.ready.signal()
+        }
+        condition.signal()
+        condition.unlock()
+        completion.ready.wait()
+        guard let result = completion.result else {
+            throw LocalFileReadError.unreadable("Local file read did not complete.")
+        }
+        return try result.get()
+    }
+}
+#endif
 
 /// Coordinates writes and moves with `NSFileCoordinator` when operating inside ubiquitous iCloud Drive storage.
 package enum FileCoordination: Sendable {

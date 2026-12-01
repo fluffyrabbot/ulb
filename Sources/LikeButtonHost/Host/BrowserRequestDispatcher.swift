@@ -558,15 +558,27 @@ package struct BrowserRequestDispatcher: Sendable {
 
         let latestGeneration = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
         let items: [Item]
+        let placeholderFingerprint: ItemStore.PlaceholderFingerprint?
         do {
             guard latestGeneration == myGeneration else {
                 await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
                 return BrowserReply(ok: true)
             }
-            items = try store.record(
-                event.externalReaction, givenTo: event.subject, title: event.title,
-                pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
-            )
+            func record() throws -> [Item] {
+                try store.record(
+                    event.externalReaction, givenTo: event.subject, title: event.title,
+                    pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
+                )
+            }
+            if allDownloadsFailed {
+                (items, placeholderFingerprint) = try store.withStoreLock {
+                    let items = try record()
+                    return (items, items.first.flatMap { try? store.placeholderFingerprint(of: $0) })
+                }
+            } else {
+                items = try record()
+                placeholderFingerprint = nil
+            }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
@@ -575,11 +587,12 @@ package struct BrowserRequestDispatcher: Sendable {
 
         guard let first = items.first else { return BrowserReply(ok: true) }
         if let reaction = store.reaction(holding: event.externalReaction) {
-            if allDownloadsFailed {
+            if let placeholderFingerprint {
                 enqueuePendingMedia(
                     store: store,
                     reaction: reaction,
                     placeholder: first,
+                    fingerprint: placeholderFingerprint,
                     method: .externalReaction,
                     externalReaction: event.externalReaction,
                     subjectURL: event.subject.address,
@@ -752,20 +765,33 @@ package struct BrowserRequestDispatcher: Sendable {
 
         let date = Date()
         var savedItems: [Item] = []
+        var placeholderFingerprint: ItemStore.PlaceholderFingerprint?
         for capture in captures {
-            let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application, date: date)
-            savedItems.append(item)
+            func save() throws -> Item {
+                try store.save(capture, reaction: reaction, method: .browserExtension, application: application, date: date)
+            }
+            if savedItems.isEmpty, !failedDownloads.isEmpty {
+                let (item, fingerprint) = try store.withStoreLock {
+                    let item = try save()
+                    return (item, try? store.placeholderFingerprint(of: item))
+                }
+                savedItems.append(item)
+                placeholderFingerprint = fingerprint
+            } else {
+                savedItems.append(try save())
+            }
         }
-        if !failedDownloads.isEmpty, let placeholder = savedItems.first {
+        if let placeholder = savedItems.first, let placeholderFingerprint {
             enqueuePendingMedia(
                 store: store,
                 reaction: reaction,
                 placeholder: placeholder,
+                fingerprint: placeholderFingerprint,
                 method: .browserExtension,
                 externalReaction: nil,
                 subjectURL: nil,
                 title: failedDownloads.first?.title,
-                pageURL: failedDownloads.first?.pageURL,
+                pageURL: failedDownloads.first?.durablePageURL,
                 pageTitle: failedDownloads.first?.pageTitle,
                 product: failedDownloads.first?.product,
                 downloads: failedDownloads
@@ -779,6 +805,7 @@ package struct BrowserRequestDispatcher: Sendable {
         store: ItemStore,
         reaction: Reaction,
         placeholder: Item,
+        fingerprint: ItemStore.PlaceholderFingerprint,
         method: Provenance.Method,
         externalReaction: ExternalReaction?,
         subjectURL: URL?,
@@ -795,6 +822,7 @@ package struct BrowserRequestDispatcher: Sendable {
             storePath: NativeMessagingHost.storePath(of: store.rootDirectory),
             reactionIdentifier: reaction.id,
             placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: fingerprint,
             captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
             method: method,
             externalReactionRawValue: externalReaction?.rawValue,

@@ -388,14 +388,14 @@ public enum BlueskyLikesParser: Sendable {
                     continue
                 }
                 let author = post["author"] as? [String: Any]
-                let handleOrDID = (author?["handle"] as? String) ?? (author?["did"] as? String) ?? parsedURI.repo
+                let repository = parsedURI.repo.hasPrefix("did:") ? parsedURI.repo : (author?["did"] as? String) ?? parsedURI.repo
                 let record = post["record"] as? [String: Any]
                 let text = (record?["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let createdAt = ArchiveImporter.parseISO8601(record?["createdAt"] as? String) ?? defaultDate
                 let authorPrefix = (author?["handle"] as? String).map { "@\($0)" } ?? "Bluesky post"
                 let snippet = text?.split(whereSeparator: \.isNewline).first.map { "\(authorPrefix): \($0)" } ?? authorPrefix
 
-                guard let postURL = URL(string: "https://bsky.app/profile/\(handleOrDID)/post/\(parsedURI.rkey)"),
+                guard let postURL = URL(string: "https://bsky.app/profile/\(repository)/post/\(parsedURI.rkey)"),
                       let entry = ImportedEntry(
                           recording: .likeOnBluesky, at: postURL,
                           title: String(snippet.prefix(80)), text: text?.isEmpty == false ? text : nil, captureDate: createdAt

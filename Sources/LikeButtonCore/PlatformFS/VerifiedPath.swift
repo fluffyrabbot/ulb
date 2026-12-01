@@ -99,7 +99,8 @@ package enum VerifiedPath {
         _ sourceURL: URL,
         into directoryURL: URL,
         fileName: String,
-        maximumBytes: Int
+        maximumBytes: Int,
+        preserveMetadata: Bool = true
     ) throws -> (url: URL, byteCount: Int) {
         guard sourceURL.isFileURL else {
             throw POSIXError(.EINVAL)
@@ -117,7 +118,9 @@ package enum VerifiedPath {
             throw POSIXError(.EFBIG)
         }
         #if canImport(Darwin)
-        let preflightMetadataBytes = try xattrByteCount(of: sourceDescriptor, valueLimit: maximumBytes, allowMissingAttribute: true)
+        let preflightMetadataBytes = preserveMetadata
+            ? try xattrByteCount(of: sourceDescriptor, valueLimit: maximumBytes, allowMissingAttribute: true)
+            : 0
         guard sourceInfo.st_size <= Int64(maximumBytes - preflightMetadataBytes) else {
             throw POSIXError(.EFBIG)
         }
@@ -180,6 +183,10 @@ package enum VerifiedPath {
         }
 
         #if canImport(Darwin)
+        if !preserveMetadata {
+            shouldRemoveDestination = false
+            return (destinationURL, totalWritten)
+        }
         try copyExtendedAttributes(
             from: sourceDescriptor,
             to: destinationDescriptor,
@@ -671,12 +678,22 @@ package enum VerifiedPath {
     #endif
 
     static func removeEmptyDirectory(_ url: URL) {
+        try? deleteEmptyDirectory(url)
+    }
+
+    static func deleteEmptyDirectory(_ url: URL) throws {
+        try validate(url)
         #if os(Windows)
         url.withWindowsPath { windows_remove_empty_directory($0) }
+        // The platform shim returns void. Detect a retained directory without deleting its contents.
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.nativePath)
+            throw CocoaError(.fileWriteUnknown)
+        } catch where isMissingFileError(error) { }
         #else
-        guard let parent = try? directory(url.deletingLastPathComponent()) else { return }
+        let parent = try directory(url.deletingLastPathComponent())
         defer { close(parent) }
-        _ = unlinkat(parent, url.lastPathComponent, AT_REMOVEDIR)
+        guard unlinkat(parent, url.lastPathComponent, AT_REMOVEDIR) == 0 else { throw systemError }
         #endif
     }
 
@@ -692,7 +709,7 @@ package enum VerifiedPath {
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
-    static func prefix(_ url: URL, count: Int) throws -> Data {
+    private static func prefix(_ url: URL, count: Int, localOnly: Bool = false) throws -> Data {
         #if os(Windows)
         let handle = try reader(url)
         defer { try? handle.close() }
@@ -700,6 +717,13 @@ package enum VerifiedPath {
         #else
         let descriptor = try openFile(url)
         defer { close(descriptor) }
+        #if canImport(Darwin)
+        if localOnly {
+            var info = stat()
+            guard fstat(descriptor, &info) == 0 else { throw systemError }
+            guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw LocalFileReadError.datalessCloudFile }
+        }
+        #endif
         var result = Data()
         var buffer = [UInt8](repeating: 0, count: min(count, 16 * 1024))
         while result.count < count {
@@ -714,6 +738,39 @@ package enum VerifiedPath {
         }
         return result
         #endif
+    }
+
+    package static func withLocalFileAccess<Value: Sendable>(
+        _ body: @escaping @Sendable () throws -> Value
+    ) throws -> Value {
+        #if canImport(Darwin)
+        try LocalFileWorker.shared.perform(body)
+        #else
+        try body()
+        #endif
+    }
+
+    package static func localPrefix(_ url: URL, count: Int) throws -> Data {
+        guard count >= 0 else { throw CocoaError(.fileReadTooLarge) }
+        return try withLocalFileAccess {
+            guard !FileAvailability.isDataless(url) else { throw LocalFileReadError.datalessCloudFile }
+            return try prefix(url, count: count, localOnly: true)
+        }
+    }
+
+    package static func localData(_ url: URL, limit: Int) throws -> Data {
+        guard (0..<Int.max).contains(limit) else { throw CocoaError(.fileReadTooLarge) }
+        let data = try localPrefix(url, count: limit + 1)
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        return data
+    }
+
+    package static func isMissingFileError(_ error: any Error) -> Bool {
+        if let posix = error as? POSIXError, posix.code == .ENOENT { return true }
+        if let cocoa = error as? CocoaError {
+            return cocoa.code == .fileReadNoSuchFile || cocoa.code == .fileNoSuchFile
+        }
+        return false
     }
 
     package static func data(_ url: URL, limit: Int) throws -> Data {

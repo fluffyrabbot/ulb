@@ -52,13 +52,29 @@ package enum StoreCodec {
 
     static let decoder = JSONDecoder()
 
+    static func fileFingerprint(at file: URL) throws -> SnapshotEntryCache.FileFingerprint {
+        #if os(Windows)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.nativePath)
+        guard let size = attributes[.size] as? NSNumber, let modified = attributes[.modificationDate] as? Date else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return SnapshotEntryCache.FileFingerprint(
+            deviceID: 0, inode: 0, fileSize: size.int64Value,
+            mtimeNs: Int64(modified.timeIntervalSince1970 * 1_000_000_000), ctimeNs: 0
+        )
+        #else
+        guard let fingerprint = SnapshotEntryCache.FileFingerprint.of(file) else { throw CocoaError(.fileReadUnknown) }
+        return fingerprint
+        #endif
+    }
+
     static func readRecord(of file: URL) -> Record? {
-        guard let data = ExtendedAttribute.value(recordAttributeName, of: file) else { return nil }
+        guard let data = try? VerifiedPath.withLocalFileAccess({ ExtendedAttribute.value(recordAttributeName, of: file) }) else { return nil }
         return try? decoder.decode(Record.self, from: data)
     }
 
     static func hasRecordAttribute(on file: URL) -> Bool {
-        ExtendedAttribute.value(recordAttributeName, of: file) != nil
+        (try? VerifiedPath.withLocalFileAccess { ExtendedAttribute.value(recordAttributeName, of: file) }) != nil
     }
 
     static func writeMetadata(record: Record, on file: URL, allowLackOfRoom: Bool) throws {
@@ -72,12 +88,13 @@ package enum StoreCodec {
     }
 
     static func provenanceFromWhereFrom(of file: URL) -> Provenance {
-        let urls = WhereFrom.addresses(of: file).compactMap { WebURL(string: $0, trimWhitespace: true)?.url }
+        let addresses = (try? VerifiedPath.withLocalFileAccess { WhereFrom.addresses(of: file) }) ?? []
+        let urls = addresses.compactMap { WebURL(string: $0, trimWhitespace: true)?.url }
         return Provenance(method: nil, sourceURL: urls.first, pageURL: urls.dropFirst().first)
     }
 
     static func readUTF8Text(from file: URL, maxBytes: Int) -> String? {
-        guard (0..<Int.max).contains(maxBytes), let data = try? VerifiedPath.prefix(file, count: maxBytes + 1)
+        guard (0..<Int.max).contains(maxBytes), let data = try? VerifiedPath.localPrefix(file, count: maxBytes + 1)
         else { return nil }
         if data.count <= maxBytes { return String(data: data, encoding: .utf8) }
         return decodeUTF8Prefix(data.prefix(maxBytes))
@@ -112,5 +129,53 @@ package enum StoreCodec {
             }
         }
         return nil
+    }
+}
+
+enum StoreMetadataRead<Value> {
+    case loaded(Value)
+    case confirmedAbsent
+    case unavailable
+    case damaged
+    case unsupported
+
+    var value: Value? {
+        if case .loaded(let value) = self { return value }
+        return nil
+    }
+
+    func valueForMutation(at file: URL) throws -> Value? {
+        switch self {
+        case .loaded(let value): return value
+        case .confirmedAbsent: return nil
+        case .unavailable: throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: file])
+        case .damaged: throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: file])
+        case .unsupported: throw CocoaError(.fileReadUnknown, userInfo: [
+            NSURLErrorKey: file, NSLocalizedDescriptionKey: "Unsupported store metadata format."
+        ])
+        }
+    }
+
+    static func read(
+        _ file: URL, isDataless: (URL) -> Bool, decode: (Data) -> Self
+    ) -> Self {
+        if isDataless(file) { return .unavailable }
+        do {
+            return decode(try VerifiedPath.localData(file, limit: StoreCodec.maximumTextSize))
+        } catch CocoaError.fileReadTooLarge {
+            return .damaged
+        } catch where VerifiedPath.isMissingFileError(error) {
+            let placeholder = FileAvailability.cloudPlaceholderURL(for: file)
+            do {
+                _ = try FileManager.default.attributesOfItem(atPath: placeholder.nativePath)
+                return .unavailable
+            } catch where VerifiedPath.isMissingFileError(error) {
+                return .confirmedAbsent
+            } catch {
+                return .unavailable
+            }
+        } catch {
+            return .unavailable
+        }
     }
 }

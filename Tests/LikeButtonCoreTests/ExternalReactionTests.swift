@@ -20,6 +20,24 @@ import Testing
         #expect(ExternalReaction.likeOnX.subject(at: try #require(URL(string: address))) == post)
     }
 
+    @Test(arguments: [
+        ["did:plc:first", "did:plc:second"],
+        ["did:web:example.com:First", "did:web:example.com:first"],
+    ])
+    func blueskyPostKeysFromDistinctRepositoriesStayIndependent(repositories: [String]) throws {
+        let temporary = try TemporaryStore()
+        let reaction = ExternalReaction.likeOnBluesky
+        let first = try #require(reaction.subject(at: URL(string: "https://bsky.app/profile/\(repositories[0])/post/same")!))
+        let second = try #require(reaction.subject(at: URL(string: "https://bsky.app/profile/\(repositories[1])/post/same")!))
+        #expect(!reaction.matchesSubjectKey(first.key, second.key))
+        #expect(reaction.matchesSubjectKey(first.key, "first.bsky.social/same"))
+        #expect(try temporary.store.record(reaction, givenTo: first).count == 1)
+        #expect(!temporary.store.isOnRecord(second, of: reaction))
+        #expect(try temporary.store.record(reaction, givenTo: second).count == 1)
+        #expect(try temporary.store.withdraw(reaction, from: first) == 1)
+        #expect(temporary.store.isOnRecord(second, of: reaction))
+    }
+
     @Test func aPostWithoutItsAuthorIsNamedByItsNumber() throws {
         let subject = try #require(ExternalReaction.likeOnX.subject(at: URL(string: "https://x.com/i/web/status/42")!))
         #expect(subject.key == "42")

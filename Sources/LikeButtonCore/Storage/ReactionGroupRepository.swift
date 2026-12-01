@@ -27,21 +27,23 @@ package struct ReactionGroupRepository: Sendable {
     }
 
     func recordedReactionGroups() -> [ReactionGroup] {
-        if isFileDataless(reactionGroupsFile) {
-            FileAvailability.requestDownloadIfUbiquitous(reactionGroupsFile)
-            return []
+        loadReactionGroups().value ?? []
+    }
+
+    private func loadReactionGroups() -> StoreMetadataRead<[ReactionGroup]> {
+        StoreMetadataRead.read(reactionGroupsFile, isDataless: isFileDataless) { data in
+            struct Version: Decodable { let version: Int }
+            guard let version = try? StoreCodec.decoder.decode(Version.self, from: data) else { return .damaged }
+            guard version.version == Self.reactionGroupsVersion else { return .unsupported }
+            guard let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionGroupsRecord.self, from: data) else {
+                return .damaged
+            }
+            return .loaded(record.groups)
         }
-        if !FileManager.default.fileExists(atPath: reactionGroupsFile.path(percentEncoded: false)),
-           FileAvailability.hasCloudPlaceholder(for: reactionGroupsFile)
-        {
-            FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: reactionGroupsFile))
-            return []
-        }
-        guard let data = try? VerifiedPath.data(reactionGroupsFile, limit: StoreCodec.maximumTextSize),
-              let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionGroupsRecord.self, from: data),
-              record.version == Self.reactionGroupsVersion
-        else { return [] }
-        return record.groups
+    }
+
+    private func groupsForMutation() throws -> [ReactionGroup] {
+        try loadReactionGroups().valueForMutation(at: reactionGroupsFile) ?? []
     }
 
     func writeReactionGroups(_ groups: [ReactionGroup]) throws {
@@ -72,7 +74,7 @@ package struct ReactionGroupRepository: Sendable {
         return try lock.withLock {
             let external = Set(reactions.reactions().filter(\.isExternal).map(\.id))
             guard external.contains(target) else { throw StoreError.unknownReaction(target) }
-            var groups = recordedReactionGroups()
+            var groups = try groupsForMutation()
             let destination = groups.first { $0.members.contains(target) }
             var joining: [ReactionID] = []
             for identifier in identifiers where external.contains(identifier) && identifier != target {
@@ -104,7 +106,7 @@ package struct ReactionGroupRepository: Sendable {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         try lock.withLock {
-            var groups = recordedReactionGroups()
+            var groups = try groupsForMutation()
             guard groups.contains(where: { $0.members.contains(identifier) }) else { return }
             for index in groups.indices { groups[index].members.removeAll { $0 == identifier } }
             try writeReactionGroups(groups.filter { $0.members.count > 1 })
@@ -115,7 +117,7 @@ package struct ReactionGroupRepository: Sendable {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         try lock.withLock {
-            let groups = recordedReactionGroups()
+            let groups = try groupsForMutation()
             guard groups.contains(where: { $0.id == identifier }) else { return }
             try writeReactionGroups(groups.filter { $0.id != identifier })
         }

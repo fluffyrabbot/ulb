@@ -140,6 +140,45 @@ import Darwin
         #expect(boolItem.captureDate > Date(timeIntervalSinceNow: -60))
     }
 
+    @Test(arguments: ["evicted", "placeholder", "damaged", "unsupported"])
+    func reactionMetadataMutationsPreserveUnavailableFiles(state: String) throws {
+        let temporary = try TemporaryStore()
+        let original = temporary.store
+        let first = try original.ensureReactionFolder(holding: .likeOnX)
+        let second = try original.ensureReactionFolder(holding: .likeOnBluesky)
+        let order = original.reactionOrderFile
+        let groups = original.reactionGroupsFile
+        let originalOrder = try Data(contentsOf: order)
+        let store = ItemStore(rootDirectory: original.rootDirectory, isFileDataless: {
+            state == "evicted" && ($0.lastPathComponent == order.lastPathComponent || $0.lastPathComponent == groups.lastPathComponent)
+        })
+        let groupBytes = Data((state == "unsupported" ? #"{"version":999,"groups":[]}"# : "corrupt").utf8)
+        if state == "placeholder" {
+            try FileManager.default.moveItem(at: order, to: FileAvailability.cloudPlaceholderURL(for: order))
+            try groupBytes.write(to: FileAvailability.cloudPlaceholderURL(for: groups))
+        } else {
+            try groupBytes.write(to: groups)
+            if state == "damaged" { try Data([0xff]).write(to: order) }
+        }
+
+        #expect(throws: (any Error).self) { try store.groupReactions([first.id], with: second.id) }
+        #expect(throws: (any Error).self) { try store.removeReactionFromGroup(first.id) }
+        if state != "unsupported" {
+            #expect(throws: (any Error).self) { try store.reorderReactions([first.id]) }
+            #expect(throws: (any Error).self) { try store.removeReaction(first.id) }
+            #expect(FileManager.default.fileExists(atPath: store.folder(of: first).nativePath))
+        }
+        if state == "placeholder" {
+            #expect(!FileManager.default.fileExists(atPath: order.nativePath))
+            #expect(!FileManager.default.fileExists(atPath: groups.nativePath))
+            #expect(try Data(contentsOf: FileAvailability.cloudPlaceholderURL(for: order)) == originalOrder)
+            #expect(try Data(contentsOf: FileAvailability.cloudPlaceholderURL(for: groups)) == groupBytes)
+        } else {
+            #expect(try Data(contentsOf: groups) == groupBytes)
+            #expect(try Data(contentsOf: order) == (state == "damaged" ? Data([0xff]) : originalOrder))
+        }
+    }
+
     @Test func evictedReactionMetadataIsNeverOverwrittenWhileDamagedLocalMetadataStillRepairs() throws {
         let temporary = try TemporaryStore()
         let xReaction = try temporary.store.ensureReactionFolder(holding: .likeOnX)

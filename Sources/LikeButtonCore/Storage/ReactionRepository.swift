@@ -67,26 +67,16 @@ package struct ReactionRepository: Sendable {
 
     func loadReactionRecord(of folder: URL) -> ReactionRecordStatus {
         let file = reactionRecordFile(in: folder)
-        if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-            if isFileDataless(file) {
-                FileAvailability.requestDownloadIfUbiquitous(file)
-                return .unavailable
-            }
-            do {
-                let data = try VerifiedPath.data(file, limit: StoreCodec.maximumTextSize)
-                guard let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionRecord.self, from: data),
-                      !record.id.isEmpty
-                else { return .damaged }
-                return .loaded(record)
-            } catch {
-                return .unavailable
-            }
+        switch StoreMetadataRead<StoreCodec.ReactionRecord>.read(file, isDataless: isFileDataless, decode: { data in
+            guard let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionRecord.self, from: data),
+                  !record.id.isEmpty else { return StoreMetadataRead.damaged }
+            return .loaded(record)
+        }) {
+        case .loaded(let record): return .loaded(record)
+        case .confirmedAbsent: return .missing
+        case .unavailable, .unsupported: return .unavailable
+        case .damaged: return .damaged
         }
-        if FileAvailability.hasCloudPlaceholder(for: file) {
-            FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: file))
-            return .unavailable
-        }
-        return .missing
     }
 
     func reactionRecord(of folder: URL) -> StoreCodec.ReactionRecord? {
@@ -154,21 +144,26 @@ package struct ReactionRepository: Sendable {
     }
 
     func reactionOrder() -> [ReactionID] {
-        if isFileDataless(reactionOrderFile) {
-            FileAvailability.requestDownloadIfUbiquitous(reactionOrderFile)
-            return []
+        loadReactionOrder().value ?? []
+    }
+
+    private func loadReactionOrder() -> StoreMetadataRead<[ReactionID]> {
+        StoreMetadataRead.read(reactionOrderFile, isDataless: isFileDataless) { data in
+            guard let text = String(data: data, encoding: .utf8),
+                  !text.unicodeScalars.contains(where: {
+                      CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\r" && $0 != "\t"
+                  })
+            else { return .damaged }
+            let identifiers = text.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            guard identifiers.allSatisfy({ VerifiedPath.isComponent($0) }) else { return .damaged }
+            return .loaded(identifiers.map(ReactionID.init(rawValue:)))
         }
-        if !FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false)),
-           FileAvailability.hasCloudPlaceholder(for: reactionOrderFile)
-        {
-            FileAvailability.requestDownloadIfUbiquitous(FileAvailability.cloudPlaceholderURL(for: reactionOrderFile))
-            return []
-        }
-        guard let data = try? VerifiedPath.data(reactionOrderFile, limit: StoreCodec.maximumTextSize), let text = String(data: data, encoding: .utf8) else { return [] }
-        return text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .map(ReactionID.init(rawValue:))
+    }
+
+    private func verifyReactionOrderForMutation() throws {
+        _ = try loadReactionOrder().valueForMutation(at: reactionOrderFile)
     }
 
     static func ordered(_ reactions: [Reaction], by order: [ReactionID]) -> [Reaction] {
@@ -227,7 +222,9 @@ package struct ReactionRepository: Sendable {
 
     func makeReactionsReady() throws -> [Reaction] {
         let folders = reactionFolders()
+        let order = loadReactionOrder()
         if folders.isEmpty {
+            _ = try order.valueForMutation(at: reactionOrderFile)
             for reaction in Reaction.standard {
                 try VerifiedPath.ensureDirectory(folder(of: reaction), create: true)
                 try writeRecord(of: reaction)
@@ -246,9 +243,7 @@ package struct ReactionRepository: Sendable {
                 try writeRecord(of: reaction)
             }
         }
-        let orderPresent = FileManager.default.fileExists(atPath: reactionOrderFile.path(percentEncoded: false))
-            || FileAvailability.hasCloudPlaceholder(for: reactionOrderFile)
-        if !orderPresent {
+        if case .confirmedAbsent = order, !folders.isEmpty {
             let standard = Reaction.standard.map(\.id).filter { identifier in reactions.contains { $0.id == identifier } }
             try writeReactionOrder(standard + reactions.map(\.id).filter { !standard.contains($0) })
             reactions = self.reactions()
@@ -277,6 +272,7 @@ package struct ReactionRepository: Sendable {
     func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
+            try verifyReactionOrderForMutation()
             let current = reactions()
             if let problem = ReactionProblem.of(emoji: emoji, title: title, among: current) { throw problem }
             var used = Set(current.map(\.id))
@@ -344,6 +340,7 @@ package struct ReactionRepository: Sendable {
     func reorderReactions(_ identifiers: [ReactionID]) throws {
         try lock.ensureNotBeingMoved()
         try lock.withLock {
+            try verifyReactionOrderForMutation()
             let current = reactions().map(\.id)
             let listed = identifiers.filter(current.contains)
             try writeReactionOrder(listed + current.filter { !listed.contains($0) })
@@ -357,6 +354,7 @@ package struct ReactionRepository: Sendable {
     ) throws {
         try lock.ensureNotBeingMoved()
         try lock.withLock {
+            try verifyReactionOrderForMutation()
             let current = reactions()
             let reaction = try currentReaction(identifier, among: current)
             guard reaction.isExternal || current.filter({ !$0.isExternal }).count > 1 else { throw StoreError.lastReaction }
@@ -374,6 +372,7 @@ package struct ReactionRepository: Sendable {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
+            try verifyReactionOrderForMutation()
             try prepareReactions()
             let change = ReactionSetChange(applying: set, to: reactions(), itemCount: itemCount)
             guard !change.isEmpty else { return change }

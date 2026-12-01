@@ -13,7 +13,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         package let mediaRawValue: String
         package let url: URL
         package let title: String?
-        package let pageURL: URL?
+        package fileprivate(set) var pageURL: URL?
         package let pageTitle: String?
         package let externalReactionRawValue: String?
         package let product: ProductSnapshot?
@@ -30,7 +30,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
             self.mediaRawValue = mediaRawValue
             self.url = url
             self.title = title
-            self.pageURL = pageURL
+            self.pageURL = pageURL.map(DiscordAddress.sanitizingProvenanceURL)
             self.pageTitle = pageTitle
             self.externalReactionRawValue = externalReactionRawValue
             self.product = product
@@ -41,7 +41,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
                 mediaRawValue: download.media.rawValue,
                 url: download.url,
                 title: download.title,
-                pageURL: download.pageURL,
+                pageURL: download.durablePageURL,
                 pageTitle: download.pageTitle,
                 externalReactionRawValue: download.externalReaction?.rawValue,
                 product: download.product
@@ -56,6 +56,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
                   !DiscordAddress.containsSignedAttachmentToken(validatedURL)
             else { return nil }
             let validatedPageURL = pageURL.flatMap { BrowserCapturePlanner.webAddress($0.absoluteString) }
+                .map(DiscordAddress.sanitizingProvenanceURL)
             let validatedTitle = title.flatMap(BrowserCapturePlanner.title)
             let validatedPageTitle = pageTitle.flatMap(BrowserCapturePlanner.title)
             let validatedProduct = product?.sanitized()
@@ -92,16 +93,17 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
     package let storePath: String
     package let reactionIdentifier: ReactionID
     package let placeholderItemIdentifier: ItemID
+    package let placeholderFingerprint: ItemStore.PlaceholderFingerprint?
     package let captureDateMilliseconds: Int64
     package let method: Provenance.Method
     package let externalReactionRawValue: String?
     package let subjectURL: URL?
     package let title: String?
-    package let pageURL: URL?
+    package fileprivate(set) var pageURL: URL?
     package let pageTitle: String?
     package let application: SourceApplication?
     package let product: ProductSnapshot?
-    package let downloads: [Download]
+    package fileprivate(set) var downloads: [Download]
     package let enqueuedAtMilliseconds: Int64
     package var attempts: Int
     package var nextAttemptMilliseconds: Int64
@@ -111,6 +113,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         storePath: String,
         reactionIdentifier: ReactionID,
         placeholderItemIdentifier: ItemID,
+        placeholderFingerprint: ItemStore.PlaceholderFingerprint? = nil,
         captureDateMilliseconds: Int64,
         method: Provenance.Method,
         externalReactionRawValue: String? = nil,
@@ -129,12 +132,13 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         self.storePath = storePath
         self.reactionIdentifier = reactionIdentifier
         self.placeholderItemIdentifier = placeholderItemIdentifier
+        self.placeholderFingerprint = placeholderFingerprint
         self.captureDateMilliseconds = captureDateMilliseconds
         self.method = method
         self.externalReactionRawValue = externalReactionRawValue
         self.subjectURL = subjectURL
         self.title = title
-        self.pageURL = pageURL
+        self.pageURL = pageURL.map(DiscordAddress.sanitizingProvenanceURL)
         self.pageTitle = pageTitle
         self.application = application
         self.product = product
@@ -210,13 +214,19 @@ package struct PendingMediaQueue: Sendable {
         return encoder
     }
 
-    /// Returns all currently persisted jobs, or an empty array when the file is missing or corrupt.
+    package enum QueueError: Error, Equatable {
+        case unsupportedVersion(Int)
+        case byteBudgetExceeded
+    }
+
+    /// Returns persisted jobs for display and scheduling. A failed read prevents all mutations.
     package func jobs() -> [PendingMediaJob] {
-        guard let data = try? VerifiedPath.data(file, limit: Self.maximumFileBytes),
-              let decoded = try? JSONDecoder().decode(FileContents.self, from: data),
-              decoded.version == Self.currentVersion
-        else { return [] }
-        return decoded.jobs
+        do {
+            return try read()
+        } catch {
+            HostLog.error("Reading pending media queue failed: \(String(describing: error))")
+            return []
+        }
     }
 
     /// Returns jobs eligible for processing at `now`, optionally filtered to one store path.
@@ -287,45 +297,54 @@ package struct PendingMediaQueue: Sendable {
     /// Removes expired or exhausted jobs and returns the number dropped.
     @discardableResult
     package func pruneExpired(now: Date = Date()) throws -> Int {
-        var removed = 0
-        try mutate(now: now) { entries in
+        try mutate(now: now, prune: false) { entries in
             let before = entries.count
-            let nowMilliseconds = now.unixMilliseconds
-            entries.removeAll { Self.isExpired($0, nowMilliseconds: nowMilliseconds) || $0.attempts >= Self.maximumAttempts }
-            removed = before - entries.count
+            Self.removeExpired(from: &entries, nowMilliseconds: now.unixMilliseconds)
+            return before - entries.count
         }
-        return removed
     }
 
     private static func isExpired(_ job: PendingMediaJob, nowMilliseconds: Int64) -> Bool {
         let lifetimeMilliseconds = Int64((expirationInterval * 1000).rounded())
-        return nowMilliseconds - job.enqueuedAtMilliseconds > lifetimeMilliseconds
+        let (elapsed, overflow) = nowMilliseconds.subtractingReportingOverflow(job.enqueuedAtMilliseconds)
+        return overflow ? job.enqueuedAtMilliseconds < nowMilliseconds : elapsed > lifetimeMilliseconds
+    }
+
+    private static func removeExpired(from entries: inout [PendingMediaJob], nowMilliseconds: Int64) {
+        entries.removeAll { isExpired($0, nowMilliseconds: nowMilliseconds) || $0.attempts >= maximumAttempts }
     }
 
     @discardableResult
-    private func mutate<Result>(now: Date, _ body: (inout [PendingMediaJob]) -> Result) throws -> Result {
+    private func mutate<Result>(
+        now: Date, prune: Bool = true, _ body: (inout [PendingMediaJob]) -> Result
+    ) throws -> Result {
         try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
         return try FileLock.withLock(at: lockURL) {
-            var entries = readForMutation()
-            let nowMilliseconds = now.unixMilliseconds
-            entries.removeAll { Self.isExpired($0, nowMilliseconds: nowMilliseconds) || $0.attempts >= Self.maximumAttempts }
+            var entries = try read()
+            if prune { Self.removeExpired(from: &entries, nowMilliseconds: now.unixMilliseconds) }
             let result = body(&entries)
+            for index in entries.indices {
+                entries[index].pageURL = entries[index].pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+                for download in entries[index].downloads.indices {
+                    let pageURL = entries[index].downloads[download].pageURL
+                    entries[index].downloads[download].pageURL = pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+                }
+            }
             let encoded = try Self.makeEncoder().encode(FileContents(version: Self.currentVersion, jobs: entries))
+            guard encoded.count <= Self.maximumFileBytes else { throw QueueError.byteBudgetExceeded }
             try VerifiedPath.write(encoded, to: file)
             return result
         }
     }
 
-    private func readForMutation() -> [PendingMediaJob] {
-        guard let data = try? VerifiedPath.data(file, limit: Self.maximumFileBytes) else {
+    private func read() throws -> [PendingMediaJob] {
+        do {
+            let data = try VerifiedPath.localData(file, limit: Self.maximumFileBytes)
+            let decoded = try JSONDecoder().decode(FileContents.self, from: data)
+            guard decoded.version == Self.currentVersion else { throw QueueError.unsupportedVersion(decoded.version) }
+            return decoded.jobs
+        } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
             return []
         }
-        guard let decoded = try? JSONDecoder().decode(FileContents.self, from: data),
-              decoded.version == Self.currentVersion
-        else {
-            HostLog.error("Rebuilding corrupt pending media queue at \(file.path(percentEncoded: false)).")
-            return []
-        }
-        return decoded.jobs
     }
 }

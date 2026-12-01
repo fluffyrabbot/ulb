@@ -206,6 +206,25 @@ public struct ItemStore: Sendable {
         )
     }
 
+    package struct PlaceholderFingerprint: Codable, Equatable, Sendable {
+        let file: SnapshotEntryCache.FileFingerprint
+        let contentDigest: UInt64
+    }
+
+    package func placeholderFingerprint(of item: Item) throws -> PlaceholderFingerprint {
+        try itemRepository.placeholderFingerprint(of: item)
+    }
+
+    package func upgradePlaceholder(
+        _ identifier: ItemID, reaction: ReactionID, fingerprint: PlaceholderFingerprint, with captures: [Capture],
+        method: Provenance.Method, externalReaction: ExternalReaction?, application: SourceApplication?, date: Date
+    ) throws -> Reaction? {
+        try itemRepository.upgradePlaceholder(
+            identifier, reaction: reaction, fingerprint: fingerprint, with: captures, method: method,
+            externalReaction: externalReaction, application: application, date: date
+        )
+    }
+
     public func items() throws -> [Item] {
         try itemRepository.items()
     }
@@ -319,7 +338,7 @@ public struct ItemStore: Sendable {
     func reactionRecord(of folder: URL) -> StoreCodec.ReactionRecord? { reactionRepository.reactionRecord(of: folder) }
     func writeRecord(of reaction: Reaction) throws { try reactionRepository.writeRecord(of: reaction) }
     func recordedReactionGroups() -> [ReactionGroup] { groupRepository.recordedReactionGroups() }
-    func withStoreLock<Result>(_ body: () throws -> Result) throws -> Result { try lock.withLock(body) }
+    package func withStoreLock<Result>(_ body: () throws -> Result) throws -> Result { try lock.withLock(body) }
     func itemFiles(of reaction: Reaction) -> [URL] { itemRepository.itemFiles(of: reaction) }
     static func isOrderedBefore(_ one: String, _ other: String) -> Bool { ReactionRepository.isOrderedBefore(one, other) }
     func writeMoveMarker() throws { try lock.writeMoveMarker() }
@@ -331,10 +350,6 @@ public struct ItemStore: Sendable {
         _ body: () throws -> Result
     ) throws -> Result {
         try lock.whileMarkedAsBeingMoved(refreshingEvery: interval, body)
-    }
-    static func copyRecords(from source: URL, to copy: URL) throws { try StoreRelocator.copyRecords(from: source, to: copy) }
-    static func copyWhatArrivedLater(in original: URL, to copy: URL) throws {
-        try StoreRelocator.copyWhatArrivedLater(in: original, to: copy)
     }
     static func datePrefix(of date: Date) -> String { ItemRepository.datePrefix(of: date) }
     static func title(of capture: Capture) -> String { ItemRepository.title(of: capture) }

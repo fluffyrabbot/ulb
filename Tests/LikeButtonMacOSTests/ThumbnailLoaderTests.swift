@@ -116,6 +116,58 @@ import Testing
         return image
     }
 
+    @Test func clearingCacheDiscardsLoadsFromEarlierGenerations() async throws {
+        let temporary = try TemporaryStore()
+        let file = temporary.directory.appending(component: "picture.png")
+        try Data([1]).write(to: file)
+        let probe = LoadProbe()
+        let image = Self.sampleImage()
+        let loader = ThumbnailLoader(generate: { _, _, _ in
+            await probe.begin()
+            await probe.waitForRelease()
+            await probe.end()
+            return ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
+        })
+        let old = Task { await loader.load(of: file, side: 120, scale: 2) }
+        await probe.waitForCalls(1)
+        loader.clearCache()
+        await probe.release()
+        try #require(await old.value == nil)
+        #expect(loader.cachedEntryCount == 0)
+        let current = Task { await loader.load(of: file, side: 120, scale: 2) }
+        await probe.waitForCalls(2)
+        await probe.release()
+        #expect(await current.value != nil)
+        #expect(loader.cachedEntryCount == 1)
+        if case .miss = loader.cachedState(of: file, side: 120, scale: 1) {
+            // A changed pixel scale needs its own generation request.
+        } else {
+            Issue.record("Thumbnail cache reused an entry at a different scale")
+        }
+    }
+
+    @Test func evictedFilesUseFallbackEvenWithCachedArtworkAndThumbnail() async throws {
+        let temporary = try TemporaryStore()
+        let file = temporary.directory.appending(component: "picture.png")
+        let image = Self.sampleImage()
+        let bitmap = try #require(image.representations.first as? NSBitmapImageRep)
+        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: file)
+        @MainActor final class Availability {
+            var isDataless = false
+        }
+        let availability = Availability()
+        let loader = ThumbnailLoader(isDataless: { _ in availability.isDataless }, generate: { _, _, _ in
+            #expect(!availability.isDataless)
+            return ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
+        })
+        #expect(await loader.load(of: file, side: 120, scale: 2) != nil)
+        #expect(ReactionArtwork.image(of: .picture(file), side: 36).accessibilityDescription != "•")
+        availability.isDataless = true
+        #expect(await loader.load(of: file, side: 120, scale: 2) == nil)
+        #expect(ReactionArtwork.image(of: .picture(file), side: 36, isDataless: { _ in true }).accessibilityDescription == "•")
+    }
+
     @Test func concurrentLoadsCoalesceCancelOnlyWithLastWaiterAndCapConcurrency() async throws {
         let temporary = try TemporaryStore()
         let fileA = temporary.directory.appending(path: "a.png")
@@ -127,7 +179,7 @@ import Testing
 
         let probe = LoadProbe()
         let image = Self.sampleImage()
-        let loader = ThumbnailLoader(maxConcurrentLoads: 2) { _, _, _ in
+        let loader = ThumbnailLoader(maxConcurrentLoads: 2, generate: { _, _, _ in
             await probe.begin()
             await withTaskCancellationHandler {
                 await probe.waitForRelease()
@@ -136,7 +188,7 @@ import Testing
             }
             await probe.end()
             return Task.isCancelled ? nil : ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
-        }
+        })
         #expect(loader.totalCostLimit == 128 * 1024 * 1024)
 
         // Coalesce two waiters on fileA; cancelling only one keeps the shared work alive.
@@ -162,7 +214,7 @@ import Testing
         #expect(await soloCancelled.value == nil)
         await probe.waitForCancellations(1)
         #expect(await probe.cancellations == 1)
-        if case .unavailable = loader.cachedState(of: fileB, side: 120, modified: fixedDate) {
+        if case .unavailable = loader.cachedState(of: fileB, side: 120, scale: 2, modified: fixedDate) {
             Issue.record("Cancelled load must not populate negative cache")
         }
 
@@ -189,14 +241,14 @@ import Testing
         let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
 
         var generatorCalls = 0
-        let loader = ThumbnailLoader { _, _, _ in
+        let loader = ThumbnailLoader(generate: { _, _, _ in
             generatorCalls += 1
             return nil
-        }
+        })
 
         #expect(await loader.load(of: file, side: 120, scale: 2, modified: fixedDate) == nil)
         #expect(generatorCalls == 1)
-        if case .unavailable = loader.cachedState(of: file, side: 120, modified: fixedDate) {
+        if case .unavailable = loader.cachedState(of: file, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected negative cache entry after confirmed unavailable result")
         }
@@ -205,7 +257,7 @@ import Testing
         #expect(generatorCalls == 1)
 
         loader.clearCache()
-        if case .miss = loader.cachedState(of: file, side: 120, modified: fixedDate) {
+        if case .miss = loader.cachedState(of: file, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected cache miss after clearCache()")
         }
@@ -221,10 +273,10 @@ import Testing
 
         var callsByFile: [URL: Int] = [:]
         let image = Self.sampleImage(side: 4) // 4 * 4 * 4 = 64 bytes
-        let loader = ThumbnailLoader(maximumEntryCount: 2, maximumByteCost: 1024 * 1024) { file, _, _ in
+        let loader = ThumbnailLoader(maximumEntryCount: 2, maximumByteCost: 1024 * 1024, generate: { file, _, _ in
             callsByFile[file, default: 0] += 1
             return ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
-        }
+        })
         #expect(loader.maximumEntryCount == 2)
 
         _ = await loader.load(of: fileA, side: 120, scale: 2, modified: fixedDate)
@@ -233,7 +285,7 @@ import Testing
         #expect(loader.cachedByteCost == 128)
 
         // Touch A so B becomes least recently used.
-        if case .hit = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        if case .hit = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected cache hit for fileA")
         }
@@ -242,15 +294,15 @@ import Testing
         _ = await loader.load(of: fileC, side: 120, scale: 2, modified: fixedDate)
         #expect(loader.cachedEntryCount == 2)
         #expect(loader.cachedByteCost == 128)
-        if case .miss = loader.cachedState(of: fileB, side: 120, modified: fixedDate) {
+        if case .miss = loader.cachedState(of: fileB, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileB to be evicted as LRU")
         }
-        if case .hit = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        if case .hit = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileA to remain cached")
         }
-        if case .hit = loader.cachedState(of: fileC, side: 120, modified: fixedDate) {
+        if case .hit = loader.cachedState(of: fileC, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileC to remain cached")
         }
@@ -258,7 +310,7 @@ import Testing
         // Reloading B re-invokes generator and evicts A (since C was touched after A).
         _ = await loader.load(of: fileB, side: 120, scale: 2, modified: fixedDate)
         #expect(callsByFile[fileB] == 2)
-        if case .miss = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        if case .miss = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileA to be evicted after fileB reload")
         }
@@ -283,9 +335,9 @@ import Testing
             fileC: image256,
             fileD: image1024,
         ]
-        let loader = ThumbnailLoader(maximumEntryCount: 10, maximumByteCost: 320) { file, _, _ in
+        let loader = ThumbnailLoader(maximumEntryCount: 10, maximumByteCost: 320, generate: { file, _, _ in
             ThumbnailLoader.LoadedThumbnail(image: imagesByFile[file]!, ink: nil)
-        }
+        })
         #expect(loader.maximumByteCost == 320)
         #expect(loader.totalCostLimit == 320)
 
@@ -299,15 +351,15 @@ import Testing
         _ = await loader.load(of: fileC, side: 120, scale: 2, modified: fixedDate)
         #expect(loader.cachedEntryCount == 2)
         #expect(loader.cachedByteCost == 320)
-        if case .miss = loader.cachedState(of: fileA, side: 120, modified: fixedDate) {
+        if case .miss = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileA to be evicted under byte cost budget")
         }
-        if case .hit = loader.cachedState(of: fileB, side: 120, modified: fixedDate) {
+        if case .hit = loader.cachedState(of: fileB, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileB to remain cached")
         }
-        if case .hit = loader.cachedState(of: fileC, side: 120, modified: fixedDate) {
+        if case .hit = loader.cachedState(of: fileC, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected fileC to remain cached")
         }
@@ -316,7 +368,7 @@ import Testing
         let oversized = await loader.load(of: fileD, side: 120, scale: 2, modified: fixedDate)
         #expect(oversized != nil)
         #expect(loader.cachedByteCost <= 320)
-        if case .miss = loader.cachedState(of: fileD, side: 120, modified: fixedDate) {
+        if case .miss = loader.cachedState(of: fileD, side: 120, scale: 2, modified: fixedDate) {
         } else {
             Issue.record("Expected oversized entry not to be stored beyond byte budget")
         }
@@ -330,7 +382,7 @@ import Testing
 
         let probe = LoadProbe()
         let image = Self.sampleImage(side: 4)
-        let loader = ThumbnailLoader(maxConcurrentLoads: 2, maximumEntryCount: 8, maximumByteCost: 4096) { _, _, _ in
+        let loader = ThumbnailLoader(maxConcurrentLoads: 2, maximumEntryCount: 8, maximumByteCost: 4096, generate: { _, _, _ in
             await probe.begin()
             await withTaskCancellationHandler {
                 await probe.waitForRelease()
@@ -339,7 +391,7 @@ import Testing
             }
             await probe.end()
             return Task.isCancelled ? nil : ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
-        }
+        })
 
         let tasks = files.map { file in
             Task { await loader.load(of: file, side: 120, scale: 2, modified: fixedDate) }

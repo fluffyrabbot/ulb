@@ -37,7 +37,22 @@ public enum StoreFolderContents: Equatable, Sendable {
     }
 }
 
-/// Atomically relocates a store directory onto the same or another filesystem volume.
+/// A source change or incomplete cleanup during verified relocation.
+public enum StoreRelocationError: LocalizedError, Equatable, Sendable {
+    case sourceChanged(URL)
+    case cleanupIncomplete(source: URL, destination: URL)
+
+    public var errorDescription: String? {
+        switch self {
+        case .sourceChanged(let source):
+            "The original store at \(source.nativePath) changed during copying. The original was kept."
+        case .cleanupIncomplete(let source, let destination):
+            "A copy is at \(destination.nativePath). Some original entries remain at \(source.nativePath)."
+        }
+    }
+}
+
+/// Relocates a store directory onto the same or another filesystem volume.
 package struct StoreRelocator: Sendable {
     static let entriesNotMoved: Set<String> = [
         StoreLock.storeLockFileName,
@@ -66,107 +81,169 @@ package struct StoreRelocator: Sendable {
               StoreFolderContents.of(destination) == .empty else {
             throw CocoaError(.fileWriteFileExists, userInfo: [NSURLErrorKey: destination])
         }
-        try lock.withLock {
-            try lock.whileMarkedAsBeingMoved {
-                try moveEntries(to: destination, isOnSameVolume: sameVolume ?? Self.isOnSameVolume(rootDirectory, destination))
+        try moveEntries(
+            to: destination, isOnSameVolume: sameVolume ?? Self.isOnSameVolume(rootDirectory, destination),
+            requireEmptyDestination: true, removeRoot: true
+        )
+    }
+
+    func moveEntries(
+        to destination: URL,
+        isOnSameVolume sameVolume: Bool,
+        requireEmptyDestination: Bool = false,
+        removeRoot: Bool = false,
+        afterStaging: () throws -> Void = {}
+    ) throws {
+        if sameVolume {
+            try cutover(removeRoot: removeRoot) {
+                try verifyDestination(destination, staging: nil, requireEmpty: requireEmptyDestination)
+                let inventory = try inventory(at: rootDirectory)
+                let entries = inventory.keys.filter { $0.count == 1 }.sorted { $0[0] < $1[0] }
+                try publish(entries, from: rootDirectory, to: destination)
             }
+            return
+        }
+
+        try lock.ensureNotBeingMoved()
+        let staging = destination.appending(path: ".moving-" + UUID().uuidString, directoryHint: .isDirectory)
+        try VerifiedPath.createDirectory(staging)
+        defer { try? VerifiedPath.removeTree(staging) }
+        let inventory = try inventory(at: rootDirectory)
+        let entries = inventory.keys.filter { $0.count == 1 }.sorted { $0[0] < $1[0] }
+        do {
+            for entry in entries {
+                let source = location(entry, in: rootDirectory)
+                let staged = location(entry, in: staging)
+                try VerifiedPath.copyEntry(source, to: staged)
+                try Self.copyRecords(from: source, to: staged)
+            }
+        } catch {
+            guard (try? self.inventory(at: rootDirectory)) == inventory else {
+                throw StoreRelocationError.sourceChanged(rootDirectory)
+            }
+            throw error
+        }
+        let stagedInventory = try self.inventory(at: staging)
+        guard Set(stagedInventory.keys) == Set(inventory.keys),
+              inventory.allSatisfy({ path, entry in
+                  stagedInventory[path]?.isDirectory == entry.isDirectory &&
+                      (entry.isDirectory || stagedInventory[path]?.fingerprint.fileSize == entry.fingerprint.fileSize)
+              })
+        else { throw StoreRelocationError.sourceChanged(rootDirectory) }
+        try afterStaging()
+        try cutover(removeRoot: removeRoot) {
+            try verifyDestination(destination, staging: staging, requireEmpty: requireEmptyDestination)
+            guard (try? self.inventory(at: rootDirectory)) == inventory else {
+                throw StoreRelocationError.sourceChanged(rootDirectory)
+            }
+            try publish(entries, from: staging, to: destination)
+            guard (try? self.inventory(at: rootDirectory)) == inventory else {
+                try publish(entries, from: destination, to: staging)
+                throw StoreRelocationError.sourceChanged(rootDirectory)
+            }
+            // Remove only inventoried entries. A directory with a late arrival cannot be removed.
+            do {
+                for path in inventory.keys.sorted(by: { $0.count > $1.count }) {
+                    let source = location(path, in: rootDirectory)
+                    if inventory[path]?.isDirectory == true {
+                        try VerifiedPath.deleteEmptyDirectory(source)
+                    } else {
+                        guard try Self.entry(at: source) == inventory[path] else {
+                            throw StoreRelocationError.sourceChanged(source)
+                        }
+                        try VerifiedPath.removeFile(source)
+                    }
+                }
+                guard try self.inventory(at: rootDirectory).isEmpty else {
+                    throw StoreRelocationError.sourceChanged(rootDirectory)
+                }
+            } catch {
+                throw StoreRelocationError.cleanupIncomplete(source: rootDirectory, destination: destination)
+            }
+        }
+    }
+
+    private func cutover(removeRoot: Bool, _ body: () throws -> Void) throws {
+        try lock.withLock {
+            try lock.whileMarkedAsBeingMoved(body)
             #if !os(Windows)
-            removeRootIfLeftEmpty()
+            if removeRoot { removeRootIfLeftEmpty() }
             #endif
         }
         #if os(Windows)
         // Windows holds a non-deletable handle until the lock is released.
-        removeRootIfLeftEmpty()
+        if removeRoot { removeRootIfLeftEmpty() }
         #endif
     }
 
-    func moveEntries(to destination: URL, isOnSameVolume sameVolume: Bool) throws {
+    private func verifyDestination(_ destination: URL, staging: URL?, requireEmpty: Bool) throws {
+        try VerifiedPath.ensureDirectory(destination)
+        guard requireEmpty else { return }
+        let allowed = [".DS_Store", staging?.lastPathComponent].compactMap { $0 }
+        guard try FileManager.default.contentsOfDirectory(atPath: destination.nativePath).allSatisfy(allowed.contains) else {
+            throw CocoaError(.fileWriteFileExists, userInfo: [NSURLErrorKey: destination])
+        }
+    }
+
+    private func publish(_ entries: [[String]], from source: URL, to destination: URL) throws {
         let fileManager = FileManager.default
-        let entries = try fileManager.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil)
-            .filter { !Self.entriesNotMoved.contains($0.lastPathComponent) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for entry in entries { try Self.validateTree(entry) }
-        if sameVolume {
-            var moved: [(from: URL, to: URL)] = []
-            do {
-                for entry in entries {
-                    let target = destination.appending(path: entry.lastPathComponent)
-                    try fileManager.renameWithoutReplacing(entry, to: target)
-                    moved.append((entry, target))
-                }
-            } catch {
-                for (from, to) in moved.reversed() { try fileManager.renameWithoutReplacing(to, to: from) }
-                throw error
+        var published: [[String]] = []
+        do {
+            for path in entries {
+                try fileManager.renameWithoutReplacing(location(path, in: source), to: location(path, in: destination))
+                published.append(path)
             }
-        } else {
-            let staging = destination.appending(path: ".moving-" + UUID().uuidString, directoryHint: .isDirectory)
-            try VerifiedPath.createDirectory(staging)
-            defer { try? VerifiedPath.removeTree(staging) }
-            var published: [URL] = []
-            do {
-                for entry in entries {
-                    let staged = staging.appending(path: entry.lastPathComponent)
-                    try VerifiedPath.copyEntry(entry, to: staged)
-                    try Self.copyRecords(from: entry, to: staged)
-                    try Self.copyWhatArrivedLater(in: entry, to: staged)
-                }
-                for entry in entries {
-                    let target = destination.appending(path: entry.lastPathComponent)
-                    try fileManager.renameWithoutReplacing(staging.appending(path: entry.lastPathComponent), to: target)
-                    published.append(target)
-                }
-            } catch {
-                for target in published.reversed() {
-                    try fileManager.renameWithoutReplacing(target, to: staging.appending(path: target.lastPathComponent))
-                }
-                throw error
+        } catch {
+            for path in published.reversed() {
+                try fileManager.renameWithoutReplacing(location(path, in: destination), to: location(path, in: source))
             }
-            var removalError: (any Error)?
-            for entry in entries {
-                do {
-                    try VerifiedPath.removeTree(entry)
-                } catch {
-                    if removalError == nil { removalError = error }
-                }
-            }
-            if let removalError { throw removalError }
+            throw error
         }
     }
 
-    private static func validateTree(_ root: URL) throws {
-        var pending = [root]
-        while let entry = pending.popLast() {
-            guard VerifiedPath.isComponent(entry.lastPathComponent) else { throw CocoaError(.fileReadInvalidFileName) }
-            let attributes = try FileManager.default.attributesOfItem(atPath: entry.nativePath)
-            switch attributes[.type] as? FileAttributeType {
-            case .typeRegular: continue
-            case .typeDirectory:
-                try VerifiedPath.ensureDirectory(entry)
-                pending += try FileManager.default.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil)
-            default: throw CocoaError(.fileReadInvalidFileName)
-            }
-        }
+    private struct InventoryEntry: Equatable {
+        let isDirectory: Bool
+        let fingerprint: SnapshotEntryCache.FileFingerprint
     }
 
-    static func copyWhatArrivedLater(in original: URL, to copy: URL) throws {
+    private static func entry(at url: URL) throws -> InventoryEntry {
+        #if os(Windows)
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.nativePath)
+        let type = attributes[.type] as? FileAttributeType
+        guard type == .typeDirectory || type == .typeRegular else { throw CocoaError(.fileReadInvalidFileName) }
+        return InventoryEntry(isDirectory: type == .typeDirectory, fingerprint: try StoreCodec.fileFingerprint(at: url))
+        #else
+        guard let stat = SnapshotEntryCache.FileStat.of(url) else { throw CocoaError(.fileReadInvalidFileName) }
+        return InventoryEntry(isDirectory: stat.isDirectory, fingerprint: stat.fingerprint)
+        #endif
+    }
+
+    private func inventory(at root: URL) throws -> [[String]: InventoryEntry] {
         let fileManager = FileManager.default
-        let attributes = try fileManager.attributesOfItem(atPath: original.nativePath)
-        if attributes[.type] as? FileAttributeType == .typeRegular { return }
-        try VerifiedPath.ensureDirectory(original)
-        try VerifiedPath.ensureDirectory(copy)
-        guard let enumerator = fileManager.enumerator(atPath: original.nativePath) else { throw CocoaError(.fileReadUnknown) }
-        while let relative = enumerator.nextObject() as? String {
-            let arrived = original.appending(path: relative)
-            let target = copy.appending(path: relative)
-            guard !fileManager.fileExists(atPath: target.path(percentEncoded: false)) else { continue }
-            try validateTree(arrived)
-            try VerifiedPath.ensureDirectory(target.deletingLastPathComponent())
-            try VerifiedPath.copyEntry(arrived, to: target)
-            try copyRecords(from: arrived, to: target)
+        try VerifiedPath.ensureDirectory(root)
+        var pending = try fileManager.contentsOfDirectory(atPath: root.nativePath)
+            .filter { !Self.entriesNotMoved.contains($0) }.map { [$0] }
+        var entries: [[String]: InventoryEntry] = [:]
+        while let path = pending.popLast() {
+            guard let name = path.last, VerifiedPath.isComponent(name) else { throw CocoaError(.fileReadInvalidFileName) }
+            let url = location(path, in: root)
+            let entry = try Self.entry(at: url)
+            guard entries.updateValue(entry, forKey: path) == nil else {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
+            if entry.isDirectory {
+                try VerifiedPath.ensureDirectory(url)
+                pending += try fileManager.contentsOfDirectory(atPath: url.nativePath).map { path + [$0] }
+            }
         }
+        return entries
     }
 
-    static func copyRecords(from source: URL, to copy: URL) throws {
+    private func location(_ path: [String], in root: URL) -> URL {
+        path.reduce(root) { $0.appending(component: $1) }
+    }
+
+    private static func copyRecords(from source: URL, to copy: URL) throws {
         try ExtendedAttribute.copyPreservedAttributes(named: carriedAttributeNames, from: source, to: copy)
     }
 

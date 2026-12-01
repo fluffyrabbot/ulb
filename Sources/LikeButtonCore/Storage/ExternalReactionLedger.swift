@@ -94,21 +94,15 @@ package struct ExternalReactionLedger: Sendable {
     ) throws -> [Item] {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
-        return try lock.withLock {
-            let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
-            guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
-            return try saveCaptures(
-                of: external,
-                in: reaction,
-                givenTo: subject,
-                title: title,
-                pageURL: pageURL,
-                pageTitle: pageTitle,
-                copies: copies,
-                application: application,
-                method: method,
-                date: date
-            )
+        let captures = Self.captures(givenTo: subject, title: title, pageURL: pageURL, pageTitle: pageTitle, copies: copies)
+        return try items.withStagedCaptures(
+            captures, method: method, externalReaction: external, application: application, date: date
+        ) { staged in
+            try lock.withLock {
+                let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
+                guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
+                return try publish(staged, in: reaction, subject: subject)
+            }
         }
     }
 
@@ -127,18 +121,12 @@ package struct ExternalReactionLedger: Sendable {
         let alreadyPresent = knownKeys.contains(subject.key)
             || (external.site == .bluesky && knownKeys.contains { external.matchesSubjectKey($0, subject.key) })
         guard !alreadyPresent else { return [] }
-        let saved = try saveCaptures(
-            of: external,
-            in: reaction,
-            givenTo: subject,
-            title: title,
-            pageURL: nil,
-            pageTitle: nil,
-            copies: copies,
-            application: nil,
-            method: method,
-            date: date
-        )
+        let captures = Self.captures(givenTo: subject, title: title, pageURL: nil, pageTitle: nil, copies: copies)
+        let saved = try items.withStagedCaptures(
+            captures, method: method, externalReaction: external, application: nil, date: date
+        ) { staged in
+            try publish(staged, in: reaction, subject: subject)
+        }
         knownKeys.insert(subject.key)
         return saved
     }
@@ -155,55 +143,36 @@ package struct ExternalReactionLedger: Sendable {
         return keys
     }
 
-    private func saveCaptures(
-        of external: ExternalReaction,
-        in reaction: Reaction,
-        givenTo subject: ExternalReaction.Subject,
-        title: String?,
-        pageURL: URL?,
-        pageTitle: String?,
-        copies: [ExternalReaction.Copy],
-        application: SourceApplication?,
-        method: Provenance.Method,
-        date: Date
-    ) throws -> [Item] {
-        let captures = copies.isEmpty
+    private static func captures(
+        givenTo subject: ExternalReaction.Subject, title: String?, pageURL: URL?, pageTitle: String?,
+        copies: [ExternalReaction.Copy]
+    ) -> [Capture] {
+        copies.isEmpty
             ? [Capture(content: .link(subject.address), title: title, pageURL: pageURL, pageTitle: pageTitle)]
             : copies.map { $0.capture(of: subject, titled: title) }
-        var saved: [Item] = []
-        let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
-        do {
-            for capture in captures {
-                let item = try items.save(
-                    capture,
-                    reaction: reaction,
-                    verifiedReaction: reaction,
-                    method: method,
-                    externalReaction: external,
-                    application: application,
-                    date: date
-                )
-                saved.append(item)
-                let savedURL = items.fileURL(of: item)
-                if let stat = SnapshotEntryCache.FileStat.of(savedURL) {
-                    let dataless = usesDefaultDatalessCheck ? stat.hasDatalessFlag : isFileDataless(savedURL)
+    }
+
+    private func publish(
+        _ staged: [ItemRepository.StagedItem], in reaction: Reaction, subject: ExternalReaction.Subject
+    ) throws -> [Item] {
+        try items.publish(staged, into: reaction) { files in
+            let saved = try files.map { try items.item(at: $0, reaction: reaction) }
+            let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
+            for file in files {
+                if let stat = SnapshotEntryCache.FileStat.of(file) {
+                    let dataless = usesDefaultDatalessCheck ? stat.hasDatalessFlag : isFileDataless(file)
                     snapshotCache.recordExternalEntry(
                         SnapshotEntryCache.ExternalFileEntry(
                             fingerprint: stat.fingerprint,
                             isDataless: dataless,
                             subjectKey: subject.key
                         ),
-                        fileName: savedURL.lastPathComponent,
+                        fileName: file.lastPathComponent,
                         in: folderKey
                     )
                 }
             }
             return saved
-        } catch {
-            for partial in saved {
-                try? FileManager.default.removeItem(at: items.fileURL(of: partial))
-            }
-            throw error
         }
     }
 

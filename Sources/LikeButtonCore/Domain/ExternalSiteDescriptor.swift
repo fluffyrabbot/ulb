@@ -211,7 +211,12 @@ public struct ExternalSiteDescriptor: Sendable {
         guard isWord(author, of: 1...253, also: [".", "-", ":"]), isWord(key, of: 1...64),
               let canonical = URL(string: "https://bsky.app/profile/\(author)/post/\(key)")
         else { return nil }
-        return ExternalReaction.Subject(address: canonical, key: "\(author.lowercased())/\(key)")
+        let repository = if author.prefix(4).lowercased() == "did:" {
+            "did:" + author.dropFirst(4)
+        } else {
+            author.lowercased()
+        }
+        return ExternalReaction.Subject(address: canonical, key: "\(repository)/\(key)")
     }
 
     static func pinOnPinterest(host: String, parts: [String]) -> ExternalReaction.Subject? {

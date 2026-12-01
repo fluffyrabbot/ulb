@@ -133,7 +133,7 @@ enum LinkFile {
     }
 
     private static func readBoundedData(from file: URL) -> Data? {
-        try? VerifiedPath.data(file, limit: maximumFileSize)
+        try? VerifiedPath.localData(file, limit: maximumFileSize)
     }
 
     private static func propertyList(_ data: Data) -> [String: Any]? {

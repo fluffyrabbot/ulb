@@ -123,7 +123,11 @@ package actor MediaArchiveCoordinator {
             return .deferred
         }
 
-        guard let existingPlaceholder = verifiedPlaceholder(for: job, in: store) else {
+        guard let fingerprint = job.placeholderFingerprint,
+              let placeholder = store.item(id: job.placeholderItemIdentifier),
+              placeholder.reaction.id == job.reactionIdentifier,
+              (try? store.placeholderFingerprint(of: placeholder.item)) == fingerprint
+        else {
             try? queue.remove(jobID: job.id, now: now)
             return .dropped
         }
@@ -210,58 +214,29 @@ package actor MediaArchiveCoordinator {
             return .deferred
         }
 
-        // Re-verify placeholder right before committing so an item deleted or moved while
-        // downloading is never resurrected.
-        guard let currentPlaceholder = verifiedPlaceholder(for: job, in: store) else {
-            try? queue.remove(jobID: job.id, now: now)
-            return .dropped
-        }
-
-        let originalDate = Date.fromUnixMilliseconds(job.captureDateMilliseconds)
-        var savedItems: [Item] = []
         do {
-            for capture in captures {
-                let saved = try store.save(
-                    capture,
-                    reaction: currentPlaceholder.reaction,
-                    method: job.method,
-                    externalReaction: externalReaction,
-                    application: job.application,
-                    date: originalDate
-                )
-                savedItems.append(saved)
+            guard let reaction = try store.upgradePlaceholder(
+                job.placeholderItemIdentifier, reaction: job.reactionIdentifier, fingerprint: fingerprint,
+                with: captures, method: job.method, externalReaction: externalReaction, application: job.application,
+                date: Date.fromUnixMilliseconds(job.captureDateMilliseconds)
+            ) else {
+                try? queue.remove(jobID: job.id, now: now)
+                return .dropped
             }
+            do {
+                try queue.remove(jobID: job.id, now: now)
+            } catch {
+                HostLog.error("Acknowledging background media upgrade failed: \(String(describing: error))")
+            }
+            onItemsDidChange(storeDirectory, reaction)
+            return .upgraded
+        } catch StoreError.beingMoved {
+            return .deferred
         } catch {
-            for partial in savedItems {
-                try? FileManager.default.removeItem(at: store.fileURL(of: partial))
-            }
             HostLog.error("Saving background media upgrade failed: \(String(describing: error))")
-            let retained = (try? queue.recordFailure(jobID: job.id, now: now)) ?? false
+            let retained = (try? queue.recordFailure(jobID: job.id, now: now)) ?? true
             return retained ? .deferred : .dropped
         }
-
-        _ = try? store.remove(currentPlaceholder.item)
-        try? queue.remove(jobID: job.id, now: now)
-        onItemsDidChange(storeDirectory, existingPlaceholder.reaction)
-        return .upgraded
-    }
-
-    private func verifiedPlaceholder(
-        for job: PendingMediaJob,
-        in store: ItemStore
-    ) -> (item: Item, reaction: Reaction, fileSize: Int?)? {
-        guard let found = store.item(id: job.placeholderItemIdentifier),
-              found.reaction.id == job.reactionIdentifier
-        else { return nil }
-        switch found.item.payload {
-        case .link, .text:
-            break
-        case .image, .file:
-            return nil
-        }
-        let delta = abs(found.item.captureDate.unixMilliseconds - job.captureDateMilliseconds)
-        guard delta <= 1_000 else { return nil }
-        return found
     }
 
     private func fetchMedia(_ downloads: [BrowserMediaDownload]) async -> [DownloadedMedia?] {

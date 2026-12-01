@@ -60,6 +60,24 @@ import Testing
         #expect(strippedJPEG == Self.minimalJPEG)
     }
 
+    @Test func localPrefixReadsOnlyItsBoundAndRejectsSymlinkedParents() throws {
+        let temporary = try TemporaryStore()
+        let folder = temporary.store.rootDirectory
+        let file = folder.appending(component: "prefix.txt")
+        try Data("abcdef".utf8).write(to: file)
+
+        #expect(try VerifiedPath.localPrefix(file, count: 3) == Data("abc".utf8))
+        #expect(try VerifiedPath.localData(file, limit: 6) == Data("abcdef".utf8))
+        #expect(throws: (any Error).self) { try VerifiedPath.localData(file, limit: 5) }
+        #if !os(Windows)
+        let alias = temporary.directory.appending(component: "alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
+        #expect(throws: (any Error).self) {
+            try VerifiedPath.localPrefix(alias.appending(component: file.lastPathComponent), count: 3)
+        }
+        #endif
+    }
+
     @Test func readLocalFileWithoutMaterializingEnforcesRegularFileAndByteCap() throws {
         let temporary = try TemporaryStore()
         let file = temporary.directory.appending(path: "sample.bin")

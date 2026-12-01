@@ -44,15 +44,32 @@ package struct ItemRepository: Sendable {
         date: Date = Date()
     ) throws -> Item {
         try lock.ensureNotBeingMoved()
-        let resolvedReaction: Reaction
-        if let verifiedReaction {
-            resolvedReaction = verifiedReaction
-        } else {
-            guard let found = reactions.reactions().first(where: { $0.id == reaction.id }) else {
-                throw StoreError.unknownReaction(reaction.id)
+        return try lock.withStagingDirectory { staging in
+            let staged = try stage(capture, method: method, externalReaction: externalReaction, application: application,
+                                   date: date, in: staging)
+            return try lock.withLock {
+                let current: Reaction
+                if let verifiedReaction,
+                   reactions.reactionRecord(of: reactions.folder(of: verifiedReaction))?.id == reaction.id {
+                    current = verifiedReaction
+                } else {
+                    current = try reactions.currentReaction(reaction.id, among: reactions.reactions())
+                }
+                return try item(at: place(staged, into: current), reaction: current)
             }
-            resolvedReaction = found
         }
+    }
+
+    struct StagedItem {
+        let file: URL
+        let fileExtension: String
+        let stem: String
+    }
+
+    private func stage(
+        _ capture: Capture, method: Provenance.Method?, externalReaction: ExternalReaction?,
+        application: SourceApplication?, date: Date, in staging: URL
+    ) throws -> StagedItem {
         var record = StoreCodec.Record(
             version: StoreCodec.recordVersion,
             captureDate: date.unixMilliseconds,
@@ -67,22 +84,102 @@ package struct ItemRepository: Sendable {
                 product: capture.product?.sanitized()
             )
         )
-        return try lock.withStagingDirectory { staging in
-            let (file, fileExtension, stagedLinkURL) = try stage(capture.content, record: &record, in: staging)
-            record.linkURL = stagedLinkURL
-            try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
+        let (file, fileExtension, stagedLinkURL) = try stage(capture.content, record: &record, in: staging)
+        record.linkURL = stagedLinkURL
+        try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
+        return StagedItem(file: file, fileExtension: fileExtension, stem: "\(Self.datePrefix(of: date)) \(Self.title(of: capture))")
+    }
 
-            let folder = reactions.folder(of: resolvedReaction)
-            let stem = "\(Self.datePrefix(of: date)) \(Self.title(of: capture))"
-            try lock.ensureNotBeingMoved()
-            let placed = try UniqueNameAllocator.place(
-                file,
-                in: folder,
-                stem: stem,
-                fileExtension: fileExtension,
-                coordinate: FileAvailability.isUbiquitous(rootDirectory)
-            )
-            return try item(at: placed, reaction: resolvedReaction)
+    private func place(_ staged: StagedItem, into reaction: Reaction) throws -> URL {
+        try UniqueNameAllocator.place(
+            staged.file, in: reactions.folder(of: reaction), stem: staged.stem, fileExtension: staged.fileExtension,
+            coordinate: FileAvailability.isUbiquitous(rootDirectory)
+        )
+    }
+
+    func placeholderFingerprint(of item: Item) throws -> ItemStore.PlaceholderFingerprint {
+        let file = try validatedFileURL(of: item)
+        guard !isFileDataless(file) else { throw LocalFileReadError.datalessCloudFile }
+        let before = try StoreCodec.fileFingerprint(at: file)
+        let bytes = try VerifiedPath.localData(file, limit: StoreCodec.maximumTextSize)
+        guard try StoreCodec.fileFingerprint(at: file) == before else { throw CocoaError(.fileReadUnknown) }
+        // The stat identity catches replacements and metadata edits. The stable digest catches content edits.
+        let digest = bytes.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }
+        return ItemStore.PlaceholderFingerprint(file: before, contentDigest: digest)
+    }
+
+    func withStagedCaptures<Value>(
+        _ captures: [Capture], method: Provenance.Method, externalReaction: ExternalReaction?,
+        application: SourceApplication?, date: Date, _ body: ([StagedItem]) throws -> Value
+    ) throws -> Value {
+        try lock.withStagingDirectory { staging in
+            let staged = try captures.enumerated().map { index, capture in
+                let directory = staging.appending(component: String(index))
+                try VerifiedPath.createDirectory(directory)
+                return try stage(capture, method: method, externalReaction: externalReaction, application: application,
+                                 date: date, in: directory)
+            }
+            return try body(staged)
+        }
+    }
+
+    /// Publishes a batch under the caller's store lock, rolling back only the files it placed.
+    func publish<Value>(
+        _ staged: [StagedItem], into reaction: Reaction, finishing: ([URL]) throws -> Value
+    ) throws -> Value {
+        var published: [(file: URL, original: URL, fingerprint: SnapshotEntryCache.FileFingerprint?)] = []
+        do {
+            for entry in staged {
+                let file = try place(entry, into: reaction)
+                published.append((file, entry.file, try? StoreCodec.fileFingerprint(at: file)))
+            }
+            return try finishing(published.map(\.file))
+        } catch {
+            var rollbackFailure: (any Error)?
+            for (file, original, fingerprint) in published.reversed() {
+                do {
+                    guard let fingerprint, try StoreCodec.fileFingerprint(at: file) == fingerprint else {
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: file])
+                    }
+                    try FileManager.default.renameWithoutReplacing(file, to: original)
+                } catch {
+                    rollbackFailure = rollbackFailure ?? error
+                }
+            }
+            if let rollbackFailure { throw rollbackFailure }
+            throw error
+        }
+    }
+
+    func upgradePlaceholder(
+        _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
+        with captures: [Capture], method: Provenance.Method, externalReaction: ExternalReaction?,
+        application: SourceApplication?, date: Date
+    ) throws -> Reaction? {
+        guard !captures.isEmpty else { return nil }
+        try lock.ensureNotBeingMoved()
+        return try withStagedCaptures(captures, method: method, externalReaction: externalReaction,
+                                      application: application, date: date) { staged in
+            try lock.withLock {
+                guard let found = item(id: identifier), found.reaction.id == reactionIdentifier,
+                      (try? placeholderFingerprint(of: found.item)) == fingerprint else { return nil }
+                switch found.item.payload {
+                case .link, .text: break
+                case .file, .image: return nil
+                }
+                let placeholder = try validatedFileURL(of: found.item)
+                return try publish(staged, into: found.reaction) { _ in
+                    guard (try? placeholderFingerprint(of: found.item)) == fingerprint else {
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: placeholder])
+                    }
+                    _ = try moveToTrash(placeholder)
+                    do {
+                        _ = try FileManager.default.attributesOfItem(atPath: placeholder.nativePath)
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: placeholder])
+                    } catch where VerifiedPath.isMissingFileError(error) { }
+                    return found.reaction
+                }
+            }
         }
     }
 
@@ -417,14 +514,15 @@ package struct ItemRepository: Sendable {
 
     @discardableResult
     func move(_ item: Item, to reactionIdentifier: ReactionID) throws -> Item {
-        try lock.ensureNotBeingMoved()
-        let destination = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
-        guard item.reactionIdentifier != destination.id else { return item }
-        let file = try validatedFileURL(of: item, requireExisting: false)
-        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
-            throw StoreError.fileNotFound(file)
+        return try lock.withLock {
+            let destination = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
+            guard item.reactionIdentifier != destination.id else { return item }
+            let file = try validatedFileURL(of: item, requireExisting: false)
+            guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+                throw StoreError.fileNotFound(file)
+            }
+            return try self.item(at: try move(file, of: item, into: destination), reaction: destination)
         }
-        return try self.item(at: try move(file, of: item, into: destination), reaction: destination)
     }
 
     func move(_ file: URL, of item: Item, into destination: Reaction, named fileName: String? = nil) throws -> URL {
@@ -451,7 +549,6 @@ package struct ItemRepository: Sendable {
     @discardableResult
     func copy(_ item: Item, to reactionIdentifier: ReactionID) throws -> Item {
         try lock.ensureNotBeingMoved()
-        let destination = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
         let file = try validatedFileURL(of: item, requireExisting: false)
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { throw StoreError.fileNotFound(file) }
@@ -467,39 +564,41 @@ package struct ItemRepository: Sendable {
             )
             try StoreCodec.writeMetadata(record: record, on: copied, allowLackOfRoom: false)
             let name = file.lastPathComponent as NSString
-            try lock.ensureNotBeingMoved()
-            let placed = try UniqueNameAllocator.place(
-                copied,
-                in: reactions.folder(of: destination),
-                stem: name.deletingPathExtension,
-                fileExtension: name.pathExtension,
-                coordinate: FileAvailability.isUbiquitous(rootDirectory)
-            )
-            return try self.item(at: placed, reaction: destination)
+            return try lock.withLock {
+                let current = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
+                let placed = try UniqueNameAllocator.place(
+                    copied,
+                    in: reactions.folder(of: current),
+                    stem: name.deletingPathExtension,
+                    fileExtension: name.pathExtension,
+                    coordinate: FileAvailability.isUbiquitous(rootDirectory)
+                )
+                return try self.item(at: placed, reaction: current)
+            }
         }
     }
 
     @discardableResult
     func remove(_ item: Item) throws -> URL? {
-        try lock.ensureNotBeingMoved()
-        return try moveToTrash(validatedFileURL(of: item))
+        try lock.withLock { try moveToTrash(validatedFileURL(of: item)) }
     }
 
     @discardableResult
     func restore(_ item: Item, from trashed: URL) throws -> Item {
-        try lock.ensureNotBeingMoved()
-        let reaction = try reactions.currentReaction(item.reactionIdentifier, among: reactions.reactions())
-        guard FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) else {
-            throw StoreError.fileNotFound(trashed)
+        return try lock.withLock {
+            let reaction = try reactions.currentReaction(item.reactionIdentifier, among: reactions.reactions())
+            guard FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) else {
+                throw StoreError.fileNotFound(trashed)
+            }
+            let parts = item.id.rawValue.components(separatedBy: "/")
+            guard parts.count == 2, parts.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") }) else {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
+            let name = parts[1]
+            let placed = try move(trashed, of: item, into: reaction, named: name)
+            Trash.discardRecord(of: trashed)
+            return try self.item(at: placed, reaction: reaction)
         }
-        let parts = item.id.rawValue.components(separatedBy: "/")
-        guard parts.count == 2, parts.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") }) else {
-            throw CocoaError(.fileReadInvalidFileName)
-        }
-        let name = parts[1]
-        let placed = try move(trashed, of: item, into: reaction, named: name)
-        Trash.discardRecord(of: trashed)
-        return try self.item(at: placed, reaction: reaction)
     }
 
     static func datePrefix(of date: Date) -> String {

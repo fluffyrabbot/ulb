@@ -164,12 +164,15 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
     /// accounting for Bluesky `<did>/<rkey>` versus `<handle>/<rkey>` representations.
     public func matchesSubjectKey(_ existingKey: String, _ candidateKey: String) -> Bool {
         if existingKey == candidateKey { return true }
-        guard site == .bluesky,
-              existingKey.hasPrefix("did:") || candidateKey.hasPrefix("did:"),
-              let existingRkey = existingKey.split(separator: "/").last,
-              let candidateRkey = candidateKey.split(separator: "/").last
+        guard site == .bluesky else { return false }
+        let existing = existingKey.split(separator: "/", omittingEmptySubsequences: false)
+        let candidate = candidateKey.split(separator: "/", omittingEmptySubsequences: false)
+        guard existing.count == 2, candidate.count == 2,
+              !existing[0].isEmpty, !candidate[0].isEmpty, !existing[1].isEmpty,
+              existing[0].hasPrefix("did:") != candidate[0].hasPrefix("did:")
         else { return false }
-        return !existingRkey.isEmpty && existingRkey == candidateRkey
+        let handle = existing[0].hasPrefix("did:") ? candidate[0] : existing[0]
+        return !handle.contains(":") && existing[1] == candidate[1]
     }
 
     /// Returns `items` less external reaction records that were copied into a non-external reaction.

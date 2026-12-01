@@ -56,7 +56,7 @@ public enum ImageMetadata {
     static func readRecord(of file: URL) -> StoreCodec.Record? {
         let ext = file.pathExtension.lowercased()
         guard ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "jpe" else { return nil }
-        guard let prefix = try? VerifiedPath.prefix(file, count: readPrefixLimit), !prefix.isEmpty else {
+        guard let prefix = try? VerifiedPath.localPrefix(file, count: readPrefixLimit), !prefix.isEmpty else {
             return nil
         }
         return readRecord(from: prefix)

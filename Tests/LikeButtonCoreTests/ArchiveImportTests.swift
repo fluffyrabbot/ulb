@@ -7,6 +7,16 @@ import Testing
     private let love = Reaction.standard[1]
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func blueskyFeedImportUsesTheRepositoryFromThePostURI() throws {
+        let data = Data("""
+            {"feed":[{"post":{"uri":"at://did:plc:original/app.bsky.feed.post/same",
+            "author":{"handle":"named.bsky.social","did":"did:plc:other"}}}]}
+            """.utf8)
+        let archive = try BlueskyLikesParser.parse(data)
+        let entry = try #require(archive.entries.first)
+        #expect(entry.external?.subject.key == "did:plc:original/same")
+    }
+
     @Test func parsesNetscapeBookmarksXLikesGitHubStarsAndBlueskyLikes() throws {
         let html = """
             <!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -77,7 +87,7 @@ import Testing
         let bskyEntries = try BlueskyLikesParser.parse(Data(bskyJSON.utf8)).entries
         #expect(bskyEntries.count == 1)
         #expect(bskyEntries[0].external?.reaction == .likeOnBluesky)
-        #expect(bskyEntries[0].external?.subject.key == "alice.bsky.social/3l5xyz")
+        #expect(bskyEntries[0].external?.subject.key == "did:plc:abc123/3l5xyz")
         #expect(bskyEntries[0].text == "Hello Bluesky vault")
     }
 

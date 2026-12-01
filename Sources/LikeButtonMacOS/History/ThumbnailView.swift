@@ -3,6 +3,7 @@
 import AppKit
 import LikeButtonCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A file's Quick Look thumbnail, made in the background; the file's icon when there is none.
 struct ThumbnailView: View {
@@ -22,6 +23,7 @@ struct ThumbnailView: View {
 
     @State private var loaded: ThumbnailLoader.LoadedThumbnail?
     @State private var hasNoThumbnail = false
+    @State private var loadedVersion: String?
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
 
@@ -31,18 +33,6 @@ struct ThumbnailView: View {
         self.fills = fills
         self.side = side
         self.modified = modified
-        // A thumbnail already made (or confirmed unavailable) is reflected without extra async work.
-        switch loader.cachedState(of: file, side: side, modified: modified) {
-        case .hit(let thumbnail):
-            _loaded = State(initialValue: thumbnail)
-            _hasNoThumbnail = State(initialValue: false)
-        case .unavailable:
-            _loaded = State(initialValue: nil)
-            _hasNoThumbnail = State(initialValue: true)
-        case .miss:
-            _loaded = State(initialValue: nil)
-            _hasNoThumbnail = State(initialValue: false)
-        }
     }
 
     /// What there is to see of a file's thumbnail, if the file is a picture.
@@ -58,21 +48,20 @@ struct ThumbnailView: View {
 
     /// Changes when the file does, so an edited file gets a new thumbnail.
     private var version: String {
-        let timestamp = (modified ?? (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)?.timeIntervalSince1970 ?? 0
-        return "\(file.path(percentEncoded: false))|\(timestamp)|\(side)"
+        loader.requestKey(of: file, side: side, scale: displayScale, modified: modified)
     }
 
     var body: some View {
-        let state = loader.cachedState(of: file, side: side, modified: modified)
+        let state = loader.cachedState(of: file, side: side, scale: displayScale, modified: modified)
         let current: ThumbnailLoader.LoadedThumbnail? = switch state {
         case .hit(let thumbnail): thumbnail
         case .unavailable: nil
-        case .miss: loaded
+        case .miss: loadedVersion == version ? loaded : nil
         }
         let showUnavailableIcon = switch state {
         case .unavailable: true
         case .hit: false
-        case .miss: hasNoThumbnail
+        case .miss: loadedVersion == version && hasNoThumbnail
         }
         Group {
             if let current {
@@ -85,7 +74,7 @@ struct ThumbnailView: View {
                 }
                 .clipped()
             } else if showUnavailableIcon {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: file.path(percentEncoded: false)))
+                Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     // A twelfth of the side around a cell's icon, and no more at any size.
@@ -96,8 +85,9 @@ struct ThumbnailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.secondary.opacity(fills ? 0 : 0.08))
-        .task(id: version) {
-            switch loader.cachedState(of: file, side: side, modified: modified) {
+        .task(id: version) { [version] in
+            loadedVersion = version
+            switch loader.cachedState(of: file, side: side, scale: displayScale, modified: modified) {
             case .hit(let thumbnail):
                 loaded = thumbnail
                 hasNoThumbnail = false
