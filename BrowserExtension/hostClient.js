@@ -154,10 +154,10 @@ function createPortTransport(runtime, hostName, idleTimeoutMs, pump) {
   };
 }
 
-function createOneShotTransport(runtime, hostName) {
+function createOneShotTransport(sendNativeMessage) {
   return {
     dispatch(request, complete) {
-      Promise.resolve(runtime.sendNativeMessage(hostName, request)).then(
+      Promise.resolve(sendNativeMessage(request)).then(
         (reply) => complete({ reply: usableReply(reply) }),
         (error) => complete({ error }),
       );
@@ -180,9 +180,13 @@ export function createHostClient(
   } = {},
 ) {
   const runtime = api.runtime;
-  const transport = typeof runtime.connectNative === "function"
-    ? createPortTransport(runtime, hostName, idleTimeoutMs, pump)
-    : createOneShotTransport(runtime, hostName);
+  // Safari routes messages to the containing app extension, whose request context completes once.
+  const isSafari = runtime.getURL?.("/")?.startsWith("safari-web-extension:");
+  const transport = isSafari
+    ? createOneShotTransport((request) => runtime.sendNativeMessage(request))
+    : typeof runtime.connectNative === "function"
+      ? createPortTransport(runtime, hostName, idleTimeoutMs, pump)
+      : createOneShotTransport((request) => runtime.sendNativeMessage(hostName, request));
   const active = new Set();
   const queue = [];
   let mediaInFlight = 0;

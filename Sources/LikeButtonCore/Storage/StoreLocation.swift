@@ -59,7 +59,7 @@ public enum StoreLocation {
 
     /// `Universal Like Button` in the home folder.
     public static var defaultDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appending(path: defaultDirectoryName, directoryHint: .isDirectory)
+        URL.currentUserHomeDirectory.appending(path: defaultDirectoryName, directoryHint: .isDirectory)
     }
 
     /// Whether `directory` is the standard home folder store. Such a folder is made

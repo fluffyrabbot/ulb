@@ -379,7 +379,7 @@ async function addSiteScriptsToOpenTabs() {
     const tabs = await api.tabs.query({ url: script.matches });
     await Promise.all(
       tabs
-        .filter((tab) => !tab.discarded)
+        .filter((tab) => !tab.discarded && !tab.incognito)
         .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
     );
   }
@@ -809,6 +809,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (tab?.incognito) return;
   if (info.menuItemId === RETRY_MENU_ID) {
     await rebuildMenus();
     return;

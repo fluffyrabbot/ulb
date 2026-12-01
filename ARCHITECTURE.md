@@ -1,12 +1,14 @@
 # Architecture
 
-Universal Like Button treats plain filesystem directories and files as the sole source of truth, pairing a cross-platform Swift storage and protocol core (`LikeButtonCore` + `LikeButtonHost`) with a native macOS AppKit/SwiftUI interface (`LikeButtonMacOS`) and a Chromium Manifest V3 extension (`BrowserExtension/`).
+Universal Like Button treats plain filesystem directories and files as the sole source of truth, pairing a cross-platform Swift storage and protocol core (`LikeButtonCore` + `LikeButtonHost`) with a native macOS AppKit/SwiftUI interface (`LikeButtonMacOS`) and a shared Manifest V3 runtime (`BrowserExtension/`) for Chromium and Safari.
 
 ## Module Boundaries
 
 ```mermaid
 flowchart TD
     App["Application (macOS .app + Sparkle)"] --> MacOS["LikeButtonMacOS"]
+    App --> SafariExtension["UniversalLikeButtonSafariExtension (.appex)"]
+    SafariExtension --> Host["LikeButtonHost"]
     MacOS --> Host["LikeButtonHost"]
     MacOS --> Core["LikeButtonCore"]
     HostCmd["LikeButtonHostCommand (like-button-host)"] --> Host
@@ -26,8 +28,11 @@ flowchart TD
 - **`SafeFetch`** exports `SafeWebFetcher`, `SafeRedirectResolver` (bodyless HTTPS redirect resolution for shortlinks/links), `SafeAddressValidator`, and `SafeHTTPTransport` as a standalone library product for SSRF- and DNS-pinning-hardened HTTP fetches shared by `MediaDownloader` and optional Pro link indexing.
 - **`CWindowsSystem` vs `CWindowsHost`** split privileges cleanly on Windows: `LikeButtonCore` links only filesystem primitives (`CWindowsSystem`), while registry mutation (`advapi32`), `CreateToolhelp32Snapshot` parent-process lookup, and WinSock `GetAddrInfoW` (`ws2_32`) live exclusively in `CWindowsHost` for `SafeFetch` and `LikeButtonHost`.
 - **`LikeButtonHost`** implements Native Messaging v2 framing and validation, `HostSettingsStore`, `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` and `MediaArchiveCoordinator` (detached background upgrade queue for timed-out media captures, also runnable via `drain-media`), `BrowserIntegration` (`install` / `uninstall` / `registrationStatus`, including permanent CWS `storeExtensionIdentifier`), `StoreCommand` (`export`), and `ModelContextServer` (`serve-mcp`).
+- **`UniversalLikeButtonSafariExtension`** embeds the shared browser runtime in the macOS app with `Scripts/stage-safari-extension.mjs`. `SafariWebExtensionHandler` forwards native messages to `LikeButtonHost`'s `SafariWebExtensionBridge` and the shared dispatcher.
 - **`LikeButtonPageAssets`** generates `docs/tablerIconPaths.js`, `docs/reactionRegistry.js`, and `docs/archiveProfiles.js` at development time (`swift run like-button-page-assets docs`) so static-site code generation is never linked into shipping binaries.
 - **`LikeButtonMacOS`** owns the AppKit/SwiftUI presentation layer: `ApplicationParts`, `ApplicationWindows`, `ShareExtensionAdapter` (`NSExtensionItem` and macOS `NSServices` pasteboard bridge), `ReactionPanel`, `HistoryWindow` (rendering `ProductSnapshot` price badges, brand/store subtitles, list capsules, and Review metadata strips), `SettingsWindow`, `GettingStartedWindow`, `ReactionPickerWindow`, `StoreCoordinator`, and `StoreWatcher`.
+
+SwiftPM declares macOS 14 and iOS 17. iOS consumers can build `LikeButtonCore` and `SafeFetch` directly.
 
 ## On-Disk Store Layout and Concurrency Invariants
 
@@ -61,7 +66,7 @@ A store root (`~/Universal Like Button` by default) contains one directory per r
 
 ### Protocol v2 and Shared Settings
 
-`BrowserExtension` communicates with `NativeMessagingHost` (`Universal Like Button` on macOS, `like-button-host` on Linux/Windows) using 32-bit native-endian length-prefixed JSON messages (`version: 2`).
+The Chromium extension communicates with `NativeMessagingHost` (`Universal Like Button` on macOS, `like-button-host` on Linux/Windows) using 32-bit native-endian length-prefixed JSON messages (`version: 2`). The Safari extension sends the same JSON protocol in one-shot native messages to the bundled handler.
 - **`HostSettingsStore` (`settings.json`):** Stores `recordingChoice`, `symbolStyle`, `captureBar` (`CaptureBarConfiguration`: site scope, target availability preset and families, horizontal/vertical orientation, Option-key modifier behavior, and per-host allow/exclude rules), `notesClipboardOrigin`, `linkIndexingEnabled` (default `false`), `storeDirectory`, and `storeDirectoryBookmark` under `.lock` advisory locking, preserving unknown JSON keys across mutations. Per-browser connection timestamps live in a separate companion `browser-contacts.json` (throttled to once every 30 seconds per browser) so extension heartbeats never rewrite `settings.json`. See [CAPTURE_BAR_ARCHITECTURE.md](CAPTURE_BAR_ARCHITECTURE.md) for the pointer capture bar architecture and shared cross-language contract.
 - **Single-read dispatch, store-free fast path, and multiplexed framing:** `NativeMessagingHost.reply(to:)` reads `settings.json` once per request and reuses a process-local `ItemStore` cache across pooled requests. Non-store actions (`note-copy`, `count-seen`, `set-*`) omit `state.revision` and skip scanning or preparing the store directory; `list-reactions` accepts `knownRevision` (64-bit FNV-1a digest of reactions + artwork metadata) to omit base64/SVG artwork payloads when unchanged. Headless stdio loops (`HeadlessCommand` / `StoreCommand`) run on a dedicated POSIX `Thread` off Swift Concurrency's cooperative thread pool. Requests carrying a validated `requestId` dispatch concurrently across bounded fast and media lanes (up to 8 total, 4 concurrent media fetches) with lock-serialized frame writes so slow downloads never head-of-line block fast control requests; requests without `requestId` execute sequentially in strict FIFO order. See [SCALING_AND_EXPANSION_ARCHITECTURE.md](SCALING_AND_EXPANSION_ARCHITECTURE.md) for the disposable catalog cache, search indexing, and Safari/iOS/multimodal roadmap.
 - **Process-scoped IPC (`HostAnnouncements`):** Cross-process notifications on `DistributedNotificationCenter` carry `settingsFileNotificationKey` (`settingsFile`) and `storePath`, preventing isolated test or multi-profile processes from cross-talk.

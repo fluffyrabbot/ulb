@@ -7,7 +7,7 @@ import Foundation
 public enum XDGDirectories {
     /// The home folder: `HOME` when it is an absolute path, else the account's own.
     public static func home(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        absoluteDirectory(environment["HOME"]) ?? FileManager.default.homeDirectoryForCurrentUser
+        absoluteDirectory(environment["HOME"]) ?? URL.currentUserHomeDirectory
     }
 
     /// Where programs keep their settings: `XDG_CONFIG_HOME`, else `.config` in the home folder.

@@ -5,6 +5,7 @@ import PackageDescription
 // where AppKit is, so it is declared only when the package is built on a Mac.
 var products: [Product] = [
     .library(name: "LikeButtonCore", targets: ["LikeButtonCore"]),
+    .library(name: "LikeButtonHost", targets: ["LikeButtonHost"]),
     .library(name: "SafeFetch", targets: ["SafeFetch"]),
     .executable(name: "like-button-host", targets: ["LikeButtonHostCommand"]),
     .executable(name: "like-button-page-assets", targets: ["LikeButtonPageAssetsCommand"]),
@@ -91,6 +92,7 @@ let package = Package(
     name: "UniversalLikeButton",
     platforms: [
         .macOS(.v14),
+        .iOS(.v17),
     ],
     products: products,
     targets: targets

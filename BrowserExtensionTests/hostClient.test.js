@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Pooled multiplexed connectNative host client tests: port reuse, concurrent fast/media
 // lanes with requestId correlation, idle teardown, idempotent retry on reused-port drops,
 // per-request timeouts, and safe failure without retry on fresh or non-idempotent requests.
@@ -290,6 +291,20 @@ test("a fast timeout retires its port while a concurrent save completes on its o
   pending.get("save")();
   assert.deepEqual(await save, { ok: true, id: "save" });
   assert.equal(ports[0].disconnectedByClient, true);
+});
+
+test("Safari sends a one-shot message to the containing extension even when native ports are available", async () => {
+  const request = { action: "list-reactions", version: 2 };
+  const api = { runtime: {
+    getURL: () => "safari-web-extension://extension/",
+    connectNative: () => assert.fail("Safari should use one-shot messaging"),
+    sendNativeMessage: async (...args) => {
+      assert.deepEqual(args, [request]);
+      return { ok: true };
+    },
+  } };
+
+  assert.deepEqual(await createHostClient(api, "host.example").send(request), { ok: true });
 });
 
 test("the shared one-shot client bounds concurrent media and admits fast work past that queue", async (context) => {

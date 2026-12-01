@@ -3,6 +3,14 @@
 import Foundation
 
 extension URL {
+    static var currentUserHomeDirectory: URL {
+        #if os(iOS)
+        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        #else
+        FileManager.default.homeDirectoryForCurrentUser
+        #endif
+    }
+
     /// The path of a file as the platform's own programs write it: on Windows from its
     /// drive, with backslashes.
     package var nativePath: String {

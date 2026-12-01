@@ -42,14 +42,14 @@ public enum StoreCatalogCache: Sendable {
     ) -> URL {
         #if canImport(Darwin)
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches", directoryHint: .isDirectory)
+            ?? URL.currentUserHomeDirectory.appending(path: "Library/Caches", directoryHint: .isDirectory)
         return base.appending(path: "\(StoreLocation.reverseDomainName)/store-catalogs", directoryHint: .isDirectory)
         #elseif os(Windows)
         let base: URL
         if let localAppData = environment["LOCALAPPDATA"], !localAppData.isEmpty {
             base = URL(fileURLWithPath: localAppData, isDirectory: true)
         } else {
-            base = FileManager.default.homeDirectoryForCurrentUser.appending(path: "AppData/Local", directoryHint: .isDirectory)
+            base = URL.currentUserHomeDirectory.appending(path: "AppData/Local", directoryHint: .isDirectory)
         }
         return base.appending(path: "UniversalLikeButton/Cache/store-catalogs", directoryHint: .isDirectory)
         #else

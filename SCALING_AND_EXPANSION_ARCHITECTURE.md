@@ -70,19 +70,16 @@ Universal Like Button optimizes a constrained lexicographic objective:
 
 ## Milestone 4: Safari Web Extension and Thin iOS Share Sheet
 
-### Problem
-
-Universal Like Button is a native macOS application whose browser extension currently targets only Chromium browsers, leaving Safari users and iOS mobile browsing uncaptured despite `LikeButtonCore` being pure cross-platform Swift (`Foundation`).
+The bundled macOS Safari Web Extension and iOS 17 SwiftPM platform declaration are implemented. The iOS companion and Share Extension remain follow-up work.
 
 ### Architecture
 
-1. **Bundled Safari Web Extension (`Application/SafariExtension`):**
-   - Package the existing `BrowserExtension/` JavaScript files inside a `SafariWebExtension` target embedded in `Universal Like Button.app` via `project.yml`.
-   - Implement `SafariWebExtensionHandler` (`NSExtensionRequestHandling`) delegating directly to `BrowserRequestDispatcher.live(...)` with an App Group container (`group.com.memorysynchub.universal-like-button`) sharing `settings.json` and bookmark-scoped store access.
-   - Reusing `captureDetectors.js` and `captureBar.js` carries all six social site adapters, reading recognizers, and the zero-permission `Product` recognizer (with checkout/payment exclusions) identically into Safari on macOS and iOS.
-   - *Decision rationale:* Eliminates native-messaging manifest installation completely for Safari users (enabling the extension in Safari Settings connects immediately) while reusing 100% of `captureDetectors.js`, `captureBar.js`, and all six site adapters.
+1. **Bundled macOS Safari Web Extension (`Application/SafariExtension`):**
+   - XcodeGen embeds `UniversalLikeButtonSafariExtension` in `Universal Like Button.app`. `Scripts/stage-safari-extension.mjs` stages the shared Manifest V3 runtime, including all seven site adapters, and removes Chrome's development key.
+   - `SafariWebExtensionHandler` receives one-shot native messages from Safari. `SafariWebExtensionBridge` validates the JSON and delegates to `BrowserRequestDispatcher`. The unsandboxed extension uses the desktop settings file by default and supports an existing writable `settings.json` in the optional `group.com.memorysynchub.universal-like-button` container.
+   - Safari routes messages to the bundled extension directly. Users enable the extension in Safari Settings.
 2. **Thin iOS Companion and Share Extension (`iOS/`):**
-   - Depend directly on `LikeButtonCore` (already `Foundation`-only; add `.iOS(.v17)` platform declaration to `Package.swift`).
+   - Build against the iOS 17 `LikeButtonCore` and `SafeFetch` products declared in `Package.swift`.
    - Point `ItemStore` at the user's selected iCloud Drive folder (`NSFileCoordinator` path already implemented in `FileCoordination`).
    - The Share Extension accepts URLs, images, videos, files, and selected text from X, Bluesky, Reddit, YouTube, Pinterest, Safari, Photos, and native iOS shopping apps (Amazon, Etsy, eBay, Shop, Depop, Target, IKEA), presenting the user's reaction strip (read from `.reaction-order` and `.reaction.json` without faulting item files) and writing directly into the matching reaction folder using `ExclusiveRename` + `StoreCodec` + embedded image provenance.
    - **Shopping-App Share Sheet and macOS Services Capture (Implemented in `LikeButtonCore`, `SafeFetch`, and `LikeButtonMacOS`; sandboxed `.appex` target remaining):**

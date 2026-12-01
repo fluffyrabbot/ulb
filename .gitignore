@@ -3,6 +3,7 @@ build/
 DerivedData/
 *.xcodeproj/
 Application/Info.plist
+Application/SafariExtension/Info.plist
 .swiftpm/
 .DS_Store
 node_modules/

@@ -1,4 +1,5 @@
-// Chrome Web Store extension zip packaging checks.
+// SPDX-License-Identifier: MIT
+// Chrome Web Store zip and Safari resource staging checks.
 
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
@@ -18,6 +19,7 @@ import {
   stripKeyForStore,
   validateArchiveEntries,
 } from "../Scripts/package-extension.mjs";
+import { stageSafariExtension } from "../Scripts/stage-safari-extension.mjs";
 import { extensionDirectory, readManifest } from "./support.js";
 
 const execFileAsync = promisify(execFile);
@@ -90,6 +92,41 @@ test("packageExtension produces a clean archive at root with no key, dotfiles, o
     assert.ok(archivedFiles.includes("LICENSE"));
   } finally {
     await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("Safari stages the shared runtime verbatim apart from removing the development key", async (context) => {
+  const repoDir = await mkdtemp(path.join(os.tmpdir(), "ulb-safari-test-"));
+  context.after(() => rm(repoDir, { recursive: true, force: true }));
+  const source = path.join(repoDir, "BrowserExtension");
+  const outputDir = path.join(repoDir, "Extension.appex", "Contents", "Resources");
+  await cp(extensionDirectory, source, { recursive: true });
+  const expectedFiles = (await readdir(source, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile() && !/^\.|\.test\.js$|\.pem$/i.test(entry.name))
+    .map((entry) => path.relative(source, path.join(entry.parentPath, entry.name)))
+    .filter((file) => !file.split(path.sep).some((segment) => segment.startsWith(".")))
+    .sort();
+  for (const file of [".hidden", "private.pem", "fixture.test.js", "icons/.hidden", "icons/private.pem", "icons/fixture.test.js"]) {
+    await writeFile(path.join(source, file), "excluded");
+  }
+  await mkdir(outputDir, { recursive: true });
+  await writeFile(path.join(outputDir, "bundle-resource"), "keep");
+  await writeFile(path.join(outputDir, "background.js"), "previous build");
+
+  const result = await stageSafariExtension({ repoDir, outputDir });
+  const actualFiles = (await readdir(outputDir, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(outputDir, path.join(entry.parentPath, entry.name)))
+    .sort();
+  assert.deepEqual(actualFiles, [...expectedFiles, "bundle-resource"].sort());
+  assert.equal(result.fileCount, expectedFiles.length);
+  assert.equal(await readFile(path.join(outputDir, "bundle-resource"), "utf8"), "keep");
+  assert.ok(expectedFiles.includes("LICENSE"));
+  const { key, ...manifest } = await readManifest();
+  assert.ok(key);
+  assert.deepEqual(JSON.parse(await readFile(path.join(outputDir, "manifest.json"), "utf8")), manifest);
+  for (const file of expectedFiles.filter((file) => file !== "manifest.json")) {
+    assert.deepEqual(await readFile(path.join(outputDir, file)), await readFile(path.join(source, file)), file);
   }
 });
 

@@ -186,6 +186,7 @@ package struct NativeMessagingHost: Sendable {
         resolveStore: (@Sendable () -> (store: ItemStore, isStoreMissing: Bool))? = nil,
         settings: HostSettingsStore = .resolved(),
         supportsClipboardOrigin: Bool = false,
+        application: SourceApplication? = parentApplication(),
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
         let storeResolver = BrowserRequestDispatcher.storeResolver(
@@ -200,7 +201,7 @@ package struct NativeMessagingHost: Sendable {
             downloader: .live,
             rates: .located(in: BrowserIntegration.supportDirectory()),
             ratesDidChange: ratesAnnouncement(for: settings.file),
-            application: parentApplication(),
+            application: application,
             itemsDidChange: { directory, reaction in announceItemChange(reaction, in: directory) },
             browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
             picture: picture,
@@ -316,7 +317,7 @@ package struct NativeMessagingHost: Sendable {
     }
 
     /// The browser that started this process, found from the parent's executable path.
-    static func parentApplication() -> SourceApplication? {
+    package static func parentApplication() -> SourceApplication? {
         #if canImport(Darwin)
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         guard proc_pidpath(getppid(), &buffer, UInt32(buffer.count)) > 0 else { return nil }

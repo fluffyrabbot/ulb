@@ -417,7 +417,7 @@ async function start() {
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");
     return;
   }
-  const canSave = isWebAddress(tab?.url);
+  const canSave = !tab?.incognito && isWebAddress(tab?.url);
   for (const reaction of reply.reactions.slice(0, 256)) {
     if (typeof reaction?.id !== "string" || !reaction.id || reaction.id.length > 256 || typeof reaction.title !== "string") continue;
     const button = document.createElement("button");

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
@@ -226,6 +228,7 @@ test("the toolbar asks for the page in the tab", () => {
   assert.deepEqual(saveRequestForPage(tab, "laugh"), {
     version: 2, action: "save", reaction: "laugh", kind: "page", ...page,
   });
+  assert.equal(saveRequestForPage({ ...tab, incognito: true }, "laugh"), null);
 });
 
 test("only http and https addresses count as web addresses", () => {

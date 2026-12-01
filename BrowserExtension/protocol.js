@@ -358,7 +358,7 @@ export function saveRequestFromMenuClick(info, tab, target, foundAddress = null)
 
 /** The request for reacting to a whole page from the toolbar. */
 export function saveRequestForPage(tab, reactionId) {
-  if (!isWebAddress(tab?.url) || !validReactionId(reactionId)) return null;
+  if (tab?.incognito || !isWebAddress(tab?.url) || !validReactionId(reactionId)) return null;
   return {
     version: PROTOCOL_VERSION,
     action: "save",

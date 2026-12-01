@@ -17,6 +17,7 @@ import {
   OPEN_CAPTURE_BAR_COMMAND,
   POSTS_SEEN_SETTING_KEY,
   RETRY_ALARM_NAME,
+  menuItemId,
   setCaptureBarConfigurationRequest,
   setNotingClipboardOriginRequest,
 } from "../BrowserExtension/protocol.js";
@@ -126,6 +127,15 @@ async function loadWorker(t, { stored = {}, send, tab = page, broadAccess = true
   }
   return { api, alarms, fireAlarm, menu, message, requests, session, settings, stored, setAccess: (value) => { access = value; } };
 }
+
+test("a context menu cannot save from a private tab", async (t) => {
+  const worker = await loadWorker(t);
+  const click = { menuItemId: menuItemId("page", reaction.id), pageUrl: page.url };
+  await worker.api.contextMenus.onClicked.dispatch(click, { ...page, incognito: true });
+  assert.deepEqual(worker.requests, []);
+  await worker.api.contextMenus.onClicked.dispatch(click, page);
+  assert.ok(worker.requests.some((request) => request.action === "save"));
+});
 
 test("a late capture save cannot overwrite a newer clipboard opt-out", async (t) => {
   const saveStarted = deferred();

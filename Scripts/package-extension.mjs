@@ -149,6 +149,7 @@ export function validateArchiveEntries(entries, storeManifest) {
 
 /** Copies runtime assets without modifying the unpacked manifest. */
 export async function copyExtensionFiles(sourceDirectory, destinationDirectory) {
+  const files = [];
   for (const entry of await readdir(sourceDirectory, { withFileTypes: true })) {
     if (entry.name.startsWith(".") || entry.name === "__MACOSX") continue;
     const sourcePath = path.join(sourceDirectory, entry.name);
@@ -157,18 +158,21 @@ export async function copyExtensionFiles(sourceDirectory, destinationDirectory) 
     assert.ok(entry.isDirectory() || entry.isFile(), "extension contains a symlink or special file");
     if (entry.isDirectory()) {
       await mkdir(destinationPath, { recursive: true });
-      await copyExtensionFiles(sourcePath, destinationPath);
+      const children = await copyExtensionFiles(sourcePath, destinationPath);
+      for (const child of children) files.push(`${entry.name}/${child}`);
     } else if (entry.isFile()) {
       if (entry.name.endsWith(".pem") || entry.name.endsWith(".test.js")) continue;
       const file = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         assert.ok((await file.stat()).isFile(), "expected regular extension asset");
         await writeFile(destinationPath, await file.readFile(), { flag: "wx" });
+        files.push(entry.name);
       } finally {
         await file.close();
       }
     }
   }
+  return files;
 }
 
 /**
