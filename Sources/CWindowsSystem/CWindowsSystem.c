@@ -289,10 +289,12 @@ int32_t windows_entry_kind(const uint16_t *path) {
     return attributes & FILE_ATTRIBUTE_DIRECTORY ? WINDOWS_SYSTEM_ENTRY_FOLDER : WINDOWS_SYSTEM_ENTRY_FILE;
 }
 
-int32_t windows_move_to_recycle_bin(const uint16_t *path) {
-    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    if (FAILED(com)) return WINDOWS_SYSTEM_FAILED;
+typedef struct {
+    const uint16_t *path;
+    int32_t result;
+} recycle_request;
 
+static int32_t move_to_recycle_bin_on_sta(const uint16_t *path) {
     IFileOperation *op = NULL;
     IShellItem *item = NULL;
     HRESULT hr = CoCreateInstance(&CLSID_FileOperation, NULL, CLSCTX_ALL, &IID_IFileOperation, (void **)&op);
@@ -317,8 +319,41 @@ int32_t windows_move_to_recycle_bin(const uint16_t *path) {
     }
     if (item != NULL) IShellItem_Release(item);
     if (op != NULL) IFileOperation_Release(op);
-    CoUninitialize();
     return SUCCEEDED(hr) ? 0 : WINDOWS_SYSTEM_FAILED;
+}
+
+static DWORD WINAPI recycle_sta_thread(LPVOID parameter) {
+    recycle_request *request = (recycle_request *)parameter;
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(com)) {
+        request->result = WINDOWS_SYSTEM_FAILED;
+        return 0;
+    }
+    request->result = move_to_recycle_bin_on_sta(request->path);
+    CoUninitialize();
+    return 0;
+}
+
+int32_t windows_move_to_recycle_bin(const uint16_t *path) {
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (SUCCEEDED(com)) {
+        int32_t result = move_to_recycle_bin_on_sta(path);
+        CoUninitialize();
+        return result;
+    }
+    if (com != RPC_E_CHANGED_MODE) {
+        return WINDOWS_SYSTEM_FAILED;
+    }
+    // Swift concurrency workers run on Win32 threadpool threads already in MTA;
+    // IFileOperation requires an STA apartment, so hop to a dedicated STA thread.
+    recycle_request request = { .path = path, .result = WINDOWS_SYSTEM_FAILED };
+    HANDLE thread = CreateThread(NULL, 0, recycle_sta_thread, &request, 0, NULL);
+    if (thread == NULL) {
+        return WINDOWS_SYSTEM_FAILED;
+    }
+    DWORD wait = WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    return wait == WAIT_OBJECT_0 ? request.result : WINDOWS_SYSTEM_FAILED;
 }
 
 intptr_t windows_lock_file(const uint16_t *path) {
