@@ -51,7 +51,6 @@ export function saveMenu(name) {
 export const RETRY_ALARM_NAME = "retry-connection";
 export const RETRY_PERIOD_IN_MINUTES = 0.5;
 /** The message the popup sends the service worker when it has reached the application. */
-export const CONNECTED_MESSAGE_TYPE = "application-connected";
 
 const SAVE_MENU_PREFIX = "save";
 
@@ -147,7 +146,22 @@ export function retryMenuDefinition() {
   };
 }
 
-export const { isCheckoutOrPaymentURL, isWebAddress, isInlineImageAddress } = globalThis.universalLikeButtonCommon;
+export function unavailableMenuDefinition(title) {
+  return { id: ROOT_MENU_ID, title, contexts: saveMenuContexts(), enabled: false };
+}
+
+export const {
+  ALL_SITES_ACCESS_KEY,
+  CLIPBOARD_ORIGIN_SETTING_KEY,
+  bundledSiteMatches,
+  isCheckoutOrPaymentURL,
+  isDiscordDirectMessagePage,
+  isHostAllowedByCaptureBar,
+  isInlineImageAddress,
+  isPassiveSiteAllowed,
+  isWebAddress,
+  matchesPattern,
+} = globalThis.universalLikeButtonCommon;
 
 export function listReactionsRequest(knownRevision = undefined) {
   if (typeof knownRevision === "string" && knownRevision.length > 0) {
@@ -273,26 +287,10 @@ export function normalizeCaptureBarConfiguration(raw) {
   return { siteScope, availability, enabledTargets, orientation, modifierBehavior, hostRules };
 }
 
-export function isHostAllowedByCaptureBar(config, rawHost) {
-  const normalizedConfig = normalizeCaptureBarConfiguration(config);
-  if (normalizedConfig.siteScope === "disabled") return false;
-  const host = normalizeHost(rawHost);
-  if (!host) return false;
-  if (Object.hasOwn(normalizedConfig.hostRules, host)) {
-    return normalizedConfig.hostRules[host] === "included";
-  }
-  return !DEFAULT_EXCLUDED_HOST_SET.has(host);
-}
-
 /** Whether `rawHost` is in the built-in default exclusion list. */
 export function isDefaultExcludedHost(rawHost) {
   const host = normalizeHost(rawHost);
   return host !== null && DEFAULT_EXCLUDED_HOST_SET.has(host);
-}
-
-/** Static match patterns for every site bundled in `manifest.json`. */
-export function bundledSiteMatches(manifest) {
-  return [...new Set((manifest?.content_scripts ?? []).flatMap((script) => script.matches ?? []))];
 }
 
 /** Dynamic content-script registration for the pointer capture bar across non-bundled sites. */
@@ -584,7 +582,6 @@ export const MAXIMUM_SEEN_ADDRESSES = 200;
 export const COUNT_SEND_ALARM_NAME = "count-send";
 export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
 
-export const CLIPBOARD_ORIGIN_SETTING_KEY = "notesClipboardOrigin";
 export const DISCORD_SAVE_EMOJI_SETTING_KEY = "discordSaveEmoji";
 export const DISCORD_INCLUDE_DMS_SETTING_KEY = "discordIncludeDirectMessages";
 export const DEFAULT_DISCORD_SAVE_EMOJI = "🔖";
@@ -622,60 +619,27 @@ export function pageCopyScript(readsEverySite, manifest) {
   };
 }
 
-/** Stores host-managed settings carried on `reply.state` when they differ from the cached mirror. */
-async function keepRecordedSetting(api, reply) {
-  if (!api.storage?.local) return;
-  const state = reply?.state;
-  const setting = recordedSetting(reply);
-  const hasClipboard = typeof state?.notesClipboardOrigin === "boolean";
-  const hasCounting = typeof state?.countsPostsSeen === "boolean";
-  const hasCaptureBar = state?.captureBar && typeof state.captureBar === "object";
-  const hasDiscordEmoji = typeof state?.discordSaveEmoji === "string";
-  const hasDiscordDMs = typeof state?.discordIncludeDirectMessages === "boolean";
-  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs) return;
+export const HOST_SETTINGS_MESSAGE_TYPE = "host-settings";
+const settingsFields = {
+  "list-reactions": ["knownRevision"],
+  "set-capture-bar-configuration": ["captureBar"],
+  "set-counting-seen": ["counting"],
+  "set-external-reaction-recorded": ["externalReaction", "recorded"],
+  "set-noting-clipboard-origin": ["noting"],
+  "set-recording": ["recorded"],
+};
+
+export function isHostSettingsRequest(request) {
+  return request?.version === PROTOCOL_VERSION && typeof request.action === "string" && Object.hasOwn(settingsFields, request.action) &&
+    onlyFields(request, ["version", "action", ...settingsFields[request.action]]);
+}
+
+export async function requestHostSettings(api, request) {
   try {
-    const keys = [];
-    if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
-    if (hasCounting) keys.push(POSTS_SEEN_SETTING_KEY);
-    if (setting) keys.push(EXTERNAL_REACTIONS_SETTING_KEY);
-    if (hasCaptureBar) keys.push(CAPTURE_BAR_SETTING_KEY);
-    if (hasDiscordEmoji) keys.push(DISCORD_SAVE_EMOJI_SETTING_KEY);
-    if (hasDiscordDMs) keys.push(DISCORD_INCLUDE_DMS_SETTING_KEY);
-    const stored = await api.storage.local.get(keys);
-    const updates = {};
-    if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
-      updates[CLIPBOARD_ORIGIN_SETTING_KEY] = state.notesClipboardOrigin;
-    }
-    if (hasCounting && stored[POSTS_SEEN_SETTING_KEY] !== state.countsPostsSeen) {
-      updates[POSTS_SEEN_SETTING_KEY] = state.countsPostsSeen;
-    }
-    if (setting) {
-      const storedSetting = stored[EXTERNAL_REACTIONS_SETTING_KEY];
-      if (!EXTERNAL_REACTIONS.every((each) => storedSetting?.[each.identifier] === setting[each.identifier])) {
-        updates[EXTERNAL_REACTIONS_SETTING_KEY] = setting;
-      }
-    }
-    if (hasCaptureBar) {
-      const normalized = normalizeCaptureBarConfiguration(state.captureBar);
-      const previous = stored[CAPTURE_BAR_SETTING_KEY];
-      if (!previous || JSON.stringify(normalizeCaptureBarConfiguration(previous)) !== JSON.stringify(normalized)) {
-        updates[CAPTURE_BAR_SETTING_KEY] = normalized;
-      }
-    }
-    if (hasDiscordEmoji) {
-      const normalizedEmoji = normalizeDiscordSaveEmoji(state.discordSaveEmoji);
-      if (stored[DISCORD_SAVE_EMOJI_SETTING_KEY] !== normalizedEmoji) {
-        updates[DISCORD_SAVE_EMOJI_SETTING_KEY] = normalizedEmoji;
-      }
-    }
-    if (hasDiscordDMs && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== state.discordIncludeDirectMessages) {
-      updates[DISCORD_INCLUDE_DMS_SETTING_KEY] = state.discordIncludeDirectMessages;
-    }
-    if (Object.keys(updates).length > 0) {
-      await api.storage.local.set(updates);
-    }
-  } catch (error) {
-    console.warn("Host settings could not be stored:", error);
+    return (await api.runtime.sendMessage({ type: HOST_SETTINGS_MESSAGE_TYPE, request })) ??
+      { ok: false, error: "The extension did not answer." };
+  } catch {
+    return { ok: false, error: "The extension could not reach the application." };
   }
 }
 
@@ -684,7 +648,7 @@ export const MAXIMUM_COPY_COUNT = 4;
 export const MAXIMUM_WORDS_LENGTH = 100_000;
 
 const messageFields = {
-  [CONNECTED_MESSAGE_TYPE]: ["state"],
+  [HOST_SETTINGS_MESSAGE_TYPE]: ["request"],
   [EXTERNAL_REACTION_MESSAGE_TYPE]: ["externalReaction", "given", "address", "title", "words", "media"],
   [PAGE_COPY_MESSAGE_TYPE]: ["time"],
   [POSTS_SEEN_MESSAGE_TYPE]: ["site", "addresses"],
@@ -754,9 +718,15 @@ function siteAddressMatcher(runtime, site) {
 export function validInternalMessage(message, sender, runtime) {
   if (!runtime?.id || sender?.id !== runtime.id || !Object.hasOwn(message ?? {}, "type") || typeof message?.type !== "string" ||
       !Object.hasOwn(messageFields, message.type) || !onlyFields(message, ["type", ...messageFields[message.type]])) return false;
-  if (message.type === CONNECTED_MESSAGE_TYPE) {
-    return sender.url === runtime.getURL("popup.html") && (message.state === undefined ||
-      (onlyFields(message.state, ["revision"]) && typeof message.state.revision === "string" && message.state.revision.length <= 256));
+  if (message.type === HOST_SETTINGS_MESSAGE_TYPE) {
+    if (sender.tab && sender.frameId > 0) return false;
+    if (sender.url === runtime.getURL("welcome.html")) {
+      return message.request?.version === PROTOCOL_VERSION && message.request.action === "set-capture-bar-configuration" &&
+        onlyFields(message.request, ["version", "action", "captureBar"]) &&
+        onlyFields(message.request.captureBar, ["siteScope"]) && message.request.captureBar.siteScope === "all-sites";
+    }
+    if (sender.url !== runtime.getURL("popup.html")) return false;
+    return isHostSettingsRequest(message.request);
   }
   if (VERSIONED_MESSAGE_TYPES.includes(message.type) && (typeof message.version !== "string" || message.version.length > 32)) return false;
   const tab = sender.tab;
@@ -808,6 +778,62 @@ export function validInternalMessage(message, sender, runtime) {
   }
 }
 
+/** Canonical subject for ordering transitions, including equivalent site permalink forms. */
+export function externalReactionSubjectURL(message) {
+  const url = new URL(message.address);
+  const parts = url.pathname.split("/").filter(Boolean).map((part) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+  switch (externalReaction(message.externalReaction)?.siteIdentifier) {
+    case "x": {
+      const statusIndex = parts[0] === "i" && parts[1] === "web" ? 2 : 1;
+      const identifier = parts[statusIndex + 1];
+      if (/^[a-z0-9_]{1,15}$/i.test(parts[0] ?? "") && parts[statusIndex] === "status" && /^\d{1,20}$/.test(identifier ?? "")) {
+        return `https://x.com/i/status/${identifier}`;
+      }
+      break;
+    }
+    case "youtube": {
+      const identifier = parts[0] === "watch" ? url.searchParams.get("v") :
+        ["shorts", "live", "embed"].includes(parts[0]) ? parts[1] : null;
+      if (identifier) return `https://www.youtube.com/watch?v=${encodeURIComponent(identifier)}`;
+      break;
+    }
+    case "reddit": {
+      const index = ["r", "user", "u"].includes(parts[0]) ? 2 : 0;
+      if (parts[index] === "comments" && parts[index + 1]) {
+        return `https://www.reddit.com/comments/${encodeURIComponent(parts[index + 1].toLowerCase())}/`;
+      }
+      break;
+    }
+    case "github":
+      if (parts.length >= 2) {
+        return `https://github.com/${encodeURIComponent(parts[0].toLowerCase())}/${encodeURIComponent(parts[1].replace(/\.git$/, "").toLowerCase())}`;
+      }
+      break;
+    case "bluesky":
+      if (parts[0] === "profile" && parts[2] === "post" && parts[3]) {
+        return `https://bsky.app/profile/${encodeURIComponent(parts[1].toLowerCase())}/post/${encodeURIComponent(parts[3])}`;
+      }
+      break;
+    case "pinterest":
+      if (parts[0] === "pin" && parts[1]) {
+        return `https://www.pinterest.com/pin/${encodeURIComponent(parts[1].split("--").at(-1))}/`;
+      }
+      break;
+    case "discord":
+      if (parts[0] === "channels" && /^(?:@me|\d{17,20})$/.test(parts[1] ?? "") &&
+          parts.length === 4 && parts.slice(2).every((part) => /^\d{17,20}$/.test(part))) {
+        return `https://discord.com/channels/${parts[1]}/${parts[2]}/${parts[3]}`;
+      }
+      break;
+  }
+  url.search = "";
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  return url.href;
+}
+
 export function externalReactionRequest(tab, message, media = []) {
   if (!isWebAddress(tab?.url) || typeof message?.given !== "boolean" || !externalReaction(message.externalReaction) || !isWebAddress(message.address)) return null;
   const request = {
@@ -846,6 +872,8 @@ function diagnosticDetail(error) {
   return cleaned || undefined;
 }
 
+const UNUSABLE_HOST_REPLY = "The application sent no usable reply.";
+
 export async function sendToHost(api, request) {
   if (!request || request.version !== PROTOCOL_VERSION || !isHostAction(request.action)) return { ok: false, error: "Invalid application request." };
   try {
@@ -854,16 +882,23 @@ export async function sendToHost(api, request) {
         (reply.reactions === undefined || (Array.isArray(reply.reactions) && reply.reactions.length <= 256 &&
           reply.reactions.every(reaction => validReactionId(reaction?.id) && typeof reaction.title === "string" &&
             reaction.title.length <= MAXIMUM_EXTERNAL_TITLE_LENGTH && optionalText(reaction.symbol, 128))))) {
-      await keepRecordedSetting(api, reply);
-      return reply;
+      if (request.action === "count-seen" && reply.notConnected) return { ...reply, outcomeUnknown: true };
+      // The pooled client uses this error for malformed native reply frames.
+      if (reply.error !== UNUSABLE_HOST_REPLY) return reply;
     }
-    return { ok: false, error: "The application sent no usable reply." };
+    return { ok: false, outcomeUnknown: true, error: UNUSABLE_HOST_REPLY };
   } catch (error) {
-    if (error instanceof HostTimeoutError) return { ok: false, error: HOST_TIMEOUT_MESSAGE };
+    if (error instanceof HostTimeoutError) return { ok: false, outcomeUnknown: true, error: HOST_TIMEOUT_MESSAGE };
     const detail = diagnosticDetail(error);
-    return detail
-      ? { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE, detail }
-      : { ok: false, notConnected: true, error: NOT_CONNECTED_MESSAGE };
+    return {
+      ok: false,
+      notConnected: true,
+      error: NOT_CONNECTED_MESSAGE,
+      ...(request.action === "count-seen"
+        ? { outcomeUnknown: detail !== "Specified native messaging host not found." }
+        : {}),
+      ...(detail ? { detail } : {}),
+    };
   }
 }
 

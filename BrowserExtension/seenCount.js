@@ -38,7 +38,7 @@ export function dayOf(date) {
 
 /** Empty daily count state for `day`. */
 export function emptySeenCount(day) {
-  return { day, seen: {}, given: {}, pending: {} };
+  return { day, seen: {}, given: {}, pending: {}, inFlightUnknown: [], retryScheduled: false };
 }
 
 const SITES = new Set(EXTERNAL_REACTIONS.map((each) => each.siteIdentifier));
@@ -47,7 +47,7 @@ const SITES = new Set(EXTERNAL_REACTIONS.map((each) => each.siteIdentifier));
 function onDay(state, day) {
   const kept = state && typeof state === "object" ? state : emptySeenCount(day);
   if (kept.day === day) return { ...kept, seen: { ...kept.seen }, given: { ...kept.given }, pending: { ...kept.pending } };
-  return { ...emptySeenCount(day), pending: { ...(kept.pending ?? {}) } };
+  return { ...kept, day, seen: {}, given: {}, pending: { ...kept.pending } };
 }
 
 function pendingOf(state, day, site) {
@@ -133,25 +133,38 @@ export function pendingBatchRequest(state) {
   return entries.length > 0 ? countSeenBatchRequest(entries) : null;
 }
 
-/** Subtracts confirmed `entries` from `state.pending`, preserving deltas accumulated in flight. */
-export function withoutSent(state, entries) {
-  const pending = { ...(state?.pending ?? {}) };
-  for (const entry of entries) {
-    const daySites = pending[entry.day];
-    const current = daySites?.[entry.site];
-    if (!current) continue;
-    const seen = Math.max(0, (current.seen ?? 0) - (entry.seen ?? 0));
-    const given = { ...(current.given ?? {}) };
-    for (const [identifier, change] of Object.entries(entry.given ?? {})) {
-      const remaining = (given[identifier] ?? 0) - change;
-      if (remaining === 0) delete given[identifier];
-      else given[identifier] = remaining;
+/**
+ * Moves pending deltas to the unknown-outcome journal before dispatch. A worker restart
+ * during dispatch leaves that batch quarantined. Later activity can still be sent.
+ */
+export function beginCountBatch(state) {
+  const request = pendingBatchRequest(state);
+  if (!request) return null;
+  return {
+    request,
+    state: {
+      ...state,
+      pending: {},
+      inFlightUnknown: [...(state.inFlightUnknown ?? []), request.counts],
+    },
+  };
+}
+
+/** The last journal entry belongs to the current flush, which the worker serializes. */
+export function settleCountBatch(state, reply) {
+  if (reply.outcomeUnknown) return { state: { ...state, retryScheduled: false }, retry: false };
+
+  const inFlightUnknown = state.inFlightUnknown.slice(0, -1);
+  if (reply.ok === true) return { state: { ...state, inFlightUnknown, retryScheduled: false }, retry: false };
+
+  const retry = !state.retryScheduled;
+  const next = { ...state, inFlightUnknown, pending: { ...state.pending }, retryScheduled: retry };
+  for (const entry of state.inFlightUnknown.at(-1)) {
+    const pending = pendingOf(next, entry.day, entry.site);
+    pending.seen += entry.seen;
+    for (const [identifier, change] of Object.entries(entry.given)) {
+      pending.given[identifier] = (pending.given[identifier] ?? 0) + change;
     }
-    const nextDays = { ...daySites };
-    if (seen === 0 && Object.keys(given).length === 0) delete nextDays[entry.site];
-    else nextDays[entry.site] = { seen, given };
-    if (Object.keys(nextDays).length === 0) delete pending[entry.day];
-    else pending[entry.day] = nextDays;
   }
-  return { ...state, pending };
+  return { state: next, retry };
 }

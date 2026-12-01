@@ -7,6 +7,7 @@ import { disconnectHost } from "./hostClient.js";
 import { imageBehindLink } from "./imageBehindLink.js";
 import {
   ALL_SITES,
+  ALL_SITES_ACCESS_KEY,
   CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
   CAPTURE_BAR_INJECTION_FILES,
   CAPTURE_BAR_MENUS,
@@ -16,11 +17,14 @@ import {
   CAPTURE_BAR_SCRIPT_IDENTIFIER,
   CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
-  CONNECTED_MESSAGE_TYPE,
   COUNT_SEND_ALARM_NAME,
   COUNT_SEND_DELAY_IN_MINUTES,
+  DISCORD_INCLUDE_DMS_SETTING_KEY,
+  DISCORD_SAVE_EMOJI_SETTING_KEY,
+  EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   EXTERNAL_REACTION_MESSAGE_TYPE,
+  HOST_SETTINGS_MESSAGE_TYPE,
   MAXIMUM_COPY_COUNT,
   validInternalMessage,
   NOTHING_TO_SAVE_REPLY,
@@ -42,35 +46,42 @@ import {
   externalReaction,
   externalReactionOutcomeTitle,
   externalReactionRequest,
+  externalReactionSubjectURL,
   isCounting,
+  isDiscordDirectMessagePage,
+  isHostSettingsRequest,
   isNotingClipboardOrigin,
+  isPassiveSiteAllowed,
   isRecorded,
   isWebAddress,
   listReactionsRequest,
+  matchesPattern,
   menuDefinitions,
   menuItemTarget,
   normalizeCaptureBarConfiguration,
+  normalizeDiscordSaveEmoji,
   normalizeHost,
   noteCopyRequest,
   outcomeTitle,
   pageCopyScript,
   pageNotReadableReply,
+  recordedSetting,
   retryMenuDefinition,
   saveMenu,
   saveRequestForCandidate,
   saveRequestFromMenuClick,
   sendToHost,
   setCaptureBarConfigurationRequest,
+  unavailableMenuDefinition,
 } from "./protocol.js";
 import {
   SEEN_COUNT_KEY,
+  beginCountBatch,
   dayOf,
   hasPending,
   noteReaction,
   noteSeen,
-  pendingBatchRequest,
-  pendingCountEntries,
-  withoutSent,
+  settleCountBatch,
 } from "./seenCount.js";
 import {
   isXMediaAddress,
@@ -98,6 +109,75 @@ function createSerialQueue() {
   };
 }
 
+/** Stores host-managed settings carried on `reply.state` when they differ from the cached mirror. */
+async function mirrorHostSettings(reply) {
+  if (!api.storage?.local) return;
+  const state = reply?.state;
+  const setting = recordedSetting(reply);
+  const hasClipboard = typeof state?.notesClipboardOrigin === "boolean";
+  const hasCounting = typeof state?.countsPostsSeen === "boolean";
+  const hasCaptureBar = state?.captureBar && typeof state.captureBar === "object";
+  const hasDiscordEmoji = typeof state?.discordSaveEmoji === "string";
+  const hasDiscordDMs = typeof state?.discordIncludeDirectMessages === "boolean";
+  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs) return;
+  try {
+    const keys = [];
+    if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
+    if (hasCounting) keys.push(POSTS_SEEN_SETTING_KEY);
+    if (setting) keys.push(EXTERNAL_REACTIONS_SETTING_KEY);
+    if (hasCaptureBar) keys.push(CAPTURE_BAR_SETTING_KEY);
+    if (hasDiscordEmoji) keys.push(DISCORD_SAVE_EMOJI_SETTING_KEY);
+    if (hasDiscordDMs) keys.push(DISCORD_INCLUDE_DMS_SETTING_KEY);
+    const stored = await api.storage.local.get(keys);
+    const updates = {};
+    if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
+      updates[CLIPBOARD_ORIGIN_SETTING_KEY] = state.notesClipboardOrigin;
+    }
+    if (hasCounting && stored[POSTS_SEEN_SETTING_KEY] !== state.countsPostsSeen) {
+      updates[POSTS_SEEN_SETTING_KEY] = state.countsPostsSeen;
+    }
+    if (setting) {
+      const storedSetting = stored[EXTERNAL_REACTIONS_SETTING_KEY];
+      if (!EXTERNAL_REACTIONS.every((each) => storedSetting?.[each.identifier] === setting[each.identifier])) {
+        updates[EXTERNAL_REACTIONS_SETTING_KEY] = setting;
+      }
+    }
+    if (hasCaptureBar) {
+      const normalized = normalizeCaptureBarConfiguration(state.captureBar);
+      const previous = stored[CAPTURE_BAR_SETTING_KEY];
+      if (!previous || JSON.stringify(normalizeCaptureBarConfiguration(previous)) !== JSON.stringify(normalized)) {
+        updates[CAPTURE_BAR_SETTING_KEY] = normalized;
+      }
+    }
+    if (hasDiscordEmoji) {
+      const normalizedEmoji = normalizeDiscordSaveEmoji(state.discordSaveEmoji);
+      if (stored[DISCORD_SAVE_EMOJI_SETTING_KEY] !== normalizedEmoji) {
+        updates[DISCORD_SAVE_EMOJI_SETTING_KEY] = normalizedEmoji;
+      }
+    }
+    if (hasDiscordDMs && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== state.discordIncludeDirectMessages) {
+      updates[DISCORD_INCLUDE_DMS_SETTING_KEY] = state.discordIncludeDirectMessages;
+    }
+    if (Object.keys(updates).length > 0) {
+      await api.storage.local.set(updates);
+    }
+  } catch (error) {
+    console.warn("Host settings could not be stored:", error);
+  }
+}
+
+const runHostSettings = createSerialQueue();
+let settingsGeneration = 0;
+
+function sendHostSettings(request) {
+  settingsGeneration += 1;
+  return runHostSettings(async () => {
+    const reply = await sendToHost(api, request);
+    if (reply.ok || request.action === "list-reactions") await mirrorHostSettings(reply);
+    return reply;
+  });
+}
+
 let savesInFlight = 0;
 
 async function trackInFlight(promise) {
@@ -113,40 +193,64 @@ async function menuRevision() {
   return (await api.storage.session.get(MENU_REVISION_KEY))[MENU_REVISION_KEY] ?? null;
 }
 
+function syncMenusForReply(reply, isReactionList = false) {
+  return runMenuRebuild(async () => {
+    if (reply.notConnected) return buildMenus(reply);
+    if (reply.outcomeUnknown) return;
+    const wasDisconnected = await api.alarms.clear(RETRY_ALARM_NAME);
+    const current = await menuRevision();
+    const revision = reply.state?.revision;
+    if (isReactionList && (!reply.ok || (Array.isArray(reply.reactions) && (current === null || revision !== current)))) {
+      return buildMenus(reply);
+    }
+    if (wasDisconnected || (typeof revision === "string" && revision !== current)) {
+      return buildMenus();
+    }
+  });
+}
+
 async function sendToHostAndSyncMenus(request) {
-  const reply = await sendToHost(api, request);
-  if (reply.notConnected) {
-    await rebuildMenus(reply);
-  } else if (typeof reply?.state?.revision === "string" && reply.state.revision !== (await menuRevision())) {
-    await rebuildMenus(Array.isArray(reply.reactions) ? reply : null);
-  }
+  const isReactionList = request.action === "list-reactions";
+  const reply = await (isHostSettingsRequest(request) ? sendHostSettings(request) : sendToHost(api, request));
+  // Menu installation can fail after a native save or settings change has succeeded.
+  await syncMenusForReply(reply, isReactionList).catch((error) => console.warn("The context menu could not be built:", error));
   return reply;
 }
 
 function createMenuItem(properties) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     api.contextMenus.create(properties, () => {
-      void api.runtime.lastError;
-      resolve();
+      const error = api.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
     });
   });
 }
 
 async function buildMenus(existingReply = null) {
-  const reply =
-    existingReply && (!existingReply.ok || Array.isArray(existingReply.reactions))
-      ? existingReply
-      : await sendToHost(api, listReactionsRequest());
+  const reply = existingReply ?? await sendHostSettings(listReactionsRequest());
+  if (reply.notConnected) {
+    if (!(await api.alarms.get(RETRY_ALARM_NAME))) {
+      await api.alarms.create(RETRY_ALARM_NAME, { periodInMinutes: RETRY_PERIOD_IN_MINUTES });
+    }
+  } else if (!reply.outcomeUnknown) {
+    await api.alarms.clear(RETRY_ALARM_NAME);
+  }
+  await api.storage.session.remove([MENU_REVISION_KEY, CACHED_REACTIONS_KEY]);
   await api.contextMenus.removeAll();
-  if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
-    console.warn("Universal Like Button is not connected:", reply.detail ?? reply.error);
-    await api.storage.session.remove([MENU_REVISION_KEY, CACHED_REACTIONS_KEY]);
+
+  if (reply.notConnected) {
     await createMenuItem(retryMenuDefinition());
-    await api.alarms.create(RETRY_ALARM_NAME, { periodInMinutes: RETRY_PERIOD_IN_MINUTES });
     return;
   }
-  await api.alarms.clear(RETRY_ALARM_NAME);
-  for (const definition of menuDefinitions(reply.reactions)) await createMenuItem(definition);
+  if (!reply.ok || !Array.isArray(reply.reactions)) {
+    await createMenuItem(unavailableMenuDefinition("Universal Like Button could not load reactions"));
+    return;
+  }
+  const definitions = reply.reactions.length === 0
+    ? [unavailableMenuDefinition("Universal Like Button has no reactions")]
+    : menuDefinitions(reply.reactions);
+  for (const definition of definitions) await createMenuItem(definition);
   const revision = reply.state?.revision ?? null;
   await api.storage.session.set({
     [MENU_REVISION_KEY]: revision,
@@ -158,14 +262,6 @@ const runMenuRebuild = createSerialQueue();
 
 function rebuildMenus(existingReply = null) {
   return runMenuRebuild(() => buildMenus(existingReply));
-}
-
-async function rebuildMenusIfChanged(reply) {
-  const revision = reply?.state?.revision;
-  if (typeof revision !== "string") return;
-  if (revision !== (await menuRevision())) {
-    await rebuildMenus(Array.isArray(reply.reactions) ? reply : null);
-  }
 }
 
 async function listReactionsIfChanged() {
@@ -316,19 +412,6 @@ api.runtime.onStartup.addListener(() => {
 
 // MARK: Pointer capture bar on every site
 
-function matchesPattern(url, pattern) {
-  if (!isWebAddress(url)) return false;
-  const parsed = new URL(url);
-  const match = /^(https?|\*):\/\/(\*\.)?([^/]+)\/\*$/i.exec(pattern);
-  if (!match) return false;
-  const [, scheme, wildcard, host] = match;
-  if (scheme !== "*" && parsed.protocol !== `${scheme.toLowerCase()}:`) return false;
-  const targetHost = parsed.hostname.toLowerCase();
-  const patternHost = host.toLowerCase();
-  if (wildcard) return targetHost === patternHost || targetHost.endsWith(`.${patternHost}`);
-  return targetHost === patternHost;
-}
-
 async function addCaptureBarToOpenTabs(script) {
   const bundledPatterns = bundledSiteMatches(api.runtime.getManifest());
   const tabs = await api.tabs.query({ url: ALL_SITES });
@@ -356,6 +439,10 @@ async function applyCaptureBar({ reinjectOpenTabs = false } = {}) {
     storedCaptureBarConfig(),
     api.scripting.getRegisteredContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] }),
   ]);
+  const storedAccess = await api.storage.local.get(ALL_SITES_ACCESS_KEY);
+  if (storedAccess[ALL_SITES_ACCESS_KEY] !== granted) {
+    await api.storage.local.set({ [ALL_SITES_ACCESS_KEY]: granted });
+  }
   const wanted = granted && config.siteScope === "all-sites";
   const isAsWanted =
     registered.length > 0 &&
@@ -385,17 +472,14 @@ api.permissions.onRemoved.addListener(() => syncCaptureBar());
 
 // MARK: Clipboard origin attribution
 
-async function isNotingClipboardOriginNow() {
-  return isNotingClipboardOrigin((await api.storage.local.get(CLIPBOARD_ORIGIN_SETTING_KEY))[CLIPBOARD_ORIGIN_SETTING_KEY]);
-}
-
 async function applyPageCopyScript() {
-  const [granted, config, noting, registered] = await Promise.all([
+  const [granted, stored, registered] = await Promise.all([
     api.permissions.contains({ origins: ALL_SITES }),
-    storedCaptureBarConfig(),
-    isNotingClipboardOriginNow(),
+    api.storage.local.get([CAPTURE_BAR_SETTING_KEY, CLIPBOARD_ORIGIN_SETTING_KEY]),
     api.scripting.getRegisteredContentScripts({ ids: [PAGE_COPY_SCRIPT_IDENTIFIER] }),
   ]);
+  const config = normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+  const noting = isNotingClipboardOrigin(stored[CLIPBOARD_ORIGIN_SETTING_KEY]) && config.siteScope !== "disabled";
   const everySiteEnabled = granted && config.siteScope === "all-sites";
   const script = pageCopyScript(everySiteEnabled, api.runtime.getManifest());
   const sites = registered[0]?.matches ?? null;
@@ -439,9 +523,16 @@ api.storage.onChanged.addListener((changes, area) => {
 });
 
 async function reportPageCopy(message, tab) {
-  if (tab.incognito || !(await isNotingClipboardOriginNow())) return;
+  const granted = await api.permissions.contains({ origins: ALL_SITES });
+  const stored = await api.storage.local.get([CAPTURE_BAR_SETTING_KEY, CLIPBOARD_ORIGIN_SETTING_KEY, DISCORD_INCLUDE_DMS_SETTING_KEY]);
+  const config = normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+  if (tab.incognito || !isNotingClipboardOrigin(stored[CLIPBOARD_ORIGIN_SETTING_KEY]) ||
+      !isPassiveSiteAllowed(config, tab.url, granted, api.runtime.getManifest()) ||
+      (stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== true && isDiscordDirectMessagePage(tab.url))) return;
   const request = noteCopyRequest(tab, message);
-  if (request) await sendToHost(api, request);
+  if (!request) return;
+  const reply = await sendToHostAndSyncMenus(request);
+  if (!reply.ok && !reply.notConnected && !reply.outcomeUnknown) await listReactionsIfChanged();
 }
 
 // MARK: Daily post counts
@@ -457,37 +548,36 @@ function noteCounted(tab, update) {
     if (tab.incognito || !(await isCountingNow())) return;
     const stored = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
     const next = update(stored, dayOf(new Date())).state;
+    const needsAlarm = hasPending(next) && !(await api.alarms.get(COUNT_SEND_ALARM_NAME));
+    if (needsAlarm) next.retryScheduled = false;
     await api.storage.session.set({ [SEEN_COUNT_KEY]: next });
-    if (hasPending(next) && !(await api.alarms.get(COUNT_SEND_ALARM_NAME))) {
-      await api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
-    }
+    if (needsAlarm) await scheduleCountSend();
   });
+}
+
+function scheduleCountSend() {
+  return api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
 }
 
 function sendCounts() {
   return trackInFlight(
     runCountStep(async () => {
       const stored = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
-      if (!stored) return;
-      const entries = pendingCountEntries(stored);
-      const batch = pendingBatchRequest(stored);
-      if (!batch) return;
-      const reply = await sendToHost(api, batch);
-      if (reply.notConnected) {
-        await api.alarms.create(COUNT_SEND_ALARM_NAME, { delayInMinutes: COUNT_SEND_DELAY_IN_MINUTES });
-        return;
-      }
-      const current = (await api.storage.session.get(SEEN_COUNT_KEY))[SEEN_COUNT_KEY];
-      if (current) {
-        await api.storage.session.set({ [SEEN_COUNT_KEY]: withoutSent(current, entries) });
-      }
+      if (!hasPending(stored) || !(await isCountingNow())) return;
+      const batch = beginCountBatch(stored);
+      await api.storage.session.set({ [SEEN_COUNT_KEY]: batch.state });
+      const reply = await sendToHost(api, batch.request);
+      const settled = settleCountBatch(batch.state, reply);
+      await api.storage.session.set({ [SEEN_COUNT_KEY]: settled.state });
+      if (settled.retry) await scheduleCountSend();
+      await syncMenusForReply(reply).catch((error) => console.warn("The context menu could not be built:", error));
     }),
   );
 }
 
 api.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === COUNT_SEND_ALARM_NAME) return sendCounts();
-  if (alarm.name === RETRY_ALARM_NAME) return rebuildMenus();
+  if (alarm.name === COUNT_SEND_ALARM_NAME) return sendCounts().catch((error) => console.warn("Seen counts could not be sent:", error));
+  if (alarm.name === RETRY_ALARM_NAME) return rebuildMenus().catch((error) => console.warn("The context menu could not be built:", error));
   if (alarm.name === UPDATE_CHECK_ALARM_NAME) return reloadIfNewerOnDisk();
 });
 
@@ -584,16 +674,7 @@ async function hideCaptureBarHost(message, tab) {
   if (tab?.incognito) return { ok: false, error: "Nothing is changed in a private window." };
   const host = normalizeHost(message?.host);
   if (!host) return { ok: false, error: "The host name is not valid." };
-  const reply = await sendToHostAndSyncMenus(setCaptureBarConfigurationRequest({ hostRule: { host, policy: "excluded" } }));
-  if (reply.notConnected) {
-    const current = await storedCaptureBarConfig();
-    const updated = normalizeCaptureBarConfiguration({
-      ...current,
-      hostRules: { ...current.hostRules, [host]: "excluded" },
-    });
-    await api.storage.local.set({ [CAPTURE_BAR_SETTING_KEY]: updated });
-  }
-  return reply;
+  return sendToHostAndSyncMenus(setCaptureBarConfigurationRequest({ hostRule: { host, policy: "excluded" } }));
 }
 
 async function copiesDescribed(message) {
@@ -602,15 +683,38 @@ async function copiesDescribed(message) {
   return resolveMediaList(message.media, onX);
 }
 
+const externalReactionTransitions = new Map();
+
+function enqueueExternalReaction(message, tab) {
+  const key = JSON.stringify([message.externalReaction, externalReactionSubjectURL(message)]);
+  const prior = externalReactionTransitions.get(key) ?? Promise.resolve();
+  const report = () => reportExternalReaction(message, tab);
+  const transition = prior.then(report, report).finally(() => {
+    if (externalReactionTransitions.get(key) === transition) externalReactionTransitions.delete(key);
+  });
+  externalReactionTransitions.set(key, transition);
+  return transition;
+}
+
 async function reportExternalReaction(message, tab) {
   if (tab.incognito) return { ok: false, error: "Nothing is recorded in a private window." };
-  const stored = await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY);
+  const stored = await api.storage.local.get([EXTERNAL_REACTIONS_SETTING_KEY, DISCORD_INCLUDE_DMS_SETTING_KEY]);
+  if (message.externalReaction === "discord-save" && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== true &&
+      (isDiscordDirectMessagePage(tab.url) || isDiscordDirectMessagePage(message.address))) {
+    return { ok: false, error: "Direct message recording is turned off." };
+  }
   if (!isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], message.externalReaction)) {
     return { ok: false, error: "The record of that reaction is turned off in the application, so nothing was recorded." };
   }
   const request = externalReactionRequest(tab, message, await copiesDescribed(message));
   if (!request) return { ok: false, error: "The page named nothing to record." };
+  const generation = settingsGeneration;
   const reply = await sendToHostAndSyncMenus(request);
+  if (!reply.ok && !reply.notConnected && !reply.outcomeUnknown && recordedSetting(reply)) {
+    await runHostSettings(async () => {
+      if (settingsGeneration === generation) await mirrorHostSettings(reply);
+    });
+  }
   await showOutcomeTitle(reply, externalReactionOutcomeTitle(reply, message), tab);
   return reply;
 }
@@ -619,25 +723,13 @@ async function reactionsForCaptureBar(tab) {
   if (tab?.incognito) return { ok: false, error: "Nothing is saved in a private window." };
   const cached = (await api.storage.session.get(CACHED_REACTIONS_KEY))[CACHED_REACTIONS_KEY];
   const known =
-    Array.isArray(cached?.reactions) && cached.reactions.length > 0 && typeof cached.revision === "string"
+    Array.isArray(cached?.reactions) && typeof cached.revision === "string"
       ? cached.revision
       : null;
   const reply = await sendToHostAndSyncMenus(listReactionsRequest(known));
-  if (reply.ok && Array.isArray(reply.reactions) && reply.reactions.length > 0) {
-    await api.storage.session.set({
-      [CACHED_REACTIONS_KEY]: { reactions: reply.reactions, revision: reply.state?.revision ?? null },
-    });
-    return reply;
-  }
   if (!reply.ok || Array.isArray(reply.reactions)) return reply;
   if (known && reply.state?.revision === known) return { ...reply, reactions: cached.reactions };
-  const full = await sendToHostAndSyncMenus(listReactionsRequest());
-  if (full.ok && Array.isArray(full.reactions) && full.reactions.length > 0) {
-    await api.storage.session.set({
-      [CACHED_REACTIONS_KEY]: { reactions: full.reactions, revision: full.state?.revision ?? null },
-    });
-  }
-  return full;
+  return sendToHostAndSyncMenus(listReactionsRequest());
 }
 
 function stripReplyDetail(reply) {
@@ -666,12 +758,12 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false });
     return false;
   }
-  if (message.type === CONNECTED_MESSAGE_TYPE) {
-    menuRevision().then((revision) => (revision === null ? rebuildMenus() : rebuildMenusIfChanged(message)));
-    return;
+  if (message.type === HOST_SETTINGS_MESSAGE_TYPE) {
+    sendToHostAndSyncMenus(message.request).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
   }
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
-    trackInFlight(reportExternalReaction(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
+    trackInFlight(enqueueExternalReaction(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
     return true;
   }
   if (message?.type === PAGE_COPY_MESSAGE_TYPE) {
@@ -732,13 +824,18 @@ async function openCaptureBarInTab(tab) {
   const openMessage = { type: CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE };
   try {
     const reply = await api.tabs.sendMessage(tab.id, openMessage);
-    if (reply?.ok) return reply;
+    if (reply !== undefined) return reply;
   } catch {
     // Content script is not yet injected in this tab; inject on demand using temporary `activeTab` permission.
   }
   try {
+    const target = { tabId: tab.id };
     await api.scripting.executeScript({
-      target: { tabId: tab.id },
+      target,
+      func: () => { globalThis.universalLikeButtonKeyboardInjection = true; },
+    });
+    await api.scripting.executeScript({
+      target,
       files: CAPTURE_BAR_INJECTION_FILES,
     });
     return (await api.tabs.sendMessage(tab.id, openMessage)) ?? { ok: false };

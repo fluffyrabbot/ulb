@@ -7,6 +7,7 @@ import test from "node:test";
 import { countSeenBatchRequest, isCounting, setCountingSeenRequest } from "../BrowserExtension/protocol.js";
 import {
   addressDigest,
+  beginCountBatch,
   dayOf,
   emptySeenCount,
   hasPending,
@@ -14,7 +15,7 @@ import {
   noteSeen,
   pendingBatchRequest,
   pendingCountEntries,
-  withoutSent,
+  settleCountBatch,
 } from "../BrowserExtension/seenCount.js";
 
 const today = "2026-11-21";
@@ -80,7 +81,7 @@ test("a reaction given counts once, and taken back the same day takes its one aw
 test("counts confirmed sent are pending no more, and those that could not be sent stay pending", () => {
   let { state } = noteSeen(undefined, today, "reddit", ["https://www.reddit.com/r/swift/comments/1abc/"]);
   ({ state } = noteReaction(state, today, "reddit-upvote", "https://www.reddit.com/r/swift/comments/1abc/", true));
-  const confirmed = withoutSent(state, pendingCountEntries(state));
+  const confirmed = settleCountBatch(beginCountBatch(state).state, { ok: true }).state;
   assert.equal(hasPending(confirmed), false);
   assert.deepEqual(pendingCountEntries(confirmed), []);
   assert.equal(pendingBatchRequest(confirmed), null);
@@ -94,15 +95,15 @@ test("counts confirmed sent are pending no more, and those that could not be sen
   assert.equal(noteSeen(confirmed, today, "reddit", ["https://www.reddit.com/r/swift/comments/1abc/"]).counted, 0);
 });
 
-test("withoutSent removes only confirmed counts while keeping newly arrived counts", () => {
+test("acknowledging a batch retains newer seen and withdrawal deltas", () => {
   let { state } = noteSeen(undefined, today, "x", ["https://x.com/a/status/1", "https://x.com/a/status/2"]);
   ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", true));
-  const sent = pendingCountEntries(state);
+  ({ state } = beginCountBatch(state));
 
   // Additional activity arrives while the flush is in flight.
   ({ state } = noteSeen(state, today, "x", ["https://x.com/a/status/3"]));
   ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", false));
-  const after = withoutSent(state, sent);
+  const after = settleCountBatch(state, { ok: true }).state;
   assert.deepEqual(pendingCountEntries(after), [{ day: today, site: "x", seen: 1, given: { "x-like": -1 } }]);
 });
 
@@ -116,7 +117,7 @@ test("the requests name a day, a site and counts alone", () => {
   assert.equal(isCounting("true"), false);
 });
 
-test("pendingBatchRequest packages all pending entries and withoutSent subtracts confirmed batch entries", () => {
+test("pendingBatchRequest packages all pending entries", () => {
   assert.equal(pendingBatchRequest(emptySeenCount(today)), null);
   let { state } = noteSeen(undefined, today, "x", ["https://x.com/a/status/1", "https://x.com/a/status/2"]);
   ({ state } = noteReaction(state, today, "x-like", "https://x.com/a/status/1", true));
@@ -129,10 +130,30 @@ test("pendingBatchRequest packages all pending entries and withoutSent subtracts
   ]);
   assert.deepEqual(pendingBatchRequest(state), countSeenBatchRequest(entries));
 
-  // New activity arrives during flush, then confirmed entries are removed.
-  ({ state } = noteSeen(state, "2026-11-22", "bluesky", [post(2)]));
-  state = withoutSent(state, entries);
-  assert.deepEqual(pendingCountEntries(state), [
-    { day: "2026-11-22", site: "bluesky", seen: 1, given: {} },
-  ]);
+});
+
+test("an explicit failure merges deltas back into pending and permits one recovery", () => {
+  let { state } = noteReaction(undefined, today, "x-like", "https://x.com/a/status/1", true);
+  const first = beginCountBatch(state);
+  ({ state } = noteReaction(first.state, today, "x-like", "https://x.com/a/status/1", false));
+  ({ state } = noteSeen(state, today, "x", ["https://x.com/a/status/2"]));
+  const failed = settleCountBatch(state, { ok: false });
+  assert.deepEqual(pendingCountEntries(failed.state), [{ day: today, site: "x", seen: 1, given: {} }]);
+  assert.deepEqual(failed.state.inFlightUnknown, []);
+  assert.equal(failed.retry, true);
+  const retried = settleCountBatch(beginCountBatch(failed.state).state, { ok: false });
+  assert.deepEqual(pendingCountEntries(retried.state), pendingCountEntries(failed.state));
+  assert.equal(retried.retry, false);
+});
+
+test("a persisted unknown outcome survives rollover and is excluded from later batches", () => {
+  let { state } = noteSeen(undefined, today, "bluesky", [post(1)]);
+  const first = beginCountBatch(state);
+  assert.deepEqual(first.state.inFlightUnknown, [first.request.counts]);
+  assert.equal(hasPending(first.state), false);
+  ({ state } = noteSeen(first.state, "2026-11-22", "bluesky", [post(2)]));
+  const next = beginCountBatch(state);
+  assert.deepEqual(next.request.counts, [{ day: "2026-11-22", site: "bluesky", seen: 1, given: {} }]);
+  const confirmed = settleCountBatch(next.state, { ok: true });
+  assert.deepEqual(confirmed.state.inFlightUnknown, [first.request.counts]);
 });

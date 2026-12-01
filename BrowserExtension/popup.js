@@ -8,7 +8,6 @@ import {
   ALL_SITES,
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SETTING_KEY,
-  CONNECTED_MESSAGE_TYPE,
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   POSTS_SEEN_SETTING_KEY,
@@ -22,6 +21,7 @@ import {
   normalizeHost,
   reactionFace,
   recordingSwitches,
+  requestHostSettings,
   saveRequestForPage,
   sendToHost,
   setCaptureBarConfigurationRequest,
@@ -95,7 +95,7 @@ function renderCaptureBarControls() {
   if (currentHost) {
     hostRow.hidden = false;
     hostLabel.textContent = `Hide on ${currentHost}`;
-    hideHostCheckbox.checked = !isHostAllowedByCaptureBar(captureBarConfig, currentHost);
+    hideHostCheckbox.checked = !isHostAllowedByCaptureBar({ ...captureBarConfig, siteScope: "all-sites" }, currentHost);
     hideHostCheckbox.disabled = controlsDisabled;
   } else {
     hostRow.hidden = true;
@@ -115,15 +115,19 @@ function showCaptureBar(reply) {
   return hasValue;
 }
 
-async function updateCaptureBarPatch(patch, errorFallback) {
+async function updateCaptureBarPatch(patch, errorFallback, grantedNow = false) {
   scopeSelect.disabled = true;
   availabilitySelect.disabled = true;
   orientationChoice.disabled = true;
   hideHostCheckbox.disabled = true;
-  const reply = await sendToHost(api, setCaptureBarConfigurationRequest(patch));
-  applyHostReply(reply);
-  if (!reply.ok) {
-    showStatus(reply.error ?? errorFallback, "error");
+  const reply = await requestHostSettings(api, setCaptureBarConfigurationRequest(patch));
+  if (reply.ok) {
+    applyHostReply(reply);
+    if (grantedNow) showStatus("Browser access granted. The application enabled the capture bar on all sites.");
+  } else {
+    renderCaptureBarControls();
+    const error = reply.error ?? errorFallback;
+    showStatus(grantedNow ? `Browser access granted. The application did not change the setting. ${error}` : error, "error");
   }
   return reply;
 }
@@ -143,7 +147,9 @@ async function makeCaptureBarControls(tabHost) {
   grantAllSitesButton.addEventListener("click", async () => {
     const allowed = await api.permissions.request({ origins: ALL_SITES });
     hasAllSitesPermission = Boolean(allowed);
-    if (!allowed) {
+    if (allowed) {
+      showStatus("Browser access granted.");
+    } else {
       showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
     }
     renderCaptureBarControls();
@@ -151,6 +157,7 @@ async function makeCaptureBarControls(tabHost) {
 
   scopeSelect.addEventListener("change", async () => {
     const wanted = scopeSelect.value;
+    let grantedNow = false;
     if (wanted === "all-sites" && !hasAllSitesPermission) {
       const allowed = await api.permissions.request({ origins: ALL_SITES });
       hasAllSitesPermission = Boolean(allowed);
@@ -160,8 +167,9 @@ async function makeCaptureBarControls(tabHost) {
         renderCaptureBarControls();
         return;
       }
+      grantedNow = true;
     }
-    const reply = await updateCaptureBarPatch({ siteScope: wanted }, "The capture bar scope was not changed.");
+    const reply = await updateCaptureBarPatch({ siteScope: wanted }, "The capture bar scope was not changed.", grantedNow);
     if (reply.ok && wanted !== "all-sites" && hasAllSitesPermission) {
       await api.permissions.remove?.({ origins: ALL_SITES }).catch(() => {});
       hasAllSitesPermission = false;
@@ -207,7 +215,10 @@ function showRecorded(reply) {
   return Boolean(switches);
 }
 
+let lastHostReply;
+
 function applyHostReply(reply) {
+  lastHostReply = reply;
   return {
     captureBar: showCaptureBar(reply),
     recorded: showRecorded(reply),
@@ -220,8 +231,8 @@ async function setSwitch(box, request) {
   const wanted = box.checked;
   recordingSwitch.disabled = true;
   for (const each of externalSwitches.values()) each.disabled = true;
-  const reply = await sendToHost(api, request);
-  if (!applyHostReply(reply).recorded) box.checked = !wanted;
+  const reply = await requestHostSettings(api, request);
+  if (!applyHostReply(reply.ok ? reply : lastHostReply).recorded) box.checked = !wanted;
   if (!reply.ok) showStatus(reply.error ?? "The record was not turned on or off.", "error");
 }
 
@@ -276,8 +287,8 @@ async function makeCountingSwitch() {
   countingSwitch.addEventListener("change", async () => {
     const wanted = countingSwitch.checked;
     countingSwitch.disabled = true;
-    const reply = await sendToHost(api, setCountingSeenRequest(wanted));
-    if (!applyHostReply(reply).counting) countingSwitch.checked = !wanted;
+    const reply = await requestHostSettings(api, setCountingSeenRequest(wanted));
+    if (!applyHostReply(reply.ok ? reply : lastHostReply).counting) countingSwitch.checked = !wanted;
     if (!reply.ok) showStatus(reply.error ?? "The count was not turned on or off.", "error");
   });
 }
@@ -300,8 +311,8 @@ function makeClipboardOriginSwitch() {
   clipboardOriginSwitch.addEventListener("change", async () => {
     const wanted = clipboardOriginSwitch.checked;
     clipboardOriginSwitch.disabled = true;
-    const reply = await sendToHost(api, setNotingClipboardOriginRequest(wanted));
-    if (!applyHostReply(reply).clipboardOrigin) clipboardOriginSwitch.checked = !wanted;
+    const reply = await requestHostSettings(api, setNotingClipboardOriginRequest(wanted));
+    if (!applyHostReply(reply.ok ? reply : lastHostReply).clipboardOrigin) clipboardOriginSwitch.checked = !wanted;
     if (!reply.ok) showStatus(reply.error ?? "Noting where copies come from was not turned on or off.", "error");
   });
 }
@@ -395,7 +406,7 @@ async function start() {
     api.tabs.query({ active: true, currentWindow: true }),
     makeExternalSwitches().catch((error) => console.warn("The record's switches could not be shown:", error)),
     makeCountingSwitch().catch((error) => console.warn("The count's switch could not be shown:", error)),
-    sendToHost(api, listReactionsRequest()),
+    requestHostSettings(api, listReactionsRequest()),
   ]);
   activeTab = tab ?? null;
   const tabHost = isWebAddress(tab?.url) ? normalizeHost(new URL(tab.url).hostname) : null;
@@ -406,9 +417,6 @@ async function start() {
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");
     return;
   }
-  const revision = reply.state?.revision;
-  const connected = typeof revision === "string" ? { type: CONNECTED_MESSAGE_TYPE, state: { revision } } : { type: CONNECTED_MESSAGE_TYPE };
-  api.runtime.sendMessage(connected).catch(() => {});
   const canSave = isWebAddress(tab?.url);
   for (const reaction of reply.reactions.slice(0, 256)) {
     if (typeof reaction?.id !== "string" || !reaction.id || reaction.id.length > 256 || typeof reaction.title !== "string") continue;

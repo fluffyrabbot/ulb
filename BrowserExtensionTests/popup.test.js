@@ -111,6 +111,62 @@ async function openPopup(
         },
       });
       const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
+      const mirrorState = (reply) => {
+        if (!reply?.state) return;
+        if (Array.isArray(reply.state.recordedExternalReactions)) {
+          window.stored.externalReactions = Object.fromEntries(
+            everyExternalReaction.map((identifier) => [identifier, reply.state.recordedExternalReactions.includes(identifier)]),
+          );
+        }
+        if (typeof reply.state.countsPostsSeen === "boolean") window.stored.countsPostsSeen = reply.state.countsPostsSeen;
+        if (reply.state.captureBar) window.stored.captureBar = reply.state.captureBar;
+        if (typeof reply.state.notesClipboardOrigin === "boolean") window.stored.notesClipboardOrigin = reply.state.notesClipboardOrigin;
+      };
+      const handleNativeRequest = async (host, request) => {
+        window.sentRequests.push({ host, request });
+        if (hostMissing) throw new Error("Specified native messaging host not found.");
+        let reply = request.action === "list-reactions" ? { ok: true, reactions } : saveReply;
+        if (request.action === "set-external-reaction-recorded") {
+          reply = setReply ?? { ok: true };
+          if (reply.ok) {
+            window.setting.excluded = window.setting.excluded.filter((identifier) => identifier !== request.externalReaction);
+            if (!request.recorded) window.setting.excluded.push(request.externalReaction);
+          }
+        }
+        if (request.action === "set-counting-seen") {
+          reply = setReply ?? { ok: true };
+          if (reply.ok) window.setting.counting = request.counting;
+        }
+        if (request.action === "set-capture-bar-configuration") {
+          reply = setReply ?? { ok: true };
+          if (reply.ok && request.captureBar) {
+            const patch = request.captureBar;
+            const next = { ...window.setting.captureBar, hostRules: { ...window.setting.captureBar.hostRules } };
+            if (patch.siteScope) next.siteScope = patch.siteScope;
+            if (patch.availability) {
+              next.availability = patch.availability;
+              if (presets[patch.availability]) next.enabledTargets = [...presets[patch.availability]];
+            }
+            if (Array.isArray(patch.enabledTargets)) next.enabledTargets = patch.enabledTargets;
+            if (patch.orientation) next.orientation = patch.orientation;
+            if (patch.modifierBehavior) next.modifierBehavior = patch.modifierBehavior;
+            if (patch.hostRule) {
+              if (patch.hostRule.policy === null) delete next.hostRules[patch.hostRule.host];
+              else next.hostRules[patch.hostRule.host] = patch.hostRule.policy;
+            }
+            window.setting.captureBar = next;
+          }
+        }
+        if (request.action === "set-noting-clipboard-origin") {
+          reply = setReply ?? { ok: true };
+          if (reply.ok) window.setting.noting = request.noting;
+        }
+        if (request.action === "set-recording") {
+          reply = setReply ?? { ok: true };
+          if (reply.ok) window.setting.recording = request.recorded;
+        }
+        return withSetting(reply);
+      };
       window.chrome = {
         tabs: { query: async () => [tab] },
         permissions: {
@@ -142,52 +198,25 @@ async function openPopup(
           },
         },
         runtime: {
-          sendMessage: async (message) => void window.workerMessages.push(message),
-          sendNativeMessage: async (host, request) => {
-            window.sentRequests.push({ host, request });
-            if (hostMissing) throw new Error("Specified native messaging host not found.");
-            let reply = request.action === "list-reactions" ? { ok: true, reactions } : saveReply;
-            if (request.action === "set-external-reaction-recorded") {
-              reply = setReply ?? { ok: true };
-              if (reply.ok) {
-                window.setting.excluded = window.setting.excluded.filter((identifier) => identifier !== request.externalReaction);
-                if (!request.recorded) window.setting.excluded.push(request.externalReaction);
+          sendMessage: async (message) => {
+            window.workerMessages.push(message);
+            if (message?.type === "host-settings") {
+              try {
+                const reply = await handleNativeRequest("com.memorysynchub.universal_like_button", message.request);
+                mirrorState(reply);
+                return reply;
+              } catch (error) {
+                return {
+                  ok: false,
+                  notConnected: true,
+                  error: "Could not reach Universal Like Button. Register in the Browser pane of its settings.",
+                  detail: error.message,
+                };
               }
             }
-            if (request.action === "set-counting-seen") {
-              reply = setReply ?? { ok: true };
-              if (reply.ok) window.setting.counting = request.counting;
-            }
-            if (request.action === "set-capture-bar-configuration") {
-              reply = setReply ?? { ok: true };
-              if (reply.ok && request.captureBar) {
-                const patch = request.captureBar;
-                const next = { ...window.setting.captureBar, hostRules: { ...window.setting.captureBar.hostRules } };
-                if (patch.siteScope) next.siteScope = patch.siteScope;
-                if (patch.availability) {
-                  next.availability = patch.availability;
-                  if (presets[patch.availability]) next.enabledTargets = [...presets[patch.availability]];
-                }
-                if (Array.isArray(patch.enabledTargets)) next.enabledTargets = patch.enabledTargets;
-                if (patch.orientation) next.orientation = patch.orientation;
-                if (patch.modifierBehavior) next.modifierBehavior = patch.modifierBehavior;
-                if (patch.hostRule) {
-                  if (patch.hostRule.policy === null) delete next.hostRules[patch.hostRule.host];
-                  else next.hostRules[patch.hostRule.host] = patch.hostRule.policy;
-                }
-                window.setting.captureBar = next;
-              }
-            }
-            if (request.action === "set-noting-clipboard-origin") {
-              reply = setReply ?? { ok: true };
-              if (reply.ok) window.setting.noting = request.noting;
-            }
-            if (request.action === "set-recording") {
-              reply = setReply ?? { ok: true };
-              if (reply.ok) window.setting.recording = request.recorded;
-            }
-            return withSetting(reply);
+            return undefined;
           },
+          sendNativeMessage: handleNativeRequest,
         },
       };
       window.close = () => {
@@ -515,7 +544,7 @@ for (const width of widths) {
         version: 2, action: "save", reaction: "heart", kind: "page",
         pageURL: "https://example.com/article", pageTitle: "An article",
       });
-      assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "application-connected", state: { revision: "first" } }]);
+      assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "host-settings", request: { version: 2, action: "list-reactions" } }]);
     } finally {
       await page.close();
     }
@@ -527,7 +556,7 @@ for (const width of widths) {
       await page.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
       await page.getByRole("status").filter({ hasText: "Specified native messaging host not found." }).waitFor();
       assert.equal(await reactionButtons(page).count(), 0);
-      assert.deepEqual(await page.evaluate(() => window.workerMessages), []);
+      assert.deepEqual(await page.evaluate(() => window.workerMessages), [{ type: "host-settings", request: { version: 2, action: "list-reactions" } }]);
       await assertFitsWidth(page, width);
     } finally {
       await page.close();

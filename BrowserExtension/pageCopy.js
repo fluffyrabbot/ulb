@@ -15,70 +15,74 @@
 (() => {
   const {
     api,
-    PAGE_COPY_MESSAGE_TYPE,
+    ALL_SITES_ACCESS_KEY,
+    CAPTURE_BAR_SETTING_KEY,
+    CLIPBOARD_ORIGIN_SETTING_KEY,
     DISCORD_INCLUDE_DMS_SETTING_KEY,
+    EXTENSION_VERSION,
+    PAGE_COPY_MESSAGE_TYPE,
+    isDiscordDirectMessagePage,
+    isPassiveSiteAllowed,
+    normalizeCaptureBarConfiguration,
+    observeLocalSettings,
   } = globalThis.universalLikeButtonCommon;
   if (api.extension?.inIncognitoContext) return;
-  /** Whether this copy of the script can still reach its extension, which a reload or removal ends. */
-  const isLive = () => Boolean(api.runtime?.id);
-  // A page given the script twice, when it is registered and again as an open tab, keeps the first.
-  if (globalThis.universalLikeButtonPageCopy?.isLive()) return;
-  globalThis.universalLikeButtonPageCopy = { isLive };
+  const previous = globalThis.universalLikeButtonPageCopy;
+  if (previous?.isLive() && previous.version === EXTENSION_VERSION) return;
+  previous?.dispose?.();
 
+  let disposed = false;
+  let listening = false;
   let includeDiscordDirectMessages = false;
-  let onStorageChanged = null;
-  if (api.storage?.local && DISCORD_INCLUDE_DMS_SETTING_KEY) {
-    try {
-      Promise.resolve(api.storage.local.get([DISCORD_INCLUDE_DMS_SETTING_KEY]))
-        .then((stored) => {
-          if (isLive()) {
-            includeDiscordDirectMessages = stored?.[DISCORD_INCLUDE_DMS_SETTING_KEY] === true;
-          }
-        })
-        .catch(() => {});
-      if (api.storage.onChanged?.addListener) {
-        onStorageChanged = (changes, area) => {
-          if (!isLive()) {
-            try { api.storage.onChanged.removeListener(onStorageChanged); } catch {}
-            return;
-          }
-          if (area === "local" && Object.hasOwn(changes, DISCORD_INCLUDE_DMS_SETTING_KEY)) {
-            includeDiscordDirectMessages = changes[DISCORD_INCLUDE_DMS_SETTING_KEY].newValue === true;
-          }
-        };
-        api.storage.onChanged.addListener(onStorageChanged);
-      }
-    } catch {
-      // Extension context may be unavailable in tests or after reload.
+  let noting = false;
+  let configuration;
+  let allSitesAccess = false;
+  const isLive = () => !disposed && Boolean(api.runtime?.id);
+
+  function allowed() {
+    return noting && isPassiveSiteAllowed(configuration, location.href, allSitesAccess);
+  }
+
+  function setListening(enabled) {
+    if (listening === enabled) return;
+    listening = enabled;
+    for (const type of ["copy", "cut"]) {
+      if (enabled) document.addEventListener(type, tellOfCopy, true);
+      else document.removeEventListener(type, tellOfCopy, true);
     }
   }
 
-  function isExcludedDirectMessagePage() {
-    if (includeDiscordDirectMessages) return false;
-    return typeof location !== "undefined" &&
-      location.hostname?.toLowerCase() === "discord.com" &&
-      location.pathname?.startsWith("/channels/@me");
+  function dispose() {
+    disposed = true;
+    setListening(false);
+    settings.dispose();
   }
 
   function tellOfCopy(event) {
-    if (!event.isTrusted) return;
-    if (isExcludedDirectMessagePage()) return;
     if (!isLive()) {
-      document.removeEventListener("copy", tellOfCopy, true);
-      document.removeEventListener("cut", tellOfCopy, true);
-      if (onStorageChanged) {
-        try { api.storage?.onChanged?.removeListener(onStorageChanged); } catch {}
-      }
+      dispose();
       return;
     }
+    if (!event.isTrusted || !allowed() || (!includeDiscordDirectMessages && isDiscordDirectMessagePage(location.href))) return;
     try {
-      // No answer is waited for; a worker that cannot be reached is told nothing.
       Promise.resolve(api.runtime.sendMessage({ type: PAGE_COPY_MESSAGE_TYPE, time: Date.now() })).catch(() => {});
     } catch {
-      // The extension went away between the check and the message.
+      dispose();
     }
   }
 
-  document.addEventListener("copy", tellOfCopy, true);
-  document.addEventListener("cut", tellOfCopy, true);
+  const settings = observeLocalSettings([
+    ALL_SITES_ACCESS_KEY, CAPTURE_BAR_SETTING_KEY, CLIPBOARD_ORIGIN_SETTING_KEY, DISCORD_INCLUDE_DMS_SETTING_KEY,
+  ], (stored) => {
+    if (!isLive()) {
+      dispose();
+      return;
+    }
+    configuration = normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+    allSitesAccess = stored[ALL_SITES_ACCESS_KEY] === true;
+    noting = stored[CLIPBOARD_ORIGIN_SETTING_KEY] === true;
+    includeDiscordDirectMessages = stored[DISCORD_INCLUDE_DMS_SETTING_KEY] === true;
+    setListening(allowed());
+  });
+  globalThis.universalLikeButtonPageCopy = { isLive, version: EXTENSION_VERSION, dispose };
 })();

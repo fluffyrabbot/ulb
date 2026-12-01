@@ -4,17 +4,16 @@
 
 import {
   ALL_SITES,
-  CAPTURE_BAR_SETTING_KEY,
-  normalizeCaptureBarConfiguration,
-  sendToHost,
+  requestHostSettings,
   setCaptureBarConfigurationRequest,
 } from "./protocol.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const choices = document.getElementById("choices");
 const statusElement = document.getElementById("status");
+const allowButton = document.getElementById("allow");
 
-const GRANTED_TEXT = "Done. Right-click an image, video, link, post, block, selection, or page on any site to see your reactions.";
+const GRANTED_TEXT = "Browser access granted. The application enabled the capture bar on all sites.";
 const DECLINED_TEXT = "The reactions stay in the right-click menu under Save with reaction, and the bar works on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest. To enable all sites later, use the extension's toolbar popup.";
 
 function showGranted() {
@@ -22,18 +21,24 @@ function showGranted() {
   statusElement.textContent = GRANTED_TEXT;
 }
 
-document.getElementById("allow").addEventListener("click", async (event) => {
+allowButton.addEventListener("click", async (event) => {
   if (!event.isTrusted) return;
-  const granted = await api.permissions.request({ origins: ALL_SITES });
-  if (!granted) {
-    statusElement.textContent = DECLINED_TEXT;
-    return;
+  allowButton.disabled = true;
+  try {
+    const granted = await api.permissions.request({ origins: ALL_SITES });
+    if (!granted) {
+      statusElement.textContent = DECLINED_TEXT;
+      return;
+    }
+    statusElement.textContent = "Browser access granted. Waiting for the application.";
+    const reply = await requestHostSettings(api, setCaptureBarConfigurationRequest({ siteScope: "all-sites" }));
+    if (reply.ok === true) showGranted();
+    else statusElement.textContent = `Browser access granted. The application did not enable the capture bar on all sites. ${reply.error ?? ""}`.trim();
+  } catch {
+    statusElement.textContent = "Browser access could not be requested.";
+  } finally {
+    allowButton.disabled = false;
   }
-  const stored = (await api.storage.local.get(CAPTURE_BAR_SETTING_KEY))[CAPTURE_BAR_SETTING_KEY];
-  const updated = normalizeCaptureBarConfiguration({ ...stored, siteScope: "all-sites" });
-  await api.storage.local.set({ [CAPTURE_BAR_SETTING_KEY]: updated });
-  await sendToHost(api, setCaptureBarConfigurationRequest({ siteScope: "all-sites" })).catch(() => {});
-  showGranted();
 });
 
 document.getElementById("decline").addEventListener("click", () => {
@@ -41,4 +46,6 @@ document.getElementById("decline").addEventListener("click", () => {
   statusElement.textContent = DECLINED_TEXT;
 });
 
-if (await api.permissions.contains({ origins: ALL_SITES })) showGranted();
+if (await api.permissions.contains({ origins: ALL_SITES })) {
+  statusElement.textContent = "Browser access granted. Use the button to enable the capture bar on all sites in the application.";
+}

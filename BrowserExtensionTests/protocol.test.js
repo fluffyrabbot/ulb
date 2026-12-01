@@ -75,19 +75,6 @@ const everything = {
   pageUrl: tab.url,
 };
 
-function mockStorageGet(stored) {
-  return async (keys) => {
-    if (Array.isArray(keys)) {
-      const result = {};
-      for (const key of keys) {
-        if (key in stored) result[key] = stored[key];
-      }
-      return result;
-    }
-    return keys in stored ? { [keys]: stored[keys] } : {};
-  };
-}
-
 test("host name uses only the characters a native messaging host may have", () => {
   assert.match(HOST_NAME, /^[a-z0-9_]+(\.[a-z0-9_]+)*$/);
 });
@@ -261,7 +248,7 @@ test("an application that does not answer in time becomes a timeout reply, not a
     const api = { runtime: { sendNativeMessage: () => new Promise(() => {}) } };
     const reply = sendToHost(api, listReactionsRequest());
     mock.timers.tick(20_000);
-    assert.deepEqual(await reply, { ok: false, error: HOST_TIMEOUT_MESSAGE });
+    assert.deepEqual(await reply, { ok: false, outcomeUnknown: true, error: HOST_TIMEOUT_MESSAGE });
   } finally {
     mock.timers.reset();
   }
@@ -544,56 +531,16 @@ test("the switches are read apart from what is recorded: the one over all, and e
   assert.deepEqual(setRecordingRequest(true), { version: 2, action: "set-recording", recorded: true });
 });
 
-test("every reply from the application brings the stored copy of its settings up to date", async () => {
-  const stored = {};
-  let writes = 0;
-  let reply = {
+test("native transport returns settings without writing the mirror", async () => {
+  const reply = {
     ok: true,
-    state: {
-      recordedExternalReactions: ["x-like"],
-      captureBar: { ...CAPTURE_BAR_DEFAULTS, orientation: "vertical" },
-    },
+    state: { recordedExternalReactions: ["x-like"], notesClipboardOrigin: true, captureBar: CAPTURE_BAR_DEFAULTS },
   };
   const api = {
     runtime: { sendNativeMessage: async () => reply },
-    storage: {
-      local: {
-        get: mockStorageGet(stored),
-        set: async (values) => {
-          writes += 1;
-          Object.assign(stored, values);
-        },
-      },
-    },
+    storage: { local: { get: assert.fail, set: assert.fail } },
   };
   assert.equal(await sendToHost(api, listReactionsRequest()), reply);
-  assert.deepEqual(stored, {
-    externalReactions: storedOnly("x-like"),
-    [CAPTURE_BAR_SETTING_KEY]: { ...CAPTURE_BAR_DEFAULTS, orientation: "vertical" },
-  });
-  // The same again is not written again.
-  await sendToHost(api, listReactionsRequest());
-  assert.equal(writes, 1);
-  // A refusal says how the setting stands too.
-  reply = { ok: false, error: "turned off", state: { recordedExternalReactions: [] } };
-  await sendToHost(api, listReactionsRequest());
-  assert.deepEqual(stored.externalReactions, storedOnly());
-  // A reply that does not say, and no reply at all, leave what was last heard.
-  reply = { ok: true };
-  await sendToHost(api, listReactionsRequest());
-  api.runtime.sendNativeMessage = async () => {
-    throw new Error("Specified native messaging host not found.");
-  };
-  assert.equal((await sendToHost(api, listReactionsRequest())).notConnected, true);
-  assert.deepEqual(stored.externalReactions, storedOnly());
-  assert.equal(writes, 2);
-  // Storage that fails, or is not there, costs no reply.
-  api.runtime.sendNativeMessage = async () => ({ ok: true, state: { recordedExternalReactions: ["x-like"] } });
-  api.storage.local.set = async () => {
-    throw new Error("The storage is full.");
-  };
-  assert.equal((await sendToHost(api, listReactionsRequest())).ok, true);
-  assert.equal((await sendToHost({ runtime: api.runtime }, listReactionsRequest())).ok, true);
 });
 
 test("a copy on a page becomes a request that names the page and the time, and nothing that was copied", () => {
@@ -633,36 +580,10 @@ test("the script that tells of copies runs on every site once allowed, and until
   assert.deepEqual(pageCopyScript(false, {}).matches, []);
 });
 
-test("whether copies are noted is the application's to say, and is not until it says so", async () => {
-  assert.equal(isNotingClipboardOrigin(true), true);
+test("clipboard origin is opt-in", () => {
   assert.deepEqual(setNotingClipboardOriginRequest(true), { version: 2, action: "set-noting-clipboard-origin", noting: true });
   for (const stored of [undefined, null, false, "true", 1]) assert.equal(isNotingClipboardOrigin(stored), false, String(stored));
-
-  const stored = {};
-  let writes = 0;
-  let reply = { ok: true, state: { notesClipboardOrigin: true } };
-  const api = {
-    runtime: { sendNativeMessage: async () => reply },
-    storage: {
-      local: {
-        get: mockStorageGet(stored),
-        set: async (values) => {
-          writes += 1;
-          Object.assign(stored, values);
-        },
-      },
-    },
-  };
-  await sendToHost(api, listReactionsRequest());
-  assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
-  await sendToHost(api, listReactionsRequest());
-  assert.equal(writes, 1, "the same again is not written again");
-  reply = { ok: true };
-  await sendToHost(api, listReactionsRequest());
-  assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: true });
-  reply = { ok: false, error: "turned off", state: { notesClipboardOrigin: false } };
-  await sendToHost(api, listReactionsRequest());
-  assert.deepEqual(stored, { [CLIPBOARD_ORIGIN_SETTING_KEY]: false });
+  assert.equal(isNotingClipboardOrigin(true), true);
 });
 
 test("the outcome of a reported reaction says whether it was recorded, already on record or withdrawn", () => {
@@ -774,10 +695,22 @@ test("internal messages validate their sender, fields, media bounds and tab cont
     { type: "page-copy", time: 0 },
     { type: "application-connected" },
   ]) assert.equal(accepts(message), false, JSON.stringify(message));
-  assert.equal(accepts({ type: "application-connected" }, { id: runtime.id, url: runtime.getURL("popup.html") }), true);
   assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1 } }), true);
   assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1, url: "chrome://settings" } }), false);
   assert.equal(accepts({ type: "external-reactions-recorded-check" }, { id: runtime.id, tab: { id: 1, incognito: true } }), false);
+});
+
+test("only the popup and welcome page can ask the worker for host settings", () => {
+  const runtime = { id: "extension", getURL: (path) => `chrome-extension://extension/${path}` };
+  const accepts = (request, path, tab) => validInternalMessage(
+    { type: "host-settings", request }, { id: runtime.id, url: runtime.getURL(path), tab }, runtime,
+  );
+  assert.equal(accepts(listReactionsRequest(), "popup.html"), true);
+  assert.equal(accepts(setNotingClipboardOriginRequest(false), "popup.html"), true);
+  assert.equal(accepts(setCaptureBarConfigurationRequest({ siteScope: "all-sites" }), "welcome.html", { id: 1 }), true);
+  assert.equal(accepts(setNotingClipboardOriginRequest(false), "welcome.html"), false);
+  assert.equal(accepts({ version: 2, action: "save" }, "popup.html"), false);
+  assert.equal(accepts(listReactionsRequest(), "other.html"), false);
 });
 
 test("messages from page scripts of another extension version are told apart", () => {

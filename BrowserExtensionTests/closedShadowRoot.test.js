@@ -42,7 +42,12 @@ if (process.argv[1] === import.meta.filename) {
     let created = 0;
     const attached = new Error("root attached");
     const context = vm.createContext({
-      chrome: { runtime: { id: "extension" } },
+      URL,
+      chrome: {
+        runtime: { id: "extension", getManifest: () => ({ content_scripts: [] }) },
+        storage: { local: { get: async () => ({ allSitesAccessGranted: true }) } },
+      },
+      location: { href: "https://example.com/", hostname: "example.com" },
       document: {
         contentType: "text/html",
         createElement(tag) {
@@ -58,12 +63,16 @@ if (process.argv[1] === import.meta.filename) {
         },
       },
       HTMLElement: class {},
-      window: { addEventListener(type, listener) { if (type === "contextmenu") contextMenu = listener; } },
+      window: {
+        addEventListener(type, listener) { if (type === "contextmenu") contextMenu = listener; },
+        removeEventListener() {},
+      },
       universalLikeButtonCaptureDetectors: { resolveCandidates: () => [{ kind: "page", label: "Page" }] },
     });
     for (const name of ["siteScriptCommon", "captureBar"]) {
       vm.runInContext(await readFile(new URL(`../BrowserExtension/${name}.js`, import.meta.url), "utf8"), context);
     }
+    await new Promise((resolve) => setTimeout(resolve, 0));
     contextMenu({ isTrusted: false });
     assert.equal(created, 0);
     assert.throws(() => contextMenu({ isTrusted: true }), error => error === attached);

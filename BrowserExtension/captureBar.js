@@ -5,12 +5,13 @@
 // pointer—to the left of the browser's own menu (or above near the right viewport edge).
 //
 // Driven by one unified `CaptureBarConfiguration` synced from the native host through
-// `storage.local` and every host reply. Passive capture listener: never cancels or
+// `storage.local`. Passive capture listener: never cancels or
 // stops `contextmenu`, never runs in private windows, and accepts only trusted clicks.
 
 (() => {
   const {
     api,
+    ALL_SITES_ACCESS_KEY,
     CAPTURE_BAR_DEFAULTS,
     CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
     CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE,
@@ -19,30 +20,30 @@
     CAPTURE_BAR_SETTING_KEY,
     EXTENSION_VERSION,
     isCheckoutOrPaymentURL,
+    isHostAllowedByCaptureBar,
+    isPassiveSiteAllowed,
     normalizeCaptureBarConfiguration,
     normalizeHost,
+    observeLocalSettings,
     reactionFace,
   } = globalThis.universalLikeButtonCommon;
   const { resolveCandidates, resolveKeyboardCandidates } = globalThis.universalLikeButtonCaptureDetectors;
 
+  const keyboardInjection = globalThis.universalLikeButtonKeyboardInjection === true;
+  delete globalThis.universalLikeButtonKeyboardInjection;
   if (!["text/html", "application/xhtml+xml"].includes(document.contentType) || api.extension?.inIncognitoContext) return;
-  // A bar left by a reload of this same version keeps the page. A bar of another version
-  // is retired, since the service worker answers only the messages of its own version;
-  // a bar too old to be retired stands down at its next right-click once its connection
-  // is gone, or is told by the service worker to have the page reloaded.
   const previous = globalThis.universalLikeButtonBar;
-  if (previous?.isLive() && previous.version === EXTENSION_VERSION) return;
+  if (previous?.isLive() && previous.version === EXTENSION_VERSION) {
+    if (!keyboardInjection) previous.enablePointer?.();
+    return;
+  }
   previous?.retire?.();
   let retired = false;
+  let pointerRequested = !keyboardInjection;
+  let pointerAttached = false;
+  let policyLoaded = false;
+  let allSitesAccess = false;
   const isLive = () => !retired && Boolean(api.runtime?.id);
-  globalThis.universalLikeButtonBar = {
-    isLive,
-    version: EXTENSION_VERSION,
-    retire() {
-      retired = true;
-      close();
-    },
-  };
 
   const CELL_SIZE = 52;
   const MARGIN = 8;
@@ -236,32 +237,6 @@
   let configuration = normalizeCaptureBarConfiguration(CAPTURE_BAR_DEFAULTS);
   let shown = null;
 
-  function applyStoredConfiguration(raw) {
-    if (!raw || typeof raw !== "object") return;
-    configuration = normalizeCaptureBarConfiguration(raw);
-  }
-
-  try {
-    api.storage?.local?.get?.(CAPTURE_BAR_SETTING_KEY).then((stored) => {
-      if (isLive()) applyStoredConfiguration(stored?.[CAPTURE_BAR_SETTING_KEY]);
-    }).catch(() => {});
-    api.storage?.onChanged?.addListener?.((changes, area) => {
-      if (!isLive() || area !== "local") return;
-      if (Object.hasOwn(changes, CAPTURE_BAR_SETTING_KEY)) {
-        applyStoredConfiguration(changes[CAPTURE_BAR_SETTING_KEY].newValue);
-      }
-    });
-  } catch {
-    // Use defaults until the host responds.
-  }
-
-  function configurationFromReply(reply) {
-    if (reply?.state?.captureBar && typeof reply.state.captureBar === "object") {
-      return normalizeCaptureBarConfiguration(reply.state.captureBar);
-    }
-    return null;
-  }
-
   function arrange(bar, group) {
     const orientation = configuration.orientation;
     bar.dataset.orientation = orientation;
@@ -453,10 +428,6 @@
       hideButton.setAttribute("aria-label", `Hide on ${normalizedHost}`);
       hideButton.addEventListener("click", async (event) => {
         if (!event.isTrusted) return;
-        configuration = normalizeCaptureBarConfiguration({
-          ...configuration,
-          hostRules: { ...configuration.hostRules, [normalizedHost]: "excluded" },
-        });
         close();
         await ask({ type: CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE, host: normalizedHost });
       });
@@ -564,7 +535,8 @@
     };
 
     const save = async (reaction, button) => {
-      if (isCheckoutOrPaymentURL(location.href)) {
+      if (disposed) return;
+      if ((!focusFirstReaction && !pointerAllowed()) || isCheckoutOrPaymentURL(location.href)) {
         close();
         return;
       }
@@ -621,9 +593,6 @@
 
     ask({ type: CAPTURE_BAR_REACTIONS_MESSAGE_TYPE }).then((reply) => {
       if (disposed) return;
-      const nextConfig = configurationFromReply(reply);
-      const turned = nextConfig !== null && nextConfig.orientation !== configuration.orientation;
-      if (nextConfig !== null) configuration = nextConfig;
       if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
         if (cached) return;
         showMessage(reply.error ?? "The reactions could not be loaded.", "error");
@@ -634,13 +603,7 @@
       const changed = !cached || nextRevision !== revision;
       reactions = reply.reactions;
       revision = nextRevision;
-      if (!changed) {
-        if (turned) {
-          arrange(bar, group);
-          place(bar, group, x, y, placementHint);
-        }
-        return;
-      }
+      if (!changed) return;
       if (cached && group.querySelector("button:disabled")) return;
       group.replaceChildren();
       showMessage("");
@@ -648,29 +611,83 @@
     });
   }
 
-  const onContextMenu = (event) => {
-    if (!event.isTrusted) return;
+  function pointerAllowed() {
+    return pointerRequested && policyLoaded &&
+      isPassiveSiteAllowed(configuration, location.href, allSitesAccess) &&
+      isHostAllowedByCaptureBar(configuration, location.hostname, location.href);
+  }
+
+  function detachPointer() {
+    if (!pointerAttached) return;
+    window.removeEventListener("contextmenu", onContextMenu, true);
+    pointerAttached = false;
+  }
+
+  function syncPointer() {
+    if (!isLive() || !pointerAllowed()) {
+      detachPointer();
+    } else if (!pointerAttached) {
+      window.addEventListener("contextmenu", onContextMenu, { capture: true, passive: true });
+      pointerAttached = true;
+    }
+  }
+
+  function onContextMenu(event) {
     if (!isLive()) {
-      window.removeEventListener("contextmenu", onContextMenu, true);
+      retire();
       return;
     }
-    if (shown && event.composedPath().includes(shown.host)) return;
+    if (!event.isTrusted || !pointerAllowed() || (shown && event.composedPath().includes(shown.host))) return;
     const candidates = resolveCandidates(event, configuration);
     if (candidates.length > 0) open(candidates, event.clientX, event.clientY);
     else close();
-  };
-  window.addEventListener("contextmenu", onContextMenu, { capture: true, passive: true });
+  }
 
-  api.runtime?.onMessage?.addListener?.((message, sender, sendResponse) => {
+  function onKeyboardMessage(message, sender, sendResponse) {
     if (!isLive() || sender?.id !== api.runtime.id || sender.tab || !message || Object.keys(message).length !== 1) return;
-    if (message?.type !== CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE) return;
-    const resolved = resolveKeyboardCandidates(configuration);
-    if (resolved.candidates.length > 0) {
-      open(resolved.candidates, resolved.x, resolved.y, { focusFirstReaction: true, placementHint: "center" });
-      sendResponse?.({ ok: true, count: resolved.candidates.length });
-    } else {
-      sendResponse?.({ ok: false });
-    }
+    if (message.type !== CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE) return;
+    settings.ready.then(() => {
+      const resolved = isLive() ? resolveKeyboardCandidates(configuration) : null;
+      if (resolved?.candidates.length) {
+        open(resolved.candidates, resolved.x, resolved.y, { focusFirstReaction: true, placementHint: "center" });
+        sendResponse({ ok: true, count: resolved.candidates.length });
+      } else {
+        sendResponse({ ok: false });
+      }
+    });
     return true;
+  }
+
+  function retire() {
+    retired = true;
+    close();
+    detachPointer();
+    settings.dispose();
+    try { api.runtime.onMessage.removeListener(onKeyboardMessage); } catch {}
+  }
+
+  const settings = observeLocalSettings([CAPTURE_BAR_SETTING_KEY, ALL_SITES_ACCESS_KEY], (stored) => {
+    if (!isLive()) {
+      retire();
+      return;
+    }
+    const nextConfiguration = normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+    const nextAccess = stored[ALL_SITES_ACCESS_KEY] === true;
+    if (JSON.stringify(configuration) !== JSON.stringify(nextConfiguration) || allSitesAccess !== nextAccess) close();
+    configuration = nextConfiguration;
+    allSitesAccess = nextAccess;
+    policyLoaded = true;
+    syncPointer();
   });
+
+  api.runtime?.onMessage?.addListener?.(onKeyboardMessage);
+  globalThis.universalLikeButtonBar = {
+    isLive,
+    version: EXTENSION_VERSION,
+    retire,
+    enablePointer() {
+      pointerRequested = true;
+      syncPointer();
+    },
+  };
 })();

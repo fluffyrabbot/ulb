@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { setImmediate } from "node:timers/promises";
 
 import {
   CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
@@ -23,11 +24,11 @@ import {
 } from "../BrowserExtension/protocol.js";
 import { extensionDirectory } from "./support.js";
 
-async function loadContentShared() {
+async function loadContentShared(chrome = { runtime: { id: "test-extension" } }) {
   const source = await readFile(path.join(extensionDirectory, "siteScriptCommon.js"), "utf8");
   const context = {
     globalThis: null,
-    chrome: { runtime: { id: "test-extension" } },
+    chrome,
     URL,
     document: {
       createElement(tag) {
@@ -105,9 +106,10 @@ test("synthetic clipboard and context menu events and foreign keyboard messages 
   const addEventListener = (name, listener) => listeners.set(name, listener);
   const context = vm.createContext({
     URL,
+    location: new URL("https://example.com/"),
     window: { addEventListener },
     document: { contentType: "text/html", addEventListener },
-    chrome: { runtime: {
+    chrome: { storage: { local: { get: async () => ({ allSitesAccessGranted: true, notesClipboardOrigin: true }) } }, runtime: {
       id: "extension",
       sendMessage: message => sent.push(message),
       onMessage: { addListener: listener => listeners.set("message", listener) },
@@ -116,6 +118,7 @@ test("synthetic clipboard and context menu events and foreign keyboard messages 
   for (const file of ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js", "pageCopy.js"]) {
     vm.runInContext(await readFile(path.join(extensionDirectory, file), "utf8"), context);
   }
+  await setImmediate();
   listeners.get("contextmenu")({ isTrusted: false });
   listeners.get("copy")({ isTrusted: false });
   listeners.get("cut")({ isTrusted: false });
@@ -130,15 +133,17 @@ test("a bar put into the page by another extension version retires the bar it fi
   const contextMenuListeners = [];
   const context = vm.createContext({
     URL,
+    location: new URL("https://example.com/"),
     window: { addEventListener: (name, listener) => name === "contextmenu" && contextMenuListeners.push(listener), removeEventListener() {} },
     document: { contentType: "text/html", addEventListener() {} },
-    chrome: { runtime: { id: "extension", getManifest: () => ({ version }), sendMessage() {}, onMessage: { addListener() {} } } },
+    chrome: { storage: { local: { get: async () => ({ allSitesAccessGranted: true }) } }, runtime: { id: "extension", getManifest: () => ({ version }), sendMessage() {}, onMessage: { addListener() {} } } },
   });
   const scripts = await Promise.all(["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]
     .map(file => readFile(path.join(extensionDirectory, file), "utf8")));
   const inject = () => scripts.forEach(source => vm.runInContext(source, context));
 
   inject();
+  await setImmediate();
   const first = context.universalLikeButtonBar;
   inject();
   assert.equal(context.universalLikeButtonBar, first, "a bar of the same version is kept");
@@ -146,8 +151,44 @@ test("a bar put into the page by another extension version retires the bar it fi
 
   version = "0.2.0";
   inject();
+  await setImmediate();
   assert.equal(first.isLive(), false);
   assert.equal(context.universalLikeButtonBar.version, "0.2.0");
   assert.equal(context.universalLikeButtonCommon.EXTENSION_VERSION, "0.2.0");
   assert.equal(contextMenuListeners.length, 2);
+});
+
+
+test("integrated-sites-only uses the manifest and an explicit host rule cannot broaden it", async () => {
+  const shared = await loadContentShared({
+    runtime: { getManifest: () => ({ content_scripts: [{ matches: ["https://*.reddit.com/*"] }] }) },
+  });
+  const config = { siteScope: "integrated-sites-only", hostRules: { "example.com": "included" } };
+  assert.equal(shared.isHostAllowedByCaptureBar(config, "old.reddit.com"), true);
+  assert.equal(shared.isHostAllowedByCaptureBar(config, "example.com"), false);
+  assert.equal(shared.isHostAllowedByCaptureBar(config, "old.reddit.com", "http://old.reddit.com/"), false);
+});
+
+test("a stale initial storage read cannot undo a newer policy change", async () => {
+  const initial = Promise.withResolvers();
+  const observations = [];
+  let listener;
+  const shared = await loadContentShared({
+    storage: {
+      local: { get: () => initial.promise },
+      onChanged: {
+        addListener: (callback) => { listener = callback; },
+        removeListener: (callback) => { assert.equal(listener, callback); listener = null; },
+      },
+    },
+  });
+  const settings = shared.observeLocalSettings([CAPTURE_BAR_SETTING_KEY], (values) => {
+    observations.push(values[CAPTURE_BAR_SETTING_KEY].siteScope);
+  });
+  listener({ [CAPTURE_BAR_SETTING_KEY]: { newValue: { siteScope: "disabled" } } }, "local");
+  initial.resolve({ [CAPTURE_BAR_SETTING_KEY]: { siteScope: "all-sites" } });
+  await settings.ready;
+  assert.deepEqual(observations, ["disabled"]);
+  settings.dispose();
+  assert.equal(listener, null);
 });

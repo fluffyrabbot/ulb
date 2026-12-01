@@ -19,6 +19,7 @@
     isWebAddress,
     matchingElements,
     normalizeDiscordSaveEmoji,
+    observeLocalSettings,
     parseURL,
     shortened,
   } = globalThis.universalLikeButtonCommon;
@@ -47,58 +48,36 @@
     return fallbackKind;
   }
 
-  /** Resolves `(guild, channel, message)` and canonical permalink for a Discord message node. */
-  function messageAddressOf(messageElement) {
-    if (!messageElement) return null;
+  function messageAddressOf(messageElement, route = CHANNEL_PATH.exec(location.pathname)) {
+    if (!messageElement || !route) return null;
+    const [, guild, routeChannel] = route;
+    const id = messageElement.id || "";
+    const listId = messageElement.getAttribute("data-list-item-id");
+    const messageId = messageElement.getAttribute("data-message-id");
+    const rowId = MESSAGE_ID_ATTR.exec(id) ?? LIST_ITEM_ID_ATTR.exec(listId ?? "");
+    let channel = rowId?.[1] ?? routeChannel;
+    let message = rowId?.[2] ?? messageId;
 
-    // 1. Check explicit permalink anchor inside the message if present.
-    for (const link of matchingElements(messageElement, "a[href*='/channels/']")) {
-      const parsed = parseURL(link.getAttribute("href"), location.href);
-      if (!parsed || parsed.hostname.toLowerCase() !== "discord.com") continue;
-      const match = CHANNEL_PATH.exec(parsed.pathname);
-      if (match && match[3]) {
-        return {
-          guild: match[1],
-          channel: match[2],
-          message: match[3],
-          permalink: `https://discord.com/channels/${match[1]}/${match[2]}/${match[3]}`,
-          isDirectMessage: match[1] === "@me",
-        };
-      }
-    }
-
-    // 2. Derive from current tab route + message DOM id / data-list-item-id / data-message-id.
-    const routeMatch = CHANNEL_PATH.exec(location.pathname);
-    const guild = routeMatch?.[1] ?? null;
-    const routeChannel = routeMatch?.[2] ?? null;
-    if (!guild) return null;
-
-    let channel = routeChannel;
-    let messageId = null;
-
-    const idMatch = MESSAGE_ID_ATTR.exec(messageElement.id || "");
-    if (idMatch) {
-      channel = idMatch[1];
-      messageId = idMatch[2];
-    } else {
-      const listMatch = LIST_ITEM_ID_ATTR.exec(messageElement.getAttribute("data-list-item-id") || "");
-      if (listMatch) {
-        channel = listMatch[1];
-        messageId = listMatch[2];
-      } else {
-        const attrId = messageElement.getAttribute("data-message-id") || "";
-        if (SNOWFLAKE.test(attrId)) {
-          messageId = attrId;
+    if (!SNOWFLAKE.test(message ?? "")) {
+      if (id.startsWith("chat-messages-") || listId !== null || messageId !== null) return null;
+      // A link can supply an identity only when the row supplies none.
+      for (const link of matchingElements(messageElement, "a[href*='/channels/']")) {
+        const parsed = parseURL(link.getAttribute("href"), location.href);
+        if (parsed?.origin !== "https://discord.com") continue;
+        const match = CHANNEL_PATH.exec(parsed.pathname);
+        if (match?.[1] === guild && match[2] === routeChannel && match[3]) {
+          [, , channel, message] = match;
+          break;
         }
       }
     }
 
-    if (!channel || !messageId || !SNOWFLAKE.test(channel) || !SNOWFLAKE.test(messageId)) return null;
+    if (!SNOWFLAKE.test(message ?? "")) return null;
     return {
       guild,
       channel,
-      message: messageId,
-      permalink: `https://discord.com/channels/${guild}/${channel}/${messageId}`,
+      message,
+      permalink: `https://discord.com/channels/${guild}/${channel}/${message}`,
       isDirectMessage: guild === "@me",
     };
   }
@@ -232,8 +211,7 @@
     return null;
   }
 
-  function extractPost(messageElement) {
-    const info = messageAddressOf(messageElement);
+  function extractPost(messageElement, info = messageAddressOf(messageElement)) {
     if (!info) return null;
     const author = authorOf(messageElement);
     const transcript = transcriptOf(messageElement);
@@ -403,16 +381,14 @@
     return null;
   }
 
-  function findMessageById(channel, messageId) {
-    const direct = document.getElementById(`chat-messages-${channel}-${messageId}`);
-    if (direct && direct.isConnected) {
-      const info = messageAddressOf(direct);
-      if (info && info.channel === channel && info.message === messageId) return direct;
-    }
+  function findMessageByIdentity(identity) {
+    const route = CHANNEL_PATH.exec(location.pathname);
+    if (route?.[1] !== identity.guild) return null;
+    const matches = (element) => messageAddressOf(element, route)?.permalink === identity.permalink;
+    const direct = document.getElementById(`chat-messages-${identity.channel}-${identity.message}`);
+    if (direct?.isConnected && matches(direct)) return direct;
     for (const element of matchingElements(document.body, MESSAGE_SELECTOR)) {
-      if (!element.isConnected) continue;
-      const info = messageAddressOf(element);
-      if (info && info.channel === channel && info.message === messageId) return element;
+      if (element.isConnected && matches(element)) return element;
     }
     return null;
   }
@@ -460,6 +436,7 @@
     let includeDirectMessages = false;
     let pendingPicker = null;
     const activeCleanups = new Set();
+    let settings;
 
     function clearPendingPicker() {
       if (!pendingPicker) return;
@@ -473,9 +450,7 @@
       clearPendingPicker();
       for (const cleanup of [...activeCleanups]) cleanup();
       activeCleanups.clear();
-      try {
-        if (onStorageChanged) api.storage?.onChanged?.removeListener(onStorageChanged);
-      } catch {}
+      settings?.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("click", onClick, { capture: true });
       window.removeEventListener("keydown", onKeyDown, { capture: true });
@@ -512,34 +487,9 @@
       }
     }
 
-    function readExternalReactions(setting) {
-      isRecorded = setting?.[EXTERNAL_REACTION_ID] === true;
-      if (!isRecorded) clearPendingPicker();
-    }
-
-    function readTriggerEmoji(raw) {
-      triggerEmoji = normalizeDiscordSaveEmoji(raw);
-    }
-
-    function readIncludeDirectMessages(raw) {
-      includeDirectMessages = raw === true;
-    }
-
-    function onStorageChanged(changes, area) {
-      if (!ensureLive() || area !== "local") return;
-      if (Object.hasOwn(changes, EXTERNAL_REACTIONS_SETTING_KEY)) {
-        readExternalReactions(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
-      }
-      if (Object.hasOwn(changes, DISCORD_SAVE_EMOJI_SETTING_KEY)) {
-        readTriggerEmoji(changes[DISCORD_SAVE_EMOJI_SETTING_KEY].newValue);
-      }
-      if (Object.hasOwn(changes, DISCORD_INCLUDE_DMS_SETTING_KEY)) {
-        readIncludeDirectMessages(changes[DISCORD_INCLUDE_DMS_SETTING_KEY].newValue);
-      }
-    }
-
-    function observeMessageTransition({ info, snapshot, expectedEmoji, wasActive, expectAdditionOnly }) {
-      const initialMessage = findMessageById(info.channel, info.message);
+    function observeMessageTransition({ info, expectedEmoji, wasActive, expectAdditionOnly }) {
+      const route = location.pathname;
+      const initialMessage = findMessageByIdentity(info);
       if (!initialMessage) return;
 
       let done = false;
@@ -560,7 +510,7 @@
       }
 
       function evaluateState() {
-        const mounted = findMessageById(info.channel, info.message);
+        const mounted = location.pathname === route ? findMessageByIdentity(info) : null;
         // Guard against virtualized row unmount or channel navigation: never emit a false withdrawal.
         if (!mounted || !mounted.isConnected) return { settled: false, unmounted: true };
         const currentPill = findTriggerPillInMessage(mounted, expectedEmoji);
@@ -603,7 +553,7 @@
           if (isDeadline) cleanup();
           return;
         }
-        const payloadSnapshot = outcome.given ? (extractPost(outcome.mounted) ?? snapshot) : snapshot;
+        const payloadSnapshot = outcome.given ? extractPost(outcome.mounted, info) : { address: info.permalink };
         cleanup();
         report(buildReactionMessage(payloadSnapshot, outcome.given));
       }
@@ -670,10 +620,9 @@
         if (elementMatchesTriggerEmoji(item, bound.triggerEmoji)) {
           clearPendingPicker();
           if (bound.info.isDirectMessage && !includeDirectMessages) return;
-          if (!findMessageById(bound.info.channel, bound.info.message)) return;
+          if (!findMessageByIdentity(bound.info)) return;
           observeMessageTransition({
             info: bound.info,
-            snapshot: bound.snapshot,
             expectedEmoji: bound.triggerEmoji,
             wasActive: bound.wasAlreadyActive,
             expectAdditionOnly: true,
@@ -689,8 +638,10 @@
       if (!messageElement) return;
 
       // Enforce DM exclusion before reading any message text or attachments.
-      const info = messageAddressOf(messageElement);
-      if (!info || (info.isDirectMessage && !includeDirectMessages)) return;
+      const route = CHANNEL_PATH.exec(location.pathname);
+      if (!route || (route[1] === "@me" && !includeDirectMessages)) return;
+      const info = messageAddressOf(messageElement, route);
+      if (!info) return;
 
       // Path A: Direct click on an inline reaction pill matching the trigger emoji.
       const pill = target.closest(PILL_SELECTOR);
@@ -698,11 +649,8 @@
         if (!elementMatchesTriggerEmoji(pill, triggerEmoji)) return;
         const wasActive = pillIsActive(pill);
         if (wasActive === null) return;
-        const snapshot = extractPost(messageElement);
-        if (!snapshot?.address) return;
         observeMessageTransition({
           info,
-          snapshot,
           expectedEmoji: triggerEmoji,
           wasActive,
           expectAdditionOnly: false,
@@ -713,14 +661,11 @@
       // Path B Step 1: Click on a message's "Add Reaction" opener binds (channel, messageId) for 15s.
       const opener = isAddReactionOpener(target);
       if (opener && messageElement.contains(opener)) {
-        const snapshot = extractPost(messageElement);
-        if (!snapshot?.address) return;
         const existingPill = findTriggerPillInMessage(messageElement, triggerEmoji);
         const wasAlreadyActive = existingPill ? pillIsActive(existingPill) === true : false;
         const activeEmoji = triggerEmoji;
         pendingPicker = {
           info,
-          snapshot,
           triggerEmoji: activeEmoji,
           wasAlreadyActive,
           route: location.pathname,
@@ -738,13 +683,10 @@
         !quickButton.closest("[id^='message-content-']") &&
         elementMatchesTriggerEmoji(quickButton, triggerEmoji)
       ) {
-        const snapshot = extractPost(messageElement);
-        if (!snapshot?.address) return;
         const existingPill = findTriggerPillInMessage(messageElement, triggerEmoji);
         const wasAlreadyActive = existingPill ? pillIsActive(existingPill) === true : false;
         observeMessageTransition({
           info,
-          snapshot,
           expectedEmoji: triggerEmoji,
           wasActive: wasAlreadyActive,
           expectAdditionOnly: true,
@@ -765,29 +707,17 @@
 
     const handle = { isLive, dispose };
 
-    try {
-      if (api.storage?.local) {
-        Promise.resolve(
-          api.storage.local.get([
-            EXTERNAL_REACTIONS_SETTING_KEY,
-            DISCORD_SAVE_EMOJI_SETTING_KEY,
-            DISCORD_INCLUDE_DMS_SETTING_KEY,
-          ]),
-        ).then(
-          (stored) => {
-            if (!ensureLive()) return;
-            readExternalReactions(stored?.[EXTERNAL_REACTIONS_SETTING_KEY]);
-            readTriggerEmoji(stored?.[DISCORD_SAVE_EMOJI_SETTING_KEY]);
-            readIncludeDirectMessages(stored?.[DISCORD_INCLUDE_DMS_SETTING_KEY]);
-          },
-          () => {},
-        );
-      }
-      api.storage?.onChanged?.addListener(onStorageChanged);
-    } catch {
-      dispose();
-      return;
-    }
+    settings = observeLocalSettings([
+      EXTERNAL_REACTIONS_SETTING_KEY,
+      DISCORD_SAVE_EMOJI_SETTING_KEY,
+      DISCORD_INCLUDE_DMS_SETTING_KEY,
+    ], (stored) => {
+      if (!ensureLive()) return;
+      isRecorded = stored[EXTERNAL_REACTIONS_SETTING_KEY]?.[EXTERNAL_REACTION_ID] === true;
+      triggerEmoji = normalizeDiscordSaveEmoji(stored[DISCORD_SAVE_EMOJI_SETTING_KEY]);
+      includeDirectMessages = stored[DISCORD_INCLUDE_DMS_SETTING_KEY] === true;
+      if (!isRecorded || (pendingPicker?.info.isDirectMessage && !includeDirectMessages)) clearPendingPicker();
+    });
 
     askWhatIsRecorded();
     document.addEventListener("visibilitychange", onVisibilityChange);

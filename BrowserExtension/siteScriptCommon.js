@@ -19,6 +19,8 @@
   const CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE = "capture-bar-hide-host";
   const CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE = "capture-bar-open-keyboard";
   const CAPTURE_BAR_SETTING_KEY = "captureBarConfiguration";
+  const ALL_SITES_ACCESS_KEY = "allSitesAccessGranted";
+  const CLIPBOARD_ORIGIN_SETTING_KEY = "notesClipboardOrigin";
   const PAGE_COPY_MESSAGE_TYPE = "page-copy";
   const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
   const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
@@ -207,12 +209,77 @@
     return { siteScope, availability, enabledTargets, orientation, modifierBehavior, hostRules };
   }
 
+  function bundledSiteMatches(manifest = api?.runtime?.getManifest?.()) {
+    return [...new Set((manifest?.content_scripts ?? []).flatMap((script) => script.matches ?? []))];
+  }
+
+  function matchesPattern(url, pattern) {
+    if (!isWebAddress(url)) return false;
+    const match = /^(https?|\*):\/\/(\*\.)?([^/]+)\/\*$/i.exec(pattern);
+    if (!match) return false;
+    const [, scheme, wildcard, host] = match;
+    const parsed = new URL(url);
+    return (scheme === "*" || parsed.protocol === `${scheme.toLowerCase()}:`) &&
+      (parsed.hostname === host.toLowerCase() || (Boolean(wildcard) && parsed.hostname.endsWith(`.${host.toLowerCase()}`)));
+  }
+
+  function isIntegratedSite(url, manifest) {
+    return bundledSiteMatches(manifest).some((pattern) => matchesPattern(url, pattern));
+  }
+
+  function isPassiveSiteAllowed(config, address, allSitesAccess, manifest) {
+    if (!isWebAddress(address) || config.siteScope === "disabled") return false;
+    return (config.siteScope === "all-sites" && allSitesAccess === true) || isIntegratedSite(address, manifest);
+  }
+
+  function isDiscordDirectMessagePage(address) {
+    const url = parseURL(address);
+    return url?.origin === "https://discord.com" && /^\/channels\/(?:@|%40)me(?:\/|$)/.test(url.pathname);
+  }
+
+  // Read once, then apply changes by key so a delayed initial read cannot restore old policy.
+  function observeLocalSettings(keys, apply) {
+    const values = {};
+    const changed = new Set();
+    let disposed = false;
+    let initialized = false;
+    const update = (changes, area) => {
+      if (area !== "local" || disposed) return;
+      const affected = keys.filter((key) => Object.hasOwn(changes, key));
+      if (affected.length === 0) return;
+      for (const key of affected) {
+        changed.add(key);
+        values[key] = changes[key].newValue;
+      }
+      if (initialized) apply(values);
+    };
+
+    api.storage?.onChanged?.addListener(update);
+    const ready = (async () => {
+      const stored = await api.storage?.local?.get(keys);
+      if (disposed || !stored) return;
+      for (const key of keys) {
+        if (!changed.has(key)) values[key] = stored[key];
+      }
+      initialized = true;
+      apply(values);
+    })().catch(() => {});
+    return {
+      ready,
+      dispose() {
+        disposed = true;
+        try { api.storage?.onChanged?.removeListener(update); } catch {}
+      },
+    };
+  }
+
   /** Whether the pointer capture bar is allowed on `rawHost` under `config`. */
-  function isHostAllowedByCaptureBar(config, rawHost) {
+  function isHostAllowedByCaptureBar(config, rawHost, address = `https://${normalizeHost(rawHost)}/`) {
     const normalizedConfig = normalizeCaptureBarConfiguration(config);
     if (normalizedConfig.siteScope === "disabled") return false;
     const host = normalizeHost(rawHost);
     if (!host) return false;
+    if (normalizedConfig.siteScope === "integrated-sites-only" && !isIntegratedSite(address)) return false;
     if (Object.hasOwn(normalizedConfig.hostRules, host)) {
       return normalizedConfig.hostRules[host] === "included";
     }
@@ -383,6 +450,13 @@
     CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
     CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE,
     CAPTURE_BAR_SETTING_KEY,
+    ALL_SITES_ACCESS_KEY,
+    CLIPBOARD_ORIGIN_SETTING_KEY,
+    bundledSiteMatches,
+    matchesPattern,
+    isPassiveSiteAllowed,
+    isDiscordDirectMessagePage,
+    observeLocalSettings,
     CAPTURE_BAR_MAXIMUM_CANDIDATES,
     CAPTURE_BAR_MAXIMUM_HOST_RULES,
     CAPTURE_BAR_SITE_SCOPES,
