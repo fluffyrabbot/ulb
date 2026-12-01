@@ -21,8 +21,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, mkdtemp, mkdir, lstat, realpath, readlink, open, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
-import os from "node:os";
+import { access, mkdtemp, mkdir, link, lstat, realpath, readlink, open, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -32,6 +31,7 @@ import {
   isValidExtensionIdentifier,
   isValidPublicEdKey,
   parseProjectMetadata,
+  readBuiltAppMetadata,
   readLicenseKeySetting,
   readProjectMetadata,
   readStoreExtensionIdentifier,
@@ -444,20 +444,6 @@ export function validateBuiltLicensePublicKey({ configuredLicensePublicKey, buil
   }
 }
 
-/** Stops unless the Sparkle key in the login keychain is the one the application trusts. */
-async function assertSparkleKeyMatches({ derivedDataPath, account, expectedPublicKey }) {
-  const generateKeys = await findSparkleTool("generate_keys", { searchRoots: [sparkleToolDirectory(derivedDataPath)] });
-  assert.ok(generateKeys, `Could not find Sparkle's generate_keys in ${sparkleToolDirectory(derivedDataPath)}`);
-  const { stdout } = await execFileAsync(generateKeys, [...(account ? ["--account", account] : []), "-p"]);
-  const keychainPublicKey = stdout.trim();
-  assert.equal(
-    keychainPublicKey,
-    expectedPublicKey,
-    "The Sparkle key in the login keychain is not the one SPARKLE_PUBLIC_ED_KEY in project.yml names; " +
-      "updates it signed would be refused by every installed copy.",
-  );
-}
-
 function sparkleToolDirectory(derivedDataPath) {
   return path.join(derivedDataPath, "SourcePackages", "artifacts", "sparkle", "Sparkle", "bin");
 }
@@ -565,8 +551,15 @@ export async function packageMacOS(options = {}) {
   const outputDmg = await packagePath(
     options.output ?? path.join(repoDir, "build", "release", `${dmgBaseName}-${metadata.version}.dmg`),
   );
-  const relativeOutput = path.relative(appPath, outputDmg);
-  assert.ok(relativeOutput.startsWith(".." + path.sep) || path.isAbsolute(relativeOutput), "disk image must be outside the app bundle");
+  const outputAppcast = release || options.downloadUrl ? await packagePath(
+    options.appcastOutput ?? path.join(repoDir, "build", "release", "appcast.xml"),
+  ) : null;
+  assert.notEqual(outputDmg, outputAppcast, "appcast would overwrite its archive");
+  for (const output of [outputDmg, outputAppcast].filter(Boolean)) {
+    const relative = path.relative(appPath, output);
+    assert.ok(relative.startsWith(".." + path.sep) || path.isAbsolute(relative), "release output must be outside the app bundle");
+    await assertReleaseOutput(output);
+  }
   await validateBundle(appPath);
   for (const requiredRelative of [
     path.join("Contents", "MacOS", metadata.productName),
@@ -576,11 +569,7 @@ export async function packageMacOS(options = {}) {
     const requiredPath = path.join(appPath, requiredRelative);
     assert.ok(await exists(requiredPath), `Expected built app asset missing: ${requiredPath}`);
   }
-  assert.equal(
-    await infoPlistValue(appPath, "SUPublicEDKey"),
-    metadata.sparklePublicEdKey,
-    "The built application's SUPublicEDKey is not SPARKLE_PUBLIC_ED_KEY from project.yml",
-  );
+  const built = await readBuiltAppMetadata(appPath, metadata);
   const builtLicensePublicKey = await optionalPlistStringValue(
     path.join(appPath, "Contents", "Info.plist"),
     "ULBLicensePublicKey",
@@ -597,109 +586,124 @@ export async function packageMacOS(options = {}) {
       options.feedUrl,
       "The built application's SUFeedURL is not --feed-url; build it again without --skip-build",
     );
-    await assertSparkleKeyMatches({
-      derivedDataPath,
-      account: options.account,
-      expectedPublicKey: metadata.sparklePublicEdKey,
-    });
   }
-
-  await signAppInsideOut(appPath, metadata.productName, signing);
 
   await mkdir(path.dirname(outputDmg), { recursive: true });
-  await rm(outputDmg, { force: true });
-
-  const stagingDirectory = await mkdtemp(path.join(os.tmpdir(), "ulb-dmg-"));
+  const stagingDirectory = await mkdtemp(path.join(path.dirname(outputDmg), ".ulb-release-"));
+  let appcastDirectory;
+  let mounted = false;
   try {
-    const stagedAppPath = path.join(stagingDirectory, `${metadata.productName}.app`);
+    const contentsDirectory = path.join(stagingDirectory, "contents");
+    await mkdir(contentsDirectory);
+    const stagedAppPath = path.join(contentsDirectory, `${metadata.productName}.app`);
     await execFileAsync("ditto", [appPath, stagedAppPath]);
-    await symlink("/Applications", path.join(stagingDirectory, "Applications"));
+    await signAppInsideOut(stagedAppPath, metadata.productName, signing);
+    await symlink("/Applications", path.join(contentsDirectory, "Applications"));
+
+    const stagedDmg = path.join(stagingDirectory, "archive.dmg");
     await execFileAsync("hdiutil", [
-      "create",
-      "-volname",
-      metadata.productName,
-      "-srcfolder",
-      stagingDirectory,
-      "-ov",
-      "-format",
-      "UDZO",
-      outputDmg,
+      "create", "-volname", metadata.productName, "-srcfolder", contentsDirectory,
+      "-format", "UDZO", stagedDmg,
     ]);
-  } finally {
-    await rm(stagingDirectory, { recursive: true, force: true });
-  }
 
-  let notarySubmission = null;
-  if (release) {
-    await execFileAsync("codesign", ["--sign", signing.identity, "--timestamp", outputDmg]);
-    notarySubmission = await notarize(outputDmg, signing.notaryProfile);
-    await execFileAsync("xcrun", ["stapler", "staple", outputDmg]);
-    await execFileAsync("xcrun", ["stapler", "validate", outputDmg]);
-  }
-
-  // Stapling changes the disk image's bytes, so it is measured and signed for Sparkle after.
-  const dmgBytes = await readFile(outputDmg);
-  const { size: byteLength } = await stat(outputDmg);
-  const sha256 = createHash("sha256").update(dmgBytes).digest("hex");
-
-  let appcast = null;
-  if (release || options.downloadUrl) {
-    appcast = await generateAppcast({
-      archivePath: outputDmg,
-      url: options.downloadUrl,
-      version: metadata.version,
-      build: metadata.build,
-      minimumSystemVersion: metadata.minimumSystemVersion,
-      signUpdatePath:
-        options.signUpdatePath ??
-        (await findSparkleTool("sign_update", { searchRoots: [sparkleToolDirectory(derivedDataPath)] })) ??
-        undefined,
-      edKeyFile: options.edKeyFile,
-      account: options.account,
-      outputPath: options.appcastOutput ?? path.join(repoDir, "build", "release", "appcast.xml"),
-    });
-  }
-
-  if (release) {
-    await execFileAsync("spctl", [
-      "--assess",
-      "--type",
-      "open",
-      "--context",
-      "context:primary-signature",
-      "--verbose",
-      outputDmg,
-    ]);
-    const mountDirectory = await mkdtemp(path.join(os.tmpdir(), "ulb-dmg-mount-"));
-    let mounted = false;
-    try {
-      await execFileAsync("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDirectory, outputDmg]);
-      mounted = true;
-      const mountedAppPath = path.join(mountDirectory, `${metadata.productName}.app`);
-      assert.ok(await exists(mountedAppPath), `Expected mounted app missing inside DMG: ${mountedAppPath}`);
-      await execFileAsync("spctl", ["--assess", "--type", "execute", "--verbose", mountedAppPath]);
-    } finally {
-      if (mounted) {
-        await execFileAsync("hdiutil", ["detach", mountDirectory]).catch(async () => {
-          await execFileAsync("hdiutil", ["detach", "-force", mountDirectory]).catch(() => {});
-        });
-      }
-      await rm(mountDirectory, { recursive: true, force: true });
+    let notarySubmission = null;
+    if (release) {
+      await execFileAsync("codesign", ["--sign", signing.identity, "--timestamp", stagedDmg]);
+      notarySubmission = await notarize(stagedDmg, signing.notaryProfile);
+      await execFileAsync("xcrun", ["stapler", "staple", stagedDmg]);
+      await execFileAsync("xcrun", ["stapler", "validate", stagedDmg]);
     }
-  }
 
-  return {
-    outputDmg,
-    appPath,
-    productName: metadata.productName,
-    version: metadata.version,
-    build: metadata.build,
-    signingIdentity: signing.name,
-    notarySubmission,
-    byteLength,
-    sha256,
-    appcast,
-  };
+    // Stapling changes the archive bytes. Sparkle signs and verifies the stapled image.
+    let appcast = null;
+    if (outputAppcast) {
+      await mkdir(path.dirname(outputAppcast), { recursive: true });
+      appcastDirectory = await mkdtemp(path.join(path.dirname(outputAppcast), ".ulb-appcast-"));
+      appcast = await generateAppcast({
+        archivePath: stagedDmg,
+        appPath: stagedAppPath,
+        repoDir,
+        url: options.downloadUrl,
+        signUpdatePath:
+          options.signUpdatePath ??
+          (await findSparkleTool("sign_update", { searchRoots: [sparkleToolDirectory(derivedDataPath)] })) ??
+          undefined,
+        edKeyFile: options.edKeyFile,
+        account: options.account,
+        outputPath: path.join(appcastDirectory, "appcast.xml"),
+      });
+    }
+
+    if (release) {
+      await execFileAsync("spctl", [
+        "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", stagedDmg,
+      ]);
+      const mountDirectory = path.join(stagingDirectory, "mount");
+      await mkdir(mountDirectory);
+      await execFileAsync("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDirectory, stagedDmg]);
+      mounted = true;
+      try {
+        const mountedAppPath = path.join(mountDirectory, `${metadata.productName}.app`);
+        assert.ok(await exists(mountedAppPath), `Expected mounted app missing inside DMG: ${mountedAppPath}`);
+        await execFileAsync("spctl", ["--assess", "--type", "execute", "--verbose", mountedAppPath]);
+      } finally {
+        await execFileAsync("hdiutil", ["detach", mountDirectory]).catch(() =>
+          execFileAsync("hdiutil", ["detach", "-force", mountDirectory]));
+        mounted = false;
+      }
+    }
+
+    const dmgBytes = await readFile(stagedDmg);
+    const sha256 = createHash("sha256").update(dmgBytes).digest("hex");
+    await promoteRelease(stagedDmg, outputDmg, appcast?.outputPath, outputAppcast);
+    if (appcast) appcast.outputPath = outputAppcast;
+    return {
+      outputDmg,
+      appPath,
+      productName: metadata.productName,
+      version: built.version,
+      build: built.build,
+      signingIdentity: signing.name,
+      notarySubmission,
+      byteLength: dmgBytes.length,
+      sha256,
+      appcast,
+    };
+  } finally {
+    if (appcastDirectory) await rm(appcastDirectory, { recursive: true, force: true });
+    // Leave the staging directory available for inspection if both detach attempts failed.
+    if (!mounted) await rm(stagingDirectory, { recursive: true, force: true });
+  }
+}
+
+async function assertReleaseOutput(outputPath) {
+  const entry = await lstat(outputPath).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  assert.ok(!entry || entry.isFile(), `Release output must be a regular file: ${outputPath}`);
+  return entry !== null;
+}
+
+async function promoteRelease(stagedDmg, outputDmg, stagedAppcast, outputAppcast) {
+  if (!stagedAppcast) {
+    await rename(stagedDmg, outputDmg);
+    return;
+  }
+  const previousDmg = path.join(path.dirname(stagedDmg), "previous", "archive.dmg");
+  const hasPreviousDmg = await assertReleaseOutput(outputDmg);
+  if (hasPreviousDmg) {
+    await mkdir(path.dirname(previousDmg));
+    await link(outputDmg, previousDmg);
+  }
+  await rename(stagedDmg, outputDmg);
+  try {
+    await rename(stagedAppcast, outputAppcast);
+  } catch (error) {
+    if (hasPreviousDmg) await rename(previousDmg, outputDmg);
+    else await rm(outputDmg);
+    throw error;
+  }
 }
 
 export const COMMAND_LINE_OPTIONS = {

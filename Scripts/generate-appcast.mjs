@@ -4,12 +4,14 @@
 //
 // Usage:
 //   node Scripts/generate-appcast.mjs --archive <path> --url <https-url> \
+//     [--app <built-app-path>] [--repo-dir <path>] \
 //     [--version 0.1.0] [--build 1] [--minimum-system-version 14.0] \
 //     [--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] \
 //     [--notes-html <html> | --notes-file <path>] [--pub-date <date>] [--output build/release/appcast.xml]
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createPublicKey, verify } from "node:crypto";
 import { access, constants, mkdir, mkdtemp, readFile, lstat, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,6 +21,7 @@ import {
   REPOSITORY_DIRECTORY,
   assertValidHttpsUrl,
   isValidEdSignature,
+  readBuiltAppMetadata,
   readProjectMetadata,
 } from "./lib/projectMetadata.mjs";
 import { packagePath, parsePackagingOptions } from "./package-extension.mjs";
@@ -164,8 +167,8 @@ export async function signArchiveWithSparkle({ archivePath, signUpdatePath, edKe
     );
   }
   const signArguments = [];
-  if (account) signArguments.push("--account", account);
   if (edKeyFile) signArguments.push("--ed-key-file", edKeyFile);
+  else if (account) signArguments.push("--account", account);
   signArguments.push(path.resolve(archivePath));
 
   const { stdout } = await execFileAsync(resolvedTool, signArguments);
@@ -175,6 +178,8 @@ export async function signArchiveWithSparkle({ archivePath, signUpdatePath, edKe
 /** Generates and writes a signed Sparkle 2 `appcast.xml` file for `archivePath`. */
 export async function generateAppcast({
   archivePath,
+  appPath,
+  repoDir = REPOSITORY_DIRECTORY,
   url,
   version,
   build,
@@ -201,15 +206,17 @@ export async function generateAppcast({
   const resolvedArchive = await packagePath(archivePath);
   const archive = await lstat(resolvedArchive);
   assert.ok(archive.isFile(), "archive must be a regular file");
-  const length = archive.size;
-  assert.ok(length > 0, `Archive file is empty: ${resolvedArchive}`);
-
-  const defaults = !version || !build || !minimumSystemVersion ? await readProjectMetadata(REPOSITORY_DIRECTORY) : {};
-  const resolvedVersion = version ?? defaults.version;
-  const resolvedBuild = build ?? defaults.build;
-  const resolvedMinOS = minimumSystemVersion ?? defaults.minimumSystemVersion;
+  const projectMetadata = await readProjectMetadata(repoDir);
+  const resolvedApp = await packagePath(appPath ?? path.join(
+    repoDir, "build", "Build", "Products", "Release", `${projectMetadata.productName}.app`,
+  ));
+  const built = await readBuiltAppMetadata(resolvedApp, projectMetadata);
+  for (const [field, specified] of Object.entries({ version, build, minimumSystemVersion })) {
+    if (specified !== undefined) assert.equal(specified, built[field], `${field} disagrees with the built Info.plist`);
+  }
 
   let resolvedSignature = edSignature;
+  let signedLength;
   if (!resolvedSignature) {
     const signed = await signArchiveWithSparkle({
       archivePath: resolvedArchive,
@@ -218,13 +225,24 @@ export async function generateAppcast({
       account,
     });
     resolvedSignature = signed.edSignature;
-    if (signed.length !== undefined) {
-      assert.equal(signed.length, length, `sign_update reported length ${signed.length}, expected ${length}`);
-    }
+    signedLength = signed.length;
   }
   if (!isValidEdSignature(resolvedSignature)) {
     throw new Error("edSignature must be a valid 64-byte base64 Ed25519 signature");
   }
+  const archiveBytes = await readFile(resolvedArchive);
+  const length = archiveBytes.length;
+  assert.ok(length > 0, `Archive file is empty: ${resolvedArchive}`);
+  if (signedLength !== undefined) assert.equal(signedLength, length, `sign_update reported length ${signedLength}, expected ${length}`);
+  const publicKey = createPublicKey({
+    key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(built.sparklePublicEdKey, "base64")]),
+    format: "der",
+    type: "spki",
+  });
+  assert.ok(
+    verify(null, archiveBytes, publicKey, Buffer.from(resolvedSignature, "base64")),
+    "Ed25519 signature over the archive does not verify against the built application's SUPublicEDKey",
+  );
 
   let resolvedNotesHtml = releaseNotesHtml;
   if (!resolvedNotesHtml && notesFile) {
@@ -232,9 +250,9 @@ export async function generateAppcast({
   }
 
   const item = {
-    version: resolvedVersion,
-    build: resolvedBuild,
-    minimumSystemVersion: resolvedMinOS,
+    version: built.version,
+    build: built.build,
+    minimumSystemVersion: built.minimumSystemVersion,
     downloadUrl: url,
     length,
     edSignature: resolvedSignature,
@@ -272,6 +290,8 @@ export async function generateAppcast({
 
 export const COMMAND_LINE_OPTIONS = {
   archive: { type: "string", key: "archivePath" },
+  app: { type: "string", key: "appPath" },
+  "repo-dir": { type: "string", key: "repoDir" },
   url: { type: "string" },
   version: { type: "string" },
   build: { type: "string" },
@@ -288,7 +308,7 @@ export const COMMAND_LINE_OPTIONS = {
 
 export const USAGE =
   "Usage: node Scripts/generate-appcast.mjs --archive <path> --url <https-url> " +
-  "[--version <v>] [--build <b>] [--minimum-system-version <os>] " +
+  "[--app <built-app-path>] [--repo-dir <path>] [--version <v>] [--build <b>] [--minimum-system-version <os>] " +
   "[--ed-signature <base64> | --sign-update <path> [--ed-key-file <path>] [--account <name>]] " +
   "[--notes-html <html> | --notes-file <path>] [--pub-date <date>] [--output <path>]";
 

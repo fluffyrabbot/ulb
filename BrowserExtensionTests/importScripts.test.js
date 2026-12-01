@@ -38,6 +38,7 @@ test("buildTablerCatalog filters to outline icons in code-unit order and importT
       JSON.stringify({ heart: { styles: { outline: { unicode: "eb00" } }, category: "Shapes", tags: ["love"] } }),
     );
     await writeFile(path.join(iconsPackage, "package.json"), JSON.stringify({ version: "3.99.0" }));
+    await writeFile(path.join(webfontPackage, "package.json"), JSON.stringify({ version: "3.99.0" }));
     await writeFile(path.join(webfontPackage, "dist", "fonts", "tabler-icons.ttf"), "font-bytes");
     await writeFile(path.join(webfontPackage, "LICENSE"), "MIT");
 

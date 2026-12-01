@@ -52,15 +52,20 @@ export async function importTablerIcons({
       "Usage: node Scripts/import-tabler-icons.mjs <@tabler/icons package directory> <@tabler/icons-webfont package directory>",
     );
   }
-  await mkdir(destinationDirectory, { recursive: true });
-  const [iconsText, packageText] = await Promise.all([
+  const [iconsText, packageText, webfontPackageText] = await Promise.all([
     readFile(path.join(iconsPackageDirectory, "icons.json"), "utf8"),
     readFile(path.join(iconsPackageDirectory, "package.json"), "utf8"),
+    readFile(path.join(webfontPackageDirectory, "package.json"), "utf8"),
   ]);
   const icons = JSON.parse(iconsText);
   const { version } = JSON.parse(packageText);
+  const { version: webfontVersion } = JSON.parse(webfontPackageText);
+  if (typeof version !== "string" || !version.trim() || version !== webfontVersion) {
+    throw new Error(`Tabler catalog version ${version} does not match webfont package version ${webfontVersion}`);
+  }
   const catalog = buildTablerCatalog(icons);
 
+  await mkdir(destinationDirectory, { recursive: true });
   await writeFile(
     path.join(destinationDirectory, "tabler-icons.json"),
     JSON.stringify({ version, icons: catalog }),

@@ -6,17 +6,22 @@
 //
 // The checkout holds `LICENSE` and, for each emoji, `assets/<name>/metadata.json` and
 // `assets/<name>/High Contrast/<name>_high_contrast.svg`; only the folders of the emoji
-// listed below need be there. The commit is recorded beside the pictures.
+// listed below need be there. The commit must match the checkout's HEAD and the
+// input files must be clean. The commit is recorded beside the pictures.
 //
 // Each picture is written as the shapes it fills, every shape as SVG path data of
 // absolute `M`, `L`, `C` and `Z` commands in the picture's square of 32 units, with
 // whether it is filled by the even-odd rule. That is all a platform needs to draw one.
 
+import { execFile } from "node:child_process";
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { REPOSITORY_DIRECTORY } from "./lib/projectMetadata.mjs";
+
+const execFileAsync = promisify(execFile);
 
 export const DEFAULT_FLUENT_DESTINATION = path.join(
   REPOSITORY_DIRECTORY,
@@ -290,7 +295,6 @@ export async function importFluentEmoji({
     throw new Error("The commit is given as its forty hexadecimal digits.");
   }
 
-  await mkdir(destinationDirectory, { recursive: true });
   const assetsDirectory = path.join(checkoutDirectory, "assets");
   const assetEntries = (await readdir(assetsDirectory, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
@@ -342,6 +346,16 @@ export async function importFluentEmoji({
     catalog.push([NAME_PREFIX + name, plain(emoji), tags, parsedShapes]);
   }
 
+  const git = async (...args) => (await execFileAsync("git", args, { cwd: checkoutDirectory })).stdout.trim();
+  const head = await git("rev-parse", "--verify", "HEAD");
+  if (await git("rev-parse", "--show-prefix") || head !== commit) {
+    throw new Error(`The Fluent Emoji checkout root must be at commit ${commit} (HEAD is ${head})`);
+  }
+  if (await git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", "LICENSE", "assets")) {
+    throw new Error("The Fluent Emoji checkout has uncommitted LICENSE or asset changes");
+  }
+
+  await mkdir(destinationDirectory, { recursive: true });
   await writeFile(
     path.join(destinationDirectory, "fluent-emoji.json"),
     JSON.stringify({

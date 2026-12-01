@@ -30,6 +30,7 @@ import {
   titleShownUnder,
 } from "../docs/demonstrationStore.js";
 import { saveExamples } from "../docs/ui/demonstrationExamples.js";
+import { archiveProfiles } from "../docs/archiveProfiles.js";
 
 const storeRules = JSON.parse(await readFile(path.join(import.meta.dirname, "..", "TestSupport", "storeRules.json"), "utf8"));
 
@@ -198,6 +199,43 @@ test("the history finds items by reaction, by kind and by every word searched", 
   assert.deepEqual(titles({ text: "safari" }), ["Mountains at dawn"]);
   assert.deepEqual(titles({ reactionId: "heart", text: "worth" }), ["A sentence worth keeping."]);
   assert.deepEqual(KINDS.map((kind) => kind.title), ["Images", "Videos", "Links", "Text", "Other Files"]);
+});
+
+test("switching profiles preserves custom reactions and populated folders in their original order", () => {
+  const store = new DemonstrationStore();
+  const custom = store.addReaction();
+  store.renameReaction("laugh", "Comedy");
+  const saved = store.save("heart", { kind: "text", text: "Keep in Love." }, afternoon);
+  const customItem = store.save(custom.id, { kind: "text", text: "Keep in the custom folder." }, afternoon);
+  const visual = archiveProfiles.find((profile) => profile.id === "visual-library");
+  const developer = archiveProfiles.find((profile) => profile.id === "developer-memory");
+  store.applyProfile(visual);
+  const inspiration = store.save("inspiration", { kind: "text", text: "Keep from the previous profile." }, afternoon);
+  store.applyProfile(developer);
+
+  assert.deepEqual(store.reactions.map(({ id }) => id), [
+    ...developer.reactions.map(({ id }) => id), "inspiration", "heart", "laugh", custom.id,
+  ]);
+  assert.equal(store.reaction("star"), null);
+  assert.equal(store.reaction("laugh").title, "Comedy");
+  assert.equal(store.reaction(custom.id), custom);
+  assert.deepEqual(store.itemsOf("heart"), [saved]);
+  assert.deepEqual(store.itemsOf(custom.id), [customItem]);
+  assert.deepEqual(store.itemsOf("inspiration"), [inspiration]);
+});
+
+test("a profile reuses a custom reaction by title and leaves a full button at capacity", () => {
+  const store = new DemonstrationStore();
+  const custom = store.addReaction();
+  store.renameReaction(custom.id, "REFERENCE");
+  for (const reaction of STANDARD_REACTIONS) store.save(reaction.id, { kind: "text", text: "Keep." }, afternoon);
+  while (store.reactions.length < MAXIMUM_REACTION_COUNT) store.addReaction();
+
+  store.applyProfile(archiveProfiles.find((profile) => profile.id === "developer-memory"));
+  assert.equal(store.reactions.length, MAXIMUM_REACTION_COUNT);
+  assert.equal(store.reactions[0], custom);
+  assert.equal(store.reactions[1].id, "bookmark");
+  assert.equal(store.reaction("code"), null);
 });
 
 test("the sidebar lists the kinds there is an item of, and the one being looked at", () => {

@@ -280,20 +280,53 @@ export function chromiumExecutable() {
   return found;
 }
 
-/** The unnamed value of a registry key on Windows, or null when there is no such key. */
-async function registryValue(key) {
-  try {
-    const { stdout } = await execFileAsync("reg.exe", ["query", key, "/ve"]);
-    return /REG_SZ\s+(.*\S)/.exec(stdout)?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Gives a registry key on Windows its unnamed value, or removes the key for null. */
-async function setRegistryValue(key, value) {
-  if (value === null) await execFileAsync("reg.exe", ["delete", key, "/f"]).catch(() => {});
-  else await execFileAsync("reg.exe", ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"]);
+// Preserve the presence and type of the default value independently of the key.
+async function nativeHostRegistry(key, operation, state = {}) {
+  const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    $path = $env:ULB_TEST_REGISTRY_PATH
+    $root = [Microsoft.Win32.Registry]::CurrentUser
+    $key = $root.OpenSubKey($path, $true)
+    $state = ConvertFrom-Json -InputObject $env:ULB_TEST_REGISTRY_STATE
+    try {
+      switch ($env:ULB_TEST_REGISTRY_OPERATION) {
+        'read' {
+          $snapshot = @{ exists = ($null -ne $key); kind = $null; value = $null }
+          if ($key -and ($key.GetValueNames() -contains '')) {
+            $snapshot.kind = $key.GetValueKind('').ToString()
+            if ($snapshot.kind -notin 'String', 'ExpandString') {
+              throw 'Unexpected type for the native host registry value'
+            }
+            $snapshot.value = $key.GetValue('', $null, 'DoNotExpandEnvironmentNames')
+          }
+          ConvertTo-Json -Compress -InputObject $snapshot
+        }
+        'write' {
+          if ($state.kind) {
+            if (!$key) { $key = $root.CreateSubKey($path) }
+            $key.SetValue('', [string]$state.value, $state.kind)
+          } elseif ($key) {
+            $key.DeleteValue('', $false)
+            if (!$state.exists -and $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) {
+              $key.Dispose()
+              $key = $null
+              $root.DeleteSubKey($path, $false)
+            }
+          }
+        }
+      }
+    } finally {
+      if ($key) { $key.Dispose() }
+    }
+  `], {
+    env: {
+      ...process.env,
+      ULB_TEST_REGISTRY_PATH: key,
+      ULB_TEST_REGISTRY_OPERATION: operation,
+      ULB_TEST_REGISTRY_STATE: JSON.stringify(state),
+    },
+  });
+  if (operation === "read") return JSON.parse(stdout);
 }
 
 /** Calls `probe` until it returns a truthy value, which is returned. */
@@ -367,8 +400,22 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
   // run one file at a time there, and the key is as it was once the browser is closed.
   const hostsDirectory = path.join(profileDirectory, "NativeMessagingHosts");
   const hostManifest = path.join(hostsDirectory, `${HOST_NAME}.json`);
-  const registryKey = `HKCU\\Software\\Chromium\\NativeMessagingHosts\\${HOST_NAME}`;
-  const earlierRegistryValue = process.platform === "win32" ? await registryValue(registryKey) : null;
+  const registryKey = `Software\\Chromium\\NativeMessagingHosts\\${HOST_NAME}`;
+  const usesRegistry = process.platform === "win32";
+  let earlierRegistryState;
+  let context;
+  let closing;
+  const close = () => closing ??= (async () => {
+    try {
+      await context?.close();
+    } finally {
+      try {
+        if (earlierRegistryState) await nativeHostRegistry(registryKey, "write", earlierRegistryState);
+      } finally {
+        await Promise.all(temporaryDirectories.map((directory) => rm(directory, { recursive: true, force: true })));
+      }
+    }
+  })();
   const register = async () => {
     await mkdir(hostsDirectory, { recursive: true });
     await writeFile(
@@ -381,60 +428,63 @@ export async function launchExtension({ registerHost = true, hostPermissions = n
         allowed_origins: [`chrome-extension://${identifier}/`],
       }),
     );
-    if (process.platform === "win32") await setRegistryValue(registryKey, hostManifest);
+    if (usesRegistry) await nativeHostRegistry(registryKey, "write", { kind: "String", value: hostManifest });
   };
   const unregister = async () => {
     await rm(hostManifest, { force: true });
-    if (process.platform === "win32") await setRegistryValue(registryKey, null);
+    if (usesRegistry) await nativeHostRegistry(registryKey, "write", { exists: earlierRegistryState.exists });
   };
-  if (registerHost) await register();
-  else if (process.platform === "win32") await setRegistryValue(registryKey, null);
+  try {
+    if (usesRegistry) earlierRegistryState = await nativeHostRegistry(registryKey, "read");
+    if (registerHost) await register();
+    else await unregister();
 
-  const context = await chromium.launchPersistentContext(profileDirectory, {
-    executablePath: chromiumExecutable(),
-    headless: true,
-    args: [`--disable-extensions-except=${loadedDirectory}`, `--load-extension=${loadedDirectory}`],
-    env: {
-      ...process.env,
-      LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
-      LIKE_BUTTON_SETTINGS_FILE: settingsFile,
-      LIKE_BUTTON_REACTION_RATES_FILE: ratesFile,
-      LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS: "1",
-    },
-  });
-  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
+    context = await chromium.launchPersistentContext(profileDirectory, {
+      executablePath: chromiumExecutable(),
+      headless: true,
+      args: [`--disable-extensions-except=${loadedDirectory}`, `--load-extension=${loadedDirectory}`],
+      env: {
+        ...process.env,
+        LIKE_BUTTON_STORE_DIRECTORY: storeDirectory,
+        LIKE_BUTTON_SETTINGS_FILE: settingsFile,
+        LIKE_BUTTON_REACTION_RATES_FILE: ratesFile,
+        LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS: "1",
+      },
+    });
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
 
-  const welcomeAddress = `chrome-extension://${identifier}/welcome.html`;
-  let welcome = null;
-  const readsEverySite = ["http://*/*", "https://*/*"].every((origin) => hostPermissions?.includes(origin));
-  if (!readsEverySite) {
-    await waitFor(() => context.pages().some((page) => page.url() === welcomeAddress), "the welcome page to open");
-    welcome = context.pages().find((page) => page.url() === welcomeAddress);
-    if (!keepsWelcome) {
-      await welcome.close();
-      welcome = null;
+    const welcomeAddress = `chrome-extension://${identifier}/welcome.html`;
+    let welcome = null;
+    const readsEverySite = ["http://*/*", "https://*/*"].every((origin) => hostPermissions?.includes(origin));
+    if (!readsEverySite) {
+      await waitFor(() => context.pages().some((page) => page.url() === welcomeAddress), "the welcome page to open");
+      welcome = context.pages().find((page) => page.url() === welcomeAddress);
+      if (!keepsWelcome) {
+        await welcome.close();
+        welcome = null;
+      }
     }
+
+    /** Which kind of item the context menu holds now. */
+    const menuState = () =>
+      worker.evaluate(async (menuNames) => {
+        const exists = (id) =>
+          new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
+        const present = await Promise.all(menuNames.map((menuName) => exists(`save:${menuName}:heart`)));
+        return { retry: await exists("retry-connection"), reactions: present.every(Boolean), any: present.some(Boolean) };
+      }, SAVE_MENUS.map((menu) => menu.name));
+
+    return {
+      context, worker, identifier, profileDirectory, storeDirectory, settingsFile, ratesFile, loadedDirectory, register, unregister, menuState, close, welcome,
+    };
+  } catch (error) {
+    try {
+      await close();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "Extension setup and cleanup failed");
+    }
+    throw error;
   }
-
-  /** Which kind of item the context menu holds now. */
-  const menuState = () =>
-    worker.evaluate(async (menuNames) => {
-      const exists = (id) =>
-        new Promise((resolve) => chrome.contextMenus.update(id, {}, () => resolve(!chrome.runtime.lastError)));
-      const present = await Promise.all(menuNames.map((menuName) => exists(`save:${menuName}:heart`)));
-      return { retry: await exists("retry-connection"), reactions: present.every(Boolean), any: present.some(Boolean) };
-    }, SAVE_MENUS.map((menu) => menu.name));
-
-  const close = async () => {
-    await context.close();
-    if (process.platform === "win32") await setRegistryValue(registryKey, earlierRegistryValue);
-    for (const directory of temporaryDirectories) {
-      await rm(directory, { recursive: true, force: true });
-    }
-  };
-  return {
-    context, worker, identifier, profileDirectory, storeDirectory, settingsFile, ratesFile, loadedDirectory, register, unregister, menuState, close, welcome,
-  };
 }
 
 /**

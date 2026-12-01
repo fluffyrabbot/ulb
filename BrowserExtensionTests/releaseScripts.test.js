@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { parseCommandLineOptions } from "../Scripts/lib/commandLine.mjs";
 import {
@@ -159,69 +161,195 @@ test("isValidPublicEdKey and validateBuiltLicensePublicKey enforce 32-byte base6
   );
 });
 
-test("generateAppcast creates a valid Sparkle 2 RSS feed and rejects insecure URLs or bad signatures", async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "ulb-appcast-test-"));
-  try {
-    const archivePath = path.join(dir, "UniversalLikeButton-0.1.0.dmg");
-    const outputPath = path.join(dir, "appcast.xml");
-    await writeFile(archivePath, Buffer.alloc(2048, 0x41));
+const execFileAsync = promisify(execFile);
+const releaseToolingSkip = process.platform === "win32" ? "Uses POSIX command fixtures" : false;
 
-    const result = await generateAppcast({
-      archivePath,
-      url: "https://github.com/fluffyrabbot/ulb/releases/download/v0.1.0/UniversalLikeButton-0.1.0.dmg",
-      version: "0.1.0",
-      build: "1",
-      minimumSystemVersion: "14.0",
-      edSignature: VALID_ED_SIGNATURE,
-      pubDate: "Sat, 21 Nov 2026 18:30:00 GMT",
-      releaseNotesHtml: "<p>Initial <strong>free</strong> release &amp; notes.</p>",
-      outputPath,
-    });
-
-    assert.equal(result.length, 2048);
-    assert.equal(result.edSignature, VALID_ED_SIGNATURE);
-    const xml = await readFile(outputPath, "utf8");
-    assert.match(xml, /<rss version="2\.0" xmlns:sparkle=/);
-    assert.match(xml, /<sparkle:version>1<\/sparkle:version>/);
-    assert.match(xml, /<sparkle:shortVersionString>0\.1\.0<\/sparkle:shortVersionString>/);
-    assert.match(xml, /<sparkle:minimumSystemVersion>14\.0<\/sparkle:minimumSystemVersion>/);
-    assert.match(xml, /length="2048"/);
-    assert.match(xml, new RegExp(`sparkle:edSignature="${VALID_ED_SIGNATURE.replace(/[+/=]/g, "\\$&")}"`));
-    assert.match(xml, /<!\[CDATA\[<p>Initial <strong>free<\/strong> release &amp; notes\.<\/p>\]\]>/);
-
-    await assert.rejects(
-      () =>
-        generateAppcast({
-          archivePath,
-          url: "http://example.com/UniversalLikeButton-0.1.0.dmg",
-          version: "0.1.0",
-          build: "1",
-          minimumSystemVersion: "14.0",
-          edSignature: VALID_ED_SIGNATURE,
-          outputPath,
-        }),
-      /https:\/\//,
-    );
-
-    assert.throws(
-      () =>
-        renderAppcastXml({
-          items: [
-            buildAppcastItemXml({
-              version: "0.1.0",
-              build: "1",
-              minimumSystemVersion: "14.0",
-              downloadUrl: "https://example.com/app.dmg",
-              length: 100,
-              edSignature: "invalid",
-            }),
-          ],
-        }),
-      /64-byte base64/,
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+async function releaseFixture(context) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "ulb-release-test-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const tools = path.join(directory, "tools");
+  const app = path.join(directory, "Universal Like Button.app");
+  const archive = path.join(directory, "release.dmg");
+  const appcast = path.join(directory, "appcast.xml");
+  const keyFile = path.join(directory, "signing.pem");
+  const wrongKeyFile = path.join(directory, "wrong.pem");
+  const signingKey = generateKeyPairSync("ed25519");
+  const wrongKey = generateKeyPairSync("ed25519");
+  const publicKey = signingKey.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
+  const project = (await readFile(path.join(repositoryDirectory, "project.yml"), "utf8"))
+    .replace(/^( *SPARKLE_PUBLIC_ED_KEY:).*$/m, `$1 "${publicKey}"`);
+  const built = parseProjectMetadata(project);
+  const feed = "https://example.com/appcast.xml";
+  const download = "https://example.com/release.dmg";
+  const identity = "Developer ID Application: Test Fixture (TESTTEAM01)";
+  const writePlist = async ({ version = built.version, build = built.build } = {}) => {
+    const plist = {
+      CFBundleExecutable: built.productName,
+      CFBundleShortVersionString: version,
+      CFBundleVersion: build,
+      CFBundleIdentifier: built.bundleIdentifier,
+      LSMinimumSystemVersion: built.minimumSystemVersion,
+      SUPublicEDKey: publicKey,
+      SUFeedURL: feed,
+    };
+    await writeFile(path.join(app, "Contents", "Info.plist"), `<?xml version="1.0"?>
+<plist version="1.0"><dict>${Object.entries(plist)
+  .map(([key, value]) => `<key>${key}</key><string>${value}</string>`).join("")}</dict></plist>`);
+  };
+  await mkdir(tools);
+  await writeFile(path.join(directory, "project.yml"), project);
+  await writeSyntheticMachO(path.join(app, "Contents", "MacOS", built.productName));
+  for (const target of sparkleInnerSigningOrder(path.join(app, "Contents", "Frameworks", "Sparkle.framework"))) {
+    if (target.endsWith("/Autoupdate")) await writeSyntheticMachO(target);
+    else await mkdir(target, { recursive: true });
   }
+  await writePlist();
+  const archiveBytes = Buffer.from("original disk image");
+  await writeFile(archive, archiveBytes);
+  await writeFile(appcast, "original appcast");
+  await writeFile(keyFile, signingKey.privateKey.export({ type: "pkcs8", format: "pem" }));
+  await writeFile(wrongKeyFile, wrongKey.privateKey.export({ type: "pkcs8", format: "pem" }));
+
+  // Stand-ins for platform tools. The fixture signs the staged bytes with real Ed25519 keys.
+  const commands = path.join(tools, "commands.mjs");
+  await writeFile(commands, `
+import { sign } from "node:crypto";
+import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const [tool, ...args] = process.argv.slice(2);
+const last = args.at(-1);
+switch (tool) {
+  case "plutil": {
+    const text = readFileSync(last, "utf8");
+    const field = new RegExp("<key>" + args[1] + "</key><string>([^<]*)</string>").exec(text);
+    if (!field) process.exit(1);
+    console.log(field[1]);
+    break;
+  }
+  case "security":
+    console.log('1) ' + "A".repeat(40) + ' "' + process.env.APPLE_SIGNING_IDENTITY + '"');
+    break;
+  case "ditto":
+    cpSync(args[0], last, { recursive: true });
+    break;
+  case "hdiutil":
+    if (args[0] === "create") writeFileSync(last, "unsigned image");
+    if (args[0] === "attach") mkdirSync(path.join(args[args.indexOf("-mountpoint") + 1], "Universal Like Button.app"));
+    break;
+  case "xcrun":
+    if (args[1] === "submit") console.log(JSON.stringify({ status: "Accepted", id: "fixture" }));
+    if (args[1] === "staple") appendFileSync(last, " with notary staple");
+    break;
+  case "spctl":
+    if (process.env.ULB_TEST_FAIL_GATEKEEPER === "1" && args.includes("execute")) {
+      console.error("fixture Gatekeeper rejected the mounted app");
+      process.exit(1);
+    }
+    break;
+  case "sign_update": {
+    if (args[0] !== "--ed-key-file" || args.length !== 3) process.exit(2);
+    const archive = readFileSync(last);
+    const signature = sign(null, archive, readFileSync(args[1])).toString("base64");
+    console.log('sparkle:edSignature="' + signature + '" length="' + archive.length + '"');
+    break;
+  }
+  case "codesign":
+    break;
+  default:
+    process.exit(2);
+}
+`);
+  for (const tool of ["plutil", "security", "ditto", "hdiutil", "xcrun", "spctl", "sign_update", "codesign"]) {
+    await writeFile(path.join(tools, tool), `#!/bin/sh
+exec "${process.execPath}" "${commands}" "${tool}" "$@"
+`, { mode: 0o755 });
+  }
+  const environment = {
+    ...process.env,
+    PATH: tools + path.delimiter + process.env.PATH,
+    SPARKLE_BIN_DIR: tools,
+    APPLE_SIGNING_IDENTITY: identity,
+    APPLE_TEAM_ID: "TESTTEAM01",
+    APPLE_NOTARY_PROFILE: "fixture",
+  };
+  const run = (script, args, env = {}) => execFileAsync(process.execPath, [
+    path.join(repositoryDirectory, "Scripts", script), ...args,
+  ], { cwd: directory, env: { ...environment, ...env } });
+  const packageRelease = (key = keyFile, env = {}) => run("package-macos.mjs", [
+    "--release", "--skip-build", "--repo-dir", directory, "--app", app, "--output", archive,
+    "--feed-url", feed, "--download-url", download, "--appcast-output", appcast,
+    "--ed-key-file", key, "--account", "unused-fixture-account",
+  ], env);
+  return { directory, app, archive, appcast, built, download, run, packageRelease, writePlist, wrongKeyFile, archiveBytes, signingKey };
+}
+
+test("a release verifies the Sparkle signature over the final stapled DMG", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  await fixture.packageRelease();
+  const archive = await readFile(fixture.archive);
+  assert.equal(archive.toString(), "unsigned image with notary staple");
+  const xml = await readFile(fixture.appcast, "utf8");
+  assert.match(xml, /<rss version="2\.0" xmlns:sparkle=/);
+  for (const [tag, value] of [
+    ["version", fixture.built.build],
+    ["shortVersionString", fixture.built.version],
+    ["minimumSystemVersion", fixture.built.minimumSystemVersion],
+  ]) {
+    assert.ok(xml.includes(`<sparkle:${tag}>${value}</sparkle:${tag}>`));
+  }
+  assert.ok(xml.includes(`length="${archive.length}"`));
+  assert.ok(xml.includes(`sparkle:edSignature="${sign(null, archive, fixture.signingKey.privateKey).toString("base64")}"`));
+});
+
+test("a well-formed Sparkle signature made with the wrong key file is rejected", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  await assert.rejects(fixture.packageRelease(fixture.wrongKeyFile), /Ed25519 signature.*SUPublicEDKey/);
+  assert.deepEqual(await readFile(fixture.archive), fixture.archiveBytes);
+  assert.equal(await readFile(fixture.appcast, "utf8"), "original appcast");
+});
+
+test("release packaging rejects a stale prebuilt plist version and build", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  await fixture.writePlist({ version: "999.99.0", build: "999" });
+  await assert.rejects(fixture.packageRelease(), /Info\.plist disagrees with project\.yml for CFBundleShortVersionString, CFBundleVersion/);
+});
+
+test("mounted-app Gatekeeper failure preserves the previously published DMG and appcast", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  await assert.rejects(fixture.packageRelease(undefined, { ULB_TEST_FAIL_GATEKEEPER: "1" }), /Gatekeeper rejected/);
+  assert.deepEqual(await readFile(fixture.archive), fixture.archiveBytes);
+  assert.equal(await readFile(fixture.appcast, "utf8"), "original appcast");
+  assert.ok((await readdir(fixture.directory)).every((name) => !name.startsWith(".ulb-")));
+});
+
+test("generateAppcast verifies explicit signatures and writes release notes", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  const args = [
+    "--archive", fixture.archive, "--app", fixture.app, "--repo-dir", fixture.directory,
+    "--url", fixture.download, "--output", fixture.appcast, "--notes-html", "<p>Release notes.</p>",
+  ];
+  const run = (signature) => fixture.run("generate-appcast.mjs", [...args, "--ed-signature", signature]);
+  await assert.rejects(run("invalid"), /64-byte base64/);
+  await assert.rejects(run(VALID_ED_SIGNATURE), /Ed25519 signature.*SUPublicEDKey/);
+  assert.equal(await readFile(fixture.appcast, "utf8"), "original appcast");
+  await run(sign(null, fixture.archiveBytes, fixture.signingKey.privateKey).toString("base64"));
+  assert.match(await readFile(fixture.appcast, "utf8"), /<!\[CDATA\[<p>Release notes\.<\/p>\]\]>/);
+});
+
+test("generateAppcast rejects insecure URLs and appcast items reject malformed signatures", async () => {
+  const input = {
+    archivePath: "unused.dmg",
+    url: "http://example.com/unused.dmg",
+  };
+  await assert.rejects(generateAppcast(input), /https:\/\//);
+  assert.throws(() => buildAppcastItemXml({
+    version: "0.1.0",
+    build: "1",
+    minimumSystemVersion: "14.0",
+    downloadUrl: "https://example.com/app.dmg",
+    length: 100,
+    edSignature: "invalid",
+  }), /64-byte base64/);
 });
 
 test("package-macos helpers parse project.yml, check a release's feed, build xcodebuild args, and order Sparkle signing inside-out", async () => {

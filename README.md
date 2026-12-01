@@ -4,7 +4,7 @@
   <img src="docs/icon.png" alt="Universal Like Button icon" width="72" height="72">
 </p>
 
-Universal Like Button is a native macOS floating drag-and-drop reaction button and local browser archive. Drag images, videos, files, links, or text onto a reaction on your desktop, or react with native site controls on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest — everything is saved as ordinary files in Finder (`~/Universal Like Button` or any folder you choose), with no database, no account, and no lock-in.
+Universal Like Button is a native macOS floating drag-and-drop reaction button and local browser archive. Drag images, videos, files, links, or text onto a reaction on your desktop, or react with native site controls on X, Bluesky, Reddit, YouTube, GitHub, Pinterest, and Discord Web — everything is saved as ordinary files in Finder (`~/Universal Like Button` or any folder you choose), with no database, no account, and no lock-in.
 
 > **Interactive demo & walkthrough:** Try the live button, folder preview, and History in [docs/index.html](docs/index.html) ([hosted demo](https://fluffyrabbot.github.io/ulb/)) or watch the 35-second walkthrough video in [docs/demo.mp4](docs/demo.mp4).
 
@@ -15,7 +15,7 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
 - **Desktop drag-and-drop and clipboard capture:** Drop content onto up to nine reactions on the floating button (horizontal row or vertical column), press `⌃⌥⌘L` to save the clipboard under the first reaction, or use **Save Clipboard As** from the menu bar item.
 - **Folder-first storage:** Each reaction is a plain folder (`❤️ Love/<timestamp> <title>.<ext>`), links are `.webloc` on macOS (`.url` on Linux and Windows), text captures are `.txt`, and saved PNG/JPEG images also carry lossless embedded provenance chunks (`iTXt`/`COM`) so origin metadata survives cloud drives that strip extended attributes. Creating, renaming, or moving files and folders in Finder updates History automatically.
 - **Search, grouping, and keyboard Review:** Browse items in a responsive thumbnail grid or sortable list; group by sitting (30-minute session), day, week, month, site, or source application; press `Space` for Quick Look; or press `⌘R` for full-size Review triage (`1`–`9` to move or copy into a reaction, `Delete` to move to Trash, `⌘Z` to undo moves and restore from Trash).
-- **Six-site reaction archival:** Records reactions given with each site's own controls into dedicated external-reaction folders under *Given Elsewhere*, archiving media copies where available so deleted posts or closed accounts do not lose your copy:
+- **Seven-site reaction archival:** Records reactions given with each site's own controls into dedicated external-reaction folders under *Given Elsewhere*, archiving media copies where available so deleted posts or closed accounts do not lose your copy:
 
   | Site | Recorded gestures | Folder | Stored representation |
   | --- | --- | --- | --- |
@@ -25,6 +25,9 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
   | Pinterest | Quick Save (English UI) | `📍 Saved on Pinterest` | Pin image (or link fallback) |
   | YouTube | Video or Short like | `▶️ Liked on YouTube` | Link with video title and URL |
   | GitHub | Repository star | `🌟 Starred on GitHub` | Link with repository title and description |
+  | Discord Web | Opt-in trigger emoji (`🔖` by default) | `📎 Saved on Discord` | Message transcript, local attachment copies, or canonical message link |
+
+  Discord Web records only the configured trigger emoji. Direct Messages are excluded from reaction recording unless **Include Discord direct messages** is enabled.
 
   Un-reacting on a site moves its record to the Trash while leaving any copy you filed under your own button reactions untouched. Dragging one external reaction onto another in the sidebar groups them visually without merging folders on disk.
 - **Starting setups and shareable reaction sets:** Choose from seven non-destructive `ArchiveProfile` presets in Getting Started (`universal-like-button://profile/<id>`) or build a custom button from the 142-entry `ReactionRegistry` (`#set=<code>` / `universal-like-button://set/<code>`). Deep links only preview choices and never mutate your store until confirmed.
@@ -102,6 +105,8 @@ swift build -c release --product like-button-host --static-swift-stdlib
 "$(swift build -c release --show-bin-path)/like-button-host" install
 ```
 
+Linux release packaging requires Node.js alongside Swift and uses the same extension runtime file selection as the Chrome Web Store package.
+
 Cross-platform verification scripts:
 
 ```bash
@@ -146,7 +151,7 @@ claude mcp add universal-like-button -- \
 | `Sources/LikeButtonPageAssetsCommand` | `like-button-page-assets` CLI entry point. |
 | `Sources/LikeButtonMacOS` | macOS menu bar app, floating `ReactionPanel`, `HistoryWindow`, `Review` triage, `SettingsWindow`, `GettingStartedWindow`, `ReactionPicker`, in-process store switching, and `FSEventStream` watcher. |
 | `Application` | Xcode application target entry point wiring `SparkleUpdateDriver`, `Info.plist`, and `AppIcon`. |
-| `BrowserExtension` | Chromium Manifest V3 extension: service worker, pooled native host client, context menus, unified pointer capture bar (`captureDetectors.js` + `captureBar.js`), X syndication resolver, and six-site reaction watchers. |
+| `BrowserExtension` | Chromium Manifest V3 extension: service worker, pooled native host client, context menus, unified pointer capture bar (`captureDetectors.js` + `captureBar.js`), X syndication resolver, and seven-site reaction watchers. |
 | `docs` | Dependency-free interactive product demo and documentation site served directly from `docs/`. |
 | `Scripts` | Packaging, code-signing, appcast, icon/label import, and platform verification scripts (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
 | `Tests`, `BrowserExtensionTests`, `PageTests`, `TestSupport` | Swift unit/UI-rendering suites, Node + Playwright Chromium extension suites, 320px/desktop web page + text-fragment suites, and shared cross-language parity fixtures. |

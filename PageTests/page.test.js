@@ -560,7 +560,7 @@ for (const engine of engines) {
       assert.equal(await visualCard.getAttribute("aria-pressed"), "true");
       assert.equal(await page.locator("#profile-detail-title").textContent(), "Visual Reference Library");
       assert.equal(await page.locator("#profile-apply-app").getAttribute("href"), "universal-like-button://profile/visual-library");
-      assert.equal(await page.locator(".reaction-cell .symbol[data-symbol-style='icons'] svg").count(), 5);
+      assert.equal(await page.locator(".reaction-cell .symbol[data-symbol-style='icons'] svg").count(), 8);
       assert.equal(await page.locator(".history-grid.is-compact").count(), 1);
       await assertFitsWidth(page, width);
 
@@ -568,7 +568,7 @@ for (const engine of engines) {
       await aiCard.click();
       assert.equal(await page.locator("#profile-detail-title").textContent(), "Developer & AI Memory");
       assert.equal(await page.locator("#profile-apply-app").getAttribute("href"), "universal-like-button://profile/developer-memory");
-      assert.equal(await page.locator(".reaction-cell").count(), 4);
+      assert.equal(await page.locator(".reaction-cell").count(), 6);
       assert.equal(await page.locator(".history-list-row").count(), 3);
       assert.ok(!(await page.locator("#profile-detail-note").isHidden()));
       await assertFitsWidth(page, width);
@@ -577,7 +577,7 @@ for (const engine of engines) {
       await shoppingCard.click();
       assert.equal(await page.locator("#profile-detail-title").textContent(), "Shopping & Wishlists");
       assert.equal(await page.locator("#profile-apply-app").getAttribute("href"), "universal-like-button://profile/shopping-wishlists");
-      assert.equal(await page.locator(".reaction-cell .symbol[data-symbol-style='icons'] svg").count(), 5);
+      assert.equal(await page.locator(".reaction-cell .symbol[data-symbol-style='icons'] svg").count(), 8);
       assert.ok(await page.locator("#profile-detail-note").isHidden());
       await assertFitsWidth(page, width);
 

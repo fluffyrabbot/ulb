@@ -2,6 +2,8 @@
 // items that are files, named by the application's rules. It lives in the page's memory
 // only; nothing is sent anywhere and nothing is kept after the page is closed.
 
+import { reactionRegistry } from "./reactionRegistry.js";
+
 export const MAXIMUM_REACTION_COUNT = 9;
 export const MAXIMUM_REACTION_TITLE_LENGTH = 40;
 export const MAXIMUM_ITEM_TITLE_LENGTH = 80;
@@ -31,6 +33,13 @@ export const STANDARD_REACTIONS = [
   { id: "bookmark", emoji: "🔖", title: "Read Later", icon: { name: "bookmark", tint: "orange" } },
   { id: "laugh", emoji: "😂", title: "Funny", icon: { name: "mood-happy", tint: "yellow" } },
 ];
+
+const registryByIdentifier = new Map(reactionRegistry.map(([, emoji, title]) => {
+  const standard = STANDARD_REACTIONS.find((reaction) => isSameTitle(reaction.title, title));
+  const id = standard?.id ?? (title.normalize("NFC").toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-|-$/g, "") || "reaction");
+  return [id, { emoji, title }];
+}));
 
 /** The symbols the page offers for a reaction: an emoji and the icon the application draws for it. */
 export const SYMBOL_CHOICES = [
@@ -392,18 +401,40 @@ export class DemonstrationStore {
 
   /** Applies a starting setup profile to the demonstration store. */
   applyProfile(profile) {
-    this.reactions = profile.reactions.map((reaction) => ({ ...reaction, icon: { ...reaction.icon } }));
+    const matches = (reaction, entry) => reaction.id === entry.id || isSameTitle(reaction.title, entry.title);
+    const held = new Map();
+    const holding = new Set();
+    for (const entry of profile.reactions) {
+      const candidates = this.reactions.filter((reaction) => !holding.has(reaction.id));
+      const reaction = candidates.find((candidate) => candidate.id === entry.id) ??
+        candidates.find((candidate) => matches(candidate, entry));
+      if (!reaction) continue;
+      held.set(entry.id, reaction);
+      holding.add(reaction.id);
+    }
+    const populated = new Set(this.items.map((item) => item.reactionId));
+    const remaining = this.reactions.filter((reaction) => {
+      const entry = registryByIdentifier.get(reaction.id);
+      const isRegistryReaction = entry && entry.emoji === reaction.emoji && isSameTitle(entry.title, reaction.title);
+      return holding.has(reaction.id) || populated.has(reaction.id) || !isRegistryReaction;
+    });
+    let room = MAXIMUM_REACTION_COUNT - remaining.length;
+    const ordered = [];
+    for (const entry of profile.reactions) {
+      const existing = held.get(entry.id);
+      if (existing) ordered.push(existing);
+      else if (room > 0 && !remaining.some((reaction) => matches(reaction, entry))) {
+        ordered.push({ ...entry, icon: { ...entry.icon } });
+        room -= 1;
+      }
+    }
+    ordered.push(...remaining.filter((reaction) => !holding.has(reaction.id)));
+    if (profile.reactions.length && ordered.length) this.reactions = ordered;
     this.symbolStyle = profile.symbolStyle;
     this.historyLayout = profile.historyLayout;
     this.historyDensity = profile.historyDensity;
     this.buttonOrientation = profile.buttonOrientation;
     this.activeProfileId = profile.id;
-    const fallbackId = this.reactions[0]?.id ?? null;
-    if (fallbackId) {
-      for (const item of this.items) {
-        if (!this.reaction(item.reactionId)) item.reactionId = fallbackId;
-      }
-    }
     this.announce({ type: "profile-applied", profile });
   }
 

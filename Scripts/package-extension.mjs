@@ -142,7 +142,8 @@ export function validateArchiveEntries(entries, storeManifest) {
   return [...files].sort();
 }
 
-async function copyExtensionFiles(sourceDirectory, destinationDirectory) {
+/** Copies runtime assets without modifying the unpacked manifest. */
+export async function copyExtensionFiles(sourceDirectory, destinationDirectory) {
   for (const entry of await readdir(sourceDirectory, { withFileTypes: true })) {
     if (entry.name.startsWith(".") || entry.name === "__MACOSX") continue;
     const sourcePath = path.join(sourceDirectory, entry.name);

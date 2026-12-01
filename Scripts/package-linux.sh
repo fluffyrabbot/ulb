@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Run on Linux with Swift, or inside the Swift container used by verify-linux.sh.
+# Run on Linux with Node.js and Swift, or supply a prebuilt release products directory.
 set -eu
 
 [ "$(uname -s)" = Linux ] || { echo "Build the Linux package on Linux." >&2; exit 1; }
@@ -13,13 +13,22 @@ output=$(cd "$output" && pwd)
 stage=$(mktemp -d "$output/.package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-swift build -c release --product like-button-host --static-swift-stdlib --scratch-path "$scratch"
-products=$(swift build -c release --show-bin-path --scratch-path "$scratch")
-version=$(sed -n 's/^[[:space:]]*CFBundleShortVersionString: "\([^"]*\)".*/\1/p' project.yml)
-test -n "$version"
+version=$(node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { readFile } from "node:fs/promises";
+    import { parseProjectSetting } from "./Scripts/lib/projectMetadata.mjs";
+    const version = parseProjectSetting(await readFile("project.yml", "utf8"), "CFBundleShortVersionString");
+    assert.match(version ?? "", /^[0-9]+(\.[0-9]+)*$/, "Invalid project version");
+    console.log(version);
+')
+products=${LIKE_BUTTON_RELEASE_PRODUCTS_DIRECTORY:-}
+if [ -z "$products" ]; then
+    swift build -c release --product like-button-host --static-swift-stdlib --scratch-path "$scratch"
+    products=$(swift build -c release --show-bin-path --scratch-path "$scratch")
+fi
 archive="universal-like-button-$version-linux-$(uname -m).tar.gz"
 package="$stage/universal-like-button"
-mkdir -p "$package/BrowserExtension/icons"
+mkdir -p "$package/BrowserExtension"
 install -m 755 "$products/like-button-host" "$package/like-button-host"
 strip --strip-debug "$package/like-button-host"
 set -- "$products"/UniversalLikeButton_LikeButtonCore.*/TablerIcons
@@ -34,8 +43,10 @@ done
 cp -R "$(dirname "$1")" "$package/"
 
 # Keep the unpacked manifest's public key so the installed host recognises its ID.
-cp BrowserExtension/*.js BrowserExtension/*.html BrowserExtension/*.css BrowserExtension/manifest.json "$package/BrowserExtension/"
-cp BrowserExtension/icons/*.png "$package/BrowserExtension/icons/"
+node --input-type=module -e '
+    import { copyExtensionFiles } from "./Scripts/package-extension.mjs";
+    await copyExtensionFiles("BrowserExtension", process.argv[1]);
+' "$package/BrowserExtension"
 cp README.md "$package/"
 tar -czf "$stage/$archive" -C "$stage" universal-like-button
 mv "$stage/$archive" "$output/$archive"

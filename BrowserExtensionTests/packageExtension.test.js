@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { cp, symlink, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, symlink, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { shouldReload } from "../BrowserExtension/updateCheck.js";
 import {
   CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH,
+  copyExtensionFiles,
   packageExtension,
   referencedManifestFiles,
   stripKeyForStore,
@@ -85,8 +86,31 @@ test("packageExtension produces a clean archive at root with no key, dotfiles, o
     assert.equal(archivedFiles.includes("private.pem"), false);
     assert.equal(archivedFiles.includes("extra.test.js"), false);
     assert.equal(archivedFiles.includes("updateCheck.js"), true);
+    assert.ok(archivedFiles.includes("LICENSE"));
   } finally {
     await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("unpacked packaging preserves the manifest key, license and nested runtime assets", async (context) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "ulb-unpacked-package-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const source = path.join(directory, "source");
+  const output = path.join(directory, "output");
+  await mkdir(path.join(source, "nested"), { recursive: true });
+  await mkdir(output);
+  const manifest = await readManifest();
+  await writeFile(path.join(source, "manifest.json"), JSON.stringify(manifest));
+  await writeFile(path.join(source, "LICENSE"), "MIT");
+  for (const name of ["runtime.js", ".hidden", "fixture.test.js", "private.pem"]) {
+    await writeFile(path.join(source, "nested", name), name);
+  }
+  await copyExtensionFiles(source, output);
+  assert.deepEqual(JSON.parse(await readFile(path.join(output, "manifest.json"), "utf8")), manifest);
+  assert.equal(await readFile(path.join(output, "LICENSE"), "utf8"), "MIT");
+  assert.equal(await readFile(path.join(output, "nested", "runtime.js"), "utf8"), "runtime.js");
+  for (const name of [".hidden", "fixture.test.js", "private.pem"]) {
+    await assert.rejects(readFile(path.join(output, "nested", name)), { code: "ENOENT" });
   }
 });
 

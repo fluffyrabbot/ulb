@@ -3,9 +3,13 @@
 // says of the application, and whether an address or a key of an update is well formed.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export const REPOSITORY_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -14,7 +18,7 @@ const YAML_SCALAR_VALUE = String.raw`(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#"'][^#
 
 /** Reads the raw scalar value for `key` from `projectYamlText`, or `undefined` when absent. */
 export function parseProjectSetting(projectYamlText, key) {
-  const match = new RegExp(`${key}:[ \\t]*${YAML_SCALAR_VALUE}`, "m").exec(projectYamlText);
+  const match = new RegExp(`^[ \\t]*${key}:[ \\t]*${YAML_SCALAR_VALUE}`, "m").exec(projectYamlText);
   return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
 }
 
@@ -55,6 +59,26 @@ export function parseProjectMetadata(projectYamlText) {
 export async function readProjectMetadata(repositoryDirectory = REPOSITORY_DIRECTORY) {
   const projectYaml = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
   return parseProjectMetadata(projectYaml);
+}
+
+/** Reads release metadata from the built bundle and rejects an out-of-date build. */
+export async function readBuiltAppMetadata(appPath, projectMetadata) {
+  const plist = path.join(appPath, "Contents", "Info.plist");
+  const fields = [
+    ["version", "CFBundleShortVersionString"],
+    ["build", "CFBundleVersion"],
+    ["bundleIdentifier", "CFBundleIdentifier"],
+    ["minimumSystemVersion", "LSMinimumSystemVersion"],
+    ["sparklePublicEdKey", "SUPublicEDKey"],
+  ];
+  const entries = await Promise.all(fields.map(async ([field, key]) => {
+    const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plist]);
+    return [field, key, stdout.trim()];
+  }));
+  const mismatches = entries.filter(([field, , value]) => value !== projectMetadata[field]);
+  assert.ok(mismatches.length === 0,
+    `Built application's Info.plist disagrees with project.yml for ${mismatches.map(([, key]) => key).join(", ")}; rebuild the application`);
+  return Object.fromEntries(entries.map(([field, , value]) => [field, value]));
 }
 
 /** Reads `project.yml` from `repositoryDirectory` and reports whether `ULB_LICENSE_PUBLIC_KEY` is defined. */
