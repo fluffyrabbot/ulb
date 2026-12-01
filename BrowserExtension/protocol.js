@@ -106,7 +106,10 @@ export const CAPTURE_BAR_SAVE_MESSAGE_TYPE = "capture-bar-save";
 export const CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE = "capture-bar-hide-host";
 export const CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE = "capture-bar-open-keyboard";
 export const OPEN_CAPTURE_BAR_COMMAND = "open-capture-bar";
-export const CAPTURE_BAR_INJECTION_FILES = ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"];
+export const CAPTURE_BAR_SCRIPTS = Object.freeze([
+  "siteScriptCommon.js", "captureDOM.js", "captureText.js", "captureProduct.js", "captureReading.js",
+  "captureDetectors.js", "captureBar.js",
+]);
 
 /**
  * Every context menu item to create for the given reactions, parents before their
@@ -299,7 +302,7 @@ export function captureBarScript(manifest) {
     id: CAPTURE_BAR_SCRIPT_IDENTIFIER,
     matches: ALL_SITES,
     excludeMatches: bundledSiteMatches(manifest),
-    js: [...CAPTURE_BAR_INJECTION_FILES],
+    js: [...CAPTURE_BAR_SCRIPTS],
     runAt: "document_idle",
   };
 }
@@ -888,7 +891,7 @@ export async function sendToHost(api, request) {
     }
     return { ok: false, outcomeUnknown: true, error: UNUSABLE_HOST_REPLY };
   } catch (error) {
-    if (error instanceof HostTimeoutError) return { ok: false, outcomeUnknown: true, error: HOST_TIMEOUT_MESSAGE };
+    if (error instanceof HostTimeoutError) return { ok: false, outcomeUnknown: error.outcomeUnknown, error: HOST_TIMEOUT_MESSAGE };
     const detail = diagnosticDetail(error);
     return {
       ok: false,

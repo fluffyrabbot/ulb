@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
-import { EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
+import { CAPTURE_BAR_SCRIPTS, EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
 import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle, standIn } from "./reactionStandIn.js";
 import {
   chromiumExecutable,
@@ -710,7 +710,7 @@ test("every external reaction the extension knows is watched for by the script o
     const reactionsIndex = entry.js.findIndex((file) => /Reactions\.js$/.test(file));
     assert.ok(watcher >= 0 && reactionsIndex > watcher, "the shared watcher is loaded before the site's own script");
     for (const between of entry.js.slice(watcher + 1, reactionsIndex)) assert.match(between, /Labels\.js$/);
-    assert.deepEqual(entry.js.slice(reactionsIndex + 1), ["captureDetectors.js", "captureBar.js"]);
+    assert.deepEqual(entry.js.slice(reactionsIndex + 1), CAPTURE_BAR_SCRIPTS.slice(1));
     const reactionsFile = entry.js[reactionsIndex];
     const script = await readFile(path.join(extensionDirectory, reactionsFile), "utf8");
     for (const [, identifier] of script.matchAll(/"([a-z]+-[a-z]+)"/g)) {

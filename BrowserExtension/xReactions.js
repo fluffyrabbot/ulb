@@ -93,11 +93,16 @@
     return media;
   }
 
+  function postAddress(path) {
+    return path ? `https://x.com${path}` : null;
+  }
+
   function extractPost(post) {
     const path = post ? pathOfPost(post) : pagePostPath();
-    if (!path) return null;
+    const address = postAddress(path);
+    if (!address) return null;
     return {
-      address: `https://x.com${path}`,
+      address,
       // A post shown alone, outside any list, is the one the page is titled for.
       title: post ? titleOfPost(post, path) : collapsed(document.title.replace(/ \/ X$/, "")),
       scope: post ?? null,
@@ -141,12 +146,14 @@
     // Each post in a list, and the one a post's page is of, is an `article`.
     posts: {
       selector: POST,
-      addressOf(post) {
-        const path = pathOfPost(post);
-        return path ? `https://x.com${path}` : null;
-      },
+      addressOf: (post) => postAddress(pathOfPost(post)),
+      identityAttributes: ["href"],
     },
     gestures,
+    subjectIdentityOf(control) {
+      const scope = control.closest(POST);
+      return { scope, address: postAddress(scope ? pathOfPost(scope) : pagePostPath()) };
+    },
     subjectOf: (control) => extractPost(control.closest(POST)),
     // X's keys act on the post that has the keyboard's attention: L likes it, B bookmarks it.
     keyScope: () => document.activeElement?.closest?.(POST),

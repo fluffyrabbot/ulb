@@ -271,3 +271,96 @@ test("saves and recorded reactions may fetch media and so wait longer than other
   assert.equal(answerTimeLimit("record-external-reaction"), 60_000);
   for (const action of ["list-reactions", "count-seen", "note-copy", "set-recording"]) assert.equal(answerTimeLimit(action), 20_000);
 });
+
+test("a fast timeout retires its port while a concurrent save completes on its own deadline", async (context) => {
+  const pending = new Map();
+  const { api, ports } = makeFakeAPI([
+    (_port, request, { reply }) => pending.set(request.id, (id = request.requestId) => reply({ ok: true, id: request.id, requestId: id })),
+    (_port, request, { reply }) => reply({ ok: true, id: request.id, requestId: request.requestId }),
+  ]);
+  const client = createHostClient(api, "host.example", { timeLimit: (action) => action === "save" ? 1000 : 20 });
+  context.after(() => client.disconnect());
+  const save = client.send({ action: "save", id: "save" });
+  const list = client.send({ action: "list-reactions", id: "stalled" });
+  await assert.rejects(list, HostTimeoutError);
+  assert.equal(ports[0].disconnectedByClient, false);
+  assert.deepEqual(await client.send({ action: "list-reactions", id: "fresh" }), { ok: true, id: "fresh" });
+  assert.equal(ports.length, 2);
+  pending.get("stalled")();
+  pending.get("save")();
+  assert.deepEqual(await save, { ok: true, id: "save" });
+  assert.equal(ports[0].disconnectedByClient, true);
+});
+
+test("the shared one-shot client bounds concurrent media and admits fast work past that queue", async (context) => {
+  const pending = new Map();
+  const api = {
+    runtime: {
+      sendNativeMessage(_host, request) {
+        const answer = Promise.withResolvers();
+        pending.set(request.id, answer.resolve);
+        return answer.promise;
+      },
+    },
+  };
+  context.after(() => disconnectHost(api));
+  const send = (action, id) => sendViaHostClient(api, "host.example", { action, id });
+  const media = Array.from({ length: 5 }, (_, index) => send(index % 2 ? "save" : "record-external-reaction", index));
+  const list = send("list-reactions", "fast");
+  assert.deepEqual([...pending.keys()], [0, 1, 2, 3, "fast"]);
+  pending.get("fast")({ ok: true });
+  await list;
+  assert.equal(pending.has(4), false);
+  pending.get(1)({ ok: true });
+  await media[1];
+  assert.equal(pending.has(4), true);
+  for (const resolve of pending.values()) resolve({ ok: true });
+  await Promise.all(media);
+});
+
+test("an uncorrelated multiplexed reply cannot answer either request", async (context) => {
+  const pending = new Map();
+  const { api } = makeFakeAPI([
+    (_port, request, { reply }) => pending.set(request.id, { request, reply }),
+  ]);
+  const client = createHostClient(api, "host.example");
+  context.after(() => client.disconnect());
+  const first = client.send({ action: "save", id: "save" });
+  const second = client.send({ action: "list-reactions", id: "list" });
+  pending.get("list").reply({ ok: true, id: "ambiguous" });
+  for (const id of ["list", "save"]) {
+    const { request, reply } = pending.get(id);
+    reply({ ok: true, id, requestId: request.requestId });
+    if (id === "list") reply({ ok: true, id: "ambiguous after overlap" });
+  }
+  assert.deepEqual(await Promise.all([first, second]), [{ ok: true, id: "save" }, { ok: true, id: "list" }]);
+
+  const single = client.send({ action: "list-reactions", id: "single" });
+  pending.get("single").reply({ ok: true, id: "legacy single-flight" });
+  assert.deepEqual(await single, { ok: true, id: "legacy single-flight" });
+});
+
+test("a timed-out one-shot call keeps its slot until the native call settles", async (context) => {
+  const held = Promise.withResolvers();
+  const sent = [];
+  const client = createHostClient({
+    runtime: {
+      sendNativeMessage(_host, request) {
+        sent.push(request.id);
+        return request.id === "held" ? held.promise : Promise.resolve({ ok: true });
+      },
+    },
+  }, "host.example", { maxConcurrentMedia: 1, timeLimit: () => 20 });
+  context.after(() => client.disconnect());
+
+  const heldSave = client.send({ action: "save", id: "held" });
+  const queuedSave = client.send({ action: "save", id: "queued" });
+  await Promise.all([
+    assert.rejects(heldSave, { name: "HostTimeoutError", outcomeUnknown: true }),
+    assert.rejects(queuedSave, { name: "HostTimeoutError", outcomeUnknown: false }),
+  ]);
+  assert.deepEqual(sent, ["held"]);
+  held.resolve({ ok: true });
+  assert.deepEqual(await client.send({ action: "save", id: "fresh" }), { ok: true });
+  assert.deepEqual(sent, ["held", "fresh"]);
+});

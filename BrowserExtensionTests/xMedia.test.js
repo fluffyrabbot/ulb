@@ -17,7 +17,7 @@ import {
   syndicationAddress,
   videoAddressFromPost,
 } from "../BrowserExtension/xMedia.js";
-import { saveRequestForMedia } from "../BrowserExtension/protocol.js";
+import { CAPTURE_BAR_SCRIPTS, saveRequestForMedia } from "../BrowserExtension/protocol.js";
 import { extensionDirectory, readManifest } from "./support.js";
 
 const thumbnail = "https://pbs.twimg.com/ext_tw_video_thumb/1585341912877146112/pu/img/DwJ7wlGIe9iryk6N.jpg";
@@ -203,7 +203,7 @@ test("the manifest bundles the pointer capture bar on all seven supported sites 
   assert.equal(manifest.host_permissions[0], "https://cdn.syndication.twimg.com/*");
   const withBar = manifest.content_scripts.filter((script) => script.js.includes("captureBar.js"));
   assert.equal(withBar.length, 7);
-  assert.deepEqual(withBar[0].js, ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "captureDetectors.js", "captureBar.js"]);
+  assert.deepEqual(withBar[0].js, ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)]);
   for (const pattern of withBar[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }

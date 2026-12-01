@@ -8,6 +8,7 @@ import vm from "node:vm";
 import { setImmediate } from "node:timers/promises";
 
 import {
+  CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
   CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
   CAPTURE_BAR_SAVE_MESSAGE_TYPE,
@@ -88,7 +89,7 @@ test("siteScriptCommon URL and text helpers handle valid and invalid inputs with
 
 test("srcset filtering bounds its work and chooses the greatest valid web candidate", async () => {
   const context = vm.createContext({ URL, document: { baseURI: "https://example.org/post" } });
-  for (const file of ["siteScriptCommon.js", "captureDetectors.js"]) {
+  for (const file of CAPTURE_BAR_SCRIPTS.slice(0, -1)) {
     vm.runInContext(await readFile(path.join(extensionDirectory, file), "utf8"), context);
   }
   const detect = context.universalLikeButtonCaptureDetectors.bestImageAddress;
@@ -115,7 +116,7 @@ test("synthetic clipboard and context menu events and foreign keyboard messages 
       onMessage: { addListener: listener => listeners.set("message", listener) },
     } },
   });
-  for (const file of ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js", "pageCopy.js"]) {
+  for (const file of [...CAPTURE_BAR_SCRIPTS, "pageCopy.js"]) {
     vm.runInContext(await readFile(path.join(extensionDirectory, file), "utf8"), context);
   }
   await setImmediate();
@@ -138,7 +139,7 @@ test("a bar put into the page by another extension version retires the bar it fi
     document: { contentType: "text/html", addEventListener() {} },
     chrome: { storage: { local: { get: async () => ({ allSitesAccessGranted: true }) } }, runtime: { id: "extension", getManifest: () => ({ version }), sendMessage() {}, onMessage: { addListener() {} } } },
   });
-  const scripts = await Promise.all(["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]
+  const scripts = await Promise.all(CAPTURE_BAR_SCRIPTS
     .map(file => readFile(path.join(extensionDirectory, file), "utf8")));
   const inject = () => scripts.forEach(source => vm.runInContext(source, context));
 

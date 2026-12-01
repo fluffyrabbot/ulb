@@ -100,11 +100,16 @@
     return media;
   }
 
+  function postAddress(path) {
+    return path ? `https://bsky.app${path}` : null;
+  }
+
   function extractPost(post) {
     const path = post ? pathOfPost(post) : null;
-    if (!path) return null;
+    const address = postAddress(path);
+    if (!address) return null;
     return {
-      address: `https://bsky.app${path}`,
+      address,
       title: titleOfPost(post, path.split("/")[2]),
       scope: post,
       media: mediaOfPost(post),
@@ -139,12 +144,14 @@
     identifier: "bluesky",
     posts: {
       selector: POST,
-      addressOf(post) {
-        const path = pathOfPost(post);
-        return path ? `https://bsky.app${path}` : null;
-      },
+      addressOf: (post) => postAddress(pathOfPost(post)),
+      identityAttributes: ["href", "data-testid"],
     },
     gestures,
+    subjectIdentityOf(control) {
+      const scope = control.closest(POST);
+      return { scope, address: postAddress(scope ? pathOfPost(scope) : null) };
+    },
     subjectOf: (control) => extractPost(control.closest(POST)),
   });
 })();

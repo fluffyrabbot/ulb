@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
 import {
+  CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_AVAILABILITY_PRESETS,
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SCRIPT_IDENTIFIER,
@@ -201,7 +202,7 @@ test("with every site allowed, the capture bar script is registered on all sites
     CAPTURE_BAR_SCRIPT_IDENTIFIER,
   );
   assert.deepEqual(script.matches, ["http://*/*", "https://*/*"]);
-  assert.deepEqual(script.js, ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]);
+  assert.deepEqual(script.js, CAPTURE_BAR_SCRIPTS);
   for (const hostPattern of [
     "https://x.com/*",
     "https://bsky.app/*",

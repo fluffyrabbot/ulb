@@ -10,6 +10,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 import {
+  CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_AVAILABILITIES,
   CAPTURE_BAR_AVAILABILITY_PRESETS,
   CAPTURE_BAR_DEFAULTS,
@@ -307,7 +308,7 @@ test("siteScriptCommon.js constants match protocol.js, shared capture bar contra
   assert.ok(manifest.content_scripts.length >= 6);
   for (const script of manifest.content_scripts) {
     assert.equal(script.js[0], "siteScriptCommon.js", "every content_scripts entry must load siteScriptCommon.js first");
-    assert.deepEqual(script.js.slice(-2), ["captureDetectors.js", "captureBar.js"], "every bundled site must load captureDetectors.js then captureBar.js");
+    assert.deepEqual(script.js.slice(1 - CAPTURE_BAR_SCRIPTS.length), CAPTURE_BAR_SCRIPTS.slice(1), "every bundled site must load the ordered capture scripts");
     for (const file of script.js) {
       await access(path.join(repositoryDirectory, "BrowserExtension", file));
     }

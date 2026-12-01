@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A short-lived pooled native messaging client shared across extension requests.
-// Lazily opens one `connectNative` port, multiplexes concurrent requests over it using
-// per-request `requestId` correlation (with dedicated fast/media concurrency budgets so
-// slow media downloads never head-of-line block control requests), closes the port after
-// an idle period, and automatically retries once on a fresh port if a reused port drops
-// during an idempotent request (or synchronous send failure).
+// Shared admission and deadlines for pooled ports and one-shot native messages.
 
 const IDLE_DISCONNECT_MS = 15_000;
 const MAXIMUM_IN_FLIGHT = 8;
@@ -25,9 +20,10 @@ export function answerTimeLimit(action) {
 
 /** The failure of a request the application did not answer within its time limit. */
 export class HostTimeoutError extends Error {
-  constructor(action) {
+  constructor(action, outcomeUnknown = true) {
     super(`The application did not answer ${action} in time.`);
     this.name = "HostTimeoutError";
+    this.outcomeUnknown = outcomeUnknown;
   }
 }
 
@@ -55,7 +51,124 @@ function stripRequestId(reply) {
   return cleaned;
 }
 
-/** Creates a pooled multiplexed native messaging client over `api.runtime.connectNative`. */
+function usableReply(reply) {
+  return reply && !Array.isArray(reply) && typeof reply.ok === "boolean"
+    ? stripRequestId(reply)
+    : { ok: false, error: "The application sent no usable reply." };
+}
+
+function createPortTransport(runtime, hostName, idleTimeoutMs, pump) {
+  const ports = new Set();
+  let current = null;
+  let nextRequestId = 1;
+
+  function close(connection) {
+    if (current === connection) current = null;
+    ports.delete(connection);
+    clearTimeout(connection.idleTimer);
+    const { port, onMessage, onDisconnect } = connection;
+    port.onMessage.removeListener(onMessage);
+    port.onDisconnect.removeListener(onDisconnect);
+    port.disconnect();
+  }
+
+  function closeWhenIdle(connection) {
+    if (connection.pending.size > 0) return;
+    if (current !== connection || connection.lostReply) close(connection);
+    else if (idleTimeoutMs >= 0 && Number.isFinite(idleTimeoutMs)) {
+      connection.idleTimer = setTimeout(() => close(connection), idleTimeoutMs);
+    }
+  }
+
+  function lostConnection(connection, error, unsent) {
+    const { pending, used } = connection;
+    const failQueue = !used && current === connection && !unsent;
+    close(connection);
+    const failures = [...pending.values()].map((complete) => ({
+      complete,
+      outcome: { error, retry: used && (complete === unsent ? "unsent" : "idempotent"), failQueue },
+    }));
+    pending.clear();
+    // Settle all requests from this port before the coordinator dispatches again.
+    failures.forEach(({ complete, outcome }) => complete(outcome, false));
+    pump();
+  }
+
+  function open() {
+    const port = runtime.connectNative(hostName);
+    const pending = new Map();
+    const connection = {
+      port, pending, used: false, idleTimer: null, multiplexed: false, lostReply: false, onMessage, onDisconnect,
+    };
+
+    function onMessage(reply) {
+      const hasId = reply && typeof reply === "object" && "requestId" in reply;
+      // An ID-less frame could belong to any request in an overlapping batch,
+      // including a timed-out request whose answer may still arrive later.
+      const singleFlight = pending.size === 1 && !connection.multiplexed && !connection.lostReply;
+      const id = hasId ? reply.requestId : singleFlight ? pending.keys().next().value : null;
+      const complete = pending.get(id);
+      if (!complete) return;
+      pending.delete(id);
+      connection.used = true;
+      if (pending.size === 0) connection.multiplexed = false;
+      closeWhenIdle(connection);
+      complete({ reply: usableReply(reply) });
+    }
+
+    function onDisconnect(disconnectedPort) {
+      const reason = disconnectedPort?.error?.message ?? port.error?.message ??
+        runtime.lastError?.message ?? "Native host has exited.";
+      lostConnection(connection, new Error(reason));
+    }
+
+    port.onMessage.addListener(onMessage);
+    port.onDisconnect.addListener(onDisconnect);
+    ports.add(connection);
+    current = connection;
+    return connection;
+  }
+
+  return {
+    dispatch(request, complete) {
+      const connection = current ?? open();
+      clearTimeout(connection.idleTimer);
+      const id = `r${nextRequestId++}`;
+      connection.pending.set(id, complete);
+      if (connection.pending.size > 1) connection.multiplexed = true;
+      try {
+        connection.port.postMessage({ ...request, requestId: id });
+      } catch (error) {
+        lostConnection(connection, error, complete);
+      }
+      return (isMedia) => {
+        connection.pending.delete(id);
+        connection.lostReply = true;
+        if (current === connection && (!isMedia || connection.pending.size === 0)) current = null;
+        closeWhenIdle(connection);
+      };
+    },
+    disconnect() {
+      for (const connection of ports) close(connection);
+    },
+  };
+}
+
+function createOneShotTransport(runtime, hostName) {
+  return {
+    dispatch(request, complete) {
+      Promise.resolve(runtime.sendNativeMessage(hostName, request)).then(
+        (reply) => complete({ reply: usableReply(reply) }),
+        (error) => complete({ error }),
+      );
+      // One-shot calls cannot be cancelled. Keep their admission slots until they settle.
+      return null;
+    },
+    disconnect() {},
+  };
+}
+
+/** Coordinates request admission, deadlines, and retries for either native transport. */
 export function createHostClient(
   api,
   hostName,
@@ -66,252 +179,118 @@ export function createHostClient(
     maxConcurrentMedia = MAXIMUM_CONCURRENT_MEDIA,
   } = {},
 ) {
-  let port = null;
-  let portUsed = false;
-  let idleTimer = null;
-  let nextRequestId = 1;
-  const inFlight = new Map();
-  let mediaInFlight = 0;
+  const runtime = api.runtime;
+  const transport = typeof runtime.connectNative === "function"
+    ? createPortTransport(runtime, hostName, idleTimeoutMs, pump)
+    : createOneShotTransport(runtime, hostName);
+  const active = new Set();
   const queue = [];
+  let mediaInFlight = 0;
+  let pumping = false;
 
-  function clearIdleTimer() {
-    if (idleTimer !== null) {
-      clearTimeout(idleTimer);
-      idleTimer = null;
-    }
+  function release(entry) {
+    active.delete(entry);
+    if (entry.isMedia) mediaInFlight--;
+    entry.expireTransport = null;
   }
 
-  function scheduleIdleDisconnect() {
-    clearIdleTimer();
-    if (!port || inFlight.size > 0 || queue.length > 0) return;
-    if (!(idleTimeoutMs >= 0 && Number.isFinite(idleTimeoutMs))) return;
-    idleTimer = setTimeout(() => {
-      idleTimer = null;
-      if (inFlight.size === 0 && queue.length === 0) closePort();
-    }, idleTimeoutMs);
-  }
-
-  function closePort() {
-    clearIdleTimer();
-    if (!port) return;
-    const current = port;
-    port = null;
-    portUsed = false;
-    try {
-      current.onMessage?.removeListener?.(onMessage);
-      current.onDisconnect?.removeListener?.(onDisconnect);
-      current.disconnect?.();
-    } catch {
-      // The browser may have already closed the port.
-    }
-  }
-
-  function removeFromInFlight(requestId) {
-    const entry = inFlight.get(requestId);
-    if (!entry) return null;
-    inFlight.delete(requestId);
+  function reject(entry, error) {
     clearTimeout(entry.timer);
-    if (entry.isMedia) mediaInFlight = Math.max(0, mediaInFlight - 1);
-    return entry;
+    entry.reject(error);
   }
 
-  function takeOldestInFlight() {
-    const first = inFlight.entries().next();
-    if (first.done) return null;
-    return removeFromInFlight(first.value[0]);
+  function rejectQueue(error) {
+    for (const entry of queue.splice(0)) reject(entry, error);
   }
 
-  function onMessage(reply) {
-    if (inFlight.size === 0) return;
-    let entry = null;
-    if (reply && typeof reply === "object" && !Array.isArray(reply) && typeof reply.requestId === "string") {
-      entry = removeFromInFlight(reply.requestId);
-      if (!entry) return; // Late reply for a timed-out or cancelled request.
+  function expire(entry) {
+    entry.expired = true;
+    if (active.has(entry)) {
+      if (entry.expireTransport) {
+        entry.expireTransport(entry.isMedia);
+        release(entry);
+      }
     } else {
-      entry = takeOldestInFlight();
-      if (!entry) return;
+      const index = queue.indexOf(entry);
+      if (index >= 0) queue.splice(index, 1);
     }
-    portUsed = true;
-    const cleaned = stripRequestId(reply);
-    if (cleaned && !Array.isArray(cleaned) && typeof cleaned.ok === "boolean") {
-      entry.resolve(cleaned);
-    } else {
-      entry.resolve({ ok: false, error: "The application sent no usable reply." });
-    }
+    entry.reject(new HostTimeoutError(entry.request.action, entry.attempted === true));
     pump();
   }
 
-  function onDisconnect(disconnectedPort) {
-    if (port && disconnectedPort && disconnectedPort !== port) return;
-    const currentPort = port;
-    const wasReused = portUsed;
-    const reason =
-      disconnectedPort?.error?.message ??
-      currentPort?.error?.message ??
-      api?.runtime?.lastError?.message ??
-      "Native host has exited.";
-    closePort();
-
-    const activeEntries = [...inFlight.values()];
-    inFlight.clear();
-    mediaInFlight = 0;
-
-    const retryable = [];
-    for (const entry of activeEntries) {
-      clearTimeout(entry.timer);
-      const canRetry = wasReused && !entry.retried && IDEMPOTENT_ACTIONS.has(entry.request?.action);
-      if (canRetry) {
-        entry.retried = true;
-        retryable.push(entry);
-      } else {
-        entry.reject(new Error(reason));
+  function start(entry) {
+    entry.attempted = true;
+    active.add(entry);
+    if (entry.isMedia) mediaInFlight++;
+    function complete(outcome, dispatchNext = true) {
+      if (active.has(entry)) {
+        release(entry);
+        if (!entry.expired) {
+          const { error, reply, retry, failQueue } = outcome;
+          if (failQueue) rejectQueue(error);
+          if (retry && !entry.retried && (retry === "unsent" || IDEMPOTENT_ACTIONS.has(entry.request.action))) {
+            entry.retried = true;
+            queue.unshift(entry);
+          } else if ("error" in outcome) {
+            reject(entry, error);
+          } else {
+            clearTimeout(entry.timer);
+            entry.resolve(reply);
+          }
+        }
       }
+      if (dispatchNext) pump();
     }
 
-    if (!wasReused) {
-      while (queue.length > 0) queue.shift().reject(new Error(reason));
-      return;
+    try {
+      const expireTransport = transport.dispatch(entry.request, complete);
+      if (active.has(entry)) entry.expireTransport = expireTransport;
+    } catch (error) {
+      complete({ error });
     }
-
-    if (retryable.length > 0) {
-      queue.unshift(...retryable);
-    }
-    pump();
-  }
-
-  function openPort() {
-    const next = api.runtime.connectNative(hostName);
-    port = next;
-    portUsed = false;
-    next.onMessage.addListener(onMessage);
-    next.onDisconnect.addListener(onDisconnect);
-    return next;
-  }
-
-  function nextDispatchableIndex() {
-    if (inFlight.size >= maxInFlight) return -1;
-    for (let index = 0; index < queue.length; index += 1) {
-      const candidate = queue[index];
-      if (!candidate.isMedia || mediaInFlight < maxConcurrentMedia) {
-        return index;
-      }
-    }
-    return -1;
   }
 
   function pump() {
-    while (queue.length > 0) {
-      const index = nextDispatchableIndex();
-      if (index < 0) break;
-      clearIdleTimer();
-      const [entry] = queue.splice(index, 1);
-      const requestId = `r${nextRequestId++}`;
-      entry.requestId = requestId;
-      const wasReused = portUsed;
-      try {
-        const activePort = port ?? openPort();
-        inFlight.set(requestId, entry);
-        if (entry.isMedia) mediaInFlight += 1;
-        entry.timer = setTimeout(() => {
-          const timedOut = removeFromInFlight(requestId);
-          if (!timedOut) return;
-          if (!timedOut.isMedia || inFlight.size === 0) {
-            const stranded = [...inFlight.values()];
-            inFlight.clear();
-            mediaInFlight = 0;
-            closePort();
-            for (const other of stranded) {
-              clearTimeout(other.timer);
-              if (IDEMPOTENT_ACTIONS.has(other.request?.action) && !other.retried) {
-                other.retried = true;
-                queue.unshift(other);
-              } else {
-                other.reject(new HostTimeoutError(other.request.action));
-              }
-            }
-          }
-          timedOut.reject(new HostTimeoutError(timedOut.request.action));
-          pump();
-        }, timeLimit(entry.request.action));
-        activePort.postMessage({ ...entry.request, requestId });
-      } catch (error) {
-        removeFromInFlight(requestId);
-        const stranded = [...inFlight.values()];
-        inFlight.clear();
-        mediaInFlight = 0;
-        closePort();
-        for (const other of stranded) {
-          clearTimeout(other.timer);
-          if (wasReused && !other.retried && IDEMPOTENT_ACTIONS.has(other.request?.action)) {
-            other.retried = true;
-            queue.unshift(other);
-          } else {
-            other.reject(error);
-          }
-        }
-        if (wasReused && !entry.retried) {
-          entry.retried = true;
-          queue.unshift(entry);
-          continue;
-        }
-        entry.reject(error);
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (active.size < maxInFlight) {
+        const index = queue.findIndex((entry) => !entry.isMedia || mediaInFlight < maxConcurrentMedia);
+        if (index < 0) break;
+        const [entry] = queue.splice(index, 1);
+        start(entry);
       }
-    }
-    if (inFlight.size === 0 && queue.length === 0) {
-      scheduleIdleDisconnect();
+    } finally {
+      pumping = false;
     }
   }
 
   return {
     send(request) {
       if (!isHostAction(request?.action)) return Promise.reject(new Error("Unknown native action."));
-      if (typeof api?.runtime?.connectNative !== "function") {
-        return withinTimeLimit(api.runtime.sendNativeMessage(hostName, request), request.action, timeLimit);
-      }
       return new Promise((resolve, reject) => {
-        queue.push({
-          request,
-          isMedia: MEDIA_ACTIONS.has(request.action),
-          resolve,
-          reject,
-          retried: false,
-          requestId: null,
-          timer: null,
-        });
+        const entry = { request, isMedia: MEDIA_ACTIONS.has(request.action), resolve, reject };
+        entry.timer = setTimeout(() => expire(entry), timeLimit(request.action));
+        queue.push(entry);
         pump();
       });
     },
     disconnect() {
-      const closedError = new Error("Native host connection closed.");
-      const activeEntries = [...inFlight.values()];
-      inFlight.clear();
-      mediaInFlight = 0;
-      closePort();
-      for (const entry of activeEntries) {
-        clearTimeout(entry.timer);
-        entry.reject(closedError);
+      const error = new Error("Native host connection closed.");
+      transport.disconnect();
+      for (const entry of active) {
+        release(entry);
+        reject(entry, error);
       }
-      while (queue.length > 0) queue.shift().reject(closedError);
+      rejectQueue(error);
     },
   };
-}
-
-/** A one-off native message, failed when it is not answered within the action's time limit. */
-function withinTimeLimit(answer, action, timeLimit) {
-  let timer;
-  const expiry = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new HostTimeoutError(action)), timeLimit(action));
-  });
-  return Promise.race([answer, expiry]).finally(() => clearTimeout(timer));
 }
 
 const clientsByAPI = new WeakMap();
 
 export function sendViaHostClient(api, hostName, request) {
   if (!isHostAction(request?.action)) return Promise.reject(new Error("Unknown native action."));
-  if (typeof api?.runtime?.connectNative !== "function") {
-    return withinTimeLimit(api.runtime.sendNativeMessage(hostName, request), request.action, answerTimeLimit);
-  }
   let record = clientsByAPI.get(api);
   if (!record || record.hostName !== hostName) {
     record?.client.disconnect();

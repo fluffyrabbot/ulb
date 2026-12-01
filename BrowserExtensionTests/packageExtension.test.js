@@ -2,12 +2,13 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { cp, mkdir, symlink, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, symlink, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
+import { CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
 import { shouldReload } from "../BrowserExtension/updateCheck.js";
 import {
   CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH,
@@ -90,6 +91,24 @@ test("packageExtension produces a clean archive at root with no key, dotfiles, o
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
+});
+
+test("archive verification requires the shared capture scripts and their manifest order", async () => {
+  const manifest = await readManifest();
+  delete manifest.key;
+  const inventory = ["manifest.json", ...await readdir(extensionDirectory),
+    ...referencedManifestFiles(manifest)];
+  const swapped = structuredClone(manifest);
+  const scripts = swapped.content_scripts[0].js;
+  const firstHelper = scripts.indexOf(CAPTURE_BAR_SCRIPTS[1]);
+  [scripts[firstHelper], scripts[firstHelper + 1]] = [scripts[firstHelper + 1], scripts[firstHelper]];
+  assert.throws(() => validateArchiveEntries(inventory, swapped), /protocol inventory in order/);
+
+  // Registration and shortcuts still need the helpers in a package with no static capture entries.
+  const dynamicOnly = { ...manifest, content_scripts: [] };
+  const helper = CAPTURE_BAR_SCRIPTS[1];
+  assert.throws(() => validateArchiveEntries(inventory.filter((file) => file !== helper), dynamicOnly),
+    { message: `missing required file in archive: ${helper}` });
 });
 
 test("unpacked packaging preserves the manifest key, license and nested runtime assets", async (context) => {

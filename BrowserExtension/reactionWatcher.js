@@ -63,12 +63,8 @@
   const SETTLE_QUIET_MS = 120;
   /** Cap per-page counted post addresses so infinite-scroll feeds keep bounded memory. */
   const MAXIMUM_COUNTED_ADDRESSES = 5000;
-  /** Leaf tags that cannot contain post containers in subtree scans. */
-  const LEAF_TAGS = new Set([
-    "SVG", "PATH", "USE", "IMG", "PICTURE", "VIDEO", "AUDIO", "SOURCE", "SPAN", "P", "TIME", "A",
-    "BUTTON", "INPUT", "TEXTAREA", "SELECT", "OPTION", "LABEL", "STYLE", "SCRIPT", "LINK", "META",
-    "BR", "HR", "CANVAS", "IFRAME", "STRONG", "EM", "SMALL", "CODE", "PRE",
-  ]);
+  /** Maximum DOM nodes examined in one idle or animation-frame callback. */
+  const SEEN_MUTATION_NODE_BUDGET = 256;
 
   /**
    * The words an element shows, as its text and line breaks say them, with an emoji a
@@ -126,12 +122,14 @@
    *   `address`; on X, a video's `source`, `poster` and `post`); and `words`, the words
    *   of a post. The record keeps copies of these. Null when the control is of nothing
    *   with an address.
+   * - `subjectIdentityOf(control)`: the same address and optional scope, without extracting payload.
    * - `keyScope()`: the thing the keyboard is on, for a site with keys.
    * - `settleDelay`: how long the site takes to change a control over, if longer than most.
    * - `identifier`: the application's name for the site, as a count names it.
    * - `posts`, for a site whose posts are counted when seen: `selector`, which matches
    *   each post's element in the page's own tree, and `addressOf(post)`, the post's own
-   *   address in full, the one its reactions are given to, or null.
+   *   address in full, the one its reactions are given to, or null, and optional
+   *   `identityAttributes` naming the attributes the site uses to recycle a post.
    */
   function watchExternalReactions(site) {
     if (api.extension?.inIncognitoContext) return;
@@ -276,18 +274,13 @@
      * deadline, verifies post identity on SPAs, and reports when the control changed over.
      */
     function follow(control, gesture) {
-      const subject = read(() => site.subjectOf(control, gesture));
-      if (!subject?.address) return;
       const wasGiven = read(() => gesture.isGiven(control));
       if (wasGiven === null) return;
-      const message = {
-        type: EXTERNAL_REACTION_MESSAGE_TYPE,
-        externalReaction: gesture.externalReaction,
-        address: subject.address,
-        title: typeof subject.title === "string" ? subject.title.slice(0, 300) : undefined,
-      };
-      if (Array.isArray(subject.media) && subject.media.length > 0) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
-      if (typeof subject.words === "string" && subject.words) message.words = subject.words.slice(0, 100_000);
+      const recording = isRecorded(gesture);
+      const subject = read(() => recording
+        ? site.subjectOf(control, gesture)
+        : site.subjectIdentityOf(control, gesture));
+      if (!subject?.address) return;
 
       const maxWait = site.settleDelay ?? SETTLE_DELAY;
       let done = false;
@@ -328,7 +321,7 @@
           return;
         }
         // Guard against SPA navigation or virtual-list node recycling to a different post.
-        const currentSubject = read(() => site.subjectOf(now, gesture));
+        const currentSubject = read(() => site.subjectIdentityOf(now, gesture));
         if (currentSubject?.address !== subject.address) {
           cleanup();
           return;
@@ -342,7 +335,18 @@
         if (counting) {
           report({ type: REACTION_COUNTED_MESSAGE_TYPE, externalReaction: gesture.externalReaction, address: subject.address, given: isGiven });
         }
-        if (isRecorded(gesture)) report({ ...message, given: isGiven });
+        if (recording && isRecorded(gesture)) {
+          const message = {
+            type: EXTERNAL_REACTION_MESSAGE_TYPE,
+            externalReaction: gesture.externalReaction,
+            address: subject.address,
+            given: isGiven,
+          };
+          if (typeof subject.title === "string") message.title = subject.title.slice(0, 300);
+          if (Array.isArray(subject.media) && subject.media.length) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
+          if (typeof subject.words === "string" && subject.words) message.words = subject.words.slice(0, 100_000);
+          report(message);
+        }
       }
 
       function checkTransition() {
@@ -418,8 +422,10 @@
   function countsPostsSeen(site, report, ensureLive) {
     const posts = site.posts;
     if (!posts || typeof IntersectionObserver !== "function") return { start() {}, stop() {}, dispose() {} };
-    /** The posts on the screen enough to be seen, each with the timer that counts it. */
+    const observed = new Set();
+    /** Visible rows, with the identity that started their dwell interval. */
     const onScreen = new Map();
+    let scan = null;
     /** The addresses this page has gathered, and those not yet sent. */
     const counted = new Set();
     let gathered = [];
@@ -428,6 +434,7 @@
     let additions = null;
     const pendingAdded = new Set();
     const pendingRemoved = new Set();
+    const pendingIdentity = new Set();
     let flushHandle = null;
     let usesIdleCallback = false;
 
@@ -449,28 +456,46 @@
       }
     }
 
-    function gather(post) {
-      onScreen.delete(post);
-      intersections?.unobserve(post);
-      if (!ensureLive() || !post.isConnected) return;
-      let address = null;
+    function addressOf(post) {
       try {
-        address = posts.addressOf(post) ?? null;
+        return posts.addressOf(post) ?? null;
       } catch {
-        address = null;
+        return null;
       }
-      if (!address || counted.has(address)) return;
-      if (counted.size >= MAXIMUM_COUNTED_ADDRESSES) {
-        counted.delete(counted.values().next().value);
+    }
+
+    function leaveScreen(post) {
+      clearTimeout(onScreen.get(post)?.timer);
+      onScreen.delete(post);
+    }
+
+    function refreshIdentity(post) {
+      const previous = onScreen.get(post);
+      if (!previous || !post.isConnected) return;
+      const address = addressOf(post);
+      if (previous.address === address) return;
+      clearTimeout(previous.timer);
+      const dwell = { address, timer: null };
+      onScreen.set(post, dwell);
+      if (address && !counted.has(address) && document.visibilityState === "visible") {
+        dwell.timer = setTimeout(() => gather(post, dwell), SEEN_DWELL);
       }
+    }
+
+    function gather(post, dwell) {
+      if (!ensureLive() || !post.isConnected || onScreen.get(post) !== dwell) return;
+      dwell.timer = null;
+      if (document.visibilityState !== "visible") return;
+      const address = addressOf(post);
+      if (address !== dwell.address) {
+        refreshIdentity(post);
+        return;
+      }
+      if (counted.has(address)) return;
+      if (counted.size >= MAXIMUM_COUNTED_ADDRESSES) counted.delete(counted.values().next().value);
       counted.add(address);
       gathered.push(address);
       gatheringTimer ??= setTimeout(send, SEEN_GATHERING);
-    }
-
-    function startTimer(post) {
-      if (document.visibilityState !== "visible") return null;
-      return setTimeout(() => gather(post), SEEN_DWELL);
     }
 
     /** Whether enough of a post is on the screen for it to be seen. */
@@ -480,44 +505,79 @@
       return entry.intersectionRatio >= 0.5 || entry.intersectionRect.height >= viewportHeight / 2;
     }
 
-    /** The posts an added or removed node is or holds. */
-    function postsIn(node) {
-      if (!(node instanceof Element)) return [];
-      const selfMatches = node.matches(posts.selector);
-      if (node.childElementCount === 0 || LEAF_TAGS.has(node.tagName.toUpperCase())) {
-        return selfMatches ? [node] : [];
+    function observe(post) {
+      if (observed.has(post) || !post.matches(posts.selector)) return;
+      observed.add(post);
+      intersections.observe(post);
+    }
+
+    function forget(post) {
+      if (!observed.delete(post)) return;
+      intersections.unobserve(post);
+      leaveScreen(post);
+    }
+
+    function takeFirst(nodes) {
+      const node = nodes.values().next().value;
+      nodes.delete(node);
+      return node;
+    }
+
+    function coveredByPendingAncestor(node, roots) {
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+        if (roots.has(parent)) return true;
       }
-      const inside = node.querySelectorAll(posts.selector);
-      return selfMatches ? [node, ...inside] : [...inside];
+      return false;
     }
 
-    function observe(node) {
-      for (const post of postsIn(node)) intersections.observe(post);
+    function hasPendingWork() {
+      return scan || pendingAdded.size || pendingRemoved.size || pendingIdentity.size;
     }
 
-    /** Stops following posts the page took away, so a long list does not keep them all. */
-    function forget(node) {
-      for (const post of postsIn(node)) {
-        if (post.isConnected) continue;
-        intersections.unobserve(post);
-        clearTimeout(onScreen.get(post));
-        onScreen.delete(post);
-      }
-    }
-
-    function flushMutations() {
+    function flushMutations(deadline) {
       flushHandle = null;
-      if (!ensureLive() || !intersections) {
-        pendingAdded.clear();
-        pendingRemoved.clear();
-        return;
+      if (!ensureLive() || !intersections) return;
+      for (let visited = 0; visited < SEEN_MUTATION_NODE_BUDGET; visited++) {
+        if (visited > 0 && usesIdleCallback && !deadline.didTimeout && deadline.timeRemaining() <= 0) break;
+        if (pendingIdentity.size) {
+          const post = takeFirst(pendingIdentity);
+          if (post.isConnected && post.matches(posts.selector)) {
+            observe(post);
+            refreshIdentity(post);
+          } else {
+            forget(post);
+          }
+          continue;
+        }
+        if (!scan) {
+          const adding = pendingRemoved.size === 0;
+          const roots = adding ? pendingAdded : pendingRemoved;
+          if (!roots.size) break;
+          const root = takeFirst(roots);
+          if (root.isConnected !== adding || coveredByPendingAncestor(root, roots)) continue;
+          scan = { root, adding, walker: document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT), node: root };
+        }
+        const { node, root, adding, walker } = scan;
+        if (root.isConnected !== adding) {
+          scan = null;
+          continue;
+        }
+        if (node !== root && !root.contains(node)) {
+          walker.currentNode = root;
+          scan.node = root;
+          continue;
+        }
+        if (adding) {
+          pendingAdded.delete(node);
+          observe(node);
+        } else {
+          pendingRemoved.delete(node);
+          forget(node);
+        }
+        scan.node = walker.nextNode();
+        if (!scan.node) scan = null;
       }
-      for (const node of pendingRemoved) forget(node);
-      pendingRemoved.clear();
-      for (const node of pendingAdded) {
-        if (node.isConnected) observe(node);
-      }
-      pendingAdded.clear();
+      if (hasPendingWork()) scheduleFlush();
     }
 
     function scheduleFlush() {
@@ -537,12 +597,15 @@
     function shownAgain() {
       if (!ensureLive() || !intersections) return;
       if (document.visibilityState === "visible") {
-        for (const [post, timer] of onScreen) if (timer === null) onScreen.set(post, startTimer(post));
+        for (const [post, dwell] of onScreen) {
+          dwell.address = undefined;
+          refreshIdentity(post);
+        }
       } else {
         // A post on the screen of a page not shown is not seen; what was gathered goes now.
-        for (const [post, timer] of onScreen) {
-          clearTimeout(timer);
-          onScreen.set(post, null);
+        for (const dwell of onScreen.values()) {
+          clearTimeout(dwell.timer);
+          dwell.timer = null;
         }
         send();
       }
@@ -560,12 +623,15 @@
       cancelScheduledFlush();
       pendingAdded.clear();
       pendingRemoved.clear();
+      pendingIdentity.clear();
+      scan = null;
       intersections.disconnect();
       additions.disconnect();
       intersections = null;
       additions = null;
-      for (const timer of onScreen.values()) clearTimeout(timer);
+      for (const dwell of onScreen.values()) clearTimeout(dwell.timer);
       onScreen.clear();
+      observed.clear();
       gathered = [];
       clearTimeout(gatheringTimer);
       gatheringTimer = null;
@@ -579,11 +645,12 @@
             if (!ensureLive()) return;
             for (const entry of entries) {
               const post = entry.target;
+              if (!observed.has(post)) continue;
               if (isSeen(entry)) {
-                if (!onScreen.has(post)) onScreen.set(post, startTimer(post));
-              } else if (onScreen.has(post)) {
-                clearTimeout(onScreen.get(post));
-                onScreen.delete(post);
+                if (!onScreen.has(post)) onScreen.set(post, { address: undefined, timer: null });
+                refreshIdentity(post);
+              } else {
+                leaveScreen(post);
               }
             }
           },
@@ -592,25 +659,37 @@
         additions = new MutationObserver((records) => {
           if (!ensureLive()) return;
           for (const record of records) {
-            for (const node of record.removedNodes) {
-              if (node instanceof Element) {
-                pendingAdded.delete(node);
-                pendingRemoved.add(node);
+            const target = record.target;
+            if (target instanceof Element) {
+              const post = observed.has(target) ? target : target.closest(posts.selector);
+              if (post && (record.type === "attributes" || (record.type === "childList" && onScreen.has(post)))) {
+                pendingIdentity.add(post);
               }
+            }
+            if (record.type !== "childList") continue;
+            for (const node of record.removedNodes) {
+              if (!(node instanceof Element)) continue;
+              pendingAdded.delete(node);
+              pendingRemoved.add(node);
             }
             for (const node of record.addedNodes) {
-              if (node instanceof Element) {
-                pendingRemoved.delete(node);
-                pendingAdded.add(node);
-              }
+              if (!(node instanceof Element)) continue;
+              pendingRemoved.delete(node);
+              pendingAdded.add(node);
             }
           }
-          if (pendingAdded.size > 0 || pendingRemoved.size > 0) scheduleFlush();
+          if (hasPendingWork()) scheduleFlush();
         });
         const begin = () => {
           if (!intersections || !ensureLive()) return;
-          observe(document.documentElement);
-          additions.observe(document.documentElement, { childList: true, subtree: true });
+          const attributeFilter = posts.identityAttributes;
+          additions.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            ...(attributeFilter?.length ? { attributeFilter } : {}),
+          });
+          pendingAdded.add(document.documentElement);
+          scheduleFlush();
         };
         if (document.documentElement) begin();
         else document.addEventListener("DOMContentLoaded", begin, { once: true });

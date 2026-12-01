@@ -75,29 +75,35 @@
     return false;
   }
 
+  function pinIdentity(post) {
+    if (isListedPinRoot(post)) {
+      // Some grid pins have no permalink.
+      for (const link of matchingElements(post, PIN_LINK)) {
+        const number = pinNumber(parseURL(link.getAttribute("href"), location.href)?.pathname);
+        if (number) return { address: `https://www.pinterest.com/pin/${number}/`, link, scope: post };
+      }
+      return null;
+    }
+    const number = pinNumber(location.pathname);
+    const scope = post?.closest?.(CLOSEUP) ?? post ?? document.body;
+    return number ? { address: `https://www.pinterest.com/pin/${number}/`, scope } : null;
+  }
+
+  function subjectRoot(control) {
+    return listedPin(control) ?? control.closest(CLOSEUP) ?? document.body;
+  }
+
   function extractPost(post) {
-    const listed = isListedPinRoot(post) ? post : null;
-    let number;
+    const identity = pinIdentity(post);
+    if (!identity) return null;
+    const { address, link, scope } = identity;
     let image;
     let title;
-    let scope = listed;
-    if (listed) {
-      // Some pins in a list link to no page of their own, and are not recorded.
-      const link = matchingElements(listed, PIN_LINK).find((each) => {
-        const url = parseURL(each.getAttribute("href"), location.href);
-        return url && pinNumber(url.pathname);
-      });
-      if (!link) return null;
-      const linkURL = parseURL(link.getAttribute("href"), location.href);
-      number = linkURL ? pinNumber(linkURL.pathname) : null;
-      if (!number) return null;
-      image = listed.querySelector("img");
+    if (link) {
+      image = scope.querySelector("img");
       // The link says the pin's title and that it leads to the pin's page.
       title = collapsed(link.getAttribute("aria-label")).replace(/ pin page$/i, "") || collapsed(image?.alt);
     } else {
-      number = pinNumber(location.pathname);
-      if (!number) return null;
-      scope = post?.closest?.(CLOSEUP) ?? post ?? document.body;
       image = scope.querySelector(CLOSEUP_IMAGE);
       // A pin without a title leaves the page's, after a count of what is new.
       title =
@@ -105,7 +111,7 @@
         collapsed(document.title.replace(/^\(\d+\+?\)\s*/, ""));
     }
     return {
-      address: `https://www.pinterest.com/pin/${number}/`,
+      address,
       title: title ? shortened(title, MAXIMUM_TEXT_LENGTH) : "Pin on Pinterest",
       scope,
       media: [pictureAddress(image)].filter(Boolean).map((address) => ({ kind: "image", address })),
@@ -148,8 +154,7 @@
     // The control changes over once Pinterest has answered.
     settleDelay: 2000,
     gestures,
-    subjectOf(control) {
-      return extractPost(listedPin(control) ?? control.closest(CLOSEUP) ?? document.body);
-    },
+    subjectIdentityOf: (control) => pinIdentity(subjectRoot(control)),
+    subjectOf: (control) => extractPost(subjectRoot(control)),
   });
 })();

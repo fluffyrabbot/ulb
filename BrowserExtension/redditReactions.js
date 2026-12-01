@@ -218,15 +218,21 @@
     return thing?.matches(".link") ? thing : null;
   }
 
-  function subject(path, title, community, scope, media, words) {
+  function postAddress(post) {
+    if (!post) return null;
+    const path = post.localName === "shreddit-post" ? post.getAttribute("permalink") : post.dataset?.permalink;
     const address = parseURL(path, "https://www.reddit.com");
     if (!address || address.protocol !== "https:" || !REDDIT_HOSTS.has(address.hostname.toLowerCase())) return null;
     if (!/\/comments\/[A-Za-z0-9]+/.test(address.pathname)) return null;
     const canonicalPath = address.pathname.endsWith("/") ? address.pathname : `${address.pathname}/`;
+    return `https://www.reddit.com${canonicalPath}`;
+  }
+
+  function subject(address, title, community, scope, media, words) {
     const called = collapsed(title);
     // Reddit titles a post's page with the post's title and its community.
     return {
-      address: `https://www.reddit.com${canonicalPath}`,
+      address,
       title: called && community ? `${called} : ${collapsed(community)}` : called,
       scope,
       media,
@@ -238,9 +244,11 @@
 
   function extractPost(post) {
     if (!post) return null;
+    const address = postAddress(post);
+    if (!address) return null;
     if (post.localName === "shreddit-post") {
       return subject(
-        post.getAttribute("permalink"),
+        address,
         post.getAttribute("post-title"),
         post.getAttribute("subreddit-prefixed-name"),
         post,
@@ -250,7 +258,7 @@
     }
     if (post.matches?.(".thing.link")) {
       return subject(
-        post.dataset.permalink,
+        address,
         post.querySelector("a.title")?.textContent,
         post.dataset.subredditPrefixed,
         post,
@@ -318,12 +326,14 @@
     // A post is counted where it is listed, in either layout, by the address its reactions are given to.
     posts: {
       selector: POST,
-      addressOf(post) {
-        const path = post.localName === "shreddit-post" ? post.getAttribute("permalink") : post.dataset.permalink;
-        return subject(path, "", "", post, [], "")?.address ?? null;
-      },
+      addressOf: postAddress,
+      identityAttributes: ["permalink", "data-permalink"],
     },
     gestures,
+    subjectIdentityOf(control) {
+      const scope = currentPostOf(control) ?? oldRedditPostOf(control);
+      return { scope, address: postAddress(scope) };
+    },
     subjectOf: (control) => extractPost(currentPostOf(control) ?? oldRedditPostOf(control)),
   });
 })();

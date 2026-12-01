@@ -9,7 +9,7 @@ import {
   ALL_SITES,
   ALL_SITES_ACCESS_KEY,
   CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
-  CAPTURE_BAR_INJECTION_FILES,
+  CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_MENUS,
   CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE,
   CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
@@ -836,7 +836,7 @@ async function openCaptureBarInTab(tab) {
     });
     await api.scripting.executeScript({
       target,
-      files: CAPTURE_BAR_INJECTION_FILES,
+      files: CAPTURE_BAR_SCRIPTS,
     });
     return (await api.tabs.sendMessage(tab.id, openMessage)) ?? { ok: false };
   } catch (error) {

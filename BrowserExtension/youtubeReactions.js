@@ -25,12 +25,17 @@
     return /^[A-Za-z0-9_-]{6,20}$/.test(identifier ?? "") ? identifier : null;
   }
 
-  function extractPost(post) {
+  function videoAddress(post) {
     if (post?.closest?.(NOT_THE_VIDEO)) return null;
     const identifier = videoIdentifier();
-    if (!identifier) return null;
+    return identifier ? `https://www.youtube.com/watch?v=${identifier}` : null;
+  }
+
+  function extractPost(post) {
+    const address = videoAddress(post);
+    if (!address) return null;
     return {
-      address: `https://www.youtube.com/watch?v=${identifier}`,
+      address,
       // The page is titled for its video, after a count of what is new and before the site's name.
       title: collapsed(document.title.replace(/^\(\d+\+?\)\s*/, "").replace(/ - YouTube$/, "")),
     };
@@ -69,6 +74,7 @@
 
   globalThis.watchExternalReactions({
     gestures,
+    subjectIdentityOf: (control) => ({ address: videoAddress(control) }),
     subjectOf: (control) => extractPost(control),
   });
 })();

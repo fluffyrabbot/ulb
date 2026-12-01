@@ -31,6 +31,10 @@
     return REPOSITORY.test(named ?? "") ? named : null;
   }
 
+  function repositoryAddress(repository) {
+    return repository ? `https://github.com/${repository}` : null;
+  }
+
   function extractPost(post) {
     const repository = repositoryOf(post);
     if (!repository) return null;
@@ -41,7 +45,7 @@
       .replace(/^GitHub - /, "")
       .replace(/ · GitHub$/, "");
     return {
-      address: `https://github.com/${repository}`,
+      address: repositoryAddress(repository),
       title: ofPage && described.toLowerCase().startsWith(repository.toLowerCase()) ? described : repository,
     };
   }
@@ -96,6 +100,7 @@
     // The page changes the control over once GitHub has answered.
     settleDelay: 2000,
     gestures,
+    subjectIdentityOf: (control) => ({ address: repositoryAddress(repositoryOf(control)) }),
     subjectOf: (control) => extractPost(control),
   });
 })();

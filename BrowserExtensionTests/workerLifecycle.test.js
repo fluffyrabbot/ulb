@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { setImmediate } from "node:timers/promises";
 
 import {
+  CAPTURE_BAR_SCRIPTS,
   ALL_SITES_ACCESS_KEY,
   CAPTURE_BAR_SETTING_KEY,
   CLIPBOARD_ORIGIN_SETTING_KEY,
@@ -442,7 +443,7 @@ test("an open document removes its pointer and copy listeners when scope narrows
     send: () => ({ ok: true, reactions: [reaction], state: { revision: "ready" } }),
   });
   const page = await extensionDocument(worker);
-  await page.runFiles(["siteScriptCommon.js", "captureDetectors.js", "captureBar.js", "pageCopy.js"]);
+  await page.runFiles([...CAPTURE_BAR_SCRIPTS, "pageCopy.js"]);
   await setImmediate();
   await page.copy(false);
   assert.equal(worker.requests.length, 0);
@@ -478,7 +479,10 @@ for (const scope of ["integrated-sites-only", "disabled"]) {
     worker.api.tabs.sendMessage = page.sendMessage;
     worker.api.scripting.executeScript = async ({ func, files }) => {
       if (func) vm.runInContext(`(${func})()`, page.context);
-      if (files) await page.runFiles(files);
+      if (files) {
+        assert.deepEqual(files, CAPTURE_BAR_SCRIPTS);
+        await page.runFiles(files);
+      }
     };
     await worker.api.commands.onCommand.dispatch(OPEN_CAPTURE_BAR_COMMAND);
     assert.equal(page.barCount(), 1);

@@ -161,13 +161,8 @@
     return media;
   }
 
-  function nodesAtPointer(path, x, y) {
-    if (Array.isArray(path) && path.length > 0) return path;
-    return typeof document.elementsFromPoint === "function" ? document.elementsFromPoint(x, y) : [];
-  }
-
-  function pointedAttachment(path, x, y, messageElement) {
-    for (const node of nodesAtPointer(path, x, y)) {
+  function pointedAttachment(nodes, messageElement) {
+    for (const node of nodes) {
       if (!(node instanceof Element) || !messageElement.contains(node)) continue;
       if (node instanceof HTMLVideoElement) {
         const src = node.currentSrc || node.src || node.querySelector("source[src]")?.src || "";
@@ -196,8 +191,8 @@
     return null;
   }
 
-  function pointedExternalLink(path, x, y, messageElement) {
-    for (const node of nodesAtPointer(path, x, y)) {
+  function pointedExternalLink(nodes, messageElement) {
+    for (const node of nodes) {
       if (!(node instanceof Element) || !messageElement.contains(node)) continue;
       const anchor = node instanceof HTMLAnchorElement ? node : node.closest("a[href]");
       if (!anchor || !messageElement.contains(anchor)) continue;
@@ -227,48 +222,55 @@
     };
   }
 
-  function findMessageAt(path, x, y) {
+  function findMessageAt(path, atPoint) {
     for (const node of path) {
       if (node instanceof Element) {
         const found = node.closest(MESSAGE_SELECTOR);
         if (found) return found;
       }
     }
-    if (typeof document.elementsFromPoint === "function") {
-      for (const node of document.elementsFromPoint(x, y)) {
-        if (node instanceof Element) {
-          const found = node.closest(MESSAGE_SELECTOR);
-          if (found) return found;
-        }
-      }
+    for (const node of atPoint()) {
+      if (!(node instanceof Element)) continue;
+      const found = node.closest(MESSAGE_SELECTOR);
+      if (found) return found;
     }
     return null;
   }
 
   /** Tier-1 pointer capture candidates for a right-clicked Discord message. */
-  function candidatesAt(_event, { path = [], x = 0, y = 0 } = {}) {
-    const messageElement = findMessageAt(path, x, y);
+  function candidatesAt(_event, {
+    path = [], x = 0, y = 0, enabled = null,
+    atPoint = () => document.elementsFromPoint?.(x, y) ?? [],
+  } = {}) {
+    const messageElement = findMessageAt(path, atPoint);
     if (!messageElement) return [];
-    const extracted = extractPost(messageElement);
-    if (!extracted?.address) return [];
+    const identity = messageAddressOf(messageElement);
+    if (!identity) return [];
 
+    const includePost = !enabled || enabled.has("posts-and-cards");
+    const includeMedia = !enabled || enabled.has("media");
+    const includeLink = !enabled || enabled.has("links");
+    const pointedNodes = path.length ? path : atPoint();
+    const pointedMedia = includeMedia && pointedAttachment(pointedNodes, messageElement);
+    const extracted = includePost ? extractPost(messageElement, identity) : null;
     const candidates = [];
-    const pointedMedia = pointedAttachment(path, x, y, messageElement);
     if (pointedMedia) {
+      const author = extracted ? extracted.author : authorOf(messageElement);
+      const title = extracted ? extracted.title : titleOf(author, transcriptOf(messageElement));
       candidates.push({
         family: "media",
         kind: pointedMedia.kind,
         source: "site",
         site: "discord",
         label: pointedMedia.kind === "video" ? "Video" : "Image",
-        detail: extracted.author || "Discord",
+        detail: author || "Discord",
         address: pointedMedia.address,
-        pageURL: extracted.address,
-        title: extracted.title,
+        pageURL: identity.permalink,
+        title,
       });
     }
 
-    candidates.push({
+    if (extracted) candidates.push({
       family: "posts-and-cards",
       kind: "post",
       source: "site",
@@ -282,7 +284,7 @@
       media: extracted.media,
     });
 
-    const externalLink = pointedExternalLink(path, x, y, messageElement);
+    const externalLink = includeLink && pointedExternalLink(pointedNodes, messageElement);
     if (externalLink) {
       candidates.push({
         family: "links",
@@ -292,7 +294,7 @@
         label: "Link",
         detail: "Discord",
         address: externalLink.address,
-        pageURL: extracted.address,
+        pageURL: identity.permalink,
         title: externalLink.title,
       });
     }

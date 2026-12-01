@@ -10,6 +10,7 @@ import test, { after, before } from "node:test";
 import { chromium } from "playwright";
 
 import {
+  CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_SETTING_KEY,
   OPEN_CAPTURE_BAR_COMMAND,
@@ -3958,8 +3959,9 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
         globalThis.chrome = {};
       });
       await page.goto(url);
-      await page.addScriptTag({ path: path.join(extensionDirectory, "siteScriptCommon.js") });
-      await page.addScriptTag({ path: path.join(extensionDirectory, "captureDetectors.js") });
+      for (const file of CAPTURE_BAR_SCRIPTS.slice(0, -1)) {
+        await page.addScriptTag({ path: path.join(extensionDirectory, file) });
+      }
 
       const result = await page.evaluate(() => {
         const origAssignedNodes = HTMLSlotElement.prototype.assignedNodes;
@@ -4201,8 +4203,9 @@ test("Same-world lazy slot scanning handles wide declarative/manual slots and 12
           globalThis.chrome = {};
         });
         await scalePage.goto(largeGroupURL);
-        await scalePage.addScriptTag({ path: path.join(extensionDirectory, "siteScriptCommon.js") });
-        await scalePage.addScriptTag({ path: path.join(extensionDirectory, "captureDetectors.js") });
+        for (const file of CAPTURE_BAR_SCRIPTS.slice(0, -1)) {
+          await scalePage.addScriptTag({ path: path.join(extensionDirectory, file) });
+        }
         const scaleResult = await scalePage.evaluate(() => {
           const titleEl = document.getElementById("large-group-title");
           const t0 = performance.now();

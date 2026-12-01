@@ -12,6 +12,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import { CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
 import { parseCommandLineOptions } from "./lib/commandLine.mjs";
 import { REPOSITORY_DIRECTORY } from "./lib/projectMetadata.mjs";
 
@@ -100,8 +101,7 @@ export function referencedManifestFiles(manifest) {
 
 /** Runtime modules and pages loaded via ES imports or HTML outside `manifest.json`. */
 const REQUIRED_RUNTIME_FILES = [
-  "captureBar.js",
-  "captureDetectors.js",
+  ...CAPTURE_BAR_SCRIPTS,
   "hostClient.js",
   "imageBehindLink.js",
   "pageCopy.js",
@@ -109,7 +109,6 @@ const REQUIRED_RUNTIME_FILES = [
   "popup.js",
   "protocol.js",
   "seenCount.js",
-  "siteScriptCommon.js",
   "updateCheck.js",
   "welcome.css",
   "welcome.html",
@@ -136,6 +135,12 @@ export function validateArchiveEntries(entries, storeManifest) {
   }
 
   assert.ok(files.has("manifest.json"), "manifest.json must be at archive root");
+  for (const script of storeManifest.content_scripts ?? []) {
+    if (!script.js?.includes("captureBar.js")) continue;
+    assert.equal(script.js[0], CAPTURE_BAR_SCRIPTS[0], "capture scripts must load shared helpers first");
+    assert.deepEqual(script.js.slice(1 - CAPTURE_BAR_SCRIPTS.length), CAPTURE_BAR_SCRIPTS.slice(1),
+      "capture scripts must match the protocol inventory in order");
+  }
   for (const file of [...referencedManifestFiles(storeManifest), ...REQUIRED_RUNTIME_FILES]) {
     assert.ok(files.has(file), `missing required file in archive: ${file}`);
   }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
 import {
+  CAPTURE_BAR_SCRIPTS,
   ALL_SITES,
   validInternalMessage,
   isFromAnotherVersion,
@@ -351,19 +352,19 @@ test("the manifest's standing site access bundles the capture bar across all sev
   assert.deepEqual(manifest.optional_host_permissions, ALL_SITES);
   const script = captureBarScript(manifest);
   assert.deepEqual(script.matches, ALL_SITES);
-  assert.deepEqual(script.js, ["siteScriptCommon.js", "captureDetectors.js", "captureBar.js"]);
+  assert.deepEqual(script.js, CAPTURE_BAR_SCRIPTS);
   const scriptSites = bundledSiteMatches(manifest);
   assert.deepEqual(script.excludeMatches, scriptSites);
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*", ...scriptSites]);
   // Every integrated site bundles its reaction watcher and the unified capture bar.
   assert.deepEqual(manifest.content_scripts.map((entry) => entry.js), [
-    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "captureDetectors.js", "captureBar.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js", "captureDetectors.js", "captureBar.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", "captureDetectors.js", "captureBar.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js", "captureDetectors.js", "captureBar.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", "captureDetectors.js", "captureBar.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js", "captureDetectors.js", "captureBar.js"],
-    ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", "captureDetectors.js", "captureBar.js"],
+    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
   ]);
   const sitesOf = (entry) => [
     ...new Set(

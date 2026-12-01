@@ -9,6 +9,8 @@ import path from "node:path";
 import test, { after, before } from "node:test";
 import { chromium } from "playwright";
 
+import { CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
+
 import { chromiumExecutable, extensionDirectory, pngBytes } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
@@ -743,7 +745,7 @@ test("Discord Tier-1 extractor resolves message permalinks, attachments, transcr
       </ol>
       <div id="composer" role="textbox" contenteditable="true">Draft message</div>
     `,
-    scripts: ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", "captureDetectors.js"],
+    scripts: ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1, -1)],
   });
   try {
     const result = await fixture.page.evaluate(() => {
