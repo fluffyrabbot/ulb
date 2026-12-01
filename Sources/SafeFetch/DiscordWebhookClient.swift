@@ -286,7 +286,7 @@ package enum DiscordWebhookWireEncoder: Sendable {
     }
 
     private static func sanitizeMultipartFileName(_ raw: String, fallbackIndex: Int) -> String {
-        let base = URL(fileURLWithPath: raw).lastPathComponent
+        let base = raw.split(separator: "/").last.map(String.init) ?? raw
         let cleaned = base.unicodeScalars.filter { scalar in
             scalar.value >= 0x20 && scalar.value != 0x7F
                 && scalar != "\"" && scalar != "\\" && scalar != "/" && scalar != "\r" && scalar != "\n"

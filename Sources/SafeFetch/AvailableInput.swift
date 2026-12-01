@@ -13,8 +13,8 @@ import Musl
 package func readAvailableBytes(from handle: FileHandle, maximumCount: Int) throws -> Data? {
     guard maximumCount > 0, maximumCount <= 65_536 else { throw CocoaError(.fileReadTooLarge) }
     #if os(Windows)
-    guard let data = try handle.read(upToCount: maximumCount), !data.isEmpty else { return nil }
-    return data
+    let data = handle.availableData
+    return data.isEmpty ? nil : data
     #else
     var bytes = [UInt8](repeating: 0, count: maximumCount)
     var count: Int
