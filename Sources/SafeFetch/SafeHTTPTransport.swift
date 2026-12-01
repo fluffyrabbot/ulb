@@ -4,6 +4,10 @@ import Foundation
 import LikeButtonCore
 #if os(Windows)
 import WinSDK
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
 #endif
 #if canImport(Network)
 import Network
@@ -1123,7 +1127,7 @@ private enum CurlPinnedTransport {
             try stdinPipe.fileHandleForWriting.close()
         } catch {
             try? stdinPipe.fileHandleForWriting.close()
-            if process.isRunning { process.terminate() }
+            abort(process)
             throw SafeFetchError.networkFailure("Failed to deliver request configuration to curl.")
         }
         return try await withTaskCancellationHandler {
@@ -1137,8 +1141,23 @@ private enum CurlPinnedTransport {
             try Task.checkCancellation()
             return head
         } onCancel: {
-            if process.isRunning { process.terminate() }
+            abort(process)
         }
+    }
+
+    /// Terminates an in-flight `curl` subprocess even when the host inherited a blocked `SIGTERM` mask on Linux.
+    private static func abort(_ process: Process) {
+        guard process.isRunning else { return }
+        #if os(Windows)
+        process.terminate()
+        #else
+        let pid = process.processIdentifier
+        if pid > 0 {
+            _ = kill(pid, SIGKILL)
+        } else {
+            process.terminate()
+        }
+        #endif
     }
 
     private static func readResponse(
@@ -1147,7 +1166,7 @@ private enum CurlPinnedTransport {
     ) throws -> SafeHTTPResponseHead {
         defer {
             try? pipe.fileHandleForReading.close()
-            if process.isRunning { process.terminate() }
+            abort(process)
             process.waitUntilExit()
         }
         var buffer = Data()
