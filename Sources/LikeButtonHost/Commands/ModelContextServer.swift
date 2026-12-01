@@ -58,8 +58,8 @@ enum JSONValue: Codable, Sendable, Equatable {
 /// An application such as Claude, ChatGPT or an editor with an assistant starts the
 /// server as a program of its own and speaks JSON-RPC 2.0 with it, one message to a
 /// line on standard input and output (the protocol's stdio transport). The server only
-/// reads: its tools list the reactions, search the items and give one item whole, as
-/// `ItemDescription` describes it, with an image's picture besides. Nothing it is asked
+/// reads: its tools list reactions, summarize sessions, search items, find related
+/// items, and give one item whole, with an image's picture besides. Nothing it is asked
 /// saves, moves or removes an item. Each call reads the store as it is then, so what the
 /// application or a browser saves meanwhile is found.
 package struct ModelContextServer: Sendable {
@@ -69,6 +69,8 @@ package struct ModelContextServer: Sendable {
     /// How many items a search gives when it is not told, and the most it gives at once.
     static let defaultItemLimit = 25
     static let maximumItemLimit = 200
+    private static let defaultRelatedLimit = 10
+    private static let maximumRelatedLimit = 50
     /// How many sessions the `sessions` tool returns by default and at most.
     static let defaultSessionLimit = 20
     static let maximumSessionLimit = 100
@@ -549,6 +551,28 @@ package struct ModelContextServer: Sendable {
                 ]),
                 annotations: readOnlyAnnotations
             ),
+            ToolDefinition(
+                name: "related",
+                title: "Related Items",
+                description: "Lists items with semantic, visual, or near-duplicate matches to the given item when the semantic index is available.",
+                inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "id": .object([
+                            "type": .string("string"),
+                            "description": .string("An item identifier from the items tool."),
+                        ]),
+                        "limit": .object([
+                            "type": .string("integer"),
+                            "default": .integer(defaultRelatedLimit),
+                            "description": .string("Number of related items to return, clamped to 1 through \(maximumRelatedLimit)."),
+                        ]),
+                    ]),
+                    "required": .array([.string("id")]),
+                    "additionalProperties": .bool(false),
+                ]),
+                annotations: readOnlyAnnotations
+            ),
         ]
     }
 
@@ -573,6 +597,8 @@ package struct ModelContextServer: Sendable {
                 return try OutputProjection.success(sessions(of: store.snapshot(), arguments: arguments))
             case "items":
                 return try OutputProjection.success(items(of: store.snapshot(), store: store, arguments: arguments))
+            case "related":
+                return try OutputProjection.success(related(in: store.snapshot(), arguments: arguments))
             default:
                 return try item(in: store, arguments: arguments, projection: &projection)
             }
@@ -670,6 +696,24 @@ package struct ModelContextServer: Sendable {
         var total: Int
         var offset: Int
         var items: [ItemSearchHit]
+    }
+
+    private struct RelatedItemSummary: Encodable {
+        var id: OutputProjection.Identifier
+        var title: OutputProjection.ArchiveText
+        var kind: String
+        var reaction: OutputProjection.Identifier
+        var site: JSONValue
+        var captureDate: String
+        var score: Double
+        var reason: RelatedItemReason
+    }
+
+    private struct RelatedList: Encodable {
+        var available: Bool
+        var sourceId: OutputProjection.Identifier
+        var count: Int
+        var items: [RelatedItemSummary]
     }
 
     struct ItemDetail: Encodable {
@@ -873,7 +917,7 @@ package struct ModelContextServer: Sendable {
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
-        let result = QueryService(store: store, enrichment: capabilities.enrichment)
+        let result = QueryService(store: store, enrichment: capabilities.enrichment, semantic: capabilities.semantic)
             .execute(query, in: snapshot, offset: offset, limit: limit, ranking: ranking)
 
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -895,6 +939,46 @@ package struct ModelContextServer: Sendable {
             }
         }
         return ItemList(total: result.totalCount, offset: offset, items: page)
+    }
+
+    private func related(in snapshot: StoreSnapshot, arguments: [String: JSONValue]) throws -> RelatedList {
+        guard let id = try Self.string("id", in: arguments) else {
+            throw ToolFailure("The related tool is given an item's id.")
+        }
+        let limit = try Self.relatedLimit(arguments["limit"])
+        let itemsByID = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard let source = itemsByID[ItemID(Self.restoreNeutralizedID(id))] ?? itemsByID[ItemID(id)] else {
+            throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
+        }
+        let semantic = capabilities.semantic
+        let available = semantic.isAvailable
+        let matches = available ? semantic.relatedItems(to: source.id, limit: limit) : []
+        let items = Array(matches.lazy.compactMap { match -> RelatedItemSummary? in
+            guard match.itemID != source.id, match.score.isFinite, let item = itemsByID[match.itemID] else { return nil }
+            let title = item.provenance.title ?? item.provenance.pageTitle ?? (item.id.rawValue as NSString).lastPathComponent
+            return RelatedItemSummary(
+                id: .init(item.id.rawValue),
+                title: .init(title),
+                kind: ItemKind(of: item).name,
+                reaction: .init(item.reactionIdentifier.rawValue),
+                site: item.site.map { .string(Self.neutralizeUntrustedMarkers($0)) } ?? .null,
+                captureDate: ItemDescription.text(of: item.captureDate),
+                score: match.score,
+                reason: match.reason
+            )
+        }.prefix(limit))
+        return RelatedList(available: available, sourceId: .init(source.id.rawValue), count: items.count, items: items)
+    }
+
+    private static func relatedLimit(_ value: JSONValue?) throws -> Int {
+        switch value {
+        case nil: return defaultRelatedLimit
+        case .integer(let number): return min(max(1, number), maximumRelatedLimit)
+        case .unsigned(let number): return Int(min(max(1, number), UInt64(maximumRelatedLimit)))
+        case .double(let number) where number.isFinite && number == number.rounded():
+            return Int(min(max(1, number), Double(maximumRelatedLimit)))
+        default: throw ToolFailure("limit is given as a whole number.")
+        }
     }
 
     private static func preferredSnippet(for match: QueryMatch) -> String? {

@@ -120,6 +120,54 @@ public struct NoOpEnrichmentReader: EnrichmentReading {
     public func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
 }
 
+public struct SemanticScore: Sendable, Equatable {
+    public var itemID: ItemID
+    public var similarity: Double
+
+    public init(itemID: ItemID, similarity: Double) {
+        self.itemID = itemID
+        self.similarity = similarity
+    }
+}
+
+public enum RelatedItemReason: String, Codable, Sendable, Equatable, CaseIterable {
+    case semantic
+    case visual
+    case nearDuplicate = "near_duplicate"
+}
+
+public struct RelatedItemMatch: Sendable, Equatable {
+    public var itemID: ItemID
+    public var score: Double
+    public var reason: RelatedItemReason
+
+    public init(itemID: ItemID, score: Double, reason: RelatedItemReason) {
+        self.itemID = itemID
+        self.score = score
+        self.reason = reason
+    }
+}
+
+/// Read-only retrieval from an optional semantic index.
+public protocol SemanticScoring: Sendable {
+    var isAvailable: Bool { get }
+    func semanticScores(for query: String, limit: Int) -> [SemanticScore]
+    func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch]
+    /// Reads precomputed clusters without file I/O.
+    func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]]
+}
+
+extension SemanticScoring {
+    public func semanticScores(for query: String, limit: Int) -> [SemanticScore] { [] }
+    public func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch] { [] }
+    public func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]] { [] }
+}
+
+public struct NoOpSemanticScorer: SemanticScoring {
+    public init() {}
+    public let isAvailable = false
+}
+
 /// The license a build holds and whether one is configured at all.
 public protocol LicenseProviding: Sendable {
     var isConfigured: Bool { get }
@@ -246,7 +294,7 @@ public struct ProContext: Sendable {
 }
 
 /// What a private build adds to the application and to its headless commands: the
-/// text it finds in items, the index it keeps of them, its license, and Markdown export.
+/// text it finds in items, semantic retrieval, the index it keeps, its license, and Markdown export.
 /// It is given at the composition root (`runApplication(makeProCapabilities:)`); the open
 /// build gives none of them.
 public struct ProCapabilities: Sendable {
@@ -254,6 +302,7 @@ public struct ProCapabilities: Sendable {
     public var indexing: any StoreIndexing
     public var license: any LicenseProviding
     public var markdownExport: any MarkdownExporting
+    public var semantic: any SemanticScoring
 
     public static let openSource = ProCapabilities()
 
@@ -261,11 +310,13 @@ public struct ProCapabilities: Sendable {
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         license: any LicenseProviding = NoOpLicenseProvider(),
-        markdownExport: any MarkdownExporting = NoOpMarkdownExporter()
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        semantic: any SemanticScoring = NoOpSemanticScorer()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
         self.license = license
         self.markdownExport = markdownExport
+        self.semantic = semantic
     }
 }

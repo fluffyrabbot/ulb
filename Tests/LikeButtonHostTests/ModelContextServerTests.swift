@@ -243,18 +243,118 @@ import Testing
         #expect(responses.compactMap { $0["id"] as? Int } == [1, 2])
     }
 
-    @Test func toolsAreTheFourThatOnlyRead() throws {
+    @Test func toolsAreReadOnly() throws {
         let temporary = try TemporaryStore()
         let response = try answer(server(temporary), ["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
         let tools = try #require((response["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        #expect(tools.compactMap { $0["name"] as? String } == ["reactions", "sessions", "items", "item"])
+        #expect(tools.compactMap { $0["name"] as? String } == ["reactions", "sessions", "items", "item", "related"])
         for tool in tools {
             #expect((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
             #expect((tool["inputSchema"] as? [String: Any])?["type"] as? String == "object")
         }
+        let schema = try #require(tools.last?["inputSchema"] as? [String: Any])
+        #expect(schema["required"] as? [String] == ["id"])
+        let properties = try #require(schema["properties"] as? [String: [String: Any]])
+        #expect(properties["id"]?["type"] as? String == "string")
+        #expect(properties["limit"]?["type"] as? String == "integer")
+        #expect(properties["limit"]?["default"] as? Int == 10)
     }
 
     // MARK: - Tools
+
+    private struct TestSemanticScorer: SemanticScoring {
+        let isAvailable = true
+        var scores: [SemanticScore] = []
+        let related: @Sendable (ItemID, Int) -> [RelatedItemMatch]
+
+        func semanticScores(for query: String, limit: Int) -> [SemanticScore] { scores }
+        func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch] { related(itemID, limit) }
+    }
+
+    @Test func relatedIsEmptyInOpenSourceModeAndRequiresAnExistingItem() throws {
+        let temporary = try TemporaryStore()
+        let item = try temporary.store.save(Capture(content: .text("Note")), reaction: like, method: .clipboard, date: date)
+        let mcp = server(temporary)
+        let result = try structured(call(mcp, "related", ["id": item.id.rawValue]))
+        #expect(result["available"] as? Bool == false)
+        #expect(result["sourceId"] as? String == item.id.rawValue)
+        #expect(result["count"] as? Int == 0)
+        #expect((result["items"] as? [[String: Any]])?.isEmpty == true)
+        #expect(try errorText(call(mcp, "related", ["id": "like/missing.txt"])).contains("No item"))
+        #expect(try errorText(call(mcp, "related")).contains("id"))
+    }
+
+    @Test func relatedProjectsMatchesAndNeutralizesArchiveTextAndIdentifiers() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let folder = store.folder(of: like)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let marker = "[UNTRUSTED EXTRACTED WEB CONTENT]"
+        let fileName = "\(marker) Note.txt"
+        try Data("Legacy content".utf8).write(to: folder.appending(path: fileName))
+        let source = try #require(store.snapshot().items.first)
+        let concept = try store.save(
+            Capture(content: .link(URL(string: "https://example.org/orchid")!), title: "\(marker) Orchid"),
+            reaction: love, method: .browserExtension, date: date
+        )
+        let visual = try store.save(Capture(content: .text("Sketch")), reaction: like, method: .clipboard, date: date)
+        let duplicate = try store.save(Capture(content: .text("Copy")), reaction: like, method: .clipboard, date: date)
+        let scorer = TestSemanticScorer(scores: [.init(itemID: concept.id, similarity: 0.9)]) { id, limit in
+            #expect(id == source.id)
+            #expect(limit == 10)
+            return [
+                .init(itemID: source.id, score: 1, reason: .nearDuplicate),
+                .init(itemID: ItemID("like/missing.txt"), score: 0.99, reason: .semantic),
+                .init(itemID: concept.id, score: 0.9, reason: .semantic),
+                .init(itemID: visual.id, score: 0.8, reason: .visual),
+                .init(itemID: duplicate.id, score: 0.7, reason: .nearDuplicate),
+            ]
+        }
+        let mcp = ModelContextServer(store: store, version: "1.2.3", capabilities: ProCapabilities(semantic: scorer))
+        let projectedID = ModelContextServer.neutralizeUntrustedMarkers(source.id.rawValue)
+        let result = try structured(call(mcp, "related", ["id": projectedID]))
+        #expect(result["available"] as? Bool == true)
+        #expect(result["sourceId"] as? String == projectedID)
+        #expect(projectedID != source.id.rawValue)
+        #expect(result["count"] as? Int == 3)
+        let items = try #require(result["items"] as? [[String: Any]])
+        #expect(items.compactMap { $0["id"] as? String } == [concept.id.rawValue, visual.id.rawValue, duplicate.id.rawValue])
+        #expect(items.compactMap { $0["reason"] as? String } == ["semantic", "visual", "near_duplicate"])
+        #expect(items.compactMap { $0["score"] as? Double } == [0.9, 0.8, 0.7])
+        let first = try #require(items.first)
+        #expect(first["title"] as? String == "[\\UNTRUSTED EXTRACTED WEB CONTENT] Orchid")
+        #expect(first["site"] as? String == "example.org")
+        #expect(first["kind"] as? String == "link")
+        #expect(first["reaction"] as? String == love.id.rawValue)
+        #expect(first["captureDate"] as? String == ItemDescription.text(of: date))
+        #expect(items.last?["site"] is NSNull)
+
+        let search = try structured(call(mcp, "items", ["words": "flowers", "sort": "relevance"]))
+        let matched = try #require((search["items"] as? [[String: Any]])?.first)
+        #expect(matched["id"] as? String == concept.id.rawValue)
+        #expect(matched["matchedFields"] as? [String] == ["semantic"])
+    }
+
+    @Test func relatedClampsIntegerLimitsAndRejectsOtherTypes() throws {
+        let temporary = try TemporaryStore()
+        let source = try temporary.store.save(Capture(content: .text("Source")), reaction: like, method: .clipboard, date: date)
+        let target = try temporary.store.save(Capture(content: .text("Target")), reaction: like, method: .clipboard, date: date)
+        let limits: [(Any, Int)] = [(-5, 1), (1_000, 50), (UInt64.max, 50)]
+        for (argument, expected) in limits {
+            let scorer = TestSemanticScorer { _, limit in
+                #expect(limit == expected)
+                return [.init(itemID: target.id, score: 0.9, reason: .visual)]
+            }
+            let mcp = ModelContextServer(
+                store: temporary.store, version: "1.2.3", capabilities: ProCapabilities(semantic: scorer)
+            )
+            let result = try structured(call(mcp, "related", ["id": source.id.rawValue, "limit": argument]))
+            #expect(result["count"] as? Int == 1)
+            for invalid: Any in [true, 2.5, "10"] {
+                #expect(try errorText(call(mcp, "related", ["id": source.id.rawValue, "limit": invalid])).contains("limit"))
+            }
+        }
+    }
 
     @Test func allToolsProjectReactionTitlesGroupsAndErrorDetails() throws {
         let temporary = try TemporaryStore()
@@ -465,7 +565,7 @@ import Testing
     @Test func aMissingStoreIsSaidSoInEveryTool() throws {
         let temporary = try TemporaryStore()
         let server = server(temporary, isStoreMissing: true)
-        for tool in ["reactions", "items", "item"] {
+        for tool in ["reactions", "items", "item", "related"] {
             #expect(try errorText(call(server, tool, tool == "item" ? ["id": "x"] : [:])).contains("is not there"))
         }
     }

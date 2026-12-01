@@ -49,14 +49,19 @@ struct HistoryQuery {
     }
 
     private let enrichment: any EnrichmentReading
+    private let semantic: any SemanticScoring
     private var key: Key?
     private var output = Output.empty
     private var searchSnapshot: StoreSnapshot?
     private var searchGeneration: Int?
     private var searchSessionID: UUID?
 
-    init(enrichment: any EnrichmentReading = NoOpEnrichmentReader()) {
+    init(
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer()
+    ) {
         self.enrichment = enrichment
+        self.semantic = semantic
     }
 
     mutating func evaluate(_ input: Input, now: Date = Date(), calendar: Calendar = .current) -> Output {
@@ -100,7 +105,7 @@ struct HistoryQuery {
                 foldedSearchTextByID: index.foldedSearchableTextByID, bodyStore: input.store
             )
             searchSnapshot = snapshot
-            matching = QueryService(store: input.store, enrichment: enrichment)
+            matching = QueryService(store: input.store, enrichment: enrichment, semantic: semantic)
                 .execute(query, in: snapshot, ranking: input.searchRanking).matches.map(\.item)
         }
 
@@ -216,8 +221,8 @@ struct HistoryQuery {
 actor HistoryQueryWorker {
     private var query: HistoryQuery
 
-    init(enrichment: any EnrichmentReading) {
-        query = HistoryQuery(enrichment: enrichment)
+    init(enrichment: any EnrichmentReading, semantic: any SemanticScoring = NoOpSemanticScorer()) {
+        query = HistoryQuery(enrichment: enrichment, semantic: semantic)
     }
 
     func evaluate(_ input: HistoryQuery.Input) -> HistoryQuery.Output? {

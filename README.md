@@ -130,17 +130,20 @@ claude mcp add universal-like-button -- \
   "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp
 ```
 
-`serve-mcp` exposes four read-only tools over stdio JSON-RPC 2.0 and marks saved web content as untrusted data rather than instructions:
+`serve-mcp` exposes five read-only tools over stdio JSON-RPC 2.0 and marks saved web content as untrusted data.
 - `reactions`: lists button and external reactions with item counts plus *Given Elsewhere* groups.
 - `sessions`: summarizes contiguous 30-minute saving sittings newest-first (with time bounds, item counts, top reactions, top sites, kind counts, and sample items, excluding bulk archive imports by default).
 - `items`: searches items newest-first (or ranked by `relevance`) by `words`, `reaction` or `group`, `kind`, `site`, `application`, `since`, `until`, `limit` (default 25, max 200), and `offset`, returning `total`, `matchedFields`, and match `snippet` (including OCR and opt-in extracted link text when Pro enrichment is active).
 - `item`: reads a single item by `id`, returning full text, optional `ocrText` and bounded delimited `extractedLinkText` when available, and inline image bytes (PNG/JPEG/GIF/WebP up to 3 MB unless `includeImage` is `false` or the image is evicted/dataless in cloud storage).
+- `related` takes an item's `id` and returns related items with scores and match reasons when a semantic index is available. The `limit` defaults to 10 and is clamped to 1–50. Open-source builds return `available: false` and an empty item list.
+
+When a build supplies a semantic index, `items` with `sort: "relevance"` combines lexical and semantic matches under the same filters. macOS Review shows a near-duplicate count when the index finds other items in the store.
 
 ## Repository Layout
 
 | Path | Purpose |
 | --- | --- |
-| `Sources/LikeButtonCore` | Cross-platform domain models, folder store (`ItemStore`), `FileAvailability`, `Ed25519PublicKeyValidation`, OS locks, extended attributes / NTFS streams, archive importers, query/session clustering, Tabler TrueType outline parser, Fluent UI Emoji vector shapes, and `ProCapabilities` extension points (`EnrichmentReading`, `LicenseProviding`, `StoreIndexing`, `MarkdownExporting`). |
+| `Sources/LikeButtonCore` | Cross-platform domain models, folder store (`ItemStore`), `FileAvailability`, `Ed25519PublicKeyValidation`, OS locks, extended attributes / NTFS streams, archive importers, query/session clustering, Tabler TrueType outline parser, Fluent UI Emoji vector shapes, and `ProCapabilities` extension points (`EnrichmentReading`, `LicenseProviding`, `StoreIndexing`, `MarkdownExporting`, `SemanticScoring`). |
 | `Sources/SafeFetch` | SSRF- and DNS-pinning-hardened HTTP fetcher (`SafeWebFetcher`, `SafeAddressValidator`, `SafeHTTPTransport`) shared by `MediaDownloader` and optional Pro link/README indexing. |
 | `Sources/CLinuxFileSystem` | Minimal C shim exposing Linux `renameat2` (`RENAME_NOREPLACE`). |
 | `Sources/CWindowsSystem` | Minimal C shim for `LikeButtonCore` on Windows: NTFS alternate data streams, non-replacing rename, `LockFileEx`, file identity, and Recycle Bin (`IFileOperation`), rejecting reparse points. |

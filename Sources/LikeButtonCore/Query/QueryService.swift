@@ -21,6 +21,7 @@ public enum MatchField: String, Codable, Sendable, Hashable, CaseIterable {
     case textBody
     case ocr
     case linkText
+    case semantic
 }
 
 /// Ordering strategy applied to matches returned by `QueryService.execute(...)`.
@@ -64,10 +65,16 @@ public struct QueryResult: Sendable, Equatable {
 public struct QueryService: Sendable {
     public let store: ItemStore?
     public let enrichment: any EnrichmentReading
+    public let semantic: any SemanticScoring
 
-    public init(store: ItemStore? = nil, enrichment: any EnrichmentReading = NoOpEnrichmentReader()) {
+    public init(
+        store: ItemStore? = nil,
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer()
+    ) {
         self.store = store
         self.enrichment = enrichment
+        self.semantic = semantic
     }
 
     public func items(matching query: ItemQuery, in snapshot: StoreSnapshot) -> [Item] {
@@ -140,6 +147,17 @@ public struct QueryService: Sendable {
         let foldedWords = query.words
             .map { SearchTextFolding.fold($0) }
             .filter { !$0.isEmpty }
+        let start = max(0, offset)
+        let pageSize = limit.map { max(0, $0) }
+        let end = pageSize.map { start + min($0, Int.max - start) } ?? Int.max
+        let ranked = ranking == .relevance && !foldedWords.isEmpty
+        let similarities = ranked && semantic.isAvailable
+            ? semanticSimilarities(for: query.words, offset: start, limit: pageSize)
+            : nil
+        let hybrid = similarities != nil
+        let semanticOrdinals = similarities.flatMap { scores in
+            scores.isEmpty ? nil : items.indices.filter { scores[items[$0].id] != nil }
+        }
 
         var ocrCandidateIDs: Set<ItemID> = []
         var linkCandidateIDs: Set<ItemID> = []
@@ -158,18 +176,19 @@ public struct QueryService: Sendable {
         )
         let ordinals = indexedOrdinals ?? Array(items.indices)
 
-        let filedExternalIDs: Set<ItemID>
+        var filedExternalIDs: Set<ItemID>
         if query.reactionIdentifier == nil, query.reactionIdentifiers == nil,
            query.includeFiledExternalRecords != true,
-           ordinals.contains(where: { externalReactionIDs.contains(items[$0].reactionIdentifier) })
+           (ordinals.contains(where: { externalReactionIDs.contains(items[$0].reactionIdentifier) })
+            || semanticOrdinals?.contains(where: { externalReactionIDs.contains(items[$0].reactionIdentifier) }) == true)
         {
             let allowedIDs = Set(ExternalReaction.withoutFiledRecords(items) {
                 externalReactionIDs.contains($0.reactionIdentifier)
             }.map(\.id))
-            filedExternalIDs = Set(ordinals.compactMap { ordinal in
-                let id = items[ordinal].id
-                return allowedIDs.contains(id) ? nil : id
-            })
+            filedExternalIDs = Set(ordinals.lazy.map { items[$0].id }.filter { !allowedIDs.contains($0) })
+            if let semanticOrdinals {
+                filedExternalIDs.formUnion(semanticOrdinals.lazy.map { items[$0].id }.filter { !allowedIDs.contains($0) })
+            }
         } else {
             filedExternalIDs = []
         }
@@ -210,10 +229,6 @@ public struct QueryService: Sendable {
             return store?.fullText(of: item)
         }
 
-        let start = max(0, offset)
-        let pageSize = limit.map { max(0, $0) }
-        let end = pageSize.map { start + min($0, Int.max - start) } ?? Int.max
-        let ranked = ranking == .relevance && !foldedWords.isEmpty
         func ranksBefore(_ lhs: VerifiedMatch, _ rhs: VerifiedMatch) -> Bool {
             if lhs.score != rhs.score { return (lhs.score ?? 0) > (rhs.score ?? 0) }
             let left = items[lhs.ordinal]
@@ -223,6 +238,8 @@ public struct QueryService: Sendable {
             return lhs.ordinal < rhs.ordinal
         }
 
+        // Fusion needs ranks across the full lexical result before pagination.
+        let lexicalPageSize = hybrid ? nil : pageSize
         var heap = RankedPage(capacity: end)
         var page: [VerifiedMatch] = []
         var totalCount = 0
@@ -251,7 +268,7 @@ public struct QueryService: Sendable {
                     matchesMetadata = foldedWords.allSatisfy { folded.contains($0) }
                 }
                 candidates.append((ordinal, raw, matchesMetadata))
-                if enrichmentIDs.contains(item.id), !matchesMetadata || (ranked && pageSize != 0) {
+                if enrichmentIDs.contains(item.id), !matchesMetadata || (ranked && lexicalPageSize != 0) {
                     verificationIDs.append(item.id)
                 }
             }
@@ -271,7 +288,7 @@ public struct QueryService: Sendable {
 
                 let matchPosition = totalCount
                 totalCount += 1
-                guard pageSize != 0 else { continue }
+                guard lexicalPageSize != 0 else { continue }
                 if ranked {
                     let score = Self.relevanceScore(
                         for: item, foldedWords: foldedWords, textOverride: body, ocrText: ocrText, linkText: linkText
@@ -280,7 +297,7 @@ public struct QueryService: Sendable {
                         ordinal: candidate.ordinal, score: score, matchesMetadata: candidate.matchesMetadata,
                         enrichment: fetchedEnrichment
                     )
-                    if pageSize == nil {
+                    if lexicalPageSize == nil {
                         page.append(match)
                     } else {
                         heap.insert(match, ranksBefore: ranksBefore)
@@ -294,9 +311,16 @@ public struct QueryService: Sendable {
             }
         }
         if ranked {
-            if pageSize != nil { page = heap.matches }
+            if lexicalPageSize != nil { page = heap.matches }
             page.sort(by: ranksBefore)
-            page = Array(page.dropFirst(start))
+            if let similarities {
+                let eligibleOrdinals = (semanticOrdinals ?? []).filter { passesFilters(items[$0]) }
+                page = Self.fusedMatches(page, semanticOrdinals: eligibleOrdinals, similarities: similarities, items: items)
+                totalCount = page.count
+                page = Array(page.prefix(end).dropFirst(start))
+            } else {
+                page = Array(page.dropFirst(start))
+            }
         }
 
         var matches: [QueryMatch] = []
@@ -304,7 +328,7 @@ public struct QueryService: Sendable {
         for batchStart in stride(from: 0, to: page.count, by: batchSize) {
             let batch = page[batchStart..<min(batchStart + batchSize, page.count)]
             let pageIDs = batch.compactMap { match -> ItemID? in
-                guard match.enrichment == nil else { return nil }
+                guard match.isLexical, match.enrichment == nil else { return nil }
                 let id = items[match.ordinal].id
                 return enrichmentIDs.contains(id) ? id : nil
             }
@@ -315,11 +339,16 @@ public struct QueryService: Sendable {
                     matches.append(QueryMatch(item: item))
                     continue
                 }
+                if !match.isLexical {
+                    matches.append(QueryMatch(item: item, matchedFields: [.semantic], relevanceScore: match.score))
+                    continue
+                }
                 let body = match.matchesMetadata ? nil : fullText(at: match.ordinal)
                 let (ocrText, linkText) = match.enrichment ?? texts(for: item.id, in: pageTexts)
                 var (fields, snippets) = matchDetails(
                     for: item, words: query.words, foldedWords: foldedWords, textOverride: body
                 )
+                if match.isSemantic { fields.insert(.semantic) }
                 for (field, text) in [(MatchField.ocr, ocrText), (.linkText, linkText)] {
                     guard let text, !text.isEmpty else { continue }
                     let folded = SearchTextFolding.fold(text)
@@ -333,11 +362,72 @@ public struct QueryService: Sendable {
         return QueryResult(totalCount: totalCount, matches: matches)
     }
 
+    private func semanticSimilarities(for words: [String], offset: Int, limit: Int?) -> [ItemID: Double]? {
+        let query = words.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard !query.isEmpty else { return nil }
+        // Saturate the request size for pagination arguments near Int.max.
+        let window = min(limit ?? 100, Int.max - 100) + 100
+        let candidateLimit = max(200, window + min(offset, Int.max - window))
+        var similarities: [ItemID: Double] = [:]
+        for score in semantic.semanticScores(for: query, limit: candidateLimit)
+            where score.similarity.isFinite && score.similarity > 0 {
+            similarities[score.itemID] = max(similarities[score.itemID, default: 0], score.similarity)
+        }
+        return similarities
+    }
+
+    private static func fusedMatches(
+        _ lexicalMatches: [VerifiedMatch],
+        semanticOrdinals: [Int],
+        similarities: [ItemID: Double],
+        items: [Item]
+    ) -> [VerifiedMatch] {
+        let semanticOrder = semanticOrdinals.sorted { left, right in
+            let leftID = items[left].id
+            let rightID = items[right].id
+            let leftScore = similarities[leftID, default: 0]
+            let rightScore = similarities[rightID, default: 0]
+            return leftScore != rightScore ? leftScore > rightScore : leftID.rawValue < rightID.rawValue
+        }
+        var semanticRanks: [Int: Int] = [:]
+        for (index, ordinal) in semanticOrder.enumerated() {
+            semanticRanks[ordinal] = index + 1
+        }
+
+        var fused = lexicalMatches.enumerated().map { index, lexical in
+            let semanticRank = semanticRanks.removeValue(forKey: lexical.ordinal)
+            return VerifiedMatch(
+                ordinal: lexical.ordinal,
+                score: 1.0 / (60.0 + Double(index + 1)) + (semanticRank.map { 1.0 / (60.0 + Double($0)) } ?? 0),
+                matchesMetadata: lexical.matchesMetadata,
+                enrichment: lexical.enrichment,
+                isSemantic: semanticRank != nil
+            )
+        }
+        for (ordinal, rank) in semanticRanks {
+            fused.append(VerifiedMatch(
+                ordinal: ordinal, score: 1.0 / (60.0 + Double(rank)), matchesMetadata: false,
+                enrichment: nil, isLexical: false, isSemantic: true
+            ))
+        }
+        return fused.sorted { left, right in
+            if left.score != right.score { return (left.score ?? 0) > (right.score ?? 0) }
+            let leftItem = items[left.ordinal]
+            let rightItem = items[right.ordinal]
+            if leftItem.captureDate != rightItem.captureDate { return leftItem.captureDate > rightItem.captureDate }
+            return leftItem.id.rawValue < rightItem.id.rawValue
+        }
+    }
+
     private struct VerifiedMatch {
         let ordinal: Int
         let score: Double?
         let matchesMetadata: Bool
         let enrichment: (ocrText: String?, linkText: String?)?
+        var isLexical = true
+        var isSemantic = false
     }
 
     /// Keeps the worst retained match at the root so admitting a better match costs O(log k).

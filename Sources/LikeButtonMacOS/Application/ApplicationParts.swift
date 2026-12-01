@@ -86,6 +86,7 @@ final class ApplicationParts {
             snapshot: folderSnapshot,
             desktop: desktop,
             enrichment: capabilities.enrichment,
+            semantic: capabilities.semantic,
             license: capabilities.license,
             indexing: capabilities.indexing,
             markdownExport: capabilities.markdownExport,

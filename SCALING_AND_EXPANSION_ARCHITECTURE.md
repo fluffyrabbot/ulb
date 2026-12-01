@@ -102,10 +102,11 @@ Extend the existing `ProCapabilities` boundary (`EnrichmentReading` + `StoreInde
 
 1. **Derived index storage:** All derived Pro state (SQLite FTS5 over OCR + link Markdown, compact quantized CoreML embeddings, and 64-bit perceptual image hashes `dHash`) stays strictly under `~/Library/Caches/com.memorysynchub.universal-like-button/enrichment.sqlite`, keyed by `(itemID, FileFingerprint)`.
 2. **Hybrid retrieval (`QueryService` + `ModelContextServer`):**
-   - Add an optional `SemanticScoring` capability to `ProCapabilities` that accepts a query string and returns `(ItemID, cosineSimilarity)` pairs computed on Apple Neural Engine (thermal/battery-gated background indexing, paused on low-power mode).
+   - The optional `SemanticScoring` capability in `ProCapabilities` accepts a query string and returns `SemanticScore` values containing an item ID and similarity. The open-source build provides a no-op scorer. A Pro provider can use Apple Neural Engine embeddings with thermal- and battery-gated background indexing that pauses in Low Power Mode.
    - Fuse exact/BM25 lexical rank and semantic rank using Reciprocal Rank Fusion (RRF):
      $$\text{RRF}(d) = \frac{1}{k + r_{\text{lexical}}(d)} + \frac{1}{k + r_{\text{semantic}}(d)}, \quad k = 60$$
-   - Expose perceptual near-duplicate clustering in `Review` mode and a read-only `related` tool in `ModelContextServer` returning top-K visually or conceptually similar items for an `ItemID`.
+   - Both candidate sets must satisfy the same non-word filters. Relevance ranking fuses them before pagination and marks semantic hits with `MatchField.semantic`.
+   - Review reads precomputed near-duplicate clusters and counts related items in the current store without opening archived files. The read-only `related` MCP tool resolves IDs against the current snapshot and returns semantic, visual, and near-duplicate matches.
 3. **Evaluation harness:**
    - Gate every ranking and embedding change against an expanded golden retrieval suite in `QueryRelevanceEvalTests.swift` tracking **Top-1 Accuracy**, **MRR@5**, **Recall@5** on visual/conceptual queries, and **P99 query latency** at 50,000 items.
 

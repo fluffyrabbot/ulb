@@ -5,6 +5,15 @@ import Testing
 @Suite struct QueryRelevanceEvalTests {
     private static let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
+    private struct EvalSemanticScorer: SemanticScoring {
+        var isAvailable = true
+        let scores: @Sendable (String, Int) -> [SemanticScore]
+
+        func semanticScores(for query: String, limit: Int) -> [SemanticScore] {
+            scores(query, limit)
+        }
+    }
+
     private struct EvalEnrichmentReader: EnrichmentReading {
         let ocrByID: [Item.ID: String]
         let linkByID: [Item.ID: String]
@@ -45,6 +54,7 @@ import Testing
         let queryCount: Int
         let top1Hits: Int
         let mrrAt5: Double
+        let recallAt5: Double
 
         var top1Accuracy: Double {
             guard queryCount > 0 else { return 0 }
@@ -361,14 +371,17 @@ import Testing
         )
     }
 
-    private func evaluate(corpus: GoldenCorpus, ranking: QueryRanking) -> EvalMetrics {
+    private func evaluate(
+        _ cases: [EvalCase], using service: QueryService, in snapshot: StoreSnapshot, ranking: QueryRanking
+    ) -> EvalMetrics {
         var top1Hits = 0
+        var recalled = 0
         var reciprocalRankSum = 0.0
 
-        for evalCase in corpus.cases {
-            let result = corpus.service.execute(
+        for evalCase in cases {
+            let result = service.execute(
                 ItemQuery(words: evalCase.words),
-                in: corpus.snapshot,
+                in: snapshot,
                 ranking: ranking
             )
             let rankedIDs = result.matches.map(\.item.id)
@@ -376,14 +389,16 @@ import Testing
                 top1Hits += 1
             }
             if let index = rankedIDs.prefix(5).firstIndex(of: evalCase.expectedTopID) {
+                recalled += 1
                 reciprocalRankSum += 1.0 / Double(index + 1)
             }
         }
 
         return EvalMetrics(
-            queryCount: corpus.cases.count,
+            queryCount: cases.count,
             top1Hits: top1Hits,
-            mrrAt5: reciprocalRankSum / Double(corpus.cases.count)
+            mrrAt5: reciprocalRankSum / Double(cases.count),
+            recallAt5: Double(recalled) / Double(cases.count)
         )
     }
 
@@ -392,8 +407,8 @@ import Testing
         #expect(corpus.itemCount == 30)
         #expect(corpus.cases.count == 10)
 
-        let baseline = evaluate(corpus: corpus, ranking: .newestFirst)
-        let relevance = evaluate(corpus: corpus, ranking: .relevance)
+        let baseline = evaluate(corpus.cases, using: corpus.service, in: corpus.snapshot, ranking: .newestFirst)
+        let relevance = evaluate(corpus.cases, using: corpus.service, in: corpus.snapshot, ranking: .relevance)
 
         print(
             String(
@@ -575,5 +590,160 @@ import Testing
         let relevance = corpus.service.execute(ItemQuery(), in: corpus.snapshot, ranking: .relevance)
         #expect(relevance == newest)
         #expect(relevance.matches.allSatisfy { $0.relevanceScore == nil })
+    }
+
+    @Test func hybridSearchImprovesConceptualRetrieval() {
+        let reaction = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        func note(_ name: String, body: String, title: String? = nil) -> Item {
+            Item(
+                id: ItemID("like/\(name).txt"), reactionIdentifier: reaction.id,
+                payload: .text(body), provenance: Provenance(method: .clipboard, title: title), captureDate: date
+            )
+        }
+        let missed = note("coast", body: "How shorelines retreat during storms")
+        let lowRanked = note("restoration", body: "The mycology guide discusses habitat restoration")
+        let distractor = note("checklist", body: "Books to buy", title: "Mycology Guide")
+        let snapshot = StoreSnapshot(reactions: [reaction], groups: [], items: [missed, lowRanked, distractor])
+        let cases = [
+            EvalCase(name: "synonym", words: ["coastal", "erosion"], expectedTopID: missed.id),
+            EvalCase(name: "low lexical rank", words: ["mycology", "guide"], expectedTopID: lowRanked.id),
+        ]
+        let lexical = QueryService()
+        let hybrid = QueryService(semantic: EvalSemanticScorer { query, limit in
+            #expect(limit == 200)
+            switch query {
+            case "coastal erosion": return [.init(itemID: missed.id, similarity: 0.9)]
+            case "mycology guide": return [.init(itemID: lowRanked.id, similarity: 0.9)]
+            default: return []
+            }
+        })
+
+        let baseline = evaluate(cases, using: lexical, in: snapshot, ranking: .relevance)
+        let fused = evaluate(cases, using: hybrid, in: snapshot, ranking: .relevance)
+        #expect(baseline.top1Accuracy == 0)
+        #expect(baseline.mrrAt5 == 0.25)
+        #expect(baseline.recallAt5 == 0.5)
+        #expect(fused.top1Accuracy == 1)
+        #expect(fused.mrrAt5 == 1)
+        #expect(fused.recallAt5 == 1)
+
+        let result = hybrid.execute(ItemQuery(words: ["mycology", "guide"]), in: snapshot, ranking: .relevance)
+        #expect(result.matches.first?.item.id == lowRanked.id)
+        #expect(result.matches.first?.matchedFields == [.semantic, .textBody])
+        #expect(result.matches.first?.relevanceScore == 1.0 / 62.0 + 1.0 / 61.0)
+        #expect(result.matches.last?.relevanceScore == 1.0 / 61.0)
+    }
+
+    @Test func semanticCandidatesMustPassEveryNonWordFilter() {
+        let reaction = Reaction.standard[0]
+        let other = Reaction.standard[1]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let candidate = Item(
+            id: ItemID("like/jacket.webloc"), reactionIdentifier: reaction.id,
+            payload: .link(URL(string: "https://shop.example/jacket")!),
+            provenance: Provenance(
+                method: .browserExtension, application: SourceApplication(identifier: nil, name: "Safari"),
+                product: ProductSnapshot(brand: "Example")
+            ),
+            captureDate: date
+        )
+        let noProduct = Item(
+            id: ItemID("like/coat.webloc"), reactionIdentifier: reaction.id,
+            payload: .link(URL(string: "https://shop.example/coat")!),
+            provenance: Provenance(method: .browserExtension, application: candidate.provenance.application),
+            captureDate: date
+        )
+        let snapshot = StoreSnapshot(reactions: [reaction, other], groups: [], items: [candidate, noProduct])
+        let service = QueryService(semantic: EvalSemanticScorer { _, _ in
+            [.init(itemID: candidate.id, similarity: 0.9), .init(itemID: noProduct.id, similarity: 0.95)]
+        })
+        let words = ["winter", "clothing"]
+        let allowed = service.execute(
+            ItemQuery(
+                words: words, reactionIdentifier: reaction.id, kind: .links, site: "www.shop.example",
+                sourceApplication: "SAFARI", earliestDate: date, dateLimit: date.addingTimeInterval(1), productsOnly: true
+            ),
+            in: snapshot, ranking: .relevance
+        )
+        #expect(allowed.totalCount == 1)
+        #expect(allowed.matches.first?.item.id == candidate.id)
+        #expect(allowed.matches.first?.matchedFields == [.semantic])
+        #expect(allowed.matches.first?.relevanceScore == 1.0 / 61.0)
+        let rejected = [
+            ItemQuery(words: words, reactionIdentifier: other.id),
+            ItemQuery(words: words, reactionIdentifiers: [other.id]),
+            ItemQuery(words: words, excludedReactions: [reaction.id]),
+            ItemQuery(words: words, kind: .images),
+            ItemQuery(words: words, site: "other.example"),
+            ItemQuery(words: words, excludedSites: ["www.shop.example"]),
+            ItemQuery(words: words, sourceApplication: "Other"),
+            ItemQuery(words: words, earliestDate: date.addingTimeInterval(1)),
+            ItemQuery(words: words, dateLimit: date),
+        ]
+        for query in rejected {
+            #expect(service.execute(query, in: snapshot, ranking: .relevance) == QueryResult(totalCount: 0, matches: []))
+        }
+    }
+
+    @Test func hybridRanksDeduplicatedValidScoresAndPaginatesAfterFusion() {
+        let reaction = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let items = ["a", "b", "lexical", "invalid"].map { name in
+            Item(
+                id: ItemID("like/\(name).txt"), reactionIdentifier: reaction.id,
+                payload: .text(name == "lexical" ? "Orchid" : "Unrelated"),
+                provenance: Provenance(method: .clipboard), captureDate: date
+            )
+        }
+        let snapshot = StoreSnapshot(reactions: [reaction], groups: [], items: items)
+        let service = QueryService(semantic: EvalSemanticScorer { query, _ in
+            #expect(query == "Orchid")
+            return [
+                .init(itemID: items[1].id, similarity: 0.8),
+                .init(itemID: items[0].id, similarity: 0.8),
+                .init(itemID: items[0].id, similarity: 0.7),
+                .init(itemID: items[3].id, similarity: .infinity),
+                .init(itemID: items[3].id, similarity: .nan),
+                .init(itemID: items[3].id, similarity: 0),
+                .init(itemID: items[3].id, similarity: -1),
+                .init(itemID: ItemID("like/missing.txt"), similarity: 1),
+            ]
+        })
+        let query = ItemQuery(words: ["Orchid", ""])
+        let full = service.execute(query, in: snapshot, ranking: .relevance)
+        #expect(full.matches.map(\.item.id) == [items[0].id, items[2].id, items[1].id])
+        #expect(full.matches.compactMap(\.relevanceScore) == [1.0 / 61.0, 1.0 / 61.0, 1.0 / 62.0])
+        let page = service.execute(query, in: snapshot, offset: 1, limit: 1, ranking: .relevance)
+        #expect(page == QueryResult(totalCount: 3, matches: Array(full.matches.dropFirst().prefix(1))))
+        let countOnly = service.execute(query, in: snapshot, limit: 0, ranking: .relevance)
+        #expect(countOnly == QueryResult(totalCount: 3, matches: []))
+
+        let windowed = QueryService(semantic: EvalSemanticScorer { rawQuery, limit in
+            #expect(rawQuery == "Orchid")
+            #expect(limit == 203)
+            return []
+        })
+        _ = windowed.execute(ItemQuery(words: ["  Orchid  ", " \t"]), in: snapshot, offset: 101, limit: 2, ranking: .relevance)
+    }
+
+    @Test func noOpSemanticScorerPreservesLexicalResultsAndScores() throws {
+        let corpus = try buildGoldenCorpus()
+        let unavailable = QueryService(store: corpus.temporary.store, enrichment: corpus.service.enrichment, semantic: EvalSemanticScorer(
+            isAvailable: false, scores: { _, _ in Issue.record("An unavailable scorer was queried"); return [] }
+        ))
+        let noOp = QueryService(
+            store: corpus.temporary.store, enrichment: corpus.service.enrichment, semantic: NoOpSemanticScorer()
+        )
+        let available = QueryService(store: corpus.temporary.store, enrichment: corpus.service.enrichment, semantic: EvalSemanticScorer {
+            _, _ in Issue.record("Newest-first search queried the scorer"); return []
+        })
+        for evalCase in corpus.cases {
+            let query = ItemQuery(words: evalCase.words)
+            let expected = corpus.service.execute(query, in: corpus.snapshot, offset: 1, limit: 2, ranking: .relevance)
+            #expect(noOp.execute(query, in: corpus.snapshot, offset: 1, limit: 2, ranking: .relevance) == expected)
+            #expect(unavailable.execute(query, in: corpus.snapshot, offset: 1, limit: 2, ranking: .relevance) == expected)
+            #expect(available.execute(query, in: corpus.snapshot) == corpus.service.execute(query, in: corpus.snapshot))
+        }
     }
 }

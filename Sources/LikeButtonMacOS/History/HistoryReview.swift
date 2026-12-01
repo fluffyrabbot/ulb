@@ -130,6 +130,12 @@ struct ReviewControls: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(History.title(of: item)).font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    let duplicateCount = history.nearDuplicateItemIDs(for: item.id).count
+                    if duplicateCount > 0 {
+                        Text(duplicateCount == 1 ? "1 near duplicate" : "\(duplicateCount) near duplicates")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 8)
                 if history.webhooks != nil {

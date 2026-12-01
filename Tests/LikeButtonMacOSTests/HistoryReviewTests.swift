@@ -11,6 +11,41 @@ import LikeButtonCore
     private let reactions = Reaction.standard
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func nearDuplicatesUseTheSnapshotIncludingDatalessItems() throws {
+        struct ClusterScorer: SemanticScoring {
+            let isAvailable = true
+            let clusters: [[ItemID]]
+
+            func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]] {
+                #expect(maximumDistance == 6)
+                return clusters
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let reaction = reactions[0]
+        func image(_ name: String) -> Item {
+            Item(
+                id: ItemID("like/\(name).png"), reactionIdentifier: reaction.id,
+                payload: .image(fileName: "\(name).png"), provenance: Provenance(method: .drop), captureDate: start
+            )
+        }
+        let source = image("source")
+        let duplicate = image("duplicate")
+        let staleID = ItemID("like/missing.png")
+        let snapshot = StoreSnapshot(
+            reactions: [reaction], groups: [], items: [source, duplicate], datalessItems: [duplicate.id]
+        )
+        let (settings, cleanup) = try temporaryHostSettings()
+        defer { cleanup() }
+        let catalog = ReactionCatalog(store: temporary.store, settings: settings, snapshot: snapshot)
+        let scorer = ClusterScorer(clusters: [[source.id, duplicate.id, staleID, duplicate.id]])
+        let history = History(store: temporary.store, catalog: catalog, snapshot: snapshot, semantic: scorer)
+        #expect(history.nearDuplicateItemIDs(for: source.id) == [duplicate.id])
+        #expect(history.nearDuplicateItemIDs(for: staleID).isEmpty)
+        #expect(History(store: temporary.store, snapshot: snapshot).nearDuplicateItemIDs(for: source.id).isEmpty)
+    }
+
     /// A store of four notes under the first reaction and its history in the history's
     /// window, laid out but never shown.
     private func historyInAWindow() async throws -> (TemporaryStore, History, HistoryWindow) {

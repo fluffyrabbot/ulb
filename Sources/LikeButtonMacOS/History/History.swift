@@ -145,6 +145,7 @@ final class History {
     let thumbnails = ThumbnailLoader()
     @ObservationIgnored let desktop: Desktop
     @ObservationIgnored let enrichment: any EnrichmentReading
+    @ObservationIgnored private let semantic: any SemanticScoring
     @ObservationIgnored let license: any LicenseProviding
     @ObservationIgnored let indexing: any StoreIndexing
     @ObservationIgnored let markdownExport: any MarkdownExporting
@@ -167,6 +168,7 @@ final class History {
         snapshot: StoreSnapshot? = nil,
         desktop: Desktop = .live,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
         license: any LicenseProviding = NoOpLicenseProvider(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
@@ -176,11 +178,12 @@ final class History {
         self.contents = HistoryContents(store: store, catalog: catalog)
         self.sessionID = sessionID ?? UUID()
         self.mutationWorker = HistoryMutationWorker(store: store)
-        self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment) : nil
-        self.queryWorker = HistoryQueryWorker(enrichment: enrichment)
+        self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment, semantic: semantic) : nil
+        self.queryWorker = HistoryQueryWorker(enrichment: enrichment, semantic: semantic)
         self.preferences = preferences
         self.desktop = desktop
         self.enrichment = enrichment
+        self.semantic = semantic
         self.license = license
         self.indexing = indexing
         self.markdownExport = markdownExport
@@ -703,6 +706,18 @@ final class History {
     /// The item a review shows: the first selected of those shown, else the first shown.
     var reviewedItem: Item? {
         selectedItems.first ?? visibleItems.first
+    }
+
+    /// Looks up precomputed near duplicates that still belong to the current store.
+    func nearDuplicateItemIDs(for itemID: ItemID, maximumDistance: Int = 6) -> [ItemID] {
+        guard semantic.isAvailable else { return [] }
+        let itemsByID = index.itemsByID
+        guard itemsByID[itemID] != nil else { return [] }
+        let clusters = semantic.nearDuplicateClusters(maximumDistance: maximumDistance)
+        var seen: Set<ItemID> = [itemID]
+        return clusters.lazy.filter { $0.contains(itemID) }.joined().filter {
+            itemsByID[$0] != nil && seen.insert($0).inserted
+        }
     }
 
     /// The reviewed item's place among the items shown, counted from 1, and how many

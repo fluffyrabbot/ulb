@@ -2,7 +2,26 @@ import Foundation
 import Testing
 import LikeButtonCore
 
-@Suite struct ProCapabilitiesContractTests {
+@Suite struct ProCapabilitiesTests {
+    @Test func semanticCapabilityDefaultsAndCustomInjection() {
+        struct AvailableScorer: SemanticScoring {
+            let isAvailable = true
+        }
+
+        let itemID = ItemID("like/sample.txt")
+        for scorer in [NoOpSemanticScorer(), ProCapabilities.openSource.semantic] as [any SemanticScoring] {
+            #expect(!scorer.isAvailable)
+            #expect(scorer.semanticScores(for: "sample", limit: 10).isEmpty)
+            #expect(scorer.relatedItems(to: itemID, limit: 10).isEmpty)
+            #expect(scorer.nearDuplicateClusters(maximumDistance: 6).isEmpty)
+        }
+        let custom = ProCapabilities(semantic: AvailableScorer())
+        #expect(custom.semantic.isAvailable)
+        #expect(custom.semantic.semanticScores(for: "sample", limit: 10).isEmpty)
+        #expect(RelatedItemReason.allCases.map(\.rawValue) == ["semantic", "visual", "near_duplicate"])
+        #expect(MatchField.semantic.rawValue == "semantic")
+    }
+
     @Test func fileAvailabilityPublicAPIWorksOnRegularFilesAndCloudPlaceholders() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appending(path: "FileAvailabilityPublicTests-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -62,6 +81,7 @@ import LikeButtonCore
             license: NoOpLicenseProvider()
         )
         #expect(!legacyCapabilities.markdownExport.isAvailable)
+        #expect(!legacyCapabilities.semantic.isAvailable)
 
         let openSource = ProCapabilities.openSource
         let sampleID = ItemID(rawValue: "❤️ Love/sample.webloc")
