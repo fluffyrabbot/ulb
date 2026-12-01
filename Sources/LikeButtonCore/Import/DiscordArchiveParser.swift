@@ -466,19 +466,31 @@ public enum DiscordArchiveParser: Sendable {
 
     private static func redactSignedDiscordTokens(in text: String) -> String {
         guard text.contains("http://") || text.contains("https://") else { return text }
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>"'`\)\]]+"#, options: [.caseInsensitive]) else {
             return text
         }
         let nsText = text as NSString
-        let matches = detector.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
         guard !matches.isEmpty else { return text }
         var result = text
         for match in matches.reversed() {
-            guard let url = match.url,
-                  DiscordAddress.containsSignedAttachmentToken(url),
-                  let range = Range(match.range, in: result)
+            guard let range = Range(match.range, in: result) else { continue }
+            var end = range.upperBound
+            while end > range.lowerBound {
+                let previous = result.index(before: end)
+                let character = result[previous]
+                if character == "." || character == "," || character == ";" || character == "!" || character == "?" {
+                    end = previous
+                } else {
+                    break
+                }
+            }
+            let urlRange = range.lowerBound..<end
+            let raw = String(result[urlRange])
+            guard let url = URL(string: raw),
+                  DiscordAddress.containsSignedAttachmentToken(url)
             else { continue }
-            result.replaceSubrange(range, with: DiscordAddress.sanitizingProvenanceURL(url).absoluteString)
+            result.replaceSubrange(urlRange, with: DiscordAddress.sanitizingProvenanceURL(url).absoluteString)
         }
         return result
     }

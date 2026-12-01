@@ -259,7 +259,8 @@ public struct QueryService: Sendable {
 
             for candidate in candidates {
                 let item = items[candidate.ordinal]
-                let (ocrText, linkText) = texts(for: item.id, in: verificationTexts)
+                let fetchedEnrichment = verificationTexts[item.id] != nil ? texts(for: item.id, in: verificationTexts) : nil
+                let (ocrText, linkText) = fetchedEnrichment ?? (nil, nil)
                 let body = candidate.matchesMetadata ? nil : fullText(at: candidate.ordinal)
                 if !candidate.matchesMetadata {
                     guard body != nil || ocrText != nil || linkText != nil else { continue }
@@ -275,14 +276,20 @@ public struct QueryService: Sendable {
                     let score = Self.relevanceScore(
                         for: item, foldedWords: foldedWords, textOverride: body, ocrText: ocrText, linkText: linkText
                     )
-                    let match = VerifiedMatch(ordinal: candidate.ordinal, score: score, matchesMetadata: candidate.matchesMetadata)
+                    let match = VerifiedMatch(
+                        ordinal: candidate.ordinal, score: score, matchesMetadata: candidate.matchesMetadata,
+                        enrichment: fetchedEnrichment
+                    )
                     if pageSize == nil {
                         page.append(match)
                     } else {
                         heap.insert(match, ranksBefore: ranksBefore)
                     }
                 } else if matchPosition >= start, matchPosition < end {
-                    page.append(VerifiedMatch(ordinal: candidate.ordinal, score: nil, matchesMetadata: candidate.matchesMetadata))
+                    page.append(VerifiedMatch(
+                        ordinal: candidate.ordinal, score: nil, matchesMetadata: candidate.matchesMetadata,
+                        enrichment: fetchedEnrichment
+                    ))
                 }
             }
         }
@@ -296,7 +303,11 @@ public struct QueryService: Sendable {
         matches.reserveCapacity(page.count)
         for batchStart in stride(from: 0, to: page.count, by: batchSize) {
             let batch = page[batchStart..<min(batchStart + batchSize, page.count)]
-            let pageIDs = batch.map { items[$0.ordinal].id }.filter(enrichmentIDs.contains)
+            let pageIDs = batch.compactMap { match -> ItemID? in
+                guard match.enrichment == nil else { return nil }
+                let id = items[match.ordinal].id
+                return enrichmentIDs.contains(id) ? id : nil
+            }
             let pageTexts = pageIDs.isEmpty ? [:] : enrichment.bulkTexts(for: pageIDs)
             for match in batch {
                 let item = items[match.ordinal]
@@ -305,7 +316,7 @@ public struct QueryService: Sendable {
                     continue
                 }
                 let body = match.matchesMetadata ? nil : fullText(at: match.ordinal)
-                let (ocrText, linkText) = texts(for: item.id, in: pageTexts)
+                let (ocrText, linkText) = match.enrichment ?? texts(for: item.id, in: pageTexts)
                 var (fields, snippets) = matchDetails(
                     for: item, words: query.words, foldedWords: foldedWords, textOverride: body
                 )
@@ -326,6 +337,7 @@ public struct QueryService: Sendable {
         let ordinal: Int
         let score: Double?
         let matchesMetadata: Bool
+        let enrichment: (ocrText: String?, linkText: String?)?
     }
 
     /// Keeps the worst retained match at the root so admitting a better match costs O(log k).

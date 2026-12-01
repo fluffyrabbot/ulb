@@ -92,11 +92,19 @@ public enum FileAvailability: Sendable {
             throw error
         } catch let error as POSIXError where error.code == .EDEADLK {
             throw LocalFileReadError.datalessCloudFile
-        } catch let error as POSIXError where error.code == .EINVAL || error.code == .ELOOP {
+        } catch let error as POSIXError where Self.isNotRegularFilePOSIXError(error) {
             throw LocalFileReadError.notRegularFile
         } catch {
             throw LocalFileReadError.unreadable(error.localizedDescription)
         }
+    }
+
+    private static func isNotRegularFilePOSIXError(_ error: POSIXError) -> Bool {
+        #if os(Windows)
+        return error.code == .EINVAL
+        #else
+        return error.code == .EINVAL || error.code == .ELOOP
+        #endif
     }
 }
 
