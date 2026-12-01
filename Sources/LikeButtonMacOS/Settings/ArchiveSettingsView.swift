@@ -57,7 +57,7 @@ struct ArchiveSettingsView: View {
                         }
                         .disabled(controller.isImporting)
                         Button("Import") {
-                            controller.runImport()
+                            Task { await controller.runImport() }
                         }
                         .disabled(controller.selectedFileURL == nil || controller.isImporting)
                     }
@@ -197,6 +197,14 @@ struct ArchiveSettingsView: View {
                 }
             }
         }
+        .onChange(of: controller.selectedTargetReactionID) {
+            Task { await controller.previewSelectedArchive() }
+        }
+        .onChange(of: controller.selectedFormat) {
+            if controller.previewReport == nil, controller.lastImportReport == nil {
+                Task { await controller.previewSelectedArchive() }
+            }
+        }
         .onDisappear {
             if let externalObserverID, let externalLicense {
                 externalLicense.removeStatusObserver(externalObserverID)
@@ -215,7 +223,7 @@ struct ArchiveSettingsView: View {
             panel.allowedContentTypes = types
         }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        controller.selectFile(url)
+        Task { await controller.selectFile(url) }
     }
 
     private func chooseExportDestination() {

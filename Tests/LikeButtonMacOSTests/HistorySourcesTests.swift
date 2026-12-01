@@ -63,11 +63,11 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 8)
     }
 
-    @Test func aSiteStaysTheSectionWhenItsLastItemGoesAndUndoShowsTheItemAgain() throws {
+    @Test func aSiteStaysTheSectionWhenItsLastItemGoesAndUndoShowsTheItemAgain() async throws {
         let (temporary, history) = try storeOfNotes(from: ["https://x.com/a", "https://example.com/a"])
         history.section = .site("example.com")
         let only = try #require(history.visibleItems.first)
-        try history.remove([only])
+        try await history.remove([only])
         #expect(history.section == .site("example.com"))
         #expect(history.visibleItems.isEmpty)
         #expect(history.sites == [HistorySite(name: "x.com", itemCount: 1)])
@@ -75,7 +75,7 @@ import LikeButtonCore
         #expect(HistorySidebar.sites(shownOf: history.sites, everySite: false, section: history.section) == [
             HistorySite(name: "x.com", itemCount: 1), HistorySite(name: "example.com", itemCount: 0),
         ])
-        try history.undo()
+        try await history.undo()
         #expect(texts(history.visibleItems) == ["note 1"])
         #expect(history.sites.count == 2)
         #expect(try temporary.store.items().count == 2)

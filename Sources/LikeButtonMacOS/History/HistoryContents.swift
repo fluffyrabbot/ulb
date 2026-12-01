@@ -45,11 +45,11 @@ final class HistoryContents {
         return (fileName as NSString).pathExtension.caseInsensitiveCompare("pdf") == .orderedSame
     }
 
-    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex) {
+    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex, pdfItemCount: Int? = nil) {
         index = precomputedIndex
-        pdfItemCount = precomputedIndex.countsByKind[.files, default: 0] > 0
+        self.pdfItemCount = pdfItemCount ?? (precomputedIndex.countsByKind[.files, default: 0] > 0
             ? precomputedIndex.listedItems.count(where: Self.isPDF)
-            : 0
+            : 0)
         generation &+= 1
         fileSizes = snapshot.fileSizes
         modificationDates = snapshot.modificationDates

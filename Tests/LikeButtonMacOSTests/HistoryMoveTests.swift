@@ -23,6 +23,25 @@ import LikeButtonCore
         return (temporary, History(store: temporary.store))
     }
 
+    @Test func partialMoveRecordsUndoForTheItemThatReachedItsDestination() async throws {
+        let (temporary, history) = try historyOfNotes()
+        let first = history.visibleItems[0]
+        let missing = history.visibleItems[1]
+        try FileManager.default.removeItem(at: temporary.store.fileURL(of: missing))
+
+        await #expect(throws: StoreError.self) {
+            try await history.move([first, missing], to: reactions[1].id)
+        }
+        let moved = try #require(history.items.first { $0.payload == first.payload })
+        #expect(moved.reactionIdentifier == reactions[1].id)
+        #expect(history.undoableChanges == [.moves([.init(item: moved, previousReactionIdentifier: reactions[0].id)])])
+
+        try await history.undo()
+        #expect(history.items.first { $0.payload == first.payload }?.reactionIdentifier == reactions[0].id)
+        #expect(FileManager.default.fileExists(atPath: temporary.store.fileURL(of: first).path))
+        #expect(!FileManager.default.fileExists(atPath: temporary.store.fileURL(of: moved).path))
+    }
+
     /// That store and history in the history's window, laid out but never shown.
     private func historyInAWindow() async throws -> (TemporaryStore, History, HistoryWindow) {
         let (temporary, history) = try historyOfNotes()
@@ -112,6 +131,7 @@ import LikeButtonCore
         // A drag that started on a selected item carries the selection.
         let dragged = history.draggedItemsData(startingAt: items[1])
         #expect(try await drop(dragged, ofType: History.draggedItemsType.identifier, on: destinations[3], in: window))
+        await history.waitForUserMutation()
         #expect(reactionIdentifiers(of: history) == [reactions[3].id, reactions[3].id, reactions[0].id])
         #expect(try temporary.store.items() == history.items)
         #expect(history.selectedItems.map(\.payload) == [.text("note 2"), .text("note 1")])
@@ -119,6 +139,7 @@ import LikeButtonCore
         // Data that names none of the history's items moves nothing, and a drag of
         // anything else, such as text from another application, is not taken.
         #expect(try await drop(Data(#"["elsewhere/item.txt"]"#.utf8), ofType: History.draggedItemsType.identifier, on: destinations[1], in: window))
+        await history.waitForUserMutation()
         #expect(try await !drop(Data("note 0".utf8), ofType: "public.utf8-plain-text", on: destinations[1], in: window))
         #expect(try await !drop(Data("[]".utf8), ofType: "public.json", on: destinations[1], in: window))
         #expect(reactionIdentifiers(of: history) == [reactions[3].id, reactions[3].id, reactions[0].id])
@@ -129,16 +150,20 @@ import LikeButtonCore
         history.select(history.visibleItems[1].id)
 
         try pressKey("3", in: window)
+        await history.waitForUserMutation()
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[2].id, reactions[0].id])
         #expect(history.selectedItems.map(\.payload) == [.text("note 1")])
         // A number with no reaction in that place, and one typed with Control, do nothing.
         try pressKey("9", in: window)
         try pressKey("2", modifiers: .control, in: window)
+        await history.waitForUserMutation()
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[2].id, reactions[0].id])
 
         try pressKey("z", modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[0].id, reactions[0].id])
         try pressKey("Z", modifiers: [.command, .shift], in: window)
+        await history.waitForUserMutation()
         #expect(reactionIdentifiers(of: history) == [reactions[0].id, reactions[2].id, reactions[0].id])
         #expect(try temporary.store.items() == history.items)
     }
@@ -147,16 +172,20 @@ import LikeButtonCore
         let (temporary, history, window) = try await historyInAWindow()
         history.select(history.visibleItems[1].id)
         try pressKey(.delete, in: window)
+        await history.waitForUserMutation()
         #expect(history.visibleItems.count == 3)
         try pressKey(.delete, modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 0")])
         #expect(history.selectedItems.map(\.payload) == [.text("note 0")])
         #expect(try temporary.store.items() == history.items)
         // Command-Z puts it back where it was, selected.
         try pressKey("z", modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 1"), .text("note 0")])
         #expect(history.selectedItems.map(\.payload) == [.text("note 1")])
         try pressKey("Z", modifiers: [.command, .shift], in: window)
+        await history.waitForUserMutation()
         #expect(history.visibleItems.map(\.payload) == [.text("note 2"), .text("note 0")])
         #expect(try temporary.store.items() == history.items)
     }
@@ -218,36 +247,36 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 3)
     }
 
-    @Test func optimisticMoveRemoveAndUndoPreserveStoreParitySizesAndNotifyReconciliation() throws {
+    @Test func optimisticMoveRemoveAndUndoPreserveStoreParitySizesAndNotifyReconciliation() async throws {
         let (temporary, history) = try historyOfNotes()
         var reconciliationRequests = 0
-        history.onMutationNeedsReconciliation = { reconciliationRequests += 1 }
+        history.requestSessionReload = { reconciliationRequests += 1 }
 
         let target = history.visibleItems[1]
         let originalSize = try #require(history.byteCount(of: target))
-        try history.move([target], to: reactions[2].id)
+        try await history.move([target], to: reactions[2].id)
         #expect(reconciliationRequests == 1)
         #expect(try temporary.store.items() == history.items)
         let movedItem = try #require(history.items.first { $0.reactionIdentifier == reactions[2].id })
         #expect(history.byteCount(of: movedItem) == originalSize)
 
-        try history.remove([movedItem])
+        try await history.remove([movedItem])
         #expect(reconciliationRequests == 2)
         #expect(try temporary.store.items() == history.items)
         #expect(history.items.count == 2)
 
-        try history.undo()
+        try await history.undo()
         #expect(reconciliationRequests == 3)
         #expect(try temporary.store.items() == history.items)
         let restoredItem = try #require(history.items.first { $0.reactionIdentifier == reactions[2].id })
         #expect(history.byteCount(of: restoredItem) == originalSize)
 
-        try history.undo()
+        try await history.undo()
         #expect(reconciliationRequests == 4)
         #expect(try temporary.store.items() == history.items)
         #expect(history.items.allSatisfy { $0.reactionIdentifier == reactions[0].id })
 
-        try history.redo()
+        try await history.redo()
         #expect(reconciliationRequests == 5)
         #expect(try temporary.store.items() == history.items)
     }

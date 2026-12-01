@@ -105,7 +105,7 @@ final class SettingsWindow: NSWindow {
         let clipboardOrigin = clipboardOrigin ?? ClipboardOriginController(settings: settings)
         let storeLocation = storeLocation ?? StoreLocationController(directory: catalog.store.rootDirectory, setting: StoreLocationSetting(settings: settings))
         let browserConnection = browserConnection
-            ?? BrowserConnection(settings: settings, unregister: unregisterFromBrowsers, register: registerWithBrowsers)
+            ?? BrowserConnection(settings: settings, registrationStatus: registrationStatus, unregister: unregisterFromBrowsers, register: registerWithBrowsers)
         let rates = rates ?? ReactionRateModel(file: .located(in: BrowserIntegration.supportDirectory()))
         let loginItemController = loginItemController ?? LoginItemController()
         let updateController = updateController ?? UpdateController()
@@ -162,8 +162,7 @@ final class SettingsWindow: NSWindow {
                     BrowserSettingsView(
                         recording: recordingController,
                         connection: browserConnection,
-                        captureBar: captureBar,
-                        registrationStatus: registrationStatus
+                        captureBar: captureBar
                     ),
                     as: pane
                 )

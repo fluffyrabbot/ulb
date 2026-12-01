@@ -34,7 +34,8 @@ struct HistoryList: View {
             let items = history.visibleItems
             let showsPrice = history.section == .products
                 || history.sort.column == .price
-                || items.contains(where: \.isProduct)
+                || history.hasVisibleProducts
+            let indexByID = history.visibleIndexByID
             let columns = HistoryColumn.columns(fitting: geometry.size.width, showsPrice: showsPrice)
             VStack(spacing: 0) {
                 HistoryListHeadings(history: history, columns: columns)
@@ -42,10 +43,10 @@ struct HistoryList: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { place, item in
+                            ForEach(items) { item in
                                 ItemRow(
                                     item: item, history: history, columns: columns,
-                                    isSelected: history.selection.contains(item.id), isShaded: !place.isMultiple(of: 2),
+                                    isSelected: history.selection.contains(item.id), isShaded: !(indexByID[item.id] ?? 0).isMultiple(of: 2),
                                     onClick: onClick
                                 )
                                 .id(item.id)

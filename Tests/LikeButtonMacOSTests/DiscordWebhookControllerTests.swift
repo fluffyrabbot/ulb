@@ -169,7 +169,8 @@ import Testing
         }
 
         #expect(DiscordWebhookController.containsDirectMessageItem(in: savedItems))
-        let report = await controller.sendItems(savedItems, in: temporary.store, to: destination.id, comment: "Batch share")
+        let operation = await controller.deliverItems(savedItems, in: temporary.store, to: destination.id, comment: "Batch share")
+        let report = operation.report
         #expect(report.isAllConfirmed)
         #expect(report.confirmedCount == 5)
         #expect(sent.items.count == 2)
@@ -185,6 +186,67 @@ import Testing
                 #expect(!rawString.contains("@me/222222222222222222"))
             }
         }
+    }
+
+    @Test func attachmentPreparationWaitsUntilThePreviousMessageIsSent() async throws {
+        let temporary = try TemporaryStore()
+        let png = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR0sAAAAASUVORK5CYII="
+        ))
+        let reaction = Reaction.standard[0]
+        let items = try (0..<5).map { index in
+            try temporary.store.save(Capture(content: .image(png, typeIdentifier: "public.png"), title: "Image \(index)"),
+                                     reaction: reaction, method: .drop)
+        }
+        let last = try #require(items.last)
+        let lastFile = temporary.store.fileURL(of: last)
+        let sent = SentPayloadsBox()
+        let controller = DiscordWebhookController(
+            settings: temporary.settings, secretStore: InMemorySecretStore(),
+            sendPayload: { payload, url in
+                sent.append(payload, url: url)
+                do { try FileManager.default.removeItem(at: lastFile) } catch {
+                    Issue.record("Could not remove the pending attachment: \(error)")
+                }
+                return .confirmed(messageID: "sent", channelID: "channel")
+            }
+        )
+        let destination = try controller.addDestination(name: "Friends", rawWebhookURL: Self.sampleWebhookURLString)
+        let operation = await controller.deliverItems(items, in: temporary.store, to: destination.id)
+        #expect(sent.items.map { $0.0.attachments.count } == [4])
+        #expect(operation.report.confirmedCount == 4)
+        #expect(operation.report.unsentCount == 1)
+        #expect(operation.report.entries.last?.id == last.id.rawValue)
+    }
+
+    @Test func retrySendsOnlyUnsentDigestPartsAndPreservesTheirNumbers() async throws {
+        let temporary = try TemporaryStore()
+        let sent = SentPayloadsBox()
+        let controller = DiscordWebhookController(
+            settings: temporary.settings, secretStore: InMemorySecretStore(),
+            sendPayload: { payload, url in
+                sent.append(payload, url: url)
+                switch sent.items.count {
+                case 2: return .unsent(reason: "Connection failed before upload.")
+                case 3: return .deliveryUnknown(reason: "Connection closed after upload.")
+                default: return .confirmed(messageID: "sent", channelID: "channel")
+                }
+            }
+        )
+        let destination = try controller.addDestination(name: "Friends", rawWebhookURL: Self.sampleWebhookURLString)
+        let digest = DiscordSittingDigest(parts: ["First", "Second", "Third"], itemCount: 3, containsDirectMessageItem: false)
+
+        let operation = await controller.deliverDigest(digest, to: destination.id)
+        #expect(operation.report.confirmedCount == 1)
+        #expect(operation.report.unsentCount == 1)
+        #expect(operation.report.deliveryUnknownCount == 1)
+        await controller.retry(operation)
+
+        #expect(sent.items.compactMap { $0.0.content } == ["First", "Second", "Third", "Second"])
+        #expect(operation.report.entries.map(\.label) == ["Part 1 of 3", "Part 2 of 3", "Part 3 of 3"])
+        #expect(operation.report.confirmedCount == 2)
+        #expect(operation.report.unsentCount == 0)
+        #expect(operation.report.deliveryUnknownCount == 1)
     }
 
     @Test func storeScopedBindingsIsolateStoresAndClearOnReactionRemoval() throws {
@@ -259,7 +321,7 @@ import Testing
             method: .clipboard
         )
         parts.history.reload()
-        try parts.history.move([noteItem], to: like.id)
+        try await parts.history.move([noteItem], to: like.id)
         try await Task.sleep(for: .milliseconds(100))
         #expect(sent.items.isEmpty)
         #expect(parts.history.undoHelpText.contains("Discord messages already sent are not deleted"))
@@ -300,9 +362,8 @@ import Testing
         let allNine = Array(ReactionRegistry.entries.prefix(Reaction.maximumCount).map(\.reaction))
         for orientation in Orientation.allCases {
             let panel = ReactionPanel(reactions: allNine, orientation: orientation)
-            panel.dropView.outboundDestinationName = { reaction in
-                reaction.id == allNine[0].id || reaction.id == allNine[8].id ? "Team" : nil
-            }
+            let destination = DiscordWebhookDestination(name: "Team")
+            panel.dropView.setAppearance(faces: [:], destinations: [allNine[0].id: destination, allNine[8].id: destination])
             // Collapsed first cell with outbound badge + confirmation mark
             panel.dropView.displayIfNeeded()
             panel.dropView.showConfirmation(for: allNine[0])

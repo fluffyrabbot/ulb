@@ -39,8 +39,9 @@ final class ApplicationWindows {
         if outcome.report.hasDeliveryUnknown {
             alert.messageText = "Discord delivery status is unknown for \(outcome.destination.name)."
             alert.informativeText = "Your item was saved locally, but the connection dropped after sending. Check \(outcome.destination.name) in Discord before resending."
-            alert.addButton(withTitle: "OK")
-            alert.runModal()
+            if outcome.report.hasUnsent { alert.addButton(withTitle: "Retry Unsent") }
+            alert.addButton(withTitle: "Dismiss")
+            if alert.runModal() == .alertFirstButtonReturn, outcome.report.hasUnsent { retry() }
         } else {
             let reason = outcome.report.entries.first(where: {
                 if case .unsent = $0.status { return true }
@@ -59,6 +60,10 @@ final class ApplicationWindows {
     init(parts: ApplicationParts) {
         self.parts = parts
 
+        parts.onStoreActivation = { [weak self] in
+            self?.archiveSettingsController?.storeDidChange()
+            self?.reactionPickerWindow?.close()
+        }
         parts.onStoreReload = { [weak self] result in
             guard let self else { return }
             for identifier in result.confirmedReactionIDs {
@@ -84,17 +89,7 @@ final class ApplicationWindows {
             guard let self, !outcome.report.isAllConfirmed else { return }
             self.presentDropChuteOutcome(outcome) { [weak self] in
                 guard let self else { return }
-                let targetStore = ItemStore(
-                    rootDirectory: outcome.storeDirectory
-                )
-                Task { @MainActor in
-                    await self.parts.discordWebhooks.dispatchDropChute(
-                        items: outcome.items,
-                        in: targetStore,
-                        reaction: outcome.reaction,
-                        destination: outcome.destination
-                    )
-                }
+                Task { await self.parts.discordWebhooks.retryDropChute(outcome) }
             }
         }
     }
@@ -105,21 +100,16 @@ final class ApplicationWindows {
 
     func installPanel(contextMenu: NSMenu?) {
         let panel = ReactionPanel(reactions: parts.catalog.buttonReactions, preferences: parts.preferences)
-        panel.dropView.face = { [catalog = parts.catalog] reaction in catalog.face(of: reaction) }
-        panel.dropView.outboundDestinationName = { [parts] reaction in
-            parts.discordWebhooks.boundDestination(for: reaction, in: parts.store.rootDirectory)?.name
-        }
-        panel.dropView.dropHandler = { [parts] pasteboard, reaction, application in
-            guard parts.captureController.canSave(contentsOf: pasteboard) else { return false }
+        panel.dropView.dropHandler = { [parts, weak view = panel.dropView] pasteboard, reaction, application in
             let targetStore = parts.store
             let boundDestination = parts.discordWebhooks.boundDestination(for: reaction, in: targetStore.rootDirectory)
-            let saveTask = parts.captureController.save(
+            guard let saveTask = parts.captureController.saveIfAvailable(
                 contentsOf: pasteboard,
                 reaction: reaction,
                 method: .drop,
                 application: application
-            )
-            if let boundDestination {
+            ) else { return false }
+            if let boundDestination, view?.displayedDestination(for: reaction) == boundDestination {
                 Task { @MainActor in
                     let savedItems = await saveTask.value
                     guard !savedItems.isEmpty else { return }
@@ -155,11 +145,11 @@ final class ApplicationWindows {
             panel.orderFrontRegardless()
         }
         self.panel = panel
+        refreshOutboundBadges()
     }
 
     func showGettingStartedAtFirstLaunch() {
         guard !parts.preferences.hasShownGettingStarted else { return }
-        parts.inspectBrowserRegistration()
         showGettingStarted()
         // If opened via a shared `#set=` deep link before first-launch UI settled, keep
         // that offered set visible in front; otherwise leave Getting Started unobscured.
@@ -172,16 +162,17 @@ final class ApplicationWindows {
     /// Shows the reactions as they now are on the button.
     func reactionsDidChange() {
         panel?.show(parts.catalog.buttonReactions)
-        panel?.dropView.face = { [catalog = parts.catalog] reaction in catalog.face(of: reaction) }
         refreshOutboundBadges()
     }
 
     /// Updates outbound drop-chute badges on the floating button for the active store.
     func refreshOutboundBadges() {
-        parts.discordWebhooks.reload()
-        panel?.dropView.outboundDestinationName = { [parts] reaction in
-            parts.discordWebhooks.boundDestination(for: reaction, in: parts.store.rootDirectory)?.name
-        }
+        guard let view = panel?.dropView else { return }
+        let reactions = parts.catalog.buttonReactions
+        view.setAppearance(
+            faces: Dictionary(uniqueKeysWithValues: reactions.map { ($0.id, parts.catalog.face(of: $0)) }),
+            destinations: parts.discordWebhooks.boundDestinations(for: reactions, in: parts.store.rootDirectory)
+        )
     }
 
     func toggleButton() {
@@ -249,15 +240,14 @@ final class ApplicationWindows {
 
     /// Opens the settings at a pane, or as they were left.
     func showSettings(at pane: SettingsPane? = nil) {
-        parts.catalog.reload()
+        parts.requestStoreReload(preparing: true)
         parts.loginItemController.refresh()
         if settingsWindow == nil {
             let parts = parts
             let archiveController = ArchiveSettingsController(
-                storeProvider: { [weak parts] in parts?.store ?? ItemStore(rootDirectory: StoreLocation.defaultDirectory) },
-                onPauseWatcher: { [weak parts] in parts?.pauseStoreWatcher() },
-                onResumeWatcher: { [weak parts] flush in parts?.resumeStoreWatcher(flushChanges: flush) },
-                onDidImport: { [weak parts] in parts?.requestStoreReload(preparing: true) },
+                storeProvider: { parts.store },
+                sessionProvider: { parts.session },
+                reactionsProvider: { parts.catalog.reactions },
                 settings: parts.settings,
                 enrichment: parts.capabilities.enrichment,
                 indexing: parts.capabilities.indexing,
@@ -280,7 +270,6 @@ final class ApplicationWindows {
                 license: parts.capabilities.license,
                 archiveController: archiveController,
                 discordWebhooks: parts.discordWebhooks,
-                registrationStatus: ApplicationParts.currentRegistrationStatus,
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                 desktop: parts.desktop,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
@@ -301,6 +290,7 @@ final class ApplicationWindows {
     }
 
     func showGettingStarted(offering offeredProfile: ArchiveProfile? = nil) {
+        parts.browserConnection.inspectRegistration()
         parts.browserConnection.contactDidChangeElsewhere()
         if gettingStartedWindow == nil {
             let profileController = ArchiveProfileController(

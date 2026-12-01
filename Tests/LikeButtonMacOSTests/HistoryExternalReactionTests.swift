@@ -128,13 +128,13 @@ import LikeButtonCore
     /// holds every like and is still withdrawn when the like is taken back on X, the copy
     /// is the person's own and stays, and everything but the record's section shows the
     /// copy alone, so the thing filed is shown once.
-    @Test func aRecordFiledUnderAReactionOfTheButtonIsCopiedThereAndShownOnce() throws {
+    @Test func aRecordFiledUnderAReactionOfTheButtonIsCopiedThereAndShownOnce() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.section = .reaction("x-like")
         let liked = try #require(history.visibleItems.last)
         history.selection = [liked.id]
-        try history.move([liked], to: "star")
+        try await history.move([liked], to: "star")
         #expect(history.count(in: .reaction("x-like")) == 3)
         #expect(history.count(in: .reaction("star")) == 1)
         // The record stays selected, where the window still shows it.
@@ -161,16 +161,16 @@ import LikeButtonCore
     }
 
     /// Undo takes the copy back to the Trash, and the record is shown among all items again.
-    @Test func undoTakesBackTheCopyOfARecordAndRedoPutsItBack() throws {
+    @Test func undoTakesBackTheCopyOfARecordAndRedoPutsItBack() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         let liked = try #require(history.items(in: .reaction("x-like")).last)
-        try history.move([liked], to: "star")
-        try history.undo()
+        try await history.move([liked], to: "star")
+        try await history.undo()
         #expect(history.count(in: .reaction("star")) == 0)
         #expect(history.count(in: .reaction("x-like")) == 3)
         #expect(history.items(in: .all).contains(liked))
-        try history.redo()
+        try await history.redo()
         #expect(history.count(in: .reaction("star")) == 1)
         #expect(!history.items(in: .all).contains(liked))
         #expect(history.count(in: .all) == 5)
@@ -178,17 +178,17 @@ import LikeButtonCore
 
     /// An item saved by hand and a record filed together are one command: the item moves,
     /// the record is copied, and one Undo takes back both.
-    @Test func anItemAndARecordFiledTogetherAreMovedAndCopiedAndTakenBackAsOne() throws {
+    @Test func anItemAndARecordFiledTogetherAreMovedAndCopiedAndTakenBackAsOne() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         let note = try #require(history.items(in: .reaction(reactions[0].id)).first)
         let liked = try #require(history.items(in: .reaction("x-like")).first)
-        try history.move([note, liked], to: "star")
+        try await history.move([note, liked], to: "star")
         #expect(history.count(in: .reaction(reactions[0].id)) == 0)
         #expect(history.count(in: .reaction("x-like")) == 3)
         #expect(history.count(in: .reaction("star")) == 2)
         #expect(history.undoTitle == "Undo Move of 2 Items to Favorite")
-        try history.undo()
+        try await history.undo()
         #expect(history.count(in: .reaction(reactions[0].id)) == 1)
         #expect(history.count(in: .reaction("star")) == 0)
         #expect(history.count(in: .reaction("x-like")) == 3)
@@ -198,12 +198,12 @@ import LikeButtonCore
     /// In a review of the record, a number files the item and goes on to the next, which
     /// the record still holds; the numbers are the places on the button, which the
     /// record has none of.
-    @Test func aNumberInAReviewOfTheRecordCopiesTheItemAndGoesOn() throws {
+    @Test func aNumberInAReviewOfTheRecordCopiesTheItemAndGoesOn() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.beginReview(of: .reaction("x-like"))
         let first = try #require(history.reviewedItem)
-        try history.moveReviewedItem(to: "star")
+        try await history.moveReviewedItem(to: "star")
         #expect(history.reviewedItem != first)
         #expect(history.reviewedItem == history.visibleItems[1])
         #expect(history.count(in: .reaction("x-like")) == 3)

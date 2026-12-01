@@ -13,15 +13,15 @@ struct HistorySelection: Equatable, Sendable {
         selectedIDs = []
     }
 
-    mutating func intersect(with existing: Set<Item.ID>) {
-        selectedIDs.formIntersection(existing)
-        if let anchor, !existing.contains(anchor) { self.anchor = nil }
-        if let focus, !existing.contains(focus) { self.focus = nil }
+    mutating func retain(where exists: (Item.ID) -> Bool) {
+        selectedIDs = selectedIDs.filter(exists)
+        if let anchor, !exists(anchor) { self.anchor = nil }
+        if let focus, !exists(focus) { self.focus = nil }
     }
 
-    mutating func select(_ identifier: Item.ID, in order: [Item.ID], toggling: Bool = false, extending: Bool = false) {
+    mutating func select(_ identifier: Item.ID, in order: [Item.ID], indexByID: [Item.ID: Int]? = nil, toggling: Bool = false, extending: Bool = false) {
         if extending, let anchor,
-           let from = order.firstIndex(of: anchor), let to = order.firstIndex(of: identifier) {
+           let from = indexByID?[anchor] ?? order.firstIndex(of: anchor), let to = indexByID?[identifier] ?? order.firstIndex(of: identifier) {
             selectedIDs = Set(order[min(from, to)...max(from, to)])
             focus = identifier
             return
@@ -40,18 +40,18 @@ struct HistorySelection: Equatable, Sendable {
     }
 
     @discardableResult
-    mutating func move(by offset: Int, in order: [Item.ID], extending: Bool = false) -> Item.ID? {
+    mutating func move(by offset: Int, in order: [Item.ID], indexByID: [Item.ID: Int]? = nil, extending: Bool = false) -> Item.ID? {
         guard !order.isEmpty else { return nil }
         let current = [focus, anchor].compactMap { $0 }.first { selectedIDs.contains($0) }
             ?? order.first { selectedIDs.contains($0) }
         let target: Int
-        if let current, let index = order.firstIndex(of: current) {
+        if let current, let index = indexByID?[current] ?? order.firstIndex(of: current) {
             target = min(max(index + offset, 0), order.count - 1)
         } else {
             target = offset < 0 ? order.count - 1 : 0
         }
         let identifier = order[target]
-        if extending, let anchor, let from = order.firstIndex(of: anchor) {
+        if extending, let anchor, let from = indexByID?[anchor] ?? order.firstIndex(of: anchor) {
             selectedIDs = Set(order[min(from, target)...max(from, target)])
         } else {
             selectedIDs = [identifier]
@@ -62,16 +62,38 @@ struct HistorySelection: Equatable, Sendable {
     }
 
     @discardableResult
-    mutating func moveVertically(_ direction: Int, rows: [[Item.ID]], order: [Item.ID], extending: Bool = false) -> Item.ID? {
+    mutating func moveVertically(
+        _ direction: Int, columns: Int, ranges: [Range<Int>], order: [Item.ID],
+        indexByID: [Item.ID: Int], extending: Bool = false
+    ) -> Item.ID? {
         let current = [focus, anchor].compactMap { $0 }.first { selectedIDs.contains($0) }
-        guard let current,
-              let row = rows.firstIndex(where: { $0.contains(current) }),
-              let column = rows[row].firstIndex(of: current)
-        else { return move(by: direction, in: order, extending: extending) }
-        let targetRow = min(max(row + direction, 0), rows.count - 1)
-        let target = rows[targetRow][min(column, rows[targetRow].count - 1)]
-        guard let from = order.firstIndex(of: current), let to = order.firstIndex(of: target) else { return nil }
-        return move(by: to - from, in: order, extending: extending)
+        guard let current, let index = indexByID[current] else {
+            return move(by: direction, in: order, extending: extending)
+        }
+        var lower = 0
+        var upper = ranges.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if ranges[middle].upperBound <= index { lower = middle + 1 } else { upper = middle }
+        }
+        guard ranges.indices.contains(lower) else { return nil }
+        let range = ranges[lower]
+        let column = (index - range.lowerBound) % columns
+        let start = index - column
+        let target: Int
+        if range.contains(start + direction * columns) {
+            target = min(start + direction * columns + column, range.upperBound - 1)
+        } else if direction > 0, lower + 1 < ranges.count {
+            let next = ranges[lower + 1]
+            target = min(next.lowerBound + column, next.upperBound - 1)
+        } else if direction < 0, lower > 0 {
+            let previous = ranges[lower - 1]
+            let lastRow = previous.lowerBound + ((previous.count - 1) / columns) * columns
+            target = min(lastRow + column, previous.upperBound - 1)
+        } else {
+            target = index
+        }
+        return move(by: target - index, in: order, indexByID: indexByID, extending: extending)
     }
 
     @discardableResult

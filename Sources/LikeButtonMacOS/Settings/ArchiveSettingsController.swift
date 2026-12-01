@@ -21,6 +21,9 @@ func deliverToMainActor(_ work: @escaping @MainActor @Sendable () -> Void) {
 @Observable
 final class ArchiveSettingsController {
     @ObservationIgnored private let storeProvider: () -> ItemStore
+    @ObservationIgnored private let sessionProvider: () -> StoreSession?
+    @ObservationIgnored private let reactionsProvider: (() -> [Reaction])?
+    @ObservationIgnored private var previewRevision: UInt64 = 0
     @ObservationIgnored private let settings: HostSettingsStore?
     @ObservationIgnored let enrichment: any EnrichmentReading
     @ObservationIgnored let indexing: any StoreIndexing
@@ -28,9 +31,15 @@ final class ArchiveSettingsController {
     @ObservationIgnored let license: any LicenseProviding
 
     var store: ItemStore { storeProvider() }
-    var selectedFormat: ArchiveImportFormat = .bookmarksHTML
-    var selectedTargetReactionID: ReactionID?
-    var selectedFileURL: URL?
+    var selectedFormat: ArchiveImportFormat = .bookmarksHTML {
+        didSet { if selectedFormat != oldValue { invalidatePreview() } }
+    }
+    var selectedTargetReactionID: ReactionID? {
+        didSet { if selectedTargetReactionID != oldValue { invalidatePreview() } }
+    }
+    var selectedFileURL: URL? {
+        didSet { if selectedFileURL != oldValue { invalidatePreview() } }
+    }
     var previewReport: ImportReport?
     var previewSourceNotice: String?
     var lastImportReport: ImportReport?
@@ -39,7 +48,7 @@ final class ArchiveSettingsController {
 
     /// Non-external button reactions available as explicit destinations for bookmark and Discord imports.
     var availableDestinationReactions: [Reaction] {
-        let existing = store.reactions()
+        let existing = reactionsProvider?() ?? store.reactions()
         return (existing.isEmpty ? Reaction.standard : existing).filter { !$0.isExternal }
     }
 
@@ -62,6 +71,8 @@ final class ArchiveSettingsController {
 
     init(
         storeProvider: @escaping () -> ItemStore,
+        sessionProvider: @escaping () -> StoreSession? = { nil },
+        reactionsProvider: (() -> [Reaction])? = nil,
         onPauseWatcher: @escaping () -> Void = {},
         onResumeWatcher: @escaping (Bool) -> Void = { _ in },
         onDidImport: @escaping () -> Void = {},
@@ -72,6 +83,8 @@ final class ArchiveSettingsController {
         license: any LicenseProviding = NoOpLicenseProvider()
     ) {
         self.storeProvider = storeProvider
+        self.sessionProvider = sessionProvider
+        self.reactionsProvider = reactionsProvider
         self.onPauseWatcher = onPauseWatcher
         self.onResumeWatcher = onResumeWatcher
         self.onDidImport = onDidImport
@@ -222,55 +235,87 @@ final class ArchiveSettingsController {
         return "\(count) \(count == 1 ? "entry was" : "entries were") left out: not a web page, or unreadable."
     }
 
-    func selectFile(_ url: URL) {
-        lastError = nil
-        lastImportReport = nil
+    func storeDidChange() {
+        selectedTargetReactionID = nil
+        selectedFileURL = nil
+        invalidatePreview()
+    }
+
+    private func invalidatePreview() {
+        previewRevision &+= 1
+        previewReport = nil
         previewSourceNotice = nil
+        lastImportReport = nil
+        lastError = nil
+    }
+
+    func selectFile(_ url: URL) async {
         selectedFileURL = url
+        await previewSelectedArchive()
+    }
+
+    func previewSelectedArchive() async {
+        guard let url = selectedFileURL, !isImporting else { return }
+        invalidatePreview()
+        let revision = previewRevision
+        let sessionID = sessionProvider()?.id
         do {
-            let (detected, archive) = try ArchiveImporter.load(from: url, preferredFormat: selectedFormat)
-            selectedFormat = detected
-            previewSourceNotice = archive.sourceNotice
-            previewReport = try ArchiveImportCoordinator().run(
-                archive,
-                in: store,
-                targetReactionID: selectedTargetReactionID,
-                dryRun: true
-            )
+            let result = try await processArchive(url, in: store, dryRun: true)
+            guard previewRevision == revision, sessionProvider()?.id == sessionID else { return }
+            selectedFormat = result.format
+            previewSourceNotice = result.sourceNotice
+            previewReport = result.report
         } catch {
-            previewReport = nil
-            previewSourceNotice = nil
+            guard previewRevision == revision, sessionProvider()?.id == sessionID else { return }
             lastError = error.localizedDescription
         }
     }
 
-    func runImport() {
+    func runImport() async {
         guard let url = selectedFileURL, !isImporting else { return }
-        lastError = nil
+        invalidatePreview()
+        let revision = previewRevision
+        let session = sessionProvider()
+        let store = self.store
         isImporting = true
-        onPauseWatcher()
-        // An import that stopped partway may have saved some entries: the watcher
-        // passes on the changes it held back, so the history shows them.
-        var shouldFlushWatcher = true
+        if let session { session.pauseWatcher() } else { onPauseWatcher() }
+        var flushChanges = true
         defer {
             isImporting = false
-            onResumeWatcher(shouldFlushWatcher)
+            if let session {
+                session.resumeWatcher(flushChanges: true)
+                // This is needed even if the watcher could not run or an import threw
+                // after earlier entries were committed.
+                session.requestReload(preparing: true)
+            } else {
+                onResumeWatcher(flushChanges)
+            }
         }
         do {
-            let (detected, archive) = try ArchiveImporter.load(from: url, preferredFormat: selectedFormat)
-            selectedFormat = detected
-            lastImportReport = try ArchiveImportCoordinator().run(
-                archive,
-                in: store,
-                targetReactionID: selectedTargetReactionID
-            )
-            previewReport = nil
-            previewSourceNotice = nil
-            shouldFlushWatcher = false
-            onDidImport()
+            let result = try await processArchive(url, in: store, dryRun: false)
+            if session == nil {
+                flushChanges = false
+                onDidImport()
+            }
+            guard previewRevision == revision, sessionProvider()?.id == session?.id else { return }
+            selectedFormat = result.format
+            lastImportReport = result.report
         } catch {
+            guard previewRevision == revision, sessionProvider()?.id == session?.id else { return }
             lastError = error.localizedDescription
         }
+    }
+
+    private func processArchive(
+        _ source: URL, in store: ItemStore, dryRun: Bool
+    ) async throws -> (format: ArchiveImportFormat, sourceNotice: String?, report: ImportReport) {
+        let format = selectedFormat
+        let target = selectedTargetReactionID
+        return try await Task.detached(priority: .userInitiated) {
+            let (detected, archive) = try ArchiveImporter.load(from: source, preferredFormat: format)
+            let report = try ArchiveImportCoordinator().run(archive, in: store, targetReactionID: target, dryRun: dryRun)
+            return (detected, archive.sourceNotice, report)
+        }.value
     }
 
     func selectExportDestination(_ url: URL) {

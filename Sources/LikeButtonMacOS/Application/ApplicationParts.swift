@@ -12,7 +12,9 @@ import OSLog
 final class ApplicationParts {
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
 
-    private(set) var store: ItemStore
+    var store: ItemStore { session.store }
+    private(set) var session: StoreSession
+    private let scanStore: StoreSession.Scanner?
     let settings: HostSettingsStore
     let preferences: Preferences
     let desktop: Desktop
@@ -40,12 +42,8 @@ final class ApplicationParts {
     let storeLocation: StoreLocationController
     let browserConnection: BrowserConnection
 
+    var onStoreActivation: () -> Void = {}
     var onStoreReload: (StoreLoadResult) -> Void = { _ in }
-
-    /// Reloads the history whenever anything under the store's folder changes.
-    private var storeWatcher: StoreWatcher?
-    private var storeCoordinator: StoreCoordinator?
-    private var mediaArchiveCoordinator: MediaArchiveCoordinator?
 
     init(
         storeDirectory: URL,
@@ -55,20 +53,21 @@ final class ApplicationParts {
         updateDriver: (any UpdateDriver)? = nil,
         capabilities: ProCapabilities = .openSource,
         discordWebhookSecretStore: any DiscordWebhookSecretStoring = DiscordWebhookKeychain(),
-        discordWebhookSend: DiscordWebhookController.SendPayload? = nil
+        discordWebhookSend: DiscordWebhookController.SendPayload? = nil,
+        scanStore: StoreSession.Scanner? = nil
     ) {
         self.settings = settings
         self.preferences = preferences
         self.desktop = desktop
         self.capabilities = capabilities
+        self.scanStore = scanStore
 
         let store = ItemStore(
             rootDirectory: storeDirectory
         )
-        self.store = store
-        Self.prepare(store)
+        session = StoreSession(store: store, indexing: capabilities.indexing)
 
-        catalog = ReactionCatalog(store: store, settings: settings)
+        catalog = ReactionCatalog(store: store, settings: settings, sessionManaged: true)
         let folderSnapshot = StoreSnapshot(
             reactions: catalog.reactions + catalog.externalReactions,
             groups: catalog.groups,
@@ -90,7 +89,8 @@ final class ApplicationParts {
             license: capabilities.license,
             indexing: capabilities.indexing,
             markdownExport: capabilities.markdownExport,
-            webhooks: discordWebhooks
+            webhooks: discordWebhooks,
+            sessionID: session.id
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
@@ -101,6 +101,7 @@ final class ApplicationParts {
         updateController = UpdateController(driver: updateDriver)
         browserConnection = BrowserConnection(
             settings: settings,
+            registrationStatus: Self.currentRegistrationStatus,
             desktop: desktop,
             unregister: Self.unregisterFromBrowsers,
             register: Self.registerWithBrowsers
@@ -120,122 +121,60 @@ final class ApplicationParts {
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in
             clipboardOrigin.origin(of: pasteboard)
         }
-        startStoreServices(for: store)
-        requestStoreReload(preparing: false)
+        activateSession()
     }
 
-    private func startStoreServices(for store: ItemStore) {
-        storeCoordinator = StoreCoordinator(store: store) { [weak self] result in
-            guard let self, self.store.rootDirectory == store.rootDirectory else { return }
-            self.catalog.apply(result.snapshot)
-            self.history.apply(result.snapshot, index: result.index)
-            self.onStoreReload(result)
-            self.index(result.snapshot)
+    private func activateSession() {
+        let session = self.session
+        history.requestSessionReload = { [weak session] in
+            session?.requestReload()
         }
-        storeWatcher = StoreWatcher(directory: store.rootDirectory) { [weak self] paths in
-            guard let self else { return }
-            if paths.contains(where: { $0.isEmpty || $0.hasSuffix(".reaction.png") }) {
+        catalog.requestSessionReload = { [weak session] in session?.requestReload() }
+        session.start(
+            scan: scanStore,
+            scanRevision: { [weak self, weak session] in
+                guard let self, let session, self.session.id == session.id else { return nil }
+                return self.history.scanRevision
+            },
+            canPublish: { [weak self, weak session] revision in
+                guard let self, let session else { return false }
+                return self.history.acceptsScan(sessionID: session.id, revision: revision)
+            },
+            onArtworkChange: { [weak self] in
                 ReactionArtwork.invalidatePictures()
+                self?.catalog.artworkDidChange()
+            },
+            onLoad: { [weak self, weak session] result in
+                guard let self, let session else { return }
+                self.catalog.apply(result.snapshot, counts: result.index.countsByReaction)
+                self.history.apply(result.snapshot, index: result.index, pdfItemCount: result.pdfItemCount)
+                self.onStoreReload(result)
+                session.index(result.snapshot)
             }
-            self.requestStoreReload(preparing: true)
-        }
-        if storeWatcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
-        if let queue = PendingMediaQueue.defaultQueue(for: store.rootDirectory) {
-            let coordinator = MediaArchiveCoordinator(
-                queue: queue,
-                downloader: .background,
-                onItemsDidChange: { [weak self] directory, reaction in
-                    let storePath = NativeMessagingHost.storePath(of: directory)
-                    Task { @MainActor [weak self] in
-                        self?.itemsDidChangeElsewhere(
-                            NativeMessagingHost.Announcement(reactionIdentifier: reaction.id, storePath: storePath)
-                        )
-                    }
-                }
-            )
-            mediaArchiveCoordinator = coordinator
-            let activeStorePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-            Task {
-                await coordinator.requestDrain(storePath: activeStorePath)
-            }
-        } else {
-            mediaArchiveCoordinator = nil
-        }
+        )
+        session.requestReload()
     }
 
-    /// Switches the running application in-process to `directory` without relaunching.
     func switchStore(to directory: URL) {
-        storeWatcher?.stop()
-        storeWatcher = nil
-        mediaArchiveCoordinator = nil
-        let previousCoordinator = storeCoordinator
-        storeCoordinator = nil
-        let indexing = capabilities.indexing
-        Task {
-            await previousCoordinator?.stop()
-            await indexing.stop()
-        }
-
-        let nextStore = ItemStore(
-            rootDirectory: directory
-        )
-        store = nextStore
-        Self.prepare(nextStore)
+        let teardown = session.stop()
+        let nextStore = ItemStore(rootDirectory: directory)
+        session = StoreSession(store: nextStore, indexing: capabilities.indexing, after: teardown)
         storeLocation.setDirectory(directory)
         captureController.setStore(nextStore)
         catalog.setStore(nextStore)
-        history.setStore(nextStore)
+        history.setStore(nextStore, sessionID: session.id)
         discordWebhooks.reload()
         discordWebhooks.onBindingsChanged()
-        startStoreServices(for: nextStore)
-        requestStoreReload(preparing: false)
-    }
-
-    func pauseStoreWatcher() {
-        storeWatcher?.pause()
-        let indexing = capabilities.indexing
-        Task { await indexing.pause() }
-    }
-
-    func resumeStoreWatcher(flushChanges: Bool = true) {
-        storeWatcher?.resume(flushChanges: flushChanges)
-        let indexing = capabilities.indexing
-        Task { await indexing.resume() }
-    }
-
-    /// Brings the private build's index up to what the store was just read to hold.
-    private func index(_ snapshot: StoreSnapshot) {
-        let indexing = capabilities.indexing
-        let store = store
-        Task {
-            do {
-                try await indexing.update(snapshot, of: store)
-            } catch {
-                Self.logger.error("The store's index could not be updated: \(String(describing: error), privacy: .public)")
-            }
-        }
-    }
-
-    /// Makes the reactions' folders ready and clears what interrupted saves left behind.
-    private static func prepare(_ store: ItemStore) {
-        do {
-            try store.prepareReactions()
-        } catch {
-            logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
-        }
-        // A save takes seconds; an hour leaves any save still running alone.
-        store.removeAbandonedStaging(olderThan: 60 * 60)
+        onStoreActivation()
+        activateSession()
     }
 
     func requestStoreReload(preparing: Bool = false, confirming reactionIdentifier: ReactionID? = nil) {
-        let coordinator = storeCoordinator
-        Task {
-            await coordinator?.requestReload(preparing: preparing, confirming: reactionIdentifier)
-        }
+        session.requestReload(preparing: preparing, confirming: reactionIdentifier)
     }
 
     func itemsDidChangeElsewhere(_ announcement: NativeMessagingHost.Announcement) {
-        guard announcement.storePath == NativeMessagingHost.storePath(of: history.store.rootDirectory) else { return }
+        guard announcement.storePath == NativeMessagingHost.storePath(of: store.rootDirectory) else { return }
         // The host may have made a reaction for what it stored, as for the first like on record.
         requestStoreReload(preparing: true, confirming: announcement.reactionIdentifier)
     }
@@ -247,11 +186,7 @@ final class ApplicationParts {
 
     /// Triggers an asynchronous drain of any deferred browser media upgrades for the active store.
     func drainPendingMedia() {
-        guard let coordinator = mediaArchiveCoordinator else { return }
-        let activeStorePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        Task {
-            await coordinator.requestDrain(storePath: activeStorePath)
-        }
+        session.drainPendingMedia()
     }
 
     func refreshStaleRegistration() {
@@ -279,25 +214,8 @@ final class ApplicationParts {
         return BrowserIntegration.registrationStatus(executablePath: executablePath)
     }
 
-    /// Reads current browser registration state without writing manifests before consent.
-    func inspectBrowserRegistration() {
-        switch Self.currentRegistrationStatus() {
-        case .noBrowserFound:
-            browserConnection.registration = .noBrowserFound
-        case let status:
-            browserConnection.registration = BrowserRegistrationOutcome(status: status)
-        }
-    }
-
     func stop() {
         clipboardOrigin.stop()
-        storeWatcher?.stop()
-        storeWatcher = nil
-        mediaArchiveCoordinator = nil
-        let indexing = capabilities.indexing
-        Task { await indexing.stop() }
-        let coordinator = storeCoordinator
-        storeCoordinator = nil
-        Task { await coordinator?.stop() }
+        session.stop()
     }
 }

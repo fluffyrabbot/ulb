@@ -156,7 +156,7 @@ import LikeButtonHost
 
         let cachedBefore = ReactionArtwork.image(of: .picture(pictureURL), side: 28)
         let saved = try temporary.store.save(Capture(content: .text("item")), reaction: pictured, method: .drop)
-        catalog.apply(StoreSnapshot(reactions: catalog.reactions + catalog.externalReactions, groups: catalog.groups, items: [saved]))
+        catalog.apply(StoreSnapshot(reactions: catalog.reactions + catalog.externalReactions, groups: catalog.groups, items: [saved]), counts: [saved.reactionIdentifier: 1])
 
         let afterItemOnly = ReactionArtwork.image(of: .picture(pictureURL), side: 28)
         #expect(afterItemOnly === cachedBefore)
@@ -164,7 +164,7 @@ import LikeButtonHost
 
         var renamedLove = pictured
         renamedLove.title = "Adore"
-        catalog.apply(StoreSnapshot(reactions: [renamedLove] + catalog.reactions.dropFirst(), groups: catalog.groups, items: [saved]))
+        catalog.apply(StoreSnapshot(reactions: [renamedLove] + catalog.reactions.dropFirst(), groups: catalog.groups, items: [saved]), counts: [saved.reactionIdentifier: 1])
         let afterReactionChange = ReactionArtwork.image(of: .picture(pictureURL), side: 28)
         #expect(afterReactionChange !== cachedBefore)
     }

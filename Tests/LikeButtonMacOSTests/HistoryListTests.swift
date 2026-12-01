@@ -189,7 +189,7 @@ import LikeButtonCore
         #expect(saved(try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 19, minute: 41))), now: now) == "11/20/2026, 7:41 PM")
     }
 
-    @Test func theSelectionTheKeysAndAReviewGoByTheListsOrder() throws {
+    @Test func theSelectionTheKeysAndAReviewGoByTheListsOrder() async throws {
         let (temporary, history) = try storeOfItems()
         history.layout = .list
         history.sort(by: .title)
@@ -211,7 +211,7 @@ import LikeButtonCore
         history.review(by: 1)
         #expect(history.reviewedItem == inOrder[1])
         // Moved to another reaction, the item keeps its place by name and the review goes on.
-        try history.moveReviewedItem(to: reactions[3].id)
+        try await history.moveReviewedItem(to: reactions[3].id)
         #expect(history.reviewedItem.map(History.title(of:)) == "banana 10")
         history.endReview()
         #expect(titles(history.visibleItems) == titles(inOrder))
@@ -267,14 +267,18 @@ import LikeButtonCore
         #expect(Set(history.selectedItems.map(History.title(of:))) == ["banana 2", "banana 10"])
         // A number moves the selected rows to that reaction, and they stay selected.
         try pressKey("4", in: window)
+        await history.waitForUserMutation()
         #expect(history.selectedItems.map(\.reactionIdentifier) == [reactions[3].id, reactions[3].id])
         try pressKey("z", modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(history.items.filter { $0.reactionIdentifier == reactions[3].id }.isEmpty)
         // Command-Delete removes them, and the row that followed is selected.
         try pressKey(.delete, modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(titles(history.visibleItems) == ["Apple", "cherry", "Date palm"])
         #expect(history.selectedItems.map(History.title(of:)) == ["cherry"])
         try pressKey("z", modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(titles(history.visibleItems) == ["Apple", "banana 2", "banana 10", "cherry", "Date palm"])
         // Command-R reviews from the selected row on, in the list's order.
         try pressKey(.upArrow, in: window)
@@ -333,6 +337,7 @@ import LikeButtonCore
         let moveTo = try #require(menu.items.first { $0.title == "Move To" }?.submenu)
         #expect(moveTo.items.map(\.title) == history.reactions.map(\.title))
         menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Move to Trash" }))
+        await history.waitForUserMutation()
         // By name the third row was "banana 10".
         #expect(titles(history.visibleItems) == ["Apple", "banana 2", "cherry", "Date palm"])
         // Below the last row there is no item, and so no menu of one.

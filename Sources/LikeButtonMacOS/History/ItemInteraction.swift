@@ -19,28 +19,28 @@ enum HistoryActions {
 
     static func moveToTrash(_ items: [Item], in history: History) {
         guard !items.isEmpty else { return }
-        perform(in: history) { try history.remove(items) }
+        history.enqueueUserMutation { try await history.remove(items) }
     }
 
     static func move(_ items: [Item], to reaction: Reaction, in history: History) {
         guard !items.isEmpty else { return }
-        perform(in: history) { try history.move(items, to: reaction.id) }
+        history.enqueueUserMutation { try await history.move(items, to: reaction.id) }
     }
 
     static func moveReviewedItem(to reaction: Reaction, in history: History) {
-        perform(in: history) { try history.moveReviewedItem(to: reaction.id) }
+        history.enqueueUserMutation { try await history.moveReviewedItem(to: reaction.id) }
     }
 
     static func removeReviewedItem(in history: History) {
-        perform(in: history) { try history.removeReviewedItem() }
+        history.enqueueUserMutation { try await history.removeReviewedItem() }
     }
 
     static func undo(in history: History) {
-        perform(in: history) { try history.undo() }
+        history.enqueueUserMutation { try await history.undo() }
     }
 
     static func redo(in history: History) {
-        perform(in: history) { try history.redo() }
+        history.enqueueUserMutation { try await history.redo() }
     }
 
     static func copyText(_ text: String, to pasteboard: NSPasteboard = .general) {

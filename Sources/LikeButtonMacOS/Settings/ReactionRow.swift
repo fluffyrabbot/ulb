@@ -199,7 +199,7 @@ struct ReactionRow<Handle: View>: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Text(itemCount == 1 ? "1 item" : "\(itemCount) items")
+            Text(catalog.countsLoaded ? (itemCount == 1 ? "1 item" : "\(itemCount) items") : "Loading…")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 60, alignment: .trailing)
@@ -242,7 +242,7 @@ struct ReactionRow<Handle: View>: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
-            .disabled(catalog.reactions.count <= 1)
+            .disabled(!catalog.countsLoaded || catalog.reactions.count <= 1)
             .help("Delete \(reaction.title)")
             .accessibilityLabel("Delete \(reaction.title)")
             .confirmationDialog("Delete \(reaction.title)?", isPresented: $isConfirmingRemoval) {

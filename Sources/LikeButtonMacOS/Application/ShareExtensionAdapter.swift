@@ -42,6 +42,30 @@ public enum ShareExtensionAdapter: Sendable {
         }
     }
 
+    private struct ExtractionBudget {
+        private(set) var remainingBytes: Int
+        private(set) var rejectedCount = 0
+        private(set) var firstRejection: ExtractionFailure?
+
+        init(maximumBytes: Int) {
+            remainingBytes = max(0, maximumBytes)
+        }
+
+        mutating func consume(_ byteCount: Int) {
+            precondition(byteCount <= remainingBytes)
+            remainingBytes -= byteCount
+        }
+
+        mutating func reject(_ failure: ExtractionFailure) {
+            rejectedCount += 1
+            if firstRejection == nil { firstRejection = failure }
+        }
+
+        func batch(_ payloads: [SharePayload], stagingDirectory: URL?) -> StagedShareBatch {
+            .init(payloads: payloads, stagingDirectory: stagingDirectory, rejectedCount: rejectedCount, firstRejection: firstRejection)
+        }
+    }
+
     /// Holds extracted `[SharePayload]` items along with any adapter-owned staging directory
     /// that must be removed after the batch finishes saving.
     public struct StagedShareBatch: Sendable, Equatable {
@@ -363,22 +387,14 @@ public enum ShareExtensionAdapter: Sendable {
                 try? FileManager.default.removeItem(at: stagingRoot)
             }
         }
-        var remainingBytes = max(0, maximumTotalBytes)
+        var budget = ExtractionBudget(maximumBytes: maximumTotalBytes)
         var processedAttachments = 0
         var stagedIndex = 0
         var payloads: [SharePayload] = []
-        var rejectedCount = 0
-        var firstRejection: ExtractionFailure?
-        func noteFailure(_ failure: ExtractionFailure) {
-            rejectedCount += 1
-            if firstRejection == nil {
-                firstRejection = failure
-            }
-        }
 
         let boundedItems = Array(items.prefix(maximumAttachmentsPerShare))
         for (itemOffset, item) in boundedItems.enumerated() {
-            guard remainingBytes > 0 else {
+            guard budget.remainingBytes > 0 else {
                 for skippedItem in boundedItems[itemOffset...] {
                     let attachmentCount = skippedItem.attachments?.count ?? 0
                     if attachmentCount > 0 {
@@ -386,29 +402,29 @@ public enum ShareExtensionAdapter: Sendable {
                         let counted = min(attachmentCount, budgetLeft)
                         processedAttachments += counted
                         for _ in 0..<counted {
-                            noteFailure(.payloadTooLarge)
+                            budget.reject(.payloadTooLarge)
                         }
                         if counted == 0 && hasInlineItemText(skippedItem) {
-                            noteFailure(.payloadTooLarge)
+                            budget.reject(.payloadTooLarge)
                         }
                     } else if hasInlineItemText(skippedItem) {
-                        noteFailure(.payloadTooLarge)
+                        budget.reject(.payloadTooLarge)
                     }
                 }
                 break
             }
             var itemURLs: [URL] = []
             var payloadIndexByURL: [URL: Int] = [:]
-            let itemTitle = boundedText(item.attributedTitle?.string, maximumBytes: min(maximumTextBytes, remainingBytes))
+            let itemTitle = boundedText(item.attributedTitle?.string, maximumBytes: min(maximumTextBytes, budget.remainingBytes))
             if let itemTitle {
-                remainingBytes = max(0, remainingBytes - itemTitle.utf8.count)
+                budget.consume(itemTitle.utf8.count)
             }
             var textParts: [String] = []
-            if remainingBytes > 0,
-               let contentText = boundedText(item.attributedContentText?.string, maximumBytes: min(maximumTextBytes, remainingBytes))
+            if budget.remainingBytes > 0,
+               let contentText = boundedText(item.attributedContentText?.string, maximumBytes: min(maximumTextBytes, budget.remainingBytes))
             {
                 textParts.append(contentText)
-                remainingBytes = max(0, remainingBytes - contentText.utf8.count)
+                budget.consume(contentText.utf8.count)
             }
             var itemImage: Representation?
             var itemFileURL: URL?
@@ -417,11 +433,11 @@ public enum ShareExtensionAdapter: Sendable {
             let attachments = item.attachments ?? []
             for (providerOffset, provider) in attachments.enumerated() {
                 guard processedAttachments < maximumAttachmentsPerShare else { break }
-                guard remainingBytes > 0 else {
+                guard budget.remainingBytes > 0 else {
                     for _ in providerOffset..<attachments.count {
                         guard processedAttachments < maximumAttachmentsPerShare else { break }
                         processedAttachments += 1
-                        noteFailure(.payloadTooLarge)
+                        budget.reject(.payloadTooLarge)
                     }
                     break
                 }
@@ -431,31 +447,31 @@ public enum ShareExtensionAdapter: Sendable {
                 var providerFileURL: URL?
                 var fileURLFailed = false
                 var providerTimedOut = false
-                if ContinuousClock.now < providerDeadline, remainingBytes > 0 {
+                if ContinuousClock.now < providerDeadline, budget.remainingBytes > 0 {
                     switch await loadFileURL(from: provider, deadline: providerDeadline) {
                     case .loaded(let sourceFileURL):
                         switch stageLocalFile(
                             sourceFileURL,
                             under: stagingRoot,
                             index: stagedIndex,
-                            maximumBytes: min(maximumImageBytes, remainingBytes)
+                            maximumBytes: min(maximumImageBytes, budget.remainingBytes)
                         ) {
                         case .success(let staged):
                             createdStagingDir = true
                             stagedIndex += 1
-                            remainingBytes = max(0, remainingBytes - staged.byteCount)
+                            budget.consume(staged.byteCount)
                             providerFileURL = staged.url
                         case .failure(let error):
                             fileURLFailed = true
                             if let posix = error as? POSIXError, posix.code == .EFBIG {
-                                noteFailure(.payloadTooLarge)
+                                budget.reject(.payloadTooLarge)
                             } else {
-                                noteFailure(.fileUnreadable)
+                                budget.reject(.fileUnreadable)
                             }
                         }
                     case .timedOut:
                         providerTimedOut = true
-                        noteFailure(.providerTimedOut)
+                        budget.reject(.providerTimedOut)
                     case .unavailable:
                         break
                     }
@@ -466,7 +482,7 @@ public enum ShareExtensionAdapter: Sendable {
                 var providerWebURL: URL?
                 var duplicateURL: URL?
                 var duplicateTargetIndex: Int?
-                if !providerTimedOut, !fileURLFailed, ContinuousClock.now < providerDeadline, remainingBytes > 0 {
+                if !providerTimedOut, !fileURLFailed, ContinuousClock.now < providerDeadline, budget.remainingBytes > 0 {
                     switch await loadWebURL(from: provider, deadline: providerDeadline) {
                     case .loaded(let webURL):
                         if let existingIndex = payloadIndexByURL[webURL] {
@@ -474,67 +490,67 @@ public enum ShareExtensionAdapter: Sendable {
                             duplicateTargetIndex = existingIndex
                         } else {
                             let urlBytes = webURL.absoluteString.utf8.count
-                            if urlBytes <= remainingBytes {
-                                remainingBytes -= urlBytes
+                            if urlBytes <= budget.remainingBytes {
+                                budget.consume(urlBytes)
                                 providerWebURL = webURL
                             } else {
-                                noteFailure(.payloadTooLarge)
+                                budget.reject(.payloadTooLarge)
                             }
                         }
                     case .timedOut:
                         providerTimedOut = true
-                        noteFailure(.providerTimedOut)
+                        budget.reject(.providerTimedOut)
                     case .unavailable:
                         break
                     }
                 }
 
                 var providerImage: Representation?
-                if !providerTimedOut, !fileURLFailed, ContinuousClock.now < providerDeadline, remainingBytes > 0 {
+                if !providerTimedOut, !fileURLFailed, ContinuousClock.now < providerDeadline, budget.remainingBytes > 0 {
                     switch await loadImage(
                         from: provider,
-                        maximumBytes: min(maximumImageBytes, remainingBytes),
+                        maximumBytes: min(maximumImageBytes, budget.remainingBytes),
                         deadline: providerDeadline
                     ) {
                     case .loaded(let loadedImage):
                         let byteCount = loadedImage.data.count
-                        if byteCount <= remainingBytes {
-                            remainingBytes -= byteCount
+                        if byteCount <= budget.remainingBytes {
+                            budget.consume(byteCount)
                             providerImage = loadedImage
                         } else {
-                            noteFailure(.payloadTooLarge)
+                            budget.reject(.payloadTooLarge)
                         }
                     case .tooLarge:
-                        noteFailure(.payloadTooLarge)
+                        budget.reject(.payloadTooLarge)
                     case .timedOut:
                         providerTimedOut = true
-                        noteFailure(.providerTimedOut)
+                        budget.reject(.providerTimedOut)
                     case .unavailable:
                         break
                     }
                 }
 
                 var providerText: String?
-                if !providerTimedOut, !fileURLFailed, ContinuousClock.now < providerDeadline, remainingBytes > 0 {
+                if !providerTimedOut, !fileURLFailed, ContinuousClock.now < providerDeadline, budget.remainingBytes > 0 {
                     switch await loadText(
                         from: provider,
-                        maximumBytes: min(maximumTextBytes, remainingBytes),
+                        maximumBytes: min(maximumTextBytes, budget.remainingBytes),
                         deadline: providerDeadline
                     ) {
                     case .loaded(let loadedText):
                         let textBytes = loadedText.utf8.count
-                        if textBytes <= remainingBytes {
-                            remainingBytes -= textBytes
+                        if textBytes <= budget.remainingBytes {
+                            budget.consume(textBytes)
                             providerText = loadedText
-                        } else if let trimmed = boundedText(loadedText, maximumBytes: remainingBytes) {
-                            remainingBytes -= trimmed.utf8.count
+                        } else if let trimmed = boundedText(loadedText, maximumBytes: budget.remainingBytes) {
+                            budget.consume(trimmed.utf8.count)
                             providerText = trimmed
                         } else {
-                            noteFailure(.payloadTooLarge)
+                            budget.reject(.payloadTooLarge)
                         }
                     case .timedOut:
                         providerTimedOut = true
-                        noteFailure(.providerTimedOut)
+                        budget.reject(.providerTimedOut)
                     case .unavailable:
                         break
                     }
@@ -549,11 +565,11 @@ public enum ShareExtensionAdapter: Sendable {
                             && (providerImage == nil || itemImage == nil)
                         if !canMergeIntoPrimary {
                             let urlBytes = duplicateURL.absoluteString.utf8.count
-                            guard urlBytes <= remainingBytes else {
-                                noteFailure(.payloadTooLarge)
+                            guard urlBytes <= budget.remainingBytes else {
+                                budget.reject(.payloadTooLarge)
                                 continue
                             }
-                            remainingBytes -= urlBytes
+                            budget.consume(urlBytes)
                             extraPayloads.append(SharePayload(
                                 urls: [duplicateURL],
                                 text: providerText,
@@ -572,8 +588,8 @@ public enum ShareExtensionAdapter: Sendable {
                             var nextText = target.text
                             if let providerText, target.text != providerText {
                                 if let existing = target.text {
-                                    if remainingBytes >= 1 {
-                                        remainingBytes -= 1
+                                    if budget.remainingBytes >= 1 {
+                                        budget.consume(1)
                                         nextText = combinedUniqueText([existing, providerText], maximumBytes: maximumTextBytes)
                                     } else if let trimmed = boundedText(providerText, maximumBytes: max(0, providerText.utf8.count - 1)) {
                                         nextText = combinedUniqueText([existing, trimmed], maximumBytes: maximumTextBytes)
@@ -592,11 +608,11 @@ public enum ShareExtensionAdapter: Sendable {
                             )
                         } else {
                             let urlBytes = duplicateURL.absoluteString.utf8.count
-                            guard urlBytes <= remainingBytes else {
-                                noteFailure(.payloadTooLarge)
+                            guard urlBytes <= budget.remainingBytes else {
+                                budget.reject(.payloadTooLarge)
                                 continue
                             }
-                            remainingBytes -= urlBytes
+                            budget.consume(urlBytes)
                             extraPayloads.append(SharePayload(
                                 urls: [duplicateURL],
                                 text: providerText,
@@ -650,8 +666,8 @@ public enum ShareExtensionAdapter: Sendable {
                 }
                 if let providerText, !textParts.contains(providerText) {
                     let newlineByte = textParts.isEmpty ? 0 : 1
-                    if newlineByte <= remainingBytes {
-                        remainingBytes -= newlineByte
+                    if newlineByte <= budget.remainingBytes {
+                        budget.consume(newlineByte)
                         textParts.append(providerText)
                     } else if let trimmed = boundedText(providerText, maximumBytes: max(0, providerText.utf8.count - newlineByte)) {
                         textParts.append(trimmed)
@@ -672,12 +688,7 @@ public enum ShareExtensionAdapter: Sendable {
             payloads.append(contentsOf: extraPayloads)
         }
 
-        return StagedShareBatch(
-            payloads: payloads,
-            stagingDirectory: createdStagingDir ? stagingRoot : nil,
-            rejectedCount: rejectedCount,
-            firstRejection: firstRejection
-        )
+        return budget.batch(payloads, stagingDirectory: createdStagingDir ? stagingRoot : nil)
     }
 
     /// Convenience summary extractor for URL/text/image shares without retaining staged temp files
@@ -736,22 +747,14 @@ public enum ShareExtensionAdapter: Sendable {
                 try? FileManager.default.removeItem(at: stagingRoot)
             }
         }
-        var remainingBytes = max(0, maximumTotalBytes)
+        var budget = ExtractionBudget(maximumBytes: maximumTotalBytes)
         var stagedIndex = 0
         var payloads: [SharePayload] = []
-        var rejectedCount = 0
-        var firstRejection: ExtractionFailure?
-        func noteFailure(_ failure: ExtractionFailure) {
-            rejectedCount += 1
-            if firstRejection == nil {
-                firstRejection = failure
-            }
-        }
 
         for (itemOffset, item) in items.enumerated() {
-            guard remainingBytes > 0 else {
+            guard budget.remainingBytes > 0 else {
                 for _ in itemOffset..<items.count {
-                    noteFailure(.payloadTooLarge)
+                    budget.reject(.payloadTooLarge)
                 }
                 break
             }
@@ -770,65 +773,65 @@ public enum ShareExtensionAdapter: Sendable {
                             parsedFile,
                             under: stagingRoot,
                             index: stagedIndex,
-                            maximumBytes: min(maximumImageBytes, remainingBytes)
+                            maximumBytes: min(maximumImageBytes, budget.remainingBytes)
                         ) {
                         case .success(let staged):
                             createdStagingDir = true
                             stagedIndex += 1
-                            remainingBytes = max(0, remainingBytes - staged.byteCount)
+                            budget.consume(staged.byteCount)
                             fileURL = staged.url
                         case .failure(let error):
                             if let posix = error as? POSIXError, posix.code == .EFBIG {
-                                noteFailure(.payloadTooLarge)
+                                budget.reject(.payloadTooLarge)
                             } else {
-                                noteFailure(.fileUnreadable)
+                                budget.reject(.fileUnreadable)
                             }
                         }
                     } else {
-                        noteFailure(.fileUnreadable)
+                        budget.reject(.fileUnreadable)
                     }
                 }
 
-                if remainingBytes > 0,
+                if budget.remainingBytes > 0,
                    let rawWeb = item.string(forType: .URL)?.trimmingCharacters(in: .whitespacesAndNewlines),
                    let parsedURL = validatedWebURL(URL(string: rawWeb)),
                    !urls.contains(parsedURL)
                 {
                     let urlBytes = parsedURL.absoluteString.utf8.count
-                    if urlBytes <= remainingBytes {
-                        remainingBytes -= urlBytes
+                    if urlBytes <= budget.remainingBytes {
+                        budget.consume(urlBytes)
                         urls.append(parsedURL)
                     } else {
-                        noteFailure(.payloadTooLarge)
+                        budget.reject(.payloadTooLarge)
                     }
                 }
 
-                if remainingBytes > 0,
+                if budget.remainingBytes > 0,
                    let urlTitle = item.string(forType: NSPasteboard.PasteboardType(CaptureClassifier.urlNameType)),
-                   let boundedTitle = boundedText(urlTitle, maximumBytes: min(maximumTextBytes, remainingBytes))
+                   let boundedTitle = boundedText(urlTitle, maximumBytes: min(maximumTextBytes, budget.remainingBytes))
                 {
-                    remainingBytes = max(0, remainingBytes - boundedTitle.utf8.count)
+                    budget.consume(boundedTitle.utf8.count)
                     title = boundedTitle
                 }
 
-                if remainingBytes > 0,
+                if budget.remainingBytes > 0,
                    let plain = item.string(forType: .string) ?? item.string(forType: NSPasteboard.PasteboardType(CaptureClassifier.plainTextType)),
-                   let bounded = boundedText(plain, maximumBytes: min(maximumTextBytes, remainingBytes))
+                   let bounded = boundedText(plain, maximumBytes: min(maximumTextBytes, budget.remainingBytes))
                 {
                     textParts.append(bounded)
-                    remainingBytes = max(0, remainingBytes - bounded.utf8.count)
+                    budget.consume(bounded.utf8.count)
                 }
 
-                if !hasFileURL && fileURL == nil && remainingBytes > 0 {
+                if !hasFileURL && fileURL == nil && budget.remainingBytes > 0 {
                     switch lazilyExtractPasteboardImage(
                         from: item,
-                        maximumBytes: min(maximumImageBytes, remainingBytes)
+                        maximumBytes: min(maximumImageBytes, budget.remainingBytes)
                     ) {
                     case .loaded(let extractedImage):
-                        remainingBytes = max(0, remainingBytes - extractedImage.data.count)
+                        budget.consume(extractedImage.data.count)
                         image = extractedImage
                     case .tooLarge:
-                        noteFailure(.payloadTooLarge)
+                        budget.reject(.payloadTooLarge)
                     case .unavailable:
                         break
                     }
@@ -851,23 +854,13 @@ public enum ShareExtensionAdapter: Sendable {
             if createdStagingDir {
                 try? FileManager.default.removeItem(at: stagingRoot)
             }
-            guard rejectedCount > 0 else {
+            guard budget.rejectedCount > 0 else {
                 return nil
             }
-            return StagedShareBatch(
-                payloads: [],
-                stagingDirectory: nil,
-                rejectedCount: rejectedCount,
-                firstRejection: firstRejection
-            )
+            return budget.batch([], stagingDirectory: nil)
         }
 
-        return StagedShareBatch(
-            payloads: payloads,
-            stagingDirectory: createdStagingDir ? stagingRoot : nil,
-            rejectedCount: rejectedCount,
-            firstRejection: firstRejection
-        )
+        return budget.batch(payloads, stagingDirectory: createdStagingDir ? stagingRoot : nil)
     }
 
     /// Convenience extractor for single-item Services URL/text/image inspection (`fileURL` is
@@ -996,6 +989,36 @@ public enum ShareExtensionAdapter: Sendable {
         return saved
     }
 
+    private struct BatchSaveAccumulator {
+        private var savedItems: [Item] = []
+        private var failedCount: Int
+        private var firstError: (any Error)?
+
+        init(_ batch: StagedShareBatch) {
+            failedCount = batch.rejectedCount
+            firstError = batch.firstRejection
+        }
+
+        mutating func record(_ result: Result<Item?, any Error>) {
+            switch result {
+            case .success(let item?):
+                savedItems.append(item)
+            case .success(nil):
+                record(.failure(CocoaError(.fileReadCorruptFile)))
+            case .failure(let error):
+                failedCount += 1
+                if firstError == nil { firstError = error }
+            }
+        }
+
+        func finish(notifyHost: Bool, reaction: Reaction, store: ItemStore) -> BatchSaveOutcome {
+            if notifyHost && !savedItems.isEmpty {
+                announceStoreChange(reaction: reaction, in: store)
+            }
+            return BatchSaveOutcome(savedItems: savedItems, failedCount: failedCount, firstError: firstError)
+        }
+    }
+
     /// Synchronously saves every payload in `batch`, returning partial successes and failure counts
     /// while always cleaning up any staged temporary directory.
     @discardableResult
@@ -1008,38 +1031,20 @@ public enum ShareExtensionAdapter: Sendable {
         notifyHost: Bool = false
     ) -> BatchSaveOutcome {
         defer { batch.cleanup() }
-        var savedItems: [Item] = []
-        var failedCount = batch.rejectedCount
-        var firstError: (any Error)? = batch.firstRejection
-
+        var results = BatchSaveAccumulator(batch)
         for payload in batch.payloads {
-            do {
-                if let saved = try normalizeAndSaveSynchronously(
+            results.record(Result {
+                try normalizeAndSaveSynchronously(
                     payload: payload,
                     reaction: reaction,
                     in: store,
                     application: application,
                     date: date,
                     notifyHost: false
-                ) {
-                    savedItems.append(saved)
-                } else {
-                    failedCount += 1
-                    if firstError == nil {
-                        firstError = CocoaError(.fileReadCorruptFile)
-                    }
-                }
-            } catch {
-                failedCount += 1
-                if firstError == nil {
-                    firstError = error
-                }
-            }
+                )
+            })
         }
-        if notifyHost && !savedItems.isEmpty {
-            announceStoreChange(reaction: reaction, in: store)
-        }
-        return BatchSaveOutcome(savedItems: savedItems, failedCount: failedCount, firstError: firstError)
+        return results.finish(notifyHost: notifyHost, reaction: reaction, store: store)
     }
 
     /// Asynchronously resolves shortlinks and Discord attachments and saves every payload in `batch`,
@@ -1082,13 +1087,10 @@ public enum ShareExtensionAdapter: Sendable {
         notifyHost: Bool = false
     ) async -> BatchSaveOutcome {
         defer { batch.cleanup() }
-        var savedItems: [Item] = []
-        var failedCount = batch.rejectedCount
-        var firstError: (any Error)? = batch.firstRejection
-
+        var results = BatchSaveAccumulator(batch)
         for payload in batch.payloads {
             do {
-                if let saved = try await normalizeAndSave(
+                let saved = try await normalizeAndSave(
                     payload: payload,
                     reaction: reaction,
                     in: store,
@@ -1097,25 +1099,13 @@ public enum ShareExtensionAdapter: Sendable {
                     downloader: downloader,
                     date: date,
                     notifyHost: false
-                ) {
-                    savedItems.append(saved)
-                } else {
-                    failedCount += 1
-                    if firstError == nil {
-                        firstError = CocoaError(.fileReadCorruptFile)
-                    }
-                }
+                )
+                results.record(.success(saved))
             } catch {
-                failedCount += 1
-                if firstError == nil {
-                    firstError = error
-                }
+                results.record(.failure(error))
             }
         }
-        if notifyHost && !savedItems.isEmpty {
-            announceStoreChange(reaction: reaction, in: store)
-        }
-        return BatchSaveOutcome(savedItems: savedItems, failedCount: failedCount, firstError: firstError)
+        return results.finish(notifyHost: notifyHost, reaction: reaction, store: store)
     }
 
     /// Normalizes and saves every `SharePayload` in `batch`, throwing `firstError` after partial saves

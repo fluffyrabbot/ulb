@@ -293,26 +293,26 @@ import LikeButtonCore
         #expect(history.moveSelection(vertically: -1) == order[1])
     }
 
-    @Test func movingToTheTrashSelectsTheItemThatFollowed() throws {
+    @Test func movingToTheTrashSelectsTheItemThatFollowed() async throws {
         let (temporary, history) = try storeOfNotes(4)
         let order = history.visibleItems.map(\.id)
         history.select(order[1])
         history.select(order[2], extending: true)
-        try history.remove(history.selectedItems)
+        try await history.remove(history.selectedItems)
         #expect(history.visibleItems.map(\.id) == [order[0], order[3]])
         #expect(history.selection == [order[3]])
         // With nothing after, the item before is selected.
-        try history.remove(history.selectedItems)
+        try await history.remove(history.selectedItems)
         #expect(history.selection == [order[0]])
         #expect(try FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false)).count == 3)
     }
 
-    @Test func itemsMovedToAnotherReactionStaySelectedWhereTheyAreStillShown() throws {
+    @Test func itemsMovedToAnotherReactionStaySelectedWhereTheyAreStillShown() async throws {
         let (temporary, history) = try storeOfNotes(4)
         let before = history.visibleItems
         history.select(before[1].id)
         history.select(before[2].id, extending: true)
-        try history.move(history.selectedItems, to: reactions[1].id)
+        try await history.move(history.selectedItems, to: reactions[1].id)
 
         // The same items in the same places, on the days they were saved.
         #expect(texts(history.visibleItems) == texts(before))
@@ -326,62 +326,62 @@ import LikeButtonCore
         #expect(history.moveSelection(by: 1) == history.visibleItems[2].id)
         // An item already under the reaction is left alone, and nothing is recorded for Undo.
         let recorded = history.undoableChanges.count
-        try history.move([history.visibleItems[1]], to: reactions[1].id)
+        try await history.move([history.visibleItems[1]], to: reactions[1].id)
         #expect(history.undoableChanges.count == recorded)
     }
 
-    @Test func itemsMovedOutOfTheShownReactionLeaveTheItemThatFollowedSelected() throws {
+    @Test func itemsMovedOutOfTheShownReactionLeaveTheItemThatFollowedSelected() async throws {
         let (temporary, history) = try storeOfNotes(4)
         history.section = .reaction(reactions[0].id)
         let order = history.visibleItems.map(\.id)
         history.select(order[1])
-        try history.move(history.selectedItems, to: reactions[2].id)
+        try await history.move(history.selectedItems, to: reactions[2].id)
         #expect(history.visibleItems.map(\.id) == [order[0], order[2], order[3]])
         #expect(history.selection == [order[2]])
         // With nothing after, the item before is selected.
         history.select(order[3])
-        try history.move(history.selectedItems, to: reactions[2].id)
+        try await history.move(history.selectedItems, to: reactions[2].id)
         #expect(history.selection == [order[2]])
         history.section = .reaction(reactions[2].id)
         #expect(texts(history.visibleItems) == ["note 2", "note 0"])
         #expect(try temporary.store.items().count == 4)
     }
 
-    @Test func undoTakesBackTheLatestMoveAndRedoMakesItAgain() throws {
+    @Test func undoTakesBackTheLatestMoveAndRedoMakesItAgain() async throws {
         let (temporary, history) = try storeOfNotes(3)
         let before = history.visibleItems
-        try history.move([before[0], before[1]], to: reactions[1].id)
-        try history.move([history.visibleItems[0]], to: reactions[2].id)
+        try await history.move([before[0], before[1]], to: reactions[1].id)
+        try await history.move([history.visibleItems[0]], to: reactions[2].id)
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[2].id, reactions[1].id, reactions[0].id])
 
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[1].id, reactions[0].id])
         #expect(texts(history.selectedItems) == ["note 2"])
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems == before)
         #expect(texts(history.selectedItems) == ["note 2", "note 1"])
         // Nothing is left to take back.
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems == before)
 
-        try history.redo()
-        try history.redo()
+        try await history.redo()
+        try await history.redo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[2].id, reactions[1].id, reactions[0].id])
         // A new move leaves nothing to make again.
-        try history.undo()
-        try history.move([history.visibleItems[2]], to: reactions[3].id)
+        try await history.undo()
+        try await history.move([history.visibleItems[2]], to: reactions[3].id)
         #expect(history.redoableChanges.isEmpty)
         #expect(try temporary.store.items() == history.items)
     }
 
-    @Test func undoSkipsAnItemChangedInTheFinder() throws {
+    @Test func undoSkipsAnItemChangedInTheFinder() async throws {
         let (temporary, history) = try storeOfNotes(3)
-        try history.move(Array(history.visibleItems.prefix(2)), to: reactions[1].id)
+        try await history.move(Array(history.visibleItems.prefix(2)), to: reactions[1].id)
         // Renamed in the Finder since: it is no longer where the move put it.
         let renamed = temporary.store.fileURL(of: history.visibleItems[0])
         try FileManager.default.moveItem(at: renamed, to: renamed.deletingLastPathComponent().appending(path: "renamed.txt"))
         history.reload()
-        try history.undo()
+        try await history.undo()
         #expect(texts(history.items(in: .reaction(reactions[1].id))) == ["note 2"])
         #expect(texts(history.items(in: .reaction(reactions[0].id))) == ["note 1", "note 0"])
     }
@@ -390,74 +390,74 @@ import LikeButtonCore
         ((try? FileManager.default.contentsOfDirectory(atPath: temporary.directory.appending(path: "Trash").path(percentEncoded: false))) ?? []).sorted()
     }
 
-    @Test func undoPutsRemovedItemsBackSelectedAndRedoRemovesThemAgain() throws {
+    @Test func undoPutsRemovedItemsBackSelectedAndRedoRemovesThemAgain() async throws {
         let (temporary, history) = try storeOfNotes(4)
         let before = history.visibleItems
         history.select(before[1].id)
         history.select(before[2].id, extending: true)
-        try history.remove(history.selectedItems)
+        try await history.remove(history.selectedItems)
         #expect(texts(history.visibleItems) == ["note 3", "note 0"])
         #expect(trashedNames(of: temporary).count == 2)
 
-        try history.undo()
+        try await history.undo()
         // The same items in the same places, and nothing of them left in the Trash.
         #expect(history.visibleItems == before)
         #expect(history.selection == [before[1].id, before[2].id])
         #expect(trashedNames(of: temporary).isEmpty)
         #expect(try temporary.store.items() == before)
 
-        try history.redo()
+        try await history.redo()
         #expect(texts(history.visibleItems) == ["note 3", "note 0"])
         #expect(history.selection == [before[3].id])
         #expect(trashedNames(of: temporary).count == 2)
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems == before)
         // Nothing is left to take back.
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems == before)
     }
 
-    @Test func undoTakesBackMovesAndRemovalsInTheOrderTheyWereMade() throws {
+    @Test func undoTakesBackMovesAndRemovalsInTheOrderTheyWereMade() async throws {
         let (temporary, history) = try storeOfNotes(3)
         let before = history.visibleItems
-        try history.move([before[0]], to: reactions[1].id)
-        try history.remove([history.visibleItems[1]])
-        try history.move([history.visibleItems[1]], to: reactions[2].id)
+        try await history.move([before[0]], to: reactions[1].id)
+        try await history.remove([history.visibleItems[1]])
+        try await history.move([history.visibleItems[1]], to: reactions[2].id)
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[2].id])
 
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[0].id])
-        try history.undo()
+        try await history.undo()
         #expect(texts(history.visibleItems) == ["note 2", "note 1", "note 0"])
         #expect(texts(history.selectedItems) == ["note 1"])
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems == before)
         #expect(history.undoableChanges.isEmpty && history.redoableChanges.count == 3)
-        try history.redo()
-        try history.redo()
-        try history.redo()
+        try await history.redo()
+        try await history.redo()
+        try await history.redo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[2].id])
         #expect(trashedNames(of: temporary).count == 1)
 
         // Put back while only its reaction is shown, an item that went there is not selected in passing.
         history.section = .reaction(reactions[2].id)
-        try history.undo()
-        try history.undo()
+        try await history.undo()
+        try await history.undo()
         #expect(texts(history.visibleItems).isEmpty && history.selection.isEmpty)
         #expect(try temporary.store.items().count == 3)
     }
 
-    @Test func aRemovalTheTrashNoLongerHoldsIsSkippedAndOneItKeepsNoPlaceForEndsUndo() throws {
+    @Test func aRemovalTheTrashNoLongerHoldsIsSkippedAndOneItKeepsNoPlaceForEndsUndo() async throws {
         let (temporary, history) = try storeOfNotes(3)
-        try history.move([history.visibleItems[0]], to: reactions[1].id)
-        try history.remove([history.visibleItems[2]])
+        try await history.move([history.visibleItems[0]], to: reactions[1].id)
+        try await history.remove([history.visibleItems[2]])
         // The Trash emptied since.
         try FileManager.default.removeItem(at: temporary.directory.appending(path: "Trash"))
-        try history.undo()
+        try await history.undo()
         #expect(texts(history.visibleItems) == ["note 2", "note 1"])
         #expect(history.redoableChanges.isEmpty)
         // The move before it is still there to take back.
-        try history.undo()
+        try await history.undo()
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[0].id, reactions[0].id])
 
         // A Trash that does not say where it keeps a file, as the Recycle Bin does not:
@@ -467,11 +467,11 @@ import LikeButtonCore
             return nil
         })
         let other = History(store: silent)
-        try other.move([other.visibleItems[0]], to: reactions[1].id)
+        try await other.move([other.visibleItems[0]], to: reactions[1].id)
         #expect(other.undoableChanges.count == 1)
-        try other.remove([other.visibleItems[1]])
+        try await other.remove([other.visibleItems[1]])
         #expect(other.undoableChanges.isEmpty && other.redoableChanges.isEmpty)
-        try other.undo()
+        try await other.undo()
         #expect(other.visibleItems.map(\.reactionIdentifier) == [reactions[1].id])
     }
 
@@ -504,24 +504,24 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 4)
     }
 
-    @Test func inAReviewAMoveOrARemovalShowsTheItemThatFollowed() throws {
+    @Test func inAReviewAMoveOrARemovalShowsTheItemThatFollowed() async throws {
         let (temporary, history) = try storeOfNotes(5)
         history.beginReview()
         // Among all items the moved item is still shown, and the review steps past it.
-        try history.moveReviewedItem(to: reactions[1].id)
+        try await history.moveReviewedItem(to: reactions[1].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 3"])
         #expect(history.visibleItems.map(\.reactionIdentifier).prefix(2) == [reactions[1].id, reactions[0].id])
         // The reaction it is under already keeps it there and goes on.
-        try history.moveReviewedItem(to: reactions[0].id)
+        try await history.moveReviewedItem(to: reactions[0].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 2"])
         #expect(history.undoableChanges.count == 1)
-        try history.removeReviewedItem()
+        try await history.removeReviewedItem()
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 1"])
         #expect(texts(history.visibleItems) == ["note 4", "note 3", "note 1", "note 0"])
         // Undo shows the item it put back.
-        try history.moveReviewedItem(to: reactions[2].id)
+        try await history.moveReviewedItem(to: reactions[2].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 0"])
-        try history.undo()
+        try await history.undo()
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 1"])
 
         // Under one reaction a moved item leaves, and the one that followed is shown;
@@ -529,18 +529,18 @@ import LikeButtonCore
         history.section = .reaction(reactions[0].id)
         #expect(texts(history.visibleItems) == ["note 3", "note 1", "note 0"])
         history.review(by: 1)
-        try history.moveReviewedItem(to: reactions[3].id)
+        try await history.moveReviewedItem(to: reactions[3].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 0"])
-        try history.moveReviewedItem(to: reactions[3].id)
+        try await history.moveReviewedItem(to: reactions[3].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 3"])
-        try history.moveReviewedItem(to: reactions[3].id)
+        try await history.moveReviewedItem(to: reactions[3].id)
         #expect(history.reviewedItem == nil && history.reviewPosition == nil)
-        try history.moveReviewedItem(to: reactions[3].id)
-        try history.removeReviewedItem()
+        try await history.moveReviewedItem(to: reactions[3].id)
+        try await history.removeReviewedItem()
         #expect(try temporary.store.items().count == 4)
     }
 
-    @Test func aDragCarriesTheSelectionWhenItStartsInItElseTheOneItem() throws {
+    @Test func aDragCarriesTheSelectionWhenItStartsInItElseTheOneItem() async throws {
         let (temporary, history) = try storeOfNotes(3)
         let items = history.visibleItems
         history.select(items[0].id)
@@ -549,7 +549,7 @@ import LikeButtonCore
         #expect(history.items(inDraggedItemsData: history.draggedItemsData(startingAt: items[2])) == [items[2]])
         // An item gone since the drag began is not among them, and other data holds none.
         let dragged = history.draggedItemsData(startingAt: items[1])
-        try history.remove([items[0]])
+        try await history.remove([items[0]])
         #expect(history.items(inDraggedItemsData: dragged) == [items[1]])
         #expect(history.items(inDraggedItemsData: Data("not a list".utf8)).isEmpty)
         // The type is one the system knows in any process, and no file's own.
@@ -929,7 +929,7 @@ import LikeButtonCore
         #expect(differingPixels(try await renderContent(pdfHistory), try await renderContent(pdfLicensed)) > 100)
 
         // Removing the PDF clears hasEnrichableMedia and hides the note.
-        try pdfHistory.remove([savedPDF])
+        try await pdfHistory.remove([savedPDF])
         #expect(!pdfHistory.contents.hasEnrichableMedia)
         #expect(!HistoryContent(history: pdfHistory).showsUnlicensedSearchNote)
 
@@ -1028,27 +1028,27 @@ import LikeButtonCore
         let contents = HistoryContents(store: temporary.store, catalog: catalog)
         let snapshot = temporary.store.snapshot(preparing: false)
         contents.apply(snapshot, index: HistoryIndex(items: snapshot.items, externalReactionIDs: []))
-        let query = HistoryQuery(enrichment: enrichment)
+        var query = HistoryQuery(enrichment: enrichment)
 
-        #expect(query.visibleItems(
+        #expect(query.evaluate(queryInput(
             contents: contents, section: .all, searchText: "total",
             layout: .grid, grouping: .day, sort: .newestFirst,
-            enrichmentGeneration: 0, licenseStatus: .unlicensed
-        ).isEmpty)
+            enrichmentGeneration: 0
+        )).items.isEmpty)
 
         enrichment.setOCR("Invoice total $99", for: saved.id)
         // Same enrichmentGeneration=0 serves cached empty result.
-        #expect(query.visibleItems(
+        #expect(query.evaluate(queryInput(
             contents: contents, section: .all, searchText: "total",
             layout: .grid, grouping: .day, sort: .newestFirst,
-            enrichmentGeneration: 0, licenseStatus: .unlicensed
-        ).isEmpty)
+            enrichmentGeneration: 0
+        )).items.isEmpty)
         // Bumping enrichmentGeneration invalidates query cache immediately.
-        #expect(query.visibleItems(
+        #expect(query.evaluate(queryInput(
             contents: contents, section: .all, searchText: "total",
             layout: .grid, grouping: .day, sort: .newestFirst,
-            enrichmentGeneration: 1, licenseStatus: .unlicensed
-        ).map(\.id) == [saved.id])
+            enrichmentGeneration: 1
+        )).ids == [saved.id])
 
         // Live History observer updates bump enrichmentGeneration and refresh visibleItems.
         let liveEnrichment = MutableEnrichmentReader()
@@ -1325,17 +1325,32 @@ import LikeButtonCore
         let contents = HistoryContents(store: temporary.store, catalog: catalog)
         let snapshot = temporary.store.snapshot(preparing: false)
         contents.apply(snapshot, index: HistoryIndex(items: snapshot.items, externalReactionIDs: []))
-        let query = HistoryQuery()
+        var query = HistoryQuery()
 
-        let newestOrder = query.visibleItems(
+        let newestOrder = query.evaluate(queryInput(
             contents: contents, section: .all, searchText: "aurora",
             searchRanking: .newestFirst, layout: .grid, grouping: .day, sort: .newestFirst
-        )
-        let relevanceOrder = query.visibleItems(
+        )).items
+        let relevanceOrder = query.evaluate(queryInput(
             contents: contents, section: .all, searchText: "aurora",
             searchRanking: .relevance, layout: .grid, grouping: .day, sort: .newestFirst
-        )
+        )).items
         #expect(newestOrder.map(\.id) == [newestWeakest.id, middleMedium.id, oldestStrongest.id])
         #expect(relevanceOrder.map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
     }
+    private func queryInput(
+        contents: HistoryContents, section: HistorySection, searchText: String,
+        searchRanking: QueryRanking = .newestFirst, layout: HistoryLayout,
+        grouping: HistoryGrouping, sort: HistorySort, enrichmentGeneration: Int = 0
+    ) -> HistoryQuery.Input {
+        HistoryQuery.Input(
+            sessionID: querySessionID, generation: contents.generation, index: contents.index,
+            store: contents.store, fileSizes: contents.fileSizes, reactions: contents.reactions,
+            groups: contents.catalog.groups, section: section, searchText: searchText, searchRanking: searchRanking,
+            layout: layout, grouping: grouping, sort: sort, enrichmentGeneration: enrichmentGeneration
+        )
+    }
+
+    private var querySessionID: UUID { UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)) }
+
 }

@@ -107,11 +107,15 @@ struct HistoryContent: View {
             }
             focus = .grid
         }
+        .onAppear { history.refreshQuery() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            history.refreshQuery()
+        }
         .sheet(item: $history.pendingDiscordSend) { request in
             if let webhooks = history.webhooks {
                 DiscordSendSheet(
                     request: request,
-                    store: history.store,
+                    isCurrentSession: { history.sessionID == request.sessionID },
                     controller: webhooks,
                     onManageWebhooks: onEditReactions
                 )
@@ -273,7 +277,9 @@ struct HistoryContent: View {
     }
 
     @ViewBuilder private var mainContent: some View {
-        if history.visibleItems.isEmpty {
+        if history.visibleItems.isEmpty, (history.isQueryPending || !history.catalog.countsLoaded) {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if history.visibleItems.isEmpty {
             Group {
                 if !history.searchText.isEmpty {
                     ContentUnavailableView.search(text: history.searchText)

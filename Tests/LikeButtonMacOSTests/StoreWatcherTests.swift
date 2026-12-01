@@ -75,29 +75,21 @@ import LikeButtonCore
         withExtendedLifetime(watcher) {}
     }
 
-    @Test func pathAwareInitializerReportsRelativeNonInternalPaths() async throws {
-        let temporary = try TemporaryStore()
-        try await Task.sleep(for: .milliseconds(350))
-        var deliveredPaths: [[String]] = []
-        let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { paths in
-            deliveredPaths.append(paths)
-        })
-
-        let file = temporary.store.folder(of: Reaction.standard[1]).appending(path: "path-test.txt")
-        try Data("hello".utf8).write(to: file)
-
-        #expect(await eventually {
-            deliveredPaths.flatMap { $0 }.contains { $0.precomposedStringWithCanonicalMapping.hasSuffix("path-test.txt") }
-        })
-        let allPaths = deliveredPaths.flatMap { $0 }
-        #expect(allPaths.allSatisfy { !$0.hasPrefix("/") })
-        withExtendedLifetime(watcher) {}
+    @Test func changeClassificationIgnoresStagingAndPreservesArtworkInvalidation() {
+        let root = "/store"
+        #expect(StoreWatcher.classify(["/store/.incoming/entry/.reaction.png", "/store/.store.lock"], rootPaths: [root]) == .init())
+        #expect(StoreWatcher.classify(["/store/Star/note.txt"], rootPaths: [root])
+            == .init(shouldReload: true, artworkMayHaveChanged: false))
+        #expect(StoreWatcher.classify(["/store/Star/.reaction.png", "/store/Star/note.txt"], rootPaths: [root])
+            == .init(shouldReload: true, artworkMayHaveChanged: true))
+        #expect(StoreWatcher.classify(["/unmapped"], rootPaths: [root])
+            == .init(shouldReload: true, artworkMayHaveChanged: true))
     }
 
     @Test func pauseBuffersChangesAndResumeCanFlushOrDiscard() async throws {
         let temporary = try TemporaryStore()
         try await Task.sleep(for: .milliseconds(350))
-        var deliveredBatches: [[String]] = []
+        var deliveredBatches: [StoreWatcher.Changes] = []
         let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { paths in
             deliveredBatches.append(paths)
         })
@@ -110,9 +102,7 @@ import LikeButtonCore
 
         watcher.resume(flushChanges: true)
         #expect(deliveredBatches.count == 1)
-        let flushed = deliveredBatches[0].map(\.precomposedStringWithCanonicalMapping)
-        #expect(flushed.contains { $0.hasSuffix("paused-one.txt") })
-        #expect(flushed.contains { $0.hasSuffix("paused-two.txt") })
+        #expect(deliveredBatches.first == .init(shouldReload: true, artworkMayHaveChanged: false))
 
         deliveredBatches.removeAll()
         watcher.pause()

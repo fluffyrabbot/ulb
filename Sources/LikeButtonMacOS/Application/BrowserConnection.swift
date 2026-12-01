@@ -5,6 +5,77 @@ import LikeButtonCore
 import LikeButtonHost
 import Observation
 
+/// What registering the application with the browsers came to, as the Browser pane
+/// says it.
+enum BrowserRegistrationOutcome: Equatable {
+    /// Registered with the named browsers.
+    case registered([String])
+    /// Unregistered from the named browsers.
+    case unregistered([String])
+    case notRegistered
+    case noBrowserFound
+    /// Existing manifests point to another copy of the application.
+    case registeredElsewhere([String])
+    /// Existing manifests point to this copy, but lack a newly added extension origin.
+    case outdatedOrigins([String])
+    /// The reason it could not be done.
+    case failed(String)
+
+    /// Registers and says what came of it.
+    init(registering register: () throws -> BrowserIntegration.Installation) {
+        do {
+            let names = try register().browserNames
+            self = names.isEmpty ? .noBrowserFound : .registered(names)
+        } catch {
+            self = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Removes existing native messaging registrations and says what came of it.
+    init(unregistering unregister: () throws -> BrowserIntegration.Installation) {
+        do {
+            self = .unregistered(try unregister().browserNames)
+        } catch {
+            self = .failed(error.localizedDescription)
+        }
+    }
+
+    init(status: BrowserIntegration.RegistrationStatus) {
+        switch status {
+        case .registered(let names):
+            self = .registered(names)
+        case .partiallyRegistered(let registered, _):
+            self = .registered(registered)
+        case .registeredElsewhere(let names, _, _):
+            self = .registeredElsewhere(names)
+        case .outdatedOrigins(let names):
+            self = .outdatedOrigins(names)
+        case .notRegistered:
+            self = .notRegistered
+        case .noBrowserFound:
+            self = .noBrowserFound
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .registered(let names): "Registered with \(names.formatted(.list(type: .and)))."
+        case .unregistered(let names):
+            names.isEmpty ? "Not registered with any browser." : "Unregistered from \(names.formatted(.list(type: .and)))."
+        case .notRegistered: "Not registered with any browser."
+        case .noBrowserFound: "No supported browser was found."
+        case .registeredElsewhere: "Registered to another copy of the application. Click Register to use this copy."
+        case .outdatedOrigins: "Browser registration is out of date. Click Register to update it."
+        case .failed(let reason): "The application could not be registered: \(reason)"
+        }
+    }
+
+    /// Whether the application is now registered with a browser.
+    var isRegistered: Bool {
+        if case .registered = self { true } else { false }
+    }
+}
+
 /// The last time a browser reached the application through its extension, and which.
 struct BrowserContact: Equatable {
     var date: Date
@@ -33,13 +104,19 @@ final class BrowserConnection {
     @ObservationIgnored private let unregister: () throws -> BrowserIntegration.Installation
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let desktop: Desktop
+    @ObservationIgnored private let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
+    @ObservationIgnored private var visibleObservers = 0
+    @ObservationIgnored private nonisolated(unsafe) var expiryTask: Task<Void, Never>?
+    private var contactRevision: UInt64 = 0
+
     /// What the latest registration came to; nil until one is made or read.
-    var registration: BrowserRegistrationOutcome?
+    private(set) var registration: BrowserRegistrationOutcome?
     private(set) var contacts: [BrowserContact] = []
 
     var contact: BrowserContact? { contacts.first }
 
     var connectedContacts: [BrowserContact] {
+        _ = contactRevision
         let current = now()
         return contacts.filter { current.timeIntervalSince($0.date) < Self.connectedInterval }
     }
@@ -47,6 +124,7 @@ final class BrowserConnection {
     init(
         settings: HostSettingsStore = .resolved(),
         registration: BrowserRegistrationOutcome? = nil,
+        registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         now: @escaping () -> Date = Date.init,
         desktop: Desktop = .live,
         unregister: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
@@ -54,11 +132,52 @@ final class BrowserConnection {
     ) {
         self.settings = settings
         self.registration = registration
+        self.registrationStatus = registrationStatus
         self.now = now
         self.desktop = desktop
         self.unregister = unregister
         self.register = register
         contacts = Self.loadedContacts(from: settings)
+    }
+
+    deinit {
+        expiryTask?.cancel()
+    }
+
+    func inspectRegistration() {
+        if let registrationStatus {
+            registration = BrowserRegistrationOutcome(status: registrationStatus())
+        }
+    }
+
+    func beginObservingContacts() {
+        visibleObservers += 1
+        contactDidChangeElsewhere()
+    }
+
+    func endObservingContacts() {
+        visibleObservers = max(0, visibleObservers - 1)
+        if visibleObservers == 0 {
+            expiryTask?.cancel()
+            expiryTask = nil
+        }
+    }
+
+    var nextContactExpiry: Date? {
+        connectedContacts.map { $0.date.addingTimeInterval(Self.connectedInterval) }.min()
+    }
+
+    private func scheduleContactExpiry() {
+        expiryTask?.cancel()
+        expiryTask = nil
+        guard visibleObservers > 0, let deadline = nextContactExpiry else { return }
+        let delay = max(0, deadline.timeIntervalSince(now()))
+        expiryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.contactRevision &+= 1
+            self.scheduleContactExpiry()
+        }
     }
 
     private static func loadedContacts(from settings: HostSettingsStore) -> [BrowserContact] {
@@ -83,6 +202,7 @@ final class BrowserConnection {
     /// Reads the browser contacts again, after the host wrote one.
     func contactDidChangeElsewhere() {
         contacts = Self.loadedContacts(from: settings)
+        scheduleContactExpiry()
     }
 
     /// Whether at least one browser extension reached the application lately enough to be

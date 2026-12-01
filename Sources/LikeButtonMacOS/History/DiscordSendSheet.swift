@@ -7,7 +7,7 @@ import SwiftUI
 /// Previewed outbound Discord webhook confirmation sheet opened from History or Review (`⇧⌘D`).
 struct DiscordSendSheet: View {
     let request: DiscordSendRequest
-    let store: ItemStore
+    let isCurrentSession: @MainActor () -> Bool
     @Bindable var controller: DiscordWebhookController
     var onManageWebhooks: () -> Void = {}
 
@@ -15,6 +15,7 @@ struct DiscordSendSheet: View {
     @State private var selectedDestinationID: UUID?
     @State private var commentText = ""
     @State private var isSending = false
+    @State private var operation: DiscordDeliveryOperation?
     @State private var report: DiscordSendBatchReport?
 
     private var selectedDestination: DiscordWebhookDestination? {
@@ -127,7 +128,7 @@ struct DiscordSendSheet: View {
                         Text("\(destination.name)\(suffix)").tag(Optional(destination.id))
                     }
                 }
-                .disabled(isSending)
+                .disabled(isSending || operation != nil)
                 Button("Manage…") {
                     dismiss()
                     onManageWebhooks()
@@ -259,7 +260,7 @@ struct DiscordSendSheet: View {
             if let report {
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                if report.hasUnsent && !report.hasDeliveryUnknown, !isSending {
+                if report.hasUnsent, !isSending {
                     Button("Retry") {
                         performSend()
                     }
@@ -280,23 +281,26 @@ struct DiscordSendSheet: View {
     }
 
     private func performSend() {
-        guard let destination = selectedDestination else { return }
+        let destinationID = selectedDestination?.id
+        guard isCurrentSession(), !isSending, operation != nil || destinationID != nil else { return }
         isSending = true
         Task { @MainActor in
-            let nextReport: DiscordSendBatchReport
-            switch request.content {
-            case .items(let items):
-                nextReport = await controller.sendItems(
-                    items,
-                    in: store,
-                    to: destination.id,
-                    comment: commentText
-                )
-            case .digest(let digest, _):
-                nextReport = await controller.sendDigest(digest, to: destination.id)
+            defer { isSending = false }
+            guard isCurrentSession() else { return }
+            if let operation {
+                await controller.retry(operation)
+                report = operation.report
+            } else if let destinationID {
+                let next: DiscordDeliveryOperation
+                switch request.content {
+                case .items(let items):
+                    next = await controller.deliverItems(items, in: request.store, to: destinationID, comment: commentText)
+                case .digest(let digest, _):
+                    next = await controller.deliverDigest(digest, to: destinationID)
+                }
+                operation = next
+                report = next.report
             }
-            report = nextReport
-            isSending = false
         }
     }
 

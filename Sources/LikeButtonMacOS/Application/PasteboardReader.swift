@@ -16,9 +16,10 @@ enum PasteboardReader {
     }
 
     /// One capture for each pasteboard item that holds a file, an image, a web address or text.
-    static func captures(from pasteboard: NSPasteboard) -> [Capture] {
+    static func captures(from pasteboard: NSPasteboard, convertingImages: Bool = true) -> [Capture] {
         (pasteboard.pasteboardItems ?? []).compactMap { item in
-            CaptureClassifier.capture(from: representations(of: item)).map(convertingTIFFToPNG)
+            guard let capture = CaptureClassifier.capture(from: representations(of: item)) else { return nil }
+            return convertingImages ? convertingTIFFToPNG(capture) : capture
         }
     }
 

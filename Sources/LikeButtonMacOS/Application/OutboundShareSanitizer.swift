@@ -20,17 +20,19 @@ struct PreparedOutboundShare: Sendable, Equatable {
 ///    attachment tokens (`ex`, `is`, `hm`) from captions and links.
 enum OutboundShareSanitizer: Sendable {
     /// Prepares a single archived `Item` for outbound Discord webhook delivery.
-    static func prepareSingleItem(_ item: Item, in store: ItemStore) throws -> PreparedOutboundShare {
+    static func prepareSingleItem(
+        _ item: Item, in store: ItemStore, maximumAttachmentBytes: Int = DiscordWebhookClient.maximumFileBytes
+    ) throws -> PreparedOutboundShare {
         let containsDM = isDirectMessageItem(item)
         let safeURL = SessionDigestFormatter.safeOutboundURL(for: item)
 
         switch item.payload {
-        case .image(let fileName):
+        case .image(let fileName), .file(let fileName):
             let fileURL = store.fileURL(of: item)
             do {
                 let rawBytes = try FileAvailability.readLocalFileWithoutMaterializing(
                     fileURL,
-                    maximumBytes: DiscordWebhookClient.maximumFileBytes
+                    maximumBytes: maximumAttachmentBytes
                 )
                 let cleanBytes = ImageMetadata.strippingULBRecord(from: rawBytes)
                 let mimeType = mimeTypeForFileName(fileName, bytes: cleanBytes)
@@ -45,36 +47,9 @@ enum OutboundShareSanitizer: Sendable {
                     containsDirectMessageItem: containsDM
                 )
             } catch LocalFileReadError.fileTooLarge(let maximumBytes) {
-                if let safeURL {
-                    let caption = linkCaption(for: item, destination: safeURL)
-                    return PreparedOutboundShare(
-                        payloads: [DiscordWebhookPayload(content: caption)],
-                        containsDirectMessageItem: containsDM
-                    )
+                guard maximumBytes >= DiscordWebhookClient.maximumFileBytes else {
+                    throw LocalFileReadError.fileTooLarge(maximumBytes: maximumBytes)
                 }
-                throw LocalFileReadError.fileTooLarge(maximumBytes: maximumBytes)
-            }
-
-        case .file(let fileName):
-            let fileURL = store.fileURL(of: item)
-            do {
-                let rawBytes = try FileAvailability.readLocalFileWithoutMaterializing(
-                    fileURL,
-                    maximumBytes: DiscordWebhookClient.maximumFileBytes
-                )
-                let cleanBytes = ImageMetadata.strippingULBRecord(from: rawBytes)
-                let mimeType = mimeTypeForFileName(fileName, bytes: cleanBytes)
-                let caption = mediaCaption(for: item, safeURL: safeURL)
-                let attachment = DiscordWebhookPayload.Attachment(
-                    fileName: cleanFileName(fileName),
-                    mimeType: mimeType,
-                    data: cleanBytes
-                )
-                return PreparedOutboundShare(
-                    payloads: [DiscordWebhookPayload(content: caption, attachments: [attachment])],
-                    containsDirectMessageItem: containsDM
-                )
-            } catch LocalFileReadError.fileTooLarge(let maximumBytes) {
                 if let safeURL {
                     let caption = linkCaption(for: item, destination: safeURL)
                     return PreparedOutboundShare(
@@ -116,6 +91,15 @@ enum OutboundShareSanitizer: Sendable {
                 payloads: [DiscordWebhookPayload(content: combined.isEmpty ? "Saved note" : combined)],
                 containsDirectMessageItem: containsDM
             )
+        }
+    }
+
+    static func attachmentCaptionLength(for item: Item) -> Int? {
+        switch item.payload {
+        case .image, .file:
+            mediaCaption(for: item, safeURL: SessionDigestFormatter.safeOutboundURL(for: item))?.count ?? 0
+        case .link, .text:
+            nil
         }
     }
 

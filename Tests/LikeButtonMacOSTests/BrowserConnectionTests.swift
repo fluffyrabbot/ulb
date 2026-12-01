@@ -95,6 +95,38 @@ private final class Clock: @unchecked Sendable {
         #expect(connection.connectionMessage.hasPrefix("The extension last reached the application from Brave Browser "))
     }
 
+    @Test @MainActor func nextContactExpiryAdvancesToTheNextConnectedBrowser() throws {
+        let (settings, cleanup) = try temporaryHostSettings()
+        defer { cleanup() }
+        let clock = Clock()
+        let first = clock.now
+        let second = first.addingTimeInterval(30)
+        try settings.recordBrowserContact(chrome, at: first)
+        try settings.recordBrowserContact(brave, at: second)
+        let connection = BrowserConnection(settings: settings, now: { clock.now }) { BrowserIntegration.Installation() }
+
+        #expect(connection.nextContactExpiry == first.addingTimeInterval(BrowserConnection.connectedInterval))
+        clock.advance(BrowserConnection.connectedInterval)
+        #expect(connection.nextContactExpiry == second.addingTimeInterval(BrowserConnection.connectedInterval))
+        clock.advance(30)
+        #expect(connection.nextContactExpiry == nil)
+    }
+
+    @Test @MainActor func inspectionReportsManifestsRemovedOutsideTheApplication() throws {
+        let (settings, cleanup) = try temporaryHostSettings()
+        defer { cleanup() }
+        var status = BrowserIntegration.RegistrationStatus.registered(["Google Chrome"])
+        let connection = BrowserConnection(settings: settings, registrationStatus: { status }) {
+            BrowserIntegration.Installation()
+        }
+        connection.inspectRegistration()
+        #expect(connection.registration == .registered(["Google Chrome"]))
+        status = .notRegistered(["Google Chrome"])
+        connection.inspectRegistration()
+        #expect(connection.registration == .notRegistered)
+        #expect(connection.registration?.isRegistered == false)
+    }
+
     @Test @MainActor func theExtensionPointsToTheChromeWebStoreListing() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }

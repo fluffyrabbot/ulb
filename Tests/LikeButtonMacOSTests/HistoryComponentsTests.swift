@@ -104,9 +104,9 @@ import LikeButtonCore
         selection.move(by: 2, in: order, extending: true)
         #expect(selection.selectedIDs == ["b", "c", "d"])
 
-        let rows: [[Item.ID]] = [["a", "b", "c"], ["d", "e"]]
+        let indexByID = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
         selection.select("c", in: order)
-        selection.moveVertically(1, rows: rows, order: order)
+        selection.moveVertically(1, columns: 3, ranges: [0..<3, 3..<5], order: order, indexByID: indexByID)
         #expect(selection.selectedIDs == ["e"])
 
         selection.selectNeighbour(of: ["b", "c"], in: order, remaining: Set(["a", "d", "e"]))
@@ -117,7 +117,7 @@ import LikeButtonCore
         #expect(selectedAny)
         #expect(selection.selectedIDs == ["b", "e"])
 
-        selection.intersect(with: ["b"])
+        selection.retain { $0 == "b" }
         #expect(selection.selectedIDs == ["b"])
     }
 

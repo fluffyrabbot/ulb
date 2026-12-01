@@ -98,12 +98,52 @@ struct DiscordSendBatchReport: Equatable, Sendable {
     }
 }
 
+/// Retains group membership and delivery state without retaining prepared attachment bytes.
+@MainActor
+final class DiscordDeliveryOperation {
+    enum Content {
+        case items([Item], comment: String?)
+        case digest(String, number: Int, total: Int)
+    }
+
+    struct Group {
+        let content: Content
+        var status: DiscordSendItemStatus
+
+        var entries: [DiscordSendEntryReport] {
+            switch content {
+            case .items(let items, _):
+                items.map { .init(id: $0.id.rawValue, label: History.title(of: $0), status: status) }
+            case .digest(_, let number, let total):
+                [.init(id: "part-\(number)", label: total == 1 ? "Sitting Digest" : "Part \(number) of \(total)", status: status)]
+            }
+        }
+    }
+
+    let destinationID: UUID
+    let destinationName: String
+    let store: ItemStore?
+    fileprivate var groups: [Group] = []
+    fileprivate var isSending = false
+    fileprivate var revoked = false
+
+    init(destinationID: UUID, destinationName: String, store: ItemStore? = nil) {
+        self.destinationID = destinationID
+        self.destinationName = destinationName
+        self.store = store
+    }
+
+    var report: DiscordSendBatchReport {
+        .init(destinationID: destinationID, destinationName: destinationName,
+              entries: groups.flatMap(\.entries), revokedDestination: revoked)
+    }
+}
+
 /// Non-blocking result delivered after an explicit badged `ReactionPanel` drop-chute send completes.
-struct DiscordDropChuteOutcome: Equatable, Sendable {
+struct DiscordDropChuteOutcome: Sendable {
     let reaction: Reaction
     let destination: DiscordWebhookDestination
-    let items: [Item]
-    let storeDirectory: URL
+    let operation: DiscordDeliveryOperation
     let report: DiscordSendBatchReport
 }
 
@@ -115,7 +155,11 @@ struct DiscordSendRequest: Identifiable, Equatable {
     }
 
     let id = UUID()
+    let sessionID: UUID
+    let store: ItemStore
     let content: Content
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 
     var itemCount: Int {
         switch content {
@@ -271,6 +315,13 @@ final class DiscordWebhookController {
         return settings.read().webhookDestination(for: reaction, in: storeDirectory)
     }
 
+    func boundDestinations(for reactions: [Reaction], in directory: URL) -> [ReactionID: DiscordWebhookDestination] {
+        let current = settings.read()
+        return Dictionary(uniqueKeysWithValues: reactions.compactMap { reaction in
+            current.webhookDestination(for: reaction, in: directory).map { (reaction.id, $0) }
+        })
+    }
+
     @discardableResult
     func setBinding(_ destinationID: UUID?, for reaction: Reaction, in storeDirectory: URL) -> Bool {
         guard !reaction.isExternal else { return false }
@@ -317,259 +368,214 @@ final class DiscordWebhookController {
         }
     }
 
-    /// Sends up to `maximumBatchItems` items to `destinationID`, grouping compatible attachments
-    /// (up to 4 files and 24 MiB per Discord message) and returning per-item Confirmed / Unsent /
-    /// Delivery Unknown outcomes.
-    func sendItems(
-        _ items: [Item],
-        in store: ItemStore,
-        to destinationID: UUID,
-        comment: String? = nil
-    ) async -> DiscordSendBatchReport {
-        let boundedItems = Array(items.prefix(Self.maximumBatchItems))
-        let destinationName = destinations.first(where: { $0.id == destinationID })?.name ?? "Discord"
-        guard destinations.contains(where: { $0.id == destinationID }) else {
-            return DiscordSendBatchReport(
-                destinationID: destinationID,
-                destinationName: destinationName,
-                entries: boundedItems.map { item in
-                    DiscordSendEntryReport(
-                        id: item.id.rawValue,
-                        label: History.title(of: item),
-                        status: .unsent(reason: DiscordWebhookControllerError.destinationNotFound.localizedDescription)
-                    )
-                },
-                revokedDestination: false
-            )
+    func deliverDigest(_ digest: DiscordSittingDigest, to destinationID: UUID) async -> DiscordDeliveryOperation {
+        let operation = makeOperation(to: destinationID)
+        operation.groups = digest.parts.enumerated().map { index, part in
+            .init(content: .digest(part, number: index + 1, total: digest.parts.count), status: .unsent(reason: "Waiting to send."))
+        }
+        await retry(operation)
+        return operation
+    }
+
+    func deliverItems(
+        _ items: [Item], in store: ItemStore, to destinationID: UUID, comment: String? = nil
+    ) async -> DiscordDeliveryOperation {
+        let operation = makeOperation(to: destinationID, store: store)
+        var note = Self.trimmedOptional(comment)
+        let endpoint: DiscordWebhookURL
+        var pending: [(item: Item, payload: DiscordWebhookPayload)] = []
+
+        func recordUnsent(_ item: Item, reason: String) {
+            operation.groups.append(.init(content: .items([item], comment: note), status: .unsent(reason: reason)))
+            note = nil
         }
 
-        let webhookURL: DiscordWebhookURL
+        let boundedItems = items.prefix(Self.maximumBatchItems)
         do {
-            webhookURL = try secretStore.load(for: destinationID)
+            endpoint = try webhookURL(for: destinationID)
         } catch {
-            return DiscordSendBatchReport(
-                destinationID: destinationID,
-                destinationName: destinationName,
-                entries: boundedItems.map { item in
-                    DiscordSendEntryReport(
-                        id: item.id.rawValue,
-                        label: History.title(of: item),
-                        status: .unsent(reason: error.localizedDescription)
-                    )
-                },
-                revokedDestination: false
-            )
+            for item in boundedItems { recordUnsent(item, reason: error.localizedDescription) }
+            return operation
         }
 
-        var reportsByID: [String: DiscordSendEntryReport] = [:]
-        var preparedMessages: [(items: [Item], payload: DiscordWebhookPayload)] = []
-        var pendingAttachmentItems: [Item] = []
-        var pendingAttachments: [DiscordWebhookPayload.Attachment] = []
-        var pendingCaptions: [String] = []
-        var pendingBytes = 0
-
-        func flushPendingAttachments() {
-            guard !pendingAttachments.isEmpty else { return }
-            let joined = pendingCaptions.isEmpty
-                ? nil
-                : String(pendingCaptions.joined(separator: "\n").prefix(DiscordWebhookWireEncoder.maximumContentLength))
-            preparedMessages.append((
-                items: pendingAttachmentItems,
-                payload: DiscordWebhookPayload(content: joined, attachments: pendingAttachments)
-            ))
-            pendingAttachmentItems = []
-            pendingAttachments = []
-            pendingCaptions = []
-            pendingBytes = 0
+        func sendGroup(_ prepared: [(item: Item, payload: DiscordWebhookPayload)]) async {
+            guard !prepared.isEmpty else { return }
+            let content = DiscordDeliveryOperation.Content.items(prepared.map(\.item), comment: note)
+            let payload = Self.combine(prepared.map(\.payload), comment: note)
+            note = nil
+            let status = await send(payload, to: endpoint, for: operation)
+            operation.groups.append(.init(content: content, status: status))
         }
 
-        // Prepare sanitized payloads off-main on a detached task to keep dataless FD checks and
-        // file reads responsive without blocking UI interaction.
-        let storeSnapshot = store
-        let preparationResults: [(Item, Result<PreparedOutboundShare, any Error>)] = await Task.detached(priority: .userInitiated) {
-            boundedItems.map { item in
-                do {
-                    return (item, .success(try OutboundShareSanitizer.prepareSingleItem(item, in: storeSnapshot)))
-                } catch {
-                    return (item, .failure(error))
-                }
+        func flush() async {
+            let group = pending
+            pending.removeAll()
+            await sendGroup(group)
+        }
+
+        for item in boundedItems {
+            let captionLength = OutboundShareSanitizer.attachmentCaptionLength(for: item)
+            if captionLength == nil { await flush() }
+            if operation.revoked {
+                recordUnsent(item, reason: "The webhook was revoked.")
+                continue
             }
-        }.value
-
-        for (item, result) in preparationResults {
-            switch result {
-            case .failure(let error):
-                reportsByID[item.id.rawValue] = DiscordSendEntryReport(
-                    id: item.id.rawValue,
-                    label: History.title(of: item),
-                    status: .unsent(reason: error.localizedDescription)
-                )
-            case .success(let prepared):
-                guard let single = prepared.payloads.first, prepared.payloads.count == 1 else {
-                    flushPendingAttachments()
-                    for payload in prepared.payloads {
-                        preparedMessages.append((items: [item], payload: payload))
+            do {
+                let payload: DiscordWebhookPayload
+                if let captionLength, !pending.isEmpty,
+                   let limit = Self.availableAttachmentBytes(after: pending.map(\.payload), captionLength: captionLength) {
+                    do {
+                        payload = try await Self.prepare(item, in: store, maximumAttachmentBytes: limit)
+                    } catch LocalFileReadError.fileTooLarge where limit < DiscordWebhookClient.maximumFileBytes {
+                        await flush()
+                        if operation.revoked {
+                            recordUnsent(item, reason: "The webhook was revoked.")
+                            continue
+                        }
+                        payload = try await Self.prepare(item, in: store)
                     }
-                    continue
-                }
-                if single.attachments.count == 1, let attachment = single.attachments.first {
-                    let caption = single.content?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let projectedCaptionLength = pendingCaptions.reduce(0) { $0 + $1.count + 1 } + (caption?.count ?? 0)
-                    let estimatedOverhead = 4_096 * (pendingAttachments.count + 1)
-                    let projectedBytes = pendingBytes + attachment.data.count + projectedCaptionLength + estimatedOverhead
-                    let fitsCurrentGroup = pendingAttachments.count < DiscordWebhookWireEncoder.maximumAttachmentsPerMessage
-                        && projectedBytes <= DiscordWebhookClient.maximumRequestBytes
-                        && projectedCaptionLength <= DiscordWebhookWireEncoder.maximumContentLength
-                    if !fitsCurrentGroup {
-                        flushPendingAttachments()
-                    }
-                    pendingAttachmentItems.append(item)
-                    pendingAttachments.append(attachment)
-                    if let caption, !caption.isEmpty {
-                        pendingCaptions.append(caption)
-                    }
-                    pendingBytes += attachment.data.count
                 } else {
-                    flushPendingAttachments()
-                    preparedMessages.append((items: [item], payload: single))
+                    await flush()
+                    if operation.revoked {
+                        recordUnsent(item, reason: "The webhook was revoked.")
+                        continue
+                    }
+                    payload = try await Self.prepare(item, in: store)
                 }
+                if payload.attachments.isEmpty {
+                    await flush()
+                    if operation.revoked {
+                        recordUnsent(item, reason: "The webhook was revoked.")
+                    } else {
+                        await sendGroup([(item, payload)])
+                    }
+                } else {
+                    pending.append((item, payload))
+                    if pending.count == DiscordWebhookWireEncoder.maximumAttachmentsPerMessage { await flush() }
+                }
+            } catch {
+                await flush()
+                operation.groups.append(.init(content: .items([item], comment: nil), status: .unsent(reason: error.localizedDescription)))
             }
         }
-        flushPendingAttachments()
-
-        // Apply optional user comment to the first outgoing message when present.
-        if let trimmedComment = Self.trimmedOptional(comment), !preparedMessages.isEmpty {
-            let first = preparedMessages[0]
-            let combinedContent: String
-            if let existing = first.payload.content, !existing.isEmpty {
-                combinedContent = String("\(trimmedComment)\n\(existing)".prefix(DiscordWebhookWireEncoder.maximumContentLength))
-            } else {
-                combinedContent = String(trimmedComment.prefix(DiscordWebhookWireEncoder.maximumContentLength))
-            }
-            preparedMessages[0] = (
-                items: first.items,
-                payload: DiscordWebhookPayload(content: combinedContent, attachments: first.payload.attachments)
-            )
+        await flush()
+        if let note, let first = operation.groups.first, case .items(let items, _) = first.content {
+            operation.groups[0] = .init(content: .items(items, comment: note), status: first.status)
         }
+        return operation
+    }
 
-        var revoked = false
-        for message in preparedMessages {
-            let delivery = await sendPayload(message.payload, webhookURL)
-            if case .webhookRevoked = delivery {
-                revoked = true
-            }
-            let status = mapDeliveryResult(delivery, for: destinationID)
-            for item in message.items {
-                reportsByID[item.id.rawValue] = DiscordSendEntryReport(
-                    id: item.id.rawValue,
-                    label: History.title(of: item),
-                    status: status
-                )
+    func retry(_ operation: DiscordDeliveryOperation) async {
+        guard !operation.isSending else { return }
+        operation.isSending = true
+        defer { operation.isSending = false }
+        let endpoint = Result { try webhookURL(for: operation.destinationID) }
+        operation.revoked = false
+        for index in operation.groups.indices {
+            guard case .unsent = operation.groups[index].status else { continue }
+            do {
+                let url = try endpoint.get()
+                let payload: DiscordWebhookPayload
+                switch operation.groups[index].content {
+                case .digest(let text, _, _):
+                    payload = DiscordWebhookPayload(content: text)
+                case .items(let items, let comment):
+                    guard let store = operation.store else { preconditionFailure("Item delivery requires a store.") }
+                    var prepared: [DiscordWebhookPayload] = []
+                    for item in items {
+                        if prepared.isEmpty {
+                            prepared.append(try await Self.prepare(item, in: store))
+                        } else {
+                            guard let caption = OutboundShareSanitizer.attachmentCaptionLength(for: item),
+                                  let limit = Self.availableAttachmentBytes(after: prepared, captionLength: caption)
+                            else { throw DeliveryPreparationError.groupTooLarge }
+                            let next = try await Self.prepare(item, in: store, maximumAttachmentBytes: limit)
+                            guard !next.attachments.isEmpty else { throw DeliveryPreparationError.groupTooLarge }
+                            prepared.append(next)
+                        }
+                    }
+                    guard prepared.count == 1 || prepared.allSatisfy({ !$0.attachments.isEmpty })
+                    else { throw DeliveryPreparationError.groupTooLarge }
+                    payload = Self.combine(prepared, comment: comment)
+                }
+                operation.groups[index].status = await send(payload, to: url, for: operation)
+                if operation.revoked { break }
+            } catch {
+                operation.groups[index].status = .unsent(reason: error.localizedDescription)
             }
         }
+    }
 
-        let orderedEntries = boundedItems.compactMap { reportsByID[$0.id.rawValue] }
-        return DiscordSendBatchReport(
-            destinationID: destinationID,
-            destinationName: destinationName,
-            entries: orderedEntries,
-            revokedDestination: revoked
+    private enum DeliveryPreparationError: LocalizedError {
+        case groupTooLarge
+
+        var errorDescription: String? { "The files in this message no longer fit in one Discord upload." }
+    }
+
+    private nonisolated static func prepare(
+        _ item: Item, in store: ItemStore, maximumAttachmentBytes: Int = DiscordWebhookClient.maximumFileBytes
+    ) async throws -> DiscordWebhookPayload {
+        try await Task.detached(priority: .userInitiated) {
+            let prepared = try OutboundShareSanitizer.prepareSingleItem(item, in: store, maximumAttachmentBytes: maximumAttachmentBytes)
+            precondition(prepared.payloads.count == 1, "A single item must prepare one Discord message.")
+            return prepared.payloads[0]
+        }.value
+    }
+
+    private static func availableAttachmentBytes(after payloads: [DiscordWebhookPayload], captionLength: Int) -> Int? {
+        let captions = payloads.compactMap(\.content)
+        let contentLength = captions.joined(separator: "\n").count + captionLength + (captions.isEmpty ? 0 : 1)
+        guard contentLength <= DiscordWebhookWireEncoder.maximumContentLength else { return nil }
+        let attachments = payloads.flatMap(\.attachments)
+        let usedBytes = attachments.reduce(0) { $0 + $1.data.count + 4_096 }
+        let remaining = DiscordWebhookClient.maximumRequestBytes - usedBytes - contentLength - 4_096
+        return remaining > 0 ? min(remaining, DiscordWebhookClient.maximumFileBytes) : nil
+    }
+
+    private static func combine(_ payloads: [DiscordWebhookPayload], comment: String?) -> DiscordWebhookPayload {
+        let text = ([comment].compactMap { $0 } + payloads.compactMap(\.content)).joined(separator: "\n")
+        return DiscordWebhookPayload(
+            content: text.isEmpty ? nil : String(text.prefix(DiscordWebhookWireEncoder.maximumContentLength)),
+            attachments: payloads.flatMap(\.attachments)
         )
     }
 
-    /// Sends a pre-formatted `DiscordSittingDigest` chunk-by-chunk with `wait=true`.
-    func sendDigest(
-        _ digest: DiscordSittingDigest,
-        to destinationID: UUID
-    ) async -> DiscordSendBatchReport {
-        let destinationName = destinations.first(where: { $0.id == destinationID })?.name ?? "Discord"
-        let prepared = OutboundShareSanitizer.prepareSittingDigest(digest)
-        let partCount = prepared.payloads.count
+    private func makeOperation(to destinationID: UUID, store: ItemStore? = nil) -> DiscordDeliveryOperation {
+        .init(destinationID: destinationID,
+              destinationName: destinations.first(where: { $0.id == destinationID })?.name ?? "Discord",
+              store: store)
+    }
 
+    private func webhookURL(for destinationID: UUID) throws -> DiscordWebhookURL {
         guard destinations.contains(where: { $0.id == destinationID }) else {
-            return DiscordSendBatchReport(
-                destinationID: destinationID,
-                destinationName: destinationName,
-                entries: prepared.payloads.enumerated().map { index, _ in
-                    DiscordSendEntryReport(
-                        id: "part-\(index + 1)",
-                        label: partCount == 1 ? "Sitting Digest" : "Part \(index + 1) of \(partCount)",
-                        status: .unsent(reason: DiscordWebhookControllerError.destinationNotFound.localizedDescription)
-                    )
-                },
-                revokedDestination: false
-            )
+            throw DiscordWebhookControllerError.destinationNotFound
         }
-
-        let webhookURL: DiscordWebhookURL
-        do {
-            webhookURL = try secretStore.load(for: destinationID)
-        } catch {
-            return DiscordSendBatchReport(
-                destinationID: destinationID,
-                destinationName: destinationName,
-                entries: prepared.payloads.enumerated().map { index, _ in
-                    DiscordSendEntryReport(
-                        id: "part-\(index + 1)",
-                        label: partCount == 1 ? "Sitting Digest" : "Part \(index + 1) of \(partCount)",
-                        status: .unsent(reason: error.localizedDescription)
-                    )
-                },
-                revokedDestination: false
-            )
-        }
-
-        var entries: [DiscordSendEntryReport] = []
-        var revoked = false
-        for (index, payload) in prepared.payloads.enumerated() {
-            let delivery = await sendPayload(payload, webhookURL)
-            if case .webhookRevoked = delivery {
-                revoked = true
-            }
-            let status = mapDeliveryResult(delivery, for: destinationID)
-            entries.append(DiscordSendEntryReport(
-                id: "part-\(index + 1)",
-                label: partCount == 1 ? "Sitting Digest" : "Part \(index + 1) of \(partCount)",
-                status: status
-            ))
-            if case .webhookRevoked = delivery {
-                // Stop remaining chunks if the webhook token itself was revoked.
-                for remaining in (index + 1)..<prepared.payloads.count {
-                    entries.append(DiscordSendEntryReport(
-                        id: "part-\(remaining + 1)",
-                        label: "Part \(remaining + 1) of \(partCount)",
-                        status: status
-                    ))
-                }
-                break
-            }
-        }
-
-        return DiscordSendBatchReport(
-            destinationID: destinationID,
-            destinationName: destinationName,
-            entries: entries,
-            revokedDestination: revoked
-        )
+        return try secretStore.load(for: destinationID)
     }
 
-    /// Dispatches items saved via an explicit badged `ReactionPanel` drop to the snapshotted
-    /// destination. Never modifies or removes the saved local files regardless of network outcome.
+    private func send(_ payload: DiscordWebhookPayload, to url: DiscordWebhookURL, for operation: DiscordDeliveryOperation) async -> DiscordSendItemStatus {
+        let delivery = await sendPayload(payload, url)
+        if case .webhookRevoked = delivery { operation.revoked = true }
+        return mapDeliveryResult(delivery, for: operation.destinationID)
+    }
+
     @discardableResult
     func dispatchDropChute(
-        items: [Item],
-        in store: ItemStore,
-        reaction: Reaction,
-        destination: DiscordWebhookDestination
+        items: [Item], in store: ItemStore, reaction: Reaction, destination: DiscordWebhookDestination
     ) async -> DiscordDropChuteOutcome {
-        let report = await sendItems(items, in: store, to: destination.id)
-        let outcome = DiscordDropChuteOutcome(
-            reaction: reaction,
-            destination: destination,
-            items: items,
-            storeDirectory: store.rootDirectory,
-            report: report
-        )
+        let operation = await deliverItems(items, in: store, to: destination.id)
+        return reportDropChute(operation, reaction: reaction, destination: destination)
+    }
+
+    func retryDropChute(_ previous: DiscordDropChuteOutcome) async {
+        await retry(previous.operation)
+        _ = reportDropChute(previous.operation, reaction: previous.reaction, destination: previous.destination)
+    }
+
+    private func reportDropChute(
+        _ operation: DiscordDeliveryOperation, reaction: Reaction, destination: DiscordWebhookDestination
+    ) -> DiscordDropChuteOutcome {
+        let outcome = DiscordDropChuteOutcome(reaction: reaction, destination: destination, operation: operation, report: operation.report)
         latestDropChuteOutcome = outcome
         onDropChuteCompleted(outcome)
         return outcome

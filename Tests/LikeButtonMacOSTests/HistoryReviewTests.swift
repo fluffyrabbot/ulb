@@ -50,23 +50,29 @@ import LikeButtonCore
         // A number moves the item and goes on, and Command-Z takes the move back and
         // shows its item again.
         try pressKey("2", in: window)
+        await history.waitForUserMutation()
         #expect(reviewedText(of: history) == "note 2")
         #expect(history.visibleItems.map(\.reactionIdentifier) == [reactions[1].id, reactions[0].id, reactions[0].id, reactions[0].id])
         try pressKey("z", modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(reviewedText(of: history) == "note 3")
         #expect(history.visibleItems.map(\.reactionIdentifier) == Array(repeating: reactions[0].id, count: 4))
 
         // An arrow keeps the item; Delete removes it and shows the one that followed.
         try pressKey("2", in: window)
+        await history.waitForUserMutation()
         try pressKey(.rightArrow, in: window)
         #expect(reviewedText(of: history) == "note 1")
         try pressKey(.delete, in: window)
+        await history.waitForUserMutation()
         #expect(reviewedText(of: history) == "note 0")
         // Command-Z puts the removed item back and shows it.
         try pressKey("z", modifiers: .command, in: window)
+        await history.waitForUserMutation()
         #expect(reviewedText(of: history) == "note 1")
         #expect(history.visibleItems.count == 4)
         try pressKey(.delete, in: window)
+        await history.waitForUserMutation()
         #expect(reviewedText(of: history) == "note 0")
         try pressKey(.leftArrow, in: window)
         #expect(reviewedText(of: history) == "note 2")
@@ -88,7 +94,7 @@ import LikeButtonCore
 
     @Test func aReviewIsBegunAtAnItemOrOfASection() async throws {
         let (temporary, history, _) = try await historyInAWindow()
-        try history.move([history.visibleItems[3]], to: reactions[2].id)
+        try await history.move([history.visibleItems[3]], to: reactions[2].id)
         #expect(try temporary.store.items().count == 4)
 
         history.beginReview(at: history.visibleItems[2])
@@ -129,6 +135,7 @@ import LikeButtonCore
         history.beginReview(of: .reaction(reactions[0].id))
         try await settle(window)
         try pressKey("2", in: window)
+        await history.waitForUserMutation()
         #expect(reviewedText(of: history) == "note 2")
         #expect(history.items.filter { $0.reactionIdentifier == reactions[1].id }.count == 1)
 
@@ -142,21 +149,21 @@ import LikeButtonCore
         defer { withExtendedLifetime(temporary) {} }
         #expect(history.undoTitle == nil)
 
-        try history.move([history.visibleItems[0]], to: reactions[1].id)
+        try await history.move([history.visibleItems[0]], to: reactions[1].id)
         #expect(history.undoTitle == "Undo Move to Love")
-        try history.move(Array(history.visibleItems[1...2]), to: reactions[2].id)
+        try await history.move(Array(history.visibleItems[1...2]), to: reactions[2].id)
         #expect(history.undoTitle == "Undo Move of 2 Items to Favorite")
-        try history.remove([history.visibleItems[3]])
+        try await history.remove([history.visibleItems[3]])
         #expect(history.undoTitle == "Undo Move to Trash")
 
         // Taken back, the change before it is the one Undo would take back next.
-        try history.undo()
+        try await history.undo()
         #expect(history.undoTitle == "Undo Move of 2 Items to Favorite")
-        try history.redo()
+        try await history.redo()
         #expect(history.undoTitle == "Undo Move to Trash")
-        try history.undo()
-        try history.undo()
-        try history.undo()
+        try await history.undo()
+        try await history.undo()
+        try await history.undo()
         #expect(history.undoTitle == nil)
     }
 
@@ -231,10 +238,10 @@ import LikeButtonCore
         history.catalog.reload()
         #expect(history.reactions.count == 9)
         _ = try await render(history, size: NSSize(width: 430, height: 380), named: "review-narrow")
-        try history.moveReviewedItem(to: reactions[0].id)
-        try history.removeReviewedItem()
-        try history.removeReviewedItem()
-        try history.removeReviewedItem()
+        try await history.moveReviewedItem(to: reactions[0].id)
+        try await history.removeReviewedItem()
+        try await history.removeReviewedItem()
+        try await history.removeReviewedItem()
         #expect(history.reviewedItem == nil)
         _ = try await render(history, size: wide, named: "review-nothing-left")
     }

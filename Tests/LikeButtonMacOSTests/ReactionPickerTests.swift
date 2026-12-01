@@ -52,6 +52,23 @@ import LikeButtonCore
         #expect(fixture.store.reactions() == Reaction.standard)
     }
 
+    @Test func pickerWaitsForSessionCountsBeforeOfferingAnUntouchedStore() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings, sessionManaged: true)
+        let picker = ReactionPicker(catalog: catalog)
+
+        #expect(picker.isLoadingCounts)
+        #expect(!picker.storeIsUntouched)
+        #expect(!picker.canApply)
+        #expect(!picker.canChoose(try entry("heart")))
+
+        let snapshot = temporary.store.snapshot(preparing: false)
+        catalog.apply(snapshot, counts: [:])
+        picker.countsDidLoad()
+        #expect(picker.storeIsUntouched)
+        #expect(picker.stage == .templates)
+    }
+
     @Test func aPersonIsEncouragedToBeginWithLikeOrLoveAndNotHeldToIt() throws {
         let fixture = try Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)

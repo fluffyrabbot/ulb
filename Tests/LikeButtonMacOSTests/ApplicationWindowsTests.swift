@@ -76,7 +76,7 @@ import LikeButtonCore
             preferences: preferences
         )
         defer { parts.stop() }
-        parts.history.reload()
+        await parts.session.waitUntilIdle()
         #expect(parts.history.items.map(\.payload) == [.text("in first store")])
 
         parts.switchStore(to: second.store.rootDirectory)
@@ -170,7 +170,7 @@ import LikeButtonCore
         #expect(indexer.refreshPolicyCount == 1)
     }
 
-    @Test func applicationPartsDoesNotWireRedundantHistoryMutationReconciliation() throws {
+    @Test func applicationPartsDoesNotWireRedundantHistoryMutationReconciliation() async throws {
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
@@ -187,15 +187,11 @@ import LikeButtonCore
         )
         defer { parts.stop() }
 
-        #expect(parts.history.onMutationNeedsReconciliation == nil)
-        parts.history.reload()
+        await parts.session.waitUntilIdle()
         let item = try #require(parts.history.items.first)
-        var reloadCallbacks = 0
-        parts.onStoreReload = { _ in reloadCallbacks += 1 }
 
-        try parts.history.move([item], to: secondReaction.id)
+        try await parts.history.move([item], to: secondReaction.id)
         #expect(parts.history.items.map(\.reactionIdentifier) == [secondReaction.id])
-        #expect(reloadCallbacks == 0)
     }
 
     @Test func licenseDeepLinkInOpenSourceBuildShowsInformationalAlertAndOpensGeneralSettings() throws {

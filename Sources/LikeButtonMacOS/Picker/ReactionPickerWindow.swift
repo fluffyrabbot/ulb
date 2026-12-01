@@ -45,10 +45,14 @@ struct ReactionPickerView: View {
                 .padding(20)
             Divider()
             Group {
-                switch picker.stage {
-                case .templates: templates
-                case .entries: entries
-                case .card: card
+                if picker.stage != .card, picker.isLoadingCounts {
+                    ProgressView()
+                } else {
+                    switch picker.stage {
+                    case .templates: templates
+                    case .entries: entries
+                    case .card: card
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -58,6 +62,7 @@ struct ReactionPickerView: View {
                 .padding(.vertical, 14)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .onChange(of: picker.isLoadingCounts, initial: true) { picker.countsDidLoad() }
         .onChange(of: picker.chosen) { problem = nil }
         .onChange(of: picker.stage) { problem = nil }
     }
@@ -72,7 +77,7 @@ struct ReactionPickerView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if picker.stage != .card {
+            if picker.stage != .card, !picker.isLoadingCounts {
                 HStack(spacing: 12) {
                     ChosenButtonView(picker: picker)
                     Text(picker.cells.isEmpty ? "Nothing chosen yet" : "\(picker.cells.count) of \(Reaction.maximumCount)")

@@ -87,7 +87,7 @@ final class CaptureController {
 
     /// Whether the pasteboard holds anything the button can save.
     func canSave(contentsOf pasteboard: NSPasteboard) -> Bool {
-        !PasteboardReader.captures(from: pasteboard).isEmpty
+        !PasteboardReader.captures(from: pasteboard, convertingImages: false).isEmpty
             || !PasteboardReader.filePromiseReceivers(in: pasteboard).isEmpty
     }
 
@@ -99,15 +99,14 @@ final class CaptureController {
     /// reaction, and copying again makes them new.
     @discardableResult
     func saveClipboard(_ pasteboard: NSPasteboard, under reaction: Reaction) -> ClipboardSaveOutcome {
-        guard canSave(contentsOf: pasteboard) else { return .nothingToSave }
         let save = ClipboardSave(pasteboardName: pasteboard.name, reactionIdentifier: reaction.id)
         let changeCount = pasteboard.changeCount
         guard savedChangeCounts[save] != changeCount else { return .alreadySaved }
-        savedChangeCounts[save] = changeCount
         let origin = clipboardOrigin(pasteboard)
-        let saving = self.save(
+        guard let saving = saveIfAvailable(
             contentsOf: pasteboard, reaction: reaction, method: .clipboard, application: origin?.application, origin: origin
-        )
+        ) else { return .nothingToSave }
+        savedChangeCounts[save] = changeCount
         Task {
             // A save that stored nothing is forgotten, so it can be tried again.
             if await saving.value.isEmpty, savedChangeCounts[save] == changeCount {
@@ -133,12 +132,24 @@ final class CaptureController {
         application: SourceApplication?,
         origin: ClipboardOrigin? = nil
     ) -> Task<[Item], Never> {
+        saveIfAvailable(contentsOf: pasteboard, reaction: reaction, method: method, application: application, origin: origin)
+            ?? Task { [] }
+    }
+
+    func saveIfAvailable(
+        contentsOf pasteboard: NSPasteboard,
+        reaction: Reaction,
+        method: Provenance.Method,
+        application: SourceApplication?,
+        origin: ClipboardOrigin? = nil
+    ) -> Task<[Item], Never>? {
         let targetStore = self.store
         let downloader = self.downloader
         let captures = PasteboardReader.captures(from: pasteboard).map { origin?.applied(to: $0) ?? $0 }
         let receivers = Self.prefersPromisedFiles(to: captures)
             ? PasteboardReader.filePromiseReceivers(in: pasteboard)
             : []
+        guard !captures.isEmpty || !receivers.isEmpty else { return nil }
         guard !receivers.isEmpty else {
             if !captures.contains(where: DiscordMediaPreparation.needsAsyncRescue) {
                 let sanitized = captures.map(DiscordMediaPreparation.sanitizingProvenance(of:))

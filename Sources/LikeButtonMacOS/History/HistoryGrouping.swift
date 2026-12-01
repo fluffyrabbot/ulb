@@ -4,7 +4,7 @@ import Foundation
 import LikeButtonCore
 
 /// The visible items gathered under one heading.
-struct HistoryGroup: Identifiable, Equatable {
+struct HistoryGroup: Identifiable, Equatable, Sendable {
     /// What the items share, told apart from every other group's: the start of a span
     /// of time or of a session, a site or an application.
     let id: String

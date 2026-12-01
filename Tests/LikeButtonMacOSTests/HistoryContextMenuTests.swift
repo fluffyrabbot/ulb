@@ -129,6 +129,7 @@ import LikeButtonCore
         #expect(menu.items.contains { $0.title == "Open Page" }, "the menu at the note's thumbnail is the note's")
         let trash = try #require(menu.items.firstIndex { $0.title == "Move to Trash" })
         menu.performActionForItem(at: trash)
+        await history.waitForUserMutation()
 
         let remaining = try temporary.store.items().map(\.payload)
         #expect(!remaining.contains(.text("the note above")))
@@ -168,6 +169,7 @@ import LikeButtonCore
         // The reaction the item is under already cannot be chosen.
         #expect(moveTo.items.map(\.isEnabled) == [false, true, true, true, true])
         moveTo.performActionForItem(at: 2)
+        await history.waitForUserMutation()
 
         #expect(try temporary.store.items().map(\.reactionIdentifier) == [reactions[2].id])
         #expect(history.items.map(\.reactionIdentifier) == [reactions[2].id])
@@ -193,6 +195,7 @@ import LikeButtonCore
         copyTo.update()
         #expect(copyTo.items.map(\.title) == reactions.map(\.title))
         copyTo.performActionForItem(at: 1)
+        await history.waitForUserMutation()
 
         #expect(Set(try temporary.store.items().map(\.reactionIdentifier)) == ["x-like", reactions[1].id])
     }

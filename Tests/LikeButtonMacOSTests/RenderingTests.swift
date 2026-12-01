@@ -189,10 +189,10 @@ import LikeButtonCore
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let view = ReactionDropView(reactions: catalog.buttonReactions)
         view.expand()
-        view.face = { catalog.face(of: $0) }
+        view.setAppearance(faces: Dictionary(uniqueKeysWithValues: catalog.buttonReactions.map { ($0.id, catalog.face(of: $0)) }), destinations: [:])
         let emoji = try render(view, named: "button-emoji")
         catalog.symbolStyle = .icons
-        view.face = { catalog.face(of: $0) }
+        view.setAppearance(faces: Dictionary(uniqueKeysWithValues: catalog.buttonReactions.map { ($0.id, catalog.face(of: $0)) }), destinations: [:])
         let icons = try render(view, named: "button-icons")
         // The red heart icon is drawn in the second cell, and nowhere as emoji would be.
         #expect(tintRedPixelCount(in: icons) > 20)
@@ -291,7 +291,7 @@ import LikeButtonCore
         let bitmap = try await renderHistory(history, named: "history")
         #expect(redPixelCount(in: bitmap) > 100, "the image's thumbnail is drawn")
 
-        try history.remove(history.items[0])
+        try await history.remove(history.items[0])
         #expect(history.items.count == 2)
     }
 

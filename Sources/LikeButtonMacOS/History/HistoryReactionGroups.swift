@@ -81,6 +81,7 @@ extension History {
         let shown = section
         let grouped = try store.groupReactions(identifiers, with: target)
         catalog.reload()
+        refreshQuery()
         if case .group(let identifier) = shown, entry(ofGroup: identifier) == nil, let grouped { section = .group(grouped.id) }
     }
 
@@ -90,6 +91,7 @@ extension History {
         let group = group(holding: reactionIdentifier)
         try store.removeReactionFromGroup(reactionIdentifier)
         catalog.reload()
+        refreshQuery()
         showReaction(of: group, otherThan: reactionIdentifier)
     }
 
@@ -98,6 +100,7 @@ extension History {
         let group = catalog.groups.first { $0.id == identifier }
         try store.removeReactionGroup(identifier)
         catalog.reload()
+        refreshQuery()
         showReaction(of: group, otherThan: nil)
     }
 
@@ -108,13 +111,15 @@ extension History {
     }
 
     func draggedReactionsData(_ identifiers: [ReactionID]) -> Data {
-        (try? JSONEncoder().encode(identifiers)) ?? Data()
+        (try? JSONEncoder().encode(DragPayload(sessionID: sessionID, ids: identifiers))) ?? Data()
     }
 
     /// The reactions a drag's data names, of those that hold records of external reactions.
     func reactionIdentifiers(inDraggedReactionsData data: Data) -> [ReactionID] {
+        guard let payload = try? JSONDecoder().decode(DragPayload<ReactionID>.self, from: data),
+              payload.sessionID == sessionID else { return [] }
         let external = Set(catalog.externalReactions.map(\.id))
-        return ((try? JSONDecoder().decode([ReactionID].self, from: data)) ?? []).filter(external.contains)
+        return payload.ids.filter(external.contains)
     }
 }
 

@@ -42,6 +42,8 @@ final class ReactionPicker {
     /// was taken from it.
     private(set) var offered: ReactionSet?
     var searchText = ""
+    private var isWaitingForInitialCounts = false
+    var isLoadingCounts: Bool { !catalog.countsLoaded }
 
     init(catalog: ReactionCatalog, pageAddress: URL? = ReactionSet.publishedPageAddress) {
         self.catalog = catalog
@@ -52,6 +54,7 @@ final class ReactionPicker {
     /// Starts the choosing again from the store as it is now.
     func begin() {
         catalog.reload()
+        isWaitingForInitialCounts = isLoadingCounts
         searchText = ""
         offered = nil
         if storeIsUntouched {
@@ -66,7 +69,7 @@ final class ReactionPicker {
     /// Whether the store is as it was made: the standard reactions and no others, with
     /// nothing in them. Then nobody has chosen its reactions yet.
     var storeIsUntouched: Bool {
-        catalog.reactions == Reaction.standard && catalog.reactions.allSatisfy { itemCount(of: $0) == 0 }
+        !isLoadingCounts && catalog.reactions == Reaction.standard && catalog.reactions.allSatisfy { itemCount(of: $0) == 0 }
     }
 
     private func itemCount(of reaction: Reaction) -> Int {
@@ -74,14 +77,15 @@ final class ReactionPicker {
     }
 
     /// What giving the store these entries would change.
-    private func change(choosing entries: [ReactionRegistry.Entry]) -> ReactionSetChange {
-        ReactionSetChange(
+    private func change(choosing entries: [ReactionRegistry.Entry]) -> ReactionSetChange? {
+        guard !isLoadingCounts else { return nil }
+        return ReactionSetChange(
             applying: ReactionSet(entries: entries), to: catalog.reactions + catalog.externalReactions, itemCount: itemCount(of:)
         )
     }
 
     /// What giving the store the chosen entries would change.
-    var change: ReactionSetChange { change(choosing: chosen) }
+    private var change: ReactionSetChange? { change(choosing: chosen) }
 
     // MARK: - Choosing
 
@@ -93,7 +97,7 @@ final class ReactionPicker {
     /// everything chosen beside what stays, and no other reaction keeps its title. An
     /// entry the store already has takes room too, from an entry the store would gain.
     func canChoose(_ entry: ReactionRegistry.Entry) -> Bool {
-        !isChosen(entry) && change(choosing: chosen + [entry]).omitted.isEmpty
+        !isChosen(entry) && change(choosing: chosen + [entry])?.omitted.isEmpty == true
     }
 
     /// Chooses an entry, or takes it back if it is chosen.
@@ -152,10 +156,20 @@ final class ReactionPicker {
     func offer(_ set: ReactionSet) -> Bool {
         guard !set.entries.isEmpty else { return false }
         searchText = ""
-        choose(set.entries)
+        if !isLoadingCounts { choose(set.entries) }
         offered = set
         stage = .entries
         return true
+    }
+
+    func countsDidLoad() {
+        guard isWaitingForInitialCounts, !isLoadingCounts else { return }
+        isWaitingForInitialCounts = false
+        if let offered {
+            choose(offered.entries)
+        } else {
+            begin()
+        }
     }
 
     /// The set that addresses the application was opened with offer: the first that
@@ -217,8 +231,7 @@ final class ReactionPicker {
     /// The button as it would be: the chosen entries first, then the reactions that
     /// stay whatever is chosen. None while nothing is chosen.
     var cells: [Cell] {
-        guard !chosen.isEmpty else { return [] }
-        let change = change
+        guard !chosen.isEmpty, let change else { return [] }
         let standing = chosen.filter { !change.omitted.contains($0) }
         return change.order.enumerated().compactMap { index, identifier in
             // An identifier of the order is a reaction the store has, or an entry it gains.
@@ -246,6 +259,7 @@ final class ReactionPicker {
         if stage == .card {
             return "This is your button as others may see it. It tells which reactions you chose and how many you made yourself, and names none of those."
         }
+        if isLoadingCounts { return "Loading reaction counts…" }
         if let offered { return prompt(offering: offered) }
         if isFull { return "The button is full. Take one off to put another on." }
         if chosen.isEmpty { return "Start with how you say yes: Like, Love, or both." }
@@ -261,13 +275,13 @@ final class ReactionPicker {
 
     /// What Use These Reactions would do, said for people.
     var summary: String {
+        guard !isLoadingCounts else { return "" }
         guard !chosen.isEmpty else {
             return storeIsUntouched
                 ? "Until you choose, the button has \(Self.list(Reaction.standard.map(\.title)))."
                 : "Choose at least one reaction."
         }
-        let change = change
-        guard !change.isEmpty else { return "The button already has these reactions." }
+        guard let change, !change.isEmpty else { return "The button already has these reactions." }
         var sentences: [String] = []
         if !change.added.isEmpty {
             sentences.append(change.added.count == 1 ? "Adds 1 reaction." : "Adds \(change.added.count) reactions.")
@@ -296,7 +310,7 @@ final class ReactionPicker {
     /// Whether there is something to give the store: an entry is chosen, and the
     /// store would be changed.
     var canApply: Bool {
-        !chosen.isEmpty && !change.isEmpty
+        !chosen.isEmpty && change?.isEmpty == false
     }
 
     /// Gives the store the chosen reactions and goes on to the card. Returns whether
@@ -321,7 +335,7 @@ final class ReactionPicker {
     /// Whether the card can be gone to without giving the store anything: what is
     /// chosen is what the button has.
     var canShowCard: Bool {
-        stage != .card && !chosen.isEmpty && change.isEmpty
+        stage != .card && !chosen.isEmpty && change?.isEmpty == true
     }
 
     func showCard() {

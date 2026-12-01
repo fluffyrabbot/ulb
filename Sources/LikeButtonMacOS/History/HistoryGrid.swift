@@ -10,6 +10,7 @@ struct HistoryGrid: View {
     let onFocusGrid: () -> Void
     /// The item size when a pinch began, which the pinch scales; nil between pinches.
     @State private var sizeAtPinchStart: HistoryItemSize?
+    @State private var digestToCopy: DiscordSittingDigest?
 
     /// A pinch on the grid scales the item size from what it was when the pinch began.
     private var pinch: some Gesture {
@@ -47,11 +48,6 @@ struct HistoryGrid: View {
                                     .id(item.id)
                                 }
                             } header: {
-                                let digest = HistoryActions.discordDigest(
-                                    for: group.items,
-                                    heading: group.title,
-                                    in: history
-                                )
                                 HStack(spacing: 6) {
                                     Text(group.title)
                                         .font(.subheadline.weight(.semibold))
@@ -62,40 +58,22 @@ struct HistoryGrid: View {
                                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
                                     }
                                     Spacer(minLength: 8)
-                                    if digest.parts.count == 1 {
-                                        Button {
+                                    Button {
+                                        let digest = HistoryActions.discordDigest(for: group.items, heading: group.title, in: history)
+                                        if digest.parts.count > 1 {
+                                            digestToCopy = digest
+                                        } else {
                                             HistoryActions.copyDiscordDigestPart(digest)
-                                        } label: {
-                                            Image(systemName: "doc.on.doc")
-                                                .imageScale(.small)
-                                                .foregroundStyle(.secondary)
                                         }
-                                        .buttonStyle(.plain)
-                                        .focusable(false)
-                                        .help("Copy for Discord")
-                                        .accessibilityLabel("Copy \(group.title) for Discord")
-                                    } else if digest.parts.count > 1 {
-                                        Menu {
-                                            ForEach(Array(digest.parts.enumerated()), id: \.offset) { index, _ in
-                                                Button("Copy Part \(index + 1) of \(digest.parts.count)") {
-                                                    HistoryActions.copyDiscordDigestPart(digest, partIndex: index)
-                                                }
-                                            }
-                                        } label: {
-                                            HStack(spacing: 3) {
-                                                Image(systemName: "doc.on.doc")
-                                                    .imageScale(.small)
-                                                Text("\(digest.parts.count) parts")
-                                                    .font(.caption)
-                                            }
+                                    } label: {
+                                        Image(systemName: "doc.on.doc")
+                                            .imageScale(.small)
                                             .foregroundStyle(.secondary)
-                                        }
-                                        .menuStyle(.borderlessButton)
-                                        .fixedSize()
-                                        .focusable(false)
-                                        .help("Copy for Discord (\(digest.parts.count) parts)")
-                                        .accessibilityLabel("Copy \(group.title) for Discord")
                                     }
+                                    .buttonStyle(.plain)
+                                    .focusable(false)
+                                    .help("Copy for Discord")
+                                    .accessibilityLabel("Copy \(group.title) for Discord")
                                     if history.webhooks != nil, !group.items.isEmpty {
                                         Button {
                                             history.beginDiscordDigestSend(for: group.items, heading: group.title)
@@ -138,6 +116,19 @@ struct HistoryGrid: View {
                 }
             }
         }
+        .confirmationDialog("Copy for Discord", isPresented: Binding(
+            get: { digestToCopy != nil },
+            set: { if !$0 { digestToCopy = nil } }
+        )) {
+            if let digest = digestToCopy {
+                ForEach(digest.parts.indices, id: \.self) { index in
+                    Button("Copy Part \(index + 1) of \(digest.parts.count)") {
+                        HistoryActions.copyDiscordDigestPart(digest, partIndex: index)
+                    }
+                }
+            }
+        }
+        .onChange(of: history.sessionID) { digestToCopy = nil }
     }
 }
 

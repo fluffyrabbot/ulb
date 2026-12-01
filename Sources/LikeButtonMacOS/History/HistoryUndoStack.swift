@@ -98,3 +98,77 @@ struct HistoryUndoStack: Equatable, Sendable {
         }
     }
 }
+
+extension HistoryUndoStack.Change {
+    static func combining(_ changes: [Self]) -> Self? {
+        let combined = changes.chunkedByKind()
+        return combined.count > 1 ? .several(combined) : combined.first
+    }
+
+    fileprivate enum Kind { case moves, removals, copies, restorations, several }
+
+    fileprivate var kind: Kind {
+        switch self {
+        case .moves: .moves
+        case .removals: .removals
+        case .copies: .copies
+        case .restorations: .restorations
+        case .several: .several
+        }
+    }
+
+    var reversalSteps: [(operation: HistoryMutationWorker.Operation, original: Self)] {
+        switch self {
+        case .moves(let moves):
+            moves.reversed().map { (.move($0.item, $0.previousReactionIdentifier), .moves([$0])) }
+        case .removals(let removals):
+            removals.reversed().map { (.restore($0), .removals([$0])) }
+        case .restorations(let items):
+            items.reversed().map { (.trash($0), .restorations([$0])) }
+        case .copies(let items):
+            items.reversed().map { (.trash($0), .copies([$0])) }
+        case .several(let changes):
+            changes.reversed().flatMap(\.reversalSteps)
+        }
+    }
+}
+
+
+private extension Array where Element == HistoryUndoStack.Change {
+    func chunkedByKind() -> Self {
+        var result: Self = []
+        var start = startIndex
+        while start < endIndex {
+            let kind = self[start].kind
+            var end = start + 1
+            while end < endIndex, self[end].kind == kind { end += 1 }
+            let run = self[start..<end]
+            switch kind {
+            case .moves:
+                result.append(.moves(run.flatMap { change -> [HistoryUndoStack.Move] in
+                    if case .moves(let moves) = change { return moves }
+                    return []
+                }))
+            case .removals:
+                result.append(.removals(run.flatMap { change -> [HistoryUndoStack.Removal] in
+                    if case .removals(let removals) = change { return removals }
+                    return []
+                }))
+            case .copies:
+                result.append(.copies(run.flatMap { change -> [Item] in
+                    if case .copies(let items) = change { return items }
+                    return []
+                }))
+            case .restorations:
+                result.append(.restorations(run.flatMap { change -> [Item] in
+                    if case .restorations(let items) = change { return items }
+                    return []
+                }))
+            case .several:
+                result.append(contentsOf: run)
+            }
+            start = end
+        }
+        return result
+    }
+}

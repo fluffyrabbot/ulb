@@ -3,271 +3,141 @@
 import Foundation
 import LikeButtonCore
 
-/// The items the window shows, worked out from the contents: those of the section that
-/// match the search, in the order and under the headings asked for. The latest answer
-/// is kept until what it was worked out from changes.
-@MainActor
-final class HistoryQuery {
-    private struct QueryCache {
-        struct Key: Equatable {
-            let generation: Int
-            let enrichmentGeneration: Int
-            let licenseStatus: LicenseStatus
-            let section: HistorySection
-            let searchText: String
-            let searchRanking: QueryRanking
-            let layout: HistoryLayout
-            let grouping: HistoryGrouping
-            let sort: HistorySort
-            let reactionIDs: [ReactionID]
-            let groups: [ReactionGroup]
-        }
+struct HistoryQuery {
+    struct Input: Sendable {
+        let sessionID: UUID
+        let generation: Int
+        let index: HistoryIndex
+        let store: ItemStore
+        let fileSizes: [Item.ID: Int]
+        let reactions: [Reaction]
+        let groups: [ReactionGroup]
+        let section: HistorySection
+        let searchText: String
+        let searchRanking: QueryRanking
+        let layout: HistoryLayout
+        let grouping: HistoryGrouping
+        let sort: HistorySort
+        let enrichmentGeneration: Int
+    }
 
-        struct GroupsKey: Equatable {
-            let queryKey: Key
-            let dayStart: Date
-            let calendarIdentifier: Calendar.Identifier
-            let timeZoneIdentifier: String
-            let localeIdentifier: String?
-            let firstWeekday: Int
-            let minimumDaysInFirstWeek: Int
-        }
+    struct Output: Sendable {
+        static let empty = Output(items: [], groups: [], ids: [], indexByID: [:], groupRanges: [], hasProducts: false, showsSeveralReactions: false)
+        let items: [Item]
+        let groups: [HistoryGroup]
+        let ids: [Item.ID]
+        let indexByID: [Item.ID: Int]
+        let groupRanges: [Range<Int>]
+        let hasProducts: Bool
+        let showsSeveralReactions: Bool
+    }
 
-        var key: Key?
-        var matchingItems: [Item] = []
-        var visibleItems: [Item] = []
-        var originGroups: [HistoryGroup]? = nil
-        var showsSeveralReactions = false
-        var groupsKey: GroupsKey?
-        var visibleGroups: [HistoryGroup] = []
+    private struct Key: Equatable {
+        let sessionID: UUID
+        let generation: Int
+        let enrichmentGeneration: Int
+        let section: HistorySection
+        let searchText: String
+        let searchRanking: QueryRanking
+        let layout: HistoryLayout
+        let grouping: HistoryGrouping
+        let sort: HistorySort
+        let reactionIDs: [ReactionID]
+        let groups: [ReactionGroup]
+        let day: Date
+        let calendar: Calendar
     }
 
     private let enrichment: any EnrichmentReading
-    private var cache = QueryCache()
-    private var cachedSearchIndexGeneration: Int?
-    private var cachedSearchSnapshot: StoreSnapshot?
+    private var key: Key?
+    private var output = Output.empty
+    private var searchSnapshot: StoreSnapshot?
+    private var searchGeneration: Int?
+    private var searchSessionID: UUID?
 
     init(enrichment: any EnrichmentReading = NoOpEnrichmentReader()) {
         self.enrichment = enrichment
     }
 
-    func invalidate() {
-        cache = QueryCache()
-        cachedSearchIndexGeneration = nil
-        cachedSearchSnapshot = nil
-    }
-
-    func visibleItems(
-        contents: HistoryContents,
-        section: HistorySection,
-        searchText: String,
-        searchRanking: QueryRanking = .newestFirst,
-        layout: HistoryLayout,
-        grouping: HistoryGrouping,
-        sort: HistorySort,
-        enrichmentGeneration: Int = 0,
-        licenseStatus: LicenseStatus = .openSource
-    ) -> [Item] {
-        _ = ensureCache(
-            contents: contents, section: section, searchText: searchText,
-            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
-            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
+    mutating func evaluate(_ input: Input, now: Date = Date(), calendar: Calendar = .current) -> Output {
+        let key = Key(
+            sessionID: input.sessionID, generation: input.generation, enrichmentGeneration: input.enrichmentGeneration,
+            section: input.section, searchText: input.searchText, searchRanking: input.searchRanking, layout: input.layout,
+            grouping: input.grouping, sort: input.sort, reactionIDs: input.reactions.map(\.id), groups: input.groups,
+            day: calendar.startOfDay(for: now), calendar: calendar
         )
-        return cache.visibleItems
-    }
-
-    func showsSeveralReactions(
-        contents: HistoryContents,
-        section: HistorySection,
-        searchText: String,
-        searchRanking: QueryRanking = .newestFirst,
-        layout: HistoryLayout,
-        grouping: HistoryGrouping,
-        sort: HistorySort,
-        enrichmentGeneration: Int = 0,
-        licenseStatus: LicenseStatus = .openSource
-    ) -> Bool {
-        _ = ensureCache(
-            contents: contents, section: section, searchText: searchText,
-            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
-            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
-        )
-        return cache.showsSeveralReactions
-    }
-
-    func visibleGroups(
-        contents: HistoryContents,
-        section: HistorySection,
-        searchText: String,
-        searchRanking: QueryRanking = .newestFirst,
-        layout: HistoryLayout,
-        grouping: HistoryGrouping,
-        sort: HistorySort,
-        enrichmentGeneration: Int = 0,
-        licenseStatus: LicenseStatus = .openSource,
-        now: Date = Date(),
-        calendar: Calendar = .current
-    ) -> [HistoryGroup] {
-        let key = ensureCache(
-            contents: contents, section: section, searchText: searchText,
-            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
-            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
-        )
-        let groupsKey = QueryCache.GroupsKey(
-            queryKey: key,
-            dayStart: calendar.startOfDay(for: now),
-            calendarIdentifier: calendar.identifier,
-            timeZoneIdentifier: calendar.timeZone.identifier,
-            localeIdentifier: calendar.locale?.identifier,
-            firstWeekday: calendar.firstWeekday,
-            minimumDaysInFirstWeek: calendar.minimumDaysInFirstWeek
-        )
-        if cache.groupsKey == groupsKey {
-            return cache.visibleGroups
+        guard self.key != key else { return output }
+        let index = input.index
+        if searchSessionID != input.sessionID {
+            searchSnapshot = nil
+        } else if searchGeneration != input.generation, let snapshot = searchSnapshot,
+                  snapshot.items != index.items
+                    || snapshot.fileSizes != input.fileSizes
+                    || snapshot.rawSearchTextByID != index.searchableTextByID
+                    || snapshot.foldedSearchTextByID != index.foldedSearchableTextByID
+                    || Set(snapshot.reactions.filter(\.isExternal).map(\.id)) != index.externalReactionIDs {
+            searchSnapshot = nil
         }
-        let groups: [HistoryGroup]
-        if preservesRelevanceOrder(for: key) {
-            groups = cache.matchingItems.isEmpty
-                ? []
-                : [HistoryGroup(id: "relevance", title: "Best Matches", items: cache.matchingItems)]
-        } else if !key.grouping.isByTime, let cachedOriginGroups = cache.originGroups {
-            groups = cachedOriginGroups
-        } else {
-            groups = key.grouping.groups(
-                of: cache.matchingItems, sessions: contents.index.sessionsByID, now: now, calendar: calendar
-            )
-            if !key.grouping.isByTime {
-                cache.originGroups = groups
-            }
-        }
-        cache.groupsKey = groupsKey
-        cache.visibleGroups = groups
-        return groups
-    }
-
-    func searchableText(of item: Item, contents: HistoryContents) -> String {
-        contents.index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)
-    }
-
-    private func preservesRelevanceOrder(for key: QueryCache.Key) -> Bool {
-        key.layout == .grid
-            && key.searchRanking == .relevance
-            && !key.searchText.split(whereSeparator: \.isWhitespace).isEmpty
-    }
-
-    private func ensureCache(
-        contents: HistoryContents,
-        section: HistorySection,
-        searchText: String,
-        searchRanking: QueryRanking,
-        layout: HistoryLayout,
-        grouping: HistoryGrouping,
-        sort: HistorySort,
-        enrichmentGeneration: Int,
-        licenseStatus: LicenseStatus
-    ) -> QueryCache.Key {
-        let key = QueryCache.Key(
-            generation: contents.generation,
-            enrichmentGeneration: enrichmentGeneration,
-            licenseStatus: licenseStatus,
-            section: section,
-            searchText: searchText,
-            searchRanking: searchRanking,
-            layout: layout,
-            grouping: grouping,
-            sort: sort,
-            reactionIDs: contents.reactions.map(\.id),
-            groups: contents.catalog.groups
-        )
-        guard cache.key != key else { return key }
-
-        let index = contents.index
-        let words = key.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
+        searchGeneration = input.generation
+        searchSessionID = input.sessionID
+        let words = input.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
         let matching: [Item]
         if words.isEmpty {
-            matching = index.items(in: key.section, groups: key.groups)
+            matching = index.items(in: input.section, groups: input.groups)
         } else {
-            var sectionQuery = ItemQuery(words: words)
-            switch key.section {
-            case .all:
-                break
-            case .products:
-                sectionQuery.productsOnly = true
-            case .reaction(let identifier):
-                sectionQuery.reactionIdentifier = identifier
-            case .group(let identifier):
-                let members = key.groups.first { $0.id == identifier }?.members ?? []
-                sectionQuery.reactionIdentifiers = Set(members)
-            case .kind(let kind):
-                sectionQuery.kind = kind
-            case .site(let site):
-                sectionQuery.site = site
+            var query = ItemQuery(words: words)
+            switch input.section {
+            case .all: break
+            case .products: query.productsOnly = true
+            case .reaction(let id): query.reactionIdentifier = id
+            case .group(let id): query.reactionIdentifiers = Set(input.groups.first { $0.id == id }?.members ?? [])
+            case .kind(let kind): query.kind = kind
+            case .site(let site): query.site = site
             }
-            let snapshot: StoreSnapshot
-            if cachedSearchIndexGeneration == contents.generation, let existing = cachedSearchSnapshot {
-                snapshot = existing
-            } else {
-                snapshot = StoreSnapshot(
-                    reactions: contents.reactions,
-                    groups: key.groups,
-                    items: index.items,
-                    fileSizes: contents.fileSizes,
-                    rawSearchTextByID: index.searchableTextByID,
-                    foldedSearchTextByID: index.foldedSearchableTextByID,
-                    bodyStore: contents.store
-                )
-                cachedSearchIndexGeneration = contents.generation
-                cachedSearchSnapshot = snapshot
-            }
-            let result = QueryService(store: contents.store, enrichment: enrichment).execute(
-                sectionQuery,
-                in: snapshot,
-                ranking: key.searchRanking
+            let snapshot = searchSnapshot ?? StoreSnapshot(
+                reactions: input.reactions, groups: input.groups, items: index.items,
+                fileSizes: input.fileSizes, rawSearchTextByID: index.searchableTextByID,
+                foldedSearchTextByID: index.foldedSearchableTextByID, bodyStore: input.store
             )
-            matching = result.matches.map(\.item)
+            searchSnapshot = snapshot
+            matching = QueryService(store: input.store, enrichment: enrichment)
+                .execute(query, in: snapshot, ranking: input.searchRanking).matches.map(\.item)
         }
 
-        let visible: [Item]
-        let originGroups: [HistoryGroup]?
-        switch key.layout {
-        case .grid:
-            if key.searchRanking == .relevance && !words.isEmpty {
-                visible = matching
-                originGroups = nil
-            } else if key.grouping.isByTime {
-                visible = matching
-                originGroups = nil
-            } else {
-                let groups = key.grouping.groups(of: matching, sessions: index.sessionsByID)
-                originGroups = groups
-                visible = groups.flatMap(\.items)
-            }
-        case .list:
-            originGroups = nil
-            visible = sorted(matching, contents: contents, sort: key.sort)
-        }
-
-        let several: Bool
-        if let first = visible.first?.reactionIdentifier {
-            several = visible.contains { $0.reactionIdentifier != first }
+        let groups: [HistoryGroup]
+        let items: [Item]
+        if input.layout == .list {
+            groups = []
+            items = sorted(matching, contents: input, sort: input.sort)
+        } else if input.searchRanking == .relevance && !words.isEmpty {
+            groups = matching.isEmpty ? [] : [HistoryGroup(id: "relevance", title: "Best Matches", items: matching)]
+            items = matching
         } else {
-            several = false
+            groups = input.grouping.groups(of: matching, sessions: index.sessionsByID, now: now, calendar: calendar)
+            items = groups.flatMap(\.items)
         }
-
-        cache.key = key
-        cache.matchingItems = matching
-        cache.visibleItems = visible
-        cache.originGroups = originGroups
-        cache.showsSeveralReactions = several
-        cache.groupsKey = nil
-        cache.visibleGroups = []
-        return key
+        var end = 0
+        let ranges = groups.map { group in
+            let start = end
+            end += group.items.count
+            return start..<end
+        }
+        let ids = items.map(\.id)
+        let firstReaction = items.first?.reactionIdentifier
+        output = Output(
+            items: items, groups: groups, ids: ids,
+            indexByID: Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first }),
+            groupRanges: ranges, hasProducts: items.contains(where: \.isProduct),
+            showsSeveralReactions: items.contains { $0.reactionIdentifier != firstReaction }
+        )
+        self.key = key
+        return output
     }
 
     /// Items, given newest first, in the list's order. Items that are equal in the
     /// column sorted by stay newest first, and those with nothing in it come last
     /// whichever way the column is sorted.
-    private func sorted(_ items: [Item], contents: HistoryContents, sort: HistorySort) -> [Item] {
+    private func sorted(_ items: [Item], contents: Input, sort: HistorySort) -> [Item] {
         switch sort.column {
         case .title:
             return ordered(items, ascending: sort.isAscending, by: Self.compareText) {
@@ -296,7 +166,7 @@ final class HistoryQuery {
         case .date:
             return sort.isAscending ? items.reversed() : items
         case .size:
-            return ordered(items, ascending: sort.isAscending, by: Self.compare) { contents.byteCount(of: $0) }
+            return ordered(items, ascending: sort.isAscending, by: Self.compare) { contents.fileSizes[$0.id] }
         }
     }
 
@@ -340,5 +210,18 @@ final class HistoryQuery {
                 }
             }
             .map(\.item)
+    }
+}
+
+actor HistoryQueryWorker {
+    private var query: HistoryQuery
+
+    init(enrichment: any EnrichmentReading) {
+        query = HistoryQuery(enrichment: enrichment)
+    }
+
+    func evaluate(_ input: HistoryQuery.Input) -> HistoryQuery.Output? {
+        guard !Task.isCancelled else { return nil }
+        return query.evaluate(input)
     }
 }

@@ -2,9 +2,8 @@
 
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import QuartzCore
-
-/// Draws the reaction button and, while expanded, one cell per reaction.
 
 /// Draws the reaction button and, while expanded, one cell per reaction.
 ///
@@ -42,22 +41,42 @@ final class ReactionDropView: NSView {
     /// The reactions, one cell each. Changing them redraws the button; the panel changes its size.
     var reactions: [Reaction] {
         didSet {
-            if reactions != oldValue { needsDisplay = true }
+            if reactions != oldValue { rebuildCells() }
             if let confirmed = confirmedIndex, confirmed >= reactions.count { confirmedIndex = nil }
             if let highlighted = highlightedIndex, highlighted >= reactions.count { highlightedIndex = nil }
         }
     }
-    /// What each reaction's cell shows. Set it again to redraw in another style.
-    var face: (Reaction) -> ReactionFace = { reaction in
-        reaction.emoji.map(ReactionFace.emoji) ?? .icon(reaction.icon)
-    } {
-        didSet { needsDisplay = true }
+    private struct CellArtwork {
+        let image: NSImage
+        let emphasizedImage: NSImage
+        let destination: DiscordWebhookDestination?
     }
 
-    /// Optional bound Discord destination name for each reaction in the active store.
-    /// Bound reactions display an outbound badge and show their target name on drag hover.
-    var outboundDestinationName: (Reaction) -> String? = { _ in nil } {
-        didSet { needsDisplay = true }
+    private var cells: [CellArtwork] = []
+
+    func setAppearance(faces: [ReactionID: ReactionFace], destinations: [ReactionID: DiscordWebhookDestination]) {
+        rebuildCells(faces: faces, destinations: destinations)
+    }
+
+    func outboundDestinationName(_ reaction: Reaction) -> String? {
+        displayedDestination(for: reaction)?.name
+    }
+
+    func displayedDestination(for reaction: Reaction) -> DiscordWebhookDestination? {
+        guard let index = reactions.firstIndex(where: { $0.id == reaction.id }) else { return nil }
+        return cells[index].destination
+    }
+
+    private func rebuildCells(faces: [ReactionID: ReactionFace] = [:], destinations: [ReactionID: DiscordWebhookDestination] = [:]) {
+        cells = reactions.map { reaction in
+            let face = faces[reaction.id] ?? reaction.emoji.map(ReactionFace.emoji) ?? .icon(reaction.icon)
+            return CellArtwork(
+                image: ReactionArtwork.image(of: face, side: 28),
+                emphasizedImage: ReactionArtwork.image(of: face, side: 34),
+                destination: destinations[reaction.id]
+            )
+        }
+        needsDisplay = true
     }
 
     /// Number of items carried by the active drag pasteboard, shown in the hover label for
@@ -138,6 +157,7 @@ final class ReactionDropView: NSView {
     init(reactions: [Reaction]) {
         self.reactions = reactions
         super.init(frame: NSRect(origin: .zero, size: Self.expandedSize(reactionCount: reactions.count)))
+        rebuildCells()
         registerForDraggedTypes(PasteboardReader.acceptedTypes)
         toolTip = "Drop content on a reaction to save it."
     }
@@ -298,7 +318,7 @@ final class ReactionDropView: NSView {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         body.addClip()
-        for (index, reaction) in reactions.enumerated() where index == 0 || drawnExpansion > 0 {
+        for (index, artwork) in cells.enumerated() where index == 0 || drawnExpansion > 0 {
             let cell = cellRect(at: index)
             let opacity = index == 0 ? 1 : drawnExpansion
             if index == confirmedIndex {
@@ -310,12 +330,12 @@ final class ReactionDropView: NSView {
             }
             let isEmphasized = index == highlightedIndex || index == confirmedIndex
             let side: CGFloat = isEmphasized ? 34 : 28
-            let image = ReactionArtwork.image(of: face(reaction), side: side)
+            let image = isEmphasized ? artwork.emphasizedImage : artwork.image
             image.draw(
                 in: NSRect(x: cell.midX - side / 2, y: cell.midY - side / 2, width: side, height: side),
                 from: .zero, operation: .sourceOver, fraction: opacity
             )
-            if outboundDestinationName(reaction) != nil {
+            if artwork.destination != nil {
                 Self.drawOutboundBadge(in: cell, opacity: opacity)
             }
             if index == confirmedIndex { Self.drawConfirmationMark(in: cell) }

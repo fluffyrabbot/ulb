@@ -11,6 +11,7 @@ import LikeButtonCore
         var peakConcurrent = 0
         var preparingFlags: [Bool] = []
         private var releasedScans = 0
+        private var firstIndividuallyReleased: Int?
         private var startWaiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
         private var releaseWaiters: [(index: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
@@ -31,7 +32,7 @@ import LikeButtonCore
             }
             startWaiters = remaining
 
-            if releasedScans < number {
+            if releasedScans < number, number < (firstIndividuallyReleased ?? Int.max) {
                 await withCheckedContinuation { continuation in
                     releaseWaiters.append((number, continuation))
                 }
@@ -46,6 +47,13 @@ import LikeButtonCore
         func waitForScanStarted(_ target: Int) async {
             if scanCount >= target { return }
             await withCheckedContinuation { startWaiters.append((target, $0)) }
+        }
+
+        func allowStartingAt(_ number: Int) {
+            firstIndividuallyReleased = number
+            let ready = releaseWaiters.filter { $0.index >= number }
+            releaseWaiters.removeAll { $0.index >= number }
+            for waiter in ready { waiter.continuation.resume() }
         }
 
         func allowUpTo(_ limit: Int) {
@@ -133,4 +141,56 @@ import LikeButtonCore
         await coordinator.waitUntilIdle()
         #expect(deliveries.count == countBeforeStoppedReload)
     }
+    @Test func returningToTheSameDirectoryRejectsTheFirstActivationsInFlightScan() async throws {
+        let first = try TemporaryStore()
+        let second = try TemporaryStore()
+        let (preferences, cleanup) = try temporaryPreferences()
+        defer { cleanup() }
+
+        let reaction = Reaction.standard[0]
+        let oldItem = try first.store.save(Capture(content: .text("first activation")), reaction: reaction, method: .drop)
+        let old = first.store.snapshot(preparing: false)
+        let newItem = try first.store.save(Capture(content: .text("current activation")), reaction: reaction, method: .drop)
+        try FileManager.default.removeItem(at: first.store.fileURL(of: oldItem))
+        let current = first.store.snapshot(preparing: false)
+        let other = second.store.snapshot(preparing: false)
+        let firstDirectory = first.store.rootDirectory
+        let gate = ScanGate()
+        let parts = ApplicationParts(
+            storeDirectory: firstDirectory, settings: first.settings, preferences: preferences,
+            scanStore: { store, preparing in
+                let snapshot: StoreSnapshot
+                if store.rootDirectory == firstDirectory {
+                    let number = await gate.begin(preparing: preparing)
+                    await gate.finish()
+                    snapshot = number == 1 ? old : current
+                } else {
+                    snapshot = other
+                }
+                return (snapshot, HistoryIndex(items: snapshot.items, externalReactionIDs: []))
+            }
+        )
+        defer { parts.stop() }
+
+        let firstActivation = parts.session
+        await gate.waitForScanStarted(1)
+        let staleDrag = parts.history.draggedItemsData(startingAt: newItem)
+        parts.history.beginDiscordSend(for: [oldItem])
+        #expect(parts.history.pendingDiscordSend?.sessionID == firstActivation.id)
+        parts.switchStore(to: second.store.rootDirectory)
+        await parts.session.waitUntilIdle()
+        #expect(parts.history.pendingDiscordSend == nil)
+        parts.switchStore(to: firstDirectory)
+        // Release A2 while A1 remains suspended.
+        await gate.allowStartingAt(2)
+        await parts.session.waitUntilIdle()
+        #expect(parts.history.sessionID != firstActivation.id)
+        #expect(parts.history.items.map(\.id) == [newItem.id])
+        #expect(parts.history.items(inDraggedItemsData: staleDrag).isEmpty)
+
+        await gate.allowUpTo(Int.max)
+        await firstActivation.waitUntilIdle()
+        #expect(parts.history.items.map(\.id) == [newItem.id])
+    }
+
 }

@@ -24,6 +24,8 @@ final class ReactionCatalog {
     private(set) var groups: [ReactionGroup] = []
     /// How many items each reaction holds, by identifier.
     private(set) var itemCounts: [ReactionID: Int] = [:]
+    private(set) var countsLoaded = false
+    @ObservationIgnored private let sessionManaged: Bool
     /// What went wrong with the last edit, said for people; nil when it succeeded.
     var lastProblem: String?
     var symbolStyle: SymbolStyle {
@@ -34,24 +36,30 @@ final class ReactionCatalog {
         }
     }
     /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
+    @ObservationIgnored var requestSessionReload: (() -> Void)?
     @ObservationIgnored private var observers: [() -> Void] = []
     @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
 
-    init(store: ItemStore, settings: HostSettingsStore, snapshot: StoreSnapshot? = nil) {
+    init(store: ItemStore, settings: HostSettingsStore, snapshot: StoreSnapshot? = nil, sessionManaged: Bool = false) {
         self.store = store
+        self.sessionManaged = sessionManaged
         self.settings = settings
         symbolStyle = settings.read().symbolStyle
         if let snapshot {
             reactions = snapshot.reactions.filter { !$0.isExternal }
             externalReactions = snapshot.reactions.filter(\.isExternal)
             groups = snapshot.groups
-            itemCounts = Self.counts(of: snapshot.reactions, among: snapshot.items)
+            itemCounts = Self.counts(of: snapshot.items)
+            countsLoaded = true
         } else {
             let read = store.reactions()
             reactions = read.filter { !$0.isExternal }
             externalReactions = read.filter(\.isExternal)
             groups = store.reactionGroups(among: read)
-            itemCounts = Self.counts(of: read, in: store)
+            if !sessionManaged {
+                itemCounts = Self.counts(of: read, in: store)
+                countsLoaded = true
+            }
         }
         rebuildLookup()
     }
@@ -72,9 +80,8 @@ final class ReactionCatalog {
     }
 
     /// Applies an already-read store snapshot without performing extra disk scans.
-    func apply(_ snapshot: StoreSnapshot) {
-        let counts = Self.counts(of: snapshot.reactions, among: snapshot.items)
-        if counts != itemCounts { itemCounts = counts }
+    func apply(_ snapshot: StoreSnapshot, counts: [ReactionID: Int]) {
+        applyCounts(counts)
         if snapshot.groups != groups { groups = snapshot.groups }
         let nextReactions = snapshot.reactions.filter { !$0.isExternal }
         let nextExternal = snapshot.reactions.filter(\.isExternal)
@@ -86,30 +93,35 @@ final class ReactionCatalog {
         notifyObservers()
     }
 
-    /// Rebinds the catalog to another store folder in-process and reloads its reactions.
-    func setStore(_ store: ItemStore) {
-        self.store = store
-        ReactionArtwork.invalidatePictures()
-        let read = (try? store.prepareReactions()) ?? store.reactions()
-        itemCounts = Self.counts(of: read, in: store)
-        groups = store.reactionGroups(among: read)
-        reactions = read.filter { !$0.isExternal }
-        externalReactions = read.filter(\.isExternal)
-        rebuildLookup()
+    func applyCounts(_ counts: [ReactionID: Int]) {
+        if counts != itemCounts { itemCounts = counts }
+        if !countsLoaded { countsLoaded = true }
+    }
+
+    func artworkDidChange() {
         notifyObservers()
     }
 
-    /// Records any reaction made in the Finder, then reads the reactions again.
-    func reload() {
+    /// Rebinds metadata immediately. Counts arrive with the store scan.
+    func setStore(_ store: ItemStore) {
+        self.store = store
+        itemCounts = [:]
+        countsLoaded = false
+        reload(forceNotification: true)
+    }
+
+    /// Refreshes the folder metadata after a local edit.
+    func reload(forceNotification: Bool = false) {
         ReactionArtwork.invalidatePictures()
-        let read = (try? store.prepareReactions()) ?? store.reactions()
-        let counts = Self.counts(of: read, in: store)
-        if counts != itemCounts { itemCounts = counts }
+        let read = sessionManaged ? store.reactions() : ((try? store.prepareReactions()) ?? store.reactions())
+        if !sessionManaged { applyCounts(Self.counts(of: read, in: store)) }
         let grouped = store.reactionGroups(among: read)
         if grouped != groups { groups = grouped }
-        guard read != reactions + externalReactions else { return }
-        reactions = read.filter { !$0.isExternal }
-        externalReactions = read.filter(\.isExternal)
+        let nextReactions = read.filter { !$0.isExternal }
+        let nextExternal = read.filter(\.isExternal)
+        guard forceNotification || nextReactions != reactions || nextExternal != externalReactions else { return }
+        reactions = nextReactions
+        externalReactions = nextExternal
         rebuildLookup()
         notifyObservers()
     }
@@ -118,8 +130,8 @@ final class ReactionCatalog {
         Dictionary(reactions.map { ($0.id, store.itemCount(of: $0)) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private static func counts(of reactions: [Reaction], among items: [Item]) -> [ReactionID: Int] {
-        var counts = Dictionary(reactions.map { ($0.id, 0) }, uniquingKeysWith: { first, _ in first })
+    private static func counts(of items: [Item]) -> [ReactionID: Int] {
+        var counts: [ReactionID: Int] = [:]
         for item in items { counts[item.reactionIdentifier, default: 0] += 1 }
         return counts
     }
@@ -148,11 +160,12 @@ final class ReactionCatalog {
 
     /// Runs an edit, records its problem if it fails, and reads the reactions again.
     @discardableResult
-    private func edit<Result>(_ change: () throws -> Result) -> Result? {
-        defer { reload() }
+    private func edit<Result>(refreshesArtwork: Bool = false, _ change: () throws -> Result) -> Result? {
+        defer { reload(forceNotification: refreshesArtwork) }
         do {
             let result = try change()
             lastProblem = nil
+            requestSessionReload?()
             return result
         } catch let problem as ReactionProblem {
             lastProblem = problem.message
@@ -181,16 +194,19 @@ final class ReactionCatalog {
     /// that changed, or nil if it could not be done.
     @discardableResult
     func apply(_ set: ReactionSet) -> ReactionSetChange? {
-        let change = edit { try store.apply(set) }
-        if let removed = change?.removed, !removed.isEmpty {
-            let storeDirectory = store.rootDirectory
-            settings.mutateLoggingFailure { hostSettings in
-                for reaction in removed {
-                    hostSettings.clearWebhookBinding(for: reaction.id, in: storeDirectory)
+        edit {
+            let change = try store.apply(set)
+            if !change.removed.isEmpty {
+                let directory = store.rootDirectory
+                settings.mutateLoggingFailure { hostSettings in
+                    for reaction in change.removed {
+                        hostSettings.clearWebhookBinding(for: reaction.id, in: directory)
+                    }
                 }
             }
+            if sessionManaged, !change.isEmpty { countsLoaded = false }
+            return change
         }
-        return change
     }
 
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
@@ -206,7 +222,7 @@ final class ReactionCatalog {
     /// Gives a reaction the picture in an image file, scaled down, and shows it as the
     /// folder's icon in the Finder.
     func setPicture(of reaction: Reaction, from file: URL) {
-        edit {
+        edit(refreshesArtwork: true) {
             guard let data = ReactionArtwork.pictureData(from: file) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "That file is not an image."])
             }
@@ -215,7 +231,7 @@ final class ReactionCatalog {
     }
 
     func setPicture(of reaction: Reaction, imageData: Data) {
-        edit {
+        edit(refreshesArtwork: true) {
             guard let data = ReactionArtwork.pictureData(from: imageData) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "That is not an image."])
             }
@@ -230,7 +246,7 @@ final class ReactionCatalog {
     }
 
     func removePicture(of reaction: Reaction) {
-        edit {
+        edit(refreshesArtwork: true) {
             try store.setImage(nil, of: reaction.id)
             ReactionArtwork.invalidatePictures()
             NSWorkspace.shared.setIcon(nil, forFile: store.folder(of: reaction).path(percentEncoded: false), options: [])
@@ -249,15 +265,11 @@ final class ReactionCatalog {
 
     /// Moves a reaction's folder to the Trash, first moving its items to `destination` if given.
     func remove(_ reaction: Reaction, movingItemsTo destination: Reaction? = nil) {
-        let succeeded = edit {
+        edit {
             try store.removeReaction(reaction.id, movingItemsTo: destination?.id)
-            return true
-        } ?? false
-        if succeeded {
-            let storeDirectory = store.rootDirectory
-            settings.mutateLoggingFailure { hostSettings in
-                hostSettings.clearWebhookBinding(for: reaction.id, in: storeDirectory)
-            }
+            if sessionManaged { countsLoaded = false }
+            let directory = store.rootDirectory
+            settings.mutateLoggingFailure { $0.clearWebhookBinding(for: reaction.id, in: directory) }
         }
     }
 }

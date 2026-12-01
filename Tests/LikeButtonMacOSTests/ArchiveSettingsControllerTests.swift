@@ -5,7 +5,7 @@ import LikeButtonCore
 
 @MainActor
 @Suite struct ArchiveSettingsControllerTests {
-    @Test func everyNewEntryIsImportedAndASecondImportFindsThemSaved() throws {
+    @Test func everyNewEntryIsImportedAndASecondImportFindsThemSaved() async throws {
         let temporary = try TemporaryStore()
 
         var lines: [String] = ["<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>"]
@@ -24,23 +24,23 @@ import LikeButtonCore
             onDidImport: { events.append("reload") }
         )
 
-        controller.selectFile(htmlFile)
+        await controller.selectFile(htmlFile)
         #expect(controller.previewReport?.importedCount == 60)
         #expect(controller.previewSummary == "Ready to import 60 new items (0 already saved).")
 
-        controller.runImport()
+        await controller.runImport()
         #expect(controller.lastImportReport?.importedCount == 60)
         #expect(controller.importResultSummary == "Imported 60 of 60 (0 already saved)")
         #expect(events == ["pause", "reload", "resume:false"])
         #expect(try temporary.store.items().count == 60)
 
         let again = ArchiveSettingsController(store: temporary.store)
-        again.selectFile(htmlFile)
+        await again.selectFile(htmlFile)
         #expect(again.previewReport?.importedCount == 0)
         #expect(again.previewSummary == "All 60 entries are already saved.")
     }
 
-    @Test func anImportThatStopsPartwayPassesOnTheChangesTheWatcherHeldBack() throws {
+    @Test func anImportThatStopsPartwayPassesOnTheChangesTheWatcherHeldBack() async throws {
         let temporary = try TemporaryStore()
         let htmlFile = temporary.directory.appending(path: "bookmarks.html")
         try Data(#"<DL><p><DT><A HREF="https://example.com/one">One</A><DT><A HREF="javascript:void(0)">Bookmarklet</A></DL>"#.utf8).write(to: htmlFile)
@@ -51,11 +51,11 @@ import LikeButtonCore
             onResumeWatcher: { flush in events.append("resume:\(flush)") },
             onDidImport: { events.append("reload") }
         )
-        controller.selectFile(htmlFile)
+        await controller.selectFile(htmlFile)
         #expect(controller.previewSummary == "Ready to import 1 new item (0 already saved). 1 entry was left out: not a web page, or unreadable.")
 
         try FileManager.default.removeItem(at: htmlFile)
-        controller.runImport()
+        await controller.runImport()
         #expect(events == ["pause", "resume:true"])
         #expect(controller.lastError != nil)
         #expect(controller.isImporting == false)
@@ -180,7 +180,7 @@ import LikeButtonCore
         #expect(controller.isExporting == false)
     }
 
-    @Test func discordPackageDirectoryImportsIntoExplicitTargetReactionWithSourceNotice() throws {
+    @Test func discordPackageDirectoryImportsIntoExplicitTargetReactionWithSourceNotice() async throws {
         let temporary = try TemporaryStore()
         let channelDir = temporary.directory.appending(path: "c23456789012345678", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: channelDir, withIntermediateDirectories: true)
@@ -192,13 +192,13 @@ import LikeButtonCore
         let love = Reaction.standard[1]
         let controller = ArchiveSettingsController(store: temporary.store)
         controller.selectedTargetReactionID = love.id
-        controller.selectFile(channelDir)
+        await controller.selectFile(channelDir)
 
         #expect(controller.selectedFormat == .discordArchiveJSON)
         #expect(controller.previewSourceNotice == DiscordArchiveParser.dataPackageNotice)
         #expect(controller.previewReport?.importedCount == 1)
 
-        controller.runImport()
+        await controller.runImport()
         #expect(controller.lastImportReport?.importedCount == 1)
         let items = try temporary.store.items()
         #expect(items.count == 1)

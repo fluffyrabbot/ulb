@@ -77,19 +77,19 @@ final class History {
 
     /// The part of the history the window shows.
     var section: HistorySection = .all {
-        didSet { if section != oldValue { selectionState.clear() } }
+        didSet { if section != oldValue { selectionState.clear(); queryOutput = .empty; refreshQuery() } }
     }
     /// Words every shown item must contain, in its name, titles, addresses or text.
-    var searchText = ""
+    var searchText = "" { didSet { if searchText != oldValue { refreshQuery() } } }
     /// How search matches are ordered when `searchText` is non-empty.
-    var searchRanking: QueryRanking = .newestFirst
+    var searchRanking: QueryRanking = .newestFirst { didSet { if searchRanking != oldValue { refreshQuery() } } }
     /// What the shown items are gathered by, in the grid. It is kept for the next launch.
     var grouping: HistoryGrouping {
-        didSet { if grouping != oldValue { preferences?.historyGrouping = grouping } }
+        didSet { if grouping != oldValue { preferences?.historyGrouping = grouping; refreshQuery() } }
     }
     /// How the shown items are laid out. It is kept for the next launch.
     var layout: HistoryLayout {
-        didSet { if layout != oldValue { preferences?.historyLayout = layout } }
+        didSet { if layout != oldValue { preferences?.historyLayout = layout; refreshQuery() } }
     }
     /// How large the grid draws its items. It is kept for the next launch.
     var itemSize: HistoryItemSize {
@@ -97,7 +97,7 @@ final class History {
     }
     /// The order of the list. It is kept for the next launch.
     var sort: HistorySort {
-        didSet { if sort != oldValue { preferences?.historySort = sort } }
+        didSet { if sort != oldValue { preferences?.historySort = sort; refreshQuery() } }
     }
 
     private var selectionState = HistorySelection()
@@ -119,7 +119,23 @@ final class History {
     }
 
     let contents: HistoryContents
-    @ObservationIgnored private let query: HistoryQuery
+    @ObservationIgnored private var standaloneQuery: HistoryQuery?
+    @ObservationIgnored private let queryWorker: HistoryQueryWorker
+    @ObservationIgnored private var queryTask: Task<Void, Never>?
+    @ObservationIgnored private var queryRevision: UInt64 = 0
+    private(set) var isQueryPending = false
+    private var queryOutput = HistoryQuery.Output.empty
+    private(set) var sessionID: UUID
+    @ObservationIgnored private var userMutationTask: Task<Void, Never>?
+    @ObservationIgnored private var mutationWorker: HistoryMutationWorker
+    @ObservationIgnored private var mutationRevision: UInt64 = 0
+    private(set) var isMutating = false
+
+    var scanRevision: UInt64? { isMutating ? nil : mutationRevision }
+
+    func acceptsScan(sessionID: UUID, revision: UInt64) -> Bool {
+        self.sessionID == sessionID && scanRevision == revision
+    }
     private var undoStack = HistoryUndoStack()
     @ObservationIgnored private let formatter = ItemFormatter()
 
@@ -142,7 +158,7 @@ final class History {
     @ObservationIgnored private let preferences: Preferences?
     @ObservationIgnored private var storeGeneration: UInt64 = 0
     @ObservationIgnored private let lifecycle = OSAllocatedUnfairLock(initialState: LifecycleState())
-    @ObservationIgnored var onMutationNeedsReconciliation: (() -> Void)?
+    @ObservationIgnored var requestSessionReload: (() -> Void)?
 
     init(
         store: ItemStore,
@@ -154,10 +170,14 @@ final class History {
         license: any LicenseProviding = NoOpLicenseProvider(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
-        webhooks: DiscordWebhookController? = nil
+        webhooks: DiscordWebhookController? = nil,
+        sessionID: UUID? = nil
     ) {
         self.contents = HistoryContents(store: store, catalog: catalog)
-        self.query = HistoryQuery(enrichment: enrichment)
+        self.sessionID = sessionID ?? UUID()
+        self.mutationWorker = HistoryMutationWorker(store: store)
+        self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment) : nil
+        self.queryWorker = HistoryQueryWorker(enrichment: enrichment)
         self.preferences = preferences
         self.desktop = desktop
         self.enrichment = enrichment
@@ -229,6 +249,7 @@ final class History {
         guard newStatus != licenseStatus else { return }
         licenseStatus = newStatus
         enrichmentGeneration &+= 1
+        refreshQuery()
     }
 
     private func handleIndexStatusChange(_ newStatus: StoreIndexStatus) {
@@ -239,6 +260,7 @@ final class History {
         }
         if indexedCountsChanged {
             enrichmentGeneration &+= 1
+            refreshQuery()
         }
     }
 
@@ -262,28 +284,45 @@ final class History {
     }
 
     /// Applies an already-read store snapshot and off-main precomputed index.
-    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex) {
+    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex, pdfItemCount: Int? = nil) {
         storeGeneration &+= 1
-        contents.apply(snapshot, index: precomputedIndex)
-        query.invalidate()
+        contents.apply(snapshot, index: precomputedIndex, pdfItemCount: pdfItemCount)
         formatter.invalidateDateCache()
-        let existing = Set(snapshot.items.map(\.id))
-        selectionState.intersect(with: existing)
+        let itemsByID = contents.index.itemsByID
+        selectionState.retain { itemsByID[$0] != nil }
         // A group parted elsewhere, as by another copy of the application, is no section.
         if case .group(let identifier) = section, !catalog.groups.contains(where: { $0.id == identifier }) {
             section = .all
         }
+        refreshQuery()
     }
 
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
-        apply(store.snapshot(preparing: false))
+        if let requestSessionReload {
+            requestSessionReload()
+        } else {
+            apply(store.snapshot(preparing: false))
+        }
     }
 
     /// Switches the history in-process to another store folder, clearing undo/selection state
     /// and scanning the new store off the main thread.
-    func setStore(_ store: ItemStore) {
+    func setStore(_ store: ItemStore, sessionID: UUID? = nil) {
+        self.sessionID = sessionID ?? UUID()
+        mutationWorker = HistoryMutationWorker(store: store)
+        userMutationTask?.cancel()
+        userMutationTask = nil
+        mutationRevision = 0
+        isMutating = false
+        pendingDiscordSend = nil
+        queryOutput = .empty
+        lifecycle.withLock { state in
+            state.storeLoadTask?.cancel()
+            state.storeLoadTask = nil
+        }
         contents.setStore(store)
+        if sessionID == nil { catalog.setStore(store) }
         undoStack.clear()
         selectionState.clear()
         if isReviewing { isReviewing = false }
@@ -297,6 +336,7 @@ final class History {
         )
         apply(emptySnapshot, index: .empty)
 
+        guard sessionID == nil else { return }
         let targetGeneration = storeGeneration
         let targetRoot = store.rootDirectory
         let catalogExternalIDs = Set(catalog.externalReactions.map(\.id))
@@ -312,6 +352,7 @@ final class History {
                       self.storeGeneration == targetGeneration,
                       self.store.rootDirectory == targetRoot
                 else { return }
+                self.catalog.apply(snapshot, counts: builtIndex.countsByReaction)
                 self.apply(snapshot, index: builtIndex)
             }
         }
@@ -337,9 +378,10 @@ final class History {
             addedFileSizes: addedFileSizes,
             addedModificationDates: addedModificationDates
         )
-        query.invalidate()
-        selectionState.intersect(with: Set(contents.items.map(\.id)))
-        onMutationNeedsReconciliation?()
+        catalog.applyCounts(contents.index.countsByReaction)
+        let itemsByID = contents.index.itemsByID
+        selectionState.retain { itemsByID[$0] != nil }
+        refreshQuery()
     }
 
     // MARK: - Sections and search
@@ -360,12 +402,51 @@ final class History {
     /// that match the search. In the grid they are newest first, or gathered by origin
     /// when grouped by one; in the list they are in the list's order. The selection,
     /// the keys and a review all go by this order.
-    var visibleItems: [Item] {
-        query.visibleItems(
-            contents: contents, section: section, searchText: searchText,
-            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
-            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
+    var visibleItems: [Item] { renderedQuery.items }
+    var visibleItemIDs: [Item.ID] { renderedQuery.ids }
+    var visibleIndexByID: [Item.ID: Int] { renderedQuery.indexByID }
+    var hasVisibleProducts: Bool { renderedQuery.hasProducts }
+
+    private var renderedQuery: HistoryQuery.Output {
+        // Read query dependencies even for standalone History instances.
+        guard standaloneQuery != nil else { return queryOutput }
+        let input = queryInput
+        return standaloneQuery?.evaluate(input) ?? queryOutput
+    }
+
+    private var queryInput: HistoryQuery.Input {
+        HistoryQuery.Input(
+            sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
+            fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
+            section: section, searchText: searchText, searchRanking: searchRanking, layout: layout,
+            grouping: grouping, sort: sort, enrichmentGeneration: enrichmentGeneration
         )
+    }
+
+    func refreshQuery() {
+        guard standaloneQuery == nil else { return }
+        isQueryPending = true
+        queryRevision &+= 1
+        let revision = queryRevision
+        let input = queryInput
+        let worker = queryWorker
+        queryTask?.cancel()
+        queryTask = Task { [weak self] in
+            guard let result = await worker.evaluate(input),
+                  let self, !Task.isCancelled, self.sessionID == input.sessionID, self.queryRevision == revision
+            else { return }
+            self.queryOutput = result
+            self.isQueryPending = false
+            if self.isReviewing, self.selection.isEmpty { self.selectReviewedItem() }
+        }
+    }
+
+    func waitForQuery() async {
+        while true {
+            let revision = queryRevision
+            await queryTask?.value
+            if revision == queryRevision { return }
+        }
     }
 
     // MARK: - The list's order
@@ -400,17 +481,12 @@ final class History {
 
     /// Everything a search looks through for an item.
     func searchableText(of item: Item) -> String {
-        query.searchableText(of: item, contents: contents)
+        contents.index.searchableTextByID[item.id] ?? HistoryIndex.searchableText(of: item)
     }
 
     /// The visible items under the headings of the grouping, in the order shown.
     func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
-        query.visibleGroups(
-            contents: contents, section: section, searchText: searchText,
-            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
-            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus,
-            now: now, calendar: calendar
-        )
+        standaloneQuery?.evaluate(queryInput, now: now, calendar: calendar).groups ?? queryOutput.groups
     }
 
     // MARK: - Selection
@@ -418,17 +494,18 @@ final class History {
     /// The selected items, in the order the window shows them.
     var selectedItems: [Item] {
         guard !selection.isEmpty else { return [] }
-        return visibleItems.filter { selection.contains($0.id) }
+        let result = renderedQuery
+        return selection.compactMap { result.indexByID[$0] }.sorted().map { result.items[$0] }
     }
 
     /// Selects an item as a click does: alone; added or removed with Command; or the
     /// run from the anchor to it with Shift.
     func select(_ identifier: Item.ID, toggling: Bool = false, extending: Bool = false) {
-        selectionState.select(identifier, in: visibleItems.map(\.id), toggling: toggling, extending: extending)
+        selectionState.select(identifier, in: visibleItemIDs, indexByID: visibleIndexByID, toggling: toggling, extending: extending)
     }
 
     func selectAll() {
-        selectionState.selectAll(in: visibleItems.map(\.id))
+        selectionState.selectAll(in: visibleItemIDs)
     }
 
     /// Moves the selection by `offset` places in the order shown, as an arrow key does:
@@ -438,7 +515,7 @@ final class History {
     @discardableResult
     func moveSelection(by offset: Int, extending: Bool = false) -> Item.ID? {
         // A review shows one item, so nothing is added to the selection during one.
-        selectionState.move(by: offset, in: visibleItems.map(\.id), extending: extending && !isReviewing)
+        selectionState.move(by: offset, in: visibleItemIDs, indexByID: visibleIndexByID, extending: extending && !isReviewing)
     }
 
     /// Moves the selection a row up (`direction` -1) or down (1) as the window lays the
@@ -450,17 +527,13 @@ final class History {
         // before and the item after.
         let extending = extending && !isReviewing
         if isReviewing || layout == .list {
-            return selectionState.move(by: direction, in: visibleItems.map(\.id), extending: extending)
+            return selectionState.move(by: direction, in: visibleItemIDs, indexByID: visibleIndexByID, extending: extending)
         }
-        let columns = max(columnCount, 1)
-        var rows: [[Item.ID]] = []
-        for group in visibleGroups() {
-            let identifiers = group.items.map(\.id)
-            rows += stride(from: 0, to: identifiers.count, by: columns).map {
-                Array(identifiers[$0..<min($0 + columns, identifiers.count)])
-            }
-        }
-        return selectionState.moveVertically(direction, rows: rows, order: visibleItems.map(\.id), extending: extending)
+        let result = renderedQuery
+        return selectionState.moveVertically(
+            direction, columns: max(columnCount, 1), ranges: result.groupRanges,
+            order: result.ids, indexByID: result.indexByID, extending: extending
+        )
     }
 
     // MARK: - Acting on items
@@ -476,66 +549,20 @@ final class History {
         contents.openableURL(of: item)
     }
 
-    /// Moves items' files to the Trash, then selects the item shown after the last of
-    /// them, or before the first when none follows.
-    func remove(_ removed: [Item]) throws {
-        undoStack.record(try trash(removed))
+    func remove(_ items: [Item]) async throws {
+        try await performMutation(items.map { .trash($0) })
     }
 
-    func remove(_ item: Item) throws { try remove([item]) }
+    func remove(_ item: Item) async throws { try await remove([item]) }
 
-    // MARK: - Moving between reactions
-
-    /// Files items under another reaction: moves their files into its folder, but for
-    /// the record of a reaction given on a site, which is copied there, so the record
-    /// still holds everything given on the site and is still found when the reaction is
-    /// taken back there. The items filed stay selected where the window still shows
-    /// them, or failing that the records copied; where it shows neither, as under the
-    /// reaction moved items left, the item that followed them is selected, as after a
-    /// removal. Items already under the reaction are left alone.
-    func move(_ moved: [Item], to reactionIdentifier: ReactionID) throws {
-        let leaving = moved.filter { $0.reactionIdentifier != reactionIdentifier }
-        guard !leaving.isEmpty else { return }
+    /// Records of external reactions are copied when filed under a button reaction.
+    func move(_ items: [Item], to reactionIdentifier: ReactionID) async throws {
         let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
-        let order = visibleItems.map(\.id)
-        var moves: [Move] = []
-        var movedItems: [Item] = []
-        var copies: [Item] = []
-        var copied: [Item.ID] = []
-        var left: [Item.ID] = []
-        var addedFileSizes: [Item.ID: Int] = [:]
-        var addedModificationDates: [Item.ID: Date] = [:]
-        defer {
-            applyOptimisticMutation(
-                removedIDs: Set(left),
-                addedItems: movedItems + copies,
-                addedFileSizes: addedFileSizes,
-                addedModificationDates: addedModificationDates
-            )
-            let currentOrder = visibleItems.map(\.id)
-            if !selectionState.selectShown(among: movedItems.map(\.id) + copies.map(\.id), in: currentOrder),
-               !selectionState.selectShown(among: copied, in: currentOrder) {
-                selectionState.selectNeighbour(of: left, in: order, remaining: Set(currentOrder))
-            }
+        let operations: [HistoryMutationWorker.Operation] = items.compactMap { item in
+            guard item.reactionIdentifier != reactionIdentifier else { return nil }
+            return copiesRecords && isRecord(item) ? .copy(item, reactionIdentifier) : .move(item, reactionIdentifier)
         }
-        for item in leaving {
-            if copiesRecords, isRecord(item) {
-                let created = try store.copy(item, to: reactionIdentifier)
-                copies.append(created)
-                copied.append(item.id)
-                if let size = contents.byteCount(of: item) { addedFileSizes[created.id] = size }
-                if let modified = contents.modificationDate(of: item) { addedModificationDates[created.id] = modified }
-            } else {
-                let updated = try store.move(item, to: reactionIdentifier)
-                movedItems.append(updated)
-                moves.append(Move(item: updated, previousReactionIdentifier: item.reactionIdentifier))
-                left.append(item.id)
-                if let size = contents.byteCount(of: item) { addedFileSizes[updated.id] = size }
-                if let modified = contents.modificationDate(of: item) { addedModificationDates[updated.id] = modified }
-            }
-        }
-        let made = [moves.isEmpty ? nil : Change.moves(moves), copies.isEmpty ? nil : Change.copies(copies)].compactMap { $0 }
-        undoStack.record(made.count > 1 ? .several(made) : made.first)
+        try await performMutation(operations)
     }
 
     /// Whether an item is the record of a reaction given on a site: one filed under the
@@ -562,7 +589,7 @@ final class History {
 
     func beginDiscordSend(for items: [Item]) {
         guard webhooks != nil, !items.isEmpty else { return }
-        pendingDiscordSend = DiscordSendRequest(content: .items(items))
+        pendingDiscordSend = DiscordSendRequest(sessionID: sessionID, store: store, content: .items(items))
     }
 
     func beginDiscordDigestSend(for items: [Item], heading: String? = nil) {
@@ -574,136 +601,97 @@ final class History {
             target: .webhook
         )
         guard !digest.parts.isEmpty else { return }
-        pendingDiscordSend = DiscordSendRequest(content: .digest(digest, heading: heading))
+        pendingDiscordSend = DiscordSendRequest(sessionID: sessionID, store: store, content: .digest(digest, heading: heading))
     }
 
-    /// Takes back the latest move or removal: moved items go back under the reactions
-    /// they left, and removed items come back from the Trash, selected.
-    func undo() throws {
-        guard let latest = undoStack.popUndo() else { return }
-        if let reverse = try takeBack(latest) { undoStack.pushRedo(reverse) }
+    func undo() async throws {
+        try await reverseMutation(undo: true)
     }
 
-    /// Makes again the change Undo last took back.
-    func redo() throws {
-        guard let latest = undoStack.popRedo() else { return }
-        if let reverse = try takeBack(latest) { undoStack.pushUndo(reverse) }
+    func redo() async throws {
+        try await reverseMutation(undo: false)
     }
 
-    /// Reverses a change and returns the change that reverses that in turn, or nil when
-    /// nothing was there to reverse. An item whose file is no longer where the change
-    /// left it, as after a change in the Finder or once the Trash is emptied, is skipped.
-    private func takeBack(_ change: Change) throws -> Change? {
-        let fileManager = FileManager.default
-        switch change {
-        case .moves(let moves):
-            let made = try make(reversing: moves)
-            return made.isEmpty ? nil : .moves(made)
-        case .removals(let removals):
-            return try restore(removals.filter { fileManager.fileExists(atPath: $0.trashed.path(percentEncoded: false)) })
-        case .restorations(let items), .copies(let items):
-            return try trash(items.filter { fileManager.fileExists(atPath: store.fileURL(of: $0).path(percentEncoded: false)) })
-        case .several(let changes):
-            var reverses: [Change] = []
-            for change in changes.reversed() {
-                if let reverse = try takeBack(change) { reverses.append(reverse) }
+    private func reverseMutation(undo: Bool) async throws {
+        guard !isMutating else { throw MutationInProgress() }
+        guard let change = undo ? undoStack.popUndo() : undoStack.popRedo() else { return }
+        let steps = change.reversalSteps
+        try await performMutation(steps.map(\.operation), skippingMissing: true) { result in
+            if result.hasIrreversibleRemoval { self.undoStack.clear() }
+            if let reverse = Change.combining(result.inverses) {
+                if undo { self.undoStack.pushRedo(reverse) } else { self.undoStack.pushUndo(reverse) }
             }
-            return reverses.count > 1 ? .several(reverses) : reverses.first
+            if let remaining = Change.combining(steps.dropFirst(result.completedCount).map(\.original).reversed()) {
+                if undo { self.undoStack.pushUndo(remaining) } else { self.undoStack.pushRedo(remaining) }
+            }
         }
     }
 
-    /// Moves items to the Trash, reads the store again and selects the item that
-    /// followed them. Returns the change that puts them back. When the Trash does not
-    /// say where it keeps one, or a removal fails, nothing made before can be taken
-    /// back any more: Undo would pass over this removal and reverse something older.
-    private func trash(_ removed: [Item]) throws -> Change? {
-        guard !removed.isEmpty else { return nil }
-        let order = visibleItems.map(\.id)
-        var removals: [Removal] = []
-        var removedIDs: Set<Item.ID> = []
+    func enqueueUserMutation(_ change: @escaping @MainActor () async throws -> Void) {
+        let sessionID = self.sessionID
+        let previous = userMutationTask
+        userMutationTask = Task {
+            await previous?.value
+            guard !Task.isCancelled, self.sessionID == sessionID else { return }
+            do {
+                try await change()
+            } catch {
+                desktop.presentError(error)
+            }
+            if self.sessionID == sessionID { desktop.reloadQuickLook() }
+        }
+    }
+
+    func waitForUserMutation() async {
+        await userMutationTask?.value
+    }
+
+    private struct MutationInProgress: LocalizedError {
+        var errorDescription: String? { "Wait for the current History change to finish." }
+    }
+
+    private func performMutation(
+        _ operations: [HistoryMutationWorker.Operation],
+        skippingMissing: Bool = false,
+        record: ((HistoryMutationWorker.Result) -> Void)? = nil
+    ) async throws {
+        guard !operations.isEmpty else { return }
+        guard !isMutating else { throw MutationInProgress() }
+        isMutating = true
+        mutationRevision &+= 1
+        let sessionID = self.sessionID
+        let originalSection = section
+        let order = visibleItemIDs
         defer {
-            if removals.count < removed.count { undoStack.clear() }
-            applyOptimisticMutation(removedIDs: removedIDs, addedItems: [])
-            let remaining = Set(visibleItems.map(\.id))
-            selectionState.selectNeighbour(of: removed.map(\.id), in: order, remaining: remaining)
-        }
-        for item in removed {
-            let trashed = try store.remove(item)
-            removedIDs.insert(item.id)
-            if let trashed { removals.append(Removal(item: item, trashed: trashed)) }
-        }
-        return removals.count == removed.count ? .removals(removals) : nil
-    }
-
-    /// Puts removed items back from the Trash, updates the in-memory index and selects
-    /// those of them the window shows. Returns the change that removes them again.
-    private func restore(_ removals: [Removal]) throws -> Change? {
-        guard !removals.isEmpty else { return nil }
-        var restored: [Item] = []
-        var addedFileSizes: [Item.ID: Int] = [:]
-        var addedModificationDates: [Item.ID: Date] = [:]
-        defer {
-            applyOptimisticMutation(
-                removedIDs: [],
-                addedItems: restored,
-                addedFileSizes: addedFileSizes,
-                addedModificationDates: addedModificationDates
-            )
-            selectionState.selectShown(among: restored.map(\.id), in: visibleItems.map(\.id))
-        }
-        for removal in removals {
-            let item = try store.restore(removal.item, from: removal.trashed)
-            restored.append(item)
-            let values = try? store.fileURL(of: item).resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
-            if values?.isDirectory != true, let fileSize = values?.fileSize {
-                addedFileSizes[item.id] = fileSize
-            }
-            if let modificationDate = values?.contentModificationDate {
-                addedModificationDates[item.id] = modificationDate
+            if self.sessionID == sessionID {
+                isMutating = false
+                requestSessionReload?()
             }
         }
-        return .restorations(restored)
-    }
 
-    /// Moves each item back under the reaction it left. An item whose file is no
-    /// longer where the move put it, as after a change made in the Finder, is skipped.
-    private func make(reversing moves: [Move]) throws -> [Move] {
-        let present = moves.filter { FileManager.default.fileExists(atPath: store.fileURL(of: $0.item).path(percentEncoded: false)) }
-        return try make(present.map { (item: $0.item, reactionIdentifier: $0.previousReactionIdentifier) })
-    }
+        let result = await mutationWorker.run(operations, skippingMissing: skippingMissing)
+        guard self.sessionID == sessionID else { return }
+        applyOptimisticMutation(
+            removedIDs: result.removedIDs, addedItems: result.addedItems,
+            addedFileSizes: result.fileSizes, addedModificationDates: result.modificationDates
+        )
+        if let record {
+            record(result)
+        } else {
+            if result.hasIrreversibleRemoval { undoStack.clear() }
+            undoStack.record(Change.combining(result.inverses))
+        }
 
-    /// Makes the moves, updates the in-memory index and sets the selection. Returns the
-    /// moves made; when one fails, those before it stay made and the error is thrown.
-    private func make(_ moves: [(item: Item, reactionIdentifier: ReactionID)]) throws -> [Move] {
-        let leaving = moves.filter { $0.item.reactionIdentifier != $0.reactionIdentifier }
-        guard !leaving.isEmpty else { return [] }
-        let order = visibleItems.map(\.id)
-        var made: [Move] = []
-        var addedItems: [Item] = []
-        var left: [Item.ID] = []
-        var addedFileSizes: [Item.ID: Int] = [:]
-        var addedModificationDates: [Item.ID: Date] = [:]
-        defer {
-            applyOptimisticMutation(
-                removedIDs: Set(left),
-                addedItems: addedItems,
-                addedFileSizes: addedFileSizes,
-                addedModificationDates: addedModificationDates
-            )
-            let currentOrder = visibleItems.map(\.id)
-            if !selectionState.selectShown(among: made.map(\.item.id), in: currentOrder) {
-                selectionState.selectNeighbour(of: left, in: order, remaining: Set(currentOrder))
+        await waitForQuery()
+        guard self.sessionID == sessionID else { return }
+        if originalSection == section {
+            let current = visibleItemIDs
+            if !selectionState.selectShown(among: result.addedItems.map(\.id), in: current),
+               !selectionState.selectShown(among: result.copiedIDs, in: current) {
+                selectionState.selectNeighbour(of: Array(result.removedIDs), in: order, remaining: Set(current))
             }
         }
-        for move in leaving {
-            let item = try store.move(move.item, to: move.reactionIdentifier)
-            addedItems.append(item)
-            if let size = contents.byteCount(of: move.item) { addedFileSizes[item.id] = size }
-            if let modified = contents.modificationDate(of: move.item) { addedModificationDates[item.id] = modified }
-            made.append(Move(item: item, previousReactionIdentifier: move.item.reactionIdentifier))
-            left.append(move.item.id)
-        }
-        return made
+        if let error = result.error { throw error }
     }
 
     // MARK: - Review
@@ -714,15 +702,14 @@ final class History {
 
     /// The item a review shows: the first selected of those shown, else the first shown.
     var reviewedItem: Item? {
-        let shown = visibleItems
-        return shown.first { selection.contains($0.id) } ?? shown.first
+        selectedItems.first ?? visibleItems.first
     }
 
     /// The reviewed item's place among the items shown, counted from 1, and how many
     /// are shown.
     var reviewPosition: (place: Int, count: Int)? {
         let shown = visibleItems
-        guard let item = reviewedItem, let index = shown.firstIndex(of: item) else { return nil }
+        guard let item = reviewedItem, let index = visibleIndexByID[item.id] else { return nil }
         return (index + 1, shown.count)
     }
 
@@ -766,11 +753,13 @@ final class History {
     /// Moves the reviewed item to a reaction and shows the item that followed it. The
     /// reaction it is under already keeps it there and goes on the same way, so each
     /// item is answered with one key.
-    func moveReviewedItem(to reactionIdentifier: ReactionID) throws {
+    func moveReviewedItem(to reactionIdentifier: ReactionID) async throws {
         guard let item = reviewedItem else { return }
         selectReviewedItem()
         let count = visibleItems.count
-        try move([item], to: reactionIdentifier)
+        let sessionID = self.sessionID
+        try await move([item], to: reactionIdentifier)
+        guard self.sessionID == sessionID, isReviewing else { return }
         // An item still shown is still selected, so the review steps past it. One that
         // has left the items shown, as under the reaction it left, has already given
         // the selection to the item that followed.
@@ -778,9 +767,9 @@ final class History {
     }
 
     /// Moves the reviewed item to the Trash and shows the item that followed it.
-    func removeReviewedItem() throws {
+    func removeReviewedItem() async throws {
         guard let item = reviewedItem else { return }
-        try remove([item])
+        try await remove([item])
     }
 
     // MARK: - Dragging within the history
@@ -796,14 +785,19 @@ final class History {
     /// What a drag that starts on an item carries for the history: the identifiers of
     /// the selection when the item is in it, as in the Finder, else the item's alone.
     func draggedItemsData(startingAt item: Item) -> Data {
-        (try? JSONEncoder().encode(targets(of: item).map(\.id))) ?? Data()
+        (try? JSONEncoder().encode(DragPayload(sessionID: sessionID, ids: targets(of: item).map(\.id)))) ?? Data()
     }
 
-    /// The items a drag of the history's items carries, of those still in the history.
+    struct DragPayload<Identifier: Codable>: Codable {
+        let sessionID: UUID
+        let ids: [Identifier]
+    }
+
+    /// Resolves only drags from this activation of the store.
     func items(inDraggedItemsData data: Data) -> [Item] {
-        let identifiers = Set((try? JSONDecoder().decode([Item.ID].self, from: data)) ?? [])
-        guard !identifiers.isEmpty else { return [] }
-        return items.filter { identifiers.contains($0.id) }
+        guard let payload = try? JSONDecoder().decode(DragPayload<Item.ID>.self, from: data),
+              payload.sessionID == sessionID else { return [] }
+        return payload.ids.compactMap { contents.index.itemsByID[$0] }
     }
 
     // MARK: - Describing items
@@ -818,13 +812,7 @@ final class History {
     /// Whether the items shown are under more than one reaction, so that a cell too
     /// small for a caption is marked with its reaction. Under one, every mark would be
     /// the same.
-    var showsSeveralReactions: Bool {
-        query.showsSeveralReactions(
-            contents: contents, section: section, searchText: searchText,
-            searchRanking: searchRanking, layout: layout, grouping: grouping, sort: sort,
-            enrichmentGeneration: enrichmentGeneration, licenseStatus: licenseStatus
-        )
-    }
+    var showsSeveralReactions: Bool { renderedQuery.showsSeveralReactions }
 
     func details(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
         formatter.details(

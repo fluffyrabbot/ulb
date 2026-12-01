@@ -4,80 +4,12 @@ import LikeButtonCore
 import LikeButtonHost
 import SwiftUI
 
-/// What registering the application with the browsers came to, as the Browser pane
-/// says it.
-enum BrowserRegistrationOutcome: Equatable {
-    /// Registered with the named browsers.
-    case registered([String])
-    /// Unregistered from the named browsers.
-    case unregistered([String])
-    case noBrowserFound
-    /// Existing manifests point to another copy of the application.
-    case registeredElsewhere([String])
-    /// Existing manifests point to this copy, but lack a newly added extension origin.
-    case outdatedOrigins([String])
-    /// The reason it could not be done.
-    case failed(String)
-
-    /// Registers and says what came of it.
-    init(registering register: () throws -> BrowserIntegration.Installation) {
-        do {
-            let names = try register().browserNames
-            self = names.isEmpty ? .noBrowserFound : .registered(names)
-        } catch {
-            self = .failed(error.localizedDescription)
-        }
-    }
-
-    /// Removes existing native messaging registrations and says what came of it.
-    init(unregistering unregister: () throws -> BrowserIntegration.Installation) {
-        do {
-            self = .unregistered(try unregister().browserNames)
-        } catch {
-            self = .failed(error.localizedDescription)
-        }
-    }
-
-    init?(status: BrowserIntegration.RegistrationStatus) {
-        switch status {
-        case .registered(let names):
-            self = .registered(names)
-        case .partiallyRegistered(let registered, _):
-            self = .registered(registered)
-        case .registeredElsewhere(let names, _, _):
-            self = .registeredElsewhere(names)
-        case .outdatedOrigins(let names):
-            self = .outdatedOrigins(names)
-        case .notRegistered, .noBrowserFound:
-            return nil
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .registered(let names): "Registered with \(names.formatted(.list(type: .and)))."
-        case .unregistered(let names):
-            names.isEmpty ? "Not registered with any browser." : "Unregistered from \(names.formatted(.list(type: .and)))."
-        case .noBrowserFound: "No supported browser was found."
-        case .registeredElsewhere: "Registered to another copy of the application. Click Register to use this copy."
-        case .outdatedOrigins: "Browser registration is out of date. Click Register to update it."
-        case .failed(let reason): "The application could not be registered: \(reason)"
-        }
-    }
-
-    /// Whether the application is now registered with a browser.
-    var isRegistered: Bool {
-        if case .registered = self { true } else { false }
-    }
-}
-
 /// The Browser pane: registering the application with the browsers, configuring the
 /// pointer capture bar, and choosing what is recorded of reactions given on sites.
 struct BrowserSettingsView: View {
     @Bindable var recording: RecordingController
     @Bindable var connection: BrowserConnection
     @Bindable var captureBar: CaptureBarController
-    let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
     @State private var isShowingCaptureBarSheet = false
     @State private var isShowingDiscordOptionsSheet = false
 
@@ -119,13 +51,11 @@ struct BrowserSettingsView: View {
     init(
         recording: RecordingController,
         connection: BrowserConnection,
-        captureBar: CaptureBarController,
-        registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil
+        captureBar: CaptureBarController
     ) {
         self.recording = recording
         self.connection = connection
         self.captureBar = captureBar
-        self.registrationStatus = registrationStatus
     }
 
     /// An external reaction's own switch, as a toggle reads and sets it.
@@ -238,12 +168,6 @@ struct BrowserSettingsView: View {
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            if let registrationStatus, let status = BrowserRegistrationOutcome(status: registrationStatus()) {
-                connection.registration = status
-            }
-            connection.contactDidChangeElsewhere()
-        }
         .sheet(isPresented: $isShowingCaptureBarSheet) {
             CaptureBarSettingsSheet(captureBar: captureBar)
         }
@@ -410,7 +334,7 @@ struct RegistrationLabel: View {
     private var symbolName: String {
         switch registration {
         case .registered: "checkmark.circle.fill"
-        case .unregistered: "minus.circle"
+        case .unregistered, .notRegistered: "minus.circle"
         default: "exclamationmark.triangle.fill"
         }
     }
@@ -418,7 +342,7 @@ struct RegistrationLabel: View {
     private var symbolColor: Color {
         switch registration {
         case .registered: .green
-        case .unregistered: .secondary
+        case .unregistered, .notRegistered: .secondary
         default: .yellow
         }
     }
@@ -438,27 +362,33 @@ struct ExtensionInstallationView: View {
     @Bindable var connection: BrowserConnection
 
     var body: some View {
-        // Read again every half minute, so "connected" lapses as the contact ages.
-        TimelineView(.periodic(from: .now, by: 30)) { _ in
-            VStack(alignment: .leading, spacing: 4) {
-                if !connection.isConnected {
-                    Text(connection.installationMessage)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+            if !connection.isConnected {
+                Text(connection.installationMessage)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Label {
+                    Text(connection.connectionMessage)
+                } icon: {
+                    Image(systemName: connection.isConnected ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(connection.isConnected ? Color.green : Color.secondary)
                 }
-                HStack(spacing: 8) {
-                    Label {
-                        Text(connection.connectionMessage)
-                    } icon: {
-                        Image(systemName: connection.isConnected ? "checkmark.circle.fill" : "circle.dashed")
-                            .foregroundStyle(connection.isConnected ? Color.green : Color.secondary)
-                    }
-                    if !connection.isConnected, BrowserConnection.storeListingAddress != nil {
-                        Spacer()
-                        Button("Open the Chrome Web Store") { connection.openStoreListing() }
-                    }
+                if !connection.isConnected, BrowserConnection.storeListingAddress != nil {
+                    Spacer()
+                    Button("Open the Chrome Web Store") { connection.openStoreListing() }
                 }
             }
+        }
+        .onAppear {
+            connection.inspectRegistration()
+            connection.beginObservingContacts()
+        }
+        .onDisappear { connection.endObservingContacts() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            connection.inspectRegistration()
+            connection.contactDidChangeElsewhere()
         }
     }
 }

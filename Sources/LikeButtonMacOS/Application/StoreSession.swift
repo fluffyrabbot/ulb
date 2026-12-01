@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import Foundation
+import LikeButtonCore
+import LikeButtonHost
+import OSLog
+
+/// Owns the lifetime of one store activation, including activations of the same directory.
+@MainActor
+final class StoreSession {
+    private nonisolated static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "store")
+    typealias Scanner = @Sendable (ItemStore, Bool) async -> (StoreSnapshot, HistoryIndex)
+
+    let id = UUID()
+    let store: ItemStore
+    private let indexing: any StoreIndexing
+    private var indexWork: Task<Void, Never>?
+    private var coordinator: StoreCoordinator?
+    private var reloadRequest: Task<Void, Never>?
+    private var watcher: StoreWatcher?
+    private var preparation: Task<Void, Never>?
+    private var media: MediaArchiveCoordinator?
+    private var pauseCount = 0
+    private var isStopped = false
+
+    init(store: ItemStore, indexing: any StoreIndexing, after teardown: Task<Void, Never>? = nil) {
+        self.store = store
+        self.indexing = indexing
+        indexWork = teardown
+    }
+
+    func start(
+        scan: Scanner?,
+        scanRevision: @escaping @MainActor @Sendable () -> UInt64?,
+        canPublish: @escaping @MainActor @Sendable (UInt64) -> Bool,
+        onArtworkChange: @escaping @MainActor @Sendable () -> Void,
+        onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void
+    ) {
+        let store = self.store
+        let prepare = Task.detached(priority: .userInitiated) {
+            do {
+                try store.prepareReactions()
+            } catch {
+                Self.logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
+            }
+            store.removeAbandonedStaging(olderThan: 60 * 60)
+        }
+        let preparation = Task { [weak self] in
+            await prepare.value
+            guard let self, !self.isStopped else { return }
+            self.watcher = StoreWatcher(directory: store.rootDirectory) { [weak self] changes in
+                guard let self, !self.isStopped else { return }
+                if changes.artworkMayHaveChanged { onArtworkChange() }
+                if changes.shouldReload { self.requestReload(preparing: true) }
+            }
+            if self.pauseCount > 0 { self.watcher?.pause() }
+            if self.watcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
+            if let queue = PendingMediaQueue.defaultQueue(for: store.rootDirectory) {
+                self.media = MediaArchiveCoordinator(queue: queue, downloader: .background, onItemsDidChange: { [weak self] _, reaction in
+                    Task { @MainActor [weak self] in
+                        self?.requestReload(preparing: true, confirming: reaction.id)
+                    }
+                })
+                self.drainPendingMedia()
+            }
+        }
+        self.preparation = preparation
+        let scanner: StoreCoordinator.Scanner?
+        if let scan {
+            scanner = { preparing in await scan(store, preparing) }
+        } else {
+            scanner = nil
+        }
+        coordinator = StoreCoordinator(store: store, scan: scanner, scanRevision: {
+            await preparation.value
+            return scanRevision()
+        }, canPublish: { [weak self] revision in
+            guard let self, !self.isStopped else { return false }
+            return canPublish(revision)
+        }, onLoad: onLoad)
+    }
+
+    func requestReload(preparing: Bool = false, confirming reactionID: ReactionID? = nil) {
+        guard !isStopped, let coordinator else { return }
+        reloadRequest = Task {
+            await coordinator.requestReload(preparing: preparing, confirming: reactionID)
+        }
+    }
+
+    func waitUntilIdle() async {
+        await reloadRequest?.value
+        await coordinator?.waitUntilIdle()
+    }
+
+    func drainPendingMedia() {
+        guard let media else { return }
+        let path = NativeMessagingHost.storePath(of: store.rootDirectory)
+        Task { await media.requestDrain(storePath: path) }
+    }
+
+    func pauseWatcher() {
+        guard !isStopped else { return }
+        pauseCount += 1
+        guard pauseCount == 1 else { return }
+        watcher?.pause()
+        enqueueIndexWork { await $0.pause() }
+    }
+
+    func resumeWatcher(flushChanges: Bool) {
+        guard !isStopped, pauseCount > 0 else { return }
+        pauseCount -= 1
+        guard pauseCount == 0 else { return }
+        watcher?.resume(flushChanges: flushChanges)
+        enqueueIndexWork { await $0.resume() }
+    }
+
+    func index(_ snapshot: StoreSnapshot) {
+        guard !isStopped else { return }
+        let store = self.store
+        enqueueIndexWork {
+            do {
+                try await $0.update(snapshot, of: store)
+            } catch {
+                Self.logger.error("The store's index could not be updated: \(String(describing: error), privacy: .public)")
+            }
+        }
+    }
+
+    private func enqueueIndexWork(_ operation: @escaping @Sendable (any StoreIndexing) async -> Void) {
+        let previous = indexWork
+        let indexing = self.indexing
+        indexWork = Task {
+            await previous?.value
+            await operation(indexing)
+        }
+    }
+
+    @discardableResult
+    func stop() -> Task<Void, Never>? {
+        guard !isStopped else { return indexWork }
+        isStopped = true
+        watcher?.stop()
+        watcher = nil
+        media = nil
+        let coordinator = self.coordinator
+        let preparation = self.preparation
+        enqueueIndexWork { indexing in
+            await coordinator?.stop()
+            await preparation?.value
+            await indexing.stop()
+        }
+        return indexWork
+    }
+}
