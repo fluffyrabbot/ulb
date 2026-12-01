@@ -40,21 +40,35 @@ import {
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
   SAVE_KINDS,
+  countSeenBatchRequest,
+  externalReactionOutcomeTitle,
+  externalReactionRequest,
+  isCounting,
+  isHostSettingsRequest,
+  isNotingClipboardOrigin,
+  listReactionsRequest,
+  menuTitle,
+  normalizeCaptureBarConfiguration,
+  normalizeDiscordSaveEmoji,
+  noteCopyRequest,
+  outcomeTitle,
+  recordedSetting,
+  recordingSwitches,
+  requestHostSettings,
+  saveRequestForCandidate,
+  saveRequestForMedia,
+  saveRequestForPage,
+  saveRequestFromMenuClick,
+  sendToHost,
+  setCaptureBarConfigurationRequest,
+  setCountingSeenRequest,
+  setNotingClipboardOriginRequest,
+  setRecordedRequest,
+  setRecordingRequest,
 } from "../BrowserExtension/protocol.js";
 import { dayOf } from "../BrowserExtension/seenCount.js";
 import { MAXIMUM_VIDEO_SIZE } from "../BrowserExtension/xMedia.js";
-import {
-  frame,
-  hostIsBuilt,
-  notBuiltReason,
-  readManifest,
-  removeHostStateFiles,
-  repositoryDirectory,
-  runHost,
-  storedItems,
-  temporaryDirectory,
-  unframe,
-} from "./support.js";
+import { readManifest, repositoryDirectory } from "../TestSupport/index.mjs";
 
 const readRepositoryFile = (...segments) => readFile(path.join(repositoryDirectory, ...segments), "utf8");
 
@@ -65,7 +79,7 @@ const UNREADABLE_ERROR = "The request could not be read.";
  * Asks the host, in a store and setting of its own that are removed afterwards. Each
  * request is sent in one session, in order; returns the replies and what the store holds.
  */
-async function askHost(requests) {
+async function askHost(requests, { frame, removeHostStateFiles, runHost, storedItems, temporaryDirectory, unframe }) {
   const storeDirectory = await temporaryDirectory("contract");
   try {
     const result = await runHost(storeDirectory, Buffer.concat(requests.map(frame)));
@@ -77,6 +91,18 @@ async function askHost(requests) {
     await rm(storeDirectory, { recursive: true, force: true });
     await removeHostStateFiles(storeDirectory);
   }
+}
+
+// Keep the Playwright harness behind the native checks so the fixture suite needs only Node.
+function nativeHostTest(name, check) {
+  test(`native host: ${name}`, async (context) => {
+    const support = await import("./support.js");
+    if (!support.hostIsBuilt) {
+      context.skip(support.notBuiltReason);
+      return;
+    }
+    await check((requests) => askHost(requests, support));
+  });
 }
 
 /** The text of every Swift file under a directory of the repository, each with its path. */
@@ -137,19 +163,132 @@ function swiftRawCases(blockSource) {
   return rawValues;
 }
 
-/** The actions the extension's requests name, as protocol.js writes them. */
-async function extensionActions() {
-  const protocolSource = await readRepositoryFile("BrowserExtension", "protocol.js");
-  return [
-    ...new Set(
-      [...protocolSource.matchAll(/\baction:\s*([^,\n}]+)/g)].flatMap((match) =>
-        [...match[1].matchAll(/"([^"]+)"/g)].map((string) => string[1]),
-      ),
-    ),
-  ].sort();
-}
+const tab = { url: "https://x.com/example", title: "Example page" };
+const page = { pageURL: "https://x.com/example", pageTitle: "Example page" };
+const postURL = "https://x.com/example/status/123";
+const imageURL = "https://pbs.twimg.com/media/example.jpg";
+const media = [{ kind: "image", url: imageURL }];
+const reaction = { externalReaction: "x-like", address: postURL, title: "Example post", words: "Post text" };
+const externalFields = { ...page, externalReaction: "x-like", url: postURL, title: "Example post" };
+const captureBarPatch = { orientation: "vertical", hostRule: { host: "figma.com", policy: null } };
+const counts = [{ day: "2025-01-08", site: "x", seen: 2, given: { "x-like": 1, "x-bookmark": 0 } }];
+const requestCases = [
+  [listReactionsRequest(), { action: "list-reactions" }],
+  [listReactionsRequest("digest"), { action: "list-reactions", knownRevision: "digest" }],
+  [saveRequestForPage(tab, "heart"), { action: "save", reaction: "heart", kind: "page", ...page }],
+  [saveRequestForMedia(tab, "heart", "image", imageURL), {
+    action: "save", reaction: "heart", kind: "image", ...page, url: imageURL,
+  }],
+  [saveRequestFromMenuClick({ selectionText: "Selected text" }, tab, { menuName: "text", reactionId: "heart" }), {
+    action: "save", reaction: "heart", kind: "text", ...page, text: "Selected text",
+  }],
+  [saveRequestForCandidate(tab, "heart", {
+    kind: "post", address: postURL, title: " Example post ", text: "Post text",
+  }, { media }), {
+    action: "save", reaction: "heart", kind: "post", ...page, url: postURL, title: "Example post", text: "Post text", media,
+  }],
+  [externalReactionRequest(tab, { ...reaction, given: true }, media), {
+    action: "record-external-reaction", ...externalFields, media, text: "Post text",
+  }],
+  [externalReactionRequest(tab, { ...reaction, given: false }, media), {
+    action: "withdraw-external-reaction", ...externalFields,
+  }],
+  [setRecordedRequest("x-like", false), {
+    action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
+  }],
+  [setRecordingRequest(false), { action: "set-recording", recorded: false }],
+  [countSeenBatchRequest(counts), {
+    action: "count-seen", counts: [{ day: "2025-01-08", site: "x", seen: 2, given: { "x-like": 1 } }],
+  }],
+  [setCountingSeenRequest(true), { action: "set-counting-seen", counting: true }],
+  [setCaptureBarConfigurationRequest(captureBarPatch), {
+    action: "set-capture-bar-configuration",
+    captureBar: { orientation: "vertical", hostRule: { host: "figma.com", policy: null } },
+  }],
+  [noteCopyRequest(tab, { time: 123, text: "Clipboard contents" }), { action: "note-copy", ...page, time: 123 }],
+  [setNotingClipboardOriginRequest(true), { action: "set-noting-clipboard-origin", noting: true }],
+].map(([actual, expected]) => ({ actual, expected: { version: 2, ...expected } }));
 
-test("the host accepts the extension's protocol version and refuses the versions either side of it", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+const replyFixture = {
+  ok: true,
+  reactions: [{ id: "heart", title: "Heart", symbol: "♥", menuTitle: "♥ Heart" }],
+  state: {
+    revision: "digest",
+    recordedExternalReactions: [],
+    recordsExternalReactions: false,
+    includedExternalReactions: ["x-like"],
+    countsPostsSeen: true,
+    captureBar: { availability: "content-only", enabledTargets: ["media", 42] },
+    notesClipboardOrigin: true,
+    discordSaveEmoji: "e\u0301",
+    discordIncludeDirectMessages: false,
+  },
+};
+
+test("the v2 request builders match the wire fixtures and the Swift action enum", async () => {
+  for (const { actual, expected } of requestCases) {
+    assert.deepEqual(actual, expected, expected.action);
+  }
+  const actions = [...new Set(requestCases.map(({ expected }) => expected.action))].sort();
+  const declaration = await swiftDeclaration(["Sources", "LikeButtonHost"], /\benum Action:\s*String\b/);
+  assert.deepEqual(swiftRawCases(swiftDeclarationBody(declaration)).sort(), actions);
+});
+
+test("v2 replies are read through native transport, settings relay, and outcome readers", async () => {
+  const request = listReactionsRequest();
+  const reply = await sendToHost({ runtime: {
+    async sendNativeMessage(host, message) {
+      assert.equal(host, HOST_NAME);
+      assert.deepEqual(message, request);
+      return replyFixture;
+    },
+  } }, request);
+  assert.deepEqual(reply, replyFixture);
+  assert.equal(menuTitle(reply.reactions[0]), "♥ Heart");
+
+  const patch = setCaptureBarConfigurationRequest(captureBarPatch);
+  assert.equal(isHostSettingsRequest(patch), true);
+  const settings = await requestHostSettings({ runtime: {
+    async sendMessage(message) {
+      assert.deepEqual(message, { type: "host-settings", request: patch });
+      return reply;
+    },
+  } }, patch);
+  assert.deepEqual(settings, replyFixture);
+  const identifiers = EXTERNAL_REACTIONS.map(({ identifier }) => identifier);
+  assert.deepEqual(recordedSetting(settings), Object.fromEntries(identifiers.map((id) => [id, false])));
+  assert.deepEqual(recordingSwitches(settings), {
+    recording: false,
+    included: Object.fromEntries(identifiers.map((id) => [id, id === "x-like"])),
+  });
+  assert.equal(isCounting(settings.state.countsPostsSeen), true);
+  assert.equal(isNotingClipboardOrigin(settings.state.notesClipboardOrigin), true);
+  assert.equal(normalizeDiscordSaveEmoji(settings.state.discordSaveEmoji), "é");
+  assert.deepEqual(normalizeCaptureBarConfiguration(settings.state.captureBar), {
+    ...CAPTURE_BAR_DEFAULTS,
+    availability: "content-only",
+    enabledTargets: ["media", "selection", "posts-and-cards", "links", "blocks"],
+  });
+  assert.equal(outcomeTitle({ ok: true, saved: "image" }, "image"), "Image saved");
+  assert.equal(outcomeTitle({ ok: true, saved: "link" }, "video"), "Saved as a link: the video itself could not be fetched");
+  assert.equal(externalReactionOutcomeTitle({ ok: true, saved: "image" }, { ...reaction, given: true }), "Like on X recorded");
+  assert.equal(externalReactionOutcomeTitle({ ok: true }, { ...reaction, given: true }), "Like on X already on record");
+  assert.equal(externalReactionOutcomeTitle({ ok: true, removed: 1 }, { ...reaction, given: false }), "Like on X withdrawn from the record");
+});
+
+test("malformed reply fixtures are rejected by the v2 readers", async () => {
+  const api = { runtime: { sendNativeMessage: async () => ({ ok: true, reactions: [{ title: "Missing ID" }] }) } };
+  assert.deepEqual(await sendToHost(api, listReactionsRequest()), {
+    ok: false, outcomeUnknown: true, error: "The application sent no usable reply.",
+  });
+  assert.equal(recordedSetting({ ok: true, state: { recordedExternalReactions: "x-like" } }), null);
+  assert.equal(recordingSwitches({ ok: true, state: { recordsExternalReactions: true } }), null);
+  const refusal = { ok: false, error: "The application refused the request." };
+  assert.equal(outcomeTitle(refusal, "image"), refusal.error);
+  assert.equal(externalReactionOutcomeTitle(refusal, { ...reaction, given: true }), refusal.error);
+});
+
+nativeHostTest("the host accepts the extension's protocol version and refuses the versions either side of it", async (askHost) => {
   const { replies } = await askHost([
     { version: PROTOCOL_VERSION, action: "list-reactions" },
     { version: PROTOCOL_VERSION + 1, action: "list-reactions" },
@@ -164,8 +303,8 @@ test("the host accepts the extension's protocol version and refuses the versions
   assert.equal(earlier.error, `Request version ${PROTOCOL_VERSION - 1} is not supported. Update the browser extension.`);
 });
 
-test("the host reads every action the extension sends and every kind of thing it saves", { skip: !hostIsBuilt && notBuiltReason }, async () => {
-  const actions = await extensionActions();
+nativeHostTest("the host reads every action the extension sends and every kind of thing it saves", async (askHost) => {
+  const actions = [...new Set(requestCases.map(({ actual }) => actual.action))].sort();
   const kinds = [...SAVE_KINDS].sort();
   assert.ok(actions.length > 0 && kinds.length > 0);
   // Each request leaves out what its action needs, so nothing is saved or changed:
@@ -181,30 +320,26 @@ test("the host reads every action the extension sends and every kind of thing it
   assert.deepEqual(unread, requests.slice(-2), "only the action and the kind the extension never sends are unreadable");
   assert.deepEqual(items, []);
 
-  // The host declares no action and no kind the extension does not send. A reply
-  // cannot show what the host would read beyond what it is sent, so this is read from
-  // the declarations in the host's source.
+  // A reply cannot show whether the host knows a kind the extension never sends.
   const requestTypes = ["Sources", "LikeButtonHost"];
-  const hostActions = swiftRawCases(swiftDeclarationBody(await swiftDeclaration(requestTypes, /\benum Action:\s*String\b/))).sort();
-  assert.deepEqual(hostActions, actions);
   const hostKinds = swiftRawCases(swiftDeclarationBody(await swiftDeclaration(requestTypes, /\benum Kind:\s*String\b/))).sort();
   assert.deepEqual(hostKinds, kinds);
 });
 
-test("every part of the state in the host's replies is read by the extension", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+nativeHostTest("every part of the state in the host's replies is read by the extension", async (askHost) => {
   const { replies } = await askHost([{ version: PROTOCOL_VERSION, action: "list-reactions" }]);
-  const properties = Object.keys(replies[0].state);
-  assert.ok(properties.includes("revision"));
-  const sources = await Promise.all(
-    ["protocol.js", "background.js", "popup.js", "captureBar.js"].map((name) => readRepositoryFile("BrowserExtension", name)),
+  const { state } = replies[0];
+  const expected = Object.keys(replyFixture.state).filter((key) =>
+    key !== "notesClipboardOrigin" || Object.hasOwn(state, key),
   );
-  const extensionSource = sources.join("\n");
-  for (const property of properties) {
-    assert.ok(extensionSource.includes(property), `the state's ${property} must be read by the extension`);
-  }
+  assert.deepEqual(Object.keys(state).sort(), expected.sort());
+  assert.equal(typeof state.revision, "string");
+  assert.ok(recordedSetting(replies[0]));
+  assert.ok(recordingSwitches(replies[0]));
+  assert.deepEqual(normalizeCaptureBarConfiguration(state.captureBar), state.captureBar);
 });
 
-test("the host records the external reactions the extension knows, each counted on the site the extension names", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+nativeHostTest("the host records the external reactions the extension knows, each counted on the site the extension names", async (askHost) => {
   const identifiers = EXTERNAL_REACTIONS.map((reaction) => reaction.identifier).sort();
   const today = dayOf(new Date());
   const requests = [
@@ -235,7 +370,7 @@ test("the host records the external reactions the extension knows, each counted 
   assert.deepEqual(sites, [...new Set(EXTERNAL_REACTIONS.map((reaction) => reaction.siteIdentifier))].sort());
 });
 
-test("the host keeps as many characters of text as the extension sends", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+nativeHostTest("the host keeps as many characters of text as the extension sends", async (askHost) => {
   const { replies, items } = await askHost([
     { version: PROTOCOL_VERSION, action: "save", reaction: "heart", kind: "text", text: "a".repeat(MAXIMUM_WORDS_LENGTH + 10) },
   ]);
@@ -283,6 +418,13 @@ test("siteScriptCommon.js constants match protocol.js, shared capture bar contra
   assert.equal(common.CAPTURE_BAR_MAXIMUM_CANDIDATES, contract.maximumCandidates);
   assert.equal(common.CAPTURE_BAR_MAXIMUM_HOST_RULES, contract.maximumHostRuleCount);
 
+  assert.equal(normalizeCaptureBarConfiguration, globalThis.universalLikeButtonCommon.normalizeCaptureBarConfiguration);
+  for (const { name, input, overrides } of contract.decodingCases) {
+    const expected = { ...contract.defaults, ...overrides };
+    assert.deepEqual(clone(common.normalizeCaptureBarConfiguration(input)), expected, name);
+    assert.deepEqual(normalizeCaptureBarConfiguration(input), expected, name);
+  }
+
   assert.deepEqual(CAPTURE_BAR_SITE_SCOPES, contract.siteScopes);
   assert.deepEqual(CAPTURE_BAR_AVAILABILITIES, contract.availabilities);
   assert.deepEqual(CAPTURE_BAR_TARGET_FAMILIES, contract.targetFamilies);
@@ -315,6 +457,22 @@ test("siteScriptCommon.js constants match protocol.js, shared capture bar contra
   }
 });
 
+test("host rules sort raw keys before applying the cap and allow overrides until the first excess host", () => {
+  const entries = Array.from({ length: CAPTURE_BAR_MAXIMUM_HOST_RULES - 1 }, (_, index) => [
+    `host-${String(index).padStart(3, "0")}.example`,
+    "included",
+  ]);
+  const expected = Object.fromEntries([...entries, ["z.example", "excluded"]]);
+  const raw = Object.fromEntries([
+    ...entries,
+    ["z.example", "included"],
+    ["z.example.", "excluded"],
+    ["zz.example", "included"],
+    ["\u200bhost-000.example", "excluded"],
+  ].reverse());
+  assert.deepEqual(normalizeCaptureBarConfiguration({ hostRules: raw }).hostRules, expected);
+});
+
 /** The endings after `pinterest.` of the hosts the manifest gives Pinterest's script. */
 async function manifestEndingsOfPinterest() {
   const manifest = await readManifest();
@@ -331,7 +489,7 @@ async function manifestEndingsOfPinterest() {
   ].sort();
 }
 
-test("the host takes a pin on each of the Pinterest hosts the manifest names, and has no other", { skip: !hostIsBuilt && notBuiltReason }, async () => {
+nativeHostTest("the host takes a pin on each of the Pinterest hosts the manifest names, and has no other", async (askHost) => {
   const endings = await manifestEndingsOfPinterest();
   // Withdrawing a reaction never given removes nothing, so asking changes nothing.
   const withdrawal = (ending) => ({

@@ -100,11 +100,7 @@ export function menuTitle(reaction) {
  */
 export const reactionFace = globalThis.universalLikeButtonCommon.reactionFace;
 
-/** Messages sent between `captureBar.js` and the service worker. */
-export const CAPTURE_BAR_REACTIONS_MESSAGE_TYPE = "capture-bar-reactions";
-export const CAPTURE_BAR_SAVE_MESSAGE_TYPE = "capture-bar-save";
-export const CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE = "capture-bar-hide-host";
-export const CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE = "capture-bar-open-keyboard";
+/** The browser command that opens the pointer capture bar from the keyboard. */
 export const OPEN_CAPTURE_BAR_COMMAND = "open-capture-bar";
 export const CAPTURE_BAR_SCRIPTS = Object.freeze([
   "siteScriptCommon.js", "captureDOM.js", "captureText.js", "captureProduct.js", "captureReading.js",
@@ -155,15 +151,35 @@ export function unavailableMenuDefinition(title) {
 
 export const {
   ALL_SITES_ACCESS_KEY,
+  CAPTURE_BAR_AVAILABILITIES,
+  CAPTURE_BAR_AVAILABILITY_PRESETS,
+  CAPTURE_BAR_DEFAULTS,
+  CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS,
+  CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
+  CAPTURE_BAR_HOST_POLICIES,
+  CAPTURE_BAR_MAXIMUM_CANDIDATES,
+  CAPTURE_BAR_MAXIMUM_HOST_RULES,
+  CAPTURE_BAR_MODIFIER_BEHAVIORS,
+  CAPTURE_BAR_OPEN_KEYBOARD_MESSAGE_TYPE,
+  CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
+  CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+  CAPTURE_BAR_SETTING_KEY,
+  CAPTURE_BAR_SITE_SCOPES,
+  CAPTURE_BAR_TARGET_FAMILIES,
   CLIPBOARD_ORIGIN_SETTING_KEY,
+  availabilityForTargets,
   bundledSiteMatches,
+  canonicalCaptureTargets,
   isCheckoutOrPaymentURL,
+  isDefaultExcludedHost,
   isDiscordDirectMessagePage,
   isHostAllowedByCaptureBar,
   isInlineImageAddress,
   isPassiveSiteAllowed,
   isWebAddress,
   matchesPattern,
+  normalizeCaptureBarConfiguration,
+  normalizeHost,
 } = globalThis.universalLikeButtonCommon;
 
 export function listReactionsRequest(knownRevision = undefined) {
@@ -179,122 +195,7 @@ export function listReactionsRequest(knownRevision = undefined) {
  */
 export const ALL_SITES = ["http://*/*", "https://*/*"];
 
-/** Unified `CaptureBarConfiguration` key mirrored in `storage.local` from host replies. */
-export const CAPTURE_BAR_SETTING_KEY = "captureBarConfiguration";
 export const CAPTURE_BAR_SCRIPT_IDENTIFIER = "capture-bar";
-export const CAPTURE_BAR_MAXIMUM_CANDIDATES = 4;
-export const CAPTURE_BAR_MAXIMUM_HOST_RULES = 500;
-
-export const CAPTURE_BAR_SITE_SCOPES = ["all-sites", "integrated-sites-only", "disabled"];
-export const CAPTURE_BAR_AVAILABILITIES = ["everywhere", "content-only", "media-and-selections", "custom"];
-export const CAPTURE_BAR_TARGET_FAMILIES = ["media", "selection", "posts-and-cards", "links", "blocks", "page"];
-export const CAPTURE_BAR_MODIFIER_BEHAVIORS = ["suppress-with-option", "require-option", "always"];
-export const CAPTURE_BAR_HOST_POLICIES = ["excluded", "included"];
-
-export const CAPTURE_BAR_AVAILABILITY_PRESETS = {
-  everywhere: ["media", "selection", "posts-and-cards", "links", "blocks", "page"],
-  "content-only": ["media", "selection", "posts-and-cards", "links", "blocks"],
-  "media-and-selections": ["media", "selection", "links"],
-};
-
-export const CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS = [
-  "canva.com",
-  "docs.google.com",
-  "excalidraw.com",
-  "figma.com",
-  "github.dev",
-  "miro.com",
-  "overleaf.com",
-  "sheets.google.com",
-  "slides.google.com",
-  "vscode.dev",
-  "www.canva.com",
-  "www.figma.com",
-  "www.overleaf.com",
-];
-const DEFAULT_EXCLUDED_HOST_SET = new Set(CAPTURE_BAR_DEFAULT_EXCLUDED_HOSTS);
-
-export const CAPTURE_BAR_DEFAULTS = {
-  siteScope: "all-sites",
-  availability: "everywhere",
-  enabledTargets: [...CAPTURE_BAR_AVAILABILITY_PRESETS.everywhere],
-  orientation: "horizontal",
-  modifierBehavior: "suppress-with-option",
-  hostRules: {},
-};
-
-/** Normalizes a hostname for rule lookup and storage, matching Swift `CaptureBarConfiguration.normalizeHost`. */
-export function normalizeHost(raw) {
-  if (typeof raw !== "string") return null;
-  const host = raw.trim().toLowerCase().replace(/\.+$/, "");
-  if (!host || host.length > 253 || host.startsWith(".") || host.includes("..")) return null;
-  return /^[a-z0-9.-]+$/.test(host) ? host : null;
-}
-
-export function canonicalCaptureTargets(targets) {
-  if (!Array.isArray(targets)) return [...CAPTURE_BAR_DEFAULTS.enabledTargets];
-  const set = new Set(targets.filter((target) => CAPTURE_BAR_TARGET_FAMILIES.includes(target)));
-  return CAPTURE_BAR_TARGET_FAMILIES.filter((target) => set.has(target));
-}
-
-export function availabilityForTargets(targets) {
-  const canonical = canonicalCaptureTargets(targets);
-  for (const [preset, presetTargets] of Object.entries(CAPTURE_BAR_AVAILABILITY_PRESETS)) {
-    if (canonical.length === presetTargets.length && canonical.every((value, index) => value === presetTargets[index])) {
-      return preset;
-    }
-  }
-  return "custom";
-}
-
-export function normalizeCaptureBarConfiguration(raw) {
-  if (!raw || typeof raw !== "object") {
-    return {
-      ...CAPTURE_BAR_DEFAULTS,
-      enabledTargets: [...CAPTURE_BAR_DEFAULTS.enabledTargets],
-      hostRules: {},
-    };
-  }
-  const siteScope = CAPTURE_BAR_SITE_SCOPES.includes(raw.siteScope) ? raw.siteScope : CAPTURE_BAR_DEFAULTS.siteScope;
-  const orientation = raw.orientation === "vertical" || raw.orientation === "horizontal" ? raw.orientation : CAPTURE_BAR_DEFAULTS.orientation;
-  const modifierBehavior = CAPTURE_BAR_MODIFIER_BEHAVIORS.includes(raw.modifierBehavior)
-    ? raw.modifierBehavior
-    : CAPTURE_BAR_DEFAULTS.modifierBehavior;
-
-  let enabledTargets;
-  let availability;
-  if (Array.isArray(raw.enabledTargets)) {
-    enabledTargets = canonicalCaptureTargets(raw.enabledTargets);
-    availability = raw.availability === "custom" ? "custom" : availabilityForTargets(enabledTargets);
-  } else {
-    availability = CAPTURE_BAR_AVAILABILITIES.includes(raw.availability) ? raw.availability : CAPTURE_BAR_DEFAULTS.availability;
-    enabledTargets = [...(CAPTURE_BAR_AVAILABILITY_PRESETS[availability] ?? CAPTURE_BAR_DEFAULTS.enabledTargets)];
-  }
-
-  const hostRules = {};
-  if (raw.hostRules && typeof raw.hostRules === "object") {
-    let count = 0;
-    for (const key of Object.keys(raw.hostRules).sort()) {
-      const policy = raw.hostRules[key];
-      if (!CAPTURE_BAR_HOST_POLICIES.includes(policy)) continue;
-      const normalized = normalizeHost(key);
-      if (!normalized) continue;
-      if (!Object.hasOwn(hostRules, normalized)) {
-        if (count >= CAPTURE_BAR_MAXIMUM_HOST_RULES) break;
-        count += 1;
-      }
-      hostRules[normalized] = policy;
-    }
-  }
-
-  return { siteScope, availability, enabledTargets, orientation, modifierBehavior, hostRules };
-}
-
-/** Whether `rawHost` is in the built-in default exclusion list. */
-export function isDefaultExcludedHost(rawHost) {
-  const host = normalizeHost(rawHost);
-  return host !== null && DEFAULT_EXCLUDED_HOST_SET.has(host);
-}
 
 /** Dynamic content-script registration for the pointer capture bar across non-bundled sites. */
 export function captureBarScript(manifest) {

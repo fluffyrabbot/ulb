@@ -7,6 +7,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const repositoryDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtension");
+
+export async function readManifest() {
+  return JSON.parse(await readFile(path.join(extensionDirectory, "manifest.json"), "utf8"));
+}
 
 /**
  * Whether every test must run (`LIKE_BUTTON_EVERY_TEST_REQUIRED=1`): missing host
@@ -24,12 +29,13 @@ const DEFAULT_CONTENT_TYPES = {
 };
 
 /**
- * Returns the executable path Playwright expects, or falling back to the newest matching
- * build already in Playwright's cache so no download is needed; null when none exists.
+ * Returns the executable path Playwright expects. Local runs may use the newest
+ * matching cached build instead. Returns null when no eligible executable exists.
  */
 export function cachedBrowserExecutable(browserType) {
   const expected = browserType.executablePath();
   if (existsSync(expected)) return expected;
+  if (isEveryTestRequired) return null;
   const match = expected.match(/^(.*[\\/])([a-z]+)-(\d+)([\\/].*)$/);
   if (!match) return null;
   const [, cache, name, , rest] = match;

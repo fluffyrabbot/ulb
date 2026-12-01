@@ -23,7 +23,7 @@ import {
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
 } from "../BrowserExtension/protocol.js";
-import { extensionDirectory } from "./support.js";
+import { extensionDirectory } from "../TestSupport/index.mjs";
 
 async function loadContentShared(chrome = { runtime: { id: "test-extension" } }) {
   const source = await readFile(path.join(extensionDirectory, "siteScriptCommon.js"), "utf8");

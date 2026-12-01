@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "test:extension": "npm --workspace=BrowserExtensionTests test",
+    "test:unit": "npm --workspace=BrowserExtensionTests run test:unit",
     "test:page": "npm --workspace=PageTests test",
     "test": "npm run test:extension && npm run test:page",
     "record-extension-version": "npm --workspace=BrowserExtensionTests run record-extension-version",

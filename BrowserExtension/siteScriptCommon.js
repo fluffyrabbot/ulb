@@ -142,9 +142,15 @@
   /** Normalizes a hostname for host-rule comparison, matching Swift `CaptureBarConfiguration.normalizeHost`. */
   function normalizeHost(raw) {
     if (typeof raw !== "string") return null;
-    const host = raw.trim().toLowerCase().replace(/\.+$/, "");
+    // Foundation's whitespacesAndNewlines also includes U+200B.
+    const host = raw.replace(/^[\p{White_Space}\u200b]+|[\p{White_Space}\u200b]+$/gu, "")
+      .toLowerCase().replace(/\.+$/, "");
     if (!host || host.length > 253 || host.startsWith(".") || host.includes("..")) return null;
-    return /^[a-z0-9.-]+$/.test(host) ? host : null;
+    return /[^a-z0-9.-]/.test(host) ? null : host;
+  }
+
+  function isDefaultExcludedHost(rawHost) {
+    return DEFAULT_EXCLUDED_HOST_SET.has(normalizeHost(rawHost));
   }
 
   /** Deduplicates and orders target families in canonical contract order. */
@@ -167,7 +173,7 @@
 
   /** Normalizes a raw `CaptureBarConfiguration` object with resilient fallbacks. */
   function normalizeCaptureBarConfiguration(raw) {
-    if (!raw || typeof raw !== "object") {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       return {
         ...CAPTURE_BAR_DEFAULTS,
         enabledTargets: [...CAPTURE_BAR_DEFAULTS.enabledTargets],
@@ -180,10 +186,12 @@
       ? raw.modifierBehavior
       : CAPTURE_BAR_DEFAULTS.modifierBehavior;
 
+    const rawTargets = raw.enabledTargets;
     let enabledTargets;
     let availability;
-    if (Array.isArray(raw.enabledTargets)) {
-      enabledTargets = canonicalCaptureTargets(raw.enabledTargets);
+    // Swift decodes the entire array as [String] before dropping unknown families.
+    if (Array.isArray(rawTargets) && [...rawTargets].every((target) => typeof target === "string")) {
+      enabledTargets = canonicalCaptureTargets(rawTargets);
       availability = raw.availability === "custom" ? "custom" : availabilityForTargets(enabledTargets);
     } else {
       availability = CAPTURE_BAR_AVAILABILITIES.includes(raw.availability) ? raw.availability : CAPTURE_BAR_DEFAULTS.availability;
@@ -191,10 +199,19 @@
     }
 
     const hostRules = {};
-    if (raw.hostRules && typeof raw.hostRules === "object") {
+    const rawHostRules = raw.hostRules;
+    // Swift likewise decodes the entire dictionary as [String: String].
+    if (rawHostRules && typeof rawHostRules === "object" && !Array.isArray(rawHostRules) &&
+        Object.values(rawHostRules).every((policy) => typeof policy === "string")) {
       let count = 0;
-      for (const key of Object.keys(raw.hostRules).sort()) {
-        const policy = raw.hostRules[key];
+      // Swift compares strings in canonical Unicode order.
+      const keys = Object.keys(rawHostRules).sort((left, right) => {
+        const first = left.normalize("NFC");
+        const second = right.normalize("NFC");
+        return first < second ? -1 : first > second ? 1 : 0;
+      });
+      for (const key of keys) {
+        const policy = rawHostRules[key];
         if (!CAPTURE_BAR_HOST_POLICIES.includes(policy)) continue;
         const normalized = normalizeHost(key);
         if (!normalized) continue;
@@ -487,6 +504,7 @@
     withoutQuery,
     matchingElements,
     normalizeHost,
+    isDefaultExcludedHost,
     normalizeDiscordSaveEmoji,
     canonicalCaptureTargets,
     availabilityForTargets,

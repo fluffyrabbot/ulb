@@ -80,5 +80,88 @@
     "orientation": "horizontal",
     "modifierBehavior": "suppress-with-option",
     "hostRules": {}
-  }
+  },
+  "decodingCases": [
+    {
+      "name": "invalid enum values use defaults",
+      "input": {
+        "siteScope": "all",
+        "availability": "toString",
+        "orientation": 1,
+        "modifierBehavior": ["always"]
+      },
+      "overrides": {}
+    },
+    {
+      "name": "mixed targets fall back to the selected preset",
+      "input": { "availability": "content-only", "enabledTargets": ["media", 42] },
+      "overrides": {
+        "availability": "content-only",
+        "enabledTargets": ["media", "selection", "posts-and-cards", "links", "blocks"]
+      }
+    },
+    {
+      "name": "non-array targets fall back to everywhere when availability is invalid",
+      "input": { "availability": false, "enabledTargets": "media" },
+      "overrides": {}
+    },
+    {
+      "name": "custom without a decodable target list retains custom with all targets",
+      "input": { "availability": "custom", "enabledTargets": null },
+      "overrides": { "availability": "custom" }
+    },
+    {
+      "name": "decoded targets determine the preset regardless of the named preset",
+      "input": {
+        "siteScope": "integrated-sites-only",
+        "availability": "everywhere",
+        "enabledTargets": ["links", "selection", "media", "unknown", "links"],
+        "orientation": "vertical",
+        "modifierBehavior": "require-option"
+      },
+      "overrides": {
+        "siteScope": "integrated-sites-only",
+        "availability": "media-and-selections",
+        "enabledTargets": ["media", "selection", "links"],
+        "orientation": "vertical",
+        "modifierBehavior": "require-option"
+      }
+    },
+    {
+      "name": "explicit custom survives a list matching a named preset",
+      "input": { "availability": "custom", "enabledTargets": ["links", "media", "selection"] },
+      "overrides": { "availability": "custom", "enabledTargets": ["media", "selection", "links"] }
+    },
+    {
+      "name": "unknown string targets are dropped without falling back",
+      "input": { "availability": "everywhere", "enabledTargets": ["unknown"] },
+      "overrides": { "availability": "custom", "enabledTargets": [] }
+    },
+    {
+      "name": "host rules discard invalid hosts and unknown string policies",
+      "input": {
+        "hostRules": {
+          " FIGMA.COM.. ": "excluded",
+          "figma.com": "included",
+          "https://example.com": "excluded",
+          ".example.com": "excluded",
+          "example..com": "included",
+          "unknown.example": "allow",
+          "\u0085Example.org.\u200b": "excluded",
+          "\ufeffexample.net": "included"
+        }
+      },
+      "overrides": { "hostRules": { "figma.com": "included", "example.org": "excluded" } }
+    },
+    {
+      "name": "one non-string host policy invalidates the entire dictionary",
+      "input": { "hostRules": { "figma.com": "included", "example.org": null } },
+      "overrides": {}
+    },
+    {
+      "name": "a host policy array is not a dictionary",
+      "input": { "hostRules": ["included"] },
+      "overrides": {}
+    }
+  ]
 }

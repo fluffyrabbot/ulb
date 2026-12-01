@@ -59,7 +59,7 @@ import {
   sendToHost,
   HOST_TIMEOUT_MESSAGE,
 } from "../BrowserExtension/protocol.js";
-import { readManifest } from "./support.js";
+import { readManifest } from "../TestSupport/index.mjs";
 
 const tab = { id: 7, url: "https://example.com/gallery", title: "Cats" };
 const page = { pageURL: "https://example.com/gallery", pageTitle: "Cats" };

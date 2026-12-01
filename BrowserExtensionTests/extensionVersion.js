@@ -8,7 +8,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { extensionDirectory } from "./support.js";
+import { extensionDirectory } from "../TestSupport/index.mjs";
 
 export const recordFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "extension-version.json");
 export const RECORD_COMMAND = "npm --prefix BrowserExtensionTests run record-extension-version";

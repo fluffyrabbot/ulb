@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "test:unit": "node --test --test-skip-pattern=\"^native host:\" contract.test.js protocol.test.js siteScriptCommon.test.js hostClient.test.js seenCount.test.js",
     "record-extension-version": "node recordExtensionVersion.js",
     "package-extension": "node ../Scripts/package-extension.mjs"
   },
