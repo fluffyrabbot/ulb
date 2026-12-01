@@ -10,10 +10,12 @@ import Darwin
 import Glibc
 #elseif canImport(Musl)
 import Musl
+#elseif os(Windows)
+import CWindowsSystem
 #endif
 
 /// Thread-safe, stat-validated cache of parsed item snapshot entries and external-reaction
-/// subject keys, optionally persisted to a strictly disposable cache file outside the store.
+/// subject keys, optionally persisted to strictly disposable cache segments outside the store.
 ///
 /// Entries are keyed by `(reactionID, folderName, fileName)` and validated against POSIX
 /// `lstat` metadata (`deviceID`, `inode`, `fileSize`, `mtimeNs`, `ctimeNs`) plus `isDataless`.
@@ -76,8 +78,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             self.ctimeNs = ctimeNs
         }
 
-        /// Computes a POSIX `lstat` fingerprint for `url`, or returns `nil` if unavailable
-        /// (including on Windows, where the cache is bypassed cleanly).
+        /// Reads file identity and change metadata without following a symbolic link or reparse point.
         package static func of(_ url: URL) -> FileFingerprint? {
             FileStat.of(url)?.fingerprint
         }
@@ -97,6 +98,21 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                 guard let path else { return nil }
                 return of(cPath: path)
             }
+            #elseif os(Windows)
+            var info = windows_file_fingerprint_info()
+            guard url.withWindowsPath({ windows_file_fingerprint($0, &info) }) == 0 else { return nil }
+            return FileStat(
+                fingerprint: FileFingerprint(
+                    deviceID: Int64(info.volume_serial),
+                    inode: Int64(bitPattern: info.file_index),
+                    fileSize: info.file_size,
+                    mtimeNs: info.last_write_ns,
+                    ctimeNs: info.change_ns
+                ),
+                isDirectory: info.is_directory != 0,
+                isHidden: info.is_hidden != 0,
+                hasDatalessFlag: info.is_offline != 0
+            )
             #else
             return nil
             #endif
@@ -199,20 +215,34 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         var fileNamesBySubjectKey: [String: Set<String>]
         var fileNamesByBlueskyRkey: [String: Set<String>]
 
-        init(entriesByFileName: [String: ExternalFileEntry]) {
-            self.entriesByFileName = entriesByFileName
-            var byKey: [String: Set<String>] = [:]
-            var byRkey: [String: Set<String>] = [:]
-            byKey.reserveCapacity(entriesByFileName.count)
-            for (fileName, entry) in entriesByFileName {
-                guard let key = entry.subjectKey else { continue }
-                byKey[key, default: []].insert(fileName)
-                if let rkey = Self.blueskyRkey(of: key) {
-                    byRkey[rkey, default: []].insert(fileName)
+        init(entriesByFileName: [String: ExternalFileEntry] = [:]) {
+            self.entriesByFileName = [:]
+            self.fileNamesBySubjectKey = [:]
+            self.fileNamesByBlueskyRkey = [:]
+            for (name, entry) in entriesByFileName {
+                update(entry, named: name)
+            }
+        }
+
+        mutating func update(_ entry: ExternalFileEntry?, named name: String) {
+            let oldKey = entriesByFileName[name]?.subjectKey
+            entriesByFileName[name] = entry
+            let newKey = entry?.subjectKey
+            guard oldKey != newKey else { return }
+            if let oldKey {
+                fileNamesBySubjectKey[oldKey]?.remove(name)
+                if fileNamesBySubjectKey[oldKey]?.isEmpty == true { fileNamesBySubjectKey[oldKey] = nil }
+                if let rkey = Self.blueskyRkey(of: oldKey) {
+                    fileNamesByBlueskyRkey[rkey]?.remove(name)
+                    if fileNamesByBlueskyRkey[rkey]?.isEmpty == true { fileNamesByBlueskyRkey[rkey] = nil }
                 }
             }
-            self.fileNamesBySubjectKey = byKey
-            self.fileNamesByBlueskyRkey = byRkey
+            if let newKey {
+                fileNamesBySubjectKey[newKey, default: []].insert(name)
+                if let rkey = Self.blueskyRkey(of: newKey) {
+                    fileNamesByBlueskyRkey[rkey, default: []].insert(name)
+                }
+            }
         }
 
         func matchingFileNames(for subjectKey: String, external: ExternalReaction) -> [String] {
@@ -240,17 +270,19 @@ package final class SnapshotEntryCache: @unchecked Sendable {
 
     private let lock = NSLock()
     private let persistenceQueue = DispatchQueue(label: "com.memorysynchub.universal-like-button.catalog-cache", qos: .utility)
-    private let cacheFile: URL?
+    private let cacheDirectory: URL?
     private let storePath: String?
     private var didAttemptDiskLoad = false
     private var revision: UInt64 = 0
     private var entries: [Key: Entry] = [:]
-    private var externalRevision: UInt64 = 0
+    private var externalRevisions: [ExternalFolderKey: UInt64] = [:]
     private var externalFolders: [ExternalFolderKey: ExternalFolderIndex] = [:]
     private var persistenceScheduled = false
+    private var keysBySegment: [Int: Set<Key>] = [:]
+    private var dirtySegments: Set<Int> = []
 
-    package init(cacheFile: URL? = nil, storePath: String? = nil) {
-        self.cacheFile = cacheFile
+    package init(cacheDirectory: URL? = nil, storePath: String? = nil) {
+        self.cacheDirectory = cacheDirectory
         self.storePath = storePath
     }
 
@@ -280,10 +312,18 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         lock.withLock {
             guard revision == previous else { return }
             revision &+= 1
-            entries = updatedEntries
-            if changed {
+            if changed, cacheDirectory != nil {
+                for (key, entry) in updatedEntries {
+                    if let old = entries[key], old.fingerprint == entry.fingerprint,
+                       old.isDataless == entry.isDataless { continue }
+                    updateSegmentKeyLocked(key, external: false, present: true)
+                }
+                for key in entries.keys where updatedEntries[key] == nil {
+                    updateSegmentKeyLocked(key, external: false, present: false)
+                }
                 schedulePersistLocked()
             }
+            entries = updatedEntries
         }
     }
 
@@ -291,75 +331,69 @@ package final class SnapshotEntryCache: @unchecked Sendable {
     package func externalEntries(for folderKey: ExternalFolderKey) -> (UInt64, [String: ExternalFileEntry]) {
         lock.withLock {
             loadFromDiskLockedIfNeeded()
-            return (externalRevision, externalFolders[folderKey]?.entriesByFileName ?? [:])
+            let revision = externalRevisions[folderKey, default: 0]
+            externalRevisions[folderKey] = revision
+            return (revision, externalFolders[folderKey]?.entriesByFileName ?? [:])
         }
     }
 
-    /// Replaces the cached external-reaction index for `folderKey`, returning the file names
-    /// matching `subjectKey` in `O(1)` lookup time.
-    package func replaceExternalEntries(
-        for folderKey: ExternalFolderKey,
-        with updated: [String: ExternalFileEntry],
-        from previous: UInt64,
-        changed: Bool,
-        matching subjectKey: String? = nil,
-        external: ExternalReaction? = nil
+    /// Commits reconciliation deltas. A concurrent mutation requires a fresh scan.
+    func reconcileExternalEntries(
+        for folder: ExternalFolderKey,
+        updates: [String: ExternalFileEntry],
+        removals: [String],
+        from previous: UInt64
+    ) -> Bool {
+        lock.withLock {
+            guard externalRevisions[folder, default: 0] == previous else { return false }
+            guard !updates.isEmpty || !removals.isEmpty else { return true }
+            for (name, entry) in updates {
+                updateExternalEntryLocked(entry, named: name, in: folder)
+            }
+            for name in removals {
+                updateExternalEntryLocked(nil, named: name, in: folder)
+            }
+            externalRevisions[folder, default: 0] &+= 1
+            schedulePersistLocked()
+            return true
+        }
+    }
+
+    func matchingExternalFileNames(
+        in folder: ExternalFolderKey, subjectKey: String, external: ExternalReaction
     ) -> [String] {
         lock.withLock {
-            let index: ExternalFolderIndex
-            if externalRevision == previous {
-                externalRevision &+= 1
-                if changed || externalFolders[folderKey] == nil {
-                    index = ExternalFolderIndex(entriesByFileName: updated)
-                    externalFolders[folderKey] = index
-                } else {
-                    index = externalFolders[folderKey]!
-                }
-                if changed {
-                    schedulePersistLocked()
-                }
-            } else {
-                index = ExternalFolderIndex(entriesByFileName: updated)
-            }
-            if let subjectKey, let external {
-                return index.matchingFileNames(for: subjectKey, external: external)
-            }
-            return []
+            externalFolders[folder]?.matchingFileNames(for: subjectKey, external: external) ?? []
         }
     }
 
-    /// Inserts or updates a single external-reaction entry after writing a new file.
-    package func recordExternalEntry(
-        _ entry: ExternalFileEntry,
-        fileName: String,
-        in folderKey: ExternalFolderKey
-    ) {
+    func recordExternalEntry(_ entry: ExternalFileEntry, fileName: String, in folder: ExternalFolderKey) {
         lock.withLock {
             loadFromDiskLockedIfNeeded()
-            externalRevision &+= 1
-            var byFile = externalFolders[folderKey]?.entriesByFileName ?? [:]
-            byFile[fileName] = entry
-            externalFolders[folderKey] = ExternalFolderIndex(entriesByFileName: byFile)
+            updateExternalEntryLocked(entry, named: fileName, in: folder)
+            externalRevisions[folder, default: 0] &+= 1
             schedulePersistLocked()
         }
     }
 
-    /// Removes withdrawn external-reaction file names from the cached index.
-    package func removeExternalEntries(fileNames: [String], in folderKey: ExternalFolderKey) {
+    func removeExternalEntries(fileNames: [String], in folder: ExternalFolderKey) {
         guard !fileNames.isEmpty else { return }
         lock.withLock {
             loadFromDiskLockedIfNeeded()
-            guard var byFile = externalFolders[folderKey]?.entriesByFileName else { return }
-            var removedAny = false
-            for fileName in fileNames {
-                if byFile.removeValue(forKey: fileName) != nil {
-                    removedAny = true
-                }
+            for name in fileNames {
+                updateExternalEntryLocked(nil, named: name, in: folder)
             }
-            guard removedAny else { return }
-            externalRevision &+= 1
-            externalFolders[folderKey] = ExternalFolderIndex(entriesByFileName: byFile)
+            externalRevisions[folder, default: 0] &+= 1
             schedulePersistLocked()
+        }
+    }
+
+    private func updateExternalEntryLocked(_ entry: ExternalFileEntry?, named name: String, in folder: ExternalFolderKey) {
+        guard externalFolders[folder]?.entriesByFileName[name] != entry else { return }
+        externalFolders[folder, default: ExternalFolderIndex()].update(entry, named: name)
+        if cacheDirectory != nil {
+            let key = Key(reactionID: folder.reactionID, folderName: folder.folderName, fileName: name)
+            updateSegmentKeyLocked(key, external: true, present: entry != nil)
         }
     }
 
@@ -369,40 +403,74 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             didAttemptDiskLoad = true
             revision &+= 1
             entries.removeAll()
-            externalRevision &+= 1
+            for folder in Array(externalRevisions.keys) { externalRevisions[folder, default: 0] &+= 1 }
             externalFolders.removeAll()
+            dirtySegments.formUnion(keysBySegment.keys)
+            keysBySegment.removeAll()
+            schedulePersistLocked()
         }
+    }
+
+    private func updateSegmentKeyLocked(_ key: Key, external: Bool, present: Bool) {
+        let number = StoreCatalogCache.segment(for: key, external: external)
+        if present {
+            keysBySegment[number, default: []].insert(key)
+        } else {
+            keysBySegment[number]?.remove(key)
+            if keysBySegment[number]?.isEmpty == true { keysBySegment[number] = nil }
+        }
+        dirtySegments.insert(number)
     }
 
     private func schedulePersistLocked() {
-        guard cacheFile != nil, storePath != nil, !persistenceScheduled else { return }
+        guard cacheDirectory != nil, storePath != nil, !dirtySegments.isEmpty, !persistenceScheduled else { return }
         persistenceScheduled = true
-        persistenceQueue.async {
-            self.writeLatestSnapshot()
-        }
+        persistenceQueue.async { self.writeDirtySegments() }
     }
 
-    private func writeLatestSnapshot() {
-        let snapshot: ([Key: Entry], [ExternalFolderKey: [String: ExternalFileEntry]], URL, String)? = lock.withLock {
+    private func writeDirtySegments() {
+        guard let cacheDirectory, let storePath else { return }
+        let segments = lock.withLock {
             persistenceScheduled = false
-            guard let cacheFile, let storePath else { return nil }
-            return (entries, externalFolders.mapValues(\.entriesByFileName), cacheFile, storePath)
+            let segments = dirtySegments.sorted()
+            dirtySegments.removeAll(keepingCapacity: true)
+            return segments
         }
-        guard let (entriesSnapshot, externalSnapshot, cacheFile, storePath) = snapshot else { return }
-        StoreCatalogCache.save(
-            entries: entriesSnapshot,
-            externalEntries: externalSnapshot,
-            storePath: storePath,
-            to: cacheFile
-        )
+        for number in segments {
+            let segment = lock.withLock {
+                var segment = StoreCatalogCache.Segment()
+                for key in keysBySegment[number] ?? [] {
+                    if number < StoreCatalogCache.itemSegmentCount {
+                        segment.entries[key] = entries[key]
+                    } else {
+                        let folder = ExternalFolderKey(reactionID: key.reactionID, folderName: key.folderName)
+                        if let entry = externalFolders[folder]?.entriesByFileName[key.fileName] {
+                            segment.externalEntries[folder, default: [:]][key.fileName] = entry
+                        }
+                    }
+                }
+                return segment
+            }
+            StoreCatalogCache.saveSegment(segment, number: number, storePath: storePath, in: cacheDirectory)
+        }
     }
 
     private func loadFromDiskLockedIfNeeded() {
         guard !didAttemptDiskLoad else { return }
         didAttemptDiskLoad = true
-        guard let cacheFile, let storePath else { return }
-        guard let loaded = StoreCatalogCache.load(from: cacheFile, expectedStorePath: storePath) else { return }
+        guard let cacheDirectory, let storePath,
+              let loaded = StoreCatalogCache.load(from: cacheDirectory, expectedStorePath: storePath)
+        else { return }
         entries = loaded.entries
         externalFolders = loaded.externalEntries.mapValues(ExternalFolderIndex.init(entriesByFileName:))
+        for key in entries.keys {
+            keysBySegment[StoreCatalogCache.segment(for: key), default: []].insert(key)
+        }
+        for (folder, byName) in loaded.externalEntries {
+            for name in byName.keys {
+                let key = Key(reactionID: folder.reactionID, folderName: folder.folderName, fileName: name)
+                keysBySegment[StoreCatalogCache.segment(for: key, external: true), default: []].insert(key)
+            }
+        }
     }
 }

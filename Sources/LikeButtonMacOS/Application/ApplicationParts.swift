@@ -63,8 +63,7 @@ final class ApplicationParts {
         self.capabilities = capabilities
 
         let store = ItemStore(
-            rootDirectory: storeDirectory,
-            catalogCacheFile: StoreCatalogCache.defaultFile(for: storeDirectory)
+            rootDirectory: storeDirectory
         )
         self.store = store
         Self.prepare(store)
@@ -178,8 +177,7 @@ final class ApplicationParts {
         }
 
         let nextStore = ItemStore(
-            rootDirectory: directory,
-            catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+            rootDirectory: directory
         )
         store = nextStore
         Self.prepare(nextStore)

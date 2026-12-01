@@ -106,41 +106,21 @@ package struct ExternalReactionLedger: Sendable {
         }
     }
 
-    /// Saves an external reaction entry into an already-ensured `reaction` folder while
-    /// maintaining `knownKeys` in `O(1)` per entry during batch archive imports.
+    /// Called under the store lock after reconciling this reaction folder for the batch.
     func recordInBatch(
         _ external: ExternalReaction,
         in reaction: Reaction,
-        knownKeys: inout Set<String>,
         givenTo subject: ExternalReaction.Subject,
         title: String? = nil,
         copies: [ExternalReaction.Copy] = [],
-        method: Provenance.Method = .archiveImport,
         date: Date = Date()
     ) throws -> [Item] {
-        let alreadyPresent = knownKeys.contains(subject.key)
-            || (external.site == .bluesky && knownKeys.contains { external.matchesSubjectKey($0, subject.key) })
-        guard !alreadyPresent else { return [] }
         let captures = Self.captures(givenTo: subject, title: title, pageURL: nil, pageTitle: nil, copies: copies)
-        let saved = try items.withStagedCaptures(
-            captures, method: method, externalReaction: external, application: nil, date: date
+        return try items.withStagedCaptures(
+            captures, method: .archiveImport, externalReaction: external, application: nil, date: date
         ) { staged in
             try publish(staged, in: reaction, subject: subject)
         }
-        knownKeys.insert(subject.key)
-        return saved
-    }
-
-    func subjectKeys(in reaction: Reaction, of external: ExternalReaction) -> Set<String> {
-        let reconciled = reconcileEntries(under: reaction, of: external)
-        var keys = Set<String>()
-        keys.reserveCapacity(reconciled.count)
-        for entry in reconciled.values {
-            if let key = entry.subjectKey {
-                keys.insert(key)
-            }
-        }
-        return keys
     }
 
     private static func captures(
@@ -160,7 +140,8 @@ package struct ExternalReactionLedger: Sendable {
             let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
             for file in files {
                 if let stat = SnapshotEntryCache.FileStat.of(file) {
-                    let dataless = usesDefaultDatalessCheck ? stat.hasDatalessFlag : isFileDataless(file)
+                    let dataless = usesDefaultDatalessCheck && !FileAvailability.isUbiquitous(rootDirectory)
+                        ? stat.hasDatalessFlag : isFileDataless(file)
                     snapshotCache.recordExternalEntry(
                         SnapshotEntryCache.ExternalFileEntry(
                             fingerprint: stat.fingerprint,
@@ -206,201 +187,84 @@ package struct ExternalReactionLedger: Sendable {
 
     func files(under reaction: Reaction, recording subject: ExternalReaction.Subject, of external: ExternalReaction) -> [URL] {
         let folder = reactions.folder(of: reaction)
-        let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
-        let (revision, cached) = snapshotCache.externalEntries(for: folderKey)
-
-        #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
-        if !FileAvailability.isUbiquitous(rootDirectory) {
-            let folderPath = folder.path(percentEncoded: false)
-            guard (try? VerifiedPath.ensureDirectory(folder)) != nil,
-                  let names = try? FileManager.default.contentsOfDirectory(atPath: folderPath)
-            else { return [] }
-            let prefix = folderPath.hasSuffix("/") ? folderPath : "\(folderPath)/"
-            var updated: [String: SnapshotEntryCache.ExternalFileEntry] = [:]
-            updated.reserveCapacity(names.count)
-            var didChange = false
-
-            for name in names {
-                guard !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
-                let fullPath = prefix + name
-                guard let fileStat = SnapshotEntryCache.FileStat.of(path: fullPath), !fileStat.isHidden else {
-                    continue
-                }
-                let fileURLIfNeeded: URL?
-                let isDataless: Bool
-                if usesDefaultDatalessCheck {
-                    fileURLIfNeeded = nil
-                    isDataless = fileStat.hasDatalessFlag
-                } else {
-                    let url = folder.appending(path: name, directoryHint: fileStat.isDirectory ? .isDirectory : .notDirectory)
-                    fileURLIfNeeded = url
-                    isDataless = isFileDataless(url)
-                }
-
-                if let existing = cached[name],
-                   existing.fingerprint == fileStat.fingerprint,
-                   existing.isDataless == isDataless
-                {
-                    updated[name] = existing
-                    continue
-                }
-
-                didChange = true
-                let fileURL = fileURLIfNeeded
-                    ?? folder.appending(path: name, directoryHint: fileStat.isDirectory ? .isDirectory : .notDirectory)
-                let key = subjectKey(of: fileURL, isDataless: isDataless, for: external)
-                updated[name] = SnapshotEntryCache.ExternalFileEntry(
-                    fingerprint: fileStat.fingerprint,
-                    isDataless: isDataless,
-                    subjectKey: key
-                )
-            }
-            if updated.count != cached.count { didChange = true }
-            let matchedNames = snapshotCache.replaceExternalEntries(
-                for: folderKey,
-                with: updated,
-                from: revision,
-                changed: didChange,
-                matching: subject.key,
-                external: external
-            )
-            return matchedNames.map { folder.appending(path: $0) }
-        }
-        #endif
-
-        // Ubiquitous (iCloud Drive) and Windows path: use FileFingerprint caching where available.
-        let fileURLs = items.itemFiles(of: reaction)
-        var updated: [String: SnapshotEntryCache.ExternalFileEntry] = [:]
-        updated.reserveCapacity(fileURLs.count)
-        var matched: [URL] = []
-        var didChange = false
-
-        for file in fileURLs {
-            let name = file.lastPathComponent
-            let dataless = isFileDataless(file)
-            if let fingerprint = SnapshotEntryCache.FileFingerprint.of(file) {
-                if let existing = cached[name],
-                   existing.fingerprint == fingerprint,
-                   existing.isDataless == dataless
-                {
-                    updated[name] = existing
-                    if let key = existing.subjectKey, external.matchesSubjectKey(key, subject.key) {
-                        matched.append(file)
-                    }
-                    continue
-                }
-                didChange = true
-                let key = subjectKey(of: file, isDataless: dataless, for: external)
-                updated[name] = SnapshotEntryCache.ExternalFileEntry(
-                    fingerprint: fingerprint,
-                    isDataless: dataless,
-                    subjectKey: key
-                )
-                if let key, external.matchesSubjectKey(key, subject.key) {
-                    matched.append(file)
-                }
-            } else if let key = subjectKey(of: file, isDataless: dataless, for: external),
-                      external.matchesSubjectKey(key, subject.key)
-            {
-                matched.append(file)
-            }
-        }
-        if !updated.isEmpty || !cached.isEmpty {
-            if updated.count != cached.count { didChange = true }
-            _ = snapshotCache.replaceExternalEntries(
-                for: folderKey,
-                with: updated,
-                from: revision,
-                changed: didChange
-            )
-        }
-        return matched
+        let uncached = reconcile(under: reaction, of: external)
+        let cachedNames = matchingFileNames(in: reaction, subject: subject, external: external)
+        return (cachedNames + uncached.compactMap { name, key in
+            external.matchesSubjectKey(key, subject.key) ? name : nil
+        }).map { folder.appending(path: $0) }
     }
 
-    private func reconcileEntries(
-        under reaction: Reaction,
-        of external: ExternalReaction
-    ) -> [String: SnapshotEntryCache.ExternalFileEntry] {
+    func matchingFileNames(
+        in reaction: Reaction, subject: ExternalReaction.Subject, external: ExternalReaction
+    ) -> [String] {
+        snapshotCache.matchingExternalFileNames(
+            in: .init(reactionID: reaction.id, folderName: reaction.folderName),
+            subjectKey: subject.key, external: external
+        )
+    }
+
+    /// Returns matching information for files that could not be fingerprinted and cannot be cached.
+    func reconcile(under reaction: Reaction, of external: ExternalReaction) -> [String: String] {
         let folder = reactions.folder(of: reaction)
         let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
-        let (revision, cached) = snapshotCache.externalEntries(for: folderKey)
+        while true {
+            let (revision, cached) = snapshotCache.externalEntries(for: folderKey)
+            let changes = scan(folder: folder, reaction: reaction, external: external, cached: cached)
+            if snapshotCache.reconcileExternalEntries(
+                for: folderKey, updates: changes.updates, removals: changes.removals, from: revision
+            ) {
+                return changes.uncached
+            }
+        }
+    }
+
+    private func scan(
+        folder: URL, reaction: Reaction, external: ExternalReaction,
+        cached: [String: SnapshotEntryCache.ExternalFileEntry]
+    ) -> (updates: [String: SnapshotEntryCache.ExternalFileEntry], removals: [String], uncached: [String: String]) {
+        var seen: Set<String> = []
+        seen.reserveCapacity(cached.count)
+        var updates: [String: SnapshotEntryCache.ExternalFileEntry] = [:]
+        var uncached: [String: String] = [:]
+
+        func inspect(
+            _ name: String, stat: SnapshotEntryCache.FileStat?, file: @autoclosure () -> URL,
+            useStatDataless: Bool
+        ) {
+            if let stat {
+                let dataless = useStatDataless ? stat.hasDatalessFlag : (stat.hasDatalessFlag || isFileDataless(file()))
+                seen.insert(name)
+                if let existing = cached[name], existing.fingerprint == stat.fingerprint,
+                   existing.isDataless == dataless { return }
+                updates[name] = .init(
+                    fingerprint: stat.fingerprint, isDataless: dataless,
+                    subjectKey: subjectKey(of: file(), isDataless: dataless, for: external)
+                )
+            } else {
+                let url = file()
+                uncached[name] = subjectKey(of: url, isDataless: isFileDataless(url), for: external)
+            }
+        }
 
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         if !FileAvailability.isUbiquitous(rootDirectory) {
-            let folderPath = folder.path(percentEncoded: false)
-            guard (try? VerifiedPath.ensureDirectory(folder)) != nil,
-                  let names = try? FileManager.default.contentsOfDirectory(atPath: folderPath)
-            else { return [:] }
-            let prefix = folderPath.hasSuffix("/") ? folderPath : "\(folderPath)/"
-            var updated: [String: SnapshotEntryCache.ExternalFileEntry] = [:]
-            updated.reserveCapacity(names.count)
-            var didChange = false
-
-            for name in names {
-                guard !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
-                let fullPath = prefix + name
-                guard let fileStat = SnapshotEntryCache.FileStat.of(path: fullPath), !fileStat.isHidden else {
-                    continue
+            let path = folder.nativePath
+            if (try? VerifiedPath.ensureDirectory(folder)) != nil,
+               let names = try? FileManager.default.contentsOfDirectory(atPath: path)
+            {
+                let prefix = path.hasSuffix("/") ? path : path + "/"
+                for name in names where !name.hasPrefix(".") && VerifiedPath.isComponent(name) {
+                    guard let stat = SnapshotEntryCache.FileStat.of(path: prefix + name), !stat.isHidden else { continue }
+                    inspect(name, stat: stat, file: folder.appending(path: name), useStatDataless: usesDefaultDatalessCheck)
                 }
-                let fileURLIfNeeded: URL?
-                let isDataless: Bool
-                if usesDefaultDatalessCheck {
-                    fileURLIfNeeded = nil
-                    isDataless = fileStat.hasDatalessFlag
-                } else {
-                    let url = folder.appending(path: name, directoryHint: fileStat.isDirectory ? .isDirectory : .notDirectory)
-                    fileURLIfNeeded = url
-                    isDataless = isFileDataless(url)
-                }
-
-                if let existing = cached[name],
-                   existing.fingerprint == fileStat.fingerprint,
-                   existing.isDataless == isDataless
-                {
-                    updated[name] = existing
-                    continue
-                }
-                didChange = true
-                let fileURL = fileURLIfNeeded
-                    ?? folder.appending(path: name, directoryHint: fileStat.isDirectory ? .isDirectory : .notDirectory)
-                let key = subjectKey(of: fileURL, isDataless: isDataless, for: external)
-                updated[name] = SnapshotEntryCache.ExternalFileEntry(
-                    fingerprint: fileStat.fingerprint,
-                    isDataless: isDataless,
-                    subjectKey: key
-                )
             }
-            if updated.count != cached.count { didChange = true }
-            _ = snapshotCache.replaceExternalEntries(
-                for: folderKey,
-                with: updated,
-                from: revision,
-                changed: didChange
-            )
-            return updated
+            return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
         }
         #endif
-
-        var result: [String: SnapshotEntryCache.ExternalFileEntry] = [:]
-        let placeholderFingerprint = SnapshotEntryCache.FileFingerprint(deviceID: 0, inode: 0, fileSize: 0, mtimeNs: 0, ctimeNs: 0)
         for file in items.itemFiles(of: reaction) {
-            let dataless = isFileDataless(file)
-            let fingerprint = SnapshotEntryCache.FileFingerprint.of(file)
-            let name = file.lastPathComponent
-            if let fingerprint, let existing = cached[name],
-               existing.fingerprint == fingerprint, existing.isDataless == dataless
-            {
-                result[name] = existing
-                continue
-            }
-            let key = subjectKey(of: file, isDataless: dataless, for: external)
-            result[name] = SnapshotEntryCache.ExternalFileEntry(
-                fingerprint: fingerprint ?? placeholderFingerprint,
-                isDataless: dataless,
-                subjectKey: key
-            )
+            inspect(file.lastPathComponent, stat: SnapshotEntryCache.FileStat.of(file), file: file, useStatDataless: false)
         }
-        return result
+        return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
     }
 
     private func subjectKey(of file: URL, isDataless: Bool, for external: ExternalReaction) -> String? {

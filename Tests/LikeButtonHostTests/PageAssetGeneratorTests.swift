@@ -3,6 +3,14 @@ import Testing
 @testable import LikeButtonPageAssets
 
 @Suite struct PageAssetGeneratorTests {
+    @Test func jsonStringRoundTripsControlCharactersAndPreservesSlashes() throws {
+        let original = "line one\nline two\t\u{0001} \"quote\" \\ https://example.com/é"
+        let encoded = PageAssetGenerator.jsonValue(original)
+        #expect(!encoded.contains("\n"))
+        #expect(encoded.contains("https://example.com/é"))
+        #expect(try JSONDecoder().decode(String.self, from: Data(encoded.utf8)) == original)
+    }
+
     @Test func whatIsGeneratedIsWhatThePageHolds() throws {
         let repository = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

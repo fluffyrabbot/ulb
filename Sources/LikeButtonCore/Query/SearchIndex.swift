@@ -20,11 +20,39 @@ public struct SearchIndex: Sendable {
     private let itemIndexByID: [ItemID: Int]
     private let itemCount: Int
 
+    private let snapshotID: UUID?
+    private let bodySource: SnapshotEntryCache?
+    private let residentBodies: [Int: ResidentBody]
+
+    private struct ResidentBody: Sendable {
+        let file: URL
+        let fingerprint: SnapshotEntryCache.FileFingerprint
+        let text: String
+    }
+
+    private static let maximumBodyBytes = 64 * 1024
+    private static let maximumResidentBytes = 32 * 1024 * 1024
+    private static let maximumBodyPostings = 1_000_000
+
     public init(
         items: [Item],
         fileSizes: [ItemID: Int] = [:],
         rawTextByID precomputedRaw: [ItemID: String] = [:],
         foldedTextByID precomputedFolded: [ItemID: String] = [:]
+    ) {
+        self.init(
+            items: items, fileSizes: fileSizes, rawTextByID: precomputedRaw,
+            foldedTextByID: precomputedFolded, snapshotID: nil, bodyStore: nil
+        )
+    }
+
+    init(
+        items: [Item],
+        fileSizes: [ItemID: Int],
+        rawTextByID precomputedRaw: [ItemID: String],
+        foldedTextByID precomputedFolded: [ItemID: String],
+        snapshotID: UUID?,
+        bodyStore: ItemStore?
     ) {
         var rawByID = precomputedRaw
         var foldedByID = precomputedFolded
@@ -33,6 +61,9 @@ public struct SearchIndex: Sendable {
 
         var postings: [UInt64: [Int]] = [:]
         var oversized: [Int] = []
+        var resident: [Int: ResidentBody] = [:]
+        var residentByteBudget = Self.maximumResidentBytes
+        var bodyPostingBudget = Self.maximumBodyPostings
         var indexByID: [ItemID: Int] = [:]
         indexByID.reserveCapacity(items.count)
 
@@ -57,18 +88,38 @@ public struct SearchIndex: Sendable {
                 foldedByID[item.id] = folded
             }
 
-            if case .text(let preview) = item.payload,
-               (fileSizes[item.id] ?? Int.max) > preview.utf8.count
-            {
-                oversized.append(index)
-            }
-
             seenTrigrams.removeAll(keepingCapacity: true)
             Self.forEachTrigram(inFoldedText: folded) { key in
                 if seenTrigrams.insert(key).inserted {
                     postings[key, default: []].append(index)
                 }
             }
+
+            guard case .text(let preview) = item.payload,
+                  (fileSizes[item.id] ?? Int.max) > preview.utf8.count
+            else { continue }
+
+            let limit = min(Self.maximumBodyBytes, residentByteBudget)
+            guard bodyPostingBudget > 0,
+                  let size = fileSizes[item.id], size <= limit, let bodyStore,
+                  let body = Self.readResidentBody(for: item, in: bodyStore, limit: limit)
+            else {
+                oversized.append(index)
+                continue
+            }
+
+            var bodyTrigrams: Set<UInt64> = []
+            Self.forEachTrigram(inFoldedText: SearchTextFolding.fold(body.text)) { key in
+                if !seenTrigrams.contains(key) { bodyTrigrams.insert(key) }
+            }
+            guard bodyTrigrams.count <= bodyPostingBudget else {
+                oversized.append(index)
+                continue
+            }
+            for key in bodyTrigrams { postings[key, default: []].append(index) }
+            resident[index] = body
+            residentByteBudget -= body.text.utf8.count
+            bodyPostingBudget -= bodyTrigrams.count
         }
 
         self.rawTextByID = rawByID
@@ -77,6 +128,50 @@ public struct SearchIndex: Sendable {
         self.oversizedTextIndices = oversized
         self.itemIndexByID = indexByID
         self.itemCount = items.count
+        self.snapshotID = snapshotID
+        self.bodySource = bodyStore?.snapshotCache
+        self.residentBodies = resident
+    }
+
+    func isBound(to identity: UUID?, itemCount: Int) -> Bool {
+        guard let identity else { return false }
+        return snapshotID == identity && self.itemCount == itemCount && itemIndexByID.count == itemCount
+    }
+
+    private static func readResidentBody(for item: Item, in store: ItemStore, limit: Int) -> ResidentBody? {
+        guard let file = try? store.itemRepository.validatedFileURL(of: item),
+              let fingerprint = store.searchBodyFingerprint(at: file),
+              fingerprint.fileSize > 0, fingerprint.fileSize <= limit,
+              let data = try? VerifiedPath.localData(file, limit: limit),
+              data.count == fingerprint.fileSize,
+              let text = String(data: data, encoding: .utf8),
+              store.searchBodyFingerprint(at: file) == fingerprint
+        else { return nil }
+        return ResidentBody(file: file, fingerprint: fingerprint, text: text)
+    }
+
+    struct BodyValidation {
+        var texts: [Int: String] = [:]
+        var staleOrdinals: [Int] = []
+    }
+
+    /// Body postings can exclude an item only while its cached bytes still describe the file.
+    func validateBodies(in store: ItemStore?) -> BodyValidation {
+        var validation = BodyValidation()
+        guard let store else { return validation }
+        guard store.snapshotCache === bodySource else {
+            validation.staleOrdinals = residentBodies.keys.sorted()
+            return validation
+        }
+        for (ordinal, body) in residentBodies {
+            if store.searchBodyFingerprint(at: body.file) == body.fingerprint {
+                validation.texts[ordinal] = body.text
+            } else {
+                validation.staleOrdinals.append(ordinal)
+            }
+        }
+        validation.staleOrdinals.sort()
+        return validation
     }
 
     /// Returns a sorted list of candidate item indices guaranteed to include every item that
@@ -84,7 +179,8 @@ public struct SearchIndex: Sendable {
     /// `extraMatchingIDs`), or `nil` when no query term produces safe trigrams.
     package func candidateIndices(
         forFoldedWords foldedWords: [String],
-        extraMatchingIDs: Set<ItemID>
+        extraMatchingIDs: Set<ItemID>,
+        staleBodyOrdinals: [Int] = []
     ) -> [Int]? {
         guard itemCount > 0, !foldedWords.isEmpty else { return nil }
 
@@ -123,13 +219,16 @@ public struct SearchIndex: Sendable {
             metadataMatches = []
         }
 
-        if oversizedTextIndices.isEmpty && extraMatchingIDs.isEmpty {
+        if oversizedTextIndices.isEmpty && extraMatchingIDs.isEmpty && staleBodyOrdinals.isEmpty {
             return metadataMatches
         }
 
         var merged = metadataMatches
         if !oversizedTextIndices.isEmpty {
             merged = Self.unionSorted(merged, oversizedTextIndices)
+        }
+        if !staleBodyOrdinals.isEmpty {
+            merged = Self.unionSorted(merged, staleBodyOrdinals)
         }
         if !extraMatchingIDs.isEmpty {
             var extraIndices: [Int] = []

@@ -85,27 +85,26 @@ public struct QueryService: Sendable {
     ) -> QueryResult {
         let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
         let hasWords = query.words.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let searchIndex: SearchIndex? = hasWords ? snapshot.searchIndex : nil
-        let effectivePrefolded = prefoldedSearchTextByID.isEmpty
-            ? (searchIndex?.foldedTextByID ?? snapshot.foldedSearchTextByID)
-            : prefoldedSearchTextByID
-        let effectiveRaw = rawSearchTextByID.isEmpty
-            ? (searchIndex?.rawTextByID ?? snapshot.rawSearchTextByID)
-            : rawSearchTextByID
+        let usesSnapshotText = prefoldedSearchTextByID.isEmpty && rawSearchTextByID.isEmpty
+        let searchIndex = hasWords && usesSnapshotText ? snapshot.searchIndex : nil
         return execute(
             query,
             among: snapshot.items,
             externalReactionIDs: externalIDs,
             fileSizes: snapshot.fileSizes,
-            prefoldedSearchTextByID: effectivePrefolded,
-            rawSearchTextByID: effectiveRaw,
+            prefoldedSearchTextByID: prefoldedSearchTextByID.isEmpty
+                ? (searchIndex?.foldedTextByID ?? snapshot.foldedSearchTextByID) : prefoldedSearchTextByID,
+            rawSearchTextByID: rawSearchTextByID.isEmpty
+                ? (searchIndex?.rawTextByID ?? snapshot.rawSearchTextByID) : rawSearchTextByID,
             searchIndex: searchIndex,
+            snapshotID: snapshot.identity,
             offset: offset,
             limit: limit,
             ranking: ranking
         )
     }
 
+    /// Searches an arbitrary item array. Ordinals from an index require a bound snapshot.
     public func execute(
         _ query: ItemQuery,
         among items: [Item],
@@ -118,186 +117,246 @@ public struct QueryService: Sendable {
         limit: Int? = nil,
         ranking: QueryRanking = .newestFirst
     ) -> QueryResult {
+        execute(
+            query, among: items, externalReactionIDs: externalReactionIDs, fileSizes: fileSizes,
+            prefoldedSearchTextByID: prefoldedSearchTextByID, rawSearchTextByID: rawSearchTextByID,
+            searchIndex: searchIndex, snapshotID: nil, offset: offset, limit: limit, ranking: ranking
+        )
+    }
+
+    private func execute(
+        _ query: ItemQuery,
+        among items: [Item],
+        externalReactionIDs: Set<ReactionID>,
+        fileSizes: [Item.ID: Int],
+        prefoldedSearchTextByID: [Item.ID: String],
+        rawSearchTextByID: [Item.ID: String],
+        searchIndex: SearchIndex?,
+        snapshotID: UUID?,
+        offset: Int,
+        limit: Int?,
+        ranking: QueryRanking
+    ) -> QueryResult {
         let foldedWords = query.words
             .map { SearchTextFolding.fold($0) }
             .filter { !$0.isEmpty }
 
-        let ocrCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
-            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .ocr))
+        var ocrCandidateIDs: Set<ItemID> = []
+        var linkCandidateIDs: Set<ItemID> = []
+        // The enrichment API intersects its terms. A match can span independent fields
+        // (including metadata), so take the union of distinct single-term results.
+        for word in Set(foldedWords) {
+            ocrCandidateIDs.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .ocr))
+            linkCandidateIDs.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .linkMarkdown))
         }
-        let linkCandidateIDs: Set<Item.ID> = foldedWords.reduce(into: []) { ids, word in
-            ids.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .linkMarkdown))
-        }
+        let enrichmentIDs = ocrCandidateIDs.union(linkCandidateIDs)
 
-        let indexedSubset: [Item]?
-        if let searchIndex, !foldedWords.isEmpty {
-            let extraIDs = ocrCandidateIDs.union(linkCandidateIDs)
-            if let indices = searchIndex.candidateIndices(forFoldedWords: foldedWords, extraMatchingIDs: extraIDs) {
-                indexedSubset = indices.map { items[$0] }
-            } else {
-                indexedSubset = nil
-            }
-        } else {
-            indexedSubset = nil
-        }
+        let index = searchIndex.flatMap { $0.isBound(to: snapshotID, itemCount: items.count) ? $0 : nil }
+        let bodies = index?.validateBodies(in: store) ?? SearchIndex.BodyValidation()
+        let indexedOrdinals = index?.candidateIndices(
+            forFoldedWords: foldedWords, extraMatchingIDs: enrichmentIDs, staleBodyOrdinals: bodies.staleOrdinals
+        )
+        let ordinals = indexedOrdinals ?? Array(items.indices)
 
-        let candidates: [Item]
-        if let reactionIdentifier = query.reactionIdentifier {
-            let source = indexedSubset ?? items
-            candidates = source.filter { $0.reactionIdentifier == reactionIdentifier }
-        } else if let reactionIdentifiers = query.reactionIdentifiers {
-            let source = indexedSubset ?? items
-            candidates = source.filter { reactionIdentifiers.contains($0.reactionIdentifier) }
-        } else if query.includeFiledExternalRecords == true {
-            candidates = indexedSubset ?? items
-        } else if let indexedSubset {
-            // Preserve exact filed-external-record exclusion semantics even when narrowed by the trigram index.
-            let allowedIDs = Set(indexedSubset.map(\.id))
-            if allowedIDs.isEmpty {
-                candidates = []
-            } else if indexedSubset.contains(where: { externalReactionIDs.contains($0.reactionIdentifier) }) {
-                candidates = ExternalReaction.withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
-                    .filter { allowedIDs.contains($0.id) }
-            } else {
-                candidates = indexedSubset
-            }
+        let filedExternalIDs: Set<ItemID>
+        if query.reactionIdentifier == nil, query.reactionIdentifiers == nil,
+           query.includeFiledExternalRecords != true,
+           ordinals.contains(where: { externalReactionIDs.contains(items[$0].reactionIdentifier) })
+        {
+            let allowedIDs = Set(ExternalReaction.withoutFiledRecords(items) {
+                externalReactionIDs.contains($0.reactionIdentifier)
+            }.map(\.id))
+            filedExternalIDs = Set(ordinals.compactMap { ordinal in
+                let id = items[ordinal].id
+                return allowedIDs.contains(id) ? nil : id
+            })
         } else {
-            candidates = ExternalReaction.withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
+            filedExternalIDs = []
         }
 
         let normalizedSite = query.site.map(WebURL.normalizeSiteHost)
         let normalizedExcludedSites = Set(query.excludedSites.map(WebURL.normalizeSiteHost))
         let foldedApplication = query.sourceApplication.map { SearchTextFolding.fold($0) }
 
-        var allMatches: [QueryMatch] = []
-        allMatches.reserveCapacity(candidates.count)
-
-        for item in candidates {
-            guard !query.excludedReactions.contains(item.reactionIdentifier) else { continue }
-            if query.productsOnly && !item.isProduct { continue }
-            if let kind = query.kind, ItemKind(of: item) != kind { continue }
-            if let normalizedSite, item.site != normalizedSite { continue }
-            if !normalizedExcludedSites.isEmpty, let itemSite = item.site, normalizedExcludedSites.contains(itemSite) {
-                continue
+        func passesFilters(_ item: Item) -> Bool {
+            if let identifier = query.reactionIdentifier {
+                guard item.reactionIdentifier == identifier else { return false }
+            } else if let identifiers = query.reactionIdentifiers {
+                guard identifiers.contains(item.reactionIdentifier) else { return false }
+            } else if filedExternalIDs.contains(item.id) {
+                return false
             }
+            guard !query.excludedReactions.contains(item.reactionIdentifier) else { return false }
+            if query.productsOnly && !item.isProduct { return false }
+            if let kind = query.kind, ItemKind(of: item) != kind { return false }
+            if let normalizedSite, item.site != normalizedSite { return false }
+            if let itemSite = item.site, normalizedExcludedSites.contains(itemSite) { return false }
             if let foldedApplication {
                 guard let label = item.sourceApplicationLabel,
                       SearchTextFolding.fold(label) == foldedApplication
-                else { continue }
+                else { return false }
             }
-            if let earliestDate = query.earliestDate, item.captureDate < earliestDate { continue }
-            if let dateLimit = query.dateLimit, item.captureDate >= dateLimit { continue }
+            if let earliestDate = query.earliestDate, item.captureDate < earliestDate { return false }
+            if let dateLimit = query.dateLimit, item.captureDate >= dateLimit { return false }
+            return true
+        }
 
-            guard !foldedWords.isEmpty else {
-                allMatches.append(QueryMatch(item: item))
-                continue
-            }
+        func fullText(at ordinal: Int) -> String? {
+            if let text = bodies.texts[ordinal] { return text }
+            let item = items[ordinal]
+            guard case .text(let preview) = item.payload,
+                  (fileSizes[item.id] ?? Int.max) > preview.utf8.count
+            else { return nil }
+            return store?.fullText(of: item)
+        }
 
-            let rawSearchable = rawSearchTextByID[item.id] ?? item.searchableText
-            let prefolded = prefoldedSearchTextByID[item.id] ?? SearchTextFolding.fold(rawSearchable)
-            let matchesMetadata = foldedWords.allSatisfy { prefolded.contains($0) }
+        let start = max(0, offset)
+        let pageSize = limit.map { max(0, $0) }
+        let end = pageSize.map { start + min($0, Int.max - start) } ?? Int.max
+        let ranked = ranking == .relevance && !foldedWords.isEmpty
+        func ranksBefore(_ lhs: VerifiedMatch, _ rhs: VerifiedMatch) -> Bool {
+            if lhs.score != rhs.score { return (lhs.score ?? 0) > (rhs.score ?? 0) }
+            let left = items[lhs.ordinal]
+            let right = items[rhs.ordinal]
+            if left.captureDate != right.captureDate { return left.captureDate > right.captureDate }
+            if left.id != right.id { return left.id > right.id }
+            return lhs.ordinal < rhs.ordinal
+        }
 
-            let ocrText = ocrCandidateIDs.contains(item.id) ? enrichment.ocrText(for: item.id) : nil
-            let linkText = linkCandidateIDs.contains(item.id) ? enrichment.linkText(for: item.id) : nil
-
-            var fullText: String?
-            if !matchesMetadata {
-                if case .text(let preview) = item.payload,
-                   let store,
-                   (fileSizes[item.id] ?? Int.max) > preview.utf8.count
-                {
-                    fullText = store.fullText(of: item)
-                }
-
-                let hasOCR = ocrText.map { !$0.isEmpty } ?? false
-                let hasLink = linkText.map { !$0.isEmpty } ?? false
-                guard fullText != nil || hasOCR || hasLink else { continue }
-
-                var combinedParts = [rawSearchable]
-                if let fullText { combinedParts.append(fullText) }
-                if let ocrText, !ocrText.isEmpty { combinedParts.append(ocrText) }
-                if let linkText, !linkText.isEmpty { combinedParts.append(linkText) }
-                let combinedFolded = SearchTextFolding.fold(combinedParts.joined(separator: "\n"))
-                guard foldedWords.allSatisfy({ combinedFolded.contains($0) }) else { continue }
-            }
-
-            var (fields, snippets) = matchDetails(
-                for: item,
-                words: query.words,
-                foldedWords: foldedWords,
-                textOverride: fullText
-            )
-            if let fullText, !fullText.isEmpty {
-                let foldedFullText = SearchTextFolding.fold(fullText)
-                if foldedWords.contains(where: { foldedFullText.contains($0) }) {
-                    fields.insert(.textBody)
-                    if snippets[.textBody] == nil,
-                       let excerpt = Self.centeredSnippet(in: fullText, matching: query.words) {
-                        snippets[.textBody] = excerpt
-                    }
-                }
-            }
-            if let ocrText, !ocrText.isEmpty {
-                let foldedOCR = SearchTextFolding.fold(ocrText)
-                if foldedWords.contains(where: { foldedOCR.contains($0) }) {
-                    fields.insert(.ocr)
-                    if let excerpt = Self.centeredSnippet(in: ocrText, matching: query.words) {
-                        snippets[.ocr] = excerpt
-                    }
-                }
-            }
-            if let linkText, !linkText.isEmpty {
-                let foldedLink = SearchTextFolding.fold(linkText)
-                if foldedWords.contains(where: { foldedLink.contains($0) }) {
-                    fields.insert(.linkText)
-                    if let excerpt = Self.centeredSnippet(in: linkText, matching: query.words) {
-                        snippets[.linkText] = excerpt
-                    }
-                }
-            }
-
-            let score: Double? = if ranking == .relevance {
-                Self.relevanceScore(
-                    for: item,
-                    foldedWords: foldedWords,
-                    textOverride: fullText,
-                    ocrText: ocrText,
-                    linkText: linkText
-                )
-            } else {
-                nil
-            }
-
-            allMatches.append(
-                QueryMatch(
-                    item: item,
-                    matchedFields: fields,
-                    snippets: snippets,
-                    relevanceScore: score
-                )
+        var heap = RankedPage(capacity: end)
+        var page: [VerifiedMatch] = []
+        var totalCount = 0
+        typealias EnrichmentText = (ocrText: String?, linkText: String?)
+        func texts(for id: ItemID, in results: [ItemID: EnrichmentText]) -> EnrichmentText {
+            let result = results[id]
+            return (
+                ocrCandidateIDs.contains(id) && result?.ocrText?.isEmpty == false ? result?.ocrText : nil,
+                linkCandidateIDs.contains(id) && result?.linkText?.isEmpty == false ? result?.linkText : nil
             )
         }
 
-        if ranking == .relevance && !foldedWords.isEmpty {
-            allMatches.sort { lhs, rhs in
-                let lhsScore = lhs.relevanceScore ?? 0
-                let rhsScore = rhs.relevanceScore ?? 0
-                if lhsScore != rhsScore {
-                    return lhsScore > rhsScore
+        let batchSize = 64
+        for batchStart in stride(from: 0, to: ordinals.count, by: batchSize) {
+            var candidates: [(ordinal: Int, rawText: String, matchesMetadata: Bool)] = []
+            var verificationIDs: [ItemID] = []
+            for ordinal in ordinals[batchStart..<min(batchStart + batchSize, ordinals.count)] {
+                let item = items[ordinal]
+                guard passesFilters(item) else { continue }
+                let raw = foldedWords.isEmpty ? "" : (rawSearchTextByID[item.id] ?? item.searchableText)
+                let matchesMetadata: Bool
+                if foldedWords.isEmpty {
+                    matchesMetadata = true
+                } else {
+                    let folded = prefoldedSearchTextByID[item.id] ?? SearchTextFolding.fold(raw)
+                    matchesMetadata = foldedWords.allSatisfy { folded.contains($0) }
                 }
-                if lhs.item.captureDate != rhs.item.captureDate {
-                    return lhs.item.captureDate > rhs.item.captureDate
+                candidates.append((ordinal, raw, matchesMetadata))
+                if enrichmentIDs.contains(item.id), !matchesMetadata || (ranked && pageSize != 0) {
+                    verificationIDs.append(item.id)
                 }
-                return lhs.item.id > rhs.item.id
+            }
+            let verificationTexts = verificationIDs.isEmpty ? [:] : enrichment.bulkTexts(for: verificationIDs)
+
+            for candidate in candidates {
+                let item = items[candidate.ordinal]
+                let (ocrText, linkText) = texts(for: item.id, in: verificationTexts)
+                let body = candidate.matchesMetadata ? nil : fullText(at: candidate.ordinal)
+                if !candidate.matchesMetadata {
+                    guard body != nil || ocrText != nil || linkText != nil else { continue }
+                    let combined = [candidate.rawText, body, ocrText, linkText].compactMap { $0 }.joined(separator: "\n")
+                    let folded = SearchTextFolding.fold(combined)
+                    guard foldedWords.allSatisfy({ folded.contains($0) }) else { continue }
+                }
+
+                let matchPosition = totalCount
+                totalCount += 1
+                guard pageSize != 0 else { continue }
+                if ranked {
+                    let score = Self.relevanceScore(
+                        for: item, foldedWords: foldedWords, textOverride: body, ocrText: ocrText, linkText: linkText
+                    )
+                    let match = VerifiedMatch(ordinal: candidate.ordinal, score: score, matchesMetadata: candidate.matchesMetadata)
+                    if pageSize == nil {
+                        page.append(match)
+                    } else {
+                        heap.insert(match, ranksBefore: ranksBefore)
+                    }
+                } else if matchPosition >= start, matchPosition < end {
+                    page.append(VerifiedMatch(ordinal: candidate.ordinal, score: nil, matchesMetadata: candidate.matchesMetadata))
+                }
             }
         }
+        if ranked {
+            if pageSize != nil { page = heap.matches }
+            page.sort(by: ranksBefore)
+            page = Array(page.dropFirst(start))
+        }
 
-        let start = min(max(0, offset), allMatches.count)
-        let end = limit.map { min(allMatches.count, start + max(0, $0)) } ?? allMatches.count
-        return QueryResult(
-            totalCount: allMatches.count,
-            matches: Array(allMatches[start..<end])
-        )
+        var matches: [QueryMatch] = []
+        matches.reserveCapacity(page.count)
+        for batchStart in stride(from: 0, to: page.count, by: batchSize) {
+            let batch = page[batchStart..<min(batchStart + batchSize, page.count)]
+            let pageIDs = batch.map { items[$0.ordinal].id }.filter(enrichmentIDs.contains)
+            let pageTexts = pageIDs.isEmpty ? [:] : enrichment.bulkTexts(for: pageIDs)
+            for match in batch {
+                let item = items[match.ordinal]
+                if foldedWords.isEmpty {
+                    matches.append(QueryMatch(item: item))
+                    continue
+                }
+                let body = match.matchesMetadata ? nil : fullText(at: match.ordinal)
+                let (ocrText, linkText) = texts(for: item.id, in: pageTexts)
+                var (fields, snippets) = matchDetails(
+                    for: item, words: query.words, foldedWords: foldedWords, textOverride: body
+                )
+                for (field, text) in [(MatchField.ocr, ocrText), (.linkText, linkText)] {
+                    guard let text, !text.isEmpty else { continue }
+                    let folded = SearchTextFolding.fold(text)
+                    guard foldedWords.contains(where: { folded.contains($0) }) else { continue }
+                    fields.insert(field)
+                    snippets[field] = Self.centeredSnippet(in: text, matching: query.words)
+                }
+                matches.append(QueryMatch(item: item, matchedFields: fields, snippets: snippets, relevanceScore: match.score))
+            }
+        }
+        return QueryResult(totalCount: totalCount, matches: matches)
+    }
+
+    private struct VerifiedMatch {
+        let ordinal: Int
+        let score: Double?
+        let matchesMetadata: Bool
+    }
+
+    /// Keeps the worst retained match at the root so admitting a better match costs O(log k).
+    private struct RankedPage {
+        let capacity: Int
+        private(set) var matches: [VerifiedMatch] = []
+
+        mutating func insert(_ match: VerifiedMatch, ranksBefore: (VerifiedMatch, VerifiedMatch) -> Bool) {
+            if matches.count < capacity {
+                matches.append(match)
+                var child = matches.count - 1
+                while child > 0 {
+                    let parent = (child - 1) / 2
+                    guard ranksBefore(matches[parent], matches[child]) else { break }
+                    matches.swapAt(parent, child)
+                    child = parent
+                }
+                return
+            }
+            guard let worst = matches.first, ranksBefore(match, worst) else { return }
+            matches[0] = match
+            var parent = 0
+            while parent < matches.count / 2 {
+                let left = parent * 2 + 1
+                let right = left + 1
+                let worseChild = right < matches.count && ranksBefore(matches[left], matches[right]) ? right : left
+                guard ranksBefore(matches[parent], matches[worseChild]) else { break }
+                matches.swapAt(parent, worseChild)
+                parent = worseChild
+            }
+        }
     }
 
     private static func relevanceScore(

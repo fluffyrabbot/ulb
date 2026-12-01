@@ -85,8 +85,7 @@ final class ApplicationWindows {
             self.presentDropChuteOutcome(outcome) { [weak self] in
                 guard let self else { return }
                 let targetStore = ItemStore(
-                    rootDirectory: outcome.storeDirectory,
-                    catalogCacheFile: StoreCatalogCache.defaultFile(for: outcome.storeDirectory)
+                    rootDirectory: outcome.storeDirectory
                 )
                 Task { @MainActor in
                     await self.parts.discordWebhooks.dispatchDropChute(

@@ -96,10 +96,10 @@ import Testing
             }
         }
 
-        let cacheFile = temporary.directory.appending(path: "disposable-benchmark.catalog")
+        let cacheDirectory = temporary.directory.appending(path: "disposable-benchmark.catalog")
 
         // Use a fresh ItemStore instance so the first snapshot is genuinely cold.
-        let store = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let store = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         let clock = ContinuousClock()
 
         let coldStart = clock.now
@@ -109,7 +109,7 @@ import Testing
         store.snapshotCache.flushPersistence()
 
         // Fresh process simulation reading from the disposable on-disk catalog cache.
-        let persistedStore = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let persistedStore = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         let persistedColdStart = clock.now
         let persistedColdSnapshot = persistedStore.snapshot(preparing: false)
         let persistedColdDuration = clock.now - persistedColdStart
@@ -177,26 +177,23 @@ import Testing
         let configuredCount = ProcessInfo.processInfo.environment["LIKE_BUTTON_STRESS_ITEM_COUNT"].flatMap(Int.init)
         let existingCount = max(100, configuredCount ?? 1_500)
         let reaction = try temporary.store.ensureReactionFolder(holding: .likeOnX)
-        var knownKeys: Set<String> = []
-        knownKeys.reserveCapacity(existingCount)
 
         for index in 0..<existingCount {
             let subject = ExternalReaction.Subject(
                 address: URL(string: "https://x.com/author/status/\(1_000_000 + index)")!,
                 key: "\(1_000_000 + index)"
             )
-            _ = try temporary.store.externalLedger.recordInBatch(
-                .likeOnX,
-                in: reaction,
-                knownKeys: &knownKeys,
-                givenTo: subject,
-                title: "Post \(index)",
-                method: .externalReaction,
-                date: baseDate.addingTimeInterval(Double(index))
-            )
+            _ = try temporary.store.withStoreLock {
+                try temporary.store.externalLedger.recordInBatch(
+                    .likeOnX, in: reaction, givenTo: subject, title: "Post \(index)",
+                    date: baseDate.addingTimeInterval(Double(index))
+                )
+            }
         }
 
-        let store = ItemStore(rootDirectory: temporary.store.rootDirectory)
+        let store = ItemStore(
+            rootDirectory: temporary.store.rootDirectory, moveToTrash: temporary.store.externalLedger.moveToTrash
+        )
         let clock = ContinuousClock()
         let existingSubject = ExternalReaction.Subject(
             address: URL(string: "https://x.com/author/status/\(1_000_000 + existingCount / 2)")!,
@@ -332,7 +329,9 @@ import Testing
         )
 
         let afterFingerprint = try #require(SnapshotEntryCache.FileFingerprint.of(fileURL))
+        #if !os(Windows)
         #expect(afterFingerprint.mtimeNs == beforeFingerprint.mtimeNs)
+        #endif
         #expect(afterFingerprint.ctimeNs != beforeFingerprint.ctimeNs)
 
         let after = temporary.store.snapshot(preparing: false)
@@ -520,34 +519,49 @@ import Testing
         )
 
         // Temporary store paths and disabled env never resolve a default user cache file.
-        #expect(StoreCatalogCache.defaultFile(for: temporary.store.rootDirectory) == nil)
+        #expect(StoreCatalogCache.defaultCatalogDirectory(for: temporary.store.rootDirectory) == nil)
         let nonTempPath = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Universal Like Button", directoryHint: .isDirectory)
-        #expect(StoreCatalogCache.defaultFile(for: nonTempPath) != nil)
-        #expect(StoreCatalogCache.defaultFile(
+        #expect(StoreCatalogCache.defaultCatalogDirectory(for: nonTempPath) != nil)
+        #expect(StoreCatalogCache.defaultCatalogDirectory(
             for: nonTempPath,
             environment: [StoreCatalogCache.disableEnvironmentKey: "1"]
         ) == nil)
 
-        let cacheFile = temporary.directory.appending(path: "isolated.catalog")
-        let writer = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let cacheDirectory = temporary.directory.appending(path: "isolated.catalog")
+        let writer = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         let expected = writer.snapshot(preparing: false)
         #expect(writer.isOnRecord(ExternalReaction.Subject(address: URL(string: "https://x.com/nasa/status/4242")!, key: "4242"), of: .likeOnX))
         writer.snapshotCache.flushPersistence()
-        #expect(FileManager.default.fileExists(atPath: cacheFile.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: cacheDirectory.path(percentEncoded: false)))
 
         // Fresh reader loads persisted entries and matches uncached snapshot exactly.
-        let reader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let reader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         #expect(reader.snapshot(preparing: false) == expected)
         #expect(reader.isOnRecord(ExternalReaction.Subject(address: URL(string: "https://x.com/nasa/status/4242")!, key: "4242"), of: .likeOnX))
 
-        // Corrupting or deleting the disposable cache file falls back cleanly without losing data.
-        try Data("not a valid binary plist".utf8).write(to: cacheFile)
-        let recovered = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let segments = try FileManager.default.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "catalog" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let corrupted = try #require(segments.first)
+        let deleted = try #require(segments.last)
+        #expect(corrupted != deleted)
+        var corruptedBytes = try Data(contentsOf: corrupted)
+        corruptedBytes[corruptedBytes.index(before: corruptedBytes.endIndex)] ^= 1
+        try corruptedBytes.write(to: corrupted)
+        try FileManager.default.removeItem(at: deleted)
+        let remaining = try #require(StoreCatalogCache.load(
+            from: cacheDirectory,
+            expectedStorePath: StoreLocation.comparablePath(of: writer.rootDirectory.resolvingSymlinksInPath())
+        ))
+        #expect(remaining.entries.count < expected.items.count)
+        let recovered = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         #expect(recovered.snapshot(preparing: false) == expected)
-
-        try FileManager.default.removeItem(at: cacheFile)
-        let rebuilt = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        #expect(recovered.isOnRecord(
+            ExternalReaction.Subject(address: URL(string: "https://x.com/nasa/status/4242")!, key: "4242"), of: .likeOnX
+        ))
+        recovered.snapshotCache.flushPersistence()
+        #expect(FileManager.default.fileExists(atPath: deleted.path))
+        let rebuilt = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         #expect(rebuilt.snapshot(preparing: false) == expected)
     }
 

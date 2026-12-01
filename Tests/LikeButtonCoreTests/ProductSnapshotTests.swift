@@ -210,22 +210,18 @@ import Testing
         #expect(recoveredLink.provenance.product == product)
         #expect(recoveredImage.provenance.product?.currency == "EUR")
 
-        // 3. StoreCatalogCache schema v2 writes cache on disk, loads it, and sanitizes cached products.
-        let cacheFile = temporary.directory.appending(path: "catalog-v2.cache")
-        let cachedWriter = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        // 3. StoreCatalogCache schema v3 writes cache on disk, loads it, and sanitizes cached products.
+        let cacheDirectory = temporary.directory.appending(path: "catalog-v3.cache")
+        let cachedWriter = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         let expectedSnapshot = cachedWriter.snapshot(preparing: false)
         cachedWriter.snapshotCache.flushPersistence()
-        #expect(FileManager.default.fileExists(atPath: cacheFile.path))
+        #expect(FileManager.default.fileExists(atPath: cacheDirectory.path))
         let loadedCache = try #require(StoreCatalogCache.load(
-            from: cacheFile,
+            from: cacheDirectory,
             expectedStorePath: StoreLocation.comparablePath(of: cachedWriter.rootDirectory.resolvingSymlinksInPath())
         ))
-        #if !os(Windows)
         #expect(loadedCache.entries.count == expectedSnapshot.items.count)
-        #else
-        _ = loadedCache
-        #endif
-        let cachedReader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheFile: cacheFile)
+        let cachedReader = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: cacheDirectory)
         let reloadedSnapshot = cachedReader.snapshot(preparing: false)
         #expect(reloadedSnapshot == expectedSnapshot)
         #expect(reloadedSnapshot.items.first(where: { $0.id == linkItem.id })?.provenance.product == product)
@@ -298,14 +294,14 @@ import Testing
             rawSearchableText: "",
             foldedSearchableText: ""
         )
-        let sanitizedCacheFile = temporary.directory.appending(path: "sanitized-v2.cache")
-        StoreCatalogCache.save(
-            entries: [syntheticKey: syntheticEntry],
-            externalEntries: [:],
+        let sanitizedCacheDirectory = temporary.directory.appending(path: "sanitized-v3.cache")
+        StoreCatalogCache.saveSegment(
+            .init(entries: [syntheticKey: syntheticEntry]),
+            number: StoreCatalogCache.segment(for: syntheticKey),
             storePath: "/tmp/synthetic-store",
-            to: sanitizedCacheFile
+            in: sanitizedCacheDirectory
         )
-        let loadedSynthetic = try #require(StoreCatalogCache.load(from: sanitizedCacheFile, expectedStorePath: "/tmp/synthetic-store"))
+        let loadedSynthetic = try #require(StoreCatalogCache.load(from: sanitizedCacheDirectory, expectedStorePath: "/tmp/synthetic-store"))
         let cachedProduct = try #require(loadedSynthetic.entries[syntheticKey]?.item.provenance.product)
         #expect(cachedProduct.price == "$99")
         #expect(cachedProduct.currency == "USD")

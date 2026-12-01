@@ -36,43 +36,41 @@ public struct ItemStore: Sendable {
     public init(
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
-        catalogCacheFile: URL? = nil
+        enableCatalogCache: Bool = true
     ) {
         self.init(
             rootDirectory: rootDirectory,
             moveToTrash: moveToTrash,
-            isFileDataless: FileAvailability.isDataless,
-            usesDefaultDatalessCheck: true,
-            catalogCacheFile: catalogCacheFile
+            catalogCacheDirectory: enableCatalogCache ? StoreCatalogCache.defaultCatalogDirectory(for: rootDirectory) : nil
         )
     }
 
     package init(
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
-        isFileDataless: @escaping @Sendable (URL) -> Bool,
-        catalogCacheFile: URL? = nil
+        isFileDataless: @escaping @Sendable (URL) -> Bool
     ) {
         self.init(
-            rootDirectory: rootDirectory,
-            moveToTrash: moveToTrash,
-            isFileDataless: isFileDataless,
-            usesDefaultDatalessCheck: false,
-            catalogCacheFile: catalogCacheFile
+            rootDirectory: rootDirectory, moveToTrash: moveToTrash, isFileDataless: isFileDataless,
+            catalogCacheDirectory: nil
         )
     }
 
-    private init(
+    package init(
         rootDirectory: URL,
-        moveToTrash: @escaping @Sendable (URL) throws -> URL?,
-        isFileDataless: @escaping @Sendable (URL) -> Bool,
-        usesDefaultDatalessCheck: Bool,
-        catalogCacheFile: URL?
+        moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
+        isFileDataless: (@Sendable (URL) -> Bool)? = nil,
+        catalogCacheDirectory: URL?
     ) {
         self.rootDirectory = rootDirectory
+        let usesDefaultDatalessCheck = isFileDataless == nil
+        let isFileDataless = isFileDataless ?? FileAvailability.isDataless
         let lock = StoreLock(rootDirectory: rootDirectory)
         let comparableStorePath = StoreLocation.comparablePath(of: rootDirectory.resolvingSymlinksInPath())
-        let snapshotCache = SnapshotEntryCache(cacheFile: catalogCacheFile, storePath: comparableStorePath)
+        let cacheDirectory = catalogCacheDirectory.flatMap { StoreCatalogCache.validatedDirectory($0, outside: rootDirectory) }
+        let snapshotCache = SnapshotEntryCache(
+            cacheDirectory: cacheDirectory, storePath: comparableStorePath
+        )
         let reactions = ReactionRepository(
             rootDirectory: rootDirectory, lock: lock, moveToTrash: moveToTrash, isFileDataless: isFileDataless
         )
@@ -232,6 +230,14 @@ public struct ItemStore: Sendable {
     /// The item of an identifier, found among the items its reaction's folder lists.
     public func item(id: ItemID) -> (item: Item, reaction: Reaction, fileSize: Int?)? {
         itemRepository.item(id: id)
+    }
+
+    func searchBodyFingerprint(at file: URL) -> SnapshotEntryCache.FileFingerprint? {
+        guard let stat = SnapshotEntryCache.FileStat.of(file), !stat.isDirectory, !stat.hasDatalessFlag,
+              !itemRepository.isFileDataless(file),
+              (try? VerifiedPath.ensureDirectory(file.deletingLastPathComponent())) != nil
+        else { return nil }
+        return stat.fingerprint
     }
 
     public func fullText(of item: Item) -> String? {

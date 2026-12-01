@@ -8,15 +8,33 @@ import Foundation
 /// Uses a compact, bounds-checked, little-endian binary format with lossless `Date` bit patterns
 /// so cold-start loads and background flushes avoid `Codable`/plist reflection overhead.
 /// Plain folders remain the sole source of truth: deleting, corrupting, or omitting the
-/// cache file loses zero data and falls back cleanly to scanning the store.
+/// cache segment loses zero data and falls back cleanly to scanning the store.
 public enum StoreCatalogCache: Sendable {
     /// Set to `"1"` to disable reading and writing on-disk catalog caches.
     public static let disableEnvironmentKey = "LIKE_BUTTON_DISABLE_CATALOG_CACHE"
 
     static let magic: [UInt8] = [0x55, 0x4C, 0x42, 0x43, 0x41, 0x54, 0x00, 0x01] // "ULBCAT\0\1"
-    static let schemaVersion: UInt32 = 2
-    static let maximumCacheBytes = 64 * 1024 * 1024
-    static let maximumEntryCount = 2_000_000
+    static let schemaVersion: UInt32 = 3
+    static let maximumSegmentBytes = 2 * 1024 * 1024
+    private static let checksumLength = MemoryLayout<UInt64>.size
+    private static let hashSeed: UInt64 = 0xcbf2_9ce4_8422_2325
+    static let itemSegmentCount = 256
+    static let segmentCount = itemSegmentCount * 2
+
+    struct Segment {
+        var entries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
+        var externalEntries: [SnapshotEntryCache.ExternalFolderKey: [String: SnapshotEntryCache.ExternalFileEntry]] = [:]
+    }
+
+    static func segment(for key: SnapshotEntryCache.Key, external: Bool = false) -> Int {
+        let seed = fnv1a64(bytes: key.folderName.precomposedStringWithCanonicalMapping.utf8, seed: hashSeed)
+        let hash = fnv1a64(bytes: key.fileName.precomposedStringWithCanonicalMapping.utf8, seed: seed)
+        return Int((hash ^ (hash >> 32)) % UInt64(itemSegmentCount)) + (external ? itemSegmentCount : 0)
+    }
+
+    static func segmentFile(_ number: Int, in directory: URL) -> URL {
+        directory.appending(path: "\(number).catalog", directoryHint: .notDirectory)
+    }
 
     /// The OS-standard cache directory for Universal Like Button store catalogs.
     public static func defaultDirectory(
@@ -40,9 +58,8 @@ public enum StoreCatalogCache: Sendable {
         #endif
     }
 
-    /// Returns the default disposable catalog cache file for `storeDirectory`, or `nil` when
-    /// caching is disabled or `storeDirectory` resides inside a temporary directory.
-    public static func defaultFile(
+    /// Returns a versioned per-store cache directory when persistence is enabled.
+    static func defaultCatalogDirectory(
         for storeDirectory: URL,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL? {
@@ -50,11 +67,38 @@ public enum StoreCatalogCache: Sendable {
         let storePath = StoreLocation.comparablePath(of: storeDirectory.resolvingSymlinksInPath())
         if isTemporaryDirectoryPath(storePath, environment: environment) { return nil }
         let digest = storeDigest(for: storePath)
-        return defaultDirectory(environment: environment).appending(path: "\(digest).catalog", directoryHint: .notDirectory)
+        return validatedDirectory(
+            defaultDirectory(environment: environment).appending(path: "\(digest).v3", directoryHint: .isDirectory),
+            outside: storeDirectory
+        )
+    }
+
+    static func validatedDirectory(_ directory: URL, outside store: URL) -> URL? {
+        guard directory.isFileURL, store.isFileURL, (try? VerifiedPath.validate(directory)) != nil else { return nil }
+        let roots = [store, store.resolvingSymlinksInPath()].map {
+            StoreLocation.comparablePath(of: $0).lowercased()
+        }
+        for candidate in [directory, directory.resolvingSymlinksInPath()] {
+            let path = StoreLocation.comparablePath(of: candidate).lowercased()
+            if roots.contains(where: { path == $0 || path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }) {
+                return nil
+            }
+        }
+        // Filesystem aliases, including Windows short names, can have different spellings.
+        if let identity = PlatformFileIdentity.of(store.resolvingSymlinksInPath()) {
+            var ancestor = directory.standardizedFileURL
+            while true {
+                if PlatformFileIdentity.of(ancestor) == identity { return nil }
+                let parent = ancestor.deletingLastPathComponent()
+                if parent == ancestor || ancestor.pathComponents.count <= 1 { break }
+                ancestor = parent
+            }
+        }
+        return directory
     }
 
     static func storeDigest(for comparablePath: String) -> String {
-        let first = fnv1a64(bytes: comparablePath.utf8, seed: 0xcbf2_9ce4_8422_2325)
+        let first = fnv1a64(bytes: comparablePath.utf8, seed: hashSeed)
         let second = fnv1a64(bytes: comparablePath.utf8, seed: 0x8422_2325_cbf2_9ce4)
         return hex64(first) + hex64(second)
     }
@@ -101,32 +145,60 @@ public enum StoreCatalogCache: Sendable {
     private struct BinaryWriter {
         var bytes: [UInt8]
 
-        init(capacity: Int = 4096) {
+        var exceededBudget = false
+
+        init() {
             bytes = []
-            bytes.reserveCapacity(capacity)
+            bytes.reserveCapacity(4096)
+        }
+
+        private mutating func append<S: Collection>(_ value: S) where S.Element == UInt8 {
+            guard !exceededBudget else { return }
+            guard value.count <= maximumSegmentBytes - checksumLength - bytes.count else {
+                exceededBudget = true
+                return
+            }
+            bytes.append(contentsOf: value)
+        }
+
+        mutating func finishRecord(startingAt start: Int) -> Bool {
+            guard exceededBudget else { return true }
+            bytes.removeSubrange(start...)
+            exceededBudget = false
+            return false
+        }
+
+        mutating func setUInt32(_ value: UInt32, at offset: Int) {
+            var littleEndian = value.littleEndian
+            withUnsafeBytes(of: &littleEndian) { bytes.replaceSubrange(offset..<offset + 4, with: $0) }
         }
 
         mutating func writeUInt8(_ value: UInt8) {
+            guard !exceededBudget else { return }
+            guard bytes.count < maximumSegmentBytes - checksumLength else {
+                exceededBudget = true
+                return
+            }
             bytes.append(value)
         }
 
         mutating func writeBool(_ value: Bool) {
-            bytes.append(value ? 1 : 0)
+            writeUInt8(value ? 1 : 0)
         }
 
         mutating func writeUInt32(_ value: UInt32) {
             var le = value.littleEndian
-            withUnsafeBytes(of: &le) { bytes.append(contentsOf: $0) }
+            withUnsafeBytes(of: &le) { append($0) }
         }
 
         mutating func writeInt64(_ value: Int64) {
             var le = value.littleEndian
-            withUnsafeBytes(of: &le) { bytes.append(contentsOf: $0) }
+            withUnsafeBytes(of: &le) { append($0) }
         }
 
         mutating func writeUInt64(_ value: UInt64) {
             var le = value.littleEndian
-            withUnsafeBytes(of: &le) { bytes.append(contentsOf: $0) }
+            withUnsafeBytes(of: &le) { append($0) }
         }
 
         mutating func writeDate(_ value: Date) {
@@ -152,9 +224,14 @@ public enum StoreCatalogCache: Sendable {
         }
 
         mutating func writeString(_ value: String) {
+            guard !exceededBudget else { return }
             let utf8 = value.utf8
-            writeUInt32(UInt32(utf8.count))
-            bytes.append(contentsOf: utf8)
+            guard let length = UInt32(exactly: utf8.count) else {
+                exceededBudget = true
+                return
+            }
+            writeUInt32(length)
+            append(utf8)
         }
 
         mutating func writeOptionalString(_ value: String?) {
@@ -275,11 +352,40 @@ public enum StoreCatalogCache: Sendable {
     }
 
     static func load(
-        from file: URL,
+        from directory: URL,
         expectedStorePath: String,
         currentLocaleIdentifier: String = Locale.current.identifier
-    ) -> (entries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry], externalEntries: [SnapshotEntryCache.ExternalFolderKey: [String: SnapshotEntryCache.ExternalFileEntry]])? {
-        guard let data = try? VerifiedPath.data(file, limit: maximumCacheBytes) else { return nil }
+    ) -> Segment? {
+        guard (try? VerifiedPath.ensureDirectory(directory)) != nil,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: directory.nativePath)
+        else { return nil }
+        var result = Segment()
+        for name in names where name.hasSuffix(".catalog") {
+            guard let number = Int(name.dropLast(".catalog".count)), (0..<segmentCount).contains(number),
+                  let segment = loadSegment(
+                    from: segmentFile(number, in: directory), expectedStorePath: expectedStorePath,
+                    currentLocaleIdentifier: currentLocaleIdentifier
+                  )
+            else { continue }
+            result.entries.merge(segment.entries) { first, _ in first }
+            for (folder, entries) in segment.externalEntries {
+                result.externalEntries[folder, default: [:]].merge(entries) { first, _ in first }
+            }
+        }
+        return result
+    }
+
+    private static func loadSegment(
+        from file: URL, expectedStorePath: String, currentLocaleIdentifier: String
+    ) -> Segment? {
+        guard let contents = try? VerifiedPath.data(file, limit: maximumSegmentBytes),
+              contents.count >= checksumLength
+        else { return nil }
+        let data = contents.dropLast(checksumLength)
+        var checksum = BinaryReader(data: contents.suffix(checksumLength))
+        guard checksum.readUInt64() == data.withUnsafeBytes({ bytes in
+            fnv1a64(bytes: bytes, seed: hashSeed)
+        }) else { return nil }
         var reader = BinaryReader(data: data)
 
         guard let header = reader.readBytes(magic.count), Array(header) == magic,
@@ -287,7 +393,9 @@ public enum StoreCatalogCache: Sendable {
               let storePath = reader.readString(), storePath == expectedStorePath,
               let localeIdentifier = reader.readString(),
               let rawEntryCount = reader.readUInt32(),
-              let entryCount = Int(exactly: rawEntryCount), entryCount <= maximumEntryCount
+              let entryCount = Int(exactly: rawEntryCount), entryCount <= data.count / 48,
+              let rawExternalCount = reader.readUInt32(),
+              let externalCount = Int(exactly: rawExternalCount), externalCount <= data.count / 48
         else { return nil }
 
         let localeMatches = localeIdentifier == currentLocaleIdentifier
@@ -407,10 +515,6 @@ public enum StoreCatalogCache: Sendable {
             )
         }
 
-        guard let rawExternalCount = reader.readUInt32(),
-              let externalCount = Int(exactly: rawExternalCount), externalCount <= maximumEntryCount
-        else { return nil }
-
         var externalByFolder: [SnapshotEntryCache.ExternalFolderKey: [String: SnapshotEntryCache.ExternalFileEntry]] = [:]
         for _ in 0..<externalCount {
             guard let reactionIDRaw = reader.readString(),
@@ -433,25 +537,30 @@ public enum StoreCatalogCache: Sendable {
         }
 
         guard reader.offset == data.count else { return nil }
-        return (entries, externalByFolder)
+        return Segment(entries: entries, externalEntries: externalByFolder)
     }
 
-    static func save(
-        entries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry],
-        externalEntries: [SnapshotEntryCache.ExternalFolderKey: [String: SnapshotEntryCache.ExternalFileEntry]],
+    static func saveSegment(
+        _ segment: Segment,
+        number: Int,
         storePath: String,
-        to file: URL,
+        in directory: URL,
         localeIdentifier: String = Locale.current.identifier
     ) {
-        let externalTotal = externalEntries.values.reduce(0) { $0 + $1.count }
-        var writer = BinaryWriter(capacity: max(4096, entries.count * 256 + externalTotal * 96))
+        var writer = BinaryWriter()
         writer.bytes.append(contentsOf: magic)
         writer.writeUInt32(schemaVersion)
         writer.writeString(storePath)
         writer.writeString(localeIdentifier)
-        writer.writeUInt32(UInt32(entries.count))
+        let entryCountOffset = writer.bytes.count
+        writer.writeUInt32(0)
+        let externalCountOffset = writer.bytes.count
+        writer.writeUInt32(0)
+        guard !writer.exceededBudget else { return }
 
-        for (key, entry) in entries {
+        var entryCount: UInt32 = 0
+        for (key, entry) in segment.entries {
+            let start = writer.bytes.count
             writer.writeString(key.reactionID.rawValue)
             writer.writeString(key.folderName)
             writer.writeString(key.fileName)
@@ -504,25 +613,30 @@ public enum StoreCatalogCache: Sendable {
             writer.writeOptionalDate(entry.modificationDate)
             writer.writeString(entry.rawSearchableText)
             writer.writeString(entry.foldedSearchableText)
+            if writer.finishRecord(startingAt: start) { entryCount += 1 }
         }
+        writer.setUInt32(entryCount, at: entryCountOffset)
 
-        writer.writeUInt32(UInt32(externalTotal))
-        for (folderKey, byFileName) in externalEntries {
+        var externalCount: UInt32 = 0
+        for (folderKey, byFileName) in segment.externalEntries {
             for (fileName, entry) in byFileName {
+                let start = writer.bytes.count
                 writer.writeString(folderKey.reactionID.rawValue)
                 writer.writeString(folderKey.folderName)
                 writer.writeString(fileName)
                 writer.writeFingerprint(entry.fingerprint)
                 writer.writeBool(entry.isDataless)
                 writer.writeOptionalString(entry.subjectKey)
+                if writer.finishRecord(startingAt: start) { externalCount += 1 }
             }
         }
+        writer.setUInt32(externalCount, at: externalCountOffset)
+        var checksum = writer.bytes.withUnsafeBufferPointer { fnv1a64(bytes: $0, seed: hashSeed) }.littleEndian
+        withUnsafeBytes(of: &checksum) { writer.bytes.append(contentsOf: $0) }
 
-        guard writer.bytes.count <= maximumCacheBytes else { return }
-        let data = Data(writer.bytes)
         do {
-            try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
-            try VerifiedPath.write(data, to: file)
+            try VerifiedPath.ensureDirectory(directory, create: true)
+            try VerifiedPath.write(Data(writer.bytes), to: segmentFile(number, in: directory))
         } catch {
             // Disposable cache write failures never affect store operations.
         }

@@ -12,7 +12,9 @@ public struct StoreSnapshot: Sendable, Equatable {
             items: [Item],
             fileSizes: [ItemID: Int],
             rawSearchTextByID: [ItemID: String],
-            foldedSearchTextByID: [ItemID: String]
+            foldedSearchTextByID: [ItemID: String],
+            identity: UUID,
+            bodyStore: ItemStore?
         ) -> SearchIndex {
             lock.withLock {
                 if let cached { return cached }
@@ -20,7 +22,9 @@ public struct StoreSnapshot: Sendable, Equatable {
                     items: items,
                     fileSizes: fileSizes,
                     rawTextByID: rawSearchTextByID,
-                    foldedTextByID: foldedSearchTextByID
+                    foldedTextByID: foldedSearchTextByID,
+                    snapshotID: identity,
+                    bodyStore: bodyStore
                 )
                 cached = built
                 return built
@@ -43,7 +47,9 @@ public struct StoreSnapshot: Sendable, Equatable {
     /// Precomputed folded searchable text for items read from the stat-validated cache.
     public let foldedSearchTextByID: [ItemID: String]
 
-    private let searchIndexBox: LazySearchIndexBox
+    private let searchIndexBox = LazySearchIndexBox()
+    let identity = UUID()
+    private let bodyStore: ItemStore?
 
     public init(
         reactions: [Reaction],
@@ -55,6 +61,25 @@ public struct StoreSnapshot: Sendable, Equatable {
         rawSearchTextByID: [ItemID: String] = [:],
         foldedSearchTextByID: [ItemID: String] = [:]
     ) {
+        self.init(
+            reactions: reactions, groups: groups, items: items, fileSizes: fileSizes,
+            modificationDates: modificationDates, datalessItems: datalessItems,
+            rawSearchTextByID: rawSearchTextByID, foldedSearchTextByID: foldedSearchTextByID,
+            bodyStore: nil
+        )
+    }
+
+    package init(
+        reactions: [Reaction],
+        groups: [ReactionGroup],
+        items: [Item],
+        fileSizes: [ItemID: Int] = [:],
+        modificationDates: [ItemID: Date] = [:],
+        datalessItems: Set<ItemID> = [],
+        rawSearchTextByID: [ItemID: String] = [:],
+        foldedSearchTextByID: [ItemID: String] = [:],
+        bodyStore: ItemStore?
+    ) {
         self.reactions = reactions
         self.groups = groups
         self.items = items
@@ -63,7 +88,7 @@ public struct StoreSnapshot: Sendable, Equatable {
         self.datalessItems = datalessItems
         self.rawSearchTextByID = rawSearchTextByID
         self.foldedSearchTextByID = foldedSearchTextByID
-        self.searchIndexBox = LazySearchIndexBox()
+        self.bodyStore = bodyStore
     }
 
     /// Lazily constructed trigram search index shared across queries on this snapshot.
@@ -72,7 +97,9 @@ public struct StoreSnapshot: Sendable, Equatable {
             items: items,
             fileSizes: fileSizes,
             rawSearchTextByID: rawSearchTextByID,
-            foldedSearchTextByID: foldedSearchTextByID
+            foldedSearchTextByID: foldedSearchTextByID,
+            identity: identity,
+            bodyStore: bodyStore
         )
     }
 
@@ -120,7 +147,8 @@ extension ItemStore {
             modificationDates: modificationDates,
             datalessItems: datalessItems,
             rawSearchTextByID: rawSearchTextByID,
-            foldedSearchTextByID: foldedSearchTextByID
+            foldedSearchTextByID: foldedSearchTextByID,
+            bodyStore: self
         )
     }
 }

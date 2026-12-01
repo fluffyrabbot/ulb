@@ -58,6 +58,20 @@ void windows_unlock_file(intptr_t handle);
 /// Reads the volume serial number and unique 64-bit file index of `path` using
 /// `GetFileInformationByHandle`. Returns 0 on success.
 int32_t windows_file_identity(const uint16_t *path, uint32_t *volume_serial, uint64_t *file_index);
+
+typedef struct {
+    uint32_t volume_serial;
+    uint64_t file_index;
+    int64_t file_size;
+    int64_t last_write_ns;
+    int64_t change_ns;
+    int32_t is_directory;
+    int32_t is_hidden;
+    int32_t is_offline;
+} windows_file_fingerprint_info;
+
+/// Reads metadata without opening file contents or following a reparse point.
+int32_t windows_file_fingerprint(const uint16_t *path, windows_file_fingerprint_info *result);
 #endif
 
 #endif

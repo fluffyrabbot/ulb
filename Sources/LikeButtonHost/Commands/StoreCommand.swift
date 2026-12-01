@@ -87,8 +87,7 @@ package enum StoreCommand {
         }
         let cache = StoreCache { directory in
             ItemStore(
-                rootDirectory: directory,
-                catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+                rootDirectory: directory
             )
         }
         let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool) = {

@@ -7,6 +7,28 @@ import Testing
     private let love = Reaction.standard[1]
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func deduplicatesAcrossLockedBatchesAndRetriesFailedEntries() throws {
+        let temporary = try TemporaryStore()
+        let entries = try (1...65).map { number in
+            try #require(ImportedEntry(
+                recording: .likeOnX, at: URL(string: "https://x.com/user/status/\(number)")!,
+                title: "Post \(number)", captureDate: start
+            ))
+        }
+        let retryURL = URL(string: "https://example.com/retry%0A")!
+        // Link files reject percent-encoded control characters. Saving text with that
+        // URL as provenance succeeds, so the failed placement must leave the key free.
+        let failing = ImportedEntry(url: retryURL, title: "Rejected link", captureDate: start)
+        let retry = ImportedEntry(url: retryURL, title: "Retry", text: "Archived text", captureDate: start)
+        let archive = ParsedArchive(entries: [failing, retry] + entries + [entries[0]])
+
+        let report = try ArchiveImportCoordinator().run(archive, in: temporary.store)
+        #expect(report.importedCount == 66)
+        #expect(report.skippedDuplicateCount == 1)
+        #expect(report.failures.count == 1)
+        #expect(try temporary.store.items().count == 66)
+    }
+
     @Test func blueskyFeedImportUsesTheRepositoryFromThePostURI() throws {
         let data = Data("""
             {"feed":[{"post":{"uri":"at://did:plc:original/app.bsky.feed.post/same",

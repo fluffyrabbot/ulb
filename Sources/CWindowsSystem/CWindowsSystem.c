@@ -375,6 +375,37 @@ int32_t windows_file_identity(const uint16_t *path, uint32_t *volume_serial, uin
     *file_index = (((uint64_t)info.nFileIndexHigh) << 32) | (uint64_t)info.nFileIndexLow;
     return 0;
 }
+
+// Convert Windows 100 ns ticks to nanoseconds relative to the Unix epoch.
+// Unsigned arithmetic gives the same wrapping behavior as the POSIX fingerprint.
+static int64_t file_time_ns(LARGE_INTEGER time) {
+    return (int64_t)(((uint64_t)time.QuadPart - UINT64_C(116444736000000000)) * 100);
+}
+
+int32_t windows_file_fingerprint(const uint16_t *path, windows_file_fingerprint_info *result) {
+    if (path == NULL || result == NULL) return WINDOWS_SYSTEM_FAILED;
+    HANDLE handle = CreateFileW(
+        (const wchar_t *)path, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL
+    );
+    if (handle == INVALID_HANDLE_VALUE) return WINDOWS_SYSTEM_FAILED;
+    BY_HANDLE_FILE_INFORMATION identity;
+    FILE_BASIC_INFO basic;
+    BOOL ok = GetFileInformationByHandle(handle, &identity)
+        && GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic));
+    CloseHandle(handle);
+    if (!ok || ((basic.FileAttributes | identity.dwFileAttributes) & FILE_ATTRIBUTE_REPARSE_POINT)) return WINDOWS_SYSTEM_FAILED;
+    result->volume_serial = identity.dwVolumeSerialNumber;
+    result->file_index = ((uint64_t)identity.nFileIndexHigh << 32) | identity.nFileIndexLow;
+    result->file_size = (int64_t)(((uint64_t)identity.nFileSizeHigh << 32) | identity.nFileSizeLow);
+    result->last_write_ns = file_time_ns(basic.LastWriteTime);
+    result->change_ns = file_time_ns(basic.ChangeTime);
+    result->is_directory = (basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    result->is_hidden = (basic.FileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+    result->is_offline = (basic.FileAttributes & FILE_ATTRIBUTE_OFFLINE) != 0;
+    return 0;
+}
 #else
 typedef int c_windows_system_is_empty_here;
 #endif

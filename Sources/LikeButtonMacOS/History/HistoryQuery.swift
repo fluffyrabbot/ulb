@@ -45,7 +45,7 @@ final class HistoryQuery {
     private let enrichment: any EnrichmentReading
     private var cache = QueryCache()
     private var cachedSearchIndexGeneration: Int?
-    private var cachedSearchIndex: SearchIndex?
+    private var cachedSearchSnapshot: StoreSnapshot?
 
     init(enrichment: any EnrichmentReading = NoOpEnrichmentReader()) {
         self.enrichment = enrichment
@@ -54,7 +54,7 @@ final class HistoryQuery {
     func invalidate() {
         cache = QueryCache()
         cachedSearchIndexGeneration = nil
-        cachedSearchIndex = nil
+        cachedSearchSnapshot = nil
     }
 
     func visibleItems(
@@ -203,28 +203,25 @@ final class HistoryQuery {
             case .site(let site):
                 sectionQuery.site = site
             }
-            let searchIndex: SearchIndex
-            if cachedSearchIndexGeneration == contents.generation, let existing = cachedSearchIndex {
-                searchIndex = existing
+            let snapshot: StoreSnapshot
+            if cachedSearchIndexGeneration == contents.generation, let existing = cachedSearchSnapshot {
+                snapshot = existing
             } else {
-                let built = SearchIndex(
+                snapshot = StoreSnapshot(
+                    reactions: contents.reactions,
+                    groups: key.groups,
                     items: index.items,
                     fileSizes: contents.fileSizes,
-                    rawTextByID: index.searchableTextByID,
-                    foldedTextByID: index.foldedSearchableTextByID
+                    rawSearchTextByID: index.searchableTextByID,
+                    foldedSearchTextByID: index.foldedSearchableTextByID,
+                    bodyStore: contents.store
                 )
                 cachedSearchIndexGeneration = contents.generation
-                cachedSearchIndex = built
-                searchIndex = built
+                cachedSearchSnapshot = snapshot
             }
             let result = QueryService(store: contents.store, enrichment: enrichment).execute(
                 sectionQuery,
-                among: index.items,
-                externalReactionIDs: index.externalReactionIDs,
-                fileSizes: contents.fileSizes,
-                prefoldedSearchTextByID: index.foldedSearchableTextByID,
-                rawSearchTextByID: index.searchableTextByID,
-                searchIndex: searchIndex,
+                in: snapshot,
                 ranking: key.searchRanking
             )
             matching = result.matches.map(\.item)

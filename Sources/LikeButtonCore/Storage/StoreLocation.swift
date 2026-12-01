@@ -90,13 +90,24 @@ public enum StoreLocation {
 
     package static func isSelectableDirectory(_ directory: URL) -> Bool {
         guard (try? VerifiedPath.ensureDirectory(directory)) != nil else { return false }
-        let path = comparablePath(of: directory.resolvingSymlinksInPath()).lowercased()
+        let path = comparablePath(of: directory.resolvingSymlinksInPath())
+        #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(visionOS) || os(watchOS)
+        return permitsStorePath(path, appliesDesktopProtection: false)
+        #else
+        return permitsStorePath(path, appliesDesktopProtection: true)
+        #endif
+    }
+
+    package static func permitsStorePath(_ path: String, appliesDesktopProtection: Bool) -> Bool {
+        guard path != "/" else { return false }
+        guard appliesDesktopProtection else { return true }
+        let path = path.lowercased()
         let protected = ["/system", "/library", "/usr", "/bin", "/sbin", "/dev", "/applications", "/private/etc"]
         if path == "/private" || path == "/private/var" || path == "/var" { return false }
         for base in ["/private/var/", "/var/"] where path.hasPrefix(base) && !path.hasPrefix(base + "folders/") {
             return false
         }
-        return path != "/" && !protected.contains { path == $0 || path.hasPrefix($0 + "/") }
+        return !protected.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
     /// A folder's path in the one form two folders are compared in: standardized, with

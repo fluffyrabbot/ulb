@@ -33,7 +33,7 @@ package enum PageAssetGenerator {
             guard let pathData = TablerIconSet.pathData(named: name, side: 24) else {
                 throw Failure(description: "No Tabler outline found for icon '\(name)'")
             }
-            lines.append("  \"\(escapedForJavaScript(name))\": \"\(escapedForJavaScript(pathData))\",")
+            lines.append("  \(jsonValue(name)): \(jsonValue(pathData)),")
         }
         lines.append("};")
         return lines.joined(separator: "\n") + "\n"
@@ -51,7 +51,7 @@ package enum PageAssetGenerator {
         for entry in entries {
             let emoji = entry.reaction.emoji ?? ""
             lines.append(
-                "  [\(entry.number), \"\(escapedForJavaScript(emoji))\", \"\(escapedForJavaScript(entry.reaction.title))\", \"\(escapedForJavaScript(entry.meaning.rawValue))\"],"
+                "  [\(jsonValue(entry.number)), \(jsonValue(emoji)), \(jsonValue(entry.reaction.title)), \(jsonValue(entry.meaning.rawValue))],"
             )
         }
         lines.append("];")
@@ -67,31 +67,31 @@ package enum PageAssetGenerator {
         for profile in ArchiveProfile.all {
             let reactionLines = profile.reactionSet.entries.map { entry in
                 let reaction = entry.reaction
-                let emoji = escapedForJavaScript(reaction.emoji ?? "")
-                let title = escapedForJavaScript(reaction.title)
-                let id = escapedForJavaScript(reaction.id.rawValue)
-                let iconName = escapedForJavaScript(reaction.icon.name)
-                let tint = escapedForJavaScript(reaction.icon.tint.rawValue)
-                return #"      { id: "\#(id)", emoji: "\#(emoji)", title: "\#(title)", icon: { name: "\#(iconName)", tint: "\#(tint)" } },"#
+                let emoji = jsonValue(reaction.emoji ?? "")
+                let title = jsonValue(reaction.title)
+                let id = jsonValue(reaction.id.rawValue)
+                let iconName = jsonValue(reaction.icon.name)
+                let tint = jsonValue(reaction.icon.tint.rawValue)
+                return #"      { id: \#(id), emoji: \#(emoji), title: \#(title), icon: { name: \#(iconName), tint: \#(tint) } },"#
             }
-            let sites = profile.recordedSites.map { "\"\(escapedForJavaScript($0.name))\"" }.joined(separator: ", ")
+            let sites = profile.recordedSites.map { jsonValue($0.name) }.joined(separator: ", ")
             lines.append("  {")
-            lines.append("    id: \"\(escapedForJavaScript(profile.id))\",")
-            lines.append("    title: \"\(escapedForJavaScript(profile.title))\",")
-            lines.append("    summary: \"\(escapedForJavaScript(profile.summary))\",")
-            lines.append("    behaviorSummary: \"\(escapedForJavaScript(profile.behaviorSummary))\",")
-            lines.append("    symbolStyle: \"\(escapedForJavaScript(profile.symbolStyle.rawValue))\",")
-            lines.append("    showsFloatingButton: \(profile.showsFloatingButton ? "true" : "false"),")
-            lines.append("    buttonOrientation: \"\(escapedForJavaScript(profile.buttonOrientation.rawValue))\",")
-            lines.append("    clickBehavior: \"\(escapedForJavaScript(profile.clickBehavior.rawValue))\",")
-            lines.append("    recordsExternalReactions: \(profile.recordingChoice.isRecording ? "true" : "false"),")
+            lines.append("    id: \(jsonValue(profile.id)),")
+            lines.append("    title: \(jsonValue(profile.title)),")
+            lines.append("    summary: \(jsonValue(profile.summary)),")
+            lines.append("    behaviorSummary: \(jsonValue(profile.behaviorSummary)),")
+            lines.append("    symbolStyle: \(jsonValue(profile.symbolStyle.rawValue)),")
+            lines.append("    showsFloatingButton: \(jsonValue(profile.showsFloatingButton)),")
+            lines.append("    buttonOrientation: \(jsonValue(profile.buttonOrientation.rawValue)),")
+            lines.append("    clickBehavior: \(jsonValue(profile.clickBehavior.rawValue)),")
+            lines.append("    recordsExternalReactions: \(jsonValue(profile.recordingChoice.isRecording)),")
             lines.append("    recordedSites: [\(sites)],")
-            lines.append("    notesClipboardOrigin: \(profile.notesClipboardOrigin ? "true" : "false"),")
-            lines.append("    historyLayout: \"\(escapedForJavaScript(profile.historyLayout.rawValue))\",")
-            lines.append("    historyGrouping: \"\(escapedForJavaScript(profile.historyGrouping.rawValue))\",")
-            lines.append("    historyDensity: \"\(escapedForJavaScript(profile.historyDensity.rawValue))\",")
-            lines.append("    onboardingEmphasis: \"\(escapedForJavaScript(profile.onboardingEmphasis.rawValue))\",")
-            lines.append("    applicationAddress: \"\(escapedForJavaScript(profile.applicationAddress))\",")
+            lines.append("    notesClipboardOrigin: \(jsonValue(profile.notesClipboardOrigin)),")
+            lines.append("    historyLayout: \(jsonValue(profile.historyLayout.rawValue)),")
+            lines.append("    historyGrouping: \(jsonValue(profile.historyGrouping.rawValue)),")
+            lines.append("    historyDensity: \(jsonValue(profile.historyDensity.rawValue)),")
+            lines.append("    onboardingEmphasis: \(jsonValue(profile.onboardingEmphasis.rawValue)),")
+            lines.append("    applicationAddress: \(jsonValue(profile.applicationAddress)),")
             lines.append("    reactions: [")
             lines.append(contentsOf: reactionLines)
             lines.append("    ],")
@@ -129,9 +129,14 @@ package enum PageAssetGenerator {
         }
     }
 
-    private static func escapedForJavaScript(_ string: String) -> String {
-        string
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+    package static func jsonValue<Value: Encodable>(_ value: Value) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        // The generator supplies only JSON primitives.
+        do {
+            return String(decoding: try encoder.encode(value), as: UTF8.self)
+        } catch {
+            preconditionFailure("Could not encode a page asset value: \(error)")
+        }
     }
 }

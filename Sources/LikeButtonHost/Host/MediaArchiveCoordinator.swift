@@ -42,8 +42,7 @@ package actor MediaArchiveCoordinator {
         allowLoopback: Bool = ProcessInfo.processInfo.environment[MediaDownloader.allowLoopbackEnvironmentKey] == "1",
         resolveStore: @escaping @Sendable (URL) -> ItemStore = { directory in
             ItemStore(
-                rootDirectory: directory,
-                catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+                rootDirectory: directory
             )
         },
         onItemsDidChange: @escaping @Sendable (URL, Reaction) -> Void = { _, _ in }

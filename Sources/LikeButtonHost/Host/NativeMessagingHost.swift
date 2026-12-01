@@ -193,15 +193,13 @@ package struct NativeMessagingHost: Sendable {
             storeResolver = { _ in resolveStore() }
         } else if let storeDirectory {
             let store = ItemStore(
-                rootDirectory: storeDirectory,
-                catalogCacheFile: StoreCatalogCache.defaultFile(for: storeDirectory)
+                rootDirectory: storeDirectory
             )
             storeResolver = { _ in (store, isStoreMissing) }
         } else {
             let cache = StoreCommand.StoreCache { directory in
                 ItemStore(
-                    rootDirectory: directory,
-                    catalogCacheFile: StoreCatalogCache.defaultFile(for: directory)
+                    rootDirectory: directory
                 )
             }
             storeResolver = { loaded in
