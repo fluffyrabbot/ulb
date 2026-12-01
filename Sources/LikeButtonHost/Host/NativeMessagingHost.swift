@@ -105,7 +105,7 @@ package struct NativeMessagingHost: Sendable {
     }
 
     init(
-        resolveStoreWithSettings: @escaping @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool),
+        resolveStoreWithSettings: @escaping @Sendable (HostSettings) throws -> (store: ItemStore, isStoreMissing: Bool),
         settings: HostSettingsStore,
         supportsClipboardOrigin: Bool = false,
         settingsDidChange: @escaping @Sendable () -> Void = {},
@@ -188,25 +188,9 @@ package struct NativeMessagingHost: Sendable {
         supportsClipboardOrigin: Bool = false,
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
     ) -> NativeMessagingHost {
-        let storeResolver: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
-        if let resolveStore {
-            storeResolver = { _ in resolveStore() }
-        } else if let storeDirectory {
-            let store = ItemStore(
-                rootDirectory: storeDirectory
-            )
-            storeResolver = { _ in (store, isStoreMissing) }
-        } else {
-            let cache = StoreCommand.StoreCache { directory in
-                ItemStore(
-                    rootDirectory: directory
-                )
-            }
-            storeResolver = { loaded in
-                let directory = settings.resolvedStoreDirectory(settings: loaded)
-                return (cache.store(at: directory), isStoreMissing)
-            }
-        }
+        let storeResolver = BrowserRequestDispatcher.storeResolver(
+            settings: settings, storeDirectory: storeDirectory, isStoreMissing: isStoreMissing, override: resolveStore
+        )
         return NativeMessagingHost(
             resolveStoreWithSettings: storeResolver,
             settings: settings,
@@ -384,137 +368,199 @@ package struct NativeMessagingHost: Sendable {
         let value: Value
     }
 
-    private final class ReplyDataSlot: @unchecked Sendable {
-        private let lock = NSLock()
-        private var reply: Data?
-
-        func store(_ reply: Data) {
-            lock.withLock { self.reply = reply }
-        }
-
-        func take() -> Data? {
-            lock.withLock {
-                defer { self.reply = nil }
-                return self.reply
-            }
-        }
-    }
-
     private struct MultiplexEnvelope: Decodable {
         let requestId: String?
         let action: String?
+
+        private enum CodingKeys: String, CodingKey { case requestId, action }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            requestId = try? container.decode(String.self, forKey: .requestId)
+            action = try? container.decode(String.self, forKey: .action)
+        }
     }
 
     private final class FramedOutputWriter: @unchecked Sendable {
-        private let lock = NSLock()
+        private struct Reply: Sendable {
+            let data: Data
+            let didWrite: @Sendable () -> Void
+        }
+
+        private let condition = NSCondition()
         private let output: FileHandle
+        private var pending: [Reply] = []
         private var failed = false
+        private var closed = false
 
         init(output: FileHandle) {
             self.output = output
         }
 
         var hasFailed: Bool {
-            lock.withLock { failed }
+            condition.withLock { failed }
         }
 
-        func write(_ replyData: Data) {
+        func submit(_ data: Data, didWrite: @escaping @Sendable () -> Void) {
+            condition.withLock {
+                pending.append(Reply(data: data, didWrite: didWrite))
+                condition.signal()
+            }
+        }
+
+        func close() {
+            condition.withLock {
+                closed = true
+                condition.signal()
+            }
+        }
+
+        func run() {
+            while let reply = nextReply() {
+                if !hasFailed {
+                    do {
+                        let frame = try NativeMessageFraming.frame(reply.data)
+                        try output.write(contentsOf: frame)
+                    } catch {
+                        condition.withLock { failed = true }
+                        HostLog.error("Native messaging write failed: \(String(describing: error))")
+                    }
+                }
+                reply.didWrite()
+            }
+        }
+
+        private func nextReply() -> Reply? {
+            condition.lock()
+            defer { condition.unlock() }
+            while pending.isEmpty, !closed { condition.wait() }
+            return pending.isEmpty ? nil : pending.removeFirst()
+        }
+    }
+
+    private final class RequestLane: @unchecked Sendable {
+        private let lock = NSLock()
+        private let capacity: Int
+        private let dispatch: @Sendable (Data, @escaping @Sendable () -> Void) -> Void
+        private var active = 0
+        private var queued: [Data] = []
+        private var queuedBytes = 0
+
+        init(capacity: Int, dispatch: @escaping @Sendable (Data, @escaping @Sendable () -> Void) -> Void) {
+            self.capacity = capacity
+            self.dispatch = dispatch
+        }
+
+        func submit(_ request: Data) -> Bool {
             lock.withLock {
-                guard !failed else { return }
-                do {
-                    let framed = try NativeMessageFraming.frame(replyData)
-                    try output.write(contentsOf: framed)
-                } catch {
-                    failed = true
-                    HostLog.error("Native messaging write failed: \(String(describing: error))")
+                if active < capacity {
+                    active += 1
+                    start(request)
+                } else {
+                    guard queued.count < capacity,
+                          request.count <= NativeMessageFraming.maximumMessageSize - queuedBytes else { return false }
+                    queued.append(request)
+                    queuedBytes += request.count
+                }
+                return true
+            }
+        }
+
+        private func start(_ request: Data) {
+            dispatch(request) { self.finished() }
+        }
+
+        private func finished() {
+            lock.withLock {
+                if queued.isEmpty {
+                    active -= 1
+                } else {
+                    let next = queued.removeFirst()
+                    queuedBytes -= next.count
+                    start(next)
                 }
             }
         }
     }
 
-    /// Maximum concurrent multiplexed requests and media-fetching requests handled on one stdio port.
-    /// Reserving half of the total budget for non-media actions ensures slow downloads never starve
-    /// fast control requests (`list-reactions`, settings updates, clipboard origin notes).
     static let maximumConcurrentRequests = 8
     static let maximumConcurrentMediaRequests = 4
 
-    /// Answers every message on `input` until it ends. Returns the process exit status.
-    ///
-    /// Blocking stdio reads and writes run on a dedicated POSIX `Thread` so Swift Concurrency's
-    /// cooperative thread pool stays free while waiting for browser input or pipe writes.
-    /// Requests carrying a valid `requestId` dispatch concurrently across bounded fast/media lanes;
-    /// requests without `requestId` execute sequentially in strict FIFO order.
+    /// Runs framed input and output on dedicated threads. Correlated requests use separate fast
+    /// and media lanes, and a legacy request waits for earlier replies to reach the pipe.
     package func run(input: FileHandle, output: FileHandle) async -> Int32 {
         let inputBox = UncheckedSendableBox(value: input)
         let writer = FramedOutputWriter(output: output)
         let dispatcher = dispatcher
         return await withCheckedContinuation { continuation in
-            let thread = Thread {
-                let totalSlots = DispatchSemaphore(value: Self.maximumConcurrentRequests)
-                let mediaSlots = DispatchSemaphore(value: Self.maximumConcurrentMediaRequests)
-                let inFlight = DispatchGroup()
-                let sequentialSemaphore = DispatchSemaphore(value: 0)
-                var status: Int32 = 0
+            let writerStopped = DispatchSemaphore(value: 0)
+            let writerThread = Thread {
+                writer.run()
+                writerStopped.signal()
+            }
+            writerThread.name = "\(StoreLocation.reverseDomainName).native-messaging-writer"
+            writerThread.start()
 
+            let readerThread = Thread {
+                let inFlight = DispatchGroup()
+                let dispatch: @Sendable (Data, @escaping @Sendable () -> Void) -> Void = { message, finished in
+                    Task.detached {
+                        let reply = await dispatcher.dispatch(
+                            data: message, maximumReplySize: NativeMessageFraming.maximumReplySize
+                        )
+                        writer.submit(reply, didWrite: finished)
+                    }
+                }
+                let dispatchCorrelated: @Sendable (Data, @escaping @Sendable () -> Void) -> Void = { message, finished in
+                    dispatch(message) {
+                        finished()
+                        inFlight.leave()
+                    }
+                }
+                let fast = RequestLane(
+                    capacity: Self.maximumConcurrentRequests - Self.maximumConcurrentMediaRequests,
+                    dispatch: dispatchCorrelated
+                )
+                let media = RequestLane(capacity: Self.maximumConcurrentMediaRequests, dispatch: dispatchCorrelated)
+                // Control memory use if the peer sends requests while refusing to read replies.
+                let rejectionSlots = DispatchSemaphore(value: 64)
+                var status: Int32 = 0
                 do {
                     while !writer.hasFailed, let message = try NativeMessageFraming.readMessage(from: inputBox.value) {
                         let envelope = try? JSONDecoder().decode(MultiplexEnvelope.self, from: message)
-                        let requestId = BrowserRequest.validRequestId(envelope?.requestId)
-
-                        if requestId == nil {
-                            // Drain prior multiplexed work before answering an uncorrelated FIFO message.
+                        guard let requestId = BrowserRequest.validRequestId(envelope?.requestId) else {
                             inFlight.wait()
                             guard !writer.hasFailed else { break }
-                            let slot = ReplyDataSlot()
-                            Task.detached {
-                                let encoded = await dispatcher.dispatch(
-                                    data: message,
-                                    maximumReplySize: NativeMessageFraming.maximumReplySize
-                                )
-                                slot.store(encoded)
-                                sequentialSemaphore.signal()
-                            }
-                            sequentialSemaphore.wait()
-                            guard let replyData = slot.take() else {
-                                throw CocoaError(.coderValueNotFound)
-                            }
-                            writer.write(replyData)
+                            let written = DispatchSemaphore(value: 0)
+                            dispatch(message) { written.signal() }
+                            written.wait()
                             continue
                         }
 
                         let isMediaAction = envelope?.action == BrowserRequest.Action.save.rawValue
                             || envelope?.action == BrowserRequest.Action.recordExternalReaction.rawValue
-                        if isMediaAction {
-                            mediaSlots.wait()
-                        }
-                        totalSlots.wait()
+                        let lane = isMediaAction ? media : fast
                         inFlight.enter()
-                        Task.detached {
-                            let encoded = await dispatcher.dispatch(
-                                data: message,
-                                maximumReplySize: NativeMessageFraming.maximumReplySize
-                            )
-                            writer.write(encoded)
-                            totalSlots.signal()
-                            if isMediaAction {
-                                mediaSlots.signal()
-                            }
+                        guard !lane.submit(message) else { continue }
+
+                        rejectionSlots.wait()
+                        let rejection = BrowserReply(ok: false, requestId: requestId, error: "The browser host is busy.")
+                        writer.submit(Self.encode(rejection)) {
+                            rejectionSlots.signal()
                             inFlight.leave()
                         }
                     }
-                    inFlight.wait()
-                    if writer.hasFailed {
-                        status = 1
-                    }
                 } catch {
-                    inFlight.wait()
                     HostLog.error("Native messaging failed: \(String(describing: error))")
                     status = 1
                 }
-                continuation.resume(returning: status)
+                inFlight.wait()
+                writer.close()
+                writerStopped.wait()
+                continuation.resume(returning: writer.hasFailed ? 1 : status)
             }
-            thread.name = "\(StoreLocation.reverseDomainName).native-messaging"
-            thread.start()
+            readerThread.name = "\(StoreLocation.reverseDomainName).native-messaging-reader"
+            readerThread.start()
         }
     }
 

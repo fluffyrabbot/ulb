@@ -23,7 +23,7 @@ if let status = await HeadlessCommand.runIfRequested(
         settings: settings,
         supportsClipboardOrigin: false
     ),
-    storeDirectory: { (settings.resolvedStoreDirectory(), false) }
+    storeDirectory: { try settings.storeLocation() }
 ) {
     exit(status)
 }

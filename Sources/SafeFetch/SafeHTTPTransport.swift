@@ -198,7 +198,8 @@ package struct SafeHTTPHopRequest: Sendable {
     package let resolvedAddresses: [SafeResolvedAddress]
     package let acceptEncodingIdentity: Bool
     package let referer: String?
-    package let timeout: TimeInterval
+    let deadline: ContinuousClock.Instant
+    package var timeout: TimeInterval { SafeHTTPTransport.remainingSeconds(until: deadline) }
     package let maximumBytes: Int64
     package let allowLoopback: Bool
     package let method: String
@@ -217,13 +218,14 @@ package struct SafeHTTPHopRequest: Sendable {
         method: String = "GET",
         contentType: String? = nil,
         userAgent: String = "UniversalLikeButton/1.0",
-        body: Data? = nil
+        body: Data? = nil,
+        deadline: ContinuousClock.Instant? = nil
     ) {
         self.url = url
         self.resolvedAddresses = resolvedAddresses
         self.acceptEncodingIdentity = acceptEncodingIdentity
         self.referer = referer
-        self.timeout = timeout
+        self.deadline = deadline ?? .now.advanced(by: .seconds(timeout))
         self.maximumBytes = maximumBytes
         self.allowLoopback = allowLoopback
         self.method = method
@@ -295,35 +297,30 @@ package enum SafeHTTPTransport: Sendable {
         policy: SafeHTTPFetchPolicy,
         onBodyChunk: @escaping @Sendable (Data) throws -> Void,
         resolveAddresses: @escaping ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
-        executeHop: HopExecutor? = nil
+        executeHop: HopExecutor? = nil,
+        deadline: ContinuousClock.Instant? = nil
     ) async throws -> SafeHTTPFetchResult {
         guard policy.maximumBytes >= 0, policy.timeout.isFinite, policy.timeout > 0 else { throw SafeFetchError.invalidURL }
-        try validateInitialURL(initialURL, policy: policy)
 
         var currentURL = initialURL
         var hadHTTPSHop = initialURL.scheme?.lowercased() == "https"
         var redirectCount = 0
         var referer = policy.initialReferer
-        let deadline = Date().addingTimeInterval(policy.timeout)
+        let deadline = deadline ?? .now.advanced(by: .seconds(policy.timeout))
         let runHop = executeHop ?? defaultHopExecutor
 
         while true {
-            try Task.checkCancellation()
-            guard deadline.timeIntervalSinceNow > 0 else {
-                throw SafeFetchError.timedOut
-            }
-            let resolvedAddresses = try await resolve(currentURL, policy: policy, deadline: deadline, using: resolveAddresses)
-            let remaining = deadline.timeIntervalSinceNow
-            guard remaining > 0 else { throw SafeFetchError.timedOut }
+            let addresses = try await validatedHop(currentURL, policy: policy, deadline: deadline, using: resolveAddresses)
             if let referer, !referer.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) { throw SafeFetchError.invalidURL }
             let hopRequest = SafeHTTPHopRequest(
                 url: currentURL,
-                resolvedAddresses: resolvedAddresses,
+                resolvedAddresses: addresses,
                 acceptEncodingIdentity: policy.acceptEncodingIdentity,
                 referer: referer,
-                timeout: remaining,
+                timeout: policy.timeout,
                 maximumBytes: policy.maximumBytes,
-                allowLoopback: policy.allowLoopback
+                allowLoopback: policy.allowLoopback,
+                deadline: deadline
             )
 
             final class HopState: @unchecked Sendable {
@@ -413,8 +410,32 @@ package enum SafeHTTPTransport: Sendable {
         }
     }
 
+    static func validatedHop(
+        _ url: URL, policy: SafeHTTPFetchPolicy, deadline: ContinuousClock.Instant, using resolver: @escaping ResolveAddresses
+    ) async throws -> [SafeResolvedAddress] {
+        try Task.checkCancellation()
+        try validateInitialURL(url, policy: policy)
+        guard deadline > .now else { throw SafeFetchError.timedOut }
+        let addresses = try await resolve(url, policy: policy, deadline: deadline, using: resolver)
+        guard deadline > .now else { throw SafeFetchError.timedOut }
+        return addresses
+    }
+
+    /// A non-idempotent request becomes ambiguous as soon as bytes are handed to the transport.
+    static func transmissionFailure(
+        _ error: any Error, method: String, transmissionStarted: Bool
+    ) -> any Error {
+        guard method == "POST", transmissionStarted else { return error }
+        return SafeFetchError.deliveryUnknown(error.localizedDescription)
+    }
+
+    fileprivate static func remainingSeconds(until deadline: ContinuousClock.Instant) -> TimeInterval {
+        let remaining = ContinuousClock.now.duration(to: deadline).components
+        return Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
+    }
+
     private static func resolve(
-        _ url: URL, policy: SafeHTTPFetchPolicy, deadline: Date, using resolver: @escaping ResolveAddresses
+        _ url: URL, policy: SafeHTTPFetchPolicy, deadline: ContinuousClock.Instant, using resolver: @escaping ResolveAddresses
     ) async throws -> [SafeResolvedAddress] {
         // getaddrinfo is synchronous. A stalled resolver must not hold up the caller or start a late connection.
         let (results, continuation) = AsyncStream<Result<[SafeResolvedAddress], SafeFetchError>>
@@ -423,7 +444,7 @@ package enum SafeHTTPTransport: Sendable {
             continuation.yield(.failure(.timedOut))
             continuation.finish()
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: timeout)
+        DispatchQueue.global().asyncAfter(deadline: .now() + max(0, remainingSeconds(until: deadline)), execute: timeout)
         defer { timeout.cancel() }
         DispatchQueue.global().async {
             if let addresses = resolver(url, policy.allowLoopback), !addresses.isEmpty,
@@ -627,14 +648,12 @@ package enum DarwinPinnedTransport {
         onBodyChunk: @escaping @Sendable (Data) throws -> Void
     ) async throws -> SafeHTTPResponseHead {
         var lastError: Error = SafeFetchError.disallowedAddress
-        let deadline = DispatchTime.now() + request.timeout
         for address in request.resolvedAddresses {
-            guard DispatchTime.now() < deadline else { throw SafeFetchError.timedOut }
+            guard request.deadline > .now else { throw SafeFetchError.timedOut }
             try Task.checkCancellation()
             do {
                 return try await attemptConnection(
                     address: address,
-                    deadline: deadline,
                     request: request,
                     onHeaders: onHeaders,
                     onBodyChunk: onBodyChunk
@@ -653,7 +672,6 @@ package enum DarwinPinnedTransport {
 
     private static func attemptConnection(
         address: SafeResolvedAddress,
-        deadline: DispatchTime,
         request: SafeHTTPHopRequest,
         onHeaders: @escaping @Sendable (SafeHTTPResponseHead) throws -> SafeHTTPHeaderAction,
         onBodyChunk: @escaping @Sendable (Data) throws -> Void
@@ -727,7 +745,7 @@ package enum DarwinPinnedTransport {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
-                    session.start(continuation: continuation, deadline: deadline)
+                    session.start(continuation: continuation)
                 }
             }
         } onCancel: {
@@ -770,7 +788,7 @@ package enum DarwinPinnedTransport {
 
         private var continuation: CheckedContinuation<SafeHTTPResponseHead, Error>?
         private var timeoutWorkItem: DispatchWorkItem?
-        private var didSendRequest = false
+        private var transmissionStarted = false
         private var didFinish = false
 
         private var headerBuffer = Data()
@@ -799,20 +817,17 @@ package enum DarwinPinnedTransport {
             self.onBodyChunk = onBodyChunk
         }
 
-        func start(continuation: CheckedContinuation<SafeHTTPResponseHead, Error>, deadline: DispatchTime) {
+        func start(continuation: CheckedContinuation<SafeHTTPResponseHead, Error>) {
             guard !didFinish else { continuation.resume(throwing: CancellationError()); return }
             self.continuation = continuation
+            guard request.deadline > .now else { fail(with: SafeFetchError.timedOut); return }
 
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                if self.didSendRequest && self.request.method != "GET" {
-                    self.fail(with: SafeFetchError.deliveryUnknown("request timed out after transmission"))
-                } else {
-                    self.fail(with: SafeFetchError.timedOut)
-                }
+                self.fail(with: SafeFetchError.timedOut)
             }
             timeoutWorkItem = work
-            queue.asyncAfter(deadline: deadline, execute: work)
+            queue.asyncAfter(deadline: .now() + max(0, request.timeout), execute: work)
 
             connection.stateUpdateHandler = { [weak self] state in
                 self?.handleState(state)
@@ -828,7 +843,7 @@ package enum DarwinPinnedTransport {
             guard !didFinish else { return }
             switch state {
             case .ready:
-                guard !didSendRequest else { return }
+                guard !transmissionStarted else { return }
                 do {
                     try DarwinPinnedTransport.verifyPeerEndpoint(connection.currentPath?.remoteEndpoint, address: targetAddress,
                         port: request.url.port ?? (request.url.scheme?.lowercased() == "https" ? 443 : 80), allowLoopback: request.allowLoopback)
@@ -836,17 +851,14 @@ package enum DarwinPinnedTransport {
                     fail(with: error)
                     return
                 }
-                didSendRequest = true
                 sendHTTPRequest()
             case .waiting(let error):
-                if !didSendRequest {
+                if !transmissionStarted {
                     fail(with: ConnectionEstablishFailure(underlying: SafeFetchError.networkFailure(error.localizedDescription)))
                 }
             case .failed(let error):
-                if !didSendRequest {
+                if !transmissionStarted {
                     fail(with: ConnectionEstablishFailure(underlying: SafeFetchError.networkFailure(error.localizedDescription)))
-                } else if request.method != "GET" {
-                    fail(with: SafeFetchError.deliveryUnknown(error.localizedDescription))
                 } else {
                     fail(with: SafeFetchError.networkFailure(error.localizedDescription))
                 }
@@ -882,14 +894,12 @@ package enum DarwinPinnedTransport {
             if let body = request.body {
                 payload.append(body)
             }
+            guard request.deadline > .now else { fail(with: SafeFetchError.timedOut); return }
+            transmissionStarted = true
             connection.send(content: payload, completion: .contentProcessed { [weak self] error in
                 guard let self, !self.didFinish else { return }
                 if let error {
-                    if self.request.method != "GET" {
-                        self.fail(with: SafeFetchError.deliveryUnknown(error.localizedDescription))
-                    } else {
-                        self.fail(with: SafeFetchError.networkFailure(error.localizedDescription))
-                    }
+                    self.fail(with: SafeFetchError.networkFailure(error.localizedDescription))
                     return
                 }
                 self.receiveNext()
@@ -1015,7 +1025,14 @@ package enum DarwinPinnedTransport {
             timeoutWorkItem = nil
             connection.stateUpdateHandler = nil
             connection.cancel()
-            continuation?.resume(throwing: error)
+            if request.method == "POST", let head = parsedHead, (300..<600).contains(head.statusCode) {
+                // The response head confirms rejection even if its explanatory body is lost.
+                continuation?.resume(returning: head)
+            } else {
+                continuation?.resume(throwing: SafeHTTPTransport.transmissionFailure(
+                    error, method: request.method, transmissionStarted: transmissionStarted
+                ))
+            }
             continuation = nil
         }
     }
@@ -1091,13 +1108,14 @@ private enum CurlPinnedTransport {
         #else
         process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         #endif
-        process.arguments = CurlPinnedConfig.arguments(for: request, address: address)
         let pipe = Pipe()
         let stdinPipe = Pipe()
         process.standardOutput = pipe
         process.standardInput = stdinPipe
         process.standardError = FileHandle.nullDevice
         try Task.checkCancellation()
+        guard request.deadline > .now else { throw SafeFetchError.timedOut }
+        process.arguments = CurlPinnedConfig.arguments(for: request, address: address)
         try process.run()
         try? stdinPipe.fileHandleForReading.close()
         do {

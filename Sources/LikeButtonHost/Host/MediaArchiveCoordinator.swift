@@ -168,19 +168,22 @@ package actor MediaArchiveCoordinator {
             return .dropped
         }
 
-        let fetched = await fetchMedia(validatedDownloads)
+        let batch = await downloader.attachments(validatedDownloads)
         var downloadDirectories: [URL] = []
         defer {
             for directory in downloadDirectories {
                 try? FileManager.default.removeItem(at: directory)
             }
+            withExtendedLifetime(batch) {}
         }
 
         var captures: [Capture] = []
+        var retryable: [PendingMediaJob.Download] = []
         let validatedTitle = job.title.flatMap(BrowserCapturePlanner.title)
-        for (download, result) in zip(validatedDownloads, fetched) {
+        for (download, result) in zip(validatedDownloads, batch.outcomes) {
             switch result {
-            case .image(let data, let typeIdentifier):
+            case .succeeded(.image(let data, let typeIdentifier)):
+                retryable.append(.init(download))
                 if let externalSubject {
                     captures.append(
                         ExternalReaction.Copy.image(data, typeIdentifier: typeIdentifier, address: download.url)
@@ -189,7 +192,8 @@ package actor MediaArchiveCoordinator {
                 } else {
                     captures.append(download.capture(data: data, typeIdentifier: typeIdentifier))
                 }
-            case .video(let file):
+            case .succeeded(.video(let file)):
+                retryable.append(.init(download))
                 downloadDirectories.append(file.deletingLastPathComponent())
                 if let externalSubject {
                     captures.append(
@@ -199,14 +203,18 @@ package actor MediaArchiveCoordinator {
                 } else {
                     captures.append(download.capture(file: file))
                 }
-            case nil:
+            case .retryableFailure:
+                retryable.append(.init(download))
+            case .permanentRejection, .cancelled:
                 break
             }
         }
 
+        if Task.isCancelled || batch.outcomes.contains(where: \.isCancelled) {
+            return .deferred
+        }
         guard !captures.isEmpty else {
-            let retained = (try? queue.recordFailure(jobID: job.id, now: now)) ?? false
-            return retained ? .deferred : .dropped
+            return reschedule(job, retaining: retryable, now: now)
         }
 
         if store.isBeingMoved() {
@@ -233,22 +241,42 @@ package actor MediaArchiveCoordinator {
             return .deferred
         } catch {
             HostLog.error("Saving background media upgrade failed: \(String(describing: error))")
-            let retained = (try? queue.recordFailure(jobID: job.id, now: now)) ?? true
-            return retained ? .deferred : .dropped
+            return reschedule(job, retaining: retryable, now: now)
         }
     }
 
-    private func fetchMedia(_ downloads: [BrowserMediaDownload]) async -> [DownloadedMedia?] {
-        let downloader = downloader
-        return await withTaskGroup(of: (Int, DownloadedMedia?).self) { group in
-            for (index, download) in downloads.enumerated() {
-                group.addTask { (index, await downloader.fetch(download)) }
+    /// Keeps only viable attachments in a retry. The queue lock covers the read and
+    /// replacement so a second coordinator cannot revive a completed or superseded job.
+    private func reschedule(_ job: PendingMediaJob, retaining downloads: [PendingMediaJob.Download], now: Date) -> JobOutcome {
+        do {
+            return try FileLock.withLock(at: queue.lockURL) {
+                guard let current = queue.jobs().first(where: { $0.id == job.id }) else { return .dropped }
+                guard current == job else { return .deferred }
+                if downloads == job.downloads {
+                    return try queue.recordFailure(jobID: job.id, now: now) ? .deferred : .dropped
+                }
+                let attempts = job.attempts + 1
+                guard !downloads.isEmpty, attempts < PendingMediaQueue.maximumAttempts else {
+                    try queue.remove(jobID: job.id, now: now)
+                    return .dropped
+                }
+                let delays = PendingMediaQueue.retryDelays
+                let delay = delays[min(attempts - 1, delays.count - 1)]
+                let nextAttempt = now.addingTimeInterval(delay).unixMilliseconds
+                try queue.enqueue(PendingMediaJob(
+                    id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
+                    placeholderItemIdentifier: job.placeholderItemIdentifier, placeholderFingerprint: job.placeholderFingerprint,
+                    captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
+                    externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
+                    title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
+                    product: job.product, downloads: downloads, enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
+                    attempts: attempts, nextAttemptMilliseconds: nextAttempt
+                ), now: now)
+                return .deferred
             }
-            var results = [DownloadedMedia?](repeating: nil, count: downloads.count)
-            for await (index, result) in group {
-                results[index] = result
-            }
-            return results
+        } catch {
+            HostLog.error("Rescheduling pending media failed: \(String(describing: error))")
+            return .deferred
         }
     }
 }

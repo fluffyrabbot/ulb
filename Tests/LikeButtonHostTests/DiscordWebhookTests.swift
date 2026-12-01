@@ -167,6 +167,52 @@ import LikeButtonCore
         #expect(await unknownClient.sendTestMessage(to: Self.validWebhook) == .deliveryUnknown(reason: "socket closed after upload"))
     }
 
+    @Test(arguments: ["receive", "incomplete EOF", "parse", "cancellation"])
+    func failuresAfterTransmittingAreAmbiguous(_ stage: String) async throws {
+        let transportError: any Error = switch stage {
+        case "receive": SafeFetchError.networkFailure("receive failed")
+        case "incomplete EOF": SafeFetchError.invalidResponse
+        case "parse": SafeFetchError.invalidResponse
+        default: CancellationError()
+        }
+        for started in [false, true] {
+            let client = DiscordWebhookClient(
+                resolveAddresses: { _, _ in [Self.publicIP] },
+                executeHop: { request, _, _ in
+                    throw SafeHTTPTransport.transmissionFailure(
+                        transportError, method: request.method, transmissionStarted: started
+                    )
+                }
+            )
+            let result = await client.sendTestMessage(to: Self.validWebhook)
+            if started {
+                #expect(result == .deliveryUnknown(reason: transportError.localizedDescription))
+            } else {
+                #expect(result == .unsent(reason: transportError.localizedDescription))
+            }
+        }
+    }
+
+    @Test func webhookDNSConsumesTheSharedHopDeadline() async throws {
+        let releaseResolver = DispatchSemaphore(value: 0)
+        defer { releaseResolver.signal() }
+        let hops = Recorder<URL>()
+        let client = DiscordWebhookClient(
+            timeout: 0.05,
+            resolveAddresses: { _, _ in
+                _ = releaseResolver.wait(timeout: .now() + 5)
+                return [Self.publicIP]
+            },
+            executeHop: { request, _, _ in
+                hops.record(request.url)
+                throw SafeFetchError.invalidResponse
+            }
+        )
+
+        #expect(await client.sendTestMessage(to: Self.validWebhook) == .unsent(reason: SafeFetchError.timedOut.localizedDescription))
+        #expect(hops.values.isEmpty)
+    }
+
     @Test func storeScopedWebhookBindingsNeverLeakAcrossStoresOrExternalReactions() throws {
         let workStore = try TemporaryStore()
         let personalStore = try TemporaryStore()

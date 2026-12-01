@@ -259,6 +259,81 @@ package enum BrowserIntegration {
         return try? JSONDecoder().decode(HostManifest.self, from: data)
     }
 
+    private enum RegistrationTarget: Hashable {
+        case manifest(URL)
+        case registry(String)
+
+        func observedManifest(readRegistryValue: (String) -> String?) -> URL? {
+            switch self {
+            case .manifest(let file): return file
+            case .registry(let key):
+                guard let path = readRegistryValue(key), !path.isEmpty else { return nil }
+                return URL(fileURLWithPath: path).standardizedFileURL
+            }
+        }
+    }
+
+    private struct RegistrationPlan {
+        let browsers: [String]
+        let targetsByBrowser: [String: [RegistrationTarget]]
+        let targets: [RegistrationTarget]
+
+        init(supportDirectory: URL, browsers: [Browser]) {
+            var names: [String] = []
+            var targetsByBrowser: [String: [RegistrationTarget]] = [:]
+            var targets: [RegistrationTarget] = []
+            var seen: Set<RegistrationTarget> = []
+            for browser in browsers {
+                let profile = supportDirectory.appending(path: browser.profileDirectory, directoryHint: .isDirectory)
+                guard FileManager.default.fileExists(atPath: profile.nativePath) else { continue }
+                names.append(browser.name)
+                let browserTargets = browser.hostDirectories.map {
+                    RegistrationTarget.manifest(supportDirectory.appending(path: $0, directoryHint: .isDirectory)
+                        .appending(path: "\(hostName).json").standardizedFileURL)
+                } + browser.registryKeys.map { RegistrationTarget.registry("\($0)\\\(hostName)") }
+                targetsByBrowser[browser.name] = browserTargets
+                for target in browserTargets where seen.insert(target).inserted { targets.append(target) }
+            }
+            self.browsers = names
+            self.targetsByBrowser = targetsByBrowser
+            self.targets = targets
+        }
+
+        func browsers(using targets: Set<RegistrationTarget>) -> [String] {
+            browsers.filter { (targetsByBrowser[$0] ?? []).contains(where: targets.contains) }
+        }
+    }
+
+    private struct ObservedRegistration {
+        let file: URL
+        let manifest: HostManifest
+
+        var executablePath: String { standardizedPath(manifest.path) }
+
+        func matches(path: String, origins: Set<String>) -> Bool {
+            executablePath == path && manifest.name == hostName && manifest.type == "stdio"
+                && Set(manifest.allowedOrigins) == origins
+        }
+    }
+
+    private static func observedRegistrations(
+        in plan: RegistrationPlan, readRegistryValue: (String) -> String?
+    ) -> [RegistrationTarget: ObservedRegistration] {
+        var observed: [RegistrationTarget: ObservedRegistration] = [:]
+        var manifests: [URL: HostManifest] = [:]
+        var missing: Set<URL> = []
+        for target in plan.targets {
+            guard let file = target.observedManifest(readRegistryValue: readRegistryValue), !missing.contains(file) else { continue }
+            if let manifest = manifests[file] ?? self.manifest(at: file) {
+                manifests[file] = manifest
+                observed[target] = ObservedRegistration(file: file, manifest: manifest)
+            } else {
+                missing.insert(file)
+            }
+        }
+        return observed
+    }
+
     /// Inspects existing native-messaging host manifests for every supported browser whose
     /// profile directory exists under `supportDirectory`.
     package static func registrationStatus(
@@ -269,67 +344,35 @@ package enum BrowserIntegration {
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
         readRegistryValue: (_ key: String) -> String? = BrowserIntegration.registryValue(ofKey:)
     ) -> RegistrationStatus {
-        let fileManager = FileManager.default
+        let plan = RegistrationPlan(supportDirectory: supportDirectory, browsers: browsers)
+        guard !plan.browsers.isEmpty else { return .noBrowserFound }
+        let observed = observedRegistrations(in: plan, readRegistryValue: readRegistryValue)
         let expectedPath = standardizedPath(executablePath)
-        let expectedOrigins = allowedOrigins(for: extensionIdentifiers)
+        let expectedOrigins = Set(allowedOrigins(for: extensionIdentifiers))
 
-        var detectedAny = false
         var registeredBrowsers: [String] = []
         var unregisteredBrowsers: [String] = []
         var outdatedOriginBrowsers: [String] = []
         var elsewhereBrowsers: [String] = []
         var elsewherePaths: [String] = []
-
-        for browser in browsers {
-            let profile = supportDirectory.appending(path: browser.profileDirectory, directoryHint: .isDirectory)
-            guard fileManager.fileExists(atPath: profile.path(percentEncoded: false)) else { continue }
-            detectedAny = true
-
-            let expectedTargets: Int
-            let manifestURLs: [URL]
-            if !browser.hostDirectories.isEmpty {
-                expectedTargets = browser.hostDirectories.count
-                manifestURLs = browser.hostDirectories.map {
-                    supportDirectory.appending(path: $0, directoryHint: .isDirectory).appending(path: "\(hostName).json")
+        for browser in plan.browsers {
+            let targets = plan.targetsByBrowser[browser] ?? []
+            let registrations = targets.compactMap { observed[$0] }
+            let elsewhere = registrations.filter { $0.executablePath != expectedPath }
+            if !elsewhere.isEmpty {
+                elsewhereBrowsers.append(browser)
+                for registration in elsewhere where !elsewherePaths.contains(registration.executablePath) {
+                    elsewherePaths.append(registration.executablePath)
                 }
-            } else if !browser.registryKeys.isEmpty {
-                expectedTargets = browser.registryKeys.count
-                manifestURLs = browser.registryKeys.compactMap { registryKey in
-                    let key = "\(registryKey)\\\(hostName)"
-                    guard let path = readRegistryValue(key), !path.isEmpty else { return nil }
-                    return URL(fileURLWithPath: path)
-                }
+            } else if registrations.contains(where: { !$0.matches(path: expectedPath, origins: expectedOrigins) }) {
+                outdatedOriginBrowsers.append(browser)
+            } else if !targets.isEmpty && registrations.count == targets.count {
+                registeredBrowsers.append(browser)
             } else {
-                expectedTargets = 0
-                manifestURLs = []
-            }
-
-            let manifests = manifestURLs.compactMap { manifest(at: $0) }
-            let mismatched = manifests.filter { standardizedPath($0.path) != expectedPath }
-
-            if !mismatched.isEmpty {
-                elsewhereBrowsers.append(browser.name)
-                for manifest in mismatched {
-                    let standardized = standardizedPath(manifest.path)
-                    if !elsewherePaths.contains(standardized) {
-                        elsewherePaths.append(standardized)
-                    }
-                }
-            } else if expectedTargets > 0 && manifests.count == expectedTargets {
-                let hasAllOrigins = manifests.allSatisfy { manifest in
-                    expectedOrigins.allSatisfy { manifest.allowedOrigins.contains($0) }
-                }
-                if hasAllOrigins {
-                    registeredBrowsers.append(browser.name)
-                } else {
-                    outdatedOriginBrowsers.append(browser.name)
-                }
-            } else {
-                unregisteredBrowsers.append(browser.name)
+                unregisteredBrowsers.append(browser)
             }
         }
 
-        if !detectedAny { return .noBrowserFound }
         if !elsewhereBrowsers.isEmpty {
             let allMissingOnDisk = elsewherePaths.allSatisfy { !fileExists($0) }
             return .registeredElsewhere(browsers: elsewhereBrowsers, paths: elsewherePaths, allMissingOnDisk: allMissingOnDisk)
@@ -342,7 +385,8 @@ package enum BrowserIntegration {
 
     /// Re-registers the application automatically when existing host manifests still point
     /// to an earlier location that no longer exists on disk (e.g. moved to /Applications)
-    /// or lack newly added allowed origins. Leaves unregistered installs and multi-copy setups alone.
+    /// or have stale manifest fields. Only existing targets for this installation or a
+    /// missing executable are eligible for repair.
     @discardableResult
     package static func refreshStaleRegistration(
         executablePath: String,
@@ -350,28 +394,30 @@ package enum BrowserIntegration {
         browsers: [Browser] = BrowserIntegration.browsers,
         extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
-        readRegistryValue: (_ key: String) -> String? = BrowserIntegration.registryValue(ofKey:),
-        setRegistryValue: (_ value: String, _ key: String) throws -> Void = BrowserIntegration.setRegistryValue(_:ofKey:)
+        readRegistryValue: (_ key: String) -> String? = BrowserIntegration.registryValue(ofKey:)
     ) throws -> Installation? {
-        switch registrationStatus(
-            executablePath: executablePath,
-            supportDirectory: supportDirectory,
-            browsers: browsers,
-            extensionIdentifiers: extensionIdentifiers,
-            fileExists: fileExists,
-            readRegistryValue: readRegistryValue
-        ) {
-        case .registeredElsewhere(_, _, allMissingOnDisk: true), .outdatedOrigins:
-            return try install(
-                executablePath: executablePath,
-                supportDirectory: supportDirectory,
-                browsers: browsers,
-                extensionIdentifiers: extensionIdentifiers,
-                setRegistryValue: setRegistryValue
-            )
-        case .noBrowserFound, .notRegistered, .registered, .partiallyRegistered, .registeredElsewhere(_, _, allMissingOnDisk: false):
-            return nil
+        let plan = RegistrationPlan(supportDirectory: supportDirectory, browsers: browsers)
+        let observed = observedRegistrations(in: plan, readRegistryValue: readRegistryValue)
+        let expectedPath = standardizedPath(executablePath)
+        let expectedOrigins = Set(allowedOrigins(for: extensionIdentifiers))
+        let stale = plan.targets.filter { target in
+            guard let registration = observed[target],
+                  !registration.matches(path: expectedPath, origins: expectedOrigins) else { return false }
+            return registration.executablePath == expectedPath || !fileExists(registration.executablePath)
         }
+        guard !stale.isEmpty else { return nil }
+
+        let data = try hostManifest(executablePath: executablePath, extensionIdentifiers: extensionIdentifiers)
+        var installation = Installation(browserNames: plan.browsers(using: Set(stale)))
+        var written: Set<URL> = []
+        for target in stale {
+            guard let registration = observed[target], written.insert(registration.file).inserted else { continue }
+            // Registry keys already reference the observed manifest. Repair that file so
+            // another installation's manifest at the default path stays intact.
+            try data.write(to: registration.file, options: .atomic)
+            installation.files.append(registration.file)
+        }
+        return installation
     }
 
     static func hostManifest(
@@ -401,28 +447,24 @@ package enum BrowserIntegration {
         extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
         setRegistryValue: (_ value: String, _ key: String) throws -> Void = BrowserIntegration.setRegistryValue(_:ofKey:)
     ) throws -> Installation {
-        let fileManager = FileManager.default
+        let plan = RegistrationPlan(supportDirectory: supportDirectory, browsers: browsers)
         let manifest = try hostManifest(executablePath: executablePath, extensionIdentifiers: extensionIdentifiers)
-        var installation = Installation()
-        func write(in directory: URL) throws -> URL {
-            let file = directory.appending(path: "\(hostName).json")
-            guard !installation.files.contains(file) else { return file }
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try manifest.write(to: file, options: .atomic)
-            installation.files.append(file)
-            return file
-        }
-        for browser in browsers {
-            let profile = supportDirectory.appending(path: browser.profileDirectory, directoryHint: .isDirectory)
-            guard fileManager.fileExists(atPath: profile.path(percentEncoded: false)) else { continue }
-            installation.browserNames.append(browser.name)
-            for hostDirectory in browser.hostDirectories {
-                _ = try write(in: supportDirectory.appending(path: hostDirectory, directoryHint: .isDirectory))
+        let sharedManifest = supportDirectory.appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
+            .appending(path: "\(hostName).json").standardizedFileURL
+        var installation = Installation(browserNames: plan.browsers)
+        var written: Set<URL> = []
+        for target in plan.targets {
+            let file: URL
+            switch target {
+            case .manifest(let targetFile): file = targetFile
+            case .registry: file = sharedManifest
             }
-            for registryKey in browser.registryKeys {
-                let key = "\(registryKey)\\\(hostName)"
-                guard !installation.registryKeys.contains(key) else { continue }
-                let file = try write(in: supportDirectory.appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory))
+            if written.insert(file).inserted {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try manifest.write(to: file, options: .atomic)
+                installation.files.append(file)
+            }
+            if case .registry(let key) = target {
                 try setRegistryValue(file.nativePath, key)
                 installation.registryKeys.append(key)
             }

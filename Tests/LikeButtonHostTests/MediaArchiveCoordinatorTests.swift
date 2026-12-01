@@ -2,6 +2,7 @@
 
 import Foundation
 import LikeButtonCore
+@testable import SafeFetch
 @testable import LikeButtonHost
 import Testing
 
@@ -35,6 +36,122 @@ import Testing
         let queue = PendingMediaQueue(file: directory.appending(path: "pending-media.json"))
         let rates = ReactionRateFile(url: directory.appending(path: "rates.json"))
         return (directory, store, settings, queue, rates)
+    }
+
+    @Test(arguments: [false, true])
+    func permanentDownloadRejectionKeepsTheFallbackWithoutRetry(oversized: Bool) async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let publicAddress = try #require(SafeResolvedAddress(family: .ipv4, bytes: [93, 184, 215, 14]))
+        let rejecting = MediaDownloader(download: { request in
+            await MediaDownloader.downloadResultLive(
+                request, allowLoopback: false, resolveAddresses: { _, _ in [publicAddress] },
+                executeHop: { _, onHeaders, onBody in
+                    let body = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
+                    let count = oversized ? MediaDownloader.maximumImageSize + 1 : body.count
+                    let head = SafeHTTPResponseHead(statusCode: 200, headers: [("Content-Length", String(count))])
+                    if try onHeaders(head) == .streamBody { try onBody(body) }
+                    return head
+                }
+            )
+        })
+        let reaction = try #require(workspace.store.reactions().first)
+        func save(using downloader: MediaDownloader, path: String) async -> BrowserReply {
+            let dispatcher = BrowserRequestDispatcher(
+                store: workspace.store, settings: workspace.settings, downloader: downloader,
+                rates: workspace.rates, application: nil, pendingMediaQueue: workspace.queue
+            )
+            return await dispatcher.dispatch(BrowserRequest(payload: .save(
+                reaction: reaction.id.rawValue, kind: .image,
+                url: "https://example.com/\(path)", text: nil, pageURL: "https://example.com/gallery", pageTitle: nil
+            )))
+        }
+
+        let rejectedInline = await save(using: rejecting, path: "inline.png")
+        #expect(rejectedInline.saved == "link")
+        #expect(workspace.queue.jobs().isEmpty)
+
+        let initialFailure = await save(using: MediaDownloader(download: { _ in .transportError }), path: "deferred.png")
+        #expect(initialFailure.saved == "link")
+        #expect(workspace.queue.jobs().count == 1)
+        let placeholders = try workspace.store.items()
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue, downloader: rejecting, resolveStore: { _ in workspace.store },
+            onItemsDidChange: { _, _ in Issue.record("A rejected attachment must leave its placeholder intact") }
+        )
+        let report = await coordinator.drain()
+        #expect(report.droppedCount == 1)
+        #expect(report.deferredCount == 0)
+        #expect(workspace.queue.jobs().isEmpty)
+        #expect(try workspace.store.items().map(\.id) == placeholders.map(\.id))
+    }
+
+    @Test func aDeferredRetryRetainsOnlyTheAttachmentThatCanRecover() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let reaction = try #require(workspace.store.reactions().first)
+        let placeholder = try workspace.store.save(
+            Capture(content: .text("Fallback")), reaction: reaction, method: .browserExtension
+        )
+        let invalid = URL(string: "https://example.com/permanent.png")!
+        let retryable = URL(string: "https://example.com/transient.png")!
+        let now = Date()
+        try workspace.queue.enqueue(PendingMediaJob(
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: reaction.id, placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [invalid, retryable].map { .init(mediaRawValue: "image", url: $0) },
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        ), now: now)
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader(download: { request in
+                request.url == invalid ? .invalidFormat : .transportError
+            }),
+            resolveStore: { _ in workspace.store }
+        )
+        let report = await coordinator.drain(now: now)
+        #expect(report.deferredCount == 1)
+        let remaining = try #require(workspace.queue.jobs().first)
+        #expect(remaining.downloads.map(\.url) == [retryable])
+        #expect(remaining.attempts == 1)
+        #expect(remaining.nextAttemptMilliseconds == now.addingTimeInterval(PendingMediaQueue.retryDelays[0]).unixMilliseconds)
+    }
+
+    @Test(arguments: [0, 2])
+    func discordCandidateFallbackSpendsOnlyTheRemainingDeadline(secondsRemaining: Int) async throws {
+        let url = URL(string: "https://media.discordapp.net/attachments/123456789012345678/234567890123456789/image.png?width=640")!
+        let address = try #require(SafeResolvedAddress(family: .ipv4, bytes: [162, 159, 130, 233]))
+        let request = BrowserMediaDownload(media: .image, url: url, pageURL: nil, pageTitle: nil)
+        let start = ContinuousClock.now
+        let times = Recorder<ContinuousClock.Instant>()
+        let hops = Recorder<SafeHTTPHopRequest>()
+        let result = await MediaDownloader.downloadResultLive(
+            request, allowLoopback: false, timeout: 10,
+            clock: { times.values.last ?? start },
+            resolveAddresses: { _, _ in [address] },
+            executeHop: { hop, onHeaders, _ in
+                hops.record(hop)
+                times.record(start.advanced(by: .seconds(10 - secondsRemaining)))
+                let head = SafeHTTPResponseHead(statusCode: 404)
+                _ = try onHeaders(head)
+                return head
+            }
+        )
+        let recorded = hops.values
+        #expect(recorded.first?.url.host() == "cdn.discordapp.com")
+        if secondsRemaining == 0 {
+            #expect(recorded.count == 1)
+            #expect(result == .transportError)
+        } else {
+            #expect(recorded.count == 2)
+            #expect(recorded.last?.url == url)
+            #expect((recorded.last?.timeout ?? 0) > 0)
+            #expect((recorded.last?.timeout ?? .infinity) <= Double(secondsRemaining))
+            #expect(result == .httpError(404))
+        }
     }
 
     @Test func inlineDownloadFallbackEnqueuesAndCoordinatorUpgradesPlaceholderInPlace() async throws {

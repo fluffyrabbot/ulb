@@ -370,26 +370,6 @@ public struct DiscordWebhookClient: Sendable {
             return .unsent(reason: "There is nothing to send.")
         }
 
-        let targetURL = webhookURL.executionURL
-        // Production webhook sends NEVER permit loopback or private addresses.
-        guard let resolved = resolveAddresses(targetURL, false), !resolved.isEmpty else {
-            return .unsent(reason: "Could not resolve a public address for discord.com.")
-        }
-
-        let hopRequest = SafeHTTPHopRequest(
-            url: targetURL,
-            resolvedAddresses: resolved,
-            acceptEncodingIdentity: true,
-            referer: nil,
-            timeout: timeout,
-            maximumBytes: Self.maximumResponseBytes,
-            allowLoopback: false,
-            method: "POST",
-            contentType: encoded.contentType,
-            userAgent: userAgent,
-            body: encoded.body
-        )
-
         final class ResponseCollector: @unchecked Sendable {
             private let lock = NSLock()
             private var data = Data()
@@ -422,12 +402,28 @@ public struct DiscordWebhookClient: Sendable {
                 return .unsent(reason: "Outbound Discord webhooks are not supported on this platform transport.")
                 #endif
             }
+            let targetURL = webhookURL.executionURL
+            let policy = SafeHTTPFetchPolicy(
+                allowLoopback: false, requireHTTPSForNonLoopback: true,
+                maximumBytes: Self.maximumResponseBytes, maximumRedirects: 0, timeout: timeout
+            )
+            guard timeout.isFinite, timeout > 0 else { throw SafeFetchError.timedOut }
+            let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+            let addresses = try await SafeHTTPTransport.validatedHop(
+                targetURL, policy: policy, deadline: deadline, using: resolveAddresses
+            )
+            let hopRequest = SafeHTTPHopRequest(
+                url: targetURL, resolvedAddresses: addresses, acceptEncodingIdentity: true,
+                referer: nil, timeout: timeout, maximumBytes: Self.maximumResponseBytes,
+                allowLoopback: false, method: "POST", contentType: encoded.contentType,
+                userAgent: userAgent, body: encoded.body, deadline: deadline
+            )
             head = try await runner(
                 hopRequest,
                 { responseHead in
                     // Refuse all 3xx redirects without streaming or replaying body/token.
                     if (300..<400).contains(responseHead.statusCode) {
-                        throw SafeFetchError.tooManyRedirects
+                        return .stopWithoutBody
                     }
                     return .streamBody
                 },
@@ -435,8 +431,6 @@ public struct DiscordWebhookClient: Sendable {
             )
         } catch SafeFetchError.deliveryUnknown(let detail) {
             return .deliveryUnknown(reason: detail)
-        } catch SafeFetchError.tooManyRedirects {
-            return .unsent(reason: "Discord returned an unexpected redirect; webhook delivery refused.")
         } catch {
             return .unsent(reason: error.localizedDescription)
         }
@@ -469,6 +463,9 @@ public struct DiscordWebhookClient: Sendable {
 
         case 204:
             return .deliveryUnknown(reason: "Discord returned HTTP 204 without confirmation metadata.")
+
+        case 300..<400:
+            return .unsent(reason: "Discord returned an unexpected redirect. Webhook delivery was refused.")
 
         case 429:
             let jsonRetry = (json?["retry_after"] as? NSNumber)?.doubleValue

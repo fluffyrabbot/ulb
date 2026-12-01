@@ -91,7 +91,7 @@ package struct ModelContextServer: Sendable {
     /// The largest single JSON-RPC line accepted on standard input.
     static let maximumLineBytes = 10 * 1024 * 1024
 
-    let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool)
+    let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool)
     let version: String
     /// The calendar a day given to a search is a day of: the person's own.
     let calendar: Calendar
@@ -99,7 +99,7 @@ package struct ModelContextServer: Sendable {
     let isFileDataless: @Sendable (URL) -> Bool
 
     package init(
-        resolveStore: @escaping @Sendable () -> (store: ItemStore, isStoreMissing: Bool),
+        resolveStore: @escaping @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool),
         version: String,
         calendar: Calendar = .current,
         capabilities: ProCapabilities = .openSource,
@@ -219,23 +219,41 @@ package struct ModelContextServer: Sendable {
             guard batch.count <= 32 else {
                 return Self.encodeResponse(Self.errorResponse(id: .null, code: -32600, message: "The batch exceeds 32 requests."))
             }
-            let responses = batch.compactMap(response(to:))
-            return responses.isEmpty ? nil : Self.encodeEncodable(responses)
+            var projection = OutputProjection()
+            var encoded = Data()
+            for request in batch {
+                guard let response = response(to: request, projection: &projection) else { continue }
+                encoded.append(encoded.isEmpty ? 0x5B : 0x2C)
+                encoded.append(contentsOf: Self.encodeResponse(response))
+            }
+            guard !encoded.isEmpty else { return nil }
+            encoded.append(0x5D)
+            return encoded
         }
-        return response(to: message).map(Self.encodeResponse)
+        var projection = OutputProjection()
+        return response(to: message, projection: &projection).map(Self.encodeResponse)
     }
 
     // MARK: - JSON-RPC Models
 
     private struct JSONRPCErrorObject: Encodable {
         var code: Int
-        var message: String
+        var message: OutputProjection.ArchiveText
+    }
+
+    fileprivate struct EncodedValue: Encodable {
+        let value: any Encodable
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(value)
+        }
     }
 
     private struct JSONRPCResponse: Encodable {
         var jsonrpc: String = "2.0"
         var id: JSONValue
-        var result: JSONValue?
+        var result: EncodedValue?
         var error: JSONRPCErrorObject?
     }
 
@@ -274,7 +292,7 @@ package struct ModelContextServer: Sendable {
         var tools: [ToolDefinition]
     }
 
-    private struct ToolContent: Encodable {
+    fileprivate struct ToolContent: Encodable {
         var type: String
         var text: String?
         var data: String?
@@ -289,15 +307,15 @@ package struct ModelContextServer: Sendable {
         }
     }
 
-    private struct ToolResult: Encodable {
+    fileprivate struct ToolResult: Encodable {
         var content: [ToolContent]
-        var structuredContent: JSONValue?
+        var structuredContent: EncodedValue?
         var isError: Bool?
     }
 
     // MARK: - Requests
 
-    private func response(to message: JSONValue) -> JSONRPCResponse? {
+    private func response(to message: JSONValue, projection: inout OutputProjection) -> JSONRPCResponse? {
         guard case .object(let request) = message,
               case .string("2.0")? = request["jsonrpc"],
               case .string(let method)? = request["method"]
@@ -319,7 +337,7 @@ package struct ModelContextServer: Sendable {
             let asked: String? = if case .string(let version)? = parameters["protocolVersion"] { version } else { nil }
             return Self.resultResponse(id: id, initialization(asked: asked))
         case "ping":
-            return JSONRPCResponse(id: id, result: .object([:]), error: nil)
+            return Self.resultResponse(id: id, [String: JSONValue]())
         case "tools/list":
             return Self.resultResponse(id: id, ToolsListResult(tools: Self.tools))
         case "tools/call":
@@ -334,7 +352,7 @@ package struct ModelContextServer: Sendable {
                   arguments.keys.allSatisfy({ properties[$0] != nil }) else {
                 return Self.errorResponse(id: id, code: -32602, message: "Invalid tool arguments.")
             }
-            return Self.resultResponse(id: id, call(name, arguments: arguments))
+            return Self.resultResponse(id: id, call(name, arguments: arguments, projection: &projection))
         default:
             return Self.errorResponse(id: id, code: -32601, message: "The server does not answer \(method).")
         }
@@ -537,9 +555,9 @@ package struct ModelContextServer: Sendable {
     /// The result of a tool call: what was found as JSON, both as text and as
     /// structured content, or what went wrong, which the assistant is told as a result
     /// marked an error so it may try otherwise.
-    private func call(_ name: String, arguments: [String: JSONValue]) -> ToolResult {
+    private func call(_ name: String, arguments: [String: JSONValue], projection: inout OutputProjection) -> ToolResult {
         do {
-            let (store, isStoreMissing) = resolveStore()
+            let (store, isStoreMissing) = try resolveStore()
             if isStoreMissing {
                 throw ToolFailure(
                     "The folder the items are kept in, \(store.rootDirectory.nativePath), is not there. It may be on a disk not connected."
@@ -550,18 +568,18 @@ package struct ModelContextServer: Sendable {
             }
             switch name {
             case "reactions":
-                return try Self.success(reactions(in: store))
+                return try OutputProjection.success(reactions(in: store))
             case "sessions":
-                return try Self.success(sessions(of: store.snapshot(), arguments: arguments))
+                return try OutputProjection.success(sessions(of: store.snapshot(), arguments: arguments))
             case "items":
-                return try Self.success(items(of: store.snapshot(), store: store, arguments: arguments))
+                return try OutputProjection.success(items(of: store.snapshot(), store: store, arguments: arguments))
             default:
-                return try item(in: store, arguments: arguments)
+                return try item(in: store, arguments: arguments, projection: &projection)
             }
         } catch let failure as ToolFailure {
-            return ToolResult(content: [.text(failure.message)], structuredContent: nil, isError: true)
+            return OutputProjection.failure(failure.message)
         } catch {
-            return ToolResult(content: [.text("The items could not be read: \(error.localizedDescription)")], structuredContent: nil, isError: true)
+            return OutputProjection.failure("The items could not be read: \(error.localizedDescription)")
         }
     }
 
@@ -571,17 +589,17 @@ package struct ModelContextServer: Sendable {
     }
 
     struct ReactionSummary: Encodable {
-        var identifier: String
-        var title: String
-        var emoji: String?
+        var identifier: OutputProjection.Identifier
+        var title: OutputProjection.ArchiveText
+        var emoji: OutputProjection.ArchiveText?
         var isExternal: Bool
         var itemCount: Int
     }
 
     struct GroupSummary: Encodable {
-        var identifier: String
-        var title: String
-        var members: [String]
+        var identifier: OutputProjection.Identifier
+        var title: OutputProjection.ArchiveText
+        var members: [OutputProjection.Identifier]
     }
 
     struct ReactionList: Encodable {
@@ -590,23 +608,23 @@ package struct ModelContextServer: Sendable {
     }
 
     struct SessionReactionCount: Encodable {
-        var identifier: String
-        var title: String
+        var identifier: OutputProjection.Identifier
+        var title: OutputProjection.ArchiveText
         var count: Int
     }
 
     struct SessionSiteCount: Encodable {
-        var site: String
+        var site: OutputProjection.ArchiveText
         var count: Int
     }
 
     struct SessionSampleItem: Encodable {
-        var id: String
-        var title: String?
+        var id: OutputProjection.Identifier
+        var title: OutputProjection.ArchiveText?
         var kind: String
-        var reaction: String
-        var site: String?
-        var url: String?
+        var reaction: OutputProjection.Identifier
+        var site: OutputProjection.ArchiveText?
+        var url: OutputProjection.ArchiveText?
     }
 
     struct SessionSummary: Encodable {
@@ -628,7 +646,7 @@ package struct ModelContextServer: Sendable {
 
     struct ItemSearchHit: Encodable {
         var description: ItemDescription
-        var snippet: String?
+        var snippet: OutputProjection.ArchiveText?
         var matchedFields: [String]?
         var relevanceScore: Double?
 
@@ -671,18 +689,14 @@ package struct ModelContextServer: Sendable {
         }
     }
 
-    func reactions() -> ReactionList {
-        reactions(in: resolveStore().store)
-    }
-
     /// Reads reactions, groups, and folder item counts without loading item metadata/text payloads.
     func reactions(in store: ItemStore) -> ReactionList {
         let reactions = store.reactions()
         let summaries = reactions.map { reaction in
             ReactionSummary(
-                identifier: reaction.id.rawValue,
-                title: reaction.title,
-                emoji: reaction.emoji,
+                identifier: .init(reaction.id.rawValue),
+                title: .init(reaction.title),
+                emoji: reaction.emoji.map(OutputProjection.ArchiveText.init),
                 isExternal: reaction.isExternal,
                 itemCount: store.itemCount(of: reaction)
             )
@@ -690,9 +704,9 @@ package struct ModelContextServer: Sendable {
         let groups = store.reactionGroups(among: reactions).map { group in
             let members = group.members.compactMap { member in reactions.first { $0.id == member } }
             return GroupSummary(
-                identifier: group.id.rawValue,
-                title: ReactionGroup.title(of: members),
-                members: group.members.map(\.rawValue)
+                identifier: .init(group.id.rawValue),
+                title: .init(ReactionGroup.title(of: members)),
+                members: group.members.map { .init($0.rawValue) }
             )
         }
         return ReactionList(reactions: summaries, groups: groups)
@@ -706,14 +720,14 @@ package struct ModelContextServer: Sendable {
             throw ToolFailure("Specify either reaction or group, not both.")
         }
         if let reaction = reactionArg {
-            let reactionID = ReactionID(reaction)
+            let reactionID = ReactionID(Self.restoreNeutralizedID(reaction))
             guard snapshot.reactions.contains(where: { $0.id == reactionID }) else {
                 throw ToolFailure("No reaction has the identifier \(reaction); the reactions tool lists them.")
             }
             query.reactionIdentifier = reactionID
         }
         if let group = groupArg {
-            let groupID = ReactionGroupID(group)
+            let groupID = ReactionGroupID(Self.restoreNeutralizedID(group))
             guard let foundGroup = snapshot.groups.first(where: { $0.id == groupID }) else {
                 throw ToolFailure("No reaction group has the identifier \(group); the reactions tool lists them.")
             }
@@ -765,28 +779,28 @@ package struct ModelContextServer: Sendable {
             let sortedReactions = reactionCounts
                 .map { id, count in
                     SessionReactionCount(
-                        identifier: id.rawValue,
-                        title: reactionsByID[id]?.title ?? id.rawValue,
+                        identifier: .init(id.rawValue),
+                        title: .init(reactionsByID[id]?.title ?? id.rawValue),
                         count: count
                     )
                 }
-                .sorted { $0.count != $1.count ? $0.count > $1.count : $0.identifier < $1.identifier }
+                .sorted { $0.count != $1.count ? $0.count > $1.count : $0.identifier.rawValue < $1.identifier.rawValue }
 
             let sortedSites = siteCounts
-                .map { SessionSiteCount(site: $0.key, count: $0.value) }
-                .sorted { $0.count != $1.count ? $0.count > $1.count : $0.site < $1.site }
+                .map { SessionSiteCount(site: .init($0.key), count: $0.value) }
+                .sorted { $0.count != $1.count ? $0.count > $1.count : $0.site.rawValue < $1.site.rawValue }
                 .prefix(5)
 
             let samples = sittingItems.prefix(Self.maximumSessionSamples).map { item -> SessionSampleItem in
                 let rawTitle = item.provenance.title ?? item.provenance.pageTitle
                 let linkURL: String? = if case .link(let url) = item.payload { url.absoluteString } else { nil }
                 return SessionSampleItem(
-                    id: Self.neutralizeUntrustedMarkers(item.id.rawValue),
-                    title: rawTitle.map(Self.neutralizeUntrustedMarkers),
+                    id: .init(item.id.rawValue),
+                    title: rawTitle.map(OutputProjection.ArchiveText.init),
                     kind: ItemKind(of: item).name,
-                    reaction: item.reactionIdentifier.rawValue,
-                    site: item.site.map(Self.neutralizeUntrustedMarkers),
-                    url: linkURL.map(Self.neutralizeUntrustedMarkers)
+                    reaction: .init(item.reactionIdentifier.rawValue),
+                    site: item.site.map(OutputProjection.ArchiveText.init),
+                    url: linkURL.map(OutputProjection.ArchiveText.init)
                 )
             }
 
@@ -816,14 +830,14 @@ package struct ModelContextServer: Sendable {
             throw ToolFailure("Specify either reaction or group, not both.")
         }
         if let reaction = reactionArg {
-            let reactionID = ReactionID(reaction)
+            let reactionID = ReactionID(Self.restoreNeutralizedID(reaction))
             guard snapshot.reactions.contains(where: { $0.id == reactionID }) else {
                 throw ToolFailure("No reaction has the identifier \(reaction); the reactions tool lists them.")
             }
             query.reactionIdentifier = reactionID
         }
         if let group = groupArg {
-            let groupID = ReactionGroupID(group)
+            let groupID = ReactionGroupID(Self.restoreNeutralizedID(group))
             guard let foundGroup = snapshot.groups.first(where: { $0.id == groupID }) else {
                 throw ToolFailure("No reaction group has the identifier \(group); the reactions tool lists them.")
             }
@@ -866,14 +880,13 @@ package struct ModelContextServer: Sendable {
         let includeSearchMetadata = !query.words.isEmpty
         let page: [ItemSearchHit] = result.matches.compactMap { match in
             reactions[match.item.reactionIdentifier].map { reaction in
-                var description = ItemDescription(
+                let description = ItemDescription(
                     item: match.item, reaction: reaction, store: store, fileSize: snapshot.fileSizes[match.item.id],
                     textLimit: Self.listedTextLimit
                 )
-                Self.neutralizeUntrustedFields(in: &description)
                 return ItemSearchHit(
-                    description: description,
-                    snippet: includeSearchMetadata ? Self.preferredSnippet(for: match).map(Self.neutralizeUntrustedMarkers) : nil,
+                    description: OutputProjection.itemDescription(description),
+                    snippet: includeSearchMetadata ? Self.preferredSnippet(for: match).map(OutputProjection.ArchiveText.init) : nil,
                     matchedFields: includeSearchMetadata && !match.matchedFields.isEmpty
                         ? match.matchedFields.map(\.rawValue).sorted()
                         : nil,
@@ -903,83 +916,27 @@ package struct ModelContextServer: Sendable {
         }
     }
 
-    private static func neutralizeUntrustedFields(in description: inout ItemDescription) {
-        description.id = neutralizeUntrustedMarkers(description.id)
-        if let file = description.file, neutralizeUntrustedMarkers(file) != file {
-            description.file = nil
-        }
-        description.externalReaction = description.externalReaction.map(neutralizeUntrustedMarkers)
-        description.applicationName = description.applicationName.map(neutralizeUntrustedMarkers)
-        description.applicationIdentifier = description.applicationIdentifier.map(neutralizeUntrustedMarkers)
-        description.title = description.title.map(neutralizeUntrustedMarkers)
-        description.sourceURL = description.sourceURL.map(neutralizeUntrustedMarkers)
-        description.pageURL = description.pageURL.map(neutralizeUntrustedMarkers)
-        description.pageTitle = description.pageTitle.map(neutralizeUntrustedMarkers)
-        description.site = description.site.map(neutralizeUntrustedMarkers)
-        description.url = description.url.map(neutralizeUntrustedMarkers)
-        description.text = description.text.map(neutralizeUntrustedMarkers)
-        description.ocrText = description.ocrText.map(neutralizeUntrustedMarkers)
-        if var product = description.product {
-            product.price = product.price.map(neutralizeUntrustedMarkers)
-            product.currency = product.currency.map(neutralizeUntrustedMarkers)
-            product.brand = product.brand.map(neutralizeUntrustedMarkers)
-            product.merchant = product.merchant.map(neutralizeUntrustedMarkers)
-            product.sku = product.sku.map(neutralizeUntrustedMarkers)
-            product.availability = product.availability.map(neutralizeUntrustedMarkers)
-            description.product = product
-        }
-    }
-
-    static func delimitedExtractedLinkText(_ raw: String?) -> (text: String, isShortened: Bool)? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let neutralized = neutralizeUntrustedMarkers(raw)
-        let maxBodyChars = max(0, extractedLinkTextLimit - untrustedWebContentOpeningMarker.count - untrustedWebContentClosingMarker.count)
-        let maxBodyBytes = max(0, extractedLinkTextLimit - untrustedWebContentOpeningMarker.utf8.count - untrustedWebContentClosingMarker.utf8.count)
-        var body = neutralized
-        var isShortened = false
-        if body.count > maxBodyChars {
-            body = String(body.prefix(maxBodyChars))
-            isShortened = true
-        }
-        if body.utf8.count > maxBodyBytes {
-            isShortened = true
-            while body.utf8.count > maxBodyBytes, !body.isEmpty {
-                let excess = body.utf8.count - maxBodyBytes
-                let dropCount = max(1, min(body.count, excess / 4))
-                body.removeLast(dropCount)
-            }
-        }
-        return (untrustedWebContentOpeningMarker + body + untrustedWebContentClosingMarker, isShortened)
-    }
-
     /// One item, found among those its reaction's folder lists: no other file is reached.
-    private func item(in store: ItemStore, arguments: [String: JSONValue]) throws -> ToolResult {
+    private func item(in store: ItemStore, arguments: [String: JSONValue], projection: inout OutputProjection) throws -> ToolResult {
         guard let id = try Self.string("id", in: arguments) else {
             throw ToolFailure("The item tool is given an item's id.")
         }
         let includeImage = try Self.boolean("includeImage", in: arguments) ?? true
-        let directMatch = store.item(id: ItemID(id))
-        let fallbackMatch = directMatch == nil && id.localizedCaseInsensitiveContains("UNTRUSTED EXTRACTED WEB CONTENT")
-            ? store.item(id: ItemID(Self.restoreNeutralizedID(id)))
-            : nil
-        guard let found = directMatch ?? fallbackMatch else {
+        let restoredID = Self.restoreNeutralizedID(id)
+        let restoredMatch = store.item(id: ItemID(restoredID))
+        let foundItem = restoredMatch ?? (restoredID != id ? store.item(id: ItemID(id)) : nil)
+        guard let found = foundItem else {
             throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
         }
         let ocrText = capabilities.enrichment.ocrText(for: found.item.id).flatMap { $0.isEmpty ? nil : $0 }
-        let linkPayload = Self.delimitedExtractedLinkText(capabilities.enrichment.linkText(for: found.item.id))
-        var description = ItemDescription(
+        let linkText = capabilities.enrichment.linkText(for: found.item.id)
+        let description = ItemDescription(
             item: found.item,
             reaction: found.reaction,
             store: store,
             fileSize: found.fileSize,
-            ocrText: ocrText,
-            extractedLinkText: linkPayload?.text,
-            linkTextLimit: Self.extractedLinkTextLimit
+            ocrText: ocrText
         )
-        Self.neutralizeUntrustedFields(in: &description)
-        if linkPayload?.isShortened == true {
-            description.isLinkTextShortened = true
-        }
         var attachedImage: ToolContent?
         var omittedReason: String?
         if case .image(let fileName) = found.item.payload, includeImage {
@@ -988,11 +945,7 @@ package struct ModelContextServer: Sendable {
                 if isFileDataless(fileURL) {
                     omittedReason = "The image is stored in iCloud Drive and has not been downloaded to this Mac."
                 } else if let size = found.fileSize, size <= Self.maximumPictureSize {
-                    if let picture = try? fileURL.dataIfPresent(), picture.count <= Self.maximumPictureSize {
-                        attachedImage = .image(data: picture.base64EncodedString(), mimeType: mediaType)
-                    } else {
-                        omittedReason = "The image file could not be read."
-                    }
+                    (attachedImage, omittedReason) = projection.image(at: fileURL, size: size, mediaType: mediaType)
                 } else {
                     omittedReason = "The image exceeds the \(Self.maximumPictureSize / 1024 / 1024) MB inline limit."
                 }
@@ -1000,12 +953,11 @@ package struct ModelContextServer: Sendable {
                 omittedReason = "The image format is not supported for inline previews."
             }
         }
-        let detail = ItemDetail(description: description, imageOmittedReason: omittedReason)
-        var result = try Self.success(detail)
-        if let attachedImage {
-            result.content.append(attachedImage)
-        }
-        return result
+        let detail = ItemDetail(
+            description: OutputProjection.itemDescription(description, linkText: linkText),
+            imageOmittedReason: omittedReason
+        )
+        return try OutputProjection.success(detail, image: attachedImage)
     }
 
     /// A day or a moment given to a search, as the moment it starts at; a day that ends
@@ -1056,39 +1008,131 @@ package struct ModelContextServer: Sendable {
 
     // MARK: - Messages
 
-    /// A tool's answer, as structured content and, for a client that reads only the
-    /// content, as the same JSON in text.
-    private static func success(_ value: some Encodable) throws -> ToolResult {
-        let data = try encoder.encode(value)
-        let structured = try JSONDecoder().decode(JSONValue.self, from: data)
-        return ToolResult(
-            content: [.text(String(decoding: data, as: UTF8.self))],
-            structuredContent: structured,
-            isError: nil
-        )
+    struct OutputProjection {
+        /// Count the bytes that will appear in JSON, including base64 expansion.
+        static let maximumInlineImageBytes = 16 * 1024 * 1024
+        private var remainingImageBytes = maximumInlineImageBytes
+
+        init() {}
+
+        struct ArchiveText: Encodable {
+            let rawValue: String
+
+            init(_ rawValue: String) { self.rawValue = rawValue }
+
+            func encode(to encoder: Encoder) throws {
+                var value = encoder.singleValueContainer()
+                try value.encode(neutralizeUntrustedMarkers(rawValue))
+            }
+        }
+
+        struct Identifier: Encodable {
+            let rawValue: String
+
+            init(_ rawValue: String) { self.rawValue = rawValue }
+
+            var projected: String { neutralizeUntrustedMarkers(rawValue) }
+
+            func encode(to encoder: Encoder) throws {
+                var value = encoder.singleValueContainer()
+                try value.encode(projected)
+            }
+        }
+
+        fileprivate static func success(_ value: some Encodable, image: ToolContent? = nil) throws -> ToolResult {
+            let data = try encoder.encode(value)
+            var content = [ToolContent.text(String(decoding: data, as: UTF8.self))]
+            if let image { content.append(image) }
+            return ToolResult(content: content, structuredContent: EncodedValue(value: value), isError: nil)
+        }
+
+        fileprivate static func failure(_ details: String) -> ToolResult {
+            ToolResult(content: [.text(neutralizeUntrustedMarkers(details))], structuredContent: nil, isError: true)
+        }
+
+        fileprivate mutating func image(at file: URL, size: Int, mediaType: String) -> (ToolContent?, String?) {
+            let limit = min(maximumPictureSize, remainingImageBytes / 4 * 3)
+            guard size <= limit else {
+                return (nil, "The batch inline image budget is exhausted.")
+            }
+            guard let picture = try? VerifiedPath.data(file, limit: limit) else {
+                return (nil, "The image file could not be read.")
+            }
+            let encoded = picture.base64EncodedString()
+            remainingImageBytes -= encoded.utf8.count
+            return (.image(data: encoded, mimeType: mediaType), nil)
+        }
+
+        static func itemDescription(_ value: ItemDescription, linkText: String? = nil) -> ItemDescription {
+            var description = value
+            description.id = Identifier(description.id).projected
+            description.reaction.identifier = Identifier(description.reaction.identifier).projected
+            description.reaction.title = neutralizeUntrustedMarkers(description.reaction.title)
+            description.reaction.emoji = description.reaction.emoji.map(neutralizeUntrustedMarkers)
+            if let file = description.file, neutralizeUntrustedMarkers(file) != file {
+                description.file = nil
+            }
+            description.externalReaction = description.externalReaction.map(neutralizeUntrustedMarkers)
+            description.applicationName = description.applicationName.map(neutralizeUntrustedMarkers)
+            description.applicationIdentifier = description.applicationIdentifier.map(neutralizeUntrustedMarkers)
+            description.title = description.title.map(neutralizeUntrustedMarkers)
+            description.sourceURL = description.sourceURL.map(neutralizeUntrustedMarkers)
+            description.pageURL = description.pageURL.map(neutralizeUntrustedMarkers)
+            description.pageTitle = description.pageTitle.map(neutralizeUntrustedMarkers)
+            description.site = description.site.map(neutralizeUntrustedMarkers)
+            description.url = description.url.map(neutralizeUntrustedMarkers)
+            description.text = description.text.map(neutralizeUntrustedMarkers)
+            description.ocrText = description.ocrText.map(neutralizeUntrustedMarkers)
+            if var product = description.product {
+                product.price = product.price.map(neutralizeUntrustedMarkers)
+                product.currency = product.currency.map(neutralizeUntrustedMarkers)
+                product.brand = product.brand.map(neutralizeUntrustedMarkers)
+                product.merchant = product.merchant.map(neutralizeUntrustedMarkers)
+                product.sku = product.sku.map(neutralizeUntrustedMarkers)
+                product.availability = product.availability.map(neutralizeUntrustedMarkers)
+                description.product = product
+            }
+            if let link = delimitedExtractedLinkText(linkText) {
+                description.extractedLinkText = link.text
+                description.isLinkTextShortened = link.isShortened ? true : nil
+            }
+            return description
+        }
+
+        static func delimitedExtractedLinkText(_ raw: String?) -> (text: String, isShortened: Bool)? {
+            guard let raw, !raw.isEmpty else { return nil }
+            let neutralized = neutralizeUntrustedMarkers(raw)
+            let maxBodyChars = max(0, extractedLinkTextLimit - untrustedWebContentOpeningMarker.count - untrustedWebContentClosingMarker.count)
+            let maxBodyBytes = max(0, extractedLinkTextLimit - untrustedWebContentOpeningMarker.utf8.count - untrustedWebContentClosingMarker.utf8.count)
+            var body = neutralized
+            var isShortened = false
+            if body.count > maxBodyChars {
+                body = String(body.prefix(maxBodyChars))
+                isShortened = true
+            }
+            if body.utf8.count > maxBodyBytes {
+                isShortened = true
+                while body.utf8.count > maxBodyBytes, !body.isEmpty {
+                    let excess = body.utf8.count - maxBodyBytes
+                    let dropCount = max(1, min(body.count, excess / 4))
+                    body.removeLast(dropCount)
+                }
+            }
+            return (untrustedWebContentOpeningMarker + body + untrustedWebContentClosingMarker, isShortened)
+        }
     }
 
     private static func resultResponse(id: JSONValue, _ value: some Encodable) -> JSONRPCResponse {
-        guard let data = try? encoder.encode(value),
-              let structured = try? JSONDecoder().decode(JSONValue.self, from: data)
-        else {
-            return errorResponse(id: id, code: -32603, message: "The answer could not be written.")
-        }
-        return JSONRPCResponse(id: id, result: structured, error: nil)
+        JSONRPCResponse(id: id, result: EncodedValue(value: value), error: nil)
     }
 
     private static func errorResponse(id: JSONValue, code: Int, message: String) -> JSONRPCResponse {
-        JSONRPCResponse(id: id, result: nil, error: JSONRPCErrorObject(code: code, message: message))
+        JSONRPCResponse(id: id, result: nil, error: JSONRPCErrorObject(code: code, message: .init(message)))
     }
 
+    /// A message as one line: compact JSON escapes embedded line feeds.
     private static func encodeResponse(_ response: JSONRPCResponse) -> Data {
-        encodeEncodable(response)
-    }
-
-    /// A message as one line: compact JSON holds no line feed, since one in a string is
-    /// written as an escape.
-    private static func encodeEncodable(_ value: some Encodable) -> Data {
-        (try? encoder.encode(value))
+        (try? encoder.encode(response))
             ?? Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"The answer could not be written."}}"#.utf8)
     }
 

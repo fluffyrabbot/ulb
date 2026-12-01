@@ -40,7 +40,7 @@ package enum HeadlessCommand {
         version: String = BuildVersion.stated,
         host: @autoclosure () -> NativeMessagingHost,
         capabilities: ProCapabilities = .openSource,
-        storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool)
     ) async -> Int32? {
         await runIfRequested(
             arguments: arguments,
@@ -63,7 +63,7 @@ package enum HeadlessCommand {
         version: String = BuildVersion.stated,
         host: @autoclosure () -> NativeMessagingHost,
         capabilities: ProCapabilities = .openSource,
-        storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool),
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
         errorOutput: FileHandle = .standardError
@@ -102,36 +102,33 @@ package enum HeadlessCommand {
     private static func runDrainMedia(
         arguments: [String],
         programName: String,
-        storeDirectory: @Sendable () -> (directory: URL, isMissing: Bool),
+        storeDirectory: @Sendable () throws -> (directory: URL, isMissing: Bool),
         errorOutput: FileHandle
     ) async -> Int32 {
         let options = Array(arguments.dropFirst(2))
-        let targetStorePath: String?
+        let override: URL?
         switch options.count {
         case 0:
-            let resolved = storeDirectory()
-            if resolved.isMissing {
-                writeError(
-                    "The folder the items are kept in, \(resolved.directory.nativePath), is not there.",
-                    to: errorOutput
-                )
-                return 1
-            }
-            targetStorePath = NativeMessagingHost.storePath(of: resolved.directory)
-        case 2 where options[0] == "--store" && !options[1].isEmpty:
-            let directory = URL(fileURLWithPath: options[1], isDirectory: true)
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false), isDirectory: &isDirectory),
-                  isDirectory.boolValue
-            else {
-                writeError("The folder the items are kept in, \(directory.nativePath), is not there.", to: errorOutput)
-                return 1
-            }
-            targetStorePath = NativeMessagingHost.storePath(of: directory)
+            override = nil
+        case 2 where options[0] == StoreCommand.storeOption && !options[1].isEmpty:
+            override = URL(fileURLWithPath: options[1], isDirectory: true)
         default:
             writeError("Usage:\n\(drainMediaUsage(programName: programName))", to: errorOutput)
             return 64
         }
+        let resolved: (directory: URL, isMissing: Bool)
+        do {
+            let configured = try storeDirectory()
+            resolved = override.map(HostSettingsStore.explicitStoreLocation) ?? configured
+        } catch {
+            writeError("The store location could not be read: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+        guard !resolved.isMissing else {
+            writeError("The folder the items are kept in, \(resolved.directory.nativePath), is not there.", to: errorOutput)
+            return 1
+        }
+        let targetStorePath = NativeMessagingHost.storePath(of: resolved.directory)
 
         guard let queueFile = PendingMediaQueue.defaultFile() else {
             writeError("Pending media queue is disabled.", to: errorOutput)

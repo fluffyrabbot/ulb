@@ -17,7 +17,7 @@ package struct BrowserRequestDispatcher: Sendable {
     /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
     package static let browserPictureSide = 64
 
-    let resolveStore: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
+    let resolveStore: @Sendable (HostSettings) throws -> (store: ItemStore, isStoreMissing: Bool)
     let settings: HostSettingsStore
     let symbolStyleOverride: (@Sendable () -> SymbolStyle)?
     let supportsClipboardOrigin: Bool
@@ -35,7 +35,7 @@ package struct BrowserRequestDispatcher: Sendable {
     private let subjectGate = ExternalReactionSubjectGate()
 
     init(
-        resolveStore: @escaping @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool),
+        resolveStore: @escaping @Sendable (HostSettings) throws -> (store: ItemStore, isStoreMissing: Bool),
         settings: HostSettingsStore,
         symbolStyle: (@Sendable () -> SymbolStyle)? = nil,
         supportsClipboardOrigin: Bool = false,
@@ -123,25 +123,9 @@ package struct BrowserRequestDispatcher: Sendable {
         pendingMediaQueue: (@Sendable (URL) -> PendingMediaQueue?)? = nil,
         pendingMediaDidChange: @escaping @Sendable () -> Void = {}
     ) -> BrowserRequestDispatcher {
-        let storeResolver: @Sendable (HostSettings) -> (store: ItemStore, isStoreMissing: Bool)
-        if let resolveStore {
-            storeResolver = { _ in resolveStore() }
-        } else if let storeDirectory {
-            let store = ItemStore(
-                rootDirectory: storeDirectory
-            )
-            storeResolver = { _ in (store, isStoreMissing) }
-        } else {
-            let cache = StoreCommand.StoreCache { directory in
-                ItemStore(
-                    rootDirectory: directory
-                )
-            }
-            storeResolver = { loaded in
-                let directory = settings.resolvedStoreDirectory(settings: loaded)
-                return (cache.store(at: directory), isStoreMissing)
-            }
-        }
+        let storeResolver = Self.storeResolver(
+            settings: settings, storeDirectory: storeDirectory, isStoreMissing: isStoreMissing, override: resolveStore
+        )
         return BrowserRequestDispatcher(
             resolveStore: storeResolver,
             settings: settings,
@@ -160,6 +144,21 @@ package struct BrowserRequestDispatcher: Sendable {
         )
     }
 
+    static func storeResolver(
+        settings: HostSettingsStore,
+        storeDirectory: URL?,
+        isStoreMissing: Bool,
+        override: (@Sendable () -> (store: ItemStore, isStoreMissing: Bool))?
+    ) -> @Sendable (HostSettings) throws -> (store: ItemStore, isStoreMissing: Bool) {
+        if let override { return { _ in override() } }
+        let cache = StoreCommand.StoreCache()
+        return { loaded in
+            let location = try storeDirectory.map(HostSettingsStore.explicitStoreLocation)
+                ?? settings.storeLocation(settings: loaded)
+            return (cache.store(at: location.directory), isStoreMissing || location.isMissing)
+        }
+    }
+
     /// A reaction's picture as it is stored, which the application writes as a PNG file
     /// 128 pixels square; nil for a file that is not PNG or is too large to send.
     package static func storedPicture(_ file: URL) -> Data? {
@@ -175,9 +174,25 @@ package struct BrowserRequestDispatcher: Sendable {
     /// Dispatches a decoded `BrowserRequest` and returns a `BrowserReply` with current `HostState`.
     package func dispatch(_ request: BrowserRequest) async -> BrowserReply {
         browserDidConnect(application)
-        var currentSettings = settings.read()
+        let requestId = BrowserRequest.validRequestId(request.requestId)
+        var currentSettings: HostSettings
+        do {
+            currentSettings = try settings.readResult().settings()
+        } catch {
+            HostLog.error("Reading host settings failed: \(String(describing: error))")
+            let failure: BrowserRequestError
+            switch request.payload {
+            case .recordExternalReaction, .withdrawExternalReaction: failure = .notRecorded
+            case .countSeen: failure = .notCounted
+            case .noteCopy: failure = .originNotNoted
+            case .setExternalReactionRecorded, .setRecording, .setCountingSeen, .setCaptureBarConfiguration,
+                 .setNotingClipboardOrigin: failure = .settingNotKept
+            default: failure = .storeFailed
+            }
+            return attachState(to: .failure(failure), requestId: requestId,
+                               settings: HostSettingsStore.unavailableSettings, revision: nil)
+        }
         let style = symbolStyleOverride?() ?? currentSettings.symbolStyle
-        let (store, isStoreMissing) = resolveStore(currentSettings)
         var reply: BrowserReply
         let currentRevision: String?
 
@@ -191,6 +206,10 @@ package struct BrowserRequestDispatcher: Sendable {
         }
 
         if needsStore {
+            guard let (store, isStoreMissing) = try? resolveStore(currentSettings) else {
+                return attachState(to: .failure(.storeFailed), requestId: requestId,
+                                   settings: currentSettings, revision: nil)
+            }
             if isStoreMissing {
                 reply = .failure(.storeMissing)
                 currentRevision = nil
@@ -217,7 +236,7 @@ package struct BrowserRequestDispatcher: Sendable {
             currentRevision = nil
             let answered = await answer(
                 to: request,
-                in: store,
+                in: nil,
                 reactions: [],
                 style: style,
                 currentRevision: nil,
@@ -229,7 +248,7 @@ package struct BrowserRequestDispatcher: Sendable {
 
         return attachState(
             to: reply,
-            requestId: BrowserRequest.validRequestId(request.requestId),
+            requestId: requestId,
             settings: currentSettings,
             revision: currentRevision
         )
@@ -253,17 +272,8 @@ package struct BrowserRequestDispatcher: Sendable {
             fallbackRequestId = nil
         }
         browserDidConnect(application)
-        let currentSettings = settings.read()
-        let (store, isStoreMissing) = resolveStore(currentSettings)
-        let reply: BrowserReply
-        if isStoreMissing {
-            reply = .failure(.storeMissing)
-        } else if store.isBeingMoved() {
-            reply = .failure(.storeBeingMoved)
-        } else {
-            reply = .failure(.unreadable)
-        }
-        return attachState(to: reply, requestId: fallbackRequestId, settings: currentSettings, revision: nil)
+        return attachState(to: .failure(.unreadable), requestId: fallbackRequestId,
+                           settings: settings.read(), revision: nil)
     }
 
     /// Decodes a raw JSON request payload, dispatches it, and returns the encoded JSON reply.
@@ -274,9 +284,9 @@ package struct BrowserRequestDispatcher: Sendable {
 
     /// The store's reactions as the browser draws them.
     package func browserReactions() -> [BrowserReaction] {
-        let loaded = settings.read()
-        let (store, isStoreMissing) = resolveStore(loaded)
-        guard !isStoreMissing, !store.isBeingMoved() else { return [] }
+        guard let loaded = try? settings.readResult().settings(),
+              let (store, isStoreMissing) = try? resolveStore(loaded),
+              !isStoreMissing, !store.isBeingMoved() else { return [] }
         return browserReactions(from: store.reactions(), style: symbolStyleOverride?() ?? loaded.symbolStyle, in: store)
     }
 
@@ -406,7 +416,7 @@ package struct BrowserRequestDispatcher: Sendable {
 
     private func answer(
         to request: BrowserRequest,
-        in store: ItemStore,
+        in store: ItemStore?,
         reactions storeReactions: [Reaction],
         style: SymbolStyle,
         currentRevision: String?,
@@ -423,12 +433,14 @@ package struct BrowserRequestDispatcher: Sendable {
 
         switch validated {
         case .listReactions(let knownRevision):
+            guard let store else { return (.failure(.storeFailed), currentSettings) }
             if let knownRevision, let currentRevision, knownRevision == currentRevision {
                 return (BrowserReply(ok: true), currentSettings)
             }
             return (BrowserReply(ok: true, reactions: browserReactions(from: storeReactions, style: style, in: store)), currentSettings)
 
         case .save(let reaction, let plan):
+            guard let store else { return (.failure(.storeFailed), currentSettings) }
             do {
                 return (try await save(plan: plan, reaction: reaction, in: store), currentSettings)
             } catch {
@@ -437,6 +449,7 @@ package struct BrowserRequestDispatcher: Sendable {
             }
 
         case .recordExternalReaction(let event):
+            guard let store else { return (.failure(.storeFailed), currentSettings) }
             guard currentSettings.recordingChoice.records(event.externalReaction) else {
                 return (.failure(.notRecorded), currentSettings)
             }
@@ -453,6 +466,7 @@ package struct BrowserRequestDispatcher: Sendable {
             }
 
         case .withdrawExternalReaction(let event):
+            guard let store else { return (.failure(.storeFailed), currentSettings) }
             guard currentSettings.recordingChoice.records(event.externalReaction) else {
                 return (.failure(.notRecorded), currentSettings)
             }
@@ -504,19 +518,6 @@ package struct BrowserRequestDispatcher: Sendable {
         }
     }
 
-    /// Downloads multiple media assets in parallel while preserving original ordering.
-    private func fetchMedia(_ downloads: [BrowserMediaDownload]) async -> [DownloadedMedia?] {
-        let downloader = downloader
-        return await withTaskGroup(of: (Int, DownloadedMedia?).self) { group in
-            for (index, download) in downloads.enumerated() {
-                group.addTask { (index, await downloader.fetch(download)) }
-            }
-            var results = [DownloadedMedia?](repeating: nil, count: downloads.count)
-            for await (index, result) in group { results[index] = result }
-            return results
-        }
-    }
-
     /// Records an external reaction that was given. One already on record is left as it
     /// is, and the reply then names nothing stored.
     ///
@@ -527,25 +528,27 @@ package struct BrowserRequestDispatcher: Sendable {
         let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
-        defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
-        var attemptedMediaDownloads = false
-        if !event.media.isEmpty, !store.isOnRecord(event.subject, of: event.externalReaction) {
-            attemptedMediaDownloads = true
-            let fetched = await fetchMedia(event.media)
-            for (download, result) in zip(event.media, fetched) {
-                switch result {
-                case .image(let data, let typeIdentifier):
-                    copies.append(.image(data, typeIdentifier: typeIdentifier, address: download.durableSourceURL))
-                case .video(let file):
-                    // The store copies the file; the downloader's directory goes when this returns.
-                    downloadDirectories.append(file.deletingLastPathComponent())
-                    copies.append(.video(file: file, address: download.durableSourceURL))
-                case nil:
-                    break
-                }
+        let downloads = store.isOnRecord(event.subject, of: event.externalReaction) ? [] : event.media
+        let batch = await downloader.attachments(downloads)
+        defer {
+            for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) }
+            withExtendedLifetime(batch) {}
+        }
+        var retryableDownloads: [BrowserMediaDownload] = []
+        for (download, result) in zip(downloads, batch.outcomes) {
+            switch result {
+            case .succeeded(.image(let data, let typeIdentifier)):
+                copies.append(.image(data, typeIdentifier: typeIdentifier, address: download.durableSourceURL))
+            case .succeeded(.video(let file)):
+                downloadDirectories.append(file.deletingLastPathComponent())
+                copies.append(.video(file: file, address: download.durableSourceURL))
+            case .retryableFailure:
+                retryableDownloads.append(download)
+            case .permanentRejection, .cancelled:
+                break
             }
         }
-        let allDownloadsFailed = attemptedMediaDownloads && copies.isEmpty
+        let canUpgradePlaceholder = copies.isEmpty && !retryableDownloads.isEmpty
         if event.externalReaction == .saveOnDiscord {
             if let words = event.words, !words.isEmpty {
                 copies.insert(.words(words), at: 0)
@@ -568,7 +571,7 @@ package struct BrowserRequestDispatcher: Sendable {
                     pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
                 )
             }
-            if allDownloadsFailed {
+            if canUpgradePlaceholder {
                 (items, placeholderFingerprint) = try store.withStoreLock {
                     let items = try record()
                     return (items, items.first.flatMap { try? store.placeholderFingerprint(of: $0) })
@@ -597,7 +600,7 @@ package struct BrowserRequestDispatcher: Sendable {
                     title: event.title,
                     pageURL: event.pageURL,
                     pageTitle: event.pageTitle,
-                    downloads: event.media
+                    downloads: retryableDownloads
                 )
             }
             itemsDidChange(store.rootDirectory, reaction)
@@ -633,25 +636,35 @@ package struct BrowserRequestDispatcher: Sendable {
 
     private func save(plan: BrowserCapturePlan, reaction: Reaction, in store: ItemStore) async throws -> BrowserReply {
         var downloadDirectories: [URL] = []
-        defer { for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) } }
 
+        let downloads: [BrowserMediaDownload] = switch plan {
+        case .capture: []
+        case .download(let download): [download]
+        case .post(let post): post.media
+        }
+        let batch = await downloader.attachments(downloads)
+        defer {
+            for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) }
+            withExtendedLifetime(batch) {}
+        }
         let captures: [Capture]
         var failedDownloads: [BrowserMediaDownload] = []
         switch plan {
         case .capture(let planned):
             captures = [planned]
         case .download(let download):
-            switch await downloader.fetch(download) {
-            case .image(let data, let typeIdentifier):
+            let outcome = batch.outcomes[0]
+            switch outcome {
+            case .succeeded(.image(let data, let typeIdentifier)):
                 captures = [download.capture(data: data, typeIdentifier: typeIdentifier)]
-            case .video(let file):
+            case .succeeded(.video(let file)):
                 downloadDirectories.append(file.deletingLastPathComponent())
                 captures = [download.capture(file: file)]
-            case nil:
+            case .retryableFailure, .permanentRejection, .cancelled:
                 guard let fallback = download.fallback else {
                     return .failure(.mediaUnavailable)
                 }
-                if !DiscordAddress.containsSignedAttachmentToken(download.url) {
+                if outcome.shouldRetry && !DiscordAddress.containsSignedAttachmentToken(download.url) {
                     failedDownloads = [download]
                 }
                 captures = [fallback]
@@ -659,18 +672,15 @@ package struct BrowserRequestDispatcher: Sendable {
         case .post(let post):
             var postCaptures: [Capture] = []
             var failedAttachmentCount = 0
-            if !post.media.isEmpty {
-                let fetched = await fetchMedia(post.media)
-                for (download, result) in zip(post.media, fetched) {
-                    switch result {
-                    case .image(let data, let typeIdentifier):
-                        postCaptures.append(download.capture(data: data, typeIdentifier: typeIdentifier))
-                    case .video(let file):
-                        downloadDirectories.append(file.deletingLastPathComponent())
-                        postCaptures.append(download.capture(file: file))
-                    case nil:
-                        failedAttachmentCount += 1
-                    }
+            for (download, result) in zip(post.media, batch.outcomes) {
+                switch result {
+                case .succeeded(.image(let data, let typeIdentifier)):
+                    postCaptures.append(download.capture(data: data, typeIdentifier: typeIdentifier))
+                case .succeeded(.video(let file)):
+                    downloadDirectories.append(file.deletingLastPathComponent())
+                    postCaptures.append(download.capture(file: file))
+                case .retryableFailure, .permanentRejection, .cancelled:
+                    failedAttachmentCount += 1
                 }
             }
             let isDiscordMessage = DiscordAddress.message(from: post.url) != nil
@@ -724,8 +734,8 @@ package struct BrowserRequestDispatcher: Sendable {
                     ))
                 }
             } else if postCaptures.isEmpty {
-                if !post.media.isEmpty {
-                    failedDownloads = post.media.filter { !DiscordAddress.containsSignedAttachmentToken($0.url) }
+                failedDownloads = zip(post.media, batch.outcomes).compactMap { download, result in
+                    result.shouldRetry && !DiscordAddress.containsSignedAttachmentToken(download.url) ? download : nil
                 }
                 if let text = post.text {
                     postCaptures.append(Capture(

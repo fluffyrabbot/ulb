@@ -63,7 +63,7 @@ enum DiscordEmojiArtwork: Sendable {
             throw DiscordEmojiArtworkError.fileTooLarge
         case .invalidFormat:
             throw DiscordEmojiArtworkError.invalidImageOrDimensions
-        case .downloaded(.video), .httpError, .expired, .transportError:
+        case .downloaded(.video), .httpError, .expired, .policyRejected, .cancelled, .transportError:
             throw DiscordEmojiArtworkError.downloadFailed
         }
     }

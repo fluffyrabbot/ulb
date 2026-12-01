@@ -748,13 +748,13 @@ import Network
             #"{"version":2,"action":"set-external-reaction-recorded","externalReaction":"x-like","recorded":false}"#
         ))
         #expect(reply.outcome == .failure(.settingNotKept))
-        #expect(reply.state?.recordedExternalReactions == everyIdentifier())
+        #expect(reply.state?.recordedExternalReactions == [])
         let stopped = await host(temporary).reply(to: message(#"{"version":2,"action":"set-recording","recorded":false}"#))
         #expect(stopped.outcome == .failure(.settingNotKept))
-        #expect(stopped.state?.recordsExternalReactions == true)
+        #expect(stopped.state?.recordsExternalReactions == false)
     }
 
-    @Test func theSettingsFileKeepsWhatALaterVersionWroteAndAnUnreadableOneIsEverythingRecorded() throws {
+    @Test func theSettingsFileKeepsWhatALaterVersionWroteAndDisablesRecordingWhenUnreadable() throws {
         let temporary = try TemporaryStore()
         let file = settingsFile(temporary)
         let store = HostSettingsStore(file: file)
@@ -781,12 +781,12 @@ import Network
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["recordsExternalReactions"] as? Bool == false)
 
         // A file from before everything was recorded unless turned off says nothing
-        // this version reads, and one that cannot be read defaults on read without wiping on mutation.
+        // this version reads. An unreadable file disables recording and remains untouched.
         try Data(#"{"version":1,"recordedExternalReactions":[]}"#.utf8).write(to: file)
         #expect(store.read().recordingChoice == .everything)
         let corrupt = Data("not JSON".utf8)
         try corrupt.write(to: file)
-        #expect(store.read().recordingChoice == .everything)
+        #expect(!store.read().recordingChoice.isRecording)
         #expect(throws: (any Error).self) { try store.mutate { $0.recordingChoice.setIncluded(.bookmarkOnX, false) } }
         #expect(try Data(contentsOf: file) == corrupt)
     }
@@ -1434,77 +1434,104 @@ extension NativeMessagingHostTests {
         #expect(try second.store.items().count == 1)
     }
 
-    @Test func multiplexedHostAnswersFastRequestBeforeSlowMediaDownloadOverSinglePipe() async throws {
-        actor AsyncGate {
-            private var opened = false
+    @Test func saturatedMediaLaneStillAnswersFastRequestsAndDrainsBeforeLegacyReplies() async throws {
+        actor DownloadGate {
+            private var count = 0
+            private var started: CheckedContinuation<Void, Never>?
             private var waiters: [CheckedContinuation<Void, Never>] = []
+            private var released = false
 
-            func wait() async {
-                guard !opened else { return }
-                await withCheckedContinuation { continuation in
-                    waiters.append(continuation)
+            func blockDownload() async {
+                count += 1
+                if count == 4 {
+                    started?.resume()
+                    started = nil
                 }
+                guard !released else { return }
+                await withCheckedContinuation { waiters.append($0) }
             }
 
-            func open() {
-                opened = true
-                let pending = waiters
+            func waitForFourDownloads() async {
+                guard count < 4 else { return }
+                await withCheckedContinuation { started = $0 }
+            }
+
+            func release() {
+                released = true
+                waiters.forEach { $0.resume() }
                 waiters.removeAll()
-                for waiter in pending {
-                    waiter.resume()
-                }
             }
         }
 
         let temporary = try TemporaryStore()
-        let downloadStarted = AsyncGate()
-        let releaseDownload = AsyncGate()
-
+        let gate = DownloadGate()
         let host = NativeMessagingHost(
             store: temporary.store,
             settings: settingsStore(temporary),
             symbolStyle: { .emoji },
-            downloader: MediaDownloader(fetch: { _ in
-                await downloadStarted.open()
-                await releaseDownload.wait()
-                return nil
+            downloader: MediaDownloader(scheduler: AttachmentScheduler(), download: { _ in
+                await gate.blockDownload()
+                return .transportError
             }),
             rates: ratesFile(temporary),
             application: browser,
             itemsDidChange: { _ in }
         )
 
-        let inputPipe = Pipe()
-        let outputPipe = Pipe()
+        let input = Pipe()
+        let output = Pipe()
         let runTask = Task {
-            await host.run(input: inputPipe.fileHandleForReading, output: outputPipe.fileHandleForWriting)
+            let status = await host.run(input: input.fileHandleForReading, output: output.fileHandleForWriting)
+            try? output.fileHandleForWriting.close()
+            return status
+        }
+        func send(_ message: String) throws {
+            try input.fileHandleForWriting.write(contentsOf: NativeMessageFraming.frame(Data(message.utf8)))
+        }
+        func sendMedia(_ index: Int) throws {
+            try send(#"{"version":2,"requestId":"media-\#(index)","action":"save","reaction":"heart","kind":"image","url":"https://example.com/slow-\#(index).png"}"#)
+        }
+        func readReply() throws -> BrowserReply {
+            guard let data = try NativeMessageFraming.readMessage(from: output.fileHandleForReading) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            return try JSONDecoder().decode(BrowserReply.self, from: data)
         }
 
-        let slowSave = Data(#"{"version":2,"requestId":"slow-1","action":"save","reaction":"heart","kind":"image","url":"https://example.com/slow.png"}"#.utf8)
-        let fastList = Data(#"{"version":2,"requestId":"fast-2","action":"list-reactions"}"#.utf8)
-        try inputPipe.fileHandleForWriting.write(contentsOf: try NativeMessageFraming.frame(slowSave))
-        await downloadStarted.wait()
+        for index in 1...4 { try sendMedia(index) }
+        await gate.waitForFourDownloads()
+        try sendMedia(5)
+        try send(#"{"version":2,"requestId":"fast","action":"list-reactions"}"#)
 
-        // While the slow media download is blocked, a fast request with its own requestId arrives and completes first.
-        try inputPipe.fileHandleForWriting.write(contentsOf: try NativeMessageFraming.frame(fastList))
+        // If the reader stalls behind the fifth media frame, release the gate so the
+        // test can fail on reply ordering and let the host drain.
+        let watchdog = Task {
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            await gate.release()
+        }
+        let fastReply = try readReply()
+        #expect(fastReply.requestId == "fast")
+        #expect(fastReply.ok)
+        #expect(fastReply.reactions?.isEmpty == false)
+        if fastReply.requestId == "fast" {
+            for index in 6...9 { try sendMedia(index) }
+            let overload = try readReply()
+            #expect(overload.requestId == "media-9")
+            #expect(!overload.ok)
+        }
 
-        let firstReplyData = try #require(try NativeMessageFraming.readMessage(from: outputPipe.fileHandleForReading))
-        let firstReply = try JSONDecoder().decode(BrowserReply.self, from: firstReplyData)
-        #expect(firstReply.requestId == "fast-2")
-        #expect(firstReply.ok)
-        #expect(firstReply.reactions?.isEmpty == false)
+        try send(#"{"version":2,"action":"list-reactions"}"#)
+        try input.fileHandleForWriting.close()
+        watchdog.cancel()
+        await gate.release()
 
-        // Release the blocked media download and close stdin; the slow reply completes cleanly.
-        await releaseDownload.open()
-        try inputPipe.fileHandleForWriting.close()
-
-        let secondReplyData = try #require(try NativeMessageFraming.readMessage(from: outputPipe.fileHandleForReading))
-        let secondReply = try JSONDecoder().decode(BrowserReply.self, from: secondReplyData)
-        #expect(secondReply.requestId == "slow-1")
-        #expect(secondReply.ok)
-        #expect(secondReply.saved == "link")
-
-        let exitStatus = await runTask.value
-        #expect(exitStatus == 0)
+        var replies: [BrowserReply] = []
+        while let data = try NativeMessageFraming.readMessage(from: output.fileHandleForReading) {
+            replies.append(try JSONDecoder().decode(BrowserReply.self, from: data))
+        }
+        #expect(replies.last?.requestId == nil)
+        #expect(replies.last?.ok == true)
+        #expect(Set(replies.dropLast().compactMap(\.requestId)) == Set((1...8).map { "media-\($0)" }))
+        #expect(await runTask.value == 0)
     }
 }

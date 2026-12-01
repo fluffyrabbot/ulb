@@ -232,18 +232,49 @@ package struct HostSettingsStore: Sendable {
         return decoder
     }
 
-    package func read() -> HostSettings {
-        guard let data = try? file.dataIfPresent(),
-              let settings = try? Self.makeDecoder().decode(HostSettings.self, from: data)
-        else {
-            return HostSettings()
+    package enum ReadResult: Sendable {
+        case firstLaunchAbsent
+        case loaded(HostSettings)
+        case unreadable(any Error)
+
+        func settings() throws -> HostSettings {
+            switch self {
+            case .firstLaunchAbsent: HostSettings()
+            case .loaded(let settings): settings
+            case .unreadable(let error): throw error
+            }
         }
+    }
+
+    package func readResult() -> ReadResult {
+        do {
+            guard let data = try file.dataIfPresent() else { return .firstLaunchAbsent }
+            return .loaded(try Self.makeDecoder().decode(HostSettings.self, from: data))
+        } catch {
+            return .unreadable(error)
+        }
+    }
+
+    /// Presentation state for controls that cannot propagate a settings error.
+    package func read() -> HostSettings {
+        do {
+            return try readResult().settings()
+        } catch {
+            HostLog.error("Reading host settings failed: \(String(describing: error))")
+            return Self.unavailableSettings
+        }
+    }
+
+    static var unavailableSettings: HostSettings {
+        var settings = HostSettings()
+        settings.recordsExternalReactions = false
+        settings.countsPostsSeen = false
+        settings.notesClipboardOrigin = false
         return settings
     }
 
     package func readForMutation() throws -> HostSettings {
-        guard let data = try file.dataIfPresent() else { return HostSettings() }
-        return try Self.makeDecoder().decode(HostSettings.self, from: data)
+        try readResult().settings()
     }
 
     private func write(_ settings: HostSettings) throws {
@@ -318,19 +349,25 @@ package struct HostSettingsStore: Sendable {
         }
     }
 
-    package func resolvedStoreDirectory(
+    package func storeLocation(
         settings: HostSettings? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         arguments: [String] = CommandLine.arguments
-    ) -> URL {
+    ) throws -> (directory: URL, isMissing: Bool) {
+        let loaded = try settings ?? readResult().settings()
         if let replaced = StoreLocation.replacedDirectory(environment: environment, arguments: arguments) {
-            return replaced
+            return Self.explicitStoreLocation(replaced)
         }
-        let configured = (settings ?? read()).storeDirectory
-        if let configured, !configured.isEmpty {
-            return URL(fileURLWithPath: configured, isDirectory: true)
+        if let configured = loaded.storeDirectory, !configured.isEmpty {
+            return Self.explicitStoreLocation(URL(fileURLWithPath: configured, isDirectory: true))
         }
-        return StoreLocation.defaultDirectory
+        return (StoreLocation.defaultDirectory, false)
+    }
+
+    package static func explicitStoreLocation(_ directory: URL) -> (directory: URL, isMissing: Bool) {
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: directory.nativePath, isDirectory: &isDirectory)
+        return (directory, !(exists && isDirectory.boolValue))
     }
 
     package func browserContactRecorder(

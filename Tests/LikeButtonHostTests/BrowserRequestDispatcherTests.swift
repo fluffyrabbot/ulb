@@ -41,6 +41,80 @@ import LikeButtonCore
         )
     }
 
+    @Test(arguments: [false, true])
+    func unreadableSettingsDenyRecordingAndStoreWrites(settingsIsDirectory: Bool) async throws {
+        let temporary = try TemporaryStore()
+        let settings = settingsStore(temporary)
+        if settingsIsDirectory {
+            try FileManager.default.createDirectory(at: settings.file, withIntermediateDirectories: true)
+        } else {
+            try FileManager.default.createDirectory(at: settings.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(#"{"storeDirectory":"/kept/store","recordsExternalReactions":invalid}"#.utf8).write(to: settings.file)
+        }
+        guard case .unreadable = settings.readResult() else {
+            Issue.record("Existing settings must be reported unreadable")
+            return
+        }
+        #expect(throws: (any Error).self) { try settings.storeLocation() }
+
+        let resolutions = Recorder<Void>()
+        let store = temporary.store
+        let dispatcher = BrowserRequestDispatcher(
+            resolveStore: { _ in
+                resolutions.record(())
+                return (store, false)
+            },
+            settings: settings,
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _, _ in }
+        )
+        let record = await dispatcher.dispatch(message: Data(
+            #"{"version":2,"requestId":"record","action":"record-external-reaction","externalReaction":"x-like","url":"https://x.com/ada/status/100"}"#.utf8
+        ))
+        let save = await dispatcher.dispatch(message: Data(
+            #"{"version":2,"action":"save","reaction":"heart","kind":"text","text":"must stay unsaved"}"#.utf8
+        ))
+        #expect(record.requestId == "record")
+        #expect(record.error == BrowserRequestError.notRecorded.message)
+        #expect(record.state?.recordsExternalReactions == false)
+        #expect(!save.ok)
+        #expect(resolutions.values.isEmpty)
+        #expect(try temporary.store.items().isEmpty)
+    }
+
+    @Test func fastActionsDoNotResolveTheConfiguredStore() async throws {
+        let temporary = try TemporaryStore()
+        let settings = settingsStore(temporary)
+        let missing = temporary.directory.appending(path: "Unplugged", directoryHint: .isDirectory)
+        try settings.mutate { $0.storeDirectory = missing.nativePath }
+        #expect(try settings.storeLocation(environment: [:], arguments: []).isMissing)
+
+        let resolutions = Recorder<Void>()
+        let dispatcher = BrowserRequestDispatcher(
+            resolveStore: { loaded in
+                resolutions.record(())
+                let resolved = try settings.storeLocation(settings: loaded, environment: [:], arguments: [])
+                return (ItemStore(rootDirectory: resolved.directory), resolved.isMissing)
+            },
+            settings: settings,
+            downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary),
+            application: browser,
+            itemsDidChange: { _, _ in }
+        )
+        let change = await dispatcher.dispatch(message: Data(
+            #"{"version":2,"action":"set-recording","recorded":false}"#.utf8
+        ))
+        #expect(change.ok)
+        #expect(resolutions.values.isEmpty)
+        let list = await dispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
+        #expect(list.error == BrowserRequestError.storeMissing.message)
+        #expect(resolutions.values.count == 1)
+        #expect(!FileManager.default.fileExists(atPath: missing.nativePath))
+    }
+
     @Test func dispatchesListReactionsAndOmitsUnchangedRevisionDirectly() async throws {
         let temporary = try TemporaryStore()
         let connections = Recorder<SourceApplication?>()

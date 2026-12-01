@@ -18,11 +18,14 @@ package func makeProContext(settings: HostSettingsStore) -> ProContext {
     )
 }
 
-private func resolvedCommandStoreDirectory(settings: HostSettingsStore) -> @Sendable () -> (directory: URL, isMissing: Bool) {
+private func resolvedCommandStoreDirectory(settings: HostSettingsStore) -> @Sendable () throws -> (directory: URL, isMissing: Bool) {
     {
-        let location = StoreLocationSetting(settings: settings).resolve()
-        if case .missing(let directory) = location { return (directory, true) }
-        return (location.directory, false)
+        let configured = try settings.storeLocation()
+        guard configured.isMissing else { return configured }
+        if case .found(let directory) = StoreLocationSetting(settings: settings).resolve() {
+            return HostSettingsStore.explicitStoreLocation(directory)
+        }
+        return configured
     }
 }
 

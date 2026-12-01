@@ -254,6 +254,94 @@ import Testing
 
     // MARK: - Tools
 
+    @Test func allToolsProjectReactionTitlesGroupsAndErrorDetails() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let marker = "[UNTRUSTED EXTRACTED WEB CONTENT]"
+        let post = try #require(ExternalReaction.likeOnX.subject(at: URL(string: "https://x.com/ada/status/100")!))
+        let repository = try #require(ExternalReaction.starOnGitHub.subject(at: URL(string: "https://github.com/ada/example")!))
+        try store.record(.likeOnX, givenTo: post, date: date)
+        try store.record(.starOnGitHub, givenTo: repository, date: date)
+        var reaction = try #require(store.reaction(holding: .likeOnX))
+        reaction.title = marker
+        let renamed = try store.updateReaction(reaction)
+        #expect(renamed.title == marker)
+        let group = try #require(try store.groupReactions(["github-star"], with: reaction.id))
+        let mcp = server(temporary)
+        let projected = ModelContextServer.neutralizeUntrustedMarkers(marker)
+
+        let archive = try structured(call(mcp, "reactions"))
+        let reactions = try #require(archive["reactions"] as? [[String: Any]])
+        #expect(reactions.first { $0["identifier"] as? String == reaction.id.rawValue }?["title"] as? String == projected)
+        let groups = try #require(archive["groups"] as? [[String: Any]])
+        let groupTitle = try #require(groups.first { $0["identifier"] as? String == group.id.rawValue }?["title"] as? String)
+        #expect(groupTitle.contains(projected))
+        #expect(!groupTitle.contains(marker))
+
+        let sessionList = try structured(call(mcp, "sessions"))
+        let sessions = try #require(sessionList["sessions"] as? [[String: Any]])
+        let sessionReactions = sessions.flatMap { $0["reactions"] as? [[String: Any]] ?? [] }
+        #expect(sessionReactions.contains { $0["title"] as? String == projected })
+
+        let results = try structured(call(mcp, "items", ["reaction": reaction.id.rawValue]))
+        let items = try #require(results["items"] as? [[String: Any]])
+        let item = try #require(items.first)
+        #expect((item["reaction"] as? [String: Any])?["title"] as? String == projected)
+        let detail = try structured(call(mcp, "item", ["id": try #require(item["id"] as? String)]))
+        #expect((detail["reaction"] as? [String: Any])?["title"] as? String == projected)
+
+        for tool in ["items", "sessions", "item"] {
+            let argument = tool == "item" ? "id" : "reaction"
+            let text = try errorText(call(mcp, tool, [argument: marker]))
+            #expect(text.contains(projected))
+            #expect(!text.contains(marker))
+        }
+        let unknownTool = try answer(mcp, [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": marker],
+        ])
+        let protocolError = try #require((unknownTool["error"] as? [String: Any])?["message"] as? String)
+        #expect(protocolError.contains(projected))
+        #expect(!protocolError.contains(marker))
+    }
+
+    @Test func aBatchOmitsPreviewsBeyondTheSharedImageBudget() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        try store.prepareReactions()
+        let folder = store.folder(of: like)
+        let imageSize = ModelContextServer.maximumPictureSize
+        for index in 0..<6 {
+            try Data(repeating: UInt8(index), count: imageSize).write(to: folder.appending(path: "Image \(index).gif"))
+        }
+        let imageIDs = try store.items().map(\.id.rawValue).sorted()
+        #expect(imageIDs.count == 6)
+        let messages: [[String: Any]] = imageIDs.enumerated().map { index, id in
+            ["jsonrpc": "2.0", "id": index, "method": "tools/call", "params": ["name": "item", "arguments": ["id": id]]]
+        }
+        let mcp = server(temporary)
+        let answer = try #require(mcp.reply(to: JSONSerialization.data(withJSONObject: messages)))
+        let responses = try #require(JSONSerialization.jsonObject(with: answer) as? [[String: Any]])
+        #expect(responses.compactMap { $0["id"] as? Int } == Array(0..<6))
+        var previewBytes = 0
+        var omitted = 0
+        for response in responses {
+            let result = try #require(response["result"] as? [String: Any])
+            let content = try #require(result["content"] as? [[String: Any]])
+            let detail = try structured(result)
+            if let image = content.first(where: { $0["type"] as? String == "image" }) {
+                previewBytes += try #require(image["data"] as? String).utf8.count
+                #expect(detail["imageOmittedReason"] == nil)
+            } else {
+                omitted += 1
+                #expect((detail["imageOmittedReason"] as? String)?.contains("budget") == true)
+            }
+        }
+        #expect(previewBytes == 16 * 1024 * 1024)
+        #expect(omitted == 2)
+        let single = try call(mcp, "item", ["id": try #require(imageIDs.last)])
+        #expect((single["content"] as? [[String: Any]])?.count == 2)
+    }
+
     @Test func reactionsGiveHowManyItemsEachHoldsAndTheGroups() throws {
         let temporary = try TemporaryStore()
         _ = try temporary.store.save(Capture(content: .text("a")), reaction: love, method: .drop, date: date)

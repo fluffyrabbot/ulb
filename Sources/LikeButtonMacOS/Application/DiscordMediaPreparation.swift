@@ -168,7 +168,7 @@ enum DiscordMediaPreparation: Sendable {
                     ))
                 }
                 throw DiscordMediaPreparationError.attachmentTooLarge
-            case .httpError, .invalidFormat, .transportError:
+            case .httpError, .invalidFormat, .policyRejected, .cancelled, .transportError:
                 if let safePageURL {
                     return PreparedDesktopCapture(capture: fallbackLinkCapture(
                         destination: safePageURL,

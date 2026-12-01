@@ -22,6 +22,8 @@ package enum MediaDownloadResult: Sendable, Equatable {
     case expired
     case sizeExceeded
     case invalidFormat
+    case policyRejected
+    case cancelled
     case transportError
 
     package var media: DownloadedMedia? {
@@ -38,26 +40,44 @@ package struct MediaDownloader: Sendable {
     package static let maximumVideoSize = 250 * 1024 * 1024
     package static let allowLoopbackEnvironmentKey = "LIKE_BUTTON_ALLOW_LOOPBACK_DOWNLOADS"
 
-    /// Typed download operation returning `MediaDownloadResult`.
-    package var download: @Sendable (BrowserMediaDownload) async -> MediaDownloadResult
+    private let timeout: TimeInterval
+    private let scheduler: AttachmentScheduler
+    private let operation: @Sendable (BrowserMediaDownload, ContinuousClock.Instant) async -> MediaDownloadResult
 
-    /// The fetched content, or `nil` when the address does not yield an image or video
-    /// of acceptable size in time.
-    package func fetch(_ request: BrowserMediaDownload) async -> DownloadedMedia? {
-        await download(request).media
+    package func download(_ request: BrowserMediaDownload) async -> MediaDownloadResult {
+        await operation(request, .now.advanced(by: .seconds(timeout)))
     }
 
     package init(download: @escaping @Sendable (BrowserMediaDownload) async -> MediaDownloadResult) {
-        self.download = download
+        self.init(scheduler: .shared, download: download)
+    }
+
+    init(
+        scheduler: AttachmentScheduler,
+        download: @escaping @Sendable (BrowserMediaDownload) async -> MediaDownloadResult
+    ) {
+        self.init(timeout: Self.totalTimeout, scheduler: scheduler) { request, _ in await download(request) }
     }
 
     package init(fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia?) {
-        self.download = { request in
-            if let media = await fetch(request) {
-                return .downloaded(media)
-            }
+        self.init(download: { request in
+            if let media = await fetch(request) { return .downloaded(media) }
             return .transportError
-        }
+        })
+    }
+
+    private init(
+        timeout: TimeInterval,
+        scheduler: AttachmentScheduler = .shared,
+        operation: @escaping @Sendable (BrowserMediaDownload, ContinuousClock.Instant) async -> MediaDownloadResult
+    ) {
+        self.timeout = timeout
+        self.scheduler = scheduler
+        self.operation = operation
+    }
+
+    func attachments(_ requests: [BrowserMediaDownload]) async -> AttachmentBatch {
+        await scheduler.fetch(requests, timeout: timeout, using: operation)
     }
 
     /// The whole fetch must end well inside the half minute a browser keeps an idle
@@ -76,21 +96,18 @@ package struct MediaDownloader: Sendable {
         }
     }
 
-    package static let live = MediaDownloader(download: { request in
-        await downloadResultLive(
-            request,
-            allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
-            timeout: totalTimeout
-        )
-    })
+    package static let live = production(timeout: totalTimeout)
+    package static let background = production(timeout: backgroundTimeout)
 
-    package static let background = MediaDownloader(download: { request in
-        await downloadResultLive(
-            request,
-            allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
-            timeout: backgroundTimeout
-        )
-    })
+    private static func production(timeout: TimeInterval) -> MediaDownloader {
+        MediaDownloader(timeout: timeout) { request, deadline in
+            await downloadResultLive(
+                request,
+                allowLoopback: ProcessInfo.processInfo.environment[allowLoopbackEnvironmentKey] == "1",
+                deadline: deadline
+            )
+        }
+    }
 
     static func downloadLive(
         _ download: BrowserMediaDownload,
@@ -130,52 +147,44 @@ package struct MediaDownloader: Sendable {
         temporaryDirectory: URL = FileManager.default.temporaryDirectory,
         timeout: TimeInterval = totalTimeout,
         now: @escaping @Sendable () -> Date = Date.init,
+        clock: (@Sendable () -> ContinuousClock.Instant)? = nil,
         resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
-        executeHop: SafeHTTPTransport.HopExecutor? = nil
+        executeHop: SafeHTTPTransport.HopExecutor? = nil,
+        deadline: ContinuousClock.Instant? = nil
     ) async -> MediaDownloadResult {
+        guard timeout.isFinite, timeout > 0 else { return .transportError }
+        let deadline = deadline ?? .now.advanced(by: .seconds(timeout))
+        let clockStart = clock?()
+        let candidates: [URL]
         if let attachment = DiscordAddress.attachment(from: download.url) {
-            if attachment.isExpired(at: now()) {
-                return .expired
-            }
-            let candidates = attachment.fetchCandidates
-            for (index, candidateURL) in candidates.enumerated() {
-                let candidateDownload = BrowserMediaDownload(
-                    media: download.media,
-                    url: candidateURL,
-                    title: download.title,
-                    pageURL: download.pageURL,
-                    pageTitle: download.pageTitle,
-                    externalReaction: download.externalReaction,
-                    product: download.product
-                )
-                let outcome = await downloadSingleURL(
-                    candidateDownload,
-                    allowLoopback: allowLoopback,
-                    temporaryDirectory: temporaryDirectory,
-                    timeout: timeout,
-                    resolveAddresses: resolveAddresses,
-                    executeHop: executeHop
-                )
-                switch outcome {
-                case .downloaded:
-                    return outcome
-                case .httpError(let status) where (status == 403 || status == 404) && index + 1 < candidates.count:
-                    continue
-                default:
-                    return outcome
-                }
-            }
-            return .transportError
+            guard !attachment.isExpired(at: now()) else { return .expired }
+            candidates = attachment.fetchCandidates
+        } else {
+            candidates = [download.url]
         }
 
-        return await downloadSingleURL(
-            download,
-            allowLoopback: allowLoopback,
-            temporaryDirectory: temporaryDirectory,
-            timeout: timeout,
-            resolveAddresses: resolveAddresses,
-            executeHop: executeHop
-        )
+        for (index, candidateURL) in candidates.enumerated() {
+            guard !Task.isCancelled else { return .cancelled }
+            let effectiveDeadline = if let clock, let clockStart {
+                deadline.advanced(by: clock().duration(to: clockStart))
+            } else {
+                deadline
+            }
+            guard effectiveDeadline > .now else { return .transportError }
+            let candidate = BrowserMediaDownload(
+                media: download.media, url: candidateURL, title: download.title, pageURL: download.pageURL,
+                pageTitle: download.pageTitle, externalReaction: download.externalReaction, product: download.product
+            )
+            let outcome = await downloadSingleURL(
+                candidate, allowLoopback: allowLoopback, temporaryDirectory: temporaryDirectory,
+                deadline: effectiveDeadline, resolveAddresses: resolveAddresses, executeHop: executeHop
+            )
+            if case .httpError(let status) = outcome, (status == 403 || status == 404), index + 1 < candidates.count {
+                continue
+            }
+            return outcome
+        }
+        return .policyRejected
     }
 
     /// Fetches a validated Discord custom emoji (`?size=128`) under a strict 5 MiB streaming byte cap.
@@ -187,6 +196,7 @@ package struct MediaDownloader: Sendable {
         resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses = SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
         executeHop: SafeHTTPTransport.HopExecutor? = nil
     ) async -> MediaDownloadResult {
+        guard timeout.isFinite, timeout > 0 else { return .transportError }
         let request = BrowserMediaDownload(
             media: .image,
             url: emoji.fetchURL,
@@ -200,7 +210,7 @@ package struct MediaDownloader: Sendable {
             request,
             allowLoopback: allowLoopback,
             temporaryDirectory: temporaryDirectory,
-            timeout: timeout,
+            deadline: .now.advanced(by: .seconds(timeout)),
             maximumBytesOverride: maximumDiscordEmojiSize,
             resolveAddresses: resolveAddresses,
             executeHop: executeHop
@@ -211,7 +221,7 @@ package struct MediaDownloader: Sendable {
         _ download: BrowserMediaDownload,
         allowLoopback: Bool,
         temporaryDirectory: URL,
-        timeout: TimeInterval,
+        deadline: ContinuousClock.Instant,
         maximumBytesOverride: Int? = nil,
         resolveAddresses: @escaping SafeHTTPTransport.ResolveAddresses,
         executeHop: SafeHTTPTransport.HopExecutor?
@@ -222,7 +232,7 @@ package struct MediaDownloader: Sendable {
             media: download.media,
             allowLoopback: allowLoopback
         ) else {
-            return .transportError
+            return .policyRejected
         }
 
         let directory = temporaryDirectory
@@ -237,6 +247,8 @@ package struct MediaDownloader: Sendable {
         let file = directory.appending(path: "download")
         let sink = FileDownloadSink(destination: file, maximumSize: Int64(maximumSize))
 
+        let remaining = deadline.secondsRemaining(from: .now)
+        guard remaining > 0 else { return .transportError }
         let policy = SafeHTTPFetchPolicy(
             allowLoopback: allowLoopback,
             requireHTTPSForNonLoopback: false,
@@ -244,7 +256,7 @@ package struct MediaDownloader: Sendable {
             media: download.media,
             maximumBytes: Int64(maximumSize),
             maximumRedirects: 5,
-            timeout: timeout,
+            timeout: remaining,
             acceptEncodingIdentity: true,
             initialReferer: download.referrer,
             redirectReferer: { nextURL in ReferrerPolicy.referrer(for: nextURL, from: download.pageURL) },
@@ -259,7 +271,8 @@ package struct MediaDownloader: Sendable {
                 policy: policy,
                 onBodyChunk: { chunk in try sink.append(chunk) },
                 resolveAddresses: resolveAddresses,
-                executeHop: executeHop
+                executeHop: executeHop,
+                deadline: deadline
             )
             try sink.close()
         } catch let error as SafeFetchError {
@@ -269,13 +282,16 @@ package struct MediaDownloader: Sendable {
                 return .httpError(status)
             case .responseTooLarge:
                 return .sizeExceeded
+            case .invalidURL, .disallowedScheme, .disallowedAddress, .downgradeRedirect, .tooManyRedirects, .disallowedMIMEType:
+                return .policyRejected
             default:
                 return .transportError
             }
         } catch {
             try? sink.close()
-            return .transportError
+            return error is CancellationError ? .cancelled : .transportError
         }
+        guard !Task.isCancelled else { return .cancelled }
 
         guard result.receivedBody,
               (200..<300).contains(result.head.statusCode)
@@ -291,7 +307,7 @@ package struct MediaDownloader: Sendable {
         switch download.media {
         case .image:
             guard let data = try? Data(contentsOf: file),
-                  let typeIdentifier = imageType(of: data, mimeType: mimeType)
+                  let typeIdentifier = rasterImageType(of: data)
             else { return .invalidFormat }
             return .downloaded(.image(data, typeIdentifier: typeIdentifier))
         case .video:
@@ -329,6 +345,10 @@ package struct MediaDownloader: Sendable {
                   isSVG(data) else { return nil }
             return "public.svg-image"
         }
+        return rasterImageType(of: data)
+    }
+
+    private static func rasterImageType(of data: Data) -> String? {
         guard let identifier = ImageFormat.typeIdentifier(ofFileStartingWith: data),
               !containsXMLMarkup(data) else { return nil }
         return identifier
@@ -392,6 +412,188 @@ package struct MediaDownloader: Sendable {
     /// MPEG-4 and QuickTime (a `ftyp` box first), or WebM and Matroska (an EBML header).
     static func videoFileExtension(ofFileStartingWith start: Data) -> String? {
         VideoFormat.filenameExtension(ofFileStartingWith: start)
+    }
+}
+
+enum AttachmentOutcome: Sendable {
+    case succeeded(DownloadedMedia)
+    case permanentRejection
+    case retryableFailure
+    case cancelled
+
+    init(_ result: MediaDownloadResult) {
+        switch result {
+        case .downloaded(let media): self = .succeeded(media)
+        case .expired, .sizeExceeded, .invalidFormat, .policyRejected: self = .permanentRejection
+        case .httpError(let status) where (400..<500).contains(status) && status != 408 && status != 429:
+            self = .permanentRejection
+        case .httpError, .transportError: self = .retryableFailure
+        case .cancelled: self = .cancelled
+        }
+    }
+
+    var shouldRetry: Bool {
+        if case .retryableFailure = self { return true }
+        return false
+    }
+
+    var isCancelled: Bool {
+        if case .cancelled = self { return true }
+        return false
+    }
+}
+
+/// Owns the reservation until the caller has finished persisting the ordered results.
+struct AttachmentBatch: Sendable {
+    let outcomes: [AttachmentOutcome]
+    fileprivate var reservation: AttachmentScheduler.Reservation? = nil
+}
+
+private extension ContinuousClock.Instant {
+    func secondsRemaining(from current: Self) -> TimeInterval {
+        let duration = current.duration(to: self).components
+        return Double(duration.seconds) + Double(duration.attoseconds) / 1e18
+    }
+}
+
+actor AttachmentScheduler {
+    static let shared = AttachmentScheduler()
+
+    private struct Capacity {
+        var downloads = 0
+        var bytes = 0
+        var imageBytes = 0
+
+        static let limit = Self(
+            downloads: ExternalReaction.maximumCopyCount,
+            bytes: ExternalReaction.maximumCopyCount * MediaDownloader.maximumVideoSize,
+            imageBytes: ExternalReaction.maximumCopyCount * MediaDownloader.maximumImageSize
+        )
+
+        init(downloads: Int, bytes: Int, imageBytes: Int) {
+            self.downloads = downloads
+            self.bytes = bytes
+            self.imageBytes = imageBytes
+        }
+
+        init(_ requests: [BrowserMediaDownload]) {
+            for request in requests {
+                let bytes = MediaDownloader.maximumSize(of: request.media)
+                downloads += 1
+                self.bytes += bytes
+                if request.media == .image { imageBytes += bytes }
+            }
+        }
+
+        func hasRoom(for other: Self) -> Bool {
+            downloads >= other.downloads && bytes >= other.bytes && imageBytes >= other.imageBytes
+        }
+
+        mutating func subtract(_ other: Self) {
+            downloads -= other.downloads
+            bytes -= other.bytes
+            imageBytes -= other.imageBytes
+        }
+
+        mutating func add(_ other: Self) {
+            downloads += other.downloads
+            bytes += other.bytes
+            imageBytes += other.imageBytes
+        }
+    }
+
+    final class Reservation: Sendable {
+        private let release: @Sendable () -> Void
+
+        init(release: @escaping @Sendable () -> Void) { self.release = release }
+
+        deinit { release() }
+    }
+
+    private struct WaitingRequest {
+        let id: UUID
+        let capacity: Capacity
+        let continuation: CheckedContinuation<Reservation?, Never>
+    }
+
+    private var available = Capacity.limit
+    private var waiting: [WaitingRequest] = []
+
+    private func acquire(_ capacity: Capacity, until deadline: ContinuousClock.Instant) async -> Reservation? {
+        guard !Task.isCancelled, .now < deadline else { return nil }
+        if waiting.isEmpty, available.hasRoom(for: capacity) {
+            return reserve(capacity)
+        }
+        let id = UUID()
+        let expiration = Task {
+            do {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                withdraw(id)
+            } catch is CancellationError {
+                return
+            } catch {
+                withdraw(id)
+            }
+        }
+        defer { expiration.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting.append(WaitingRequest(id: id, capacity: capacity, continuation: $0)) }
+        } onCancel: {
+            Task { await self.withdraw(id) }
+        }
+    }
+
+    private func reserve(_ capacity: Capacity) -> Reservation {
+        available.subtract(capacity)
+        return Reservation {
+            Task { await self.release(capacity) }
+        }
+    }
+
+    private func withdraw(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: index).continuation.resume(returning: nil)
+        admitWaitingRequests()
+    }
+
+    private func release(_ capacity: Capacity) {
+        available.add(capacity)
+        admitWaitingRequests()
+    }
+
+    private func admitWaitingRequests() {
+        while let first = waiting.first, available.hasRoom(for: first.capacity) {
+            waiting.removeFirst()
+            first.continuation.resume(returning: reserve(first.capacity))
+        }
+    }
+
+    nonisolated func fetch(
+        _ requests: [BrowserMediaDownload], timeout: TimeInterval,
+        using download: @escaping @Sendable (BrowserMediaDownload, ContinuousClock.Instant) async -> MediaDownloadResult
+    ) async -> AttachmentBatch {
+        guard !requests.isEmpty else { return AttachmentBatch(outcomes: []) }
+        let capacity = Capacity(requests)
+        guard Capacity.limit.hasRoom(for: capacity) else {
+            return AttachmentBatch(outcomes: Array(repeating: .permanentRejection, count: requests.count))
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+        guard let reservation = await acquire(capacity, until: deadline) else {
+            let failure: AttachmentOutcome = Task.isCancelled ? .cancelled : .retryableFailure
+            return AttachmentBatch(outcomes: Array(repeating: failure, count: requests.count))
+        }
+        return await withTaskGroup(of: (Int, AttachmentOutcome).self) { group in
+            for (index, request) in requests.enumerated() {
+                group.addTask {
+                    guard !Task.isCancelled else { return (index, .cancelled) }
+                    guard deadline > .now else { return (index, .retryableFailure) }
+                    return (index, AttachmentOutcome(await download(request, deadline)))
+                }
+            }
+            var outcomes = Array(repeating: AttachmentOutcome.cancelled, count: requests.count)
+            for await (index, outcome) in group { outcomes[index] = outcome }
+            return AttachmentBatch(outcomes: outcomes, reservation: reservation)
+        }
     }
 }
 

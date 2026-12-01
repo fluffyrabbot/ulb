@@ -36,7 +36,7 @@ final class TemporarySettings {
         let environment = [StoreLocation.environmentKey: "/tmp/from-environment"]
         #expect(temporary.setting(arguments: launchArguments, environment: environment).resolve() == .found(URL(fileURLWithPath: "/tmp/from-environment", isDirectory: true)))
         #expect(StoreLocation.directory(environment: environment, arguments: launchArguments).path(percentEncoded: false) == "/tmp/from-environment/")
-        #expect(temporary.settings.resolvedStoreDirectory(environment: [:], arguments: []).path(percentEncoded: false) == "/tmp/kept/")
+        #expect(try temporary.settings.storeLocation(environment: [:], arguments: []).directory.path(percentEncoded: false) == "/tmp/kept/")
     }
 
     @Test func aFirstRunKeepsANewStoreInTheHomeFolderWithoutLookingInDownloads() throws {

@@ -43,7 +43,7 @@ package enum StoreCommand {
         programName: String = "like-button-host",
         version: String = BuildVersion.stated,
         capabilities: ProCapabilities = .openSource,
-        storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool)
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool)
     ) -> Int32 {
         run(
             arguments: arguments,
@@ -62,7 +62,7 @@ package enum StoreCommand {
         programName: String = "like-button-host",
         version: String = BuildVersion.stated,
         capabilities: ProCapabilities = .openSource,
-        storeDirectory: @escaping @Sendable () -> (directory: URL, isMissing: Bool),
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
         errorOutput: FileHandle = .standardError
@@ -70,17 +70,13 @@ package enum StoreCommand {
         let words = Array(arguments.dropFirst())
         guard let name = words.first, name == exportName || name == modelContextServerName else { return 64 }
         let options = Array(words.dropFirst())
-        let location: @Sendable () -> (directory: URL, isMissing: Bool)
+        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
         switch options.count {
         case 0:
             location = storeDirectory
         case 2 where options[0] == storeOption && !options[1].isEmpty:
             let directory = URL(fileURLWithPath: options[1], isDirectory: true)
-            location = {
-                var isDirectory: ObjCBool = false
-                let exists = FileManager.default.fileExists(atPath: directory.path(percentEncoded: false), isDirectory: &isDirectory)
-                return (directory, !(exists && isDirectory.boolValue))
-            }
+            location = { HostSettingsStore.explicitStoreLocation(directory) }
         default:
             writeError("Usage:\n\(usage(programName: programName))", to: errorOutput)
             return 64
@@ -90,8 +86,8 @@ package enum StoreCommand {
                 rootDirectory: directory
             )
         }
-        let resolveStore: @Sendable () -> (store: ItemStore, isStoreMissing: Bool) = {
-            let resolved = location()
+        let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool) = {
+            let resolved = try location()
             return (cache.store(at: resolved.directory), resolved.isMissing)
         }
         if name == modelContextServerName {
@@ -101,7 +97,13 @@ package enum StoreCommand {
                 capabilities: capabilities
             ).run(input: input, output: output, errorOutput: errorOutput)
         }
-        let resolved = resolveStore()
+        let resolved: (store: ItemStore, isStoreMissing: Bool)
+        do {
+            resolved = try resolveStore()
+        } catch {
+            writeError("The store location could not be read: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
         let itemStore = resolved.store
         if resolved.isStoreMissing {
             writeError("The folder the items are kept in, \(itemStore.rootDirectory.nativePath), is not there.", to: errorOutput)

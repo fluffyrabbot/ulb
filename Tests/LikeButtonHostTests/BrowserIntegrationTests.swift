@@ -400,6 +400,79 @@ import CryptoKit
         )
     }
 
+    @Test func refreshRemovesExtraOriginsFromExistingTargetsOnly() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        for profile in ["Google/Chrome", "Chromium"] {
+            try FileManager.default.createDirectory(
+                at: support.appending(path: profile, directoryHint: .isDirectory), withIntermediateDirectories: true
+            )
+        }
+        let browsers = BrowserIntegration.macOSBrowsers.filter { ["Google Chrome", "Chromium"].contains($0.name) }
+        let chrome = try #require(browsers.first { $0.name == "Google Chrome" })
+        let expected = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+        let installed = try BrowserIntegration.install(
+            executablePath: "/same/host", supportDirectory: support, browsers: [chrome],
+            extensionIdentifiers: expected + ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+        )
+
+        let status = BrowserIntegration.registrationStatus(
+            executablePath: "/same/host", supportDirectory: support, browsers: browsers, extensionIdentifiers: expected
+        )
+        #expect(status == .outdatedOrigins(["Google Chrome"]))
+        let refreshed = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/same/host", supportDirectory: support, browsers: browsers, extensionIdentifiers: expected
+        )
+        #expect(refreshed?.browserNames == ["Google Chrome"])
+        #expect(refreshed?.files == installed.files)
+        #expect(BrowserIntegration.registrationStatus(
+            executablePath: "/same/host", supportDirectory: support, browsers: browsers, extensionIdentifiers: expected
+        ) == .partiallyRegistered(registered: ["Google Chrome"], unregistered: ["Chromium"]))
+    }
+
+    @Test func registryRefreshRepairsTheObservedManifestAndPreservesAnotherInstallation() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        let browsers = BrowserIntegration.windowsBrowsers.filter { ["Google Chrome", "Microsoft Edge", "Chromium"].contains($0.name) }
+        for browser in browsers {
+            try FileManager.default.createDirectory(
+                at: support.appending(path: browser.profileDirectory, directoryHint: .isDirectory), withIntermediateDirectories: true
+            )
+        }
+        let chrome = try #require(browsers.first { $0.name == "Google Chrome" })
+        let edge = try #require(browsers.first { $0.name == "Microsoft Edge" })
+        var registry: [String: String] = [:]
+        let existingHost = support.appending(path: "Other Host")
+        let newHost = support.appending(path: "New Host")
+        let retiredHost = support.appending(path: "Retired Host")
+        try Data().write(to: existingHost)
+        let live = try BrowserIntegration.install(
+            executablePath: existingHost.nativePath, supportDirectory: support, browsers: [edge],
+            setRegistryValue: { registry[$1] = $0 }
+        )
+        let liveFile = try #require(live.files.first)
+        let original = try Data(contentsOf: liveFile)
+        let staleFile = support.appending(path: "Previous Host.json")
+        var staleManifest = try #require(JSONSerialization.jsonObject(
+            with: BrowserIntegration.hostManifest(executablePath: retiredHost.nativePath)
+        ) as? [String: Any])
+        staleManifest["name"] = "old-host"
+        staleManifest["type"] = "old-type"
+        try JSONSerialization.data(withJSONObject: staleManifest).write(to: staleFile)
+        let chromeKey = try #require(chrome.registryKeys.first)
+        registry["\(chromeKey)\\\(BrowserIntegration.hostName)"] = staleFile.nativePath
+
+        let refreshed = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: newHost.nativePath, supportDirectory: support, browsers: browsers,
+            readRegistryValue: { registry[$0] }
+        )
+        #expect(refreshed?.browserNames == ["Google Chrome"])
+        #expect(refreshed?.files == [staleFile])
+        #expect(try Data(contentsOf: liveFile) == original)
+        #expect(try Data(contentsOf: staleFile) == BrowserIntegration.hostManifest(executablePath: newHost.nativePath))
+        #expect(registry.count == 2)
+    }
+
     @Test func announcementSurvivesItsUserInfoForm() {
         let announcement = NativeMessagingHost.Announcement(reactionIdentifier: "heart", storePath: "/tmp/store/")
         #expect(NativeMessagingHost.Announcement(userInfo: announcement.userInfo) == announcement)

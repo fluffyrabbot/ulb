@@ -205,7 +205,11 @@ import LikeButtonCore
 
         let store = HostSettingsStore(file: file)
         try corrupt.write(to: store.contactsFile)
-        #expect(store.read() == HostSettings())
+        if case .unreadable = store.readResult() {
+            #expect(!store.read().recordsExternalReactions)
+        } else {
+            Issue.record("Corrupt settings must be reported as unreadable")
+        }
         #expect(store.browserContacts().isEmpty)
         #expect(throws: (any Error).self) {
             try store.mutate { $0.notesClipboardOrigin = true }
