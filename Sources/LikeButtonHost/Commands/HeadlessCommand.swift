@@ -11,6 +11,8 @@ package enum HeadlessCommand {
     }
 
     package static let drainMediaName = "drain-media"
+    /// Kept within Linux's 15-byte `pthread_setname_np` (`TASK_COMM_LEN - 1`) limit.
+    package static let storeCommandThreadName = "ulb.store-cmd"
 
     /// Whether the arguments ask for the host, a store command, or draining pending media.
     package static func isRequested(in arguments: [String]) -> Bool {
@@ -75,7 +77,7 @@ package enum HeadlessCommand {
             let inputBox = UncheckedSendableBox(value: input)
             let outputBox = UncheckedSendableBox(value: output)
             let errorBox = UncheckedSendableBox(value: errorOutput)
-            return await runOnDedicatedThread(name: "\(StoreLocation.reverseDomainName).store-command") {
+            return await runOnDedicatedThread(name: Self.storeCommandThreadName) {
                 StoreCommand.run(
                     arguments: arguments,
                     programName: programName,

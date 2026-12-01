@@ -930,7 +930,7 @@ import Testing
         let mcpStatus = await mcpTask.value
         try mcpOutput.fileHandleForWriting.close()
         #expect(mcpStatus == 0)
-        #expect(recordedThreadNames.values == ["\(StoreLocation.reverseDomainName).store-command"])
+        #expect(recordedThreadNames.values == [HeadlessCommand.storeCommandThreadName])
         #expect(wasMainThread.values == [false])
 
         let mcpOutputData = try mcpOutput.fileHandleForReading.readToEnd() ?? Data()

@@ -292,6 +292,39 @@ package enum SafeHTTPTransport: Sendable {
         @escaping @Sendable (Data) throws -> Void
     ) async throws -> SafeHTTPResponseHead
 
+    private final class HopState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var action: SafeHTTPHeaderAction?
+        private var bodyBytes: Int64 = 0
+
+        func setAction(_ value: SafeHTTPHeaderAction) throws {
+            try lock.withLock {
+                guard action == nil else { throw SafeFetchError.invalidResponse }
+                action = value
+            }
+        }
+
+        func accept(_ count: Int, maximum: Int64) throws {
+            try lock.withLock {
+                guard action == .streamBody else { throw SafeFetchError.invalidResponse }
+                guard Int64(count) <= maximum - bodyBytes else {
+                    throw SafeFetchError.responseTooLarge(maximumBytes: maximum)
+                }
+                bodyBytes += Int64(count)
+            }
+        }
+
+        func completedAction(contentLength: Int64?) throws -> SafeHTTPHeaderAction {
+            try lock.withLock {
+                guard let action else { throw SafeFetchError.invalidResponse }
+                if action == .streamBody, let contentLength, contentLength != bodyBytes {
+                    throw SafeFetchError.invalidResponse
+                }
+                return action
+            }
+        }
+    }
+
     package static func run(
         url initialURL: URL,
         policy: SafeHTTPFetchPolicy,
@@ -322,39 +355,6 @@ package enum SafeHTTPTransport: Sendable {
                 allowLoopback: policy.allowLoopback,
                 deadline: deadline
             )
-
-            final class HopState: @unchecked Sendable {
-                private let lock = NSLock()
-                private var action: SafeHTTPHeaderAction?
-                private var bodyBytes: Int64 = 0
-
-                func setAction(_ value: SafeHTTPHeaderAction) throws {
-                    try lock.withLock {
-                        guard action == nil else { throw SafeFetchError.invalidResponse }
-                        action = value
-                    }
-                }
-
-                func accept(_ count: Int, maximum: Int64) throws {
-                    try lock.withLock {
-                        guard action == .streamBody else { throw SafeFetchError.invalidResponse }
-                        guard Int64(count) <= maximum - bodyBytes else {
-                            throw SafeFetchError.responseTooLarge(maximumBytes: maximum)
-                        }
-                        bodyBytes += Int64(count)
-                    }
-                }
-
-                func completedAction(contentLength: Int64?) throws -> SafeHTTPHeaderAction {
-                    try lock.withLock {
-                        guard let action else { throw SafeFetchError.invalidResponse }
-                        if action == .streamBody, let contentLength, contentLength != bodyBytes {
-                            throw SafeFetchError.invalidResponse
-                        }
-                        return action
-                    }
-                }
-            }
 
             let hopState = HopState()
             let head = try await runHop(
