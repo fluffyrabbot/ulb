@@ -208,6 +208,7 @@ package struct ItemRepository: Sendable {
             if LinkFile.isLink(filenameExtension: file.pathExtension), LinkFile.url(in: file) == nil {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            shareStorage(ofStaged: file, in: staging)
             return (file, Self.fileNameSafe(url.pathExtension), nil)
 
         case .link(let url):
@@ -554,7 +555,8 @@ package struct ItemRepository: Sendable {
         guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { throw StoreError.fileNotFound(file) }
         return try lock.withStagingDirectory { staging in
             let copied = staging.appending(path: file.lastPathComponent)
-            try VerifiedPath.copyEntry(file, to: copied)
+            // The copy holds what the item holds, so the two keep it once where they can.
+            try VerifiedPath.copyEntry(file, to: copied, sharingStorage: true)
             let linkURL: URL? = if case .link(let url) = item.payload { url } else { nil }
             let record = StoreCodec.Record(
                 version: StoreCodec.recordVersion,

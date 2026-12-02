@@ -67,9 +67,7 @@ extension ItemRepository {
             } else {
                 continue
             }
-            let file = rootDirectory
-                .appending(path: key.folderName, directoryHint: .isDirectory)
-                .appending(path: key.fileName, directoryHint: .notDirectory)
+            let file = fileURL(of: key)
             // The digest is kept under the fingerprint the entry was read with, so the file
             // must be the same one before and after it is read.
             guard SnapshotEntryCache.FileFingerprint.of(file) == entry.fingerprint,
@@ -94,5 +92,121 @@ extension ItemRepository {
         case .file, .text: return true
         case .image, .link: return false
         }
+    }
+}
+
+// MARK: - Sharing the storage of files that hold the same bytes
+
+/// What a pass that makes the store's duplicate files share storage did.
+public struct StorageSharingReport: Sendable, Equatable {
+    /// The files the pass made share another file's storage.
+    public var sharedFileCount = 0
+    /// What those files hold in bytes, which the store no longer keeps a second time.
+    public var sharedByteCount: Int64 = 0
+    /// The files that shared another file's storage before the pass. Only APFS says
+    /// which do: elsewhere such a file is made to share again and counted as shared.
+    public var alreadySharedFileCount = 0
+    /// False where the store's file system cannot make files share storage, or the store
+    /// is kept in iCloud Drive, which holds every file whole.
+    public var isSupported = true
+
+    public init() {}
+}
+
+extension ItemRepository {
+    /// The most items a file being saved is compared with.
+    private static let maximumSharingCandidateCount = 4
+
+    /// Makes a file being saved share the storage of an item that already holds the same
+    /// bytes, when there is one. The save is the same with or without this, so a file
+    /// that cannot be compared or shared is saved whole.
+    func shareStorage(ofStaged file: URL, in staging: URL) {
+        guard !FileAvailability.isUbiquitous(rootDirectory),
+              let size = SnapshotEntryCache.FileFingerprint.of(file)?.fileSize, size > 0
+        else { return }
+        let (_, cached) = snapshotCache.snapshotEntries()
+        var comparedCount = 0
+        for (key, entry) in cached where entry.fingerprint.fileSize == size && !entry.isDataless && entry.fileSize != nil {
+            let candidate = fileURL(of: key)
+            // The entry may be older than the file: only one that still describes it is a candidate.
+            guard SnapshotEntryCache.FileFingerprint.of(candidate) == entry.fingerprint else { continue }
+            comparedCount += 1
+            switch try? StorageSharing.share(file, with: candidate, staging: staging) {
+            case .shared, .alreadyShared, .unsupported: return
+            case .notDuplicates, nil: break
+            }
+            if comparedCount == Self.maximumSharingCandidateCount { return }
+        }
+    }
+
+    /// Makes every file of the store that holds the same bytes as another share that
+    /// one's storage. No file is removed, renamed or given another record or date; a
+    /// picture saved twice differs in the record embedded in it and is left whole.
+    func shareStorageOfDuplicates(among reactionList: [Reaction]) throws -> StorageSharingReport {
+        try lock.ensureNotBeingMoved()
+        var report = StorageSharingReport()
+        guard !FileAvailability.isUbiquitous(rootDirectory) else {
+            report.isSupported = false
+            return report
+        }
+        _ = readEntries(for: reactionList)
+        _ = contentDigests()
+        let (_, cached) = snapshotCache.snapshotEntries()
+        var keysByContent: [ContentAndSize: [SnapshotEntryCache.Key]] = [:]
+        for (key, entry) in cached {
+            guard let digest = entry.contentDigest, !entry.isDataless else { continue }
+            keysByContent[ContentAndSize(digest: digest, byteCount: entry.fingerprint.fileSize), default: []].append(key)
+        }
+        return try lock.withStagingDirectory { staging in
+            for (content, keys) in keysByContent where keys.count > 1 {
+                // A picture's digest leaves out its embedded record, so files of one digest
+                // may differ: each is compared with every different file found before it.
+                var originals: [URL] = []
+                for key in keys.sorted(by: { ($0.folderName, $0.fileName) < ($1.folderName, $1.fileName) }) {
+                    let file = fileURL(of: key)
+                    var isDuplicate = false
+                    for original in originals {
+                        switch try lock.withLock({ try StorageSharing.share(file, with: original, staging: staging) }) {
+                        case .shared:
+                            report.sharedFileCount += 1
+                            report.sharedByteCount += content.byteCount
+                            isDuplicate = true
+                        case .alreadyShared:
+                            report.alreadySharedFileCount += 1
+                            isDuplicate = true
+                        case .notDuplicates:
+                            continue
+                        case .unsupported:
+                            report.isSupported = false
+                            return report
+                        }
+                        break
+                    }
+                    if !isDuplicate { originals.append(file) }
+                }
+            }
+            return report
+        }
+    }
+
+    private struct ContentAndSize: Hashable {
+        let digest: ContentDigest
+        let byteCount: Int64
+    }
+
+    private func fileURL(of key: SnapshotEntryCache.Key) -> URL {
+        rootDirectory
+            .appending(path: key.folderName, directoryHint: .isDirectory)
+            .appending(path: key.fileName, directoryHint: .notDirectory)
+    }
+}
+
+extension ItemStore {
+    /// Makes every file of the store that holds the same bytes as another share that
+    /// one's storage, on a file system that can (see `StorageSharing`). Every item stays
+    /// as it is to look at: its name, its record and its dates.
+    @discardableResult
+    public func shareStorageOfDuplicates() throws -> StorageSharingReport {
+        try itemRepository.shareStorageOfDuplicates(among: reactions())
     }
 }

@@ -10,6 +10,9 @@ import Musl
 #elseif os(Windows)
 import CWindowsSystem
 #endif
+#if canImport(CLinuxFileSystem)
+import CLinuxFileSystem
+#endif
 
 package enum VerifiedPath {
     package static func isComponent(_ name: String) -> Bool {
@@ -329,7 +332,7 @@ package enum VerifiedPath {
         "com.apple.rootless",
     ]
 
-    private static func extendedAttributeNames(of descriptor: Int32) throws -> [(name: String, cString: [CChar])] {
+    static func extendedAttributeNames(of descriptor: Int32) throws -> [(name: String, cString: [CChar])] {
         var listLength = flistxattr(descriptor, nil, 0, 0)
         if listLength < 0 {
             if errno == ENOTSUP {
@@ -556,7 +559,10 @@ package enum VerifiedPath {
         #endif
     }
 
-    static func copyEntry(_ source: URL, to destination: URL) throws {
+    /// Copies a file or a folder with all it holds. With `sharingStorage`, the copy of a
+    /// file shares the file's storage where the file system can make it (see
+    /// `cloneRegularFile`), and is an ordinary copy elsewhere.
+    static func copyEntry(_ source: URL, to destination: URL, sharingStorage: Bool = false) throws {
         try validate(source)
         try validate(destination)
         if (try? ensureDirectory(source)) != nil {
@@ -586,7 +592,9 @@ package enum VerifiedPath {
             #endif
             for name in names {
                 guard isComponent(name) else { throw CocoaError(.fileReadInvalidFileName) }
-                try copyEntry(source.appending(path: name), to: destination.appending(path: name))
+                try copyEntry(
+                    source.appending(path: name), to: destination.appending(path: name), sharingStorage: sharingStorage
+                )
             }
             #if canImport(Darwin)
             let target = try directory(destination, readable: true)
@@ -603,6 +611,7 @@ package enum VerifiedPath {
         #else
         let input = try reader(source)
         defer { try? input.close() }
+        if sharingStorage, try cloneRegularFile(input.fileDescriptor, to: destination) { return }
         let descriptor = try openFile(destination, flags: O_CREAT | O_EXCL | O_WRONLY)
         let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         #if canImport(Darwin)
@@ -613,15 +622,47 @@ package enum VerifiedPath {
         while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
             try output.write(contentsOf: chunk)
         }
-        var info = stat()
-        guard fstat(input.fileDescriptor, &info) == 0, fchmod(output.fileDescriptor, info.st_mode & 0o777) == 0
-        else { throw systemError }
-        let times = [info.st_atim, info.st_mtim]
-        guard futimens(output.fileDescriptor, times) == 0 else { throw systemError }
+        try carryPermissionsAndDates(from: input.fileDescriptor, to: output.fileDescriptor)
         #endif
         try output.close()
         #endif
     }
+
+    #if !os(Windows)
+    /// Makes `destination`, which must not exist, a file that holds what the open regular
+    /// file `input` holds without keeping the bytes a second time: a clone on APFS, a
+    /// reflink on Btrfs and XFS. The two stay independent: writing to either leaves the
+    /// other as it was. Returns false, with nothing left at `destination`, on a file
+    /// system that cannot do this and across volumes.
+    static func cloneRegularFile(_ input: Int32, to destination: URL) throws -> Bool {
+        try validate(destination)
+        #if canImport(Darwin)
+        let parent = try directory(destination.deletingLastPathComponent(), create: true)
+        defer { close(parent) }
+        if fclonefileat(input, parent, destination.lastPathComponent, 0) == 0 { return true }
+        if errno == EEXIST { throw systemError }
+        return false
+        #else
+        let output = try openFile(destination, flags: O_CREAT | O_EXCL | O_WRONLY)
+        defer { close(output) }
+        guard linux_share_file_storage(output, input) == 0 else {
+            try removeFile(destination)
+            return false
+        }
+        try carryPermissionsAndDates(from: input, to: output)
+        return true
+        #endif
+    }
+
+    #if !canImport(Darwin)
+    private static func carryPermissionsAndDates(from input: Int32, to output: Int32) throws {
+        var info = stat()
+        guard fstat(input, &info) == 0, fchmod(output, info.st_mode & 0o777) == 0 else { throw systemError }
+        let times = [info.st_atim, info.st_mtim]
+        guard futimens(output, times) == 0 else { throw systemError }
+    }
+    #endif
+    #endif
 
     static func removeFile(_ url: URL) throws {
         try validate(url)

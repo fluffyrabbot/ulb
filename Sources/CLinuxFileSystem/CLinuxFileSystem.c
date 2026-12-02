@@ -2,6 +2,7 @@
 #if defined(__linux__)
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -11,6 +12,15 @@
 #ifndef RENAME_NOREPLACE
 #define RENAME_NOREPLACE 1U
 #endif
+
+// The request that makes one file share another's storage, where no header gives it.
+#ifndef FICLONE
+#define FICLONE _IOW(0x94, 9, int)
+#endif
+
+int linux_share_file_storage(int destination, int source) {
+    return ioctl(destination, FICLONE, source);
+}
 
 int linux_rename_without_replacing(int source_parent, const char *source, int destination_parent, const char *destination) {
     // The system call itself: not every C library has a function for it.

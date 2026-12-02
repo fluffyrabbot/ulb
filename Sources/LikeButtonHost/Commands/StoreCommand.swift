@@ -3,17 +3,21 @@
 import Foundation
 import LikeButtonCore
 
-/// The commands that read the store for programs other than a browser, run from the
+/// The commands that work on the store without a browser or a window, run from the
 /// application's executable on a Mac and from `like-button-host` elsewhere:
 ///
 /// - `export` writes every item as JSON Lines on standard output (see `ItemExport`).
 /// - `serve-mcp` serves the history over the Model Context Protocol on standard input
 ///   and output (see `ModelContextServer`).
+/// - `share-storage` makes files that hold the same bytes keep them once (see
+///   `ItemStore.shareStorageOfDuplicates()`).
 ///
-/// Either takes `--store <folder>` to read a store other than the one the application uses.
+/// Each takes `--store <folder>` to work on a store other than the one the application uses.
 package enum StoreCommand {
     package static let exportName = "export"
     package static let modelContextServerName = "serve-mcp"
+    package static let shareStorageName = "share-storage"
+    static let names = [exportName, modelContextServerName, shareStorageName]
     static let storeOption = "--store"
 
     package static func usage(programName: String = "like-button-host") -> String {
@@ -25,13 +29,16 @@ package enum StoreCommand {
           \(programName) serve-mcp [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
             output, for an assistant such as Claude or ChatGPT to search. It only reads.
+          \(programName) share-storage [--store <folder>]
+            Makes saved files that hold the same bytes share their storage, where the
+            file system can (APFS, Btrfs, XFS). Every file keeps its name, record and dates.
         """
     }
 
     /// Whether the arguments name one of these commands.
     package static func isNamed(in arguments: [String]) -> Bool {
         guard let name = arguments.dropFirst().first else { return false }
-        return name == exportName || name == modelContextServerName
+        return names.contains(name)
     }
 
     /// Runs the command the arguments name, and returns the program's exit status.
@@ -68,7 +75,7 @@ package enum StoreCommand {
         errorOutput: FileHandle = .standardError
     ) -> Int32 {
         let words = Array(arguments.dropFirst())
-        guard let name = words.first, name == exportName || name == modelContextServerName else { return 64 }
+        guard let name = words.first, names.contains(name) else { return 64 }
         let options = Array(words.dropFirst())
         let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
         switch options.count {
@@ -113,6 +120,16 @@ package enum StoreCommand {
             writeError(ItemStore.StoreError.beingMoved.errorDescription ?? "The items are being moved.", to: errorOutput)
             return 1
         }
+        if name == shareStorageName {
+            do {
+                let report = try itemStore.shareStorageOfDuplicates()
+                writeError(description(of: report, in: itemStore), to: errorOutput)
+                return report.isSupported ? 0 : 1
+            } catch {
+                writeError("The files could not be made to share storage: \(error.localizedDescription)", to: errorOutput)
+                return 1
+            }
+        }
         do {
             let count = try ItemExport.write(itemStore, to: output, enrichment: capabilities.enrichment)
             writeError("Exported \(count) \(count == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).", to: errorOutput)
@@ -121,6 +138,22 @@ package enum StoreCommand {
             writeError("The items could not be exported: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
+    }
+
+    static func description(of report: StorageSharingReport, in store: ItemStore) -> String {
+        let place = store.rootDirectory.nativePath
+        guard report.isSupported else {
+            return "The files in \(place) are on a file system, or in a cloud folder, where files cannot share storage."
+        }
+        func files(_ count: Int) -> String { "\(count) \(count == 1 ? "file" : "files")" }
+        var sentences = [
+            "\(files(report.sharedFileCount)) in \(place) now share the storage of a file holding the same bytes: "
+                + "\(report.sharedByteCount) bytes are no longer kept twice.",
+        ]
+        if report.alreadySharedFileCount > 0 {
+            sentences.append("\(files(report.alreadySharedFileCount)) shared storage already.")
+        }
+        return sentences.joined(separator: " ")
     }
 
     final class StoreCache: @unchecked Sendable {
