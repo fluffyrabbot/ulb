@@ -177,6 +177,8 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         package let modificationDate: Date?
         package let rawSearchableText: String
         package let foldedSearchableText: String
+        /// The digest of what the file held under `fingerprint`, once one has been taken.
+        package let contentDigest: ContentDigest?
 
         package init(
             fingerprint: FileFingerprint,
@@ -185,7 +187,8 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             fileSize: Int?,
             modificationDate: Date?,
             rawSearchableText: String? = nil,
-            foldedSearchableText: String? = nil
+            foldedSearchableText: String? = nil,
+            contentDigest: ContentDigest? = nil
         ) {
             self.fingerprint = fingerprint
             self.isDataless = isDataless
@@ -195,6 +198,15 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             let raw = rawSearchableText ?? item.searchableText
             self.rawSearchableText = raw
             self.foldedSearchableText = foldedSearchableText ?? SearchTextFolding.fold(raw)
+            self.contentDigest = contentDigest
+        }
+
+        func with(contentDigest: ContentDigest) -> Entry {
+            Entry(
+                fingerprint: fingerprint, isDataless: isDataless, item: item, fileSize: fileSize,
+                modificationDate: modificationDate, rawSearchableText: rawSearchableText,
+                foldedSearchableText: foldedSearchableText, contentDigest: contentDigest
+            )
         }
     }
 
@@ -324,6 +336,27 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                 schedulePersistLocked()
             }
             entries = updatedEntries
+        }
+    }
+
+    /// Keeps the digests taken of files, each on the entry it was taken under: one whose
+    /// file has changed since, and so has another fingerprint, is left without.
+    package func recordContentDigests(_ digests: [Key: (fingerprint: FileFingerprint, digest: ContentDigest)]) {
+        guard !digests.isEmpty else { return }
+        lock.withLock {
+            var didChange = false
+            for (key, taken) in digests {
+                guard let entry = entries[key], entry.fingerprint == taken.fingerprint,
+                      entry.contentDigest != taken.digest
+                else { continue }
+                entries[key] = entry.with(contentDigest: taken.digest)
+                if cacheDirectory != nil { updateSegmentKeyLocked(key, external: false, present: true) }
+                didChange = true
+            }
+            guard didChange else { return }
+            // A pass that read the entries before this must not put them back without their digests.
+            revision &+= 1
+            schedulePersistLocked()
         }
     }
 

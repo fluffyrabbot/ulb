@@ -46,6 +46,9 @@ public struct StoreSnapshot: Sendable, Equatable {
     public let rawSearchTextByID: [ItemID: String]
     /// Precomputed folded searchable text for items read from the stat-validated cache.
     public let foldedSearchTextByID: [ItemID: String]
+    /// What the files hold, for the items a digest was taken of. Empty unless the snapshot
+    /// was asked to take digests (see `ItemStore.snapshot(preparing:digestingContent:)`).
+    public let contentDigests: [ItemID: ContentDigest]
 
     private let searchIndexBox = LazySearchIndexBox()
     let identity = UUID()
@@ -59,13 +62,14 @@ public struct StoreSnapshot: Sendable, Equatable {
         modificationDates: [ItemID: Date] = [:],
         datalessItems: Set<ItemID> = [],
         rawSearchTextByID: [ItemID: String] = [:],
-        foldedSearchTextByID: [ItemID: String] = [:]
+        foldedSearchTextByID: [ItemID: String] = [:],
+        contentDigests: [ItemID: ContentDigest] = [:]
     ) {
         self.init(
             reactions: reactions, groups: groups, items: items, fileSizes: fileSizes,
             modificationDates: modificationDates, datalessItems: datalessItems,
             rawSearchTextByID: rawSearchTextByID, foldedSearchTextByID: foldedSearchTextByID,
-            bodyStore: nil
+            contentDigests: contentDigests, bodyStore: nil
         )
     }
 
@@ -78,6 +82,7 @@ public struct StoreSnapshot: Sendable, Equatable {
         datalessItems: Set<ItemID> = [],
         rawSearchTextByID: [ItemID: String] = [:],
         foldedSearchTextByID: [ItemID: String] = [:],
+        contentDigests: [ItemID: ContentDigest] = [:],
         bodyStore: ItemStore?
     ) {
         self.reactions = reactions
@@ -88,6 +93,7 @@ public struct StoreSnapshot: Sendable, Equatable {
         self.datalessItems = datalessItems
         self.rawSearchTextByID = rawSearchTextByID
         self.foldedSearchTextByID = foldedSearchTextByID
+        self.contentDigests = contentDigests
         self.bodyStore = bodyStore
     }
 
@@ -110,12 +116,22 @@ public struct StoreSnapshot: Sendable, Equatable {
             && lhs.fileSizes == rhs.fileSizes
             && lhs.modificationDates == rhs.modificationDates
             && lhs.datalessItems == rhs.datalessItems
+            && lhs.contentDigests == rhs.contentDigests
+    }
+
+    /// What each item is of (see `SubjectKey`).
+    public var subjectKeys: [ItemID: SubjectKey] {
+        Dictionary(items.map { ($0.id, SubjectKey(of: $0, contentDigest: contentDigests[$0.id])) }) { first, _ in first }
     }
 }
 
 extension ItemStore {
     /// Reads the store's reactions, reaction groups, items, and file metadata in one pass.
-    public func snapshot(preparing: Bool = false) -> StoreSnapshot {
+    ///
+    /// With `digestingContent`, the snapshot also says what the files hold, which tells
+    /// two saves of one picture or file apart from two different ones. That reads every
+    /// picture, and every other file as large as another, the first time each is seen.
+    public func snapshot(preparing: Bool = false, digestingContent: Bool = false) -> StoreSnapshot {
         let reactions = preparing ? ((try? prepareReactions()) ?? self.reactions()) : self.reactions()
         let groups = reactionGroups(among: reactions)
         let entries = itemRepository.readEntries(for: reactions)
@@ -148,6 +164,7 @@ extension ItemStore {
             datalessItems: datalessItems,
             rawSearchTextByID: rawSearchTextByID,
             foldedSearchTextByID: foldedSearchTextByID,
+            contentDigests: digestingContent ? itemRepository.contentDigests() : [:],
             bodyStore: self
         )
     }

@@ -14,7 +14,7 @@ public enum StoreCatalogCache: Sendable {
     public static let disableEnvironmentKey = "LIKE_BUTTON_DISABLE_CATALOG_CACHE"
 
     static let magic: [UInt8] = [0x55, 0x4C, 0x42, 0x43, 0x41, 0x54, 0x00, 0x01] // "ULBCAT\0\1"
-    static let schemaVersion: UInt32 = 3
+    static let schemaVersion: UInt32 = 4
     static let maximumSegmentBytes = 2 * 1024 * 1024
     private static let checksumLength = MemoryLayout<UInt64>.size
     private static let hashSeed: UInt64 = 0xcbf2_9ce4_8422_2325
@@ -243,6 +243,15 @@ public enum StoreCatalogCache: Sendable {
             }
         }
 
+        mutating func writeOptionalDigest(_ value: ContentDigest?) {
+            if let value {
+                writeUInt8(1)
+                append(value.bytes)
+            } else {
+                writeUInt8(0)
+            }
+        }
+
         mutating func writeFingerprint(_ fp: SnapshotEntryCache.FileFingerprint) {
             writeInt64(fp.deviceID)
             writeInt64(fp.inode)
@@ -336,6 +345,13 @@ public enum StoreCatalogCache: Sendable {
             if flag == 0 { return .some(nil) }
             guard let value = readString() else { return nil }
             return .some(value)
+        }
+
+        mutating func readOptionalDigest() -> ContentDigest?? {
+            guard let flag = readUInt8(), flag <= 1 else { return nil }
+            if flag == 0 { return .some(nil) }
+            guard let bytes = readBytes(ContentDigest.byteCount), let digest = ContentDigest(bytes: bytes) else { return nil }
+            return .some(digest)
         }
 
         mutating func readFingerprint() -> SnapshotEntryCache.FileFingerprint? {
@@ -477,7 +493,8 @@ public enum StoreCatalogCache: Sendable {
                   let fileSizeOpt = reader.readOptionalInt(),
                   let modificationDateOpt = reader.readOptionalDate(),
                   let rawSearchableText = reader.readString(),
-                  let storedFoldedText = reader.readString()
+                  let storedFoldedText = reader.readString(),
+                  let contentDigestOpt = reader.readOptionalDigest()
             else { return nil }
 
             let provenance = Provenance(
@@ -511,7 +528,8 @@ public enum StoreCatalogCache: Sendable {
                 fileSize: fileSizeOpt,
                 modificationDate: modificationDateOpt,
                 rawSearchableText: rawSearchableText,
-                foldedSearchableText: folded
+                foldedSearchableText: folded,
+                contentDigest: contentDigestOpt
             )
         }
 
@@ -613,6 +631,7 @@ public enum StoreCatalogCache: Sendable {
             writer.writeOptionalDate(entry.modificationDate)
             writer.writeString(entry.rawSearchableText)
             writer.writeString(entry.foldedSearchableText)
+            writer.writeOptionalDigest(entry.contentDigest)
             if writer.finishRecord(startingAt: start) { entryCount += 1 }
         }
         writer.setUInt32(entryCount, at: entryCountOffset)
