@@ -2,42 +2,13 @@
 // or of a browser fails the run. Elsewhere the tests that need them are passed over.
 
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { test } from "node:test";
+import { emptyBrowserCache, runSupportProbe } from "../TestSupport/requiredBrowserTests.mjs";
 
-const execFileAsync = promisify(execFile);
-const support = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "support.js")).href;
-
-let emptyBrowserCache;
-
-before(async () => {
-  emptyBrowserCache = await mkdtemp(path.join(os.tmpdir(), "like-button-no-browsers-"));
-});
-
-after(async () => {
-  await rm(emptyBrowserCache, { recursive: true, force: true });
-});
-
-/**
- * Loads the helpers in a process of its own, as a test file does, and asks them for
- * the browser. Returns whether that failed and what it wrote of the failure.
- */
-async function loadHelpers(environment) {
-  const script = `const support = await import(${JSON.stringify(support)}); support.chromiumExecutable();`;
-  try {
-    await execFileAsync(process.execPath, ["--input-type=module", "--eval", script], {
-      env: { ...process.env, ...environment },
-    });
-    return { failed: false, message: "" };
-  } catch (error) {
-    return { failed: true, message: String(error.stderr) };
-  }
-}
+const support = new URL("./support.js", import.meta.url).href;
+const loadHelpers = (environment) => runSupportProbe(`const support = await import(${JSON.stringify(support)}); support.chromiumExecutable();`, environment);
 
 /** A file that is certainly there, to stand for a host that is built. */
 const builtHost = process.execPath;
