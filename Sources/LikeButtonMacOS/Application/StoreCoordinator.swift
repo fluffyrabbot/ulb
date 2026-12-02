@@ -40,11 +40,12 @@ actor StoreCoordinator {
         self.scanRevision = scanRevision
         self.scan = scan ?? { preparing in
             await Task.detached(priority: .userInitiated) {
-                let snapshot = store.snapshot(preparing: preparing)
+                let snapshot = store.snapshot(preparing: preparing, digestingContent: true)
                 let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
                 let index = HistoryIndex(
                     items: snapshot.items,
                     externalReactionIDs: externalIDs,
+                    contentDigests: snapshot.contentDigests,
                     precomputedSearchableTextByID: snapshot.rawSearchTextByID,
                     precomputedFoldedSearchableTextByID: snapshot.foldedSearchTextByID
                 )

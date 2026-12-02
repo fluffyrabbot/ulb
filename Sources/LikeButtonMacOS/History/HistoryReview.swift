@@ -14,11 +14,13 @@ struct HistoryReview: View {
     var body: some View {
         if let item = history.reviewedItem {
             VStack(spacing: 0) {
-                ReviewPreview(item: item, history: history)
+                // Of a stack, the file stepped to.
+                let file = history.reviewedFile ?? item
+                ReviewPreview(item: file, history: history)
                     .padding(16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // An item's own preview, not the one before it scaled into its place.
-                    .id(item.id)
+                    .id(file.id)
                 Divider()
                 ReviewControls(item: item, history: history)
             }
@@ -130,6 +132,24 @@ struct ReviewControls: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(History.title(of: item)).font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    if let stack = history.stack(of: item), let position = history.reviewedFilePosition {
+                        HStack(spacing: 6) {
+                            Label(stack.summary, systemImage: "square.stack")
+                            Text("File \(position.place) of \(position.count)")
+                            Button { history.reviewFile(by: -1) } label: { Image(systemName: "chevron.up") }
+                                .help("The file before (Up Arrow)")
+                                .accessibilityLabel("Previous File")
+                                .disabled(position.place == 1)
+                            Button { history.reviewFile(by: 1) } label: { Image(systemName: "chevron.down") }
+                                .help("The file after (Down Arrow)")
+                                .accessibilityLabel("Next File")
+                                .disabled(position.place == position.count)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    }
                     let duplicateCount = history.nearDuplicateItemIDs(for: item.id).count
                     if duplicateCount > 0 {
                         Text(duplicateCount == 1 ? "1 near duplicate" : "\(duplicateCount) near duplicates")
@@ -156,8 +176,8 @@ struct ReviewControls: View {
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help("Move to Trash (Delete)")
-                .accessibilityLabel("Move to Trash")
+                .help("\(HistoryActions.moveToTrashTitle(of: [item], in: history)) (Delete)")
+                .accessibilityLabel(HistoryActions.moveToTrashTitle(of: [item], in: history))
                 .padding(.trailing, 12)
                 Button { history.review(by: -1) } label: { Image(systemName: "chevron.left") }
                     .help("The item before (Left Arrow)")
@@ -182,8 +202,9 @@ struct ReviewControls: View {
             // Every key where there is room, else those that answer an item, else none:
             // the buttons above say the same to a pointer.
             ViewThatFits(in: .horizontal) {
-                ReviewKeyLegend(keys: ReviewKey.legend(undoTitle: history.undoTitle, isBrief: false))
-                ReviewKeyLegend(keys: ReviewKey.legend(undoTitle: history.undoTitle, isBrief: true))
+                let hasFiles = history.stack(of: item) != nil
+                ReviewKeyLegend(keys: ReviewKey.legend(undoTitle: history.undoTitle, isBrief: false, hasFiles: hasFiles))
+                ReviewKeyLegend(keys: ReviewKey.legend(undoTitle: history.undoTitle, isBrief: true, hasFiles: hasFiles))
                 Color.clear.frame(height: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -230,6 +251,7 @@ struct ReviewKey: Equatable, Identifiable {
     static let keep = ReviewKey(symbol: "→", name: "Right Arrow", title: "Keep")
     static let back = ReviewKey(symbol: "←", name: "Left Arrow", title: "Back")
     static let remove = ReviewKey(symbol: "⌫", name: "Delete", title: "Trash")
+    static let files = ReviewKey(symbol: "↑↓", name: "Up and Down Arrows", title: "Files")
     static let quickLook = ReviewKey(symbol: "space", name: "Space", title: "Quick Look")
     static let open = ReviewKey(symbol: "↩", name: "Return", title: "Open")
     static let done = ReviewKey(symbol: "esc", name: "Escape", title: "Done")
@@ -238,11 +260,12 @@ struct ReviewKey: Equatable, Identifiable {
         ReviewKey(symbol: "⌘Z", name: "Command-Z", title: title)
     }
 
-    /// The keys the legend shows: those that answer an item, and Undo while there is
-    /// something to take back, named by what it is. Brief, it leaves out the two that
-    /// only look at the item.
-    static func legend(undoTitle: String?, isBrief: Bool) -> [ReviewKey] {
+    /// The keys the legend shows: those that answer an item, the pair that goes through
+    /// the files of a stack while one is shown, and Undo while there is something to take
+    /// back, named by what it is. Brief, it leaves out the two that only look at the item.
+    static func legend(undoTitle: String?, isBrief: Bool, hasFiles: Bool = false) -> [ReviewKey] {
         var keys = [keep, back, remove]
+        if hasFiles { keys.append(files) }
         if !isBrief { keys += [quickLook, open] }
         if let undoTitle { keys.append(undo(titled: undoTitle)) }
         keys.append(done)

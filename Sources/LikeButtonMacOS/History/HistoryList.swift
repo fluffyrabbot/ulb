@@ -153,6 +153,23 @@ struct ItemRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
+                // How many files the row stands for, where that is more than the one named.
+                if let stack = history.stack(of: item) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "square.stack").imageScale(.small)
+                        Text("\(stack.items.count)")
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                    .fixedSize()
+                    .help(stack.summary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(stack.summary)
+                }
                 if let badge = ItemFormatter.productListBadge(of: item),
                    !(columns.contains(.price) && badge == ItemFormatter.productPriceBadge(of: item)) {
                     Text(badge)
@@ -171,7 +188,7 @@ struct ItemRow: View {
             text(in: column).monospacedDigit()
         case .reaction:
             HStack(spacing: 4) {
-                if let reaction = history.reaction(of: item) {
+                ForEach(history.reactions(markingCellOf: item).prefix(ItemCell.maximumReactionMarkCount)) { reaction in
                     ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14).accessibilityHidden(true)
                 }
                 text(in: column)

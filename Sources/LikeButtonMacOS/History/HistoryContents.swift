@@ -113,40 +113,22 @@ final class HistoryContents {
 }
 
 private extension HistoryIndex {
+    /// What a file that left its place is known by where it turns up again: its name and
+    /// when it was saved, which a move, a copy and a return from the Trash all keep.
+    struct RemovedFile: Hashable {
+        let fileName: String
+        let captureDate: Date
+
+        init(of item: Item) {
+            fileName = (item.id.rawValue as NSString).lastPathComponent
+            captureDate = item.captureDate
+        }
+    }
+
     struct IncrementalUpdate {
         let index: HistoryIndex
         let usedIncrementalMediaCounts: Bool
         let pdfListedDelta: Int
-    }
-
-    init(
-        items: [Item],
-        externalReactionIDs: Set<ReactionID>,
-        listedItems: [Item],
-        itemsByID: [Item.ID: Item],
-        countsByReaction: [ReactionID: Int],
-        countsByKind: [ItemKind: Int],
-        productCount: Int,
-        sites: [HistorySite],
-        siteCounts: [String: Int],
-        sessionsByID: [Item.ID: DateInterval],
-        searchableTextByID: [Item.ID: String],
-        foldedSearchableTextByID: [Item.ID: String],
-        titlesByID: [Item.ID: String]
-    ) {
-        self.items = items
-        self.externalReactionIDs = externalReactionIDs
-        self.listedItems = listedItems
-        self.itemsByID = itemsByID
-        self.countsByReaction = countsByReaction
-        self.countsByKind = countsByKind
-        self.productCount = productCount
-        self.sites = sites
-        self.siteCounts = siteCounts
-        self.sessionsByID = sessionsByID
-        self.searchableTextByID = searchableTextByID
-        self.foldedSearchableTextByID = foldedSearchableTextByID
-        self.titlesByID = titlesByID
     }
 
     private static func mergeDescending(
@@ -210,6 +192,10 @@ private extension HistoryIndex {
         var searchable = searchableTextByID
         var foldedSearchable = foldedSearchableTextByID
         var titles = titlesByID
+        var digests = contentDigestsByID
+        var subjects = subjectKeysByID
+        // A file moved or copied holds what it held: its digest goes with its name and date.
+        var digestsOfRemoved: [RemovedFile: ContentDigest] = [:]
 
         var removedItems: [Item] = []
         removedItems.reserveCapacity(replacedIDs.count)
@@ -225,6 +211,10 @@ private extension HistoryIndex {
                 searchable.removeValue(forKey: id)
                 foldedSearchable.removeValue(forKey: id)
                 titles.removeValue(forKey: id)
+                subjects.removeValue(forKey: id)
+                if let digest = digests.removeValue(forKey: id) {
+                    digestsOfRemoved[RemovedFile(of: removed)] = digest
+                }
             }
         }
         for item in sortedAdded {
@@ -235,6 +225,9 @@ private extension HistoryIndex {
                 searchable[item.id] = raw
                 foldedSearchable[item.id] = Self.foldForSearch(raw)
                 titles[item.id] = History.title(of: item)
+                let digest = digestsOfRemoved[RemovedFile(of: item)]
+                digests[item.id] = digest
+                subjects[item.id] = SubjectKey(of: item, contentDigest: digest)
             }
         }
 
@@ -243,9 +236,6 @@ private extension HistoryIndex {
             || sortedAdded.contains { $0.provenance.externalReaction != nil }
 
         let nextListed: [Item]
-        var nextKindCounts: [ItemKind: Int]
-        var nextProductCount: Int
-        var nextSiteCounts: [String: Int]
         let usedIncrementalMediaCounts: Bool
         var pdfListedDelta = 0
 
@@ -257,58 +247,10 @@ private extension HistoryIndex {
                 inserting: sortedAdded,
                 movedDates: []
             ).items
-
-            nextKindCounts = countsByKind
-            nextProductCount = productCount
-            nextSiteCounts = siteCounts
-            for removed in removedItems {
-                let kind = History.kind(of: removed)
-                let remainingKind = (nextKindCounts[kind] ?? 0) - 1
-                if remainingKind > 0 {
-                    nextKindCounts[kind] = remainingKind
-                } else {
-                    nextKindCounts.removeValue(forKey: kind)
-                }
-                if removed.isProduct { nextProductCount = max(0, nextProductCount - 1) }
-                if let site = HistoryGrouping.site(of: removed) {
-                    let remainingSite = (nextSiteCounts[site] ?? 0) - 1
-                    if remainingSite > 0 {
-                        nextSiteCounts[site] = remainingSite
-                    } else {
-                        nextSiteCounts.removeValue(forKey: site)
-                    }
-                }
-                if HistoryContents.isPDF(removed) { pdfListedDelta -= 1 }
-            }
-            for added in sortedAdded {
-                nextKindCounts[History.kind(of: added), default: 0] += 1
-                if added.isProduct { nextProductCount += 1 }
-                if let site = HistoryGrouping.site(of: added) {
-                    nextSiteCounts[site, default: 0] += 1
-                }
-                if HistoryContents.isPDF(added) { pdfListedDelta += 1 }
-            }
+            pdfListedDelta = sortedAdded.count(where: HistoryContents.isPDF) - removedItems.count(where: HistoryContents.isPDF)
         } else {
             usedIncrementalMediaCounts = false
             nextListed = ExternalReaction.withoutFiledRecords(nextItems) { nextExternalIDs.contains($0.reactionIdentifier) }
-            nextKindCounts = [:]
-            nextProductCount = 0
-            nextSiteCounts = [:]
-            for item in nextListed {
-                nextKindCounts[History.kind(of: item), default: 0] += 1
-                if item.isProduct { nextProductCount += 1 }
-                if let site = HistoryGrouping.site(of: item) {
-                    nextSiteCounts[site, default: 0] += 1
-                }
-            }
-        }
-
-        let nextSites: [HistorySite]
-        if nextSiteCounts == siteCounts {
-            nextSites = sites
-        } else {
-            nextSites = nextSiteCounts.map { HistorySite(name: $0.key, itemCount: $0.value) }
-                .sorted { $0.itemCount != $1.itemCount ? $0.itemCount > $1.itemCount : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
 
         let nextSessions: [Item.ID: DateInterval]
@@ -343,10 +285,10 @@ private extension HistoryIndex {
             listedItems: nextListed,
             itemsByID: byID,
             countsByReaction: reactionCounts,
-            countsByKind: nextKindCounts,
-            productCount: nextProductCount,
-            sites: nextSites,
-            siteCounts: nextSiteCounts,
+            contentDigestsByID: digests,
+            subjectKeysByID: subjects,
+            previousSites: sites,
+            previousSiteCounts: siteCounts,
             sessionsByID: nextSessions,
             searchableTextByID: searchable,
             foldedSearchableTextByID: foldedSearchable,

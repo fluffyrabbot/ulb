@@ -282,7 +282,9 @@ final class History {
         let externalIDs = Set(
             (snapshot.reactions.filter(\.isExternal) + catalog.externalReactions).map(\.id)
         )
-        let builtIndex = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+        let builtIndex = HistoryIndex(
+            items: snapshot.items, externalReactionIDs: externalIDs, contentDigests: snapshot.contentDigests
+        )
         apply(snapshot, index: builtIndex)
     }
 
@@ -305,7 +307,7 @@ final class History {
         if let requestSessionReload {
             requestSessionReload()
         } else {
-            apply(store.snapshot(preparing: false))
+            apply(store.snapshot(preparing: false, digestingContent: true))
         }
     }
 
@@ -344,10 +346,12 @@ final class History {
         let targetRoot = store.rootDirectory
         let catalogExternalIDs = Set(catalog.externalReactions.map(\.id))
         let task = Task.detached(priority: .userInitiated) { [weak self, store, targetGeneration, targetRoot, catalogExternalIDs] in
-            let snapshot = store.snapshot(preparing: false)
+            let snapshot = store.snapshot(preparing: false, digestingContent: true)
             guard !Task.isCancelled else { return }
             let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id)).union(catalogExternalIDs)
-            let builtIndex = HistoryIndex(items: snapshot.items, externalReactionIDs: externalIDs)
+            let builtIndex = HistoryIndex(
+                items: snapshot.items, externalReactionIDs: externalIDs, contentDigests: snapshot.contentDigests
+            )
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self,
@@ -407,6 +411,21 @@ final class History {
     /// the keys and a review all go by this order.
     var visibleItems: [Item] { renderedQuery.items }
     var visibleItemIDs: [Item.ID] { renderedQuery.ids }
+
+    /// The saves the cell of an item stands for, when it stands for more than the item:
+    /// every save of the item's subject among those the section and the search give.
+    func stack(of item: Item) -> SubjectStack? {
+        renderedQuery.stacksByCoverID[item.id]
+    }
+
+    /// Every item the cells of some items stand for, in the cells' order: of a cell
+    /// that is a stack every file of it, and of any other the item itself.
+    func stackedItems(of items: [Item]) -> [Item] {
+        let stacks = renderedQuery.stacksByCoverID
+        guard !stacks.isEmpty else { return items }
+        var seen: Set<Item.ID> = []
+        return items.flatMap { stacks[$0.id]?.items ?? [$0] }.filter { seen.insert($0.id).inserted }
+    }
     var visibleIndexByID: [Item.ID: Int] { renderedQuery.indexByID }
     var hasVisibleProducts: Bool { renderedQuery.hasProducts }
 
@@ -552,16 +571,23 @@ final class History {
         contents.openableURL(of: item)
     }
 
+    /// Moves items to the Trash. The cell of a stack takes every save it stands for:
+    /// what is shown as one thing is removed as one, and Undo brings all of it back.
     func remove(_ items: [Item]) async throws {
-        try await performMutation(items.map { .trash($0) })
+        try await performMutation(stackedItems(of: items).map { .trash($0) })
     }
 
     func remove(_ item: Item) async throws { try await remove([item]) }
 
+    /// Moves items to a reaction. The cell of a stack takes the save it shows, with
+    /// every file of that save: the subject's other saves stay under their reactions.
     /// Records of external reactions are copied when filed under a button reaction.
     func move(_ items: [Item], to reactionIdentifier: ReactionID) async throws {
         let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
-        let operations: [HistoryMutationWorker.Operation] = items.compactMap { item in
+        let stacks = renderedQuery.stacksByCoverID
+        var seen: Set<Item.ID> = []
+        let moved = items.flatMap { stacks[$0.id]?.coverSave ?? [$0] }.filter { seen.insert($0.id).inserted }
+        let operations: [HistoryMutationWorker.Operation] = moved.compactMap { item in
             guard item.reactionIdentifier != reactionIdentifier else { return nil }
             return copiesRecords && isRecord(item) ? .copy(item, reactionIdentifier) : .move(item, reactionIdentifier)
         }
@@ -708,6 +734,43 @@ final class History {
         selectedItems.first ?? visibleItems.first
     }
 
+    /// Which file of the reviewed stack the review shows, counted from 0, and the cell
+    /// it was counted in: another cell starts again at its first file.
+    private var reviewedFilePlace: (cover: Item.ID, index: Int)?
+
+    /// The files the reviewed cell stands for: of a stack every one, else the item itself.
+    var reviewedFiles: [Item] {
+        guard let item = reviewedItem else { return [] }
+        return stack(of: item)?.items ?? [item]
+    }
+
+    /// The file a review shows: the reviewed item, or the file of its stack stepped to.
+    var reviewedFile: Item? {
+        guard let item = reviewedItem else { return nil }
+        let files = reviewedFiles
+        guard let place = reviewedFilePlace, place.cover == item.id, files.indices.contains(place.index) else { return item }
+        return files[place.index]
+    }
+
+    /// The shown file's place among the reviewed stack's files, counted from 1, and how
+    /// many there are. Nil for an item that is no stack.
+    var reviewedFilePosition: (place: Int, count: Int)? {
+        guard let shown = reviewedFile else { return nil }
+        let files = reviewedFiles
+        guard files.count > 1, let index = files.firstIndex(where: { $0.id == shown.id }) else { return nil }
+        return (index + 1, files.count)
+    }
+
+    /// Shows the file after the shown one (`offset` 1) or before it (-1) in the reviewed
+    /// stack, stopping at either end. Returns false for an item that is no stack.
+    @discardableResult
+    func reviewFile(by offset: Int) -> Bool {
+        guard let item = reviewedItem, let position = reviewedFilePosition else { return false }
+        let index = min(max(position.place - 1 + offset, 0), position.count - 1)
+        reviewedFilePlace = (item.id, index)
+        return true
+    }
+
     /// Looks up precomputed near duplicates that still belong to the current store.
     func nearDuplicateItemIDs(for itemID: ItemID, maximumDistance: Int = 6) -> [ItemID] {
         guard semantic.isAvailable else { return [] }
@@ -824,19 +887,28 @@ final class History {
     /// The reaction an item is filed under.
     func reaction(of item: Item) -> Reaction? { contents.reaction(of: item) }
 
+    /// The reactions the cell of an item is marked with: those the saves of a stack are
+    /// under, that of the newest save first, and of any other item its own.
+    func reactions(markingCellOf item: Item) -> [Reaction] {
+        guard let stack = stack(of: item) else { return reaction(of: item).map { [$0] } ?? [] }
+        return stack.reactionIdentifiers.compactMap { catalog.reaction($0) }
+    }
+
     /// Whether the items shown are under more than one reaction, so that a cell too
     /// small for a caption is marked with its reaction. Under one, every mark would be
     /// the same.
     var showsSeveralReactions: Bool { renderedQuery.showsSeveralReactions }
 
     func details(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
-        formatter.details(
+        let details = formatter.details(
             of: item,
             resolvedTitle: contents.index.titlesByID[item.id],
             reactionTitle: reaction(of: item)?.title,
             now: now,
             calendar: calendar
         )
+        guard let stack = stack(of: item) else { return details }
+        return "\(details) · \(stack.summary)"
     }
 
     /// What the line under the grid says of the selection: the details of the one

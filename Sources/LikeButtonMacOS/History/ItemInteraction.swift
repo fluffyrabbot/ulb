@@ -13,8 +13,16 @@ enum HistoryActions {
         }
     }
 
+    /// Shows the items' files in the Finder, and of a stack every file of it.
     static func showInFinder(_ items: [Item], in history: History) {
-        history.desktop.revealInFinder(items.map { history.store.fileURL(of: $0) })
+        history.desktop.revealInFinder(history.stackedItems(of: items).map { history.store.fileURL(of: $0) })
+    }
+
+    /// What the command that removes the items is called: it says how many files go when
+    /// that is more than the cells chosen.
+    static func moveToTrashTitle(of items: [Item], in history: History) -> String {
+        let fileCount = history.stackedItems(of: items).count
+        return fileCount > items.count ? "Move \(fileCount) Files to Trash" : "Move to Trash"
     }
 
     static func moveToTrash(_ items: [Item], in history: History) {
@@ -207,7 +215,9 @@ struct ItemInteraction: ViewModifier {
                 .disabled(targets.allSatisfy { $0.reactionIdentifier == reaction.id })
             }
         }
-        Button("Move to Trash", role: .destructive) { HistoryActions.moveToTrash(targets, in: history) }
+        Button(HistoryActions.moveToTrashTitle(of: targets, in: history), role: .destructive) {
+            HistoryActions.moveToTrash(targets, in: history)
+        }
     }
 
     /// What dragging the item carries: for another application the file, the address

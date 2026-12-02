@@ -1159,6 +1159,8 @@ import LikeButtonCore
             #expect(actual.listedItems == expected.listedItems)
             #expect(actual.itemsByID == expected.itemsByID)
             #expect(actual.countsByReaction == expected.countsByReaction)
+            #expect(actual.subjectKeysByID == expected.subjectKeysByID)
+            #expect(actual.subjectCounts == expected.subjectCounts)
             #expect(actual.countsByKind == expected.countsByKind)
             #expect(actual.sites == expected.sites)
             #expect(actual.siteCounts == expected.siteCounts)

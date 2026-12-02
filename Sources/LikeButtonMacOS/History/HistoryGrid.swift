@@ -190,6 +190,8 @@ struct ItemCell: View {
     /// of the patch it stands on around it.
     static let reactionMarkSide: CGFloat = 14
     static let reactionMarkMargin: CGFloat = 3
+    /// The most reactions a cell is marked with: a stack saved under more shows the newest.
+    static let maximumReactionMarkCount = 3
 
     /// The side of a link's site tile in a cell of the given size: a third of the cell,
     /// within what reads as a mark and not as a picture.
@@ -210,17 +212,43 @@ struct ItemCell: View {
                 // An edge, so a pale picture does not run into the window behind it.
                 .overlay(RoundedRectangle(cornerRadius: Self.previewCornerRadius).strokeBorder(Color.primary.opacity(0.08)))
                 .overlay(alignment: .bottomLeading) {
-                    if marksReaction && !size.showsCaptions, let reaction = history.reaction(of: item) {
+                    let reactions = history.reactions(markingCellOf: item).prefix(Self.maximumReactionMarkCount)
+                    if marksReaction && !size.showsCaptions, !reactions.isEmpty {
                         // On a patch of the window's own colour, which no picture shows
                         // through, so a heart is seen on a red picture as on any other.
                         // Its edge and shadow part it from a picture as pale as itself.
                         let patch = RoundedRectangle(cornerRadius: 6)
-                        ReactionFaceView(catalog: history.catalog, reaction: reaction, side: Self.reactionMarkSide)
-                            .padding(Self.reactionMarkMargin)
-                            .background(Color(nsColor: .controlBackgroundColor), in: patch)
-                            .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
-                            .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
-                            .padding(4)
+                        HStack(spacing: 2) {
+                            ForEach(reactions) { reaction in
+                                ReactionFaceView(catalog: history.catalog, reaction: reaction, side: Self.reactionMarkSide)
+                            }
+                        }
+                        .padding(Self.reactionMarkMargin)
+                        .background(Color(nsColor: .controlBackgroundColor), in: patch)
+                        .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                        .padding(4)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    // How many files the cell stands for, where that is more than the one shown.
+                    if let stack = history.stack(of: item) {
+                        let patch = Capsule()
+                        HStack(spacing: 3) {
+                            Image(systemName: "square.stack").imageScale(.small)
+                            Text("\(stack.items.count)")
+                        }
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color(nsColor: .controlBackgroundColor), in: patch)
+                        .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
+                        .padding(4)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(stack.summary)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
@@ -278,7 +306,7 @@ struct ItemCell: View {
                     .truncationMode(.tail)
             }
             HStack(spacing: 4) {
-                if let reaction = history.reaction(of: item) {
+                ForEach(history.reactions(markingCellOf: item).prefix(Self.maximumReactionMarkCount)) { reaction in
                     ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
                 }
                 Text(caption)

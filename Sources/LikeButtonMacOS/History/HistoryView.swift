@@ -125,10 +125,13 @@ struct HistoryContent: View {
 
     private func respondInReview(to press: KeyPress) -> KeyPress.Result {
         switch press.key {
-        case .leftArrow, .upArrow: history.review(by: -1)
-        case .rightArrow, .downArrow: history.review(by: 1)
+        case .leftArrow: history.review(by: -1)
+        case .rightArrow: history.review(by: 1)
+        // Through the files of a stack; of an item that is none, to the item before or after.
+        case .upArrow: if !history.reviewFile(by: -1) { history.review(by: -1) }
+        case .downArrow: if !history.reviewFile(by: 1) { history.review(by: 1) }
         case .space: history.desktop.toggleQuickLook()
-        case .return: HistoryActions.open(history.reviewedItem.map { [$0] } ?? [], in: history)
+        case .return: HistoryActions.open(history.reviewedFile.map { [$0] } ?? [], in: history)
         case .escape: toggleReview()
         default:
             if Self.isDelete(press.key) {

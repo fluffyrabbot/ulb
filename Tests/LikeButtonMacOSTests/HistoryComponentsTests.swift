@@ -74,7 +74,8 @@ import LikeButtonCore
         ])
         #expect(index.count(in: .all, groups: [group]) == 4)
         #expect(index.count(in: .reaction("x-like"), groups: [group]) == 2)
-        #expect(index.count(in: .group("g-likes"), groups: [group]) == 3)
+        // The record and its filed copy are of one post: one cell in a group that holds both.
+        #expect(index.count(in: .group("g-likes"), groups: [group]) == 2)
         #expect(index.count(in: .kind(.videos), groups: [group]) == 1)
         #expect(index.count(in: .site("a.example"), groups: [group]) == 2)
 

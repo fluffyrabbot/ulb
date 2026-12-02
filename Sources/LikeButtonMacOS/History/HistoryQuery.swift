@@ -22,8 +22,15 @@ struct HistoryQuery {
     }
 
     struct Output: Sendable {
-        static let empty = Output(items: [], groups: [], ids: [], indexByID: [:], groupRanges: [], hasProducts: false, showsSeveralReactions: false)
+        static let empty = Output(
+            items: [], stacksByCoverID: [:], groups: [], ids: [], indexByID: [:], groupRanges: [], hasProducts: false,
+            showsSeveralReactions: false
+        )
+        /// What each cell shows, in the order shown: one item for each subject among those
+        /// the section and the search give.
         let items: [Item]
+        /// Every cell that stands for more than one item, by the item it shows.
+        let stacksByCoverID: [Item.ID: SubjectStack]
         let groups: [HistoryGroup]
         let ids: [Item.ID]
         let indexByID: [Item.ID: Int]
@@ -109,16 +116,18 @@ struct HistoryQuery {
                 .execute(query, in: snapshot, ranking: input.searchRanking).matches.map(\.item)
         }
 
+        // Every save of one subject is one cell, placed where the subject first comes.
+        let (covers, stacksByCoverID) = SubjectStack.cells(of: matching, subjectKey: index.subjectKey(of:))
         let groups: [HistoryGroup]
         let items: [Item]
         if input.layout == .list {
             groups = []
-            items = sorted(matching, contents: input, sort: input.sort)
+            items = sorted(covers, contents: input, sort: input.sort)
         } else if input.searchRanking == .relevance && !words.isEmpty {
-            groups = matching.isEmpty ? [] : [HistoryGroup(id: "relevance", title: "Best Matches", items: matching)]
-            items = matching
+            groups = covers.isEmpty ? [] : [HistoryGroup(id: "relevance", title: "Best Matches", items: covers)]
+            items = covers
         } else {
-            groups = input.grouping.groups(of: matching, sessions: index.sessionsByID, now: now, calendar: calendar)
+            groups = input.grouping.groups(of: covers, sessions: index.sessionsByID, now: now, calendar: calendar)
             items = groups.flatMap(\.items)
         }
         var end = 0
@@ -128,12 +137,12 @@ struct HistoryQuery {
             return start..<end
         }
         let ids = items.map(\.id)
-        let firstReaction = items.first?.reactionIdentifier
+        let firstReaction = matching.first?.reactionIdentifier
         output = Output(
-            items: items, groups: groups, ids: ids,
+            items: items, stacksByCoverID: stacksByCoverID, groups: groups, ids: ids,
             indexByID: Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first }),
             groupRanges: ranges, hasProducts: items.contains(where: \.isProduct),
-            showsSeveralReactions: items.contains { $0.reactionIdentifier != firstReaction }
+            showsSeveralReactions: matching.contains { $0.reactionIdentifier != firstReaction }
         )
         self.key = key
         return output
