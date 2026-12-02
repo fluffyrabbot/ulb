@@ -132,10 +132,17 @@ struct ReviewControls: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(History.title(of: item)).font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    if let stack = history.stack(of: item), let position = history.reviewedFilePosition {
+                    if let stack = history.stack(of: item), let position = history.reviewedFilePosition,
+                       let file = history.reviewedFile {
                         HStack(spacing: 6) {
-                            Label(stack.summary, systemImage: "square.stack")
-                            Text("File \(position.place) of \(position.count)")
+                            Label(stack.summary, systemImage: "square.stack").fixedSize()
+                            // Which file is shown: saves of one picture look the same.
+                            Text(Self.fileCaption(
+                                of: file, place: position.place, count: position.count,
+                                reactionTitle: history.reaction(of: file)?.title
+                            ))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                             Button { history.reviewFile(by: -1) } label: { Image(systemName: "chevron.up") }
                                 .help("The file before (Up Arrow)")
                                 .accessibilityLabel("Previous File")
@@ -233,6 +240,15 @@ struct ReviewControls: View {
 
     private var caption: String {
         Self.caption(of: item)
+    }
+
+    /// What is said of the file of a stack a review shows: its place among the stack's
+    /// files, the reaction it is under and when it was saved.
+    static func fileCaption(
+        of file: Item, place: Int, count: Int, reactionTitle: String?, now: Date = Date(), calendar: Calendar = .current
+    ) -> String {
+        let saved = History.savedText(of: file.captureDate, now: now, calendar: calendar)
+        return ["File \(place) of \(count)", reactionTitle, saved].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -221,6 +221,12 @@ import LikeButtonCore
         #expect(!history.reviewFile(by: 1))
         #expect(try temporary.store.items().count == 6)
 
+        // The file shown is told by its place, its reaction and when it was saved.
+        let saved = History.savedText(of: stack.items[1].captureDate)
+        #expect(ReviewControls.fileCaption(of: stack.items[1], place: 2, count: 5, reactionTitle: reactions[0].title)
+            == "File 2 of 5 · \(reactions[0].title) · \(saved)")
+        #expect(ReviewControls.fileCaption(of: stack.items[1], place: 2, count: 5, reactionTitle: nil) == "File 2 of 5 · \(saved)")
+
         let keys = ReviewKey.legend(undoTitle: nil, isBrief: false, hasFiles: true)
         #expect(keys.map(\.symbol) == ["→", "←", "⌫", "↑↓", "space", "↩", "esc"])
         #expect(keys.map(\.title) == ["Keep", "Back", "Trash", "Files", "Quick Look", "Open", "Done"])
