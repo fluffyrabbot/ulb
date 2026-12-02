@@ -14,8 +14,5 @@
     "record-extension-version": "npm --workspace=BrowserExtensionTests run record-extension-version",
     "package-extension": "node Scripts/package-extension.mjs",
     "package-macos": "node Scripts/package-macos.mjs"
-  },
-  "devDependencies": {
-    "playwright": "^1.65.1"
   }
 }
