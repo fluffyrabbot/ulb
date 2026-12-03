@@ -30,6 +30,11 @@ import Testing
         #endif
     }
 
+    /// A file's date as the file system has it now: a `URL` answers again with what it read before.
+    private func date(_ key: FileAttributeKey, of file: URL) throws -> Date {
+        try #require(FileManager.default.attributesOfItem(atPath: file.nativePath)[key] as? Date)
+    }
+
     private func record(of item: Item, in store: ItemStore) throws -> StoreCodec.Record {
         try #require(StoreCodec.readRecord(of: store.fileURL(of: item)))
     }
@@ -104,8 +109,18 @@ import Testing
         if let shared = try shareStorage(files[0], files[1]) { #expect(!shared) }
         let comment = Data("kept".utf8)
         try ExtendedAttribute.set("org.example.comment", to: comment, on: files[1])
+        #if canImport(Darwin)
+        // Each created at a moment of its own, a day before it was last written to.
+        for (index, file) in files.enumerated() {
+            let created = Date(timeIntervalSince1970: 1_700_000_000 + Double(index))
+            try FileManager.default.setAttributes(
+                [.creationDate: created, .modificationDate: created.addingTimeInterval(86_400)], ofItemAtPath: file.nativePath
+            )
+        }
+        let creationDatesBefore = try files.map { try date(.creationDate, of: $0) }
+        #endif
         let recordsBefore = try [first, second, third, different].map { try record(of: $0, in: store) }
-        let datesBefore = try files.map { try #require(try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) }
+        let datesBefore = try files.map { try date(.modificationDate, of: $0) }
         let itemsBefore = try store.items()
 
         let report = try store.shareStorageOfDuplicates()
@@ -116,7 +131,7 @@ import Testing
         #expect(try store.items() == itemsBefore)
         #expect(try [first, second, third, different].map { try record(of: $0, in: store) } == recordsBefore)
         #expect(try files.map { try Data(contentsOf: $0) } == [Self.clip, Self.clip, Self.clip, changed])
-        #expect(try files.map { try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } == datesBefore)
+        #expect(try files.map { try date(.modificationDate, of: $0) } == datesBefore)
         #expect(temporary.names(in: store.incomingDirectory).isEmpty)
         guard report.isSupported else {
             #expect(report.sharedFileCount == 0)
@@ -126,6 +141,7 @@ import Testing
         #expect(report.sharedByteCount == Int64(2 * Self.clip.count))
         #expect(report.alreadySharedFileCount == 0)
         #if canImport(Darwin)
+        #expect(try files.map { try date(.creationDate, of: $0) } == creationDatesBefore)
         #expect(ExtendedAttribute.value("org.example.comment", of: files[1]) == comment)
         #expect(ExtendedAttribute.value("org.example.comment", of: files[0]) == nil)
         #endif

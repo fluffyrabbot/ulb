@@ -12,6 +12,8 @@ import Musl
 /// Makes two files that hold the same bytes keep them once, on a file system that can:
 /// APFS, Btrfs, XFS. Each stays a file of its own, with its own name, extended
 /// attributes, permissions and dates, and writing to either leaves the other as it was.
+/// The marks macOS keeps on a file for itself (`com.apple.quarantine`,
+/// `com.apple.provenance`) are the system's to set again on a file made anew.
 enum StorageSharing {
     enum Outcome: Equatable, Sendable {
         /// The duplicate now shares the original's storage.
@@ -114,7 +116,8 @@ enum StorageSharing {
     }
 
     /// Gives the replacement the duplicate's extended attributes, permissions and dates,
-    /// in place of the original's, which it has from being made of the original.
+    /// in place of the original's, which it has from being made of the original. The
+    /// creation date is among them on a Mac; Linux lets none be set.
     private static func carryEverythingButContent(from duplicateFile: Int32, at duplicate: URL, to replacement: URL) throws {
         let output = try VerifiedPath.openFile(replacement, flags: O_RDWR)
         defer { close(output) }
@@ -124,6 +127,18 @@ enum StorageSharing {
             _ = attribute.cString.withUnsafeBufferPointer { fremovexattr(output, $0.baseAddress!, 0) }
         }
         guard fcopyfile(duplicateFile, output, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0 else {
+            throw VerifiedPath.systemError
+        }
+        // The metadata copied holds no creation date: the replacement has the original's,
+        // which the system moves back to the duplicate's modification date where that is
+        // the earlier of the two.
+        var info = stat()
+        guard fstat(duplicateFile, &info) == 0 else { throw VerifiedPath.systemError }
+        var request = attrlist()
+        request.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        request.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+        var creationTime = info.st_birthtimespec
+        guard fsetattrlist(output, &request, &creationTime, MemoryLayout<timespec>.size, 0) == 0 else {
             throw VerifiedPath.systemError
         }
         #else
