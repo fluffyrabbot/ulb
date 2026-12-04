@@ -13,11 +13,23 @@ const savedName = (title) =>
   new RegExp(`^\\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2} ${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 
 let server;
+/** The same page with no release addresses published yet. */
+let unpublishedServer;
 /** The same page with a release that names its addresses. */
 let publishedServer;
 
 before(async () => {
   server = await startServer();
+  unpublishedServer = await startServer({
+    "/release.js": `export const release = {
+      version: "0.2.0",
+      minimumSystemVersion: "14.0",
+      diskImageAddress: null,
+      extensionAddress: null,
+      sourceAddress: "https://github.com/fluffyrabbot/ulb",
+      checkoutAddress: null,
+    };`,
+  });
   publishedServer = await startServer({
     "/release.js": `export const release = {
       version: "1.2.0",
@@ -31,6 +43,7 @@ before(async () => {
 
 after(async () => {
   await server?.stop();
+  await unpublishedServer?.stop();
   await publishedServer?.stop();
 });
 
@@ -517,21 +530,51 @@ for (const engine of engines) {
     });
 
     test(`the downloads say they are not published until they have an address (${label})`, { skip }, async () => {
-      const page = await openPage(width);
-      const downloads = page.locator('[data-release-link="diskImageAddress"]');
-      assert.equal(await downloads.count(), 2);
-      for (const download of await downloads.all()) {
+      const unpublished = await openPage(width, unpublishedServer.origin);
+      const unpublishedDownloads = unpublished.locator('[data-release-link="diskImageAddress"]');
+      assert.equal(await unpublishedDownloads.count(), 2);
+      for (const download of await unpublishedDownloads.all()) {
         assert.equal(await download.getAttribute("href"), null);
         assert.equal(await download.getAttribute("aria-disabled"), "true");
       }
-      const minimumSystemLabel = release.minimumSystemVersion.replace(/\.0$/, "");
       assert.equal(
-        await page.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
-        `Version ${release.version} needs macOS ${minimumSystemLabel} or later. The signed build is not published yet.`,
+        await unpublished.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
+        "Version 0.2.0 needs macOS 14 or later. The signed build is not published yet.",
       );
-      assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
+      assert.equal(await unpublished.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
+      await closePage(unpublished);
+
+      const page = await openPage(width);
+      const downloads = page.locator('[data-release-link="diskImageAddress"]');
+      assert.equal(await downloads.count(), 2);
+      const minimumSystemLabel = release.minimumSystemVersion.replace(/\.0$/, "");
+      if (release.diskImageAddress) {
+        for (const download of await downloads.all()) {
+          assert.equal(await download.getAttribute("href"), release.diskImageAddress);
+          assert.equal(await download.getAttribute("aria-disabled"), null);
+        }
+        assert.equal(
+          await page.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
+          `Version ${release.version} needs macOS ${minimumSystemLabel} or later. Signed and notarized.`,
+        );
+      } else {
+        for (const download of await downloads.all()) {
+          assert.equal(await download.getAttribute("href"), null);
+          assert.equal(await download.getAttribute("aria-disabled"), "true");
+        }
+        assert.equal(
+          await page.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
+          `Version ${release.version} needs macOS ${minimumSystemLabel} or later. The signed build is not published yet.`,
+        );
+      }
+      if (release.extensionAddress) {
+        assert.equal(await page.getByRole("link", { name: "Add to Chrome" }).getAttribute("href"), release.extensionAddress);
+      } else {
+        assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
+      }
       assert.equal(await page.locator('[data-release-link="sourceAddress"]').isVisible(), true);
       assert.equal(await page.locator('[data-release-link="sourceAddress"]').getAttribute("href"), release.sourceAddress);
+      await assertFitsWidth(page, width);
       await closePage(page);
 
       const published = await openPage(width, publishedServer.origin);
