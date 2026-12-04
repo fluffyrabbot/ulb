@@ -191,7 +191,7 @@ export function listReactionsRequest(knownRevision = undefined) {
 
 /**
  * The sites the pointer capture bar is dynamically registered on once optional host
- * access is granted: every http/https page outside the six statically bundled sites.
+ * access is granted: every http/https page outside the seven statically bundled sites.
  */
 export const ALL_SITES = ["http://*/*", "https://*/*"];
 
@@ -511,7 +511,7 @@ export const PAGE_COPY_SCRIPT_IDENTIFIER = "page-copy";
 /**
  * Content-script registration for clipboard-origin attribution: runs on all sites only
  * when optional host access is granted and capture bar scope allows all sites; otherwise
- * runs only on the manifest's six watched sites.
+ * runs only on the manifest's seven watched sites.
  */
 export function pageCopyScript(readsEverySite, manifest) {
   const sites = bundledSiteMatches(manifest);

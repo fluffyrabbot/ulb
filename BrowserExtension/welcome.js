@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The page opened when the extension is added: it asks, once, for browser permission
-// to run the pointer capture bar across all sites outside the six statically bundled sites.
+// to run the pointer capture bar across all sites outside the seven statically bundled sites.
 
 import {
   ALL_SITES,
@@ -14,7 +14,7 @@ const statusElement = document.getElementById("status");
 const allowButton = document.getElementById("allow");
 
 const GRANTED_TEXT = "Browser access granted. The application enabled the capture bar on all sites.";
-const DECLINED_TEXT = "The reactions stay in the right-click menu under Save with reaction, and the bar works on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest. To enable all sites later, use the extension's toolbar popup.";
+const DECLINED_TEXT = "The reactions stay in the right-click menu under Save with reaction, and the bar works on X, Bluesky, Reddit, YouTube, GitHub, Pinterest, and Discord. To enable all sites later, use the extension's toolbar popup.";
 
 function showGranted() {
   choices.hidden = true;

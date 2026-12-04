@@ -1,5 +1,5 @@
 // Direct unit tests for the pure post-rooted site extractors exposed on
-// `globalThis.universalLikeButtonSiteExtractors` across all 6 supported sites.
+// `globalThis.universalLikeButtonSiteExtractors` across all 7 supported sites.
 // Each test loads the classic content scripts into a standalone Playwright page
 // without activating the reaction watcher and exercises `postSelector`,
 // `extractPost(post)`, `controlIn(post)`, and `isGivenIn(post)` directly on static DOM.

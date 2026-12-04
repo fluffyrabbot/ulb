@@ -451,7 +451,7 @@ test("without all-sites permission, dynamic registration stays off, bundled site
       await welcome.screenshot({ path: `${process.env.LIKE_BUTTON_RENDER_DIRECTORY}/welcome-320.png` });
     }
     await welcome.getByRole("button", { name: "Not now" }).click();
-    await welcome.getByRole("status").filter({ hasText: "the bar works on X, Bluesky, Reddit, YouTube, GitHub, and Pinterest" }).waitFor();
+    await welcome.getByRole("status").filter({ hasText: "the bar works on X, Bluesky, Reddit, YouTube, GitHub, Pinterest, and Discord" }).waitFor();
     assert.equal(await welcome.getByRole("button", { name: "Show reactions on every site" }).isVisible(), false);
 
     // Bundled sites (e.g. GitHub) still get the pointer capture bar without ALL_SITES permission.

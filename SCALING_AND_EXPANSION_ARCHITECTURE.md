@@ -88,13 +88,13 @@ The bundled macOS Safari Web Extension, iOS 17 SwiftPM support (`LikeButtonCore`
      - `SafeRedirectResolver.resolveRetailShortlink` + `ProductURLCanonicalizer` resolve known mobile retail shortlink hosts (`a.co`, `amzn.to`, `etsy.me`, `ebay.us`) strictly through `SafeFetch` (SSRF/DNS pinning, max 5 redirects, 0 body bytes, HTTPS downgrade blocking, no cookies or credentials, bounded timeout) and fall back cleanly to the original URL on failure, followed by marketplace canonicalization (`/dp/<ASIN>`, `/listing/<id>`, `/itm/<id>`, `/products/<handle>`).
      - `ShareExtensionAdapter` (`LikeButtonMacOS`) bridges both `[NSExtensionItem]` / `[NSItemProvider]` payloads and macOS `NSServices` (`saveFromService` via `NSApplication.shared.servicesProvider`, declared in `project.yml`) with bounded attachment/byte limits and symlink rejection, saving items under `Provenance.Method.shareSheet`. Adding a standalone `com.apple.share-services` `.appex` target requires enabling the macOS App Sandbox and provisioning an Apple Developer Portal App Group container (`com.apple.security.application-groups`) across both the containing Developer ID app and extension bundle.
    - **Optional Backward-Compatible `ProductSnapshot` Metadata (Implemented across Core, Host, Extension, macOS History UI, and MCP):**
-     - `ProductSnapshot` (`price`, `currency`, `brand`, `merchant`, `sku`, `availability`) is persisted on `StoreCodec.Record` / `Provenance`, `.webloc` `ULBProduct*` keys, lossless PNG `iTXt` / JPEG `COM` metadata, disposable `StoreCatalogCache` schema v2, `Item.searchableText`, `QueryService` (`MatchField.product`), `BrowserRequest`/`BrowserCapturePlanner`/`PendingMediaQueue`, `BrowserExtension` (`captureDetectors.js` + `protocol.js`), `ItemDescription`, native macOS History Grid/List/Review views (`ItemFormatter` badges, subtitles, and metadata strips), and `ModelContextServer` `items`/`item` tools with untrusted-content marker neutralization.
+     - `ProductSnapshot` (`price`, `currency`, `brand`, `merchant`, `sku`, `availability`) is persisted on `StoreCodec.Record` / `Provenance`, `.webloc` `ULBProduct*` keys, lossless PNG `iTXt` / JPEG `COM` metadata, disposable `StoreCatalogCache` schema v4, `Item.searchableText`, `QueryService` (`MatchField.product`), `BrowserRequest`/`BrowserCapturePlanner`/`PendingMediaQueue`, `BrowserExtension` (`captureDetectors.js` + `protocol.js`), `ItemDescription`, native macOS History Grid/List/Review views (`ItemFormatter` badges, subtitles, and metadata strips), and `ModelContextServer` `items`/`item` tools with untrusted-content marker neutralization.
      - Captures a point-in-time price snapshot at save time only: no authoritative store database, no sidecar files inside the folder store, and no periodic background price polling.
    - *Decision rationale:* Captures mobile saves and native shopping-app wishlists into the exact same folder layout with zero cloud backend, zero accounts, and zero new sync protocols.
 
 ---
 
-## Milestone 5: Pro Local Multimodal Semantic Index (`ProCapabilities`)
+## Milestone 5: Pro Local Multimodal Semantic Index (`ProCapabilities`) *(Open-Source Hooks Implemented; Pro Provider External)*
 
 ### Architecture
 
@@ -119,6 +119,6 @@ flowchart LR
     M1["M1: Disposable Catalog + O(1) External Index + Trigram Search (Done)"] --> M2["M2: Multiplexed IPC + MCP Sessions Tool (Done)"]
     M2 --> M3["M3: Detached Async Media Queue + Live-DOM Snapshot + Portable Provenance (Done)"]
     M1 --> M4["M4: Bundled Safari Web Extension + Thin iOS Companion & Extensions (Done)"]
-    M1 --> M5["M5: Pro Multimodal Embeddings + RRF Hybrid Search + Related MCP Tool"]
+    M1 --> M5["M5: Open-Source Semantic Hooks + RRF Hybrid Search + Related MCP Tool (Hooks Done; Pro Provider External)"]
     M2 --> M5
 ```
