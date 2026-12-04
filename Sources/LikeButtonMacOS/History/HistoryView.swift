@@ -139,9 +139,7 @@ struct HistoryContent: View {
             } else if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
                 case "d" where press.modifiers.contains(.shift):
-                    if let item = history.reviewedItem, history.webhooks != nil {
-                        history.beginDiscordSend(for: [item])
-                    } else {
+                    if !history.beginDiscordSendForReviewedFile() {
                         return .ignored
                     }
                 case "z" where press.modifiers.contains(.shift): HistoryActions.redo(in: history)

@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 import LikeButtonCore
+@testable import LikeButtonHost
 @testable import LikeButtonMacOS
 
 /// Every save of one subject shown as one cell: what the cell stands for, what a section
@@ -231,5 +232,26 @@ import LikeButtonCore
         #expect(keys.map(\.symbol) == ["→", "←", "⌫", "↑↓", "space", "↩", "esc"])
         #expect(keys.map(\.title) == ["Keep", "Back", "Trash", "Files", "Quick Look", "Open", "Done"])
         #expect(Set(keys.map(\.id)).count == keys.count)
+    }
+
+    @Test func reviewDiscordSendTargetsTheSteppedToFileInAStack() throws {
+        let (temporary, _) = try storeOfAPostKeptTwice()
+        let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings.json"))
+        let webhooks = DiscordWebhookController(settings: settings) { _, _ in
+            .unsent(reason: "test")
+        }
+        let history = History(
+            store: temporary.store,
+            catalog: ReactionCatalog(store: temporary.store, settings: settings),
+            webhooks: webhooks
+        )
+        let cover = try #require(history.visibleItems.first)
+        let stack = try #require(history.stack(of: cover))
+        history.beginReview()
+        #expect(history.reviewFile(by: 1))
+        #expect(history.reviewedFile == stack.items[1])
+
+        #expect(history.beginDiscordSendForReviewedFile())
+        #expect(history.pendingDiscordSend?.content == DiscordSendRequest.Content.items([stack.items[1]]))
     }
 }

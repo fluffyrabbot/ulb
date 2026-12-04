@@ -212,7 +212,7 @@ final class DiscordWebhookController {
         if let sendPayload {
             self.sendPayload = sendPayload
         } else {
-            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? BuildVersion.fallback
             let client = DiscordWebhookClient(appVersion: version)
             self.sendPayload = { payload, url in
                 await client.send(payload, to: url)

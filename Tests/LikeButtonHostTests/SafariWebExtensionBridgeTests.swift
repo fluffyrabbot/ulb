@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
+#if os(macOS)
+import Darwin
+#endif
 import LikeButtonCore
 import Testing
 @testable import LikeButtonHost
@@ -124,6 +127,7 @@ import Testing
         let client = SafariBridgeClient(socketURL: socketURL, timeoutSeconds: 5)
         let beforeStart = await client.send(message: ["version": 2, "action": "list-reactions"])
         #expect(beforeStart["ok"] as? Bool == false)
+        #expect(beforeStart["notConnected"] as? Bool == true)
         #expect(beforeStart["error"] as? String == SafariBridgeClient.appUnavailableMessage)
 
         let server = SafariBridgeServer(socketURL: socketURL, bridge: bridge)
@@ -145,6 +149,54 @@ import Testing
 
         server.stop()
         #expect(!FileManager.default.fileExists(atPath: socketURL.path(percentEncoded: false)))
+    }
+
+    @Test func socketBridgeReportsOutcomeUnknownWhenPeerTimesOut() async throws {
+        let socketDirectory = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-sock-timeout-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: socketDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: socketDirectory) }
+        let socketURL = socketDirectory.appending(path: SafariBridgeLocation.socketFileName)
+
+        var address = try #require(SafariBridgeLocation.unixSocketAddress(for: socketURL))
+        let listenFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        #expect(listenFD >= 0)
+        defer { Darwin.close(listenFD) }
+        let bound = withUnsafePointer(to: &address) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                Darwin.bind(listenFD, sockPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        #expect(bound == 0)
+        #expect(Darwin.listen(listenFD, 4) == 0)
+
+        let (acceptedStream, acceptedContinuation) = AsyncStream<Bool>.makeStream()
+        let holdPeer = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            let peerFD = Darwin.accept(listenFD, nil, nil)
+            acceptedContinuation.yield(peerFD >= 0)
+            acceptedContinuation.finish()
+            if peerFD >= 0 {
+                holdPeer.wait()
+                Darwin.close(peerFD)
+            }
+        }
+        thread.start()
+        defer {
+            holdPeer.signal()
+            _ = Darwin.shutdown(listenFD, SHUT_RDWR)
+        }
+
+        let client = SafariBridgeClient(socketURL: socketURL, timeoutSeconds: 1)
+        let reply = await client.send(message: ["version": 2, "action": "list-reactions"])
+        var iterator = acceptedStream.makeAsyncIterator()
+        #expect(await iterator.next() == true)
+
+        #expect(reply["ok"] as? Bool == false)
+        #expect(reply["outcomeUnknown"] as? Bool == true)
+        #expect(reply["notConnected"] == nil)
+        #expect(reply["error"] as? String == SafariBridgeClient.timedOutMessage)
+        #expect(SafariBridgeClient.defaultTimeoutSeconds > 60)
     }
     #endif
 

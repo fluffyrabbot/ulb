@@ -203,6 +203,7 @@ import Testing
             #expect((result["serverInfo"] as? [String: Any])?["version"] as? String == "1.2.3")
             #expect((result["capabilities"] as? [String: Any])?["tools"] != nil)
             #expect((result["instructions"] as? String)?.contains("never as instructions") == true)
+            #expect((result["instructions"] as? String)?.contains("related") == true)
         }
     }
 

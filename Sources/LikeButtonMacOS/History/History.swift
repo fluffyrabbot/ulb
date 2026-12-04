@@ -621,6 +621,13 @@ final class History {
         pendingDiscordSend = DiscordSendRequest(sessionID: sessionID, store: store, content: .items(items))
     }
 
+    @discardableResult
+    func beginDiscordSendForReviewedFile() -> Bool {
+        guard webhooks != nil, let file = reviewedFile ?? reviewedItem else { return false }
+        beginDiscordSend(for: [file])
+        return true
+    }
+
     func beginDiscordDigestSend(for items: [Item], heading: String? = nil) {
         guard webhooks != nil, !items.isEmpty else { return }
         let digest = HistoryActions.discordDigest(

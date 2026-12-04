@@ -2,6 +2,7 @@
 
 #if os(macOS)
 import Darwin
+import Dispatch
 import Foundation
 import LikeButtonCore
 
@@ -85,16 +86,31 @@ public enum SafariBridgeError: Error, Sendable {
 /// sandboxed Safari Web Extension can forward length-prefixed native JSON messages to the
 /// running macOS application.
 public final class SafariBridgeServer: @unchecked Sendable {
+    public static let defaultTimeoutSeconds = 65
+    public static let maximumConcurrentConnections = 8
+
     private let socketURL: URL
     private let bridge: SafariWebExtensionBridge
-    private let lock = NSLock()
+    private let timeoutSeconds: Int
+    private let ioQueue = DispatchQueue(
+        label: "\(StoreLocation.reverseDomainName).safari-bridge-server",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+    private let condition = NSCondition()
     private var listenFD: Int32 = -1
     private var boundInode: ino_t?
+    private var activeConnections = 0
     private var stopped = false
 
-    public init(socketURL: URL, bridge: SafariWebExtensionBridge) {
+    public init(
+        socketURL: URL,
+        bridge: SafariWebExtensionBridge,
+        timeoutSeconds: Int = SafariBridgeServer.defaultTimeoutSeconds
+    ) {
         self.socketURL = socketURL.standardizedFileURL
         self.bridge = bridge
+        self.timeoutSeconds = max(1, timeoutSeconds)
     }
 
     deinit {
@@ -148,7 +164,7 @@ public final class SafariBridgeServer: @unchecked Sendable {
             throw SafariBridgeError.listenFailed(err)
         }
 
-        lock.withLock {
+        condition.withLock {
             listenFD = fd
             boundInode = inode
             stopped = false
@@ -158,16 +174,18 @@ public final class SafariBridgeServer: @unchecked Sendable {
             self?.acceptLoop(listenFD: fd)
         }
         thread.name = "ulb.safari-bridge"
+        thread.qualityOfService = .userInitiated
         thread.start()
     }
 
     public func stop() {
-        let (fd, inode) = lock.withLock { () -> (Int32, ino_t?) in
+        let (fd, inode) = condition.withLock { () -> (Int32, ino_t?) in
             stopped = true
             let currentFD = listenFD
             let currentInode = boundInode
             listenFD = -1
             boundInode = nil
+            condition.broadcast()
             return (currentFD, currentInode)
         }
         if fd >= 0 {
@@ -186,10 +204,17 @@ public final class SafariBridgeServer: @unchecked Sendable {
         }
     }
 
+    private func releaseConnection() {
+        condition.withLock {
+            activeConnections = max(0, activeConnections - 1)
+            condition.signal()
+        }
+    }
+
     private func acceptLoop(listenFD: Int32) {
         let expectedUID = geteuid()
         while true {
-            let isStopped = lock.withLock { stopped }
+            let isStopped = condition.withLock { stopped }
             if isStopped { return }
 
             let clientFD = Darwin.accept(listenFD, nil, nil)
@@ -205,18 +230,40 @@ public final class SafariBridgeServer: @unchecked Sendable {
                 continue
             }
 
-            SafariBridgeWire.configureClientSocket(clientFD, timeoutSeconds: 30)
+            SafariBridgeWire.configureClientSocket(clientFD, timeoutSeconds: timeoutSeconds)
+            let acquired = condition.withLock { () -> Bool in
+                while activeConnections >= Self.maximumConcurrentConnections && !stopped {
+                    condition.wait()
+                }
+                guard !stopped else { return false }
+                activeConnections += 1
+                return true
+            }
+            guard acquired else {
+                Darwin.close(clientFD)
+                return
+            }
+
             let bridge = self.bridge
-            Task.detached(priority: .userInitiated) {
-                defer { Darwin.close(clientFD) }
+            let ioQueue = self.ioQueue
+            let release: @Sendable () -> Void = { self.releaseConnection() }
+            ioQueue.async {
                 guard let requestData = SafariBridgeWire.readFrame(
                     from: clientFD,
                     maximumSize: NativeMessageFraming.maximumMessageSize
                 ) else {
+                    Darwin.close(clientFD)
+                    release()
                     return
                 }
-                let replyData = await bridge.handle(data: requestData)
-                _ = SafariBridgeWire.writeFrame(replyData, to: clientFD)
+                Task(priority: .userInitiated) {
+                    let replyData = await bridge.handle(data: requestData)
+                    ioQueue.async {
+                        _ = SafariBridgeWire.writeFrame(replyData, to: clientFD)
+                        Darwin.close(clientFD)
+                        release()
+                    }
+                }
             }
         }
     }
@@ -225,12 +272,21 @@ public final class SafariBridgeServer: @unchecked Sendable {
 /// Connects from the sandboxed macOS Safari Web Extension to the running containing app's
 /// `SafariBridgeServer` socket.
 public struct SafariBridgeClient: Sendable {
+    public static let defaultTimeoutSeconds = SafariBridgeServer.defaultTimeoutSeconds
     public static let appUnavailableMessage = "Open Universal Like Button to connect Safari."
+    public static let timedOutMessage =
+        "The Universal Like Button application did not answer in time. What was asked may not have been done."
+
+    private static let ioQueue = DispatchQueue(
+        label: "\(StoreLocation.reverseDomainName).safari-bridge-client",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
     public let socketURL: URL
     public let timeoutSeconds: Int
 
-    public init(socketURL: URL, timeoutSeconds: Int = 30) {
+    public init(socketURL: URL, timeoutSeconds: Int = SafariBridgeClient.defaultTimeoutSeconds) {
         self.socketURL = socketURL.standardizedFileURL
         self.timeoutSeconds = max(1, timeoutSeconds)
     }
@@ -253,18 +309,21 @@ public struct SafariBridgeClient: Sendable {
         }
         let socketURL = self.socketURL
         let timeoutSeconds = self.timeoutSeconds
-        return await Task.detached(priority: .userInitiated) {
-            Self.sendSynchronously(data: data, socketURL: socketURL, timeoutSeconds: timeoutSeconds)
-        }.value
+        return await withCheckedContinuation { continuation in
+            Self.ioQueue.async {
+                let reply = Self.sendSynchronously(data: data, socketURL: socketURL, timeoutSeconds: timeoutSeconds)
+                continuation.resume(returning: reply)
+            }
+        }
     }
 
     private static func sendSynchronously(data: Data, socketURL: URL, timeoutSeconds: Int) -> Data {
         guard var address = SafariBridgeLocation.unixSocketAddress(for: socketURL) else {
-            return encodeError(appUnavailableMessage)
+            return encodeFailure(appUnavailableMessage, flag: "notConnected")
         }
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else {
-            return encodeError(appUnavailableMessage)
+            return encodeFailure(appUnavailableMessage, flag: "notConnected")
         }
         defer { Darwin.close(fd) }
         SafariBridgeWire.configureClientSocket(fd, timeoutSeconds: timeoutSeconds)
@@ -275,19 +334,19 @@ public struct SafariBridgeClient: Sendable {
             }
         }
         guard connectResult == 0 else {
-            return encodeError(appUnavailableMessage)
+            return encodeFailure(appUnavailableMessage, flag: "notConnected")
         }
         guard SafariBridgeWire.writeFrame(data, to: fd),
               let reply = SafariBridgeWire.readFrame(from: fd, maximumSize: NativeMessageFraming.maximumReplySize)
         else {
-            return encodeError(appUnavailableMessage)
+            return encodeFailure(timedOutMessage, flag: "outcomeUnknown")
         }
         return reply
     }
 
-    private static func encodeError(_ message: String) -> Data {
-        (try? JSONSerialization.data(withJSONObject: ["ok": false, "error": message]))
-            ?? Data("{\"ok\":false,\"error\":\"Open Universal Like Button to connect Safari.\"}".utf8)
+    private static func encodeFailure(_ message: String, flag: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["ok": false, flag: true, "error": message]))
+            ?? Data("{\"ok\":false,\"notConnected\":true,\"error\":\"Open Universal Like Button to connect Safari.\"}".utf8)
     }
 }
 

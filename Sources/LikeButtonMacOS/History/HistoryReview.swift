@@ -167,7 +167,7 @@ struct ReviewControls: View {
                 Spacer(minLength: 8)
                 if history.webhooks != nil {
                     Button {
-                        history.beginDiscordSend(for: [item])
+                        history.beginDiscordSendForReviewedFile()
                     } label: {
                         Image(systemName: "paperplane")
                     }
