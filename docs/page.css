@@ -490,6 +490,27 @@ button.menu-row:hover, button.menu-row:focus-visible { background: var(--selecti
 .pro-action { margin-top: 0; flex: 0 1 auto; }
 .pro-cards { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
 .privacy-cards { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); }
+.privacy-details {
+  margin-top: 20px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 14px 20px;
+}
+.privacy-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--text);
+}
+.privacy-details ul {
+  margin: 12px 0 4px;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.privacy-details li + li { margin-top: 8px; }
 @media (min-width: 761px) {
   .pro-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

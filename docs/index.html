@@ -71,7 +71,7 @@
       <div class="hero-try">
         <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
              data-capture='{"kind":"images","title":"Lighthouse at dusk","fileName":"lighthouse.svg","source":"This page","picture":"samples/lighthouse.svg"}'>
-          <img src="samples/lighthouse.svg" alt="A lighthouse at dusk, drawn in flat colours" width="480" height="320" draggable="false">
+          <img src="samples/lighthouse.svg" alt="A lighthouse at dusk, drawn in flat colors" width="480" height="320" draggable="false">
         </div>
         <p class="hero-hint"><span data-icon="hand-move"></span><span>The button is on this page too. Drag the picture onto it, or select the picture and then a reaction.</span></p>
       </div>
@@ -168,7 +168,7 @@
         </article>
         <article class="site-card">
           <h3><span data-icon="brand-discord"></span>Discord</h3>
-          <p>Right-click messages, images, videos, or embed links on <code>discord.com</code> to save full transcripts and local copies of expiring CDN attachments. Reacting to a message with 🔖 (or the trigger emoji you choose in Settings) saves it too; this adds a visible reaction on Discord, and it starts off when upgrading from an earlier version. Direct Messages are excluded from reaction saving and clipboard-origin tracking unless you include them.</p>
+          <p>Right-click messages, images, videos, or embed links on <code>discord.com</code> to save transcripts and local copies of attachments before their links expire. Optional 🔖 reaction saving is available in Settings; Direct Messages stay excluded unless you opt in.</p>
         </article>
       </div>
       <ul class="points points-row">
@@ -236,10 +236,10 @@
         <h2 id="browser-heading">In the browser, on a right-click or shortcut</h2>
         <p class="section-lede">Right-click an image, video, selection, link, post, code block, quote, or paper — or press <code>Control-Shift-L</code> — to open your reactions beside the pointer with target chips to switch what gets saved.</p>
         <ul class="points">
-          <li><strong>One unified capture bar:</strong> works out of the box on X, Bluesky, Reddit, YouTube, GitHub, Pinterest, and Discord, and across all sites once allowed at install or in the toolbar popup (<code>Option-Shift-L</code>). Interactive editors like Figma, Google Docs, and Miro are excluded by default; hold <code>Option</code> to bypass once or click <code>Hide on site</code> to exclude a site.</li>
-          <li><strong>Candidate switching &amp; rich targets:</strong> linked photos offer <code>Image</code> and <code>Link</code>; social posts offer media and full <code>Post</code>; arXiv and scholarly pages offer <code>Paper</code> and <code>PDF</code>; Hacker News offers <code>Article</code>, <code>Discussion</code>, and <code>Comment</code>; <code>&lt;pre&gt;</code> blocks save as fenced Markdown and <code>&lt;blockquote&gt;</code> keeps citations.</li>
-          <li><strong>On-demand keyboard capture:</strong> press <code>Control-Shift-L</code> (<code>Alt-Shift-S</code> on Linux and Windows) on any tab — including PDFs, even without all-sites access — then press <code>[</code> / <code>]</code> to switch targets and <code>1</code>–<code>9</code> to save.</li>
-          <li><strong>One settings model:</strong> Settings → Browser and the toolbar popup share the same scope, availability preset, layout, Option-key, and per-host controls, alongside the zero-permission <em>Save with reaction</em> context menu in Chromium browsers.</li>
+          <li><strong>Pointer capture bar:</strong> works out of the box on X, Bluesky, Reddit, YouTube, GitHub, Pinterest, and Discord—and on every other site if you allow it at install or from the toolbar popup (<code>Option-Shift-L</code>). Interactive editors like Figma, Google Docs, and Miro are skipped by default; hold <code>Option</code> to bypass once or click <code>Hide on site</code>.</li>
+          <li><strong>Smart target switching:</strong> linked photos offer <code>Image</code> and <code>Link</code>; social posts offer media or full <code>Post</code>; arXiv and scholarly pages offer <code>Paper</code> and <code>PDF</code>; Hacker News offers <code>Article</code>, <code>Discussion</code>, and <code>Comment</code>; code blocks save as fenced Markdown and quotes keep citations.</li>
+          <li><strong>Keyboard capture anywhere:</strong> press <code>Control-Shift-L</code> (<code>Alt-Shift-S</code> on Linux and Windows) on any tab—including PDFs, even without all-sites access—then press <code>[</code> / <code>]</code> to switch targets and <code>1</code>–<code>9</code> to save.</li>
+          <li><strong>Right-click menu &amp; synced settings:</strong> includes a zero-permission <em>Save with reaction</em> context menu in Chromium browsers, and choices in Settings → Browser stay in sync with the toolbar popup.</li>
         </ul>
       </div>
       <div class="window browser" id="browser-window" aria-label="A browser window showing the pointer capture bar">
@@ -250,7 +250,7 @@
         <div class="browser-page">
           <div class="browser-scenes" id="browser-scenes" role="group" aria-label="Simulated page target"></div>
           <div class="browser-scene" data-browser-scene="picture">
-            <img id="browser-picture" src="samples/sailboat.svg" alt="A sailing boat at noon, drawn in flat colours" width="480" height="320" draggable="false">
+            <img id="browser-picture" src="samples/sailboat.svg" alt="A sailing boat at noon, drawn in flat colors" width="480" height="320" draggable="false">
           </div>
           <div class="browser-scene browser-scene-card" data-browser-scene="code" hidden>
             <p class="browser-scene-kicker">Swift store snippet</p>
@@ -333,15 +333,15 @@
       <div class="cards privacy-cards">
         <article class="card">
           <h3><span data-icon="cloud-off"></span>No account, no server</h3>
-          <p>Everything you save lives in <code>~/Universal Like Button</code> or the folder you choose, and settings (plus optional daily rate counts) stay in Application Support. Besides fetching media you save or react to over HTTPS from that site's own hosts, released builds check a signed update feed via Sparkle automatically, which you can turn off in Settings under General (Automatic); the check sends no user data or history. Your saved items stay strictly local unless you explicitly send to a Discord channel or thread webhook you configure in Settings (stored only in your macOS login keychain, with ULB provenance stripped from uploaded PNG/JPEG images) or drop onto a reaction you bound to a webhook.</p>
+          <p>Everything you save lives in <code>~/Universal Like Button</code> or the folder you choose. The app only fetches media you save from the site it came from and checks for signed updates (which you can turn off in Settings). Your saved items stay strictly local unless you explicitly send to a Discord channel or thread webhook you configure.</p>
         </article>
         <article class="card">
           <h3><span data-icon="lock"></span>No watching the screen</h3>
-          <p>Dragging onto the button needs no privacy permission: no Accessibility and no Screen Recording. The home folder, where it keeps what you save, is not one macOS guards, so it asks for no access to it either.</p>
+          <p>Dragging onto the button needs no privacy permission: no Accessibility and no Screen Recording. Saving into your home folder requires no protected-folder permission either.</p>
         </article>
         <article class="card">
           <h3><span data-icon="puzzle"></span>Seven named sites, the rest if you allow</h3>
-          <p>Static content scripts run on X, YouTube, Reddit, GitHub, Bluesky, Pinterest and Discord to record reactions you give there and power the pointer capture bar (plus X's embedding service for streamed video files); when the extension updates, it refreshes tabs already open on those sites. Every other site is read only if you choose All sites for the capture bar (switching away revokes that host permission) or on demand via activeTab when you invoke the keyboard capture shortcut (<code>Control-Shift-L</code> / <code>Alt-Shift-S</code>) or Save image behind link. The capture bar inspects only what is under the pointer or selection and sends nothing until you choose a reaction. One switch turns all site recording off, Count Posts Seen is off until you turn it on (never running on Discord), and the extension sets <code>"incognito": "not_allowed"</code> so nothing runs in a private window. Note Where Copies Come From, off until you turn it on in the application, excludes Discord Direct Messages and sends only the page's address, title and time, never what you copied.</p>
+          <p>The extension runs on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord to record reactions you give there and show the capture bar. Other sites are read only if you choose All sites (switching away revokes that host permission) or on demand via <code>Control-Shift-L</code> / <code>Alt-Shift-S</code>. Nothing runs in private windows, and one switch turns all site recording off.</p>
         </article>
         <article class="card">
           <h3><span data-icon="trash"></span>Nothing deleted for good</h3>
@@ -349,14 +349,22 @@
         </article>
         <article class="card">
           <h3><span data-icon="database-off"></span>Rebuildable cache outside your store</h3>
-          <p>In Pro builds, the local search index (<code>enrichment.sqlite</code>) lives in your Mac's Caches folder, strictly outside your store folder so iCloud or folder sync stays clean. You can delete it at any time and rebuild it from your files; on-device Vision OCR runs 100% offline.</p>
+          <p>In Pro, the local search index lives in your Mac's Caches folder—strictly outside your store folder so iCloud or folder sync stays clean—and can be deleted and rebuilt anytime. On-device Vision OCR runs 100% offline.</p>
         </article>
         <article class="card">
           <h3><span data-icon="shield-check"></span>Opt-in link indexing &amp; offline licensing</h3>
-          <p>Readable link and GitHub README fetching (<code>link_markdown</code>) over HTTPS is strictly off by default and never runs unless you hold a Pro license and turn it on in Settings; fetches enforce HTTPS-only redirects and block private network addresses. Pro license verification is 100% offline on your Mac using a signed Ed25519 key with zero license server calls.</p>
+          <p>Readable link and GitHub README fetching is strictly off by default and never runs unless you hold a Pro license and turn it on in Settings. Pro license verification is 100% offline on your Mac with zero license server calls.</p>
         </article>
       </div>
-      <p class="aside">This page sets no cookies, loads nothing from other sites and counts no visits.</p>
+      <details class="privacy-details">
+        <summary>Technical &amp; permission details</summary>
+        <ul>
+          <li><strong>Updates &amp; webhooks:</strong> Released builds check a signed Sparkle update feed automatically (toggleable under Settings → General → Automatic) without sending user data or history. Optional Discord channel or thread webhooks are stored only in your macOS login keychain, with ULB provenance stripped from uploaded PNG/JPEG images.</li>
+          <li><strong>Extension permissions:</strong> Static content scripts run on the seven named sites (plus X's embedding service for streamed video files) and refresh open tabs on those sites when the extension updates. On-demand capture uses <code>activeTab</code> when invoking <code>Control-Shift-L</code> / <code>Alt-Shift-S</code> or Save image behind link, inspects only what is under the pointer or selection, and sends nothing until you choose a reaction. The extension declares <code>"incognito": "not_allowed"</code>. Count Posts Seen is off by default (and never runs on Discord). Note Where Copies Come From is off by default, excludes Discord Direct Messages, and sends only the page's address, title, and time—never what you copied.</li>
+          <li><strong>Pro index &amp; licensing:</strong> The local SQLite FTS5 cache (<code>enrichment.sqlite</code>) stays outside your store folder in macOS Caches. Opt-in readable link and GitHub README fetching (<code>link_markdown</code>) enforces HTTPS-only redirects and blocks private network addresses. Pro licenses verify 100% offline via a signed Ed25519 key.</li>
+        </ul>
+      </details>
+      <p class="aside">This page sets no cookies, loads nothing from other sites, and counts no visits.</p>
     </section>
 
     <section id="install" aria-labelledby="install-heading">
@@ -389,8 +397,8 @@
   </main>
 
   <footer class="footer">
-    <p>Universal Like Button <span data-release-text="version"></span></p>
-    <p>Icons from <a href="https://tabler.io/icons">Tabler</a> and animal pictures from <a href="https://github.com/microsoft/fluentui-emoji">Fluent UI Emoji</a>, MIT licences. <a data-release-link="sourceAddress" hidden>Source</a></p>
+    <p>Universal Like Button <span data-release-text="version"></span> · Published by <a href="https://memorysynchub.com/apps/universal-like-button">Memory Sync Hub LLC</a> (<a href="https://memorysynchub.com/privacy">Privacy</a> · <a href="https://memorysynchub.com/terms">Terms</a> · <a href="https://memorysynchub.com/support">Support</a>)</p>
+    <p>Icons from <a href="https://tabler.io/icons">Tabler</a> and animal pictures from <a href="https://github.com/microsoft/fluentui-emoji">Fluent UI Emoji</a>, MIT licenses. <a data-release-link="sourceAddress" hidden>Source</a></p>
   </footer>
 
   <p id="notice" class="notice" role="status" aria-live="polite"></p>
