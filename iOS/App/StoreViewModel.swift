@@ -13,6 +13,7 @@ final class StoreViewModel {
     private(set) var isUbiquitous = false
     private(set) var reactions: [Reaction] = []
     private(set) var reactionCounts: [ReactionID: Int] = [:]
+    private(set) var totalItemCount = 0
     private(set) var snapshot: StoreSnapshot?
     private(set) var isLoading = false
     private(set) var statusMessage: String?
@@ -22,6 +23,10 @@ final class StoreViewModel {
     var searchText = ""
 
     private var refreshTask: Task<Void, Never>?
+
+    var buttonReactions: [Reaction] {
+        StoreBookmark.buttonReactions(from: reactions)
+    }
 
     var filteredItems: [Item] {
         guard let snapshot else { return [] }
@@ -35,8 +40,11 @@ final class StoreViewModel {
         return QueryService().items(matching: query, in: snapshot)
     }
 
-    var totalItemCount: Int {
-        snapshot?.items.count ?? 0
+    nonisolated static func listedItemCount(in snapshot: StoreSnapshot) -> Int {
+        let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
+        return ExternalReaction.withoutFiledRecords(snapshot.items) {
+            externalIDs.contains($0.reactionIdentifier)
+        }.count
     }
 
     func reaction(for identifier: ReactionID) -> Reaction? {
@@ -63,6 +71,7 @@ final class StoreViewModel {
                             isUbiquitous: resolved.isUbiquitous,
                             reactions: snapshot.reactions,
                             counts: counts,
+                            totalItemCount: StoreViewModel.listedItemCount(in: snapshot),
                             snapshot: snapshot
                         )
                     })
@@ -80,6 +89,7 @@ final class StoreViewModel {
                 isUbiquitous = value.isUbiquitous
                 reactions = value.reactions
                 reactionCounts = value.counts
+                totalItemCount = value.totalItemCount
                 snapshot = value.snapshot
                 if let selected = selectedReactionID,
                    !value.reactions.contains(where: { $0.id == selected })
@@ -197,6 +207,7 @@ final class StoreViewModel {
         let isUbiquitous: Bool
         let reactions: [Reaction]
         let counts: [ReactionID: Int]
+        let totalItemCount: Int
         let snapshot: StoreSnapshot
     }
 }

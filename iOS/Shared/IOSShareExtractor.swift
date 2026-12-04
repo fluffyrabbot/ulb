@@ -194,11 +194,16 @@ public enum IOSShareExtractor: Sendable {
                     switch outcome {
                     case .loaded(let url):
                         if url.isFileURL {
-                            if let staged = stageLocalFile(url, into: stagingDirectory, remainingBytes: budget.remainingBytes) {
+                            switch stageLocalFile(url, into: stagingDirectory, remainingBytes: budget.remainingBytes) {
+                            case .loaded(let staged):
                                 usedStaging = true
                                 budget.consume(staged.byteCount)
                                 stagedFiles.append(staged.url)
-                            } else {
+                            case .tooLarge:
+                                budget.reject(.payloadTooLarge)
+                            case .timedOut:
+                                budget.reject(.providerTimedOut)
+                            case .unavailable:
                                 budget.reject(.fileUnreadable)
                             }
                         } else if WebURL(url) != nil, !urls.contains(url) {
@@ -234,15 +239,10 @@ public enum IOSShareExtractor: Sendable {
                     continue
                 }
 
-                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                    || provider.hasItemConformingToTypeIdentifier(UTType.item.identifier)
-                {
-                    let typeIdentifier = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                        ? UTType.fileURL.identifier
-                        : UTType.item.identifier
+                if provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
                     let outcome = await stageFile(
                         from: provider,
-                        typeIdentifier: typeIdentifier,
+                        typeIdentifier: UTType.item.identifier,
                         into: stagingDirectory,
                         remainingBytes: budget.remainingBytes,
                         timeout: providerLoadTimeout
@@ -518,11 +518,7 @@ public enum IOSShareExtractor: Sendable {
                     resume(.unavailable)
                     return
                 }
-                if let staged = stageLocalFile(url, into: stagingDirectory, remainingBytes: remainingBytes) {
-                    resume(.loaded(staged))
-                } else {
-                    resume(.tooLarge)
-                }
+                resume(stageLocalFile(url, into: stagingDirectory, remainingBytes: remainingBytes))
             }
         }
     }
@@ -531,8 +527,9 @@ public enum IOSShareExtractor: Sendable {
         _ sourceURL: URL,
         into stagingDirectory: URL?,
         remainingBytes: Int
-    ) -> StagedFile? {
-        guard let stagingDirectory, remainingBytes > 0, sourceURL.isFileURL else { return nil }
+    ) -> LoadOutcome<StagedFile> {
+        guard remainingBytes > 0 else { return .tooLarge }
+        guard let stagingDirectory, sourceURL.isFileURL else { return .unavailable }
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         defer {
             if accessed {
@@ -542,21 +539,21 @@ public enum IOSShareExtractor: Sendable {
         let standardizedSource = sourceURL.standardizedFileURL
         guard !standardizedSource.pathComponents.contains(".."),
               !standardizedSource.pathComponents.contains(".")
-        else { return nil }
+        else { return .unavailable }
 
         let sourceDescriptor = standardizedSource.withUnsafeFileSystemRepresentation { pathPtr -> Int32 in
             guard let pathPtr else { return -1 }
             return Darwin.open(pathPtr, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         }
-        guard sourceDescriptor >= 0 else { return nil }
+        guard sourceDescriptor >= 0 else { return .unavailable }
         defer { Darwin.close(sourceDescriptor) }
 
         var info = stat()
         guard fstat(sourceDescriptor, &info) == 0,
               (info.st_mode & S_IFMT) == S_IFREG,
-              info.st_size >= 0,
-              info.st_size <= Int64(remainingBytes)
-        else { return nil }
+              info.st_size >= 0
+        else { return .unavailable }
+        guard info.st_size <= Int64(remainingBytes) else { return .tooLarge }
 
         let rawName = standardizedSource.lastPathComponent
         let sanitizedName = rawName
@@ -571,7 +568,7 @@ public enum IOSShareExtractor: Sendable {
             guard let pathPtr else { return -1 }
             return Darwin.open(pathPtr, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         }
-        guard destinationDescriptor >= 0 else { return nil }
+        guard destinationDescriptor >= 0 else { return .unavailable }
 
         var succeeded = false
         defer {
@@ -593,7 +590,8 @@ public enum IOSShareExtractor: Sendable {
                 }
             }
             if bytesRead == 0 { break }
-            guard bytesRead > 0, totalWritten + bytesRead <= remainingBytes else { return nil }
+            guard bytesRead > 0 else { return .unavailable }
+            guard totalWritten + bytesRead <= remainingBytes else { return .tooLarge }
 
             var offset = 0
             while offset < bytesRead {
@@ -605,13 +603,13 @@ public enum IOSShareExtractor: Sendable {
                         return count
                     }
                 }
-                guard wrote > 0 else { return nil }
+                guard wrote > 0 else { return .unavailable }
                 offset += wrote
             }
             totalWritten += bytesRead
         }
         succeeded = true
-        return StagedFile(url: destinationURL, byteCount: totalWritten)
+        return .loaded(StagedFile(url: destinationURL, byteCount: totalWritten))
     }
 
     private static func makeStagingDirectory() -> URL? {
@@ -633,27 +631,33 @@ public enum IOSShareExtractor: Sendable {
     }
 
     private final class ResumeGate<Value: Sendable>: @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock<CheckedContinuation<LoadOutcome<Value>, Never>?>(initialState: nil)
-        private let completed = OSAllocatedUnfairLock<LoadOutcome<Value>?>(initialState: nil)
+        private struct State {
+            var continuation: CheckedContinuation<LoadOutcome<Value>, Never>?
+            var outcome: LoadOutcome<Value>?
+        }
+
+        private let state = OSAllocatedUnfairLock(initialState: State())
 
         func install(_ continuation: CheckedContinuation<LoadOutcome<Value>, Never>) {
-            let pending = completed.withLock { $0 }
-            if let pending {
-                continuation.resume(returning: pending)
-                return
+            let immediateOutcome = state.withLock { current -> LoadOutcome<Value>? in
+                if let outcome = current.outcome {
+                    return outcome
+                }
+                current.continuation = continuation
+                return nil
             }
-            lock.withLock { $0 = continuation }
+            if let immediateOutcome {
+                continuation.resume(returning: immediateOutcome)
+            }
         }
 
         func finish(_ outcome: LoadOutcome<Value>) {
-            let continuation = completed.withLock { existing -> CheckedContinuation<LoadOutcome<Value>, Never>? in
-                guard existing == nil else { return nil }
-                existing = outcome
-                return lock.withLock { current in
-                    let stored = current
-                    current = nil
-                    return stored
-                }
+            let continuation = state.withLock { current -> CheckedContinuation<LoadOutcome<Value>, Never>? in
+                guard current.outcome == nil else { return nil }
+                current.outcome = outcome
+                let stored = current.continuation
+                current.continuation = nil
+                return stored
             }
             continuation?.resume(returning: outcome)
         }

@@ -100,6 +100,51 @@ final class IOSShareAndBookmarkTests: XCTestCase {
         XCTAssertTrue(batch.payloads.isEmpty)
         XCTAssertEqual(batch.rejectedCount, 1)
         XCTAssertEqual(batch.firstRejection, .fileUnreadable)
+
+        let fileProvider = NSItemProvider()
+        fileProvider.registerFileRepresentation(
+            forTypeIdentifier: UTType.data.identifier,
+            fileOptions: [],
+            visibility: .all
+        ) { completion in
+            completion(link, false, nil)
+            return nil
+        }
+        let fileItem = NSExtensionItem()
+        fileItem.attachments = [fileProvider]
+        let fileBatch = await IOSShareExtractor.extract(from: [fileItem])
+        defer { fileBatch.cleanup() }
+        XCTAssertTrue(fileBatch.payloads.isEmpty)
+        XCTAssertEqual(fileBatch.rejectedCount, 1)
+        XCTAssertEqual(fileBatch.firstRejection, .fileUnreadable)
+    }
+
+    func testButtonReactionsExcludeExternalFoldersAndListedCountMatchesQueryService() throws {
+        let storeDir = temporaryDirectory.appending(path: "FilteredStore", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        let store = ItemStore(rootDirectory: storeDir)
+        let reactions = try store.prepareReactions()
+        let buttonReaction = try XCTUnwrap(reactions.first)
+        let postURL = try XCTUnwrap(URL(string: "https://x.com/ada/status/999"))
+
+        let subject = try XCTUnwrap(ExternalReaction.likeOnX.subject(at: postURL))
+        let recorded = try store.record(.likeOnX, givenTo: subject, title: "Post", pageURL: postURL)
+        let externalItem = try XCTUnwrap(recorded.first)
+        _ = try store.copy(externalItem, to: buttonReaction.id)
+
+        let snapshot = store.snapshot(preparing: false)
+        let buttonOnly = StoreBookmark.buttonReactions(from: snapshot.reactions)
+        XCTAssertFalse(buttonOnly.isEmpty)
+        XCTAssertTrue(buttonOnly.allSatisfy { !$0.isExternal })
+
+        let externalOnly = snapshot.reactions.filter(\.isExternal)
+        XCTAssertFalse(externalOnly.isEmpty)
+        XCTAssertEqual(StoreBookmark.buttonReactions(from: externalOnly), externalOnly)
+
+        let queriedAll = QueryService().items(matching: ItemQuery(), in: snapshot)
+        XCTAssertEqual(snapshot.items.count, 2)
+        XCTAssertEqual(queriedAll.count, 1)
+        XCTAssertEqual(StoreViewModel.listedItemCount(in: snapshot), queriedAll.count)
     }
 
     func testSafariWebExtensionBridgeSavesToExplicitIOSStore() async throws {

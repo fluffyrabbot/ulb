@@ -38,7 +38,7 @@ struct StoreBrowserView: View {
                     } label: {
                         Label("Save Item", systemImage: "plus")
                     }
-                    .disabled(model.reactions.isEmpty)
+                    .disabled(model.buttonReactions.isEmpty)
                 }
             }
             .fileImporter(
@@ -51,8 +51,9 @@ struct StoreBrowserView: View {
                 }
             }
             .sheet(isPresented: $showingQuickSave) {
-                QuickSaveSheet(reactions: model.reactions) { input, title, reaction in
-                    await model.saveQuickCapture(input: input, title: title, to: reaction)
+                QuickSaveSheet(reactions: model.buttonReactions) { input, title, reaction in
+                    let ok = await model.saveQuickCapture(input: input, title: title, to: reaction)
+                    return ok ? nil : (model.errorMessage ?? "Could not save item.")
                 }
             }
             .sheet(isPresented: $showingSetupSheet) {
@@ -299,12 +300,13 @@ private struct ItemRow: View {
 
 private struct QuickSaveSheet: View {
     let reactions: [Reaction]
-    let onSave: (String, String?, Reaction) async -> Bool
+    let onSave: (String, String?, Reaction) async -> String?
 
     @State private var input = ""
     @State private var title = ""
     @State private var selectedID: ReactionID?
     @State private var isSaving = false
+    @State private var errorMessage: String?
     @Environment(\.dismiss) private var dismiss
 
     private var selectedReaction: Reaction? {
@@ -314,6 +316,13 @@ private struct QuickSaveSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
                 Section("Content") {
                     TextField("URL or text", text: $input, axis: .vertical)
                         .lineLimit(2...6)
@@ -345,10 +354,15 @@ private struct QuickSaveSheet: View {
                     Button("Save") {
                         guard let reaction = selectedReaction else { return }
                         isSaving = true
+                        errorMessage = nil
                         Task {
-                            let ok = await onSave(input, title, reaction)
+                            let failure = await onSave(input, title, reaction)
                             isSaving = false
-                            if ok { dismiss() }
+                            if let failure {
+                                errorMessage = failure
+                            } else {
+                                dismiss()
+                            }
                         }
                     }
                     .disabled(isSaving || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedReaction == nil)

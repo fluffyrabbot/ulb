@@ -191,7 +191,7 @@ private struct ShareSheetView: View {
         let storeMetaTask = Task.detached(priority: .userInitiated) { () -> Result<(String, [Reaction]), Error> in
             do {
                 return try .success(StoreBookmark.withStore { store, resolved in
-                    let reactions = try store.prepareReactions()
+                    let reactions = StoreBookmark.buttonReactions(from: try store.prepareReactions())
                     return (resolved.displayName, reactions)
                 })
             } catch {

@@ -49,6 +49,13 @@ public enum StoreBookmark: Sendable {
         return container.appending(path: "settings.json")
     }
 
+    /// Returns the user's button reactions for manual saving, excluding read-only external-reaction
+    /// folders unless the store contains only external reactions.
+    public static func buttonReactions(from reactions: [Reaction]) -> [Reaction] {
+        let own = reactions.filter { !$0.isExternal }
+        return own.isEmpty ? reactions : own
+    }
+
     /// Saves a security-scoped bookmark for a folder picked through the iOS document picker.
     public static func saveSelection(
         _ folderURL: URL,
