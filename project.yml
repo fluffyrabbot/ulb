@@ -29,8 +29,8 @@ targets:
       path: Application/Info.plist
       properties:
         CFBundleDisplayName: Universal Like Button
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         # The addresses the application answers: a link offers it a set of reactions
         # (`ReactionSet.applicationScheme`).
         CFBundleURLTypes:
@@ -90,8 +90,8 @@ targets:
       path: Application/SafariExtension/Info.plist
       properties:
         CFBundleDisplayName: Universal Like Button for Safari
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         ULBSafariAppGroup: "$(TeamIdentifierPrefix)com.memorysynchub.ulb"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension

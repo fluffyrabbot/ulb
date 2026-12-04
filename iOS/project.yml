@@ -28,8 +28,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Universal Like Button
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
         UIApplicationSceneManifest:
@@ -51,6 +51,7 @@ targets:
         PRODUCT_MODULE_NAME: UniversalLikeButtoniOS
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: Shared/iOSAppGroup.entitlements
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
         DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
@@ -70,8 +71,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Save to Like Button
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -90,6 +91,7 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        CODE_SIGN_ENTITLEMENTS: Shared/iOSAppGroup.entitlements
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
         DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
@@ -106,8 +108,8 @@ targets:
       path: SafariExtension/Info.plist
       properties:
         CFBundleDisplayName: Universal Like Button for Safari
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
@@ -118,6 +120,7 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        CODE_SIGN_ENTITLEMENTS: Shared/iOSAppGroup.entitlements
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "$(APPLE_SIGNING_IDENTITY:default=-)"
         DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"

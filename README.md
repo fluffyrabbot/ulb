@@ -13,8 +13,8 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
 ## Capabilities
 
 - **Desktop drag-and-drop and clipboard capture:** Drop content onto up to nine reactions on the floating button (horizontal row or vertical column), press `⌃⌥⌘L` to save the clipboard under the first reaction, or use **Save Clipboard As** from the menu bar item.
-- **Folder-first storage:** Each reaction is a plain folder (`❤️ Love/<timestamp> <title>.<ext>`), links are `.webloc` on macOS (`.url` on Linux and Windows), text captures are `.txt`, and saved PNG/JPEG images also carry lossless embedded provenance chunks (`iTXt`/`COM`) so origin metadata survives cloud drives that strip extended attributes. Creating, renaming, or moving files and folders in Finder updates History automatically.
-- **Search, grouping, and keyboard Review:** Browse items in a responsive thumbnail grid or sortable list; group by sitting (30-minute session), day, week, month, site, or source application; press `Space` for Quick Look; or press `⌘R` for full-size Review triage (`1`–`9` to move or copy into a reaction, `Delete` to move to Trash, `⌘Z` to undo moves and restore from Trash).
+- **Folder-first storage:** Each reaction is a plain folder (`❤️ Love/<timestamp> <title>.<ext>`), links are `.webloc` on macOS (`.url` on Linux and Windows), text captures are `.txt`, and saved PNG/JPEG images also carry lossless embedded provenance chunks (`iTXt`/`COM`) so origin metadata survives cloud drives that strip extended attributes. Content-identical copies across reaction folders can share disk blocks transparently via copy-on-write cloning (`clonefile` on APFS, `FICLONE` on Linux) while remaining independent files (`share-storage`). Creating, renaming, or moving files and folders in Finder updates History automatically.
+- **Search, grouping, subject stacking, and keyboard Review:** Browse items in a responsive thumbnail grid or sortable list; multiple files saved for the same post or identical content stack into a single cell; group by sitting (30-minute session), day, week, month, site, or source application; press `Space` for Quick Look; or press `⌘R` for full-size Review triage (`↑`/`↓` to step through files in a stack, `1`–`9` to move or copy into a reaction, `Delete` to move to Trash, `⌘Z` to undo moves and restore from Trash).
 - **Seven-site reaction archival:** Records reactions given with each site's own controls into dedicated external-reaction folders under *Given Elsewhere*, archiving media copies where available so deleted posts or closed accounts do not lose your copy:
 
   | Site | Recorded gestures | Folder | Stored representation |
@@ -92,7 +92,7 @@ On Linux, install from a release archive (requires no Swift runtime) or build `l
 
 ```sh
 mkdir -p "$HOME/.local/lib"
-tar -xzf universal-like-button-0.1.0-linux-x86_64.tar.gz -C "$HOME/.local/lib"
+tar -xzf universal-like-button-0.2.0-linux-x86_64.tar.gz -C "$HOME/.local/lib"
 "$HOME/.local/lib/universal-like-button/like-button-host" install
 ```
 
@@ -125,6 +125,9 @@ On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Conte
 # Drain any deferred background media upgrades (runs automatically in the macOS app):
 like-button-host drain-media
 
+# Share disk blocks across content-identical copies on APFS / Btrfs / XFS (keeps separate files):
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" share-storage
+
 # Register the read-only local MCP server with Claude Code:
 claude mcp add universal-like-button -- \
   "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp
@@ -148,12 +151,13 @@ When a build supplies a semantic index, `items` with `sort: "relevance"` combine
 | `Sources/CLinuxFileSystem` | Minimal C shim exposing Linux `renameat2` (`RENAME_NOREPLACE`). |
 | `Sources/CWindowsSystem` | Minimal C shim for `LikeButtonCore` on Windows: NTFS alternate data streams, non-replacing rename, `LockFileEx`, file identity, and Recycle Bin (`IFileOperation`), rejecting reparse points. |
 | `Sources/CWindowsHost` | Windows C shim scoped strictly to `SafeFetch` and `LikeButtonHost`: per-user registry manifest keys (`advapi32`), parent browser executable lookup, and `GetAddrInfoW` DNS resolution (`ws2_32`). |
-| `Sources/LikeButtonHost` | Native Messaging v2 protocol, `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `export`, and `ModelContextServer` (`serve-mcp`). |
-| `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
+| `Sources/LikeButtonHost` | Native Messaging v2 protocol, Safari App Group socket bridge (`SafariBridgeServer`/`SafariBridgeClient`), `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `export`, `share-storage`, and `ModelContextServer` (`serve-mcp`). |
+| `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `share-storage`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
 | `Sources/LikeButtonPageAssets` | Build-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` (excluded from runtime app/host binaries). |
 | `Sources/LikeButtonPageAssetsCommand` | `like-button-page-assets` CLI entry point. |
 | `Sources/LikeButtonMacOS` | macOS menu bar app, floating `ReactionPanel`, `HistoryWindow`, `Review` triage, `SettingsWindow`, `GettingStartedWindow`, `ReactionPicker`, in-process store switching, and `FSEventStream` watcher. |
-| `Application` | Xcode application target entry point wiring `SparkleUpdateDriver`, `Info.plist`, and `AppIcon`. |
+| `Application` | Xcode macOS application target entry point wiring `SparkleUpdateDriver`, `Info.plist`, `AppIcon`, and the bundled sandboxed `UniversalLikeButtonSafariExtension`. |
+| `iOS` | XcodeGen iOS 17 companion app (`UniversalLikeButtoniOS`), Share Extension (`UniversalLikeButtoniOSShareExtension`), Safari Web Extension (`UniversalLikeButtoniOSSafariExtension`), shared App Group entitlements, and iOS unit tests (`UniversalLikeButtoniOSTests`). |
 | `BrowserExtension` | Chromium Manifest V3 extension: service worker, pooled native host client, context menus, unified pointer capture bar (`captureDetectors.js` + `captureBar.js`), X syndication resolver, and seven-site reaction watchers. |
 | `docs` | Dependency-free interactive product demo and documentation site served directly from `docs/`. |
 | `Scripts` | Packaging, code-signing, appcast, icon/label import, and platform verification scripts (`verify-macos.sh`, `verify-linux.sh`, `verify-windows.ps1`). |
@@ -164,7 +168,7 @@ When a build supplies a semantic index, `items` with `sort: "relevance"` combine
 Source files carry explicit `SPDX-License-Identifier` headers matching the directory split below (see [SECURITY.md](SECURITY.md) for security reporting):
 
 - **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/SafeFetch/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `Scripts/`, `Package.swift`, `project.yml`, `package.json`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
-- **`GPL-3.0-only`** ([`LICENSE`](LICENSE)) covers `Sources/LikeButtonMacOS/` and `Application/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor licensing terms and [Application/LICENSES.txt](Application/LICENSES.txt) for bundled third-party notices.
+- **`GPL-3.0-only`** ([`LICENSE`](LICENSE)) covers `Sources/LikeButtonMacOS/`, `Application/`, and `iOS/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor licensing terms and [Application/LICENSES.txt](Application/LICENSES.txt) for bundled third-party notices.
 
 **Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.
 Redistributed forks or modified builds must rename themselves and use a distinct bundle identifier and app icon.
