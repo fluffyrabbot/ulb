@@ -32,8 +32,10 @@ import {
   isValidPublicEdKey,
   parseProjectMetadata,
   readBuiltAppMetadata,
+  readBuiltSafariExtensionMetadata,
   readLicenseKeySetting,
   readProjectMetadata,
+  readSafariExtensionProductName,
   readStoreExtensionIdentifier,
 } from "./lib/projectMetadata.mjs";
 import { packagePath, parsePackagingOptions } from "./package-extension.mjs";
@@ -570,6 +572,11 @@ export async function packageMacOS(options = {}) {
     assert.ok(await exists(requiredPath), `Expected built app asset missing: ${requiredPath}`);
   }
   const built = await readBuiltAppMetadata(appPath, metadata);
+  const safariExtensionName = await readSafariExtensionProductName(repoDir);
+  if (safariExtensionName) {
+    assertFileName(safariExtensionName);
+    await readBuiltSafariExtensionMetadata(appPath, safariExtensionName, metadata);
+  }
   const builtLicensePublicKey = await optionalPlistStringValue(
     path.join(appPath, "Contents", "Info.plist"),
     "ULBLicensePublicKey",

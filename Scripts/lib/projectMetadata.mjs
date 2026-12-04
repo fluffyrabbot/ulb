@@ -22,6 +22,18 @@ export function parseProjectSetting(projectYamlText, key) {
   return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
 }
 
+/** Reads every raw scalar value declared for `key` across `projectYamlText`. */
+export function parseAllProjectSettings(projectYamlText, key) {
+  const pattern = new RegExp(`^[ \\t]*${key}:[ \\t]*${YAML_SCALAR_VALUE}`, "gm");
+  const values = [];
+  let match;
+  while ((match = pattern.exec(projectYamlText)) !== null) {
+    const value = (match[1] ?? match[2] ?? match[3])?.trim();
+    if (value !== undefined) values.push(value);
+  }
+  return values;
+}
+
 /** Returns `true` when `projectYamlText` declares a build setting or property named `key`. */
 export function hasProjectSetting(projectYamlText, key) {
   return new RegExp(`^[ \\t]*${key}:[ \\t]*(?:#.*)?$|^[ \\t]*${key}:[ \\t]*${YAML_SCALAR_VALUE}`, "m").test(
@@ -31,19 +43,32 @@ export function hasProjectSetting(projectYamlText, key) {
 
 /**
  * Parses version, build, minimum macOS version, product name, bundle ID, and the Sparkle
- * public key (`SPARKLE_PUBLIC_ED_KEY`) from `project.yml`.
+ * public key (`SPARKLE_PUBLIC_ED_KEY`) from `project.yml`, verifying that all targets in
+ * `project.yml` agree on version and build number.
  */
 export function parseProjectMetadata(projectYamlText) {
   const valueOf = (key) => parseProjectSetting(projectYamlText, key);
-  const version = valueOf("CFBundleShortVersionString");
-  const build = valueOf("CFBundleVersion");
+  const versions = parseAllProjectSettings(projectYamlText, "CFBundleShortVersionString");
+  const builds = parseAllProjectSettings(projectYamlText, "CFBundleVersion");
+  const version = versions[0];
+  const build = builds[0];
   const minimumSystemVersion = valueOf(String.raw`deploymentTarget:[ \t]*\r?\n[ \t]*macOS`);
   const productName = valueOf("PRODUCT_NAME");
   const bundleIdentifier = valueOf("PRODUCT_BUNDLE_IDENTIFIER");
   const sparklePublicEdKey = valueOf("SPARKLE_PUBLIC_ED_KEY");
 
   assert.ok(version, "Could not read CFBundleShortVersionString from project.yml");
+  assert.equal(
+    new Set(versions).size,
+    1,
+    `CFBundleShortVersionString differs across targets in project.yml (${versions.join(", ")})`,
+  );
   assert.ok(build, "Could not read CFBundleVersion from project.yml");
+  assert.equal(
+    new Set(builds).size,
+    1,
+    `CFBundleVersion differs across targets in project.yml (${builds.join(", ")})`,
+  );
   assert.ok(minimumSystemVersion, "Could not read deploymentTarget.macOS from project.yml");
   assert.ok(productName, "Could not read PRODUCT_NAME from project.yml");
   assert.ok(bundleIdentifier, "Could not read PRODUCT_BUNDLE_IDENTIFIER from project.yml");
@@ -53,6 +78,39 @@ export function parseProjectMetadata(projectYamlText) {
   );
 
   return { version, build, minimumSystemVersion, productName, bundleIdentifier, sparklePublicEdKey };
+}
+
+/**
+ * Returns the `PRODUCT_NAME` of an embedded macOS Safari Web Extension target declared in
+ * `projectYamlText`, or `null` when the project defines no Safari Web Extension target.
+ */
+export function parseSafariExtensionProductName(projectYamlText) {
+  const marker = /^[ \t]*NSExtensionPointIdentifier:[ \t]*["']?com\.apple\.Safari\.web-extension["']?[ \t]*(?:#.*)?$/m.exec(
+    projectYamlText,
+  );
+  if (!marker) return null;
+  const boundaryPattern = /^[ ]{0,2}[^\s#][^:\r\n]*:[ \t]*(?:#.*)?$/gm;
+  let start = 0;
+  let end = projectYamlText.length;
+  let match;
+  while ((match = boundaryPattern.exec(projectYamlText)) !== null) {
+    if (match.index < marker.index) {
+      start = match.index;
+    } else if (match.index > marker.index) {
+      end = match.index;
+      break;
+    }
+  }
+  const section = projectYamlText.slice(start, end);
+  const name = parseProjectSetting(section, "PRODUCT_NAME");
+  assert.ok(name, "Could not read PRODUCT_NAME for Safari Web Extension target in project.yml");
+  return name;
+}
+
+/** Reads the Safari Web Extension `PRODUCT_NAME` from `project.yml`, or `null` when absent. */
+export async function readSafariExtensionProductName(repositoryDirectory = REPOSITORY_DIRECTORY) {
+  const projectYaml = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
+  return parseSafariExtensionProductName(projectYaml);
 }
 
 /** Reads and parses `project.yml` metadata from `repositoryDirectory`. */
@@ -78,6 +136,31 @@ export async function readBuiltAppMetadata(appPath, projectMetadata) {
   const mismatches = entries.filter(([field, , value]) => value !== projectMetadata[field]);
   assert.ok(mismatches.length === 0,
     `Built application's Info.plist disagrees with project.yml for ${mismatches.map(([, key]) => key).join(", ")}; rebuild the application`);
+  return Object.fromEntries(entries.map(([field, , value]) => [field, value]));
+}
+
+/** Verifies an embedded Safari Web Extension bundle exists and matches `projectMetadata` version/build. */
+export async function readBuiltSafariExtensionMetadata(appPath, safariExtensionName, projectMetadata) {
+  const appexPath = path.join(appPath, "Contents", "PlugIns", `${safariExtensionName}.appex`);
+  const plist = path.join(appexPath, "Contents", "Info.plist");
+  const fields = [
+    ["version", "CFBundleShortVersionString"],
+    ["build", "CFBundleVersion"],
+  ];
+  let entries;
+  try {
+    entries = await Promise.all(fields.map(async ([field, key]) => {
+      const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plist]);
+      return [field, key, stdout.trim()];
+    }));
+  } catch {
+    throw new Error(`Expected embedded Safari Web Extension Info.plist missing or unreadable: ${plist}`);
+  }
+  const mismatches = entries.filter(([field, , value]) => value !== projectMetadata[field]);
+  assert.ok(
+    mismatches.length === 0,
+    `Embedded Safari extension's Info.plist disagrees with project.yml for ${mismatches.map(([, key]) => key).join(", ")}; rebuild the application`,
+  );
   return Object.fromEntries(entries.map(([field, , value]) => [field, value]));
 }
 

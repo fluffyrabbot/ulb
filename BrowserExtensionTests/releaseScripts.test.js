@@ -13,6 +13,8 @@ import {
   REPOSITORY_DIRECTORY,
   isValidExtensionIdentifier,
   isValidPublicEdKey,
+  parseAllProjectSettings,
+  parseSafariExtensionProductName,
   parseStoreExtensionIdentifier,
   readLicenseKeySetting,
   readProjectMetadata,
@@ -179,6 +181,7 @@ async function releaseFixture(context) {
   const project = (await readFile(path.join(repositoryDirectory, "project.yml"), "utf8"))
     .replace(/^( *SPARKLE_PUBLIC_ED_KEY:).*$/m, `$1 "${publicKey}"`);
   const built = parseProjectMetadata(project);
+  const safariExtensionName = parseSafariExtensionProductName(project);
   const feed = "https://example.com/appcast.xml";
   const download = "https://example.com/release.dmg";
   const identity = "Developer ID Application: Test Fixture (TESTTEAM01)";
@@ -196,6 +199,19 @@ async function releaseFixture(context) {
 <plist version="1.0"><dict>${Object.entries(plist)
   .map(([key, value]) => `<key>${key}</key><string>${value}</string>`).join("")}</dict></plist>`);
   };
+  const writeSafariPlist = async ({ version = built.version, build = built.build } = {}) => {
+    if (!safariExtensionName) return;
+    const appex = path.join(app, "Contents", "PlugIns", `${safariExtensionName}.appex`);
+    await writeSyntheticMachO(path.join(appex, "Contents", "MacOS", safariExtensionName));
+    const plist = {
+      CFBundleExecutable: safariExtensionName,
+      CFBundleShortVersionString: version,
+      CFBundleVersion: build,
+    };
+    await writeFile(path.join(appex, "Contents", "Info.plist"), `<?xml version="1.0"?>
+<plist version="1.0"><dict>${Object.entries(plist)
+  .map(([key, value]) => `<key>${key}</key><string>${value}</string>`).join("")}</dict></plist>`);
+  };
   await mkdir(tools);
   await writeFile(path.join(directory, "project.yml"), project);
   await writeSyntheticMachO(path.join(app, "Contents", "MacOS", built.productName));
@@ -204,6 +220,7 @@ async function releaseFixture(context) {
     else await mkdir(target, { recursive: true });
   }
   await writePlist();
+  await writeSafariPlist();
   const archiveBytes = Buffer.from("original disk image");
   await writeFile(archive, archiveBytes);
   await writeFile(appcast, "original appcast");
@@ -280,7 +297,10 @@ exec "${process.execPath}" "${commands}" "${tool}" "$@"
     "--feed-url", feed, "--download-url", download, "--appcast-output", appcast,
     "--ed-key-file", key, "--account", "unused-fixture-account",
   ], env);
-  return { directory, app, archive, appcast, built, download, run, packageRelease, writePlist, wrongKeyFile, archiveBytes, signingKey };
+  return {
+    directory, app, archive, appcast, built, download, run, packageRelease,
+    writePlist, writeSafariPlist, wrongKeyFile, archiveBytes, signingKey,
+  };
 }
 
 test("a release verifies the Sparkle signature over the final stapled DMG", { skip: releaseToolingSkip }, async (context) => {
@@ -312,6 +332,69 @@ test("release packaging rejects a stale prebuilt plist version and build", { ski
   const fixture = await releaseFixture(context);
   await fixture.writePlist({ version: "999.99.0", build: "999" });
   await assert.rejects(fixture.packageRelease(), /Info\.plist disagrees with project\.yml for CFBundleShortVersionString, CFBundleVersion/);
+});
+
+test("release packaging rejects a stale or missing embedded Safari extension", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  await fixture.writeSafariPlist({ version: "999.99.0", build: "999" });
+  await assert.rejects(
+    fixture.packageRelease(),
+    /Embedded Safari extension's Info\.plist disagrees with project\.yml for CFBundleShortVersionString, CFBundleVersion/,
+  );
+
+  await rm(path.join(fixture.app, "Contents", "PlugIns"), { recursive: true, force: true });
+  await assert.rejects(
+    fixture.packageRelease(),
+    /Expected embedded Safari Web Extension Info\.plist missing or unreadable/,
+  );
+});
+
+test("macOS, iOS, release metadata, and BuildVersion.fallback stay in version and build lockstep", async () => {
+  const macProject = await readFile(path.join(repositoryDirectory, "project.yml"), "utf8");
+  const iosProject = await readFile(path.join(repositoryDirectory, "iOS", "project.yml"), "utf8");
+  const buildVersionSwift = await readFile(
+    path.join(repositoryDirectory, "Sources", "LikeButtonHost", "Commands", "BuildVersion.swift"),
+    "utf8",
+  );
+  const metadata = parseProjectMetadata(macProject);
+
+  assert.equal(parseSafariExtensionProductName(macProject), "Universal Like Button Safari Extension");
+  const reorderedSafariYaml = [
+    "targets:",
+    "  SafariExt:",
+    "    settings:",
+    "      base:",
+    "        PRODUCT_NAME: Reordered Safari Extension",
+    "    info:",
+    "      properties:",
+    "        NSExtension:",
+    "          NSExtensionPointIdentifier: com.apple.Safari.web-extension",
+    "schemes:",
+    "  App:",
+    "    PRODUCT_NAME: Should Not Match",
+    "",
+  ].join("\n");
+  assert.equal(parseSafariExtensionProductName(reorderedSafariYaml), "Reordered Safari Extension");
+  assert.throws(
+    () => parseProjectMetadata(macProject.replace(/CFBundleShortVersionString: "[^"]+"/, 'CFBundleShortVersionString: "9.9.9"')),
+    /CFBundleShortVersionString differs across targets/,
+  );
+  assert.throws(
+    () => parseProjectMetadata(macProject.replace(/CFBundleVersion: "[^"]+"/, 'CFBundleVersion: "999"')),
+    /CFBundleVersion differs across targets/,
+  );
+
+  const iosVersions = parseAllProjectSettings(iosProject, "CFBundleShortVersionString");
+  const iosBuilds = parseAllProjectSettings(iosProject, "CFBundleVersion");
+  assert.ok(iosVersions.length >= 3, "Expected all three iOS targets to declare CFBundleShortVersionString");
+  assert.ok(iosBuilds.length >= 3, "Expected all three iOS targets to declare CFBundleVersion");
+  assert.deepEqual([...new Set(iosVersions)], [metadata.version]);
+  assert.deepEqual([...new Set(iosBuilds)], [metadata.build]);
+
+  assert.equal(release.version, metadata.version);
+  const fallbackMatch = /package static let fallback = "([^"]+)"/.exec(buildVersionSwift);
+  assert.ok(fallbackMatch, "Could not find BuildVersion.fallback in BuildVersion.swift");
+  assert.equal(fallbackMatch[1], metadata.version);
 });
 
 test("mounted-app Gatekeeper failure preserves the previously published DMG and appcast", { skip: releaseToolingSkip }, async (context) => {
