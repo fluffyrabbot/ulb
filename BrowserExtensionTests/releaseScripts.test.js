@@ -271,6 +271,9 @@ switch (tool) {
     break;
   }
   case "codesign":
+    if (process.env.ULB_TEST_GET_TASK_ALLOW === "1" && args.includes("--entitlements")) {
+      console.log("<plist><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>");
+    }
     break;
   default:
     process.exit(2);
@@ -403,6 +406,16 @@ test("mounted-app Gatekeeper failure preserves the previously published DMG and 
   assert.deepEqual(await readFile(fixture.archive), fixture.archiveBytes);
   assert.equal(await readFile(fixture.appcast, "utf8"), "original appcast");
   assert.ok((await readdir(fixture.directory)).every((name) => !name.startsWith(".ulb-")));
+});
+
+test("release packaging rejects forbidden com.apple.security.get-task-allow entitlement before notarizing", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  await assert.rejects(
+    fixture.packageRelease(undefined, { ULB_TEST_GET_TASK_ALLOW: "1" }),
+    /forbidden com\.apple\.security\.get-task-allow entitlement/,
+  );
+  assert.deepEqual(await readFile(fixture.archive), fixture.archiveBytes);
+  assert.equal(await readFile(fixture.appcast, "utf8"), "original appcast");
 });
 
 test("generateAppcast verifies explicit signatures and writes release notes", { skip: releaseToolingSkip }, async (context) => {
@@ -547,6 +560,7 @@ test("package-macos helpers parse project.yml, check a release's feed, build xco
   assert.ok(releaseArguments.includes("/tmp/custom-app/build"));
   assert.ok(releaseArguments.includes(`APPLE_SIGNING_IDENTITY=${releaseSigned.identity}`));
   assert.ok(releaseArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  assert.ok(releaseArguments.includes("CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO"));
   assert.ok(releaseArguments.includes("APPLE_TEAM_ID=TEAM123456"));
   assert.ok(releaseArguments.includes("APP_COPYRIGHT=© 2026 Example LLC"));
   assert.ok(releaseArguments.includes("SPARKLE_FEED_URL=https://example.com/ulb/appcast.xml"));
@@ -555,10 +569,12 @@ test("package-macos helpers parse project.yml, check a release's feed, build xco
   assert.ok(!releaseArguments.some((argument) => /^(CODE_SIGN_IDENTITY|DEVELOPMENT_TEAM)=/.test(argument)), "set for every target");
 
   const developmentArguments = buildXcodebuildArguments({
+    configuration: "Debug",
     signing: { identity: "FEDCBA9876543210FEDCBA9876543210FEDCBA98", timestamp: false },
   });
   assert.ok(developmentArguments.includes("APPLE_SIGNING_IDENTITY=FEDCBA9876543210FEDCBA9876543210FEDCBA98"));
   assert.ok(!developmentArguments.includes("OTHER_CODE_SIGN_FLAGS=--timestamp"));
+  assert.ok(!developmentArguments.includes("CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO"));
   assert.ok(!developmentArguments.some((argument) => argument.startsWith("APPLE_TEAM_ID=")));
   assert.ok(!developmentArguments.some((argument) => argument.startsWith("ULB_LICENSE_PUBLIC_KEY=")));
   assert.throws(() => buildXcodebuildArguments({ signing: { identity: "" } }), /never signed ad hoc/);

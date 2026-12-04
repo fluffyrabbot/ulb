@@ -4,6 +4,10 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+settings:
+  configs:
+    Release:
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: false
 packages:
   UniversalLikeButton:
     path: .

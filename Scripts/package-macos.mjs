@@ -119,6 +119,7 @@ export function buildXcodebuildArguments({
   buildArguments.push(`APPLE_SIGNING_IDENTITY=${signing.identity}`);
   if (signing.team) buildArguments.push(`APPLE_TEAM_ID=${signing.team}`);
   if (signing.timestamp) buildArguments.push("OTHER_CODE_SIGN_FLAGS=--timestamp");
+  if (configuration === "Release") buildArguments.push("CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO");
   if (copyright !== undefined && copyright !== null) buildArguments.push(`APP_COPYRIGHT=${copyright}`);
   if (feedUrl) buildArguments.push(`SPARKLE_FEED_URL=${feedUrl}`);
   if (licensePublicKey) buildArguments.push(`ULB_LICENSE_PUBLIC_KEY=${licensePublicKey}`);
@@ -410,6 +411,16 @@ async function signAppInsideOut(appPath, productName, signing) {
   }
   await execFileAsync("codesign", codesignArguments(signing, appPath));
   await execFileAsync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", appPath]);
+  if (signing.timestamp) {
+    const inspected = [appPath, ...targets.filter((target) => target.preserveEntitlements).map((target) => target.path)];
+    for (const targetPath of inspected) {
+      const { stdout } = await execFileAsync("codesign", ["-d", "--entitlements", "-", "--xml", targetPath]);
+      assert.ok(
+        !stdout.includes("com.apple.security.get-task-allow"),
+        `Release binary carries forbidden com.apple.security.get-task-allow entitlement: ${targetPath}; rebuild without --skip-build`,
+      );
+    }
+  }
 }
 
 /** Validates `--license-public-key` and the built `Info.plist`'s `ULBLicensePublicKey`. */
