@@ -189,4 +189,42 @@ import Testing
         #expect(try [first, second].map { try Data(contentsOf: store.fileURL(of: $0)) } == before)
         #expect(temporary.names(in: store.incomingDirectory).isEmpty)
     }
+
+    #if !os(Windows)
+    @Test func readOnlyDuplicateFilesShareStorageAndKeepTheirPermissions() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let first = try store.save(
+            Capture(content: .file(source(named: "readonly.bin", holding: Self.clip, in: temporary))),
+            reaction: like, method: .drop, date: date
+        )
+        let second = try store.save(
+            Capture(content: .file(source(named: "readonly.bin", holding: Self.clip, in: temporary))),
+            reaction: love, method: .drop, date: date.addingTimeInterval(60)
+        )
+        let files = [first, second].map(store.fileURL(of:))
+        for file in files {
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.nativePath)
+        }
+        let recordsBefore = try [first, second].map { try record(of: $0, in: store) }
+
+        let report = try store.shareStorageOfDuplicates()
+        #expect(try [first, second].map { try record(of: $0, in: store) } == recordsBefore)
+        #expect(try files.map { try Data(contentsOf: $0) } == [Self.clip, Self.clip])
+        for file in files {
+            let mode = try #require(FileManager.default.attributesOfItem(atPath: file.nativePath)[.posixPermissions] as? Int)
+            #expect(mode & 0o777 == 0o444)
+        }
+        guard report.isSupported else { return }
+        #expect(report.sharedFileCount == 1)
+        if let shared = try shareStorage(files[0], files[1]) { #expect(shared) }
+    }
+    #endif
+
+    @Test func reentrantLocalFileAccessDoesNotDeadlock() throws {
+        let result = try VerifiedPath.withLocalFileAccess {
+            try VerifiedPath.withLocalFileAccess { 42 }
+        }
+        #expect(result == 42)
+    }
 }

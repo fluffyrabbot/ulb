@@ -640,7 +640,7 @@ package enum VerifiedPath {
         let parent = try directory(destination.deletingLastPathComponent(), create: true)
         defer { close(parent) }
         if fclonefileat(input, parent, destination.lastPathComponent, 0) == 0 { return true }
-        if errno == EEXIST { throw systemError }
+        if errno == EEXIST || errno == EDEADLK { throw systemError }
         return false
         #else
         let output = try openFile(destination, flags: O_CREAT | O_EXCL | O_WRONLY)

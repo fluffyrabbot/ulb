@@ -112,6 +112,7 @@ public enum FileAvailability: Sendable {
 /// Retains a dedicated thread with materialization disabled for its entire lifetime.
 final class LocalFileWorker: @unchecked Sendable {
     static let shared = LocalFileWorker()
+    private static let workerThreadKey = "com.memorysynchub.universal-like-button.local-file-worker"
 
     private let condition = NSCondition()
     private var pending: [@Sendable (Bool) -> Void] = []
@@ -128,6 +129,7 @@ final class LocalFileWorker: @unchecked Sendable {
                 IOPOL_SCOPE_THREAD,
                 IOPOL_MATERIALIZE_DATALESS_FILES_OFF
             ) == 0
+            Thread.current.threadDictionary[Self.workerThreadKey] = policyInstalled
             while true {
                 condition.lock()
                 while pending.isEmpty { condition.wait() }
@@ -138,10 +140,17 @@ final class LocalFileWorker: @unchecked Sendable {
             }
         }
         thread.name = "ulb.local-file-read"
+        thread.qualityOfService = .userInitiated
         thread.start()
     }
 
     func perform<Value: Sendable>(_ body: @escaping @Sendable () throws -> Value) throws -> Value {
+        if let policyInstalled = Thread.current.threadDictionary[Self.workerThreadKey] as? Bool {
+            guard policyInstalled else {
+                throw LocalFileReadError.unreadable("Could not disable cloud file materialization.")
+            }
+            return try body()
+        }
         let completion = Completion<Value>()
         condition.lock()
         pending.append { policyInstalled in

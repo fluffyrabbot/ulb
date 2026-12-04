@@ -165,8 +165,25 @@ extension ItemRepository {
                 for key in keys.sorted(by: { ($0.folderName, $0.fileName) < ($1.folderName, $1.fileName) }) {
                     let file = fileURL(of: key)
                     var isDuplicate = false
-                    for original in originals {
-                        switch try lock.withLock({ try StorageSharing.share(file, with: original, staging: staging) }) {
+                    var index = 0
+                    while index < originals.count {
+                        let original = originals[index]
+                        let outcome: StorageSharing.Outcome
+                        do {
+                            outcome = try lock.withLock {
+                                try StorageSharing.share(file, with: original, staging: staging)
+                            }
+                        } catch where Self.isTransientSharingError(error) {
+                            if !FileManager.default.fileExists(atPath: original.nativePath)
+                                || FileAvailability.isDataless(original)
+                            {
+                                originals.remove(at: index)
+                                continue
+                            }
+                            isDuplicate = true
+                            break
+                        }
+                        switch outcome {
                         case .shared:
                             report.sharedFileCount += 1
                             report.sharedByteCount += content.byteCount
@@ -175,6 +192,7 @@ extension ItemRepository {
                             report.alreadySharedFileCount += 1
                             isDuplicate = true
                         case .notDuplicates:
+                            index += 1
                             continue
                         case .unsupported:
                             report.isSupported = false
@@ -182,11 +200,25 @@ extension ItemRepository {
                         }
                         break
                     }
-                    if !isDuplicate { originals.append(file) }
+                    if !isDuplicate,
+                       FileManager.default.fileExists(atPath: file.nativePath),
+                       !FileAvailability.isDataless(file)
+                    {
+                        originals.append(file)
+                    }
                 }
             }
             return report
         }
+    }
+
+    private static func isTransientSharingError(_ error: any Error) -> Bool {
+        if VerifiedPath.isMissingFileError(error) { return true }
+        #if !os(Windows)
+        if (error as? POSIXError)?.code == .ESTALE { return true }
+        #endif
+        if (error as? LocalFileReadError) == .datalessCloudFile { return true }
+        return false
     }
 
     private struct ContentAndSize: Hashable {

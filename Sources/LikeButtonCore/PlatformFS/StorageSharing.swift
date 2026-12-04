@@ -39,7 +39,11 @@ enum StorageSharing {
             guard !FileAvailability.isDataless(duplicate), !FileAvailability.isDataless(original) else {
                 throw LocalFileReadError.datalessCloudFile
             }
-            return try shareLocalFiles(duplicate, with: original, staging: staging)
+            do {
+                return try shareLocalFiles(duplicate, with: original, staging: staging)
+            } catch let error as POSIXError where error.code == .EDEADLK {
+                throw LocalFileReadError.datalessCloudFile
+            }
         }
         #endif
     }
@@ -55,6 +59,13 @@ enum StorageSharing {
         guard fstat(originalFile, &originalInfo) == 0, fstat(duplicateFile, &duplicateInfo) == 0 else {
             throw VerifiedPath.systemError
         }
+        #if canImport(Darwin)
+        guard (originalInfo.st_flags & UInt32(SF_DATALESS)) == 0,
+              (duplicateInfo.st_flags & UInt32(SF_DATALESS)) == 0
+        else {
+            throw LocalFileReadError.datalessCloudFile
+        }
+        #endif
         guard originalInfo.st_dev == duplicateInfo.st_dev else { return .unsupported }
         guard originalInfo.st_ino != duplicateInfo.st_ino, originalInfo.st_size == duplicateInfo.st_size,
               originalInfo.st_size > 0
@@ -119,6 +130,14 @@ enum StorageSharing {
     /// in place of the original's, which it has from being made of the original. The
     /// creation date is among them on a Mac; Linux lets none be set.
     private static func carryEverythingButContent(from duplicateFile: Int32, at duplicate: URL, to replacement: URL) throws {
+        // A clone of a read-only original inherits its mode; make the staged replacement
+        // owner-writable while replacing metadata, then restore the duplicate's own mode.
+        let initial = try VerifiedPath.openFile(replacement, flags: O_RDONLY)
+        let chmodStatus = fchmod(initial, 0o600)
+        let chmodError = chmodStatus == 0 ? nil : VerifiedPath.systemError
+        close(initial)
+        if let chmodError { throw chmodError }
+
         let output = try VerifiedPath.openFile(replacement, flags: O_RDWR)
         defer { close(output) }
         #if canImport(Darwin)
