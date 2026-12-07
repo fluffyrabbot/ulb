@@ -151,6 +151,8 @@ struct HistoryContent: View {
                 SmartSearchEditorSheet(request: request, history: history)
             case .productComparison(let request):
                 ProductComparisonSheet(request: request, history: history)
+            case .archiveHealth(let request):
+                ArchiveHealthSheet(request: request, history: history)
             }
         }
     }
@@ -295,6 +297,17 @@ struct HistoryContent: View {
                 }
                 .help("Compare saved products, folder totals, and refreshed prices")
                 .accessibilityIdentifier("history-compare-products-button")
+            }
+        }
+        if history.isArchiveHealthAvailable {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    history.beginArchiveHealth()
+                } label: {
+                    Label("Archive Health", systemImage: "checkmark.shield")
+                }
+                .help("Audit dying links, storage duplicates, cloud readiness, and image provenance")
+                .accessibilityIdentifier("history-archive-health-button")
             }
         }
         ToolbarItem(placement: .primaryAction) {

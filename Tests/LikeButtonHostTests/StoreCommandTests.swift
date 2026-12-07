@@ -540,6 +540,42 @@ import Testing
         #expect(decoded == summary)
     }
 
+    @Test func healthCommandEnforcesV2GateAndOutputsStructuredOverviewJSON() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        _ = try store.save(
+            Capture(content: .link(try #require(URL(string: "https://example.com/article"))), title: "Article"),
+            reaction: like, method: .browserExtension
+        )
+
+        let gated = try runCommand(
+            ["like-button-host", "health", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(gated.status == 1)
+        #expect(gated.stderr.contains("Pro v2"))
+
+        let badUsage = try runCommand(
+            ["like-button-host", "health", "--bogus"],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(badUsage.status == 64)
+
+        let v2Caps = ProCapabilities(archiveHealth: StubCLIArchiveHealthAuditor())
+        let ok = try runCommand(
+            ["like-button-host", "health", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Caps,
+            defaultStore: store.rootDirectory
+        )
+        #expect(ok.status == 0)
+        let decoded = try JSONDecoder().decode(ArchiveHealthOverview.self, from: Data(ok.stdout.utf8))
+        #expect(decoded.storage.totalItems == 1)
+        #expect(decoded.cachedLinkHealth.first?.state == .dying)
+    }
+
     private func runCommand(
         _ arguments: [String],
         capabilities: ProCapabilities,
@@ -622,6 +658,27 @@ private struct StubCLISemanticScorer: SemanticScoring {
         return Set(visualMetadataByID.compactMap { id, metadata in
             filter.matches(metadata) ? id : nil
         })
+    }
+}
+
+private struct StubCLIArchiveHealthAuditor: ArchiveHealthAuditing {
+    let isAvailable = true
+    func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview {
+        let storage = store.storageHygieneReport(snapshot: snapshot)
+        let provenance = store.auditImageProvenance(snapshot: snapshot)
+        let dyingRecord = snapshot.items.first.map {
+            LinkHealthRecord(
+                itemID: $0.id,
+                url: URL(string: "https://example.com/article")!,
+                state: .dying,
+                httpStatusCode: 404
+            )
+        }
+        return ArchiveHealthOverview(
+            storage: storage,
+            provenance: provenance,
+            cachedLinkHealth: dyingRecord.map { [$0] } ?? []
+        )
     }
 }
 

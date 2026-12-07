@@ -577,6 +577,48 @@ public struct NoOpEntityProvider: EntityProviding {
     public var isAvailable: Bool { false }
 }
 
+/// Gates on-demand link-rot auditing, explicit opt-in Wayback Machine lookup, and the
+/// Storage / Cloud-Readiness / Provenance hygiene console behind `v2` `.archiveHygiene`.
+public protocol ArchiveHealthAuditing: Sendable {
+    var isAvailable: Bool { get }
+    func cachedLinkHealth(for itemIDs: [ItemID]) -> [ItemID: LinkHealthRecord]
+    func allCachedLinkHealth() -> [LinkHealthRecord]
+    func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview
+    func auditLinks(
+        _ items: [Item],
+        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+    ) async throws -> LinkAuditSummary
+    func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot?
+    func repairProvenance(for itemIDs: [ItemID], in store: ItemStore) async throws -> ProvenanceRepairReport
+    func shareDuplicateStorage(in store: ItemStore) async throws -> StorageSharingReport
+}
+
+extension ArchiveHealthAuditing {
+    public func cachedLinkHealth(for itemIDs: [ItemID]) -> [ItemID: LinkHealthRecord] { [:] }
+    public func allCachedLinkHealth() -> [LinkHealthRecord] { [] }
+    public func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview { .empty }
+    public func auditLinks(
+        _ items: [Item],
+        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+    ) async throws -> LinkAuditSummary {
+        throw ProCapabilityError.unconfigured
+    }
+    public func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot? {
+        throw ProCapabilityError.unconfigured
+    }
+    public func repairProvenance(for itemIDs: [ItemID], in store: ItemStore) async throws -> ProvenanceRepairReport {
+        throw ProCapabilityError.unconfigured
+    }
+    public func shareDuplicateStorage(in store: ItemStore) async throws -> StorageSharingReport {
+        throw ProCapabilityError.unconfigured
+    }
+}
+
+public struct NoOpArchiveHealthAuditor: ArchiveHealthAuditing {
+    public init() {}
+    public var isAvailable: Bool { false }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
 /// the application keeps its settings in, the store's folder as the settings name it
 /// at the moment of asking, and whether link indexing and auto-snapshots are enabled.
@@ -614,6 +656,7 @@ public struct ProCapabilities: Sendable {
     public var smartSearches: any SmartSearchProviding
     public var backlogRescue: any BacklogRescuing
     public var entities: any EntityProviding
+    public var archiveHealth: any ArchiveHealthAuditing
 
     public static let openSource = ProCapabilities()
 
@@ -626,7 +669,8 @@ public struct ProCapabilities: Sendable {
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
-        entities: any EntityProviding = NoOpEntityProvider()
+        entities: any EntityProviding = NoOpEntityProvider(),
+        archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
@@ -637,5 +681,6 @@ public struct ProCapabilities: Sendable {
         self.smartSearches = smartSearches
         self.backlogRescue = backlogRescue
         self.entities = entities
+        self.archiveHealth = archiveHealth
     }
 }

@@ -27,6 +27,7 @@ package enum StoreCommand {
     package static let ocrName = "ocr"
     package static let transcriptName = "transcript"
     package static let entitiesName = "entities"
+    package static let healthName = "health"
     package static let exportMarkdownName = "export-markdown"
 
     static let names = [
@@ -38,6 +39,7 @@ package enum StoreCommand {
         ocrName,
         transcriptName,
         entitiesName,
+        healthName,
         exportMarkdownName,
     ]
     static let storeOption = "--store"
@@ -91,6 +93,8 @@ package enum StoreCommand {
             Writes indexed audio/video speech, keyframe OCR, or YouTube caption transcript text (requires Pro v2).
           \(programName) entities <item-id-or-uuid> [--store <folder>]
             Writes extracted structured entities and PDF bibliographic metadata as JSON (requires Pro v2).
+          \(programName) health [--store <folder>]
+            Writes storage usage, APFS duplicate preview, cloud-eviction readiness, image provenance audit, and cached link health as JSON (requires Pro v2).
           \(programName) export-markdown <destination> [--clone-media | --copy-media | --no-media] [--reaction-subfolders] [--no-related] [--no-incremental] [--template <pattern>] [--since <YYYY-MM-DD|ISO8601>] [--json] [--store <folder>]
             Exports the store as a Markdown/Obsidian vault with YAML frontmatter and managed blocks (requires Pro).
         """
@@ -212,6 +216,15 @@ package enum StoreCommand {
             )
         case entitiesName:
             return runEntities(
+                options: options,
+                programName: programName,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case healthName:
+            return runHealth(
                 options: options,
                 programName: programName,
                 capabilities: capabilities,
@@ -1082,6 +1095,51 @@ package enum StoreCommand {
             return 0
         } catch {
             writeError("Entities output failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
+    // MARK: - Health Command
+
+    private static func runHealth(
+        options: [String],
+        programName: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        let storeOverride: URL?
+        switch options.count {
+        case 0:
+            storeOverride = nil
+        case 2 where options[0] == storeOption && !options[1].isEmpty:
+            storeOverride = URL(fileURLWithPath: options[1], isDirectory: true)
+        default:
+            writeError("Usage:\n\(usage(programName: programName))", to: errorOutput)
+            return 64
+        }
+
+        guard capabilities.archiveHealth.isAvailable else {
+            writeError("Archive health diagnostics require an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
+
+        guard let itemStore = openReadyStore(
+            override: storeOverride,
+            defaultDirectory: storeDirectory,
+            errorOutput: errorOutput
+        ) else {
+            return 1
+        }
+
+        let snapshot = itemStore.snapshot(preparing: false)
+        let overview = capabilities.archiveHealth.overview(for: snapshot, in: itemStore)
+        do {
+            try writeJSONLine(overview, to: output)
+            return 0
+        } catch {
+            writeError("Health output failed: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
     }

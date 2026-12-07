@@ -1094,4 +1094,159 @@ import Testing
         }
         _ = productEUR
     }
+
+    @Test func archiveHealthCockpitLoadsAuditsRepairsRendersAndEnforcesV2Gate() async throws {
+        final class StubHealthAuditor: ArchiveHealthAuditing, @unchecked Sendable {
+            let isAvailable: Bool
+            var cachedRecords: [LinkHealthRecord] = []
+            var waybackResult: WaybackSnapshot?
+
+            init(isAvailable: Bool) {
+                self.isAvailable = isAvailable
+            }
+
+            func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview {
+                guard isAvailable else { return .empty }
+                return ArchiveHealthOverview(
+                    storage: store.storageHygieneReport(snapshot: snapshot),
+                    provenance: store.auditImageProvenance(snapshot: snapshot),
+                    cachedLinkHealth: cachedRecords
+                )
+            }
+
+            func auditLinks(
+                _ items: [Item],
+                onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+            ) async throws -> LinkAuditSummary {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                var out: [LinkHealthRecord] = []
+                for (index, item) in items.enumerated() {
+                    if case .link(let url) = item.payload {
+                        out.append(LinkHealthRecord(
+                            itemID: item.id,
+                            url: url,
+                            state: .dying,
+                            httpStatusCode: 404,
+                            checkedAt: Date(timeIntervalSince1970: 1_800_005_000)
+                        ))
+                    }
+                    onProgress(index + 1, items.count)
+                }
+                cachedRecords = out
+                return LinkAuditSummary(
+                    checkedCount: out.count,
+                    healthyCount: 0,
+                    dyingCount: out.count,
+                    restrictedCount: 0,
+                    unreachableCount: 0,
+                    records: out
+                )
+            }
+
+            func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot? {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                if let waybackResult,
+                   let idx = cachedRecords.firstIndex(where: { $0.itemID == item.id })
+                {
+                    cachedRecords[idx].waybackURL = waybackResult.archiveURL
+                    cachedRecords[idx].waybackCapturedAt = waybackResult.formattedDate
+                }
+                return waybackResult
+            }
+
+            func repairProvenance(for itemIDs: [ItemID], in store: ItemStore) async throws -> ProvenanceRepairReport {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                return try store.repairImageProvenance(for: itemIDs)
+            }
+
+            func shareDuplicateStorage(in store: ItemStore) async throws -> StorageSharingReport {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                return try store.shareStorageOfDuplicates()
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let like = reactions[0]
+        let dyingLink = try temporary.store.save(
+            Capture(content: .link(try #require(URL(string: "https://old.example.com/gone"))), title: "Legacy Post"),
+            reaction: like, method: .browserExtension, date: start
+        )
+        let image = try temporary.store.save(
+            Capture(content: .image(try pngData(width: 32, height: 32, color: .systemGreen), typeIdentifier: "public.png"), title: "Sample"),
+            reaction: like, method: .drop, date: start.addingTimeInterval(30)
+        )
+
+        let auditor = StubHealthAuditor(isAvailable: true)
+        auditor.waybackResult = WaybackSnapshot(
+            originalURL: try #require(URL(string: "https://old.example.com/gone")),
+            archiveURL: try #require(URL(string: "https://web.archive.org/web/20240501000000/https://old.example.com/gone")),
+            timestamp: "20240501000000"
+        )
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            archiveHealth: auditor
+        )
+        #expect(history.isArchiveHealthAvailable)
+        #expect(history.allLinkItems.map(\.id) == [dyingLink.id])
+
+        // On-demand audit runs, reports progress, and populates cachedLinkHealth.
+        let genBefore = history.enrichmentGeneration
+        let progress = OSAllocatedUnfairLock(initialState: 0)
+        let summary = try await history.auditSavedLinks(for: history.allLinkItems) { _, _ in
+            progress.withLock { $0 += 1 }
+        }
+        #expect(summary.dyingCount == 1)
+        #expect(progress.withLock { $0 } == 1)
+        #expect(history.enrichmentGeneration == genBefore + 1)
+
+        // Opt-in Wayback lookup attaches archive URL cleanly.
+        let foundWayback = try await history.lookupWaybackSnapshot(for: dyingLink)
+        #expect(foundWayback?.formattedDate == "2024-05-01")
+
+        let overview = await history.loadArchiveHealthOverview()
+        #expect(overview.storage.totalItems == 2)
+        #expect(overview.provenance.scannedImageCount == 1)
+        #expect(overview.cachedLinkHealth.first?.waybackCapturedAt == "2024-05-01")
+
+        // Render ArchiveHealthSheet directly in a hosted NSWindow with isReleasedWhenClosed = false.
+        let sheetWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 860, height: 600),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        sheetWindow.isReleasedWhenClosed = false
+        defer { sheetWindow.close() }
+        sheetWindow.contentView = NSHostingView(
+            rootView: ArchiveHealthSheet(
+                request: ArchiveHealthRequest(sessionID: history.sessionID),
+                history: history
+            )
+        )
+        sheetWindow.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(160))
+        let rendered = try render(sheetWindow, named: "archive-health-cockpit")
+        #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
+
+        // Locked / open-source builds keep Archive Health gated off cleanly.
+        let lockedHistory = History(
+            store: temporary.store,
+            catalog: catalog,
+            archiveHealth: StubHealthAuditor(isAvailable: false)
+        )
+        #expect(!lockedHistory.isArchiveHealthAvailable)
+        #expect(await lockedHistory.loadArchiveHealthOverview() == .empty)
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.auditSavedLinks(for: [dyingLink]) { _, _ in }
+        }
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.lookupWaybackSnapshot(for: dyingLink)
+        }
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.repairArchiveProvenance(for: [image.id])
+        }
+    }
 }

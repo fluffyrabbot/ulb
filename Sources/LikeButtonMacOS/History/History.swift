@@ -206,6 +206,7 @@ final class History {
     @ObservationIgnored let linkSnapshotting: any LinkSnapshotting
     @ObservationIgnored let smartSearches: any SmartSearchProviding
     @ObservationIgnored let entities: any EntityProviding
+    @ObservationIgnored let archiveHealth: any ArchiveHealthAuditing
     @ObservationIgnored let webhooks: DiscordWebhookController?
     /// Active modal sheet shown over History, unified to avoid dual-sheet collisions.
     enum ActiveSheet: Identifiable {
@@ -213,6 +214,7 @@ final class History {
         case duplicates(DuplicateComparisonRequest)
         case smartSearch(SmartSearchEditRequest)
         case productComparison(ProductComparisonRequest)
+        case archiveHealth(ArchiveHealthRequest)
 
         var id: UUID {
             switch self {
@@ -220,6 +222,7 @@ final class History {
             case .duplicates(let request): request.id
             case .smartSearch(let request): request.id
             case .productComparison(let request): request.id
+            case .archiveHealth(let request): request.id
             }
         }
     }
@@ -295,6 +298,7 @@ final class History {
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         entities: any EntityProviding = NoOpEntityProvider(),
+        archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor(),
         webhooks: DiscordWebhookController? = nil,
         sessionID: UUID? = nil
     ) {
@@ -314,6 +318,7 @@ final class History {
         self.linkSnapshotting = linkSnapshotting
         self.smartSearches = smartSearches
         self.entities = entities
+        self.archiveHealth = archiveHealth
         self.webhooks = webhooks
         self.licenseStatus = license.status
         self.savedSmartSearches = settings?.read().savedSmartSearches ?? []
@@ -390,6 +395,9 @@ final class History {
         if !isEntityExtractionAvailable {
             if !entityFilter.isEmpty { entityFilter = EntityFilter() }
             if case .productComparison = activeSheet { activeSheet = nil }
+        }
+        if !isArchiveHealthAvailable {
+            if case .archiveHealth = activeSheet { activeSheet = nil }
         }
         enrichmentGeneration &+= 1
         refreshQuery()
@@ -597,6 +605,10 @@ final class History {
         _ = licenseStatus
         return entities.isAvailable
     }
+    var isArchiveHealthAvailable: Bool {
+        _ = licenseStatus
+        return archiveHealth.isAvailable
+    }
     var hasActiveVisualFilter: Bool {
         isVisualIntelligenceAvailable && !visualFilter.isEmpty
     }
@@ -605,6 +617,12 @@ final class History {
     }
     var allProductItems: [Item] {
         contents.index.items.filter(\.isProduct)
+    }
+    var allLinkItems: [Item] {
+        contents.index.items.filter {
+            if case .link = $0.payload { return true }
+            return false
+        }
     }
     var isLinkSnapshottingAvailable: Bool {
         _ = licenseStatus
@@ -1334,6 +1352,118 @@ final class History {
         activeSheet = .productComparison(
             ProductComparisonRequest(sessionID: sessionID, initialReactionID: initialReactionID)
         )
+    }
+
+    /// Opens the Archive Health & Storage Hygiene Cockpit sheet.
+    func beginArchiveHealth() {
+        guard isArchiveHealthAvailable else { return }
+        activeSheet = .archiveHealth(ArchiveHealthRequest(sessionID: sessionID))
+    }
+
+    /// Computes local storage breakdown, cloud-eviction readiness, image provenance audit,
+    /// and cached link-rot records off the main actor (zero network I/O).
+    func loadArchiveHealthOverview() async -> ArchiveHealthOverview {
+        guard isArchiveHealthAvailable else { return .empty }
+        let auditor = archiveHealth
+        let activeStore = store
+        let targetSession = sessionID
+        let snapshot = StoreSnapshot(
+            reactions: contents.reactions + catalog.externalReactions,
+            groups: catalog.groups,
+            items: contents.items,
+            fileSizes: contents.fileSizes,
+            modificationDates: contents.modificationDates,
+            datalessItems: contents.datalessItems
+        )
+        let loaded = await Task.detached(priority: .userInitiated) {
+            auditor.overview(for: snapshot, in: activeStore)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return .empty }
+        return loaded
+    }
+
+    /// Runs an explicit, user-triggered throttled link-rot audit over `SafeWebFetcher`.
+    func auditSavedLinks(
+        for items: [Item],
+        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+    ) async throws -> LinkAuditSummary {
+        guard isArchiveHealthAvailable else {
+            throw ProCapabilityError.unconfigured
+        }
+        let targetSession = sessionID
+        let summary = try await archiveHealth.auditLinks(items, onProgress: onProgress)
+        if sessionID == targetSession {
+            enrichmentGeneration &+= 1
+        }
+        return summary
+    }
+
+    /// Runs an explicit opt-in Wayback Machine lookup for a single saved link item.
+    func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot? {
+        guard isArchiveHealthAvailable else {
+            throw ProCapabilityError.unconfigured
+        }
+        let targetSession = sessionID
+        let found = try await archiveHealth.lookupWaybackSnapshot(for: item)
+        if sessionID == targetSession, found != nil {
+            enrichmentGeneration &+= 1
+        }
+        return found
+    }
+
+    /// Explicitly repairs mismatched PNG/JPEG provenance metadata on the serialized mutation queue.
+    func repairArchiveProvenance(
+        for itemIDs: [ItemID],
+        sessionID expectedSessionID: UUID? = nil
+    ) async throws -> ProvenanceRepairReport {
+        guard isArchiveHealthAvailable else {
+            throw ProCapabilityError.unconfigured
+        }
+        return try await runSerializedMutation(sessionID: expectedSessionID) {
+            guard !self.isMutating else { throw MutationInProgress() }
+            self.isMutating = true
+            self.mutationRevision &+= 1
+            let activeStore = self.store
+            let auditor = self.archiveHealth
+            let currentSession = self.sessionID
+            defer {
+                if self.sessionID == currentSession {
+                    self.isMutating = false
+                }
+            }
+            let report = try await auditor.repairProvenance(for: itemIDs, in: activeStore)
+            if self.sessionID == currentSession, report.repairedCount > 0 {
+                self.reload()
+            }
+            return report
+        }
+    }
+
+    /// Runs full-store copy-on-write storage sharing on the serialized mutation queue.
+    func shareArchiveDuplicateStorage(
+        sessionID expectedSessionID: UUID? = nil
+    ) async throws -> StorageSharingReport {
+        guard isArchiveHealthAvailable else {
+            throw ProCapabilityError.unconfigured
+        }
+        return try await runSerializedMutation(sessionID: expectedSessionID) {
+            guard !self.isMutating else { throw MutationInProgress() }
+            self.isMutating = true
+            self.mutationRevision &+= 1
+            let activeStore = self.store
+            let auditor = self.archiveHealth
+            let currentSession = self.sessionID
+            defer {
+                if self.sessionID == currentSession {
+                    self.isMutating = false
+                }
+            }
+            let report = try await auditor.shareDuplicateStorage(in: activeStore)
+            if self.sessionID == currentSession, report.sharedFileCount > 0 {
+                self.reload()
+            }
+            return report
+        }
     }
 
     /// Selects and scrolls to an item anywhere in the current store, mapping stack members to
