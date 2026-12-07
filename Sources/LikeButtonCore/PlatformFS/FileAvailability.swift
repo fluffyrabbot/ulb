@@ -99,6 +99,54 @@ public enum FileAvailability: Sendable {
         }
     }
 
+    /// Attempts a zero-copy APFS clone (`clonefile`) of a regular local file without faulting
+    /// cloud-evicted (`SF_DATALESS`) bytes. Returns `true` if cloned, or `false` when the
+    /// filesystem/volume does not support cloning so callers can fall back to copying.
+    public static func cloneLocalFileWithoutMaterializing(
+        from sourceURL: URL,
+        to destinationURL: URL,
+        maximumBytes: Int
+    ) throws -> Bool {
+        #if canImport(Darwin)
+        try LocalFileWorker.shared.perform {
+            try sourceURL.withUnsafeFileSystemRepresentation { sourcePath -> Bool in
+                guard let sourcePath else {
+                    throw LocalFileReadError.unreadable("Invalid source path.")
+                }
+                var info = stat()
+                guard lstat(sourcePath, &info) == 0 else {
+                    if errno == EDEADLK { throw LocalFileReadError.datalessCloudFile }
+                    throw LocalFileReadError.unreadable(String(cString: strerror(errno)))
+                }
+                guard (info.st_mode & S_IFMT) == S_IFREG else {
+                    throw LocalFileReadError.notRegularFile
+                }
+                guard (info.st_flags & UInt32(SF_DATALESS)) == 0 else {
+                    throw LocalFileReadError.datalessCloudFile
+                }
+                if Int64(info.st_size) > Int64(maximumBytes) {
+                    throw LocalFileReadError.fileTooLarge(maximumBytes: maximumBytes)
+                }
+                return try destinationURL.withUnsafeFileSystemRepresentation { destinationPath -> Bool in
+                    guard let destinationPath else {
+                        throw LocalFileReadError.unreadable("Invalid destination path.")
+                    }
+                    if Darwin.clonefile(sourcePath, destinationPath, UInt32(CLONE_NOFOLLOW)) == 0 {
+                        return true
+                    }
+                    let code = errno
+                    if code == EDEADLK {
+                        throw LocalFileReadError.datalessCloudFile
+                    }
+                    return false
+                }
+            }
+        }
+        #else
+        return false
+        #endif
+    }
+
     private static func isNotRegularFilePOSIXError(_ error: POSIXError) -> Bool {
         #if os(Windows)
         return error.code == .EINVAL

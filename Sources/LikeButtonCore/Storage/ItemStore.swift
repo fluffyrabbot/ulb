@@ -219,6 +219,17 @@ public struct ItemStore: Sendable {
         itemRepository.existingOfflineSnapshot(for: item)
     }
 
+    /// Reads the item's persisted stable UUID from its extended-attribute record without faulting cloud files.
+    public func itemUUID(of item: Item) -> UUID? {
+        itemRepository.itemUUID(of: item)
+    }
+
+    /// Returns the item's stable UUID, lazily persisting it in `StoreCodec.Record` via extended attributes
+    /// (never rewriting file bytes) when absent on a local non-dataless file.
+    public func ensureItemUUID(for item: Item) -> UUID {
+        itemRepository.ensureItemUUID(for: item)
+    }
+
     package struct PlaceholderFingerprint: Codable, Equatable, Sendable {
         let file: SnapshotEntryCache.FileFingerprint
         let contentDigest: UInt64

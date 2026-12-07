@@ -68,15 +68,71 @@ public struct StoreIndexStatus: Sendable, Equatable {
     }
 }
 
+/// How media files are handled during a Markdown vault export.
+public enum MarkdownExportMediaMode: String, Codable, Sendable, Equatable, CaseIterable {
+    case none
+    case copy
+    case cloneOrCopy
+
+    public var title: String {
+        switch self {
+        case .none: "Don't export media"
+        case .copy: "Copy media files"
+        case .cloneOrCopy: "Clone media (APFS, copy fallback)"
+        }
+    }
+}
+
+/// Configuration for exporting a store into an Obsidian or plain Markdown vault.
+public struct MarkdownExportOptions: Codable, Sendable, Equatable {
+    public var mediaMode: MarkdownExportMediaMode
+    public var preserveReactionSubfolders: Bool
+    public var includeRelatedWikilinks: Bool
+    public var incrementalManagedBlocks: Bool
+    /// Optional safe filename template supporting `{{date}}`, `{{site}}`, `{{reaction}}`, and `{{slug}}`.
+    public var fileNameTemplate: String?
+    /// Optional lower bound exporting only items captured at or after this date.
+    public var since: Date?
+
+    public init(
+        mediaMode: MarkdownExportMediaMode = .cloneOrCopy,
+        preserveReactionSubfolders: Bool = false,
+        includeRelatedWikilinks: Bool = true,
+        incrementalManagedBlocks: Bool = true,
+        fileNameTemplate: String? = nil,
+        since: Date? = nil
+    ) {
+        self.mediaMode = mediaMode
+        self.preserveReactionSubfolders = preserveReactionSubfolders
+        self.includeRelatedWikilinks = includeRelatedWikilinks
+        self.incrementalManagedBlocks = incrementalManagedBlocks
+        self.fileNameTemplate = fileNameTemplate
+        self.since = since
+    }
+}
+
 /// Summary returned after exporting a store as a Markdown vault.
-public struct MarkdownExportReport: Sendable, Equatable {
+public struct MarkdownExportReport: Sendable, Equatable, Codable {
     public var writtenCount: Int
+    public var updatedCount: Int
+    public var skippedCount: Int
     public var mediaCopiedCount: Int
+    public var mediaClonedCount: Int
     public var destinationDirectory: URL
 
-    public init(writtenCount: Int, mediaCopiedCount: Int, destinationDirectory: URL) {
+    public init(
+        writtenCount: Int,
+        updatedCount: Int = 0,
+        skippedCount: Int = 0,
+        mediaCopiedCount: Int,
+        mediaClonedCount: Int = 0,
+        destinationDirectory: URL
+    ) {
         self.writtenCount = writtenCount
+        self.updatedCount = updatedCount
+        self.skippedCount = skippedCount
         self.mediaCopiedCount = mediaCopiedCount
+        self.mediaClonedCount = mediaClonedCount
         self.destinationDirectory = destinationDirectory
     }
 }
@@ -260,6 +316,33 @@ public protocol MarkdownExporting: Sendable {
         to destinationDirectory: URL,
         copyMedia: Bool
     ) throws -> MarkdownExportReport
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        to destinationDirectory: URL,
+        options: MarkdownExportOptions
+    ) throws -> MarkdownExportReport
+}
+
+extension MarkdownExporting {
+    public func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        to destinationDirectory: URL,
+        options: MarkdownExportOptions
+    ) throws -> MarkdownExportReport {
+        try exportVault(
+            snapshot: snapshot,
+            store: store,
+            enrichment: enrichment,
+            to: destinationDirectory,
+            copyMedia: options.mediaMode != .none
+        )
+    }
 }
 
 public struct NoOpMarkdownExporter: MarkdownExporting {

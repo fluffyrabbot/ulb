@@ -180,6 +180,35 @@ import LikeButtonCore
         #expect(controller.isExporting == false)
     }
 
+    @Test func markdownExportV2ForwardsVaultOptionsAndFormatsIncrementalReportSummary() async throws {
+        let temporary = try TemporaryStore()
+        let like = try #require(temporary.store.reactions().first)
+        _ = try temporary.store.save(Capture(content: .text("V2 vault item")), reaction: like, method: .drop)
+        let destination = temporary.directory.appending(path: "ObsidianVault", directoryHint: .isDirectory)
+
+        let exporter = MockV2MarkdownExporter()
+        let controller = ArchiveSettingsController(
+            store: temporary.store,
+            markdownExport: exporter
+        )
+        controller.selectExportDestination(destination)
+        controller.exportMediaMode = .cloneOrCopy
+        controller.exportReactionSubfolders = true
+        controller.exportRelatedWikilinks = true
+        controller.exportIncrementalManagedBlocks = true
+        controller.exportFileNameTemplate = "{{date}} {{slug}}"
+
+        await controller.runMarkdownExport()
+
+        let options = try #require(exporter.lastOptions)
+        #expect(options.mediaMode == .cloneOrCopy)
+        #expect(options.preserveReactionSubfolders == true)
+        #expect(options.includeRelatedWikilinks == true)
+        #expect(options.incrementalManagedBlocks == true)
+        #expect(options.fileNameTemplate == "{{date}} {{slug}}")
+        #expect(controller.exportResultSummary == "Exported to ObsidianVault: 1 created, 2 updated, 3 unchanged (4 cloned media).")
+    }
+
     @Test func discordPackageDirectoryImportsIntoExplicitTargetReactionWithSourceNotice() async throws {
         let temporary = try TemporaryStore()
         let channelDir = temporary.directory.appending(path: "c23456789012345678", directoryHint: .isDirectory)
@@ -350,6 +379,43 @@ private final class MockMarkdownExporter: MarkdownExporting, @unchecked Sendable
         return MarkdownExportReport(
             writtenCount: snapshot.items.count,
             mediaCopiedCount: mediaCopiedCount,
+            destinationDirectory: destinationDirectory
+        )
+    }
+}
+
+private final class MockV2MarkdownExporter: MarkdownExporting, @unchecked Sendable {
+    private let lock = NSLock()
+    let isAvailable = true
+    private(set) var lastOptions: MarkdownExportOptions?
+
+    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? { nil }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport {
+        MarkdownExportReport(writtenCount: 0, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
+    }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        to destinationDirectory: URL,
+        options: MarkdownExportOptions
+    ) throws -> MarkdownExportReport {
+        lock.withLock { lastOptions = options }
+        return MarkdownExportReport(
+            writtenCount: 1,
+            updatedCount: 2,
+            skippedCount: 3,
+            mediaCopiedCount: 0,
+            mediaClonedCount: 4,
             destinationDirectory: destinationDirectory
         )
     }

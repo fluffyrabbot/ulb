@@ -250,6 +250,7 @@ final class ApplicationWindows {
                 reactionsProvider: { parts.catalog.reactions },
                 settings: parts.settings,
                 enrichment: parts.capabilities.enrichment,
+                semantic: parts.capabilities.semantic,
                 indexing: parts.capabilities.indexing,
                 markdownExport: parts.capabilities.markdownExport,
                 license: parts.capabilities.license
@@ -275,6 +276,7 @@ final class ApplicationWindows {
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
                 showGettingStarted: { [weak self] in self?.showGettingStarted() },
                 enrichment: parts.capabilities.enrichment,
+                semantic: parts.capabilities.semantic,
                 indexing: parts.capabilities.indexing,
                 markdownExport: parts.capabilities.markdownExport,
                 unregisterFromBrowsers: ApplicationParts.unregisterFromBrowsers,

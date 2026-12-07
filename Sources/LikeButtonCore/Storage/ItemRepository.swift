@@ -99,7 +99,8 @@ package struct ItemRepository: Sendable {
                 pageTitle: item.provenance.pageTitle,
                 product: item.provenance.product
             ),
-            linkURL: linkURL
+            linkURL: linkURL,
+            itemUUID: UUID()
         )
         return try lock.withStagingDirectory { staging in
             let file = staging.appending(path: "snapshot.md")
@@ -152,7 +153,8 @@ package struct ItemRepository: Sendable {
                 pageURL: capture.pageURL,
                 pageTitle: capture.pageTitle,
                 product: capture.product?.sanitized()
-            )
+            ),
+            itemUUID: UUID()
         )
         let (file, fileExtension, stagedLinkURL) = try stage(capture.content, record: &record, in: staging)
         record.linkURL = stagedLinkURL
@@ -557,6 +559,74 @@ package struct ItemRepository: Sendable {
         (try? validatedFileURL(of: item, requireExisting: false)) ?? lock.storeLockFile.appending(path: "invalid-item-id")
     }
 
+    /// Reads the item's persisted stable UUID from its extended-attribute record without faulting cloud files.
+    func itemUUID(of item: Item) -> UUID? {
+        guard let file = try? validatedFileURL(of: item),
+              !isFileDataless(file),
+              !FileAvailability.hasCloudPlaceholder(for: file)
+        else { return nil }
+        return StoreCodec.readRecord(of: file)?.itemUUID
+    }
+
+    /// Returns the item's stable UUID, lazily writing it to `StoreCodec.Record` via extended attributes
+    /// (without modifying file content bytes) when absent on a local non-dataless file.
+    func ensureItemUUID(for item: Item) -> UUID {
+        guard let file = try? validatedFileURL(of: item),
+              !isFileDataless(file),
+              !FileAvailability.hasCloudPlaceholder(for: file)
+        else {
+            return Self.fallbackStableUUID(for: item)
+        }
+        if let existing = StoreCodec.readRecord(of: file)?.itemUUID {
+            return existing
+        }
+        return (try? lock.withLock {
+            if let existing = StoreCodec.readRecord(of: file)?.itemUUID {
+                return existing
+            }
+            let generated = UUID()
+            var record = StoreCodec.readRecord(of: file) ?? StoreCodec.Record(
+                version: StoreCodec.recordVersion,
+                captureDate: item.captureDate.unixMilliseconds,
+                provenance: item.provenance,
+                linkURL: {
+                    if case .link(let url) = item.payload { return url }
+                    return nil
+                }()
+            )
+            record.itemUUID = generated
+            do {
+                try ExtendedAttribute.set(StoreCodec.recordAttributeName, to: StoreCodec.encoder.encode(record), on: file)
+                return generated
+            } catch {
+                return Self.fallbackStableUUID(for: item)
+            }
+        }) ?? Self.fallbackStableUUID(for: item)
+    }
+
+    /// Deterministic fallback UUID used only when a file is cloud-evicted or its volume refuses xattr writes.
+    private static func fallbackStableUUID(for item: Item) -> UUID {
+        let seed = "\(PortableFileName.composed(item.id.rawValue))|\(item.captureDate.unixMilliseconds)"
+        var h1: UInt64 = 0xcbf2_9ce4_8422_2325
+        var h2: UInt64 = 0x8422_2325_cbf2_9ce4
+        for byte in seed.utf8 {
+            h1 = (h1 ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+            h2 = (h2 ^ UInt64(byte &+ 0x5A)) &* 0x0000_0100_0000_01b3
+        }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(16)
+        withUnsafeBytes(of: h1.bigEndian) { bytes.append(contentsOf: $0) }
+        withUnsafeBytes(of: h2.bigEndian) { bytes.append(contentsOf: $0) }
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+    }
+
     func validatedFileURL(of item: Item, requireExisting: Bool = true) throws -> URL {
         let parts = item.id.rawValue.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2,
@@ -603,7 +673,8 @@ package struct ItemRepository: Sendable {
                 version: StoreCodec.recordVersion,
                 captureDate: item.captureDate.unixMilliseconds,
                 provenance: item.provenance,
-                linkURL: linkURL
+                linkURL: linkURL,
+                itemUUID: UUID()
             )
             try? ExtendedAttribute.set(StoreCodec.recordAttributeName, to: StoreCodec.encoder.encode(record), on: file)
         }
@@ -632,7 +703,8 @@ package struct ItemRepository: Sendable {
                 version: StoreCodec.recordVersion,
                 captureDate: item.captureDate.unixMilliseconds,
                 provenance: item.provenance,
-                linkURL: linkURL
+                linkURL: linkURL,
+                itemUUID: UUID()
             )
             try StoreCodec.writeMetadata(record: record, on: copied, allowLackOfRoom: false)
             let name = file.lastPathComponent as NSString

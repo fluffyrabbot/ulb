@@ -92,6 +92,7 @@ final class SettingsWindow: NSWindow {
         chooseReactions: @escaping () -> Void = {},
         showGettingStarted: (() -> Void)? = nil,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         unregisterFromBrowsers: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
@@ -113,6 +114,7 @@ final class SettingsWindow: NSWindow {
             storeProvider: { catalog.store },
             settings: settings,
             enrichment: enrichment,
+            semantic: semantic,
             indexing: indexing,
             markdownExport: markdownExport,
             license: license

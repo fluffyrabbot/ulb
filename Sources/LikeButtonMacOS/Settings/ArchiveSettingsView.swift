@@ -115,7 +115,25 @@ struct ArchiveSettingsView: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
-                        Toggle("Copy media files", isOn: $controller.copyMediaOnExport)
+                        Picker("Media files", selection: $controller.exportMediaMode) {
+                            ForEach(MarkdownExportMediaMode.allCases, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .disabled(controller.isExporting)
+                        Picker("Note filename", selection: $controller.exportFileNameTemplate) {
+                            Text("Original filename").tag("")
+                            Text("YYYY-MM-DD Title").tag("{{date}} {{slug}}")
+                            Text("Site - Title").tag("{{site}} - {{slug}}")
+                            Text("Reaction - Title").tag("{{reaction}} - {{slug}}")
+                            Text("YYYY-MM-DD Reaction - Title").tag("{{date}} {{reaction}} - {{slug}}")
+                        }
+                        .disabled(controller.isExporting)
+                        Toggle("Organize into reaction folders", isOn: $controller.exportReactionSubfolders)
+                            .disabled(controller.isExporting)
+                        Toggle("Include related [[wikilinks]]", isOn: $controller.exportRelatedWikilinks)
+                            .disabled(controller.isExporting)
+                        Toggle("Preserve my notes on re-export", isOn: $controller.exportIncrementalManagedBlocks)
                             .disabled(controller.isExporting)
                         if controller.isExporting {
                             HStack(spacing: 8) {

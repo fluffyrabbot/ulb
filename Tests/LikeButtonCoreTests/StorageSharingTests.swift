@@ -50,7 +50,12 @@ import Testing
         let copy = try store.copy(liked, to: love.id)
 
         #expect(try Data(contentsOf: store.fileURL(of: copy)) == Self.clip)
-        #expect(try record(of: copy, in: store) == record(of: liked, in: store))
+        var copiedRecord = try record(of: copy, in: store)
+        let likedRecord = try record(of: liked, in: store)
+        #expect(copiedRecord.itemUUID != nil)
+        #expect(copiedRecord.itemUUID != likedRecord.itemUUID)
+        copiedRecord.itemUUID = likedRecord.itemUUID
+        #expect(copiedRecord == likedRecord)
         if let shared = try shareStorage(store.fileURL(of: liked), store.fileURL(of: copy)) { #expect(shared) }
     }
 

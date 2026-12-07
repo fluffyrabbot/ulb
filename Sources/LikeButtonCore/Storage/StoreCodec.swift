@@ -18,6 +18,7 @@ package enum StoreCodec {
         var captureDate: Int64
         var provenance: Provenance
         var linkURL: URL? = nil
+        var itemUUID: UUID? = nil
     }
 
     struct ReactionRecord: Codable, Equatable {

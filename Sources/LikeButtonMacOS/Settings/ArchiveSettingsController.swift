@@ -26,6 +26,7 @@ final class ArchiveSettingsController {
     @ObservationIgnored private var previewRevision: UInt64 = 0
     @ObservationIgnored private let settings: HostSettingsStore?
     @ObservationIgnored let enrichment: any EnrichmentReading
+    @ObservationIgnored let semantic: any SemanticScoring
     @ObservationIgnored let indexing: any StoreIndexing
     @ObservationIgnored let markdownExport: any MarkdownExporting
     @ObservationIgnored let license: any LicenseProviding
@@ -53,10 +54,19 @@ final class ArchiveSettingsController {
     }
 
     var exportDestinationURL: URL?
-    var copyMediaOnExport = true
+    var exportMediaMode: MarkdownExportMediaMode = .cloneOrCopy
+    var exportReactionSubfolders = false
+    var exportRelatedWikilinks = true
+    var exportIncrementalManagedBlocks = true
+    var exportFileNameTemplate = ""
     var isExporting = false
     var lastExportReport: MarkdownExportReport?
     var exportError: String?
+
+    var copyMediaOnExport: Bool {
+        get { exportMediaMode != .none }
+        set { exportMediaMode = newValue ? .cloneOrCopy : .none }
+    }
 
     private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
@@ -79,6 +89,7 @@ final class ArchiveSettingsController {
         onDidImport: @escaping () -> Void = {},
         settings: HostSettingsStore? = nil,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         license: any LicenseProviding = NoOpLicenseProvider()
@@ -91,6 +102,7 @@ final class ArchiveSettingsController {
         self.onDidImport = onDidImport
         self.settings = settings
         self.enrichment = enrichment
+        self.semantic = semantic
         self.indexing = indexing
         self.markdownExport = markdownExport
         self.license = license
@@ -124,6 +136,7 @@ final class ArchiveSettingsController {
         onDidImport: @escaping () -> Void = {},
         settings: HostSettingsStore? = nil,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         license: any LicenseProviding = NoOpLicenseProvider()
@@ -135,6 +148,7 @@ final class ArchiveSettingsController {
             onDidImport: onDidImport,
             settings: settings,
             enrichment: enrichment,
+            semantic: semantic,
             indexing: indexing,
             markdownExport: markdownExport,
             license: license
@@ -225,13 +239,31 @@ final class ArchiveSettingsController {
 
     var exportResultSummary: String? {
         guard let report = lastExportReport else { return nil }
-        let itemsWord = report.writtenCount == 1 ? "item" : "items"
         let folder = report.destinationDirectory.lastPathComponent
-        if report.mediaCopiedCount > 0 {
-            let mediaWord = report.mediaCopiedCount == 1 ? "media file" : "media files"
-            return "Exported \(report.writtenCount) \(itemsWord) and \(report.mediaCopiedCount) \(mediaWord) to \(folder)."
+        if report.updatedCount == 0 && report.skippedCount == 0 && report.mediaClonedCount == 0 {
+            let itemsWord = report.writtenCount == 1 ? "item" : "items"
+            if report.mediaCopiedCount > 0 {
+                let mediaWord = report.mediaCopiedCount == 1 ? "media file" : "media files"
+                return "Exported \(report.writtenCount) \(itemsWord) and \(report.mediaCopiedCount) \(mediaWord) to \(folder)."
+            }
+            return "Exported \(report.writtenCount) \(itemsWord) to \(folder)."
         }
-        return "Exported \(report.writtenCount) \(itemsWord) to \(folder)."
+
+        var noteParts: [String] = []
+        if report.writtenCount > 0 { noteParts.append("\(report.writtenCount) created") }
+        if report.updatedCount > 0 { noteParts.append("\(report.updatedCount) updated") }
+        if report.skippedCount > 0 { noteParts.append("\(report.skippedCount) unchanged") }
+        if noteParts.isEmpty { noteParts.append("0 items") }
+
+        var mediaParts: [String] = []
+        if report.mediaClonedCount > 0 { mediaParts.append("\(report.mediaClonedCount) cloned") }
+        if report.mediaCopiedCount > 0 { mediaParts.append("\(report.mediaCopiedCount) copied") }
+
+        var summary = "Exported to \(folder): \(noteParts.joined(separator: ", "))"
+        if !mediaParts.isEmpty {
+            summary += " (\(mediaParts.joined(separator: ", ")) media)"
+        }
+        return summary + "."
     }
 
     var ocrIndexSummary: String {
@@ -358,8 +390,16 @@ final class ArchiveSettingsController {
 
         let store = self.store
         let enrichment = self.enrichment
+        let semantic = self.semantic
         let markdownExport = self.markdownExport
-        let copyMedia = self.copyMediaOnExport
+        let trimmedTemplate = self.exportFileNameTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let options = MarkdownExportOptions(
+            mediaMode: self.exportMediaMode,
+            preserveReactionSubfolders: self.exportReactionSubfolders,
+            includeRelatedWikilinks: self.exportRelatedWikilinks,
+            incrementalManagedBlocks: self.exportIncrementalManagedBlocks,
+            fileNameTemplate: trimmedTemplate.isEmpty ? nil : trimmedTemplate
+        )
         do {
             let report = try await Task.detached(priority: .userInitiated) {
                 try StoreLocation.prepareExportDirectory(destination, outside: store.rootDirectory)
@@ -368,8 +408,9 @@ final class ArchiveSettingsController {
                     snapshot: snapshot,
                     store: store,
                     enrichment: enrichment,
+                    semantic: semantic,
                     to: destination,
-                    copyMedia: copyMedia
+                    options: options
                 )
             }.value
             lastExportReport = report

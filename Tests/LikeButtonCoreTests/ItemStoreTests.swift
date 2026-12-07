@@ -677,4 +677,38 @@ final class TemporaryStore {
         #expect(temporary.store.item(id: ItemID("\(like.folderName)/\(decomposedName)"))?.item.id == loaded.id)
         #expect(temporary.store.item(id: ItemID("\(like.folderName)/\(composedName)"))?.item.id == loaded.id)
     }
+
+    @Test func stableItemUUIDPersistsAcrossMovesGetsFreshIDOnCopyAndBackfillsLegacyFilesWithoutMutatingBytes() throws {
+        let temporary = try TemporaryStore()
+        let saved = try temporary.store.save(
+            Capture(content: .text("Stable identity note"), title: "Identity"),
+            reaction: like,
+            method: .clipboard,
+            date: date
+        )
+        let originalUUID = try #require(temporary.store.itemUUID(of: saved))
+        #expect(temporary.store.ensureItemUUID(for: saved) == originalUUID)
+
+        // Moving preserves the same stable item UUID.
+        let moved = try temporary.store.move(saved, to: love.id)
+        #expect(moved.id != saved.id)
+        #expect(temporary.store.itemUUID(of: moved) == originalUUID)
+
+        // Copying assigns a fresh UUID so duplicated items remain distinct in downstream vaults.
+        let copied = try temporary.store.copy(moved, to: like.id)
+        let copiedUUID = try #require(temporary.store.itemUUID(of: copied))
+        #expect(copiedUUID != originalUUID)
+
+        // A hand-placed legacy file without xattrs gets lazily backfilled without mutating its file bytes.
+        let rawBytes = Data("hand-placed legacy content".utf8)
+        let legacyFile = temporary.store.folder(of: like).appending(path: "legacy.txt")
+        try rawBytes.write(to: legacyFile)
+        let legacyItem = try #require(try temporary.store.items().first { $0.id == ItemID("\(like.folderName)/legacy.txt") })
+        #expect(temporary.store.itemUUID(of: legacyItem) == nil)
+
+        let backfilled = temporary.store.ensureItemUUID(for: legacyItem)
+        #expect(temporary.store.itemUUID(of: legacyItem) == backfilled)
+        #expect(temporary.store.ensureItemUUID(for: legacyItem) == backfilled)
+        #expect(try Data(contentsOf: legacyFile) == rawBytes)
+    }
 }
