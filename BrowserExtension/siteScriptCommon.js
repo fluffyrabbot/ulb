@@ -31,6 +31,9 @@
   const DISCORD_SAVE_EMOJI_SETTING_KEY = "discordSaveEmoji";
   const DISCORD_INCLUDE_DMS_SETTING_KEY = "discordIncludeDirectMessages";
   const DEFAULT_DISCORD_SAVE_EMOJI = "🔖";
+  const BACKLOG_RESCUE_AVAILABLE_KEY = "backlogRescueAvailable";
+  const RESCUE_LIST_KEYS_MESSAGE_TYPE = "rescue-list-keys";
+  const RESCUE_START_MESSAGE_TYPE = "rescue-start";
 
   const MAXIMUM_SEEN_ADDRESSES = 200;
   const MAXIMUM_COPY_COUNT = 4;
@@ -459,6 +462,78 @@
     );
   }
 
+  const X_RESERVED_TOP_SEGMENTS = new Set([
+    "i", "home", "explore", "search", "messages", "notifications", "settings", "compose", "login", "signup",
+  ]);
+
+  /**
+   * Detects whether `address` is a supported backlog page for explicit user-scrolled rescue
+   * (X Bookmarks/Likes, Bluesky Saved/Likes, or Reddit Saved/Upvoted).
+   */
+  function detectBacklogRescueTarget(address) {
+    const parsed = parseURL(address);
+    if (!parsed || parsed.protocol !== "https:") return null;
+    const host = normalizeHost(parsed.hostname);
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (host === "x.com" || host === "twitter.com" || host === "mobile.x.com" || host === "mobile.twitter.com") {
+      if (parts[0] === "i" && parts[1] === "bookmarks") {
+        return { site: "x", externalReaction: "x-bookmark", label: "X Bookmarks" };
+      }
+      if (parts.length >= 2 && parts[1].toLowerCase() === "likes" && !X_RESERVED_TOP_SEGMENTS.has(parts[0].toLowerCase())) {
+        return { site: "x", externalReaction: "x-like", label: "X Likes" };
+      }
+      return null;
+    }
+    if (host === "bsky.app") {
+      if (parts[0]?.toLowerCase() === "saved") {
+        return { site: "bluesky", externalReaction: "bluesky-save", label: "Bluesky Saved" };
+      }
+      if (parts[0] === "profile" && parts[1] && parts[2]?.toLowerCase() === "likes") {
+        return { site: "bluesky", externalReaction: "bluesky-like", label: "Bluesky Likes" };
+      }
+      return null;
+    }
+    if (host === "reddit.com" || host === "www.reddit.com" || host === "old.reddit.com" || host === "new.reddit.com" || host === "sh.reddit.com") {
+      if ((parts[0] === "user" || parts[0] === "u") && parts[1]) {
+        const tab = parts[2]?.toLowerCase();
+        if (tab === "saved") {
+          return { site: "reddit", externalReaction: "reddit-save", label: "Reddit Saved" };
+        }
+        if (tab === "upvoted") {
+          return { site: "reddit", externalReaction: "reddit-upvote", label: "Reddit Upvoted" };
+        }
+      }
+      return null;
+    }
+    return null;
+  }
+
+  /**
+   * Computes the canonical external-reaction subject key matching Swift `ExternalSiteDescriptor`.
+   */
+  function externalSubjectKey(externalReactionId, address) {
+    const parsed = parseURL(address);
+    if (!parsed || parsed.protocol !== "https:") return null;
+    const parts = parsed.pathname.split("/").filter(Boolean).map(safeDecodeURIComponent);
+    if (externalReactionId === "x-like" || externalReactionId === "x-bookmark") {
+      const statusIndex = parts[0] === "i" && parts[1] === "web" ? 2 : 1;
+      const number = parts[statusIndex + 1];
+      return parts[statusIndex] === "status" && /^\d{1,20}$/.test(number ?? "") ? number : null;
+    }
+    if (externalReactionId === "bluesky-like" || externalReactionId === "bluesky-save") {
+      if (parts[0] !== "profile" || parts[2] !== "post" || !parts[1] || !parts[3]) return null;
+      const author = parts[1];
+      const repo = author.slice(0, 4).toLowerCase() === "did:" ? `did:${author.slice(4)}` : author.toLowerCase();
+      return `${repo}/${parts[3]}`;
+    }
+    if (externalReactionId === "reddit-save" || externalReactionId === "reddit-upvote") {
+      const index = ["r", "user", "u"].includes(parts[0]) ? 2 : 0;
+      const id = parts[index + 1];
+      return parts[index] === "comments" && /^[a-z0-9]{1,12}$/i.test(id ?? "") ? id.toLowerCase() : null;
+    }
+    return null;
+  }
+
   globalThis.universalLikeButtonCommon = {
     api,
     EXTENSION_VERSION,
@@ -494,6 +569,11 @@
     DISCORD_SAVE_EMOJI_SETTING_KEY,
     DISCORD_INCLUDE_DMS_SETTING_KEY,
     DEFAULT_DISCORD_SAVE_EMOJI,
+    BACKLOG_RESCUE_AVAILABLE_KEY,
+    RESCUE_LIST_KEYS_MESSAGE_TYPE,
+    RESCUE_START_MESSAGE_TYPE,
+    detectBacklogRescueTarget,
+    externalSubjectKey,
     MAXIMUM_SEEN_ADDRESSES,
     MAXIMUM_COPY_COUNT,
     MAXIMUM_TEXT_LENGTH,

@@ -71,6 +71,7 @@ test("a save request puts one item in the store named by the environment", { ski
           captureBar: CAPTURE_BAR_DEFAULTS,
           discordSaveEmoji: "🔖",
           discordIncludeDirectMessages: false,
+          backlogRescueAvailable: false,
           ...(process.platform === "darwin" ? { notesClipboardOrigin: false } : {}),
         },
       },

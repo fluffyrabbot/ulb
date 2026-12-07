@@ -10,6 +10,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 import {
+  BACKLOG_RESCUE_AVAILABLE_KEY,
   CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_AVAILABILITIES,
   CAPTURE_BAR_AVAILABILITY_PRESETS,
@@ -39,13 +40,18 @@ import {
   PROTOCOL_VERSION,
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
+  RESCUE_LIST_KEYS_MESSAGE_TYPE,
+  RESCUE_START_MESSAGE_TYPE,
   SAVE_KINDS,
   countSeenBatchRequest,
+  detectBacklogRescueTarget,
   externalReactionOutcomeTitle,
   externalReactionRequest,
+  externalSubjectKey,
   isCounting,
   isHostSettingsRequest,
   isNotingClipboardOrigin,
+  listExternalKeysRequest,
   listReactionsRequest,
   menuTitle,
   normalizeCaptureBarConfiguration,
@@ -193,6 +199,9 @@ const requestCases = [
   [externalReactionRequest(tab, { ...reaction, given: false }, media), {
     action: "withdraw-external-reaction", ...externalFields,
   }],
+  [listExternalKeysRequest("x-bookmark"), {
+    action: "list-external-keys", externalReaction: "x-bookmark",
+  }],
   [setRecordedRequest("x-like", false), {
     action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
   }],
@@ -222,6 +231,7 @@ const replyFixture = {
     notesClipboardOrigin: true,
     discordSaveEmoji: "e\u0301",
     discordIncludeDirectMessages: false,
+    backlogRescueAvailable: false,
   },
 };
 
@@ -445,6 +455,15 @@ test("siteScriptCommon.js constants match protocol.js, shared capture bar contra
   assert.equal(common.REACTION_COUNTED_MESSAGE_TYPE, REACTION_COUNTED_MESSAGE_TYPE);
   assert.equal(common.MAXIMUM_SEEN_ADDRESSES, MAXIMUM_SEEN_ADDRESSES);
   assert.equal(common.MAXIMUM_COPY_COUNT, MAXIMUM_COPY_COUNT);
+  assert.equal(common.BACKLOG_RESCUE_AVAILABLE_KEY, BACKLOG_RESCUE_AVAILABLE_KEY);
+  assert.equal(common.RESCUE_LIST_KEYS_MESSAGE_TYPE, RESCUE_LIST_KEYS_MESSAGE_TYPE);
+  assert.equal(common.RESCUE_START_MESSAGE_TYPE, RESCUE_START_MESSAGE_TYPE);
+  assert.equal(typeof common.detectBacklogRescueTarget, "function");
+  assert.equal(typeof common.externalSubjectKey, "function");
+  assert.deepEqual(detectBacklogRescueTarget("https://x.com/i/bookmarks"), {
+    site: "x", externalReaction: "x-bookmark", label: "X Bookmarks",
+  });
+  assert.equal(externalSubjectKey("x-bookmark", "https://x.com/NASA/status/123456"), "123456");
 
   const manifest = await readManifest();
   assert.ok(manifest.content_scripts.length >= 6);

@@ -11,6 +11,8 @@ import {
   EXTERNAL_REACTIONS,
   EXTERNAL_REACTIONS_SETTING_KEY,
   POSTS_SEEN_SETTING_KEY,
+  RESCUE_START_MESSAGE_TYPE,
+  detectBacklogRescueTarget,
   isCounting,
   isDefaultExcludedHost,
   isHostAllowedByCaptureBar,
@@ -216,6 +218,41 @@ function showRecorded(reply) {
 }
 
 let lastHostReply;
+let activeTabForRescue = null;
+const backlogRescueSection = document.getElementById("backlog-rescue");
+const startScrollRescueButton = document.getElementById("start-scroll-rescue");
+
+function showBacklogRescue(reply) {
+  if (!backlogRescueSection || !startScrollRescueButton) return false;
+  const target = activeTabForRescue?.incognito ? null : detectBacklogRescueTarget(activeTabForRescue?.url);
+  const canRescue = reply?.state?.backlogRescueAvailable === true && target !== null;
+  backlogRescueSection.hidden = !canRescue;
+  if (canRescue) {
+    startScrollRescueButton.textContent = `Start Scroll Rescue (${target.label})`;
+    startScrollRescueButton.disabled = false;
+  }
+  return canRescue;
+}
+
+function makeBacklogRescueControl() {
+  if (!startScrollRescueButton) return;
+  startScrollRescueButton.addEventListener("click", async () => {
+    if (!activeTabForRescue?.id) return;
+    startScrollRescueButton.disabled = true;
+    try {
+      const reply = await api.tabs.sendMessage(activeTabForRescue.id, { type: RESCUE_START_MESSAGE_TYPE });
+      if (reply?.ok) {
+        window.close();
+      } else {
+        showStatus(reply?.error ?? "Could not start Scroll Rescue on this page.", "error");
+        startScrollRescueButton.disabled = false;
+      }
+    } catch {
+      showStatus("Reload the page and try Scroll Rescue again.", "error");
+      startScrollRescueButton.disabled = false;
+    }
+  });
+}
 
 function applyHostReply(reply) {
   lastHostReply = reply;
@@ -224,6 +261,7 @@ function applyHostReply(reply) {
     recorded: showRecorded(reply),
     counting: showCounting(reply),
     clipboardOrigin: showClipboardOrigin(reply),
+    backlogRescue: showBacklogRescue(reply),
   };
 }
 
@@ -401,6 +439,7 @@ function makeDiagnostics(tabProvider) {
 async function start() {
   let activeTab = null;
   makeClipboardOriginSwitch();
+  makeBacklogRescueControl();
   makeDiagnostics(() => activeTab);
   const [[tab], , , reply] = await Promise.all([
     api.tabs.query({ active: true, currentWindow: true }),
@@ -409,6 +448,7 @@ async function start() {
     requestHostSettings(api, listReactionsRequest()),
   ]);
   activeTab = tab ?? null;
+  activeTabForRescue = activeTab;
   const tabHost = isWebAddress(tab?.url) ? normalizeHost(new URL(tab.url).hostname) : null;
   await makeCaptureBarControls(tabHost).catch((error) => console.warn("The capture bar controls could not be shown:", error));
   applyHostReply(reply);

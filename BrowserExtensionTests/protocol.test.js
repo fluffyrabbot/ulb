@@ -359,13 +359,14 @@ test("the manifest's standing site access bundles the capture bar across all sev
   const scriptSites = bundledSiteMatches(manifest);
   assert.deepEqual(script.excludeMatches, scriptSites);
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*", ...scriptSites]);
-  // Every integrated site bundles its reaction watcher and the unified capture bar.
+  // Every integrated site bundles its reaction watcher and the unified capture bar
+  // (plus the Pro-gated backlog rescue script on X, Reddit, and Bluesky).
   assert.deepEqual(manifest.content_scripts.map((entry) => entry.js), [
-    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
     ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
     ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
     ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
     ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
   ]);

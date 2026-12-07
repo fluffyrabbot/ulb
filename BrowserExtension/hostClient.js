@@ -29,15 +29,17 @@ export class HostTimeoutError extends Error {
 
 const IDEMPOTENT_ACTIONS = new Set([
   "list-reactions",
+  "list-external-keys",
   "set-recording",
   "set-external-reaction-recorded",
   "set-counting-seen",
   "set-capture-bar-configuration",
   "set-noting-clipboard-origin",
+  "record-external-reaction",
   "withdraw-external-reaction",
 ]);
 
-const HOST_ACTIONS = new Set([...IDEMPOTENT_ACTIONS, "save", "record-external-reaction", "count-seen", "note-copy"]);
+const HOST_ACTIONS = new Set([...IDEMPOTENT_ACTIONS, "save", "count-seen", "note-copy"]);
 
 export function isHostAction(action) {
   return HOST_ACTIONS.has(action);

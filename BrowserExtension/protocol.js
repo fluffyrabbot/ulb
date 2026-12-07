@@ -151,6 +151,7 @@ export function unavailableMenuDefinition(title) {
 
 export const {
   ALL_SITES_ACCESS_KEY,
+  BACKLOG_RESCUE_AVAILABLE_KEY,
   CAPTURE_BAR_AVAILABILITIES,
   CAPTURE_BAR_AVAILABILITY_PRESETS,
   CAPTURE_BAR_DEFAULTS,
@@ -167,9 +168,13 @@ export const {
   CAPTURE_BAR_SITE_SCOPES,
   CAPTURE_BAR_TARGET_FAMILIES,
   CLIPBOARD_ORIGIN_SETTING_KEY,
+  RESCUE_LIST_KEYS_MESSAGE_TYPE,
+  RESCUE_START_MESSAGE_TYPE,
   availabilityForTargets,
   bundledSiteMatches,
   canonicalCaptureTargets,
+  detectBacklogRescueTarget,
+  externalSubjectKey,
   isCheckoutOrPaymentURL,
   isDefaultExcludedHost,
   isDiscordDirectMessagePage,
@@ -187,6 +192,11 @@ export function listReactionsRequest(knownRevision = undefined) {
     return { version: PROTOCOL_VERSION, action: "list-reactions", knownRevision };
   }
   return { version: PROTOCOL_VERSION, action: "list-reactions" };
+}
+
+export function listExternalKeysRequest(externalReactionId) {
+  if (!externalReaction(externalReactionId)) return null;
+  return { version: PROTOCOL_VERSION, action: "list-external-keys", externalReaction: externalReactionId };
 }
 
 /**
@@ -553,7 +563,8 @@ export const MAXIMUM_WORDS_LENGTH = 100_000;
 
 const messageFields = {
   [HOST_SETTINGS_MESSAGE_TYPE]: ["request"],
-  [EXTERNAL_REACTION_MESSAGE_TYPE]: ["externalReaction", "given", "address", "title", "words", "media"],
+  [EXTERNAL_REACTION_MESSAGE_TYPE]: ["externalReaction", "given", "address", "title", "words", "media", "postedAt", "silent"],
+  [RESCUE_LIST_KEYS_MESSAGE_TYPE]: ["externalReaction"],
   [PAGE_COPY_MESSAGE_TYPE]: ["time"],
   [POSTS_SEEN_MESSAGE_TYPE]: ["site", "addresses"],
   [REACTION_COUNTED_MESSAGE_TYPE]: ["externalReaction", "given", "address"],
@@ -644,9 +655,18 @@ export function validInternalMessage(message, sender, runtime) {
     case REACTION_COUNTED_MESSAGE_TYPE: {
       const reaction = externalReaction(message.externalReaction);
       if (!reaction || typeof message.given !== "boolean") return false;
+      const validPostedAt = message.postedAt === undefined
+        || (typeof message.postedAt === "number" && Number.isFinite(message.postedAt) && message.postedAt > 0);
+      const validSilent = message.silent === undefined || typeof message.silent === "boolean";
       const matches = siteAddressMatcher(runtime, reaction.siteIdentifier);
-      return matches(tab.url) && matches(message.address) &&
+      return matches(tab.url) && matches(message.address) && validPostedAt && validSilent &&
         optionalText(message.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) && optionalText(message.words, MAXIMUM_WORDS_LENGTH) && validMediaList(message.media);
+    }
+    case RESCUE_LIST_KEYS_MESSAGE_TYPE: {
+      const reaction = externalReaction(message.externalReaction);
+      if (!reaction) return false;
+      const matches = siteAddressMatcher(runtime, reaction.siteIdentifier);
+      return matches(tab.url);
     }
     case PAGE_COPY_MESSAGE_TYPE:
       return Number.isSafeInteger(message.time) && message.time > 0;
@@ -760,6 +780,12 @@ export function externalReactionRequest(tab, message, media = []) {
   if (typeof message.words === "string" && message.words.trim()) {
     request.text = message.words.slice(0, MAXIMUM_WORDS_LENGTH);
   }
+  if (typeof message.postedAt === "number" && Number.isFinite(message.postedAt) && message.postedAt > 0) {
+    request.postedAt = message.postedAt;
+  }
+  if (message.silent === true) {
+    request.silent = true;
+  }
   return request;
 }
 
@@ -785,7 +811,9 @@ export async function sendToHost(api, request) {
     if (reply && !Array.isArray(reply) && typeof reply.ok === "boolean" &&
         (reply.reactions === undefined || (Array.isArray(reply.reactions) && reply.reactions.length <= 256 &&
           reply.reactions.every(reaction => validReactionId(reaction?.id) && typeof reaction.title === "string" &&
-            reaction.title.length <= MAXIMUM_EXTERNAL_TITLE_LENGTH && optionalText(reaction.symbol, 128))))) {
+            reaction.title.length <= MAXIMUM_EXTERNAL_TITLE_LENGTH && optionalText(reaction.symbol, 128)))) &&
+        (reply.keys === undefined || (Array.isArray(reply.keys) && reply.keys.length <= 25_000 &&
+          reply.keys.every(key => typeof key === "string" && key.length <= 512)))) {
       if (request.action === "count-seen" && reply.notConnected) return { ...reply, outcomeUnknown: true };
       // The pooled client uses this error for malformed native reply frames.
       if (reply.error !== UNUSABLE_HOST_REPLY) return reply;

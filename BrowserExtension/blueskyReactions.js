@@ -104,16 +104,27 @@
     return path ? `https://bsky.app${path}` : null;
   }
 
+  function postedAtOfPost(post) {
+    const raw = post?.querySelector?.("time[datetime]")?.getAttribute("datetime");
+    if (raw) {
+      const parsed = Date.parse(raw);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return undefined;
+  }
+
   function extractPost(post) {
     const path = post ? pathOfPost(post) : null;
     const address = postAddress(path);
     if (!address) return null;
+    const postedAt = postedAtOfPost(post);
     return {
       address,
       title: titleOfPost(post, path.split("/")[2]),
       scope: post,
       media: mediaOfPost(post),
       words: wordsOf(post.querySelector("[data-testid='postText']")),
+      ...(postedAt ? { postedAt } : {}),
     };
   }
 

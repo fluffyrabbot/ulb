@@ -97,17 +97,39 @@
     return path ? `https://x.com${path}` : null;
   }
 
+  const X_SNOWFLAKE_EPOCH_MS = 1_288_834_974_657;
+
+  function postedAtOfPost(post, statusId) {
+    const raw = post?.querySelector?.("time[datetime]")?.getAttribute("datetime");
+    if (raw) {
+      const parsed = Date.parse(raw);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    if (typeof statusId === "string" && /^\d{1,20}$/.test(statusId)) {
+      try {
+        const ms = Number(BigInt(statusId) >> 22n);
+        if (ms >= 86_400_000) return X_SNOWFLAKE_EPOCH_MS + ms;
+      } catch {
+        // Ignore malformed status identifiers.
+      }
+    }
+    return undefined;
+  }
+
   function extractPost(post) {
     const path = post ? pathOfPost(post) : pagePostPath();
     const address = postAddress(path);
     if (!address) return null;
+    const statusId = path.split("/")[3];
+    const postedAt = postedAtOfPost(post, statusId);
     return {
       address,
       // A post shown alone, outside any list, is the one the page is titled for.
       title: post ? titleOfPost(post, path) : collapsed(document.title.replace(/ \/ X$/, "")),
       scope: post ?? null,
-      media: post ? mediaOfPost(post, path.split("/")[3]) : [],
+      media: post ? mediaOfPost(post, statusId) : [],
       words: post ? wordsOf(textOf(post)) : "",
+      ...(postedAt ? { postedAt } : {}),
     };
   }
 

@@ -228,7 +228,7 @@
     return `https://www.reddit.com${canonicalPath}`;
   }
 
-  function subject(address, title, community, scope, media, words) {
+  function subject(address, title, community, scope, media, words, postedAt) {
     const called = collapsed(title);
     // Reddit titles a post's page with the post's title and its community.
     return {
@@ -237,7 +237,14 @@
       scope,
       media,
       words,
+      ...(postedAt ? { postedAt } : {}),
     };
+  }
+
+  function parseTimestamp(raw) {
+    if (typeof raw !== "string" || !raw.trim()) return undefined;
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
   }
 
   const POST = "shreddit-post, .thing.link";
@@ -247,6 +254,9 @@
     const address = postAddress(post);
     if (!address) return null;
     if (post.localName === "shreddit-post") {
+      const postedAt =
+        parseTimestamp(post.getAttribute("created-timestamp")) ??
+        parseTimestamp(post.querySelector("time[datetime]")?.getAttribute("datetime"));
       return subject(
         address,
         post.getAttribute("post-title"),
@@ -254,9 +264,11 @@
         post,
         post.getAttribute("post-type") === "image" ? pictureAt(post.getAttribute("content-href")) : [],
         wordsOf(post.querySelector("[slot='text-body']")),
+        postedAt,
       );
     }
     if (post.matches?.(".thing.link")) {
+      const postedAt = parseTimestamp(post.querySelector("time[datetime]")?.getAttribute("datetime"));
       return subject(
         address,
         post.querySelector("a.title")?.textContent,
@@ -264,6 +276,7 @@
         post,
         pictureAt(post.dataset.url),
         wordsOf(post.querySelector(".expando .usertext-body")),
+        postedAt,
       );
     }
     return null;

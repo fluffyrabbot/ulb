@@ -8,6 +8,7 @@ import { imageBehindLink } from "./imageBehindLink.js";
 import {
   ALL_SITES,
   ALL_SITES_ACCESS_KEY,
+  BACKLOG_RESCUE_AVAILABLE_KEY,
   CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE,
   CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_MENUS,
@@ -38,6 +39,7 @@ import {
   POSTS_SEEN_SETTING_KEY,
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
+  RESCUE_LIST_KEYS_MESSAGE_TYPE,
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
@@ -54,6 +56,7 @@ import {
   isPassiveSiteAllowed,
   isRecorded,
   isWebAddress,
+  listExternalKeysRequest,
   listReactionsRequest,
   matchesPattern,
   menuDefinitions,
@@ -119,7 +122,8 @@ async function mirrorHostSettings(reply) {
   const hasCaptureBar = state?.captureBar && typeof state.captureBar === "object";
   const hasDiscordEmoji = typeof state?.discordSaveEmoji === "string";
   const hasDiscordDMs = typeof state?.discordIncludeDirectMessages === "boolean";
-  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs) return;
+  const hasBacklogRescue = typeof state?.backlogRescueAvailable === "boolean";
+  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs && !hasBacklogRescue) return;
   try {
     const keys = [];
     if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
@@ -128,6 +132,7 @@ async function mirrorHostSettings(reply) {
     if (hasCaptureBar) keys.push(CAPTURE_BAR_SETTING_KEY);
     if (hasDiscordEmoji) keys.push(DISCORD_SAVE_EMOJI_SETTING_KEY);
     if (hasDiscordDMs) keys.push(DISCORD_INCLUDE_DMS_SETTING_KEY);
+    if (hasBacklogRescue) keys.push(BACKLOG_RESCUE_AVAILABLE_KEY);
     const stored = await api.storage.local.get(keys);
     const updates = {};
     if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
@@ -157,6 +162,9 @@ async function mirrorHostSettings(reply) {
     }
     if (hasDiscordDMs && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== state.discordIncludeDirectMessages) {
       updates[DISCORD_INCLUDE_DMS_SETTING_KEY] = state.discordIncludeDirectMessages;
+    }
+    if (hasBacklogRescue && stored[BACKLOG_RESCUE_AVAILABLE_KEY] !== state.backlogRescueAvailable) {
+      updates[BACKLOG_RESCUE_AVAILABLE_KEY] = state.backlogRescueAvailable;
     }
     if (Object.keys(updates).length > 0) {
       await api.storage.local.set(updates);
@@ -715,7 +723,9 @@ async function reportExternalReaction(message, tab) {
       if (settingsGeneration === generation) await mirrorHostSettings(reply);
     });
   }
-  await showOutcomeTitle(reply, externalReactionOutcomeTitle(reply, message), tab);
+  if (message.silent !== true) {
+    await showOutcomeTitle(reply, externalReactionOutcomeTitle(reply, message), tab);
+  }
   return reply;
 }
 
@@ -764,6 +774,21 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
     trackInFlight(enqueueExternalReaction(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
+    return true;
+  }
+  if (message?.type === RESCUE_LIST_KEYS_MESSAGE_TYPE) {
+    const request = listExternalKeysRequest(message.externalReaction);
+    if (!request) {
+      sendResponse({ ok: false, error: "Unsupported backlog reaction." });
+      return false;
+    }
+    sendToHostAndSyncMenus(request)
+      .then((reply) => {
+        if (reply?.state) return mirrorHostSettings(reply).then(() => reply);
+        return reply;
+      })
+      .then(stripReplyDetail)
+      .then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
   if (message?.type === PAGE_COPY_MESSAGE_TYPE) {

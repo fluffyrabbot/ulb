@@ -710,8 +710,10 @@ test("every external reaction the extension knows is watched for by the script o
     const reactionsIndex = entry.js.findIndex((file) => /Reactions\.js$/.test(file));
     assert.ok(watcher >= 0 && reactionsIndex > watcher, "the shared watcher is loaded before the site's own script");
     for (const between of entry.js.slice(watcher + 1, reactionsIndex)) assert.match(between, /Labels\.js$/);
-    assert.deepEqual(entry.js.slice(reactionsIndex + 1), CAPTURE_BAR_SCRIPTS.slice(1));
     const reactionsFile = entry.js[reactionsIndex];
+    const expectsRescue = ["xReactions.js", "redditReactions.js", "blueskyReactions.js"].includes(reactionsFile);
+    const expectedTrailing = expectsRescue ? ["rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)] : CAPTURE_BAR_SCRIPTS.slice(1);
+    assert.deepEqual(entry.js.slice(reactionsIndex + 1), expectedTrailing);
     const script = await readFile(path.join(extensionDirectory, reactionsFile), "utf8");
     for (const [, identifier] of script.matchAll(/"([a-z]+-[a-z]+)"/g)) {
       if (!EVERY_EXTERNAL_REACTION.includes(identifier)) continue;
