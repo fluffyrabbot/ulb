@@ -60,6 +60,8 @@ struct ItemInspectorView: View {
     @State private var loadedForID: Item.ID?
     @State private var enrichment: ItemEnrichmentDetail = .empty
     @State private var visualMetadata: VisualMetadata?
+    @State private var entitySummary: ItemEntitySummary = .empty
+    @State private var priceHistory: ProductPriceHistory?
     @State private var related: [ResolvedRelatedItem] = []
     @State private var nearDuplicateCount = 0
     @State private var isLoading = false
@@ -108,6 +110,19 @@ struct ItemInspectorView: View {
                                 nearDuplicatesSection(for: item, count: nearDuplicateCount)
                             }
                             metadataSection(for: item)
+                            if isCurrentItemLoaded, history.isEntityExtractionAvailable, item.isProduct {
+                                productPriceHistorySection(for: item, priceHistory: priceHistory)
+                            }
+                            if isCurrentItemLoaded, history.isEntityExtractionAvailable,
+                               let bibliography = entitySummary.bibliography
+                            {
+                                pdfBibliographySection(bibliography)
+                            }
+                            if isCurrentItemLoaded, history.isEntityExtractionAvailable,
+                               !entitySummary.entities.isEmpty
+                            {
+                                extractedEntitiesSection(entitySummary.entities)
+                            }
                             if isCurrentItemLoaded, history.isVisualIntelligenceAvailable, let visualMetadata {
                                 visualDetailsSection(visualMetadata)
                             }
@@ -161,6 +176,8 @@ struct ItemInspectorView: View {
                     if switchingItems {
                         enrichment = .empty
                         visualMetadata = nil
+                        entitySummary = .empty
+                        priceHistory = nil
                         related = []
                         nearDuplicateCount = 0
                         loadedForID = nil
@@ -180,11 +197,17 @@ struct ItemInspectorView: View {
                     let duplicates = history.nearDuplicateItemIDs(for: itemID).count
                     async let loadedEnrichment = history.loadEnrichment(for: itemID)
                     async let loadedVisual = history.loadVisualMetadata(for: itemID)
+                    async let loadedEntities = history.loadEntitySummary(for: itemID)
+                    async let loadedPriceHistory = item.isProduct ? history.loadPriceHistory(for: item) : nil
                     async let loadedRelated = history.loadRelatedItems(for: itemID, limit: 10)
-                    let (nextEnrichment, nextVisual, nextRelated) = await (loadedEnrichment, loadedVisual, loadedRelated)
+                    let (nextEnrichment, nextVisual, nextEntities, nextPriceHistory, nextRelated) = await (
+                        loadedEnrichment, loadedVisual, loadedEntities, loadedPriceHistory, loadedRelated
+                    )
                     guard !Task.isCancelled, history.inspectedItem?.id == itemID else { return }
                     enrichment = nextEnrichment
                     visualMetadata = nextVisual
+                    entitySummary = nextEntities
+                    priceHistory = nextPriceHistory
                     related = nextRelated
                     nearDuplicateCount = duplicates
                     loadedForID = itemID
@@ -388,6 +411,128 @@ struct ItemInspectorView: View {
                 linkRow("Address", url: targetURL)
             }
         }
+    }
+
+    private func productPriceHistorySection(for item: Item, priceHistory: ProductPriceHistory?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Price Tracking")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if let latest = priceHistory?.latestObservation {
+                let currency = WishlistFolderTotal.resolvedCurrency(
+                    explicit: latest.currency ?? item.provenance.product?.currency,
+                    displayPrice: latest.price
+                )
+                detailRow("Latest", latest.price)
+                if let delta = priceHistory?.priceDelta(from: item.provenance.product?.priceAmount) {
+                    detailRow("Change", ProductComparisonSheet.formattedDelta(delta, currency: currency))
+                }
+                if let availability = latest.availability {
+                    detailRow("Status", availability)
+                }
+                detailRow("Checked", History.savedText(of: latest.observedAt))
+            } else {
+                Text("Not manually refreshed yet.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            Button {
+                history.beginProductComparison(initialReactionID: item.reactionIdentifier)
+            } label: {
+                Label("Compare Products…", systemImage: "chart.bar.doc.horizontal")
+            }
+            .controlSize(.small)
+            .accessibilityIdentifier("inspector-compare-products")
+        }
+        .accessibilityIdentifier("inspector-price-history")
+    }
+
+    private func pdfBibliographySection(_ bibliography: PDFBibliography) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("PDF Bibliography")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if let title = bibliography.title {
+                detailRow("Title", title)
+            }
+            if !bibliography.authors.isEmpty {
+                detailRow("Authors", bibliography.authors.joined(separator: ", "))
+            }
+            if bibliography.pageCount > 0 {
+                detailRow("Pages", "\(bibliography.pageCount)")
+            }
+            if let doi = bibliography.doi {
+                if let url = EntityKind.doi.actionURL(normalizedValue: doi.lowercased(), displayValue: doi) {
+                    linkRow("DOI", url: url)
+                } else {
+                    detailRow("DOI", doi)
+                }
+            }
+            if let abstract = bibliography.abstract {
+                Text(SearchMatchDetail.sanitizeDisplayText(abstract))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .accessibilityIdentifier("inspector-pdf-bibliography")
+    }
+
+    private func extractedEntitiesSection(_ entities: [ExtractedEntity]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Extracted Entities")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(entities.prefix(24)) { entity in
+                    let isSelected = history.entityFilter.kind == entity.kind
+                        && history.entityFilter.value?.caseInsensitiveCompare(entity.value) == .orderedSame
+                    HStack(spacing: 4) {
+                        Button {
+                            history.filterByEntity(entity)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: entity.kind.symbolName)
+                                    .imageScale(.small)
+                                    .foregroundStyle(.secondary)
+                                Text(entity.value)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: 6)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("Filter by \(entity.kind.title): \(entity.value)")
+
+                        if let openableURL = entity.openableURL {
+                            Button {
+                                history.desktop.openURL(openableURL)
+                            } label: {
+                                Image(systemName: "arrow.up.right.square")
+                                    .imageScale(.small)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Open \(openableURL.absoluteString)")
+                            .accessibilityLabel("Open \(entity.value)")
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("inspector-extracted-entities")
     }
 
     private func visualDetailsSection(_ metadata: VisualMetadata) -> some View {

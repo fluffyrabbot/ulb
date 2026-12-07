@@ -93,6 +93,7 @@ final class ApplicationParts {
             markdownExport: capabilities.markdownExport,
             linkSnapshotting: capabilities.linkSnapshotting,
             smartSearches: capabilities.smartSearches,
+            entities: capabilities.entities,
             webhooks: discordWebhooks,
             sessionID: session.id
         )

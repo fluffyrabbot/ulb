@@ -918,7 +918,12 @@ package struct ModelContextServer: Sendable {
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
-        let result = QueryService(store: store, enrichment: capabilities.enrichment, semantic: capabilities.semantic)
+        let result = QueryService(
+            store: store,
+            enrichment: capabilities.enrichment,
+            semantic: capabilities.semantic,
+            entities: capabilities.entities
+        )
             .execute(query, in: snapshot, offset: offset, limit: limit, ranking: ranking)
 
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

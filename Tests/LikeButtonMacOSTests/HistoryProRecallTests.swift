@@ -4,6 +4,7 @@ import AppKit
 import Foundation
 import LikeButtonCore
 import LikeButtonHost
+import os
 import SwiftUI
 import Testing
 @testable import LikeButtonMacOS
@@ -877,5 +878,220 @@ import Testing
         // Switching stores clears pendingMediaSeek cleanly.
         history.setStore(secondStore.store)
         #expect(history.pendingMediaSeek == nil)
+    }
+
+    @Test func structuredEntitiesAndProductComparisonWorkbenchFilterRenderAndRefreshManually() async throws {
+        final class StubEntityProvider: EntityProviding, @unchecked Sendable {
+            let isAvailable: Bool
+            var summariesByID: [ItemID: ItemEntitySummary]
+            var historiesByKey: [String: ProductPriceHistory]
+            var refreshedIDs: [ItemID] = []
+
+            init(
+                isAvailable: Bool,
+                summariesByID: [ItemID: ItemEntitySummary] = [:],
+                historiesByKey: [String: ProductPriceHistory] = [:]
+            ) {
+                self.isAvailable = isAvailable
+                self.summariesByID = summariesByID
+                self.historiesByKey = historiesByKey
+            }
+
+            func entitySummary(for itemID: ItemID) -> ItemEntitySummary {
+                guard isAvailable else { return .empty }
+                return summariesByID[itemID] ?? .empty
+            }
+
+            func matchingItemIDs(for filter: EntityFilter) -> Set<ItemID> {
+                guard isAvailable, !filter.isEmpty else { return [] }
+                return Set(summariesByID.compactMap { id, summary in
+                    summary.entities.contains(where: { filter.matches($0) }) ? id : nil
+                })
+            }
+
+            func priceHistory(for item: Item) -> ProductPriceHistory? {
+                guard isAvailable else { return nil }
+                return historiesByKey[ProductPriceHistory.canonicalKey(for: item)]
+            }
+
+            func priceHistories(for items: [Item]) -> [ItemID: ProductPriceHistory] {
+                guard isAvailable else { return [:] }
+                var out: [ItemID: ProductPriceHistory] = [:]
+                for item in items {
+                    if let h = historiesByKey[ProductPriceHistory.canonicalKey(for: item)] {
+                        out[item.id] = h
+                    }
+                }
+                return out
+            }
+
+            func refreshPrices(
+                for items: [Item],
+                onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+            ) async throws -> PriceRefreshSummary {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                var obsByID: [ItemID: PriceObservation] = [:]
+                for (idx, item) in items.enumerated() {
+                    refreshedIDs.append(item.id)
+                    let obs = PriceObservation(
+                        observedAt: Date(timeIntervalSince1970: 1_800_005_000),
+                        price: "$179.00",
+                        currency: "USD",
+                        availability: "In Stock",
+                        sourceURL: ProductPriceHistory.productURL(for: item)
+                    )
+                    let key = ProductPriceHistory.canonicalKey(for: item)
+                    var existing = historiesByKey[key]?.observations ?? []
+                    existing.append(obs)
+                    historiesByKey[key] = ProductPriceHistory(itemKey: key, observations: existing)
+                    obsByID[item.id] = obs
+                    onProgress(idx + 1, items.count)
+                }
+                return PriceRefreshSummary(
+                    checkedCount: items.count,
+                    updatedCount: items.count,
+                    unchangedCount: 0,
+                    failedCount: 0,
+                    observationsByItemID: obsByID
+                )
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let secondStore = try TemporaryStore()
+        let like = reactions[0]
+        let love = reactions[1]
+
+        let paperItem = try temporary.store.save(
+            Capture(content: .text("Compiler paper mentioning github.com/apple/swift"), title: "Swift Architecture"),
+            reaction: like, method: .clipboard, date: start
+        )
+        let productUSD = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example.com/keyboard"))),
+                title: "Mechanical Keyboard",
+                product: ProductSnapshot(price: "$199.00", currency: "USD", brand: "KeyCo", merchant: "Shop")
+            ),
+            reaction: like, method: .browserExtension, date: start.addingTimeInterval(60)
+        )
+        let productEUR = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://shop.example.eu/stand"))),
+                title: "Aluminum Stand",
+                product: ProductSnapshot(price: "€89.00", currency: "EUR", brand: "DeskLab")
+            ),
+            reaction: love, method: .browserExtension, date: start.addingTimeInterval(120)
+        )
+
+        let repoEntity = ExtractedEntity(kind: .githubRepo, value: "apple/swift")
+        let doiEntity = ExtractedEntity(kind: .doi, value: "10.1145/99999")
+        let bib = PDFBibliography(
+            title: "Swift Concurrency Architecture",
+            authors: ["Jane Doe", "John Roe"],
+            abstract: "An overview of actor isolation and deterministic scheduling.",
+            doi: "10.1145/99999",
+            pageCount: 14
+        )
+        let provider = StubEntityProvider(
+            isAvailable: true,
+            summariesByID: [
+                paperItem.id: ItemEntitySummary(entities: [repoEntity, doiEntity], bibliography: bib),
+            ],
+            historiesByKey: [
+                ProductPriceHistory.canonicalKey(for: productUSD): ProductPriceHistory(
+                    itemKey: ProductPriceHistory.canonicalKey(for: productUSD),
+                    observations: [
+                        PriceObservation(observedAt: start.addingTimeInterval(300), price: "$189.00", currency: "USD", availability: "In Stock"),
+                    ]
+                ),
+            ]
+        )
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            entities: provider
+        )
+        #expect(history.isEntityExtractionAvailable)
+        #expect(history.allProductItems.count == 2)
+
+        // Entity filter narrows visible items and toggles cleanly.
+        history.filterByEntity(repoEntity)
+        #expect(history.hasActiveEntityFilter)
+        #expect(history.visibleItems.map(\.id) == [paperItem.id])
+
+        // Revealing a filtered-out item clears entityFilter cleanly.
+        history.revealItem(productUSD.id)
+        #expect(history.entityFilter.isEmpty)
+        #expect(history.selection == [productUSD.id])
+
+        // Off-main loaders return entity summary and durable price history.
+        let loadedSummary = await history.loadEntitySummary(for: paperItem.id)
+        #expect(loadedSummary.entities == [repoEntity, doiEntity])
+        #expect(loadedSummary.bibliography == bib)
+        let loadedPrice = await history.loadPriceHistory(for: productUSD)
+        #expect(loadedPrice?.latestObservation?.price == "$189.00")
+
+        // Manual price refresh updates observations and bumps enrichmentGeneration.
+        let generationBefore = history.enrichmentGeneration
+        let progressCount = OSAllocatedUnfairLock(initialState: 0)
+        let refreshResult = try await history.refreshProductPrices(for: [productUSD]) { _, _ in
+            progressCount.withLock { $0 += 1 }
+        }
+        #expect(refreshResult.checkedCount == 1)
+        #expect(refreshResult.updatedCount == 1)
+        #expect(progressCount.withLock { $0 } == 1)
+        #expect(history.enrichmentGeneration == generationBefore + 1)
+
+        // Render HistoryWindow with Inspector showing entities/bibliography + entity filter bar.
+        history.select(paperItem.id)
+        history.filterByEntity(repoEntity)
+        history.isInspecting = true
+        let window = HistoryWindow(history: history)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 960, height: 560))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(180))
+        let renderedHistory = try render(window, named: "history-entities-inspector")
+        #expect(renderedHistory.pixelsWide > 0 && renderedHistory.pixelsHigh > 0)
+
+        // Render ProductComparisonSheet directly in a hosted NSWindow.
+        let sheetWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 860, height: 580),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        sheetWindow.isReleasedWhenClosed = false
+        defer { sheetWindow.close() }
+        sheetWindow.contentView = NSHostingView(
+            rootView: ProductComparisonSheet(
+                request: ProductComparisonRequest(sessionID: history.sessionID, initialReactionID: nil),
+                history: history
+            )
+        )
+        sheetWindow.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(160))
+        let renderedSheet = try render(sheetWindow, named: "product-comparison-workbench")
+        #expect(renderedSheet.pixelsWide > 0 && renderedSheet.pixelsHigh > 0)
+
+        // Switching stores clears active entity filters.
+        history.setStore(secondStore.store)
+        #expect(history.entityFilter.isEmpty)
+
+        // Open-source / v1 builds keep entity extraction and manual price refresh strictly gated off.
+        let lockedHistory = History(
+            store: temporary.store,
+            catalog: catalog,
+            entities: StubEntityProvider(isAvailable: false)
+        )
+        #expect(!lockedHistory.isEntityExtractionAvailable)
+        #expect(await lockedHistory.loadEntitySummary(for: paperItem.id).isEmpty)
+        #expect(await lockedHistory.loadPriceHistory(for: productUSD) == nil)
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.refreshProductPrices(for: [productUSD]) { _, _ in }
+        }
+        _ = productEUR
     }
 }

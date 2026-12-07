@@ -16,6 +16,7 @@ struct HistoryQuery {
         let section: HistorySection
         let searchText: String
         let visualFilter: VisualFilter?
+        let entityFilter: EntityFilter?
         let searchRanking: QueryRanking
         let layout: HistoryLayout
         let grouping: HistoryGrouping
@@ -35,6 +36,7 @@ struct HistoryQuery {
             section: HistorySection,
             searchText: String,
             visualFilter: VisualFilter? = nil,
+            entityFilter: EntityFilter? = nil,
             searchRanking: QueryRanking,
             layout: HistoryLayout,
             grouping: HistoryGrouping,
@@ -53,6 +55,7 @@ struct HistoryQuery {
             self.section = section
             self.searchText = searchText
             self.visualFilter = visualFilter?.isEmpty == false ? visualFilter : nil
+            self.entityFilter = entityFilter?.isEmpty == false ? entityFilter : nil
             self.searchRanking = searchRanking
             self.layout = layout
             self.grouping = grouping
@@ -94,6 +97,7 @@ struct HistoryQuery {
         let section: HistorySection
         let searchText: String
         let visualFilter: VisualFilter?
+        let entityFilter: EntityFilter?
         let searchRanking: QueryRanking
         let layout: HistoryLayout
         let grouping: HistoryGrouping
@@ -108,6 +112,7 @@ struct HistoryQuery {
 
     private let enrichment: any EnrichmentReading
     private let semantic: any SemanticScoring
+    private let entities: any EntityProviding
     private var key: Key?
     private var output = Output.empty
     private var searchSnapshot: StoreSnapshot?
@@ -116,16 +121,19 @@ struct HistoryQuery {
 
     init(
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        semantic: any SemanticScoring = NoOpSemanticScorer()
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
+        entities: any EntityProviding = NoOpEntityProvider()
     ) {
         self.enrichment = enrichment
         self.semantic = semantic
+        self.entities = entities
     }
 
     mutating func evaluate(_ input: Input, now: Date = Date(), calendar: Calendar = .current) -> Output {
         let key = Key(
             sessionID: input.sessionID, generation: input.generation, enrichmentGeneration: input.enrichmentGeneration,
             section: input.section, searchText: input.searchText, visualFilter: input.visualFilter,
+            entityFilter: input.entityFilter,
             searchRanking: input.searchRanking, layout: input.layout,
             grouping: input.grouping, sort: input.sort, listSortOverridesRelevance: input.listSortOverridesRelevance,
             reactionIDs: input.reactions.map(\.id), groups: input.groups,
@@ -147,7 +155,7 @@ struct HistoryQuery {
         searchGeneration = input.generation
         searchSessionID = input.sessionID
         let words = input.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
-        let queryService = QueryService(store: input.store, enrichment: enrichment, semantic: semantic)
+        let queryService = QueryService(store: input.store, enrichment: enrichment, semantic: semantic, entities: entities)
 
         func resolvedSnapshot() -> StoreSnapshot {
             if let existing = searchSnapshot { return existing }
@@ -168,6 +176,7 @@ struct HistoryQuery {
             if let saved = input.savedSmartSearches.first(where: { $0.id == smartSearchID }) {
                 var query = saved.makeItemQuery(additionalWords: words, now: now, calendar: calendar)
                 query.visualFilter = Self.mergedVisualFilter(base: query.visualFilter, overlay: input.visualFilter)
+                query.entityFilter = Self.mergedEntityFilter(base: query.entityFilter, overlay: input.entityFilter)
                 hasEffectiveWords = !query.words.isEmpty
                 effectiveRanking = words.isEmpty ? saved.ranking : input.searchRanking
                 let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
@@ -183,12 +192,12 @@ struct HistoryQuery {
                 effectiveRanking = input.searchRanking
                 hasEffectiveWords = !words.isEmpty
             }
-        } else if words.isEmpty && (input.visualFilter?.isEmpty ?? true) {
+        } else if words.isEmpty && (input.visualFilter?.isEmpty ?? true) && (input.entityFilter?.isEmpty ?? true) {
             matching = index.items(in: input.section, groups: input.groups)
             effectiveRanking = input.searchRanking
             hasEffectiveWords = false
         } else {
-            var query = ItemQuery(words: words, visualFilter: input.visualFilter)
+            var query = ItemQuery(words: words, visualFilter: input.visualFilter, entityFilter: input.entityFilter)
             switch input.section {
             case .all: break
             case .products: query.productsOnly = true
@@ -356,6 +365,22 @@ struct HistoryQuery {
         }
     }
 
+    private static func mergedEntityFilter(base: EntityFilter?, overlay: EntityFilter?) -> EntityFilter? {
+        let left = base?.isEmpty == false ? base : nil
+        let right = overlay?.isEmpty == false ? overlay : nil
+        switch (left, right) {
+        case (nil, nil): return nil
+        case (let first?, nil): return first
+        case (nil, let second?): return second
+        case (let first?, let second?):
+            let combined = EntityFilter(
+                kind: second.kind ?? first.kind,
+                value: second.value ?? first.value
+            )
+            return combined.isEmpty ? nil : combined
+        }
+    }
+
     private static func compare<Value: Comparable>(_ one: Value, _ other: Value) -> ComparisonResult {
         one < other ? .orderedAscending : one > other ? .orderedDescending : .orderedSame
     }
@@ -402,8 +427,12 @@ struct HistoryQuery {
 actor HistoryQueryWorker {
     private var query: HistoryQuery
 
-    init(enrichment: any EnrichmentReading, semantic: any SemanticScoring = NoOpSemanticScorer()) {
-        query = HistoryQuery(enrichment: enrichment, semantic: semantic)
+    init(
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
+        entities: any EntityProviding = NoOpEntityProvider()
+    ) {
+        query = HistoryQuery(enrichment: enrichment, semantic: semantic, entities: entities)
     }
 
     func evaluate(_ input: HistoryQuery.Input) -> HistoryQuery.Output? {

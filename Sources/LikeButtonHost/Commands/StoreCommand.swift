@@ -26,6 +26,7 @@ package enum StoreCommand {
     package static let relatedName = "related"
     package static let ocrName = "ocr"
     package static let transcriptName = "transcript"
+    package static let entitiesName = "entities"
     package static let exportMarkdownName = "export-markdown"
 
     static let names = [
@@ -36,6 +37,7 @@ package enum StoreCommand {
         relatedName,
         ocrName,
         transcriptName,
+        entitiesName,
         exportMarkdownName,
     ]
     static let storeOption = "--store"
@@ -54,6 +56,8 @@ package enum StoreCommand {
         "--aspect",
         "--min-width",
         "--min-height",
+        "--entity-kind",
+        "--entity",
         "--limit",
         "--template",
     ]
@@ -76,7 +80,7 @@ package enum StoreCommand {
           \(programName) share-storage [--store <folder>]
             Makes saved files that hold the same bytes share their storage, where the
             file system can (APFS, Btrfs, XFS). Every file keeps its name, record and dates.
-          \(programName) search [<query>...] [--semantic] [--reaction <id-or-title>] [--site <host>] [--kind <kind>] [--application <name>] [--since <YYYY-MM-DD|ISO8601>] [--until <YYYY-MM-DD|ISO8601>] [--products] [--max-price <amount>] [--snapshots] [--color <#RRGGBB>] [--scene <label>] [--aspect <portrait|square|landscape>] [--min-width <px>] [--min-height <px>] [--limit <N>] [--jsonl | --markdown] [--store <folder>]
+          \(programName) search [<query>...] [--semantic] [--reaction <id-or-title>] [--site <host>] [--kind <kind>] [--application <name>] [--since <YYYY-MM-DD|ISO8601>] [--until <YYYY-MM-DD|ISO8601>] [--products] [--max-price <amount>] [--snapshots] [--color <#RRGGBB>] [--scene <label>] [--aspect <portrait|square|landscape>] [--min-width <px>] [--min-height <px>] [--entity-kind <kind>] [--entity <value>] [--limit <N>] [--jsonl | --markdown] [--store <folder>]
             Searches saved items (including OCR and extracted link text when indexed) and
             writes matching records as JSON Lines (default) or Markdown on standard output.
           \(programName) related <item-id-or-uuid> [--limit <N>] [--jsonl | --markdown] [--store <folder>]
@@ -85,6 +89,8 @@ package enum StoreCommand {
             Writes indexed Apple Vision OCR text for an image or PDF item to standard output.
           \(programName) transcript <item-id-or-uuid> [--timestamps] [--store <folder>]
             Writes indexed audio/video speech, keyframe OCR, or YouTube caption transcript text (requires Pro v2).
+          \(programName) entities <item-id-or-uuid> [--store <folder>]
+            Writes extracted structured entities and PDF bibliographic metadata as JSON (requires Pro v2).
           \(programName) export-markdown <destination> [--clone-media | --copy-media | --no-media] [--reaction-subfolders] [--no-related] [--no-incremental] [--template <pattern>] [--since <YYYY-MM-DD|ISO8601>] [--json] [--store <folder>]
             Exports the store as a Markdown/Obsidian vault with YAML frontmatter and managed blocks (requires Pro).
         """
@@ -204,6 +210,15 @@ package enum StoreCommand {
                 output: output,
                 errorOutput: errorOutput
             )
+        case entitiesName:
+            return runEntities(
+                options: options,
+                programName: programName,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
         case exportMarkdownName:
             return runExportMarkdown(
                 options: options,
@@ -304,6 +319,7 @@ package enum StoreCommand {
         var maximumPriceAmount: Decimal?
         var offlineSnapshotsOnly = false
         var visualFilter = VisualFilter()
+        var entityFilter = EntityFilter()
         var limit = 25
         var format: OutputFormat = .jsonl
         var storeOverride: URL?
@@ -422,6 +438,19 @@ package enum StoreCommand {
                     throw CLIUsageError(message: "--min-height must be a positive whole number of pixels.")
                 }
                 parsed.visualFilter.minimumPixelHeight = height
+            case "--entity-kind":
+                let raw = try nextValue(for: token)
+                guard let entityKind = EntityKind(rawValue: raw.lowercased()) else {
+                    let valid = EntityKind.allCases.map(\.rawValue).joined(separator: ", ")
+                    throw CLIUsageError(message: "Unknown entity kind '\(raw)'; expected one of: \(valid).")
+                }
+                parsed.entityFilter.kind = entityKind
+            case "--entity":
+                let raw = try nextValue(for: token).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !raw.isEmpty else {
+                    throw CLIUsageError(message: "--entity requires a non-empty value.")
+                }
+                parsed.entityFilter.value = raw
             case "--limit":
                 let raw = try nextValue(for: token)
                 guard let limit = Int(raw), (1...1000).contains(limit) else {
@@ -484,6 +513,10 @@ package enum StoreCommand {
             writeError("Visual filters (--color, --scene, --aspect, --min-width, --min-height) require an active Pro v2 license.", to: errorOutput)
             return 1
         }
+        if !parsed.entityFilter.isEmpty && !capabilities.entities.isAvailable {
+            writeError("Entity filters (--entity-kind, --entity) require an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
 
         guard let itemStore = openReadyStore(
             override: parsed.storeOverride,
@@ -504,7 +537,8 @@ package enum StoreCommand {
             productsOnly: parsed.productsOnly,
             maximumPriceAmount: parsed.maximumPriceAmount,
             offlineSnapshotsOnly: parsed.offlineSnapshotsOnly,
-            visualFilter: parsed.visualFilter.isEmpty ? nil : parsed.visualFilter
+            visualFilter: parsed.visualFilter.isEmpty ? nil : parsed.visualFilter,
+            entityFilter: parsed.entityFilter.isEmpty ? nil : parsed.entityFilter
         )
 
         if let reactionSpec = parsed.reaction {
@@ -519,7 +553,8 @@ package enum StoreCommand {
         let service = QueryService(
             store: itemStore,
             enrichment: capabilities.enrichment,
-            semantic: (parsed.semantic || !parsed.visualFilter.isEmpty) ? capabilities.semantic : NoOpSemanticScorer()
+            semantic: (parsed.semantic || !parsed.visualFilter.isEmpty) ? capabilities.semantic : NoOpSemanticScorer(),
+            entities: !parsed.entityFilter.isEmpty ? capabilities.entities : NoOpEntityProvider()
         )
         let ranking: QueryRanking = parsed.semantic ? .relevance : .newestFirst
         let result = service.execute(query, in: snapshot, limit: parsed.limit, ranking: ranking)
@@ -957,6 +992,96 @@ package enum StoreCommand {
             return 0
         } catch {
             writeError("Transcript output failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
+    // MARK: - Entities Command
+
+    private struct EntitiesArguments {
+        var itemSpec: String
+        var storeOverride: URL?
+    }
+
+    private static func parseEntitiesArguments(_ options: [String]) throws -> EntitiesArguments {
+        var itemSpecs: [String] = []
+        var storeOverride: URL?
+        var positionalOnly = false
+        var index = 0
+
+        while index < options.count {
+            let token = options[index]
+            if positionalOnly {
+                itemSpecs.append(token)
+                index += 1
+                continue
+            }
+            if token == "--" {
+                positionalOnly = true
+                index += 1
+                continue
+            }
+            if token == storeOption {
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    throw CLIUsageError(message: "\(storeOption) requires a value.")
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            } else if token.hasPrefix("-") {
+                throw CLIUsageError(message: "Unknown option '\(token)'.")
+            } else {
+                itemSpecs.append(token)
+                index += 1
+            }
+        }
+
+        guard itemSpecs.count == 1, !itemSpecs[0].isEmpty else {
+            throw CLIUsageError(message: "entities requires exactly one <item-id-or-uuid>.")
+        }
+        return EntitiesArguments(itemSpec: itemSpecs[0], storeOverride: storeOverride)
+    }
+
+    private static func runEntities(
+        options: [String],
+        programName: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        let parsed: EntitiesArguments
+        do {
+            parsed = try parseEntitiesArguments(options)
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+            return 64
+        }
+
+        guard capabilities.entities.isAvailable else {
+            writeError("Entity lookup requires an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
+
+        guard let itemStore = openReadyStore(
+            override: parsed.storeOverride,
+            defaultDirectory: storeDirectory,
+            errorOutput: errorOutput
+        ) else {
+            return 1
+        }
+
+        let snapshot = itemStore.snapshot()
+        guard let item = resolveItem(parsed.itemSpec, in: snapshot, store: itemStore) else {
+            writeError("No item matches '\(parsed.itemSpec)'.", to: errorOutput)
+            return 1
+        }
+
+        let summary = capabilities.entities.entitySummary(for: item.id)
+        do {
+            try writeJSONLine(summary, to: output)
+            return 0
+        } catch {
+            writeError("Entities output failed: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
     }

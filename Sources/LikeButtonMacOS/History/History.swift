@@ -109,6 +109,15 @@ final class History {
             }
         }
     }
+    /// Active structured entity filter (`EntityKind` and/or entity value).
+    var entityFilter = EntityFilter() {
+        didSet {
+            if entityFilter != oldValue {
+                if !isApplyingProgrammaticReveal { pendingRevealItemID = nil }
+                refreshQuery()
+            }
+        }
+    }
     /// How search matches are ordered when `searchText` is non-empty.
     var searchRanking: QueryRanking {
         didSet {
@@ -196,18 +205,21 @@ final class History {
     @ObservationIgnored let markdownExport: any MarkdownExporting
     @ObservationIgnored let linkSnapshotting: any LinkSnapshotting
     @ObservationIgnored let smartSearches: any SmartSearchProviding
+    @ObservationIgnored let entities: any EntityProviding
     @ObservationIgnored let webhooks: DiscordWebhookController?
     /// Active modal sheet shown over History, unified to avoid dual-sheet collisions.
     enum ActiveSheet: Identifiable {
         case discord(DiscordSendRequest)
         case duplicates(DuplicateComparisonRequest)
         case smartSearch(SmartSearchEditRequest)
+        case productComparison(ProductComparisonRequest)
 
         var id: UUID {
             switch self {
             case .discord(let request): request.id
             case .duplicates(let request): request.id
             case .smartSearch(let request): request.id
+            case .productComparison(let request): request.id
             }
         }
     }
@@ -282,14 +294,15 @@ final class History {
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
+        entities: any EntityProviding = NoOpEntityProvider(),
         webhooks: DiscordWebhookController? = nil,
         sessionID: UUID? = nil
     ) {
         self.contents = HistoryContents(store: store, catalog: catalog)
         self.sessionID = sessionID ?? UUID()
         self.mutationWorker = HistoryMutationWorker(store: store)
-        self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment, semantic: semantic) : nil
-        self.queryWorker = HistoryQueryWorker(enrichment: enrichment, semantic: semantic)
+        self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment, semantic: semantic, entities: entities) : nil
+        self.queryWorker = HistoryQueryWorker(enrichment: enrichment, semantic: semantic, entities: entities)
         self.preferences = preferences
         self.settings = settings
         self.desktop = desktop
@@ -300,6 +313,7 @@ final class History {
         self.markdownExport = markdownExport
         self.linkSnapshotting = linkSnapshotting
         self.smartSearches = smartSearches
+        self.entities = entities
         self.webhooks = webhooks
         self.licenseStatus = license.status
         self.savedSmartSearches = settings?.read().savedSmartSearches ?? []
@@ -372,6 +386,10 @@ final class History {
         }
         if !isVisualIntelligenceAvailable && !visualFilter.isEmpty {
             visualFilter = VisualFilter()
+        }
+        if !isEntityExtractionAvailable {
+            if !entityFilter.isEmpty { entityFilter = EntityFilter() }
+            if case .productComparison = activeSheet { activeSheet = nil }
         }
         enrichmentGeneration &+= 1
         refreshQuery()
@@ -462,6 +480,7 @@ final class History {
         if isReviewing { isReviewing = false }
         if section != .all { section = .all }
         if !visualFilter.isEmpty { visualFilter = VisualFilter() }
+        if !entityFilter.isEmpty { entityFilter = EntityFilter() }
         thumbnails.clearCache()
 
         let emptySnapshot = StoreSnapshot(
@@ -574,8 +593,18 @@ final class History {
         _ = licenseStatus
         return enrichment.isMediaTranscriptionAvailable
     }
+    var isEntityExtractionAvailable: Bool {
+        _ = licenseStatus
+        return entities.isAvailable
+    }
     var hasActiveVisualFilter: Bool {
         isVisualIntelligenceAvailable && !visualFilter.isEmpty
+    }
+    var hasActiveEntityFilter: Bool {
+        isEntityExtractionAvailable && !entityFilter.isEmpty
+    }
+    var allProductItems: [Item] {
+        contents.index.items.filter(\.isProduct)
     }
     var isLinkSnapshottingAvailable: Bool {
         _ = licenseStatus
@@ -684,9 +713,14 @@ final class History {
             }
             let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let activeVisualFilter = hasActiveVisualFilter ? visualFilter : nil
+            let activeEntityFilter = hasActiveEntityFilter ? entityFilter : nil
             let suggestedName: String
             if !trimmedSearch.isEmpty {
                 suggestedName = String(trimmedSearch.prefix(40))
+            } else if let entityVal = activeEntityFilter?.value {
+                suggestedName = String(entityVal.prefix(40))
+            } else if let entityKind = activeEntityFilter?.kind {
+                suggestedName = "\(entityKind.title) Items"
             } else if let scene = activeVisualFilter?.sceneLabel {
                 suggestedName = scene.capitalized
             } else if let aspect = activeVisualFilter?.aspectRatio {
@@ -711,7 +745,8 @@ final class History {
                 kind: kind,
                 site: site,
                 productsOnly: productsOnly,
-                visualFilter: activeVisualFilter
+                visualFilter: activeVisualFilter,
+                entityFilter: activeEntityFilter
             )
         } else {
             draft = SavedSmartSearch(name: "")
@@ -770,6 +805,7 @@ final class History {
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
             savedSmartSearches: isSmartSearchesAvailable ? savedSmartSearches : [],
             section: section, searchText: searchText, visualFilter: hasActiveVisualFilter ? visualFilter : nil,
+            entityFilter: hasActiveEntityFilter ? entityFilter : nil,
             searchRanking: searchRanking, layout: layout,
             grouping: grouping, sort: sort, listSortOverridesRelevance: listSortOverridesRelevance,
             enrichmentGeneration: enrichmentGeneration
@@ -1227,6 +1263,79 @@ final class History {
         return labels
     }
 
+    /// Loads extracted structured entities and PDF bibliographic metadata off the main actor.
+    func loadEntitySummary(for itemID: ItemID) async -> ItemEntitySummary {
+        guard isEntityExtractionAvailable else { return .empty }
+        let provider = entities
+        let targetSession = sessionID
+        let summary = await Task.detached(priority: .userInitiated) {
+            provider.entitySummary(for: itemID)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return .empty }
+        return summary
+    }
+
+    /// Loads durable manual price history for a single product item off the main actor.
+    func loadPriceHistory(for item: Item) async -> ProductPriceHistory? {
+        guard isEntityExtractionAvailable, item.isProduct else { return nil }
+        let provider = entities
+        let targetSession = sessionID
+        let history = await Task.detached(priority: .userInitiated) {
+            provider.priceHistory(for: item)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return nil }
+        return history
+    }
+
+    /// Loads durable manual price histories for a batch of product items off the main actor.
+    func loadPriceHistories(for items: [Item]) async -> [ItemID: ProductPriceHistory] {
+        guard isEntityExtractionAvailable, !items.isEmpty else { return [:] }
+        let provider = entities
+        let targetSession = sessionID
+        let histories = await Task.detached(priority: .userInitiated) {
+            provider.priceHistories(for: items)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return [:] }
+        return histories
+    }
+
+    /// Runs an explicit, user-triggered product price refresh batch over `SafeWebFetcher`.
+    func refreshProductPrices(
+        for items: [Item],
+        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+    ) async throws -> PriceRefreshSummary {
+        guard isEntityExtractionAvailable else {
+            throw ProCapabilityError.unconfigured
+        }
+        let provider = entities
+        let targetSession = sessionID
+        let summary = try await provider.refreshPrices(for: items, onProgress: onProgress)
+        if sessionID == targetSession {
+            enrichmentGeneration &+= 1
+        }
+        return summary
+    }
+
+    /// Toggles filtering the History window by a specific extracted entity facet.
+    func filterByEntity(_ entity: ExtractedEntity) {
+        guard isEntityExtractionAvailable else { return }
+        if entityFilter.kind == entity.kind,
+           entityFilter.value?.caseInsensitiveCompare(entity.value) == .orderedSame
+        {
+            entityFilter = EntityFilter()
+        } else {
+            entityFilter = EntityFilter(kind: entity.kind, value: entity.value)
+        }
+    }
+
+    /// Opens the side-by-side Product Comparison Workbench sheet.
+    func beginProductComparison(initialReactionID: ReactionID? = nil) {
+        guard isEntityExtractionAvailable else { return }
+        activeSheet = .productComparison(
+            ProductComparisonRequest(sessionID: sessionID, initialReactionID: initialReactionID)
+        )
+    }
+
     /// Selects and scrolls to an item anywhere in the current store, mapping stack members to
     /// their cover cell and routing unlisted external records to their site reaction folder.
     func revealItem(_ itemID: Item.ID) {
@@ -1240,8 +1349,9 @@ final class History {
         let targetSection: HistorySection = isListedInAll ? .all : .reaction(target.reactionIdentifier)
         let needsSearchClear = !searchText.isEmpty
         let needsVisualFilterClear = !visualFilter.isEmpty
+        let needsEntityFilterClear = !entityFilter.isEmpty
         let needsSectionChange = section != targetSection
-        guard needsSearchClear || needsVisualFilterClear || needsSectionChange else {
+        guard needsSearchClear || needsVisualFilterClear || needsEntityFilterClear || needsSectionChange else {
             pendingRevealItemID = nil
             return
         }
@@ -1249,6 +1359,7 @@ final class History {
         pendingRevealItemID = itemID
         if needsSearchClear { searchText = "" }
         if needsVisualFilterClear { visualFilter = VisualFilter() }
+        if needsEntityFilterClear { entityFilter = EntityFilter() }
         if needsSectionChange { section = targetSection }
         isApplyingProgrammaticReveal = false
         if standaloneQuery != nil {

@@ -149,6 +149,8 @@ struct HistoryContent: View {
                 NearDuplicateResolverSheet(request: request, history: history)
             case .smartSearch(let request):
                 SmartSearchEditorSheet(request: request, history: history)
+            case .productComparison(let request):
+                ProductComparisonSheet(request: request, history: history)
             }
         }
     }
@@ -283,6 +285,18 @@ struct HistoryContent: View {
                 }
             }
         }
+        if history.isEntityExtractionAvailable && (history.section == .products || history.hasVisibleProducts) {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    let initialReaction: ReactionID? = if case .reaction(let id) = history.section { id } else { nil }
+                    history.beginProductComparison(initialReactionID: initialReaction)
+                } label: {
+                    Label("Compare Products", systemImage: "chart.bar.doc.horizontal")
+                }
+                .help("Compare saved products, folder totals, and refreshed prices")
+                .accessibilityIdentifier("history-compare-products-button")
+            }
+        }
         ToolbarItem(placement: .primaryAction) {
             Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
                 .keyboardShortcut("r")
@@ -350,6 +364,10 @@ struct HistoryContent: View {
                 VisualFilterActiveBar(history: history)
                 Divider()
             }
+            if history.hasActiveEntityFilter {
+                EntityFilterActiveBar(history: history)
+                Divider()
+            }
             mainContent
                 .overlay(alignment: .bottomTrailing) {
                     if history.layout != .grid || history.visibleItems.isEmpty,
@@ -381,6 +399,16 @@ struct HistoryContent: View {
                     } actions: {
                         Button("Clear Visual Filters") {
                             history.visualFilter = VisualFilter()
+                        }
+                    }
+                } else if history.hasActiveEntityFilter {
+                    ContentUnavailableView {
+                        Label("No Matching Items", systemImage: "tag")
+                    } description: {
+                        Text("No indexed items match the active entity filter.")
+                    } actions: {
+                        Button("Clear Entity Filter") {
+                            history.entityFilter = EntityFilter()
                         }
                     }
                 } else {
@@ -747,6 +775,50 @@ private struct VisualFilterActiveBar: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Color.secondary.opacity(0.14), in: Capsule())
+    }
+}
+
+private struct EntityFilterActiveBar: View {
+    @Bindable var history: History
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: history.entityFilter.kind?.symbolName ?? "tag")
+                .imageScale(.small)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if let kind = history.entityFilter.kind {
+                    Text(kind.title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                if let value = history.entityFilter.value {
+                    Text(value)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.secondary.opacity(0.14), in: Capsule())
+            Spacer(minLength: 4)
+            if history.isSmartSearchesAvailable, !history.hasActiveSearchWords, !history.hasActiveVisualFilter {
+                Button("Save Search…") {
+                    history.beginNewSmartSearch(fromCurrentState: true)
+                }
+                .controlSize(.small)
+            }
+            Button("Clear") {
+                history.entityFilter = EntityFilter()
+            }
+            .controlSize(.small)
+            .accessibilityIdentifier("clear-entity-filter-button")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.bar)
+        .accessibilityIdentifier("history-entity-filter-bar")
     }
 }
 

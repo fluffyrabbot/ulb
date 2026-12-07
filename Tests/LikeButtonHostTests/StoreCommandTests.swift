@@ -459,6 +459,87 @@ import Testing
         #expect(decodedReport.mediaClonedCount == 4)
     }
 
+    @Test func searchEntityFiltersAndEntitiesCommandEnforceV2GateAndReturnJSON() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        let paper = try store.save(
+            Capture(content: .text("See https://github.com/apple/swift and arXiv:2305.10601"), title: "Compiler Paper"),
+            reaction: like, method: .clipboard
+        )
+        let other = try store.save(
+            Capture(content: .text("Grocery list"), title: "Groceries"),
+            reaction: like, method: .clipboard
+        )
+        let paperUUID = try #require(store.itemUUID(of: paper))
+
+        // Open-source / v1 builds reject --entity-kind/--entity and `entities` cleanly.
+        let gatedSearch = try runCommand(
+            ["like-button-host", "search", "--entity-kind", "github_repo", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(gatedSearch.status == 1)
+        #expect(gatedSearch.stderr.contains("Pro v2"))
+
+        let gatedEntities = try runCommand(
+            ["like-button-host", "entities", paper.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(gatedEntities.status == 1)
+        #expect(gatedEntities.stderr.contains("Pro v2"))
+
+        // Invalid --entity-kind returns usage exit 64.
+        let badKind = try runCommand(
+            ["like-button-host", "search", "--entity-kind", "bogus_kind", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(badKind.status == 64)
+
+        let summary = ItemEntitySummary(
+            entities: [
+                ExtractedEntity(kind: .githubRepo, value: "apple/swift"),
+                ExtractedEntity(kind: .arxivID, value: "2305.10601"),
+            ],
+            bibliography: PDFBibliography(
+                title: "Swift Concurrency",
+                authors: ["Jane Doe"],
+                abstract: "Structured concurrency design.",
+                doi: "10.1145/12345",
+                pageCount: 12
+            )
+        )
+        let v2Capabilities = ProCapabilities(
+            entities: StubCLIEntityProvider(isAvailable: true, summaryByID: [paper.id: summary])
+        )
+
+        let filtered = try runCommand(
+            [
+                "like-button-host", "search", "--entity-kind", "github_repo", "--entity", "apple/swift",
+                "--store", store.rootDirectory.path(percentEncoded: false),
+            ],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(filtered.status == 0)
+        let lines = filtered.stdout.split(separator: "\n")
+        #expect(lines.count == 1)
+        #expect(filtered.stdout.contains(paper.id.rawValue))
+        #expect(!filtered.stdout.contains(other.id.rawValue))
+
+        // `entities` resolves by stable UUID and emits structured ItemEntitySummary JSON.
+        let entityResult = try runCommand(
+            ["like-button-host", "entities", paperUUID.uuidString, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(entityResult.status == 0)
+        let decoded = try JSONDecoder().decode(ItemEntitySummary.self, from: Data(entityResult.stdout.utf8))
+        #expect(decoded == summary)
+    }
+
     private func runCommand(
         _ arguments: [String],
         capabilities: ProCapabilities,
@@ -540,6 +621,23 @@ private struct StubCLISemanticScorer: SemanticScoring {
         guard isVisualIntelligenceAvailable, !filter.isEmpty else { return [] }
         return Set(visualMetadataByID.compactMap { id, metadata in
             filter.matches(metadata) ? id : nil
+        })
+    }
+}
+
+private struct StubCLIEntityProvider: EntityProviding {
+    var isAvailable: Bool
+    var summaryByID: [ItemID: ItemEntitySummary] = [:]
+
+    func entitySummary(for itemID: ItemID) -> ItemEntitySummary {
+        guard isAvailable else { return .empty }
+        return summaryByID[itemID] ?? .empty
+    }
+
+    func matchingItemIDs(for filter: EntityFilter) -> Set<ItemID> {
+        guard isAvailable, !filter.isEmpty else { return [] }
+        return Set(summaryByID.compactMap { id, summary in
+            summary.entities.contains(where: { filter.matches($0) }) ? id : nil
         })
     }
 }

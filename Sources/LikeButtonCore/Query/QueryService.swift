@@ -67,15 +67,18 @@ public struct QueryService: Sendable {
     public let store: ItemStore?
     public let enrichment: any EnrichmentReading
     public let semantic: any SemanticScoring
+    public let entities: any EntityProviding
 
     public init(
         store: ItemStore? = nil,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        semantic: any SemanticScoring = NoOpSemanticScorer()
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
+        entities: any EntityProviding = NoOpEntityProvider()
     ) {
         self.store = store
         self.enrichment = enrichment
         self.semantic = semantic
+        self.entities = entities
     }
 
     public func items(matching query: ItemQuery, in snapshot: StoreSnapshot) -> [Item] {
@@ -203,6 +206,9 @@ public struct QueryService: Sendable {
         let requiredVisualIDs: Set<ItemID>? = query.visualFilter.flatMap { filter in
             filter.isEmpty ? nil : semantic.matchingVisualItemIDs(for: filter)
         }
+        let requiredEntityIDs: Set<ItemID>? = query.entityFilter.flatMap { filter in
+            filter.isEmpty ? nil : entities.matchingItemIDs(for: filter)
+        }
 
         func passesFilters(_ item: Item) -> Bool {
             if let identifier = query.reactionIdentifier {
@@ -221,6 +227,7 @@ public struct QueryService: Sendable {
             }
             if let requiredStageIDs, !requiredStageIDs.contains(item.id) { return false }
             if let requiredVisualIDs, !requiredVisualIDs.contains(item.id) { return false }
+            if let requiredEntityIDs, !requiredEntityIDs.contains(item.id) { return false }
             if query.offlineSnapshotsOnly, item.provenance.method != .offlineSnapshot { return false }
             if let kind = query.kind, ItemKind(of: item) != kind { return false }
             if let normalizedSite, item.site != normalizedSite { return false }

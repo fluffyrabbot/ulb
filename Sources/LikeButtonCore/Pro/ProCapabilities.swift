@@ -542,6 +542,41 @@ public struct NoOpBacklogRescuer: BacklogRescuing {
     }
 }
 
+/// Gates derived structured entity facets (URLs, GitHub repos, `@handles`, arXiv IDs, ISBNs, DOIs,
+/// programming languages, PDF bibliographic metadata) and manual user-triggered product price refreshes
+/// behind `v2` `.entityExtraction`.
+public protocol EntityProviding: Sendable {
+    var isAvailable: Bool { get }
+    func entitySummary(for itemID: ItemID) -> ItemEntitySummary
+    func matchingItemIDs(for filter: EntityFilter) -> Set<ItemID>
+    func availableEntities(kind: EntityKind?, limit: Int) -> [(entity: ExtractedEntity, count: Int)]
+    func priceHistory(for item: Item) -> ProductPriceHistory?
+    func priceHistories(for items: [Item]) -> [ItemID: ProductPriceHistory]
+    func refreshPrices(
+        for items: [Item],
+        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+    ) async throws -> PriceRefreshSummary
+}
+
+extension EntityProviding {
+    public func entitySummary(for itemID: ItemID) -> ItemEntitySummary { .empty }
+    public func matchingItemIDs(for filter: EntityFilter) -> Set<ItemID> { [] }
+    public func availableEntities(kind: EntityKind?, limit: Int) -> [(entity: ExtractedEntity, count: Int)] { [] }
+    public func priceHistory(for item: Item) -> ProductPriceHistory? { nil }
+    public func priceHistories(for items: [Item]) -> [ItemID: ProductPriceHistory] { [:] }
+    public func refreshPrices(
+        for items: [Item],
+        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
+    ) async throws -> PriceRefreshSummary {
+        throw ProCapabilityError.unconfigured
+    }
+}
+
+public struct NoOpEntityProvider: EntityProviding {
+    public init() {}
+    public var isAvailable: Bool { false }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
 /// the application keeps its settings in, the store's folder as the settings name it
 /// at the moment of asking, and whether link indexing and auto-snapshots are enabled.
@@ -578,6 +613,7 @@ public struct ProCapabilities: Sendable {
     public var linkSnapshotting: any LinkSnapshotting
     public var smartSearches: any SmartSearchProviding
     public var backlogRescue: any BacklogRescuing
+    public var entities: any EntityProviding
 
     public static let openSource = ProCapabilities()
 
@@ -589,7 +625,8 @@ public struct ProCapabilities: Sendable {
         semantic: any SemanticScoring = NoOpSemanticScorer(),
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
-        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
+        entities: any EntityProviding = NoOpEntityProvider()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
@@ -599,5 +636,6 @@ public struct ProCapabilities: Sendable {
         self.linkSnapshotting = linkSnapshotting
         self.smartSearches = smartSearches
         self.backlogRescue = backlogRescue
+        self.entities = entities
     }
 }
