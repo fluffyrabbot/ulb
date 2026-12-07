@@ -94,7 +94,7 @@ The bundled macOS Safari Web Extension, iOS 17 SwiftPM support (`LikeButtonCore`
 
 ---
 
-## Milestone 5: Pro Local Multimodal Semantic Index (`ProCapabilities`) *(Open-Source Hooks Implemented; Pro Provider External)*
+## Milestone 5: Pro Local Text Semantic & Perceptual `dHash` Index (`ProCapabilities`) *(Engine Shipped in `v0.2.0`; Mac Recall UI Implemented on `main`, Targeting `v0.3.0`)*
 
 ### Architecture
 
@@ -106,7 +106,7 @@ Extend the existing `ProCapabilities` boundary (`EnrichmentReading` + `StoreInde
    - Fuse exact/BM25 lexical rank and semantic rank using Reciprocal Rank Fusion (RRF):
      $$\text{RRF}(d) = \frac{1}{k + r_{\text{lexical}}(d)} + \frac{1}{k + r_{\text{semantic}}(d)}, \quad k = 60$$
    - Both candidate sets must satisfy the same non-word filters. Relevance ranking fuses them before pagination and marks semantic hits with `MatchField.semantic`.
-   - Review reads precomputed near-duplicate clusters and counts related items in the current store without opening archived files. The read-only `related` MCP tool resolves IDs against the current snapshot and returns semantic, visual, and near-duplicate matches.
+   - macOS History exposes **Newest First** / **Best Matches** search ordering across Grid and List (lexical in Core; hybrid lexical + semantic in Pro), renders `SearchMatchDetail` match-field badges and centered excerpts, displays Pro extracted `linkText` offline in `ReviewLinkReaderView`, surfaces provenance in the `⌘I` `ItemInspectorView` (adding selectable OCR/link text and clickable `Related Items` in Pro), and opens `NearDuplicateResolverSheet` from Review, Inspector, or context menus (reading bounded local headers via `VerifiedPath.localPrefix` so cloud-evicted `SF_DATALESS` files never download, keeping cross-reaction copies and site records safe by default, with undoable `⌘Z` cleanup and cluster-scoped APFS block sharing). Text-to-image CLIP and Vision FeaturePrint visual search remain planned for `v2.0`. The read-only `related` MCP tool resolves IDs against the current snapshot and returns semantic, visual, and near-duplicate matches.
 3. **Evaluation harness:**
    - Gate every ranking and embedding change against an expanded golden retrieval suite in `QueryRelevanceEvalTests.swift` tracking **Top-1 Accuracy**, **MRR@5**, **Recall@5** on visual/conceptual queries, and **P99 query latency** at 50,000 items.
 
@@ -119,6 +119,6 @@ flowchart LR
     M1["M1: Disposable Catalog + O(1) External Index + Trigram Search (Done)"] --> M2["M2: Multiplexed IPC + MCP Sessions Tool (Done)"]
     M2 --> M3["M3: Detached Async Media Queue + Live-DOM Snapshot + Portable Provenance (Done)"]
     M1 --> M4["M4: Bundled Safari Web Extension + Thin iOS Companion & Extensions (Done)"]
-    M1 --> M5["M5: Open-Source Semantic Hooks + RRF Hybrid Search + Related MCP Tool (Hooks Done; Pro Provider External)"]
+    M1 --> M5["M5: Text Semantic + dHash Index + Related MCP (v0.2.0) & Mac Pro Recall UI (main / v0.3.0)"]
     M2 --> M5
 ```
