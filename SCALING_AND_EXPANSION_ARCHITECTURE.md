@@ -94,7 +94,7 @@ The bundled macOS Safari Web Extension, iOS 17 SwiftPM support (`LikeButtonCore`
 
 ---
 
-## Milestone 5: Pro Local Text Semantic & Perceptual `dHash` Index (`ProCapabilities`) *(Engine Shipped in `v0.2.0`; Mac Recall UI Implemented on `main`, Targeting `v0.3.0`)*
+## Milestone 5: Pro Local Text Semantic & Perceptual `dHash` Index (`ProCapabilities`) *(Shipped in `v0.2.0`–`v0.3.0`)*
 
 ### Architecture
 
@@ -106,7 +106,7 @@ Extend the existing `ProCapabilities` boundary (`EnrichmentReading` + `StoreInde
    - Fuse exact/BM25 lexical rank and semantic rank using Reciprocal Rank Fusion (RRF):
      $$\text{RRF}(d) = \frac{1}{k + r_{\text{lexical}}(d)} + \frac{1}{k + r_{\text{semantic}}(d)}, \quad k = 60$$
    - Both candidate sets must satisfy the same non-word filters. Relevance ranking fuses them before pagination and marks semantic hits with `MatchField.semantic`.
-   - macOS History exposes **Newest First** / **Best Matches** search ordering across Grid and List (lexical in Core; hybrid lexical + semantic in Pro), renders `SearchMatchDetail` match-field badges and centered excerpts, displays Pro extracted `linkText` offline in `ReviewLinkReaderView`, surfaces provenance in the `⌘I` `ItemInspectorView` (adding selectable OCR/link text and clickable `Related Items` in Pro), and opens `NearDuplicateResolverSheet` from Review, Inspector, or context menus (reading bounded local headers via `VerifiedPath.localPrefix` so cloud-evicted `SF_DATALESS` files never download, keeping cross-reaction copies and site records safe by default, with undoable `⌘Z` cleanup and cluster-scoped APFS block sharing). Text-to-image CLIP and Vision FeaturePrint visual search remain planned for `v2.0`. The read-only `related` MCP tool resolves IDs against the current snapshot and returns semantic, visual, and near-duplicate matches.
+   - macOS History exposes **Newest First** / **Best Matches** search ordering across Grid and List (lexical in Core; hybrid lexical + semantic in Pro), renders `SearchMatchDetail` match-field badges and centered excerpts, displays Pro extracted `linkText` and durable `.md` offline link snapshots (`Provenance.Method.offlineSnapshot`, stacked with `.webloc` via `SubjectKey` and readable natively even when OS Caches are cleared) in `ReviewLinkReaderView`, pins composable Pro `SavedSmartSearch` filters in the sidebar (stored in `settings.json`), surfaces provenance in the `⌘I` `ItemInspectorView` (adding selectable OCR/link text, clickable `Related Items`, and one-click offline snapshotting in Pro), and opens `NearDuplicateResolverSheet` from Review, Inspector, or context menus (reading bounded local headers via `VerifiedPath.localPrefix` so cloud-evicted `SF_DATALESS` files never download, keeping cross-reaction copies and site records safe by default, with undoable `⌘Z` cleanup and cluster-scoped APFS block sharing). Text-to-image CLIP and Vision FeaturePrint visual search remain planned for `v2.0`. The read-only `related` MCP tool resolves IDs against the current snapshot and returns semantic, visual, and near-duplicate matches.
 3. **Evaluation harness:**
    - Gate every ranking and embedding change against an expanded golden retrieval suite in `QueryRelevanceEvalTests.swift` tracking **Top-1 Accuracy**, **MRR@5**, **Recall@5** on visual/conceptual queries, and **P99 query latency** at 50,000 items.
 
