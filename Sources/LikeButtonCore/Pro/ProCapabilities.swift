@@ -619,6 +619,127 @@ public struct NoOpArchiveHealthAuditor: ArchiveHealthAuditing {
     public var isAvailable: Bool { false }
 }
 
+/// Gates deterministic auto-filing rules (with mandatory dry-run preview and durable undo journal),
+/// opt-in macOS Finder tags (`kMDItemUserTags`) mirroring, local weekly/monthly sitting & taste digests,
+/// and the `Review -> Rediscover` resurfacing queue behind `v2` `.smartAutomation`.
+public protocol SmartAutomating: Sendable {
+    var isAvailable: Bool { get }
+
+    func filingRules() -> [FilingRule]
+    func saveFilingRules(_ rules: [FilingRule]) throws
+    func filingRuleJournal(limit: Int) -> [FilingRuleJournalEntry]
+
+    func previewFilingRules(
+        _ rules: [FilingRule],
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading,
+        entities: any EntityProviding
+    ) throws -> FilingRulePreview
+
+    func applyFilingRulePreview(
+        _ preview: FilingRulePreview,
+        in store: ItemStore
+    ) throws -> FilingRuleExecutionReport
+
+    func undoFilingRuleJournalEntry(
+        id: UUID,
+        in store: ItemStore
+    ) throws -> FilingRuleUndoReport
+
+    func finderTagMirrorSettings() -> FinderTagMirrorSettings
+    func saveFinderTagMirrorSettings(_ settings: FinderTagMirrorSettings) throws
+    func syncFinderTags(
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        settings: FinderTagMirrorSettings,
+        dryRun: Bool
+    ) throws -> FinderTagSyncReport
+
+    func generateDigest(
+        period: DigestPeriod,
+        snapshot: StoreSnapshot,
+        enrichment: any EnrichmentReading,
+        now: Date
+    ) throws -> ArchiveDigestReport
+
+    func rediscoverEntries(
+        snapshot: StoreSnapshot,
+        enrichment: any EnrichmentReading,
+        minimumAgeDays: Int,
+        limit: Int,
+        now: Date
+    ) throws -> [RediscoverEntry]
+}
+
+extension SmartAutomating {
+    public func filingRules() -> [FilingRule] { [] }
+    public func saveFilingRules(_ rules: [FilingRule]) throws { throw ProCapabilityError.unconfigured }
+    public func filingRuleJournal(limit: Int) -> [FilingRuleJournalEntry] { [] }
+
+    public func previewFilingRules(
+        _ rules: [FilingRule],
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading,
+        entities: any EntityProviding
+    ) throws -> FilingRulePreview {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func applyFilingRulePreview(
+        _ preview: FilingRulePreview,
+        in store: ItemStore
+    ) throws -> FilingRuleExecutionReport {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func undoFilingRuleJournalEntry(
+        id: UUID,
+        in store: ItemStore
+    ) throws -> FilingRuleUndoReport {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func finderTagMirrorSettings() -> FinderTagMirrorSettings { .disabled }
+    public func saveFinderTagMirrorSettings(_ settings: FinderTagMirrorSettings) throws {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func syncFinderTags(
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        settings: FinderTagMirrorSettings,
+        dryRun: Bool
+    ) throws -> FinderTagSyncReport {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func generateDigest(
+        period: DigestPeriod,
+        snapshot: StoreSnapshot,
+        enrichment: any EnrichmentReading,
+        now: Date
+    ) throws -> ArchiveDigestReport {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func rediscoverEntries(
+        snapshot: StoreSnapshot,
+        enrichment: any EnrichmentReading,
+        minimumAgeDays: Int,
+        limit: Int,
+        now: Date
+    ) throws -> [RediscoverEntry] {
+        throw ProCapabilityError.unconfigured
+    }
+}
+
+public struct NoOpSmartAutomator: SmartAutomating {
+    public init() {}
+    public var isAvailable: Bool { false }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
 /// the application keeps its settings in, the store's folder as the settings name it
 /// at the moment of asking, and whether link indexing and auto-snapshots are enabled.
@@ -657,6 +778,7 @@ public struct ProCapabilities: Sendable {
     public var backlogRescue: any BacklogRescuing
     public var entities: any EntityProviding
     public var archiveHealth: any ArchiveHealthAuditing
+    public var automation: any SmartAutomating
 
     public static let openSource = ProCapabilities()
 
@@ -670,7 +792,8 @@ public struct ProCapabilities: Sendable {
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         entities: any EntityProviding = NoOpEntityProvider(),
-        archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor()
+        archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor(),
+        automation: any SmartAutomating = NoOpSmartAutomator()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
@@ -682,5 +805,6 @@ public struct ProCapabilities: Sendable {
         self.backlogRescue = backlogRescue
         self.entities = entities
         self.archiveHealth = archiveHealth
+        self.automation = automation
     }
 }

@@ -95,6 +95,7 @@ final class ApplicationParts {
             smartSearches: capabilities.smartSearches,
             entities: capabilities.entities,
             archiveHealth: capabilities.archiveHealth,
+            automation: capabilities.automation,
             webhooks: discordWebhooks,
             sessionID: session.id
         )

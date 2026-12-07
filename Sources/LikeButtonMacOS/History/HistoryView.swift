@@ -153,6 +153,8 @@ struct HistoryContent: View {
                 ProductComparisonSheet(request: request, history: history)
             case .archiveHealth(let request):
                 ArchiveHealthSheet(request: request, history: history)
+            case .smartAutomation(let request):
+                SmartAutomationSheet(request: request, history: history)
             }
         }
     }
@@ -200,6 +202,7 @@ struct HistoryContent: View {
         case .kind(let kind): kind.title
         case .site(let site): site
         case .smartSearch(let id): history.smartSearch(id: id)?.name ?? "Smart Search"
+        case .rediscover: "Rediscover"
         }
     }
 
@@ -310,11 +313,50 @@ struct HistoryContent: View {
                 .accessibilityIdentifier("history-archive-health-button")
             }
         }
+        if history.isSmartAutomationAvailable {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    history.beginSmartAutomation()
+                } label: {
+                    Label("Rules & Digests", systemImage: "wand.and.stars")
+                }
+                .help("Run deterministic filing rules, Finder tags mirroring, digests, and Rediscover")
+                .accessibilityIdentifier("history-smart-automation-button")
+            }
+        }
         ToolbarItem(placement: .primaryAction) {
-            Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
+            if history.isSmartAutomationAvailable && !history.isReviewing {
+                Menu {
+                    Button("Review Current View") {
+                        toggleReview()
+                    }
+                    .disabled(history.visibleItems.isEmpty)
+                    Divider()
+                    Button("Rediscover Forgotten Saves…") {
+                        Task { @MainActor in
+                            await history.beginRediscoverReview()
+                            focus = .grid
+                        }
+                    }
+                    .accessibilityIdentifier("history-review-rediscover-item")
+                    Button("Weekly & Monthly Digests…") {
+                        history.beginSmartAutomation(tab: .digestsAndRediscover)
+                    }
+                } label: {
+                    Text("Review")
+                } primaryAction: {
+                    if !history.visibleItems.isEmpty {
+                        toggleReview()
+                    }
+                }
                 .keyboardShortcut("r")
-                .disabled(!history.isReviewing && history.visibleItems.isEmpty)
-                .help(history.isReviewing ? "Go back to all the items (Escape)" : "Go through the items one at a time (Command-R)")
+                .help("Go through the items one at a time (Command-R), or choose Rediscover")
+            } else {
+                Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
+                    .keyboardShortcut("r")
+                    .disabled(!history.isReviewing && history.visibleItems.isEmpty)
+                    .help(history.isReviewing ? "Go back to all the items (Escape)" : "Go through the items one at a time (Command-R)")
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             Button {

@@ -28,6 +28,8 @@ package enum StoreCommand {
     package static let transcriptName = "transcript"
     package static let entitiesName = "entities"
     package static let healthName = "health"
+    package static let digestName = "digest"
+    package static let rulesName = "rules"
     package static let exportMarkdownName = "export-markdown"
 
     static let names = [
@@ -40,6 +42,8 @@ package enum StoreCommand {
         transcriptName,
         entitiesName,
         healthName,
+        digestName,
+        rulesName,
         exportMarkdownName,
     ]
     static let storeOption = "--store"
@@ -62,6 +66,8 @@ package enum StoreCommand {
         "--entity",
         "--limit",
         "--template",
+        "--period",
+        "--undo",
     ]
 
     private static let jsonEncoder: JSONEncoder = {
@@ -95,6 +101,10 @@ package enum StoreCommand {
             Writes extracted structured entities and PDF bibliographic metadata as JSON (requires Pro v2).
           \(programName) health [--store <folder>]
             Writes storage usage, APFS duplicate preview, cloud-eviction readiness, image provenance audit, and cached link health as JSON (requires Pro v2).
+          \(programName) digest [--period weekly|monthly] [--markdown | --json] [--store <folder>]
+            Synthesizes a local sitting and taste digest in Markdown (default) or JSON (requires Pro v2).
+          \(programName) rules [--apply | --undo <journal-id>] [--json] [--store <folder>]
+            Previews configured deterministic filing rules (dry run by default), applies them with a durable undo journal, or rolls back a journal batch (requires Pro v2).
           \(programName) export-markdown <destination> [--clone-media | --copy-media | --no-media] [--reaction-subfolders] [--no-related] [--no-incremental] [--template <pattern>] [--since <YYYY-MM-DD|ISO8601>] [--json] [--store <folder>]
             Exports the store as a Markdown/Obsidian vault with YAML frontmatter and managed blocks (requires Pro).
         """
@@ -225,6 +235,24 @@ package enum StoreCommand {
             )
         case healthName:
             return runHealth(
+                options: options,
+                programName: programName,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case digestName:
+            return runDigest(
+                options: options,
+                programName: programName,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case rulesName:
+            return runRules(
                 options: options,
                 programName: programName,
                 capabilities: capabilities,
@@ -1140,6 +1168,232 @@ package enum StoreCommand {
             return 0
         } catch {
             writeError("Health output failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
+    // MARK: - Digest Command
+
+    private static func runDigest(
+        options: [String],
+        programName: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var period: DigestPeriod = .weekly
+        var outputJSON = false
+        var outputFormatSpecified = false
+        var storeOverride: URL?
+        var index = 0
+
+        while index < options.count {
+            let token = options[index]
+            switch token {
+            case "--period":
+                guard index + 1 < options.count,
+                      let parsed = DigestPeriod(rawValue: options[index + 1].lowercased())
+                else {
+                    writeError("--period requires 'weekly' or 'monthly'.\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+                    return 64
+                }
+                period = parsed
+                index += 2
+            case "--json":
+                if outputFormatSpecified && !outputJSON {
+                    writeError("Specify at most one of --markdown or --json.", to: errorOutput)
+                    return 64
+                }
+                outputJSON = true
+                outputFormatSpecified = true
+                index += 1
+            case "--markdown":
+                if outputFormatSpecified && outputJSON {
+                    writeError("Specify at most one of --markdown or --json.", to: errorOutput)
+                    return 64
+                }
+                outputJSON = false
+                outputFormatSpecified = true
+                index += 1
+            case storeOption:
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("\(storeOption) requires a folder path.", to: errorOutput)
+                    return 64
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            default:
+                writeError("Unknown option '\(token)'.\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+                return 64
+            }
+        }
+
+        guard capabilities.automation.isAvailable else {
+            writeError("Local archive digests require an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
+
+        guard let itemStore = openReadyStore(
+            override: storeOverride,
+            defaultDirectory: storeDirectory,
+            errorOutput: errorOutput
+        ) else {
+            return 1
+        }
+
+        do {
+            let snapshot = itemStore.snapshot(preparing: false)
+            let report = try capabilities.automation.generateDigest(
+                period: period,
+                snapshot: snapshot,
+                enrichment: capabilities.enrichment,
+                now: Date()
+            )
+            if outputJSON {
+                try writeJSONLine(report, to: output)
+            } else {
+                try writeText(report.markdown, to: output)
+            }
+            return 0
+        } catch {
+            writeError("Digest generation failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
+    // MARK: - Rules Command
+
+    private static func runRules(
+        options: [String],
+        programName: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        enum Mode: Equatable {
+            case dryRun
+            case apply
+            case undo(UUID)
+        }
+        var mode: Mode = .dryRun
+        var modeSpecified = false
+        var outputJSON = false
+        var storeOverride: URL?
+        var index = 0
+
+        while index < options.count {
+            let token = options[index]
+            switch token {
+            case "--apply":
+                if modeSpecified {
+                    writeError("Specify at most one of --apply or --undo.", to: errorOutput)
+                    return 64
+                }
+                mode = .apply
+                modeSpecified = true
+                index += 1
+            case "--undo":
+                if modeSpecified {
+                    writeError("Specify at most one of --apply or --undo.", to: errorOutput)
+                    return 64
+                }
+                guard index + 1 < options.count, let journalID = UUID(uuidString: options[index + 1]) else {
+                    writeError("--undo requires a valid journal batch UUID.", to: errorOutput)
+                    return 64
+                }
+                mode = .undo(journalID)
+                modeSpecified = true
+                index += 2
+            case "--json":
+                outputJSON = true
+                index += 1
+            case storeOption:
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("\(storeOption) requires a folder path.", to: errorOutput)
+                    return 64
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            default:
+                writeError("Unknown option '\(token)'.\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+                return 64
+            }
+        }
+
+        guard capabilities.automation.isAvailable else {
+            writeError("Deterministic filing rules require an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
+
+        guard let itemStore = openReadyStore(
+            override: storeOverride,
+            defaultDirectory: storeDirectory,
+            errorOutput: errorOutput
+        ) else {
+            return 1
+        }
+
+        do {
+            switch mode {
+            case .dryRun:
+                let snapshot = itemStore.snapshot(preparing: false)
+                let rules = capabilities.automation.filingRules()
+                let preview = try capabilities.automation.previewFilingRules(
+                    rules,
+                    snapshot: snapshot,
+                    in: itemStore,
+                    enrichment: capabilities.enrichment,
+                    entities: capabilities.entities
+                )
+                if outputJSON {
+                    try writeJSONLine(preview, to: output)
+                } else {
+                    var summary = "Dry run: \(preview.actions.count) planned action(s) "
+                        + "(\(preview.moveCount) move, \(preview.copyCount) copy, \(preview.tagOnlyCount) tag-only); "
+                        + "skipped \(preview.skippedAlreadyFiledCount) already filed, \(preview.skippedDatalessCount) cloud-evicted.\n"
+                    if !preview.storageCopyNotice.isEmpty {
+                        summary += "\(preview.storageCopyNotice)\n"
+                    }
+                    try writeText(summary, to: output)
+                }
+            case .apply:
+                let snapshot = itemStore.snapshot(preparing: false)
+                let rules = capabilities.automation.filingRules()
+                let preview = try capabilities.automation.previewFilingRules(
+                    rules,
+                    snapshot: snapshot,
+                    in: itemStore,
+                    enrichment: capabilities.enrichment,
+                    entities: capabilities.entities
+                )
+                let report = try capabilities.automation.applyFilingRulePreview(preview, in: itemStore)
+                if outputJSON {
+                    try writeJSONLine(report, to: output)
+                } else {
+                    let journalNote = report.journalEntryID.map { " (journal: \($0.uuidString))" } ?? ""
+                    try writeText(
+                        "Applied \(report.totalAppliedCount) action(s): \(report.movedCount) moved, "
+                            + "\(report.copiedCount) copied, \(report.taggedCount) tagged\(journalNote).\n",
+                        to: output
+                    )
+                }
+            case .undo(let journalID):
+                let report = try capabilities.automation.undoFilingRuleJournalEntry(id: journalID, in: itemStore)
+                if outputJSON {
+                    try writeJSONLine(report, to: output)
+                } else {
+                    try writeText(
+                        "Undid batch \(report.journalEntryID.uuidString): \(report.movedBackCount) moved back, "
+                            + "\(report.removedCopiesCount) copies trashed, \(report.restoredTagsCount) tag lists restored.\n",
+                        to: output
+                    )
+                }
+            }
+            return 0
+        } catch {
+            writeError("Rules command failed: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
     }

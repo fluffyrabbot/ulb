@@ -81,6 +81,13 @@ struct EmptySectionNotice: Equatable {
                 description: "No saved items match this smart search right now.",
                 folderReaction: nil
             )
+        case .rediscover:
+            self.init(
+                title: "Nothing to rediscover yet",
+                symbolName: "sparkles.rectangle.stack",
+                description: "Older high-signal saves from prior months appear here once your archive matures.",
+                folderReaction: nil
+            )
         }
     }
 

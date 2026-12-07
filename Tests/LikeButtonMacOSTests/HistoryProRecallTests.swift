@@ -1249,4 +1249,230 @@ import Testing
             _ = try await lockedHistory.repairArchiveProvenance(for: [image.id])
         }
     }
+
+    @Test func smartAutomationSheetAndRediscoverReviewEnforceV2GateAndRenderCleanly() async throws {
+        final class StubAutomator: SmartAutomating, @unchecked Sendable {
+            let isAvailable: Bool
+            private let lock = NSLock()
+            private var rules: [FilingRule] = []
+            private var journal: [FilingRuleJournalEntry] = []
+            private var tagSettings: FinderTagMirrorSettings = .disabled
+
+            init(isAvailable: Bool) { self.isAvailable = isAvailable }
+
+            func filingRules() -> [FilingRule] {
+                guard isAvailable else { return [] }
+                return lock.withLock { rules }
+            }
+
+            func saveFilingRules(_ newRules: [FilingRule]) throws {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                lock.withLock { rules = newRules }
+            }
+
+            func filingRuleJournal(limit: Int) -> [FilingRuleJournalEntry] {
+                guard isAvailable else { return [] }
+                return lock.withLock { Array(journal.prefix(limit)) }
+            }
+
+            func finderTagMirrorSettings() -> FinderTagMirrorSettings {
+                guard isAvailable else { return .disabled }
+                return lock.withLock { tagSettings }
+            }
+
+            func saveFinderTagMirrorSettings(_ settings: FinderTagMirrorSettings) throws {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                lock.withLock { tagSettings = settings }
+            }
+
+            func previewFilingRules(
+                _ rules: [FilingRule],
+                snapshot: StoreSnapshot,
+                in store: ItemStore,
+                enrichment: any EnrichmentReading,
+                entities: any EntityProviding
+            ) throws -> FilingRulePreview {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                let actions = snapshot.items.compactMap { item -> FilingRulePlannedAction? in
+                    guard let rule = rules.first(where: \.isEnabled),
+                          let target = rule.targetReactionID,
+                          item.reactionIdentifier != target
+                    else { return nil }
+                    return FilingRulePlannedAction(
+                        ruleID: rule.id,
+                        ruleName: rule.name,
+                        itemID: item.id,
+                        itemTitle: item.provenance.title ?? item.id.rawValue,
+                        sourceReactionID: item.reactionIdentifier,
+                        targetReactionID: target,
+                        action: .move
+                    )
+                }
+                return FilingRulePreview(
+                    storePath: store.rootDirectory.path(percentEncoded: false),
+                    isUbiquitousStore: false,
+                    storageCopyNotice: "Local APFS clones supported.",
+                    actions: actions
+                )
+            }
+
+            func applyFilingRulePreview(_ preview: FilingRulePreview, in store: ItemStore) throws -> FilingRuleExecutionReport {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                var movedActions: [FilingRuleJournalAction] = []
+                for action in preview.actions {
+                    guard let found = store.item(id: action.itemID),
+                          let target = action.targetReactionID
+                    else { continue }
+                    let moved = try store.move(found.item, to: target)
+                    movedActions.append(
+                        FilingRuleJournalAction(
+                            ruleID: action.ruleID,
+                            ruleName: action.ruleName,
+                            action: .move,
+                            originalItemID: found.item.id,
+                            originalReactionID: found.item.reactionIdentifier,
+                            resultingItemID: moved.id,
+                            resultingReactionID: moved.reactionIdentifier
+                        )
+                    )
+                }
+                let entry = FilingRuleJournalEntry(
+                    storePath: preview.storePath,
+                    ruleNames: ["Move Test"],
+                    actions: movedActions
+                )
+                lock.withLock { journal.insert(entry, at: 0) }
+                return FilingRuleExecutionReport(journalEntryID: entry.id, movedCount: movedActions.count)
+            }
+
+            func undoFilingRuleJournalEntry(id: UUID, in store: ItemStore) throws -> FilingRuleUndoReport {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                let entry = lock.withLock { journal.first(where: { $0.id == id }) }
+                guard let entry else { return FilingRuleUndoReport(journalEntryID: id) }
+                var movedBack = 0
+                for action in entry.actions.reversed() {
+                    if let found = store.item(id: action.resultingItemID) {
+                        _ = try store.move(found.item, to: action.originalReactionID)
+                        movedBack += 1
+                    }
+                }
+                return FilingRuleUndoReport(journalEntryID: id, movedBackCount: movedBack)
+            }
+
+            func syncFinderTags(
+                snapshot: StoreSnapshot,
+                in store: ItemStore,
+                settings: FinderTagMirrorSettings,
+                dryRun: Bool
+            ) throws -> FinderTagSyncReport {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                return store.syncFinderTags(snapshot: snapshot, settings: settings, dryRun: dryRun)
+            }
+
+            func generateDigest(
+                period: DigestPeriod,
+                snapshot: StoreSnapshot,
+                enrichment: any EnrichmentReading,
+                now: Date
+            ) throws -> ArchiveDigestReport {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                return ArchiveDigestGenerator.generate(period: period, snapshot: snapshot, enrichment: enrichment, now: now)
+            }
+
+            func rediscoverEntries(
+                snapshot: StoreSnapshot,
+                enrichment: any EnrichmentReading,
+                minimumAgeDays: Int,
+                limit: Int,
+                now: Date
+            ) throws -> [RediscoverEntry] {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                return RediscoverQueueBuilder.build(
+                    snapshot: snapshot,
+                    enrichment: enrichment,
+                    minimumAgeDays: minimumAgeDays,
+                    limit: limit,
+                    now: now
+                )
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let like = reactions[0]
+        let love = reactions[1]
+        let now = Date()
+        let oldNote = try temporary.store.save(
+            Capture(content: .text("Forgotten architecture insight from 3 months ago"), title: "Architecture Insight"),
+            reaction: like, method: .offlineSnapshot, date: now.addingTimeInterval(-90 * 86_400)
+        )
+
+        let automator = StubAutomator(isAvailable: true)
+        let rule = FilingRule(
+            name: "Promote Insights",
+            condition: FilingRuleCondition(textContains: "architecture"),
+            action: .move,
+            targetReactionID: love.id
+        )
+        try automator.saveFilingRules([rule])
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            automation: automator
+        )
+        #expect(history.isSmartAutomationAvailable)
+
+        // Dry-run -> Apply -> Undo journal round-trip on History serialized mutation queue.
+        let preview = try await history.previewFilingRules([rule])
+        #expect(preview.moveCount == 1)
+        let applied = try await history.applyFilingRulePreview(preview)
+        #expect(applied.movedCount == 1)
+        let journalID = try #require(applied.journalEntryID)
+        let undone = try await history.undoFilingRuleJournalEntry(id: journalID)
+        #expect(undone.movedBackCount == 1)
+
+        // Rediscover Review Deck surfaces oldNote and enters Review mode with its reason banner!
+        await history.beginRediscoverReview(minimumAgeDays: 30, limit: 10, now: now)
+        #expect(history.isReviewing)
+        #expect(history.section == .rediscover)
+        #expect(history.reviewedItem?.id == oldNote.id)
+        #expect(history.rediscoverReason(for: oldNote.id)?.contains("Offline snapshot") == true)
+
+        // Render SmartAutomationSheet in a hosted NSWindow with isReleasedWhenClosed = false.
+        let sheetWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 620),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        sheetWindow.isReleasedWhenClosed = false
+        defer { sheetWindow.close() }
+        sheetWindow.contentView = NSHostingView(
+            rootView: SmartAutomationSheet(
+                request: SmartAutomationRequest(sessionID: history.sessionID, initialTab: .digestsAndRediscover),
+                history: history
+            )
+        )
+        sheetWindow.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(160))
+        let rendered = try render(sheetWindow, named: "smart-automation-sheet")
+        #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
+
+        // Locked / open-source builds keep Smart Automation strictly gated off.
+        let lockedHistory = History(
+            store: temporary.store,
+            catalog: catalog,
+            automation: StubAutomator(isAvailable: false)
+        )
+        #expect(!lockedHistory.isSmartAutomationAvailable)
+        #expect(await lockedHistory.generateArchiveDigest(period: .weekly) == nil)
+        #expect(await lockedHistory.loadRediscoverEntries().isEmpty)
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.previewFilingRules([rule])
+        }
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.syncFinderTags(settings: FinderTagMirrorSettings(isEnabled: true), dryRun: true)
+        }
+    }
 }

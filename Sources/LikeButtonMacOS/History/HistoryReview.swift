@@ -15,6 +15,23 @@ struct HistoryReview: View {
     var body: some View {
         if let item = history.reviewedItem {
             VStack(spacing: 0) {
+                if history.section == .rediscover {
+                    HStack(spacing: 8) {
+                        Label("Rediscover", systemImage: "sparkles.rectangle.stack")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                        if let reason = history.rediscoverReason(for: item.id) {
+                            Text(reason)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(.quaternary.opacity(0.28))
+                    Divider()
+                }
                 // Of a stack, the file stepped to.
                 let file = history.reviewedFile ?? item
                 ReviewPreview(item: file, history: history)

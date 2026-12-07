@@ -13,6 +13,7 @@ struct HistoryQuery {
         let reactions: [Reaction]
         let groups: [ReactionGroup]
         let savedSmartSearches: [SavedSmartSearch]
+        let rediscoverItemIDs: [Item.ID]
         let section: HistorySection
         let searchText: String
         let visualFilter: VisualFilter?
@@ -33,6 +34,7 @@ struct HistoryQuery {
             reactions: [Reaction],
             groups: [ReactionGroup],
             savedSmartSearches: [SavedSmartSearch] = [],
+            rediscoverItemIDs: [Item.ID] = [],
             section: HistorySection,
             searchText: String,
             visualFilter: VisualFilter? = nil,
@@ -52,6 +54,7 @@ struct HistoryQuery {
             self.reactions = reactions
             self.groups = groups
             self.savedSmartSearches = savedSmartSearches
+            self.rediscoverItemIDs = rediscoverItemIDs
             self.section = section
             self.searchText = searchText
             self.visualFilter = visualFilter?.isEmpty == false ? visualFilter : nil
@@ -106,6 +109,7 @@ struct HistoryQuery {
         let reactionIDs: [ReactionID]
         let groups: [ReactionGroup]
         let savedSmartSearches: [SavedSmartSearch]
+        let rediscoverItemIDs: [Item.ID]
         let day: Date
         let calendar: Calendar
     }
@@ -138,6 +142,7 @@ struct HistoryQuery {
             grouping: input.grouping, sort: input.sort, listSortOverridesRelevance: input.listSortOverridesRelevance,
             reactionIDs: input.reactions.map(\.id), groups: input.groups,
             savedSmartSearches: input.savedSmartSearches,
+            rediscoverItemIDs: input.rediscoverItemIDs,
             day: calendar.startOfDay(for: now), calendar: calendar
         )
         guard self.key != key else { return output }
@@ -172,7 +177,27 @@ struct HistoryQuery {
         var rawMatchesByID: [Item.ID: SearchMatchDetail] = [:]
         let effectiveRanking: QueryRanking
         let hasEffectiveWords: Bool
-        if case .smartSearch(let smartSearchID) = input.section {
+        if case .rediscover = input.section {
+            let deckItems = input.rediscoverItemIDs.compactMap { index.itemsByID[$0] }
+            if words.isEmpty && (input.visualFilter?.isEmpty ?? true) && (input.entityFilter?.isEmpty ?? true) {
+                matching = deckItems
+                effectiveRanking = input.searchRanking
+                hasEffectiveWords = false
+            } else {
+                let query = ItemQuery(words: words, visualFilter: input.visualFilter, entityFilter: input.entityFilter)
+                effectiveRanking = input.searchRanking
+                hasEffectiveWords = !words.isEmpty
+                let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
+                let matchedIDs = Set(queryResult.matches.map(\.item.id))
+                matching = deckItems.filter { matchedIDs.contains($0.id) }
+                if hasEffectiveWords {
+                    rawMatchesByID.reserveCapacity(queryResult.matches.count)
+                    for match in queryResult.matches where matchedIDs.contains(match.item.id) {
+                        rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
+                    }
+                }
+            }
+        } else if case .smartSearch(let smartSearchID) = input.section {
             if let saved = input.savedSmartSearches.first(where: { $0.id == smartSearchID }) {
                 var query = saved.makeItemQuery(additionalWords: words, now: now, calendar: calendar)
                 query.visualFilter = Self.mergedVisualFilter(base: query.visualFilter, overlay: input.visualFilter)
@@ -205,7 +230,7 @@ struct HistoryQuery {
             case .group(let id): query.reactionIdentifiers = Set(input.groups.first { $0.id == id }?.members ?? [])
             case .kind(let kind): query.kind = kind
             case .site(let site): query.site = site
-            case .smartSearch: break
+            case .smartSearch, .rediscover: break
             }
             effectiveRanking = input.searchRanking
             hasEffectiveWords = !words.isEmpty
@@ -263,7 +288,13 @@ struct HistoryQuery {
         let groups: [HistoryGroup]
         let items: [Item]
         let isOrderedByRelevance: Bool
-        if input.layout == .list {
+        if case .rediscover = input.section {
+            groups = (input.layout == .list || covers.isEmpty)
+                ? []
+                : [HistoryGroup(id: "rediscover", title: "Rediscover", items: covers)]
+            items = covers
+            isOrderedByRelevance = false
+        } else if input.layout == .list {
             groups = []
             if effectiveRanking == .relevance && hasEffectiveWords && !input.listSortOverridesRelevance {
                 items = covers

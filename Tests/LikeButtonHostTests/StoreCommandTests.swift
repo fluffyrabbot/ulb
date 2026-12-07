@@ -576,6 +576,97 @@ import Testing
         #expect(decoded.cachedLinkHealth.first?.state == .dying)
     }
 
+    @Test func digestAndRulesCommandsEnforceV2GateAndSupportDryRunApplyUndo() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        let love = Reaction.standard[1]
+        let item = try store.save(
+            Capture(content: .link(try #require(URL(string: "https://github.com/apple/swift"))), title: "Swift Repo"),
+            reaction: like, method: .browserExtension, date: Date().addingTimeInterval(-3600)
+        )
+
+        // Open-source / v1 builds reject both digest and rules cleanly.
+        let lockedDigest = try runCommand(
+            ["like-button-host", "digest"],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(lockedDigest.status == 1)
+        #expect(lockedDigest.stderr.contains("Pro v2"))
+
+        let lockedRules = try runCommand(
+            ["like-button-host", "rules"],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(lockedRules.status == 1)
+        #expect(lockedRules.stderr.contains("Pro v2"))
+
+        // Explicit --store extraction works across new value-taking options (--period, --undo).
+        #expect(StoreCommand.explicitStoreDirectory(
+            in: ["like-button-host", "digest", "--period", "monthly", "--store", store.rootDirectory.path(percentEncoded: false)]
+        )?.standardizedFileURL == store.rootDirectory.standardizedFileURL)
+        #expect(StoreCommand.explicitStoreDirectory(
+            in: ["like-button-host", "rules", "--undo", UUID().uuidString, "--store", store.rootDirectory.path(percentEncoded: false)]
+        )?.standardizedFileURL == store.rootDirectory.standardizedFileURL)
+
+        let stub = StubCLISmartAutomator(targetReactionID: love.id, matchedItemID: item.id, sourceReactionID: like.id)
+        let capabilities = ProCapabilities(automation: stub)
+
+        // Digest outputs Markdown by default and structured JSON with --json.
+        let mdDigest = try runCommand(
+            ["like-button-host", "digest", "--period", "monthly"],
+            capabilities: capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(mdDigest.status == 0)
+        #expect(mdDigest.stdout.contains("# Monthly Archive Digest"))
+
+        let jsonDigest = try runCommand(
+            ["like-button-host", "digest", "--period", "weekly", "--json"],
+            capabilities: capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(jsonDigest.status == 0)
+        let decodedDigest = try JSONDecoder().decode(ArchiveDigestReport.self, from: Data(jsonDigest.stdout.utf8))
+        #expect(decodedDigest.period == .weekly)
+        #expect(decodedDigest.totalItems == 1)
+
+        // Rules defaults to mandatory dry-run preview without executing mutations.
+        let dryRun = try runCommand(
+            ["like-button-host", "rules", "--json"],
+            capabilities: capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(dryRun.status == 0)
+        let decodedPreview = try JSONDecoder().decode(FilingRulePreview.self, from: Data(dryRun.stdout.utf8))
+        #expect(decodedPreview.moveCount == 1)
+        #expect(stub.appliedCount == 0)
+
+        // --apply executes and emits a durable journal ID; --undo rolls it back cleanly.
+        let applyRun = try runCommand(
+            ["like-button-host", "rules", "--apply", "--json"],
+            capabilities: capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(applyRun.status == 0)
+        let execution = try JSONDecoder().decode(FilingRuleExecutionReport.self, from: Data(applyRun.stdout.utf8))
+        let journalID = try #require(execution.journalEntryID)
+        #expect(execution.movedCount == 1)
+        #expect(stub.appliedCount == 1)
+
+        let undoRun = try runCommand(
+            ["like-button-host", "rules", "--undo", journalID.uuidString, "--json"],
+            capabilities: capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(undoRun.status == 0)
+        let undoReport = try JSONDecoder().decode(FilingRuleUndoReport.self, from: Data(undoRun.stdout.utf8))
+        #expect(undoReport.journalEntryID == journalID)
+        #expect(undoReport.movedBackCount == 1)
+    }
+
     private func runCommand(
         _ arguments: [String],
         capabilities: ProCapabilities,
@@ -733,5 +824,76 @@ private final class SpyCLIMarkdownExporter: MarkdownExporting, @unchecked Sendab
             mediaClonedCount: 4,
             destinationDirectory: destinationDirectory
         )
+    }
+}
+
+private final class StubCLISmartAutomator: SmartAutomating, @unchecked Sendable {
+    let isAvailable = true
+    let targetReactionID: ReactionID
+    let matchedItemID: ItemID
+    let sourceReactionID: ReactionID
+    private let lock = NSLock()
+    private var _appliedCount = 0
+
+    var appliedCount: Int { lock.withLock { _appliedCount } }
+
+    init(targetReactionID: ReactionID, matchedItemID: ItemID, sourceReactionID: ReactionID) {
+        self.targetReactionID = targetReactionID
+        self.matchedItemID = matchedItemID
+        self.sourceReactionID = sourceReactionID
+    }
+
+    func filingRules() -> [FilingRule] {
+        [
+            FilingRule(
+                name: "Move GitHub",
+                condition: FilingRuleCondition(siteContains: "github.com"),
+                action: .move,
+                targetReactionID: targetReactionID
+            )
+        ]
+    }
+
+    func previewFilingRules(
+        _ rules: [FilingRule],
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading,
+        entities: any EntityProviding
+    ) throws -> FilingRulePreview {
+        FilingRulePreview(
+            storePath: store.rootDirectory.path(percentEncoded: false),
+            isUbiquitousStore: false,
+            storageCopyNotice: "Local APFS clones supported.",
+            actions: [
+                FilingRulePlannedAction(
+                    ruleID: rules.first?.id ?? UUID(),
+                    ruleName: "Move GitHub",
+                    itemID: matchedItemID,
+                    itemTitle: "Swift Repo",
+                    sourceReactionID: sourceReactionID,
+                    targetReactionID: targetReactionID,
+                    action: .move
+                )
+            ]
+        )
+    }
+
+    func applyFilingRulePreview(_ preview: FilingRulePreview, in store: ItemStore) throws -> FilingRuleExecutionReport {
+        lock.withLock { _appliedCount += 1 }
+        return FilingRuleExecutionReport(journalEntryID: UUID(), movedCount: preview.moveCount)
+    }
+
+    func undoFilingRuleJournalEntry(id: UUID, in store: ItemStore) throws -> FilingRuleUndoReport {
+        FilingRuleUndoReport(journalEntryID: id, movedBackCount: 1)
+    }
+
+    func generateDigest(
+        period: DigestPeriod,
+        snapshot: StoreSnapshot,
+        enrichment: any EnrichmentReading,
+        now: Date
+    ) throws -> ArchiveDigestReport {
+        ArchiveDigestGenerator.generate(period: period, snapshot: snapshot, enrichment: enrichment, now: now)
     }
 }
