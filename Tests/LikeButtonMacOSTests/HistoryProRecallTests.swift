@@ -14,11 +14,16 @@ import Testing
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private struct StubEnrichment: EnrichmentReading {
+        var isMediaTranscriptionAvailable = false
         var ocrByID: [ItemID: String] = [:]
         var linkByID: [ItemID: String] = [:]
+        var transcriptByID: [ItemID: String] = [:]
+        var cuesByID: [ItemID: [TranscriptCue]] = [:]
 
         func ocrText(for itemID: ItemID) -> String? { ocrByID[itemID] }
         func linkText(for itemID: ItemID) -> String? { linkByID[itemID] }
+        func transcriptText(for itemID: ItemID) -> String? { isMediaTranscriptionAvailable ? transcriptByID[itemID] : nil }
+        func transcriptCues(for itemID: ItemID) -> [TranscriptCue] { isMediaTranscriptionAvailable ? (cuesByID[itemID] ?? []) : [] }
 
         func matchingItemIDs(forWords words: [String]) -> Set<ItemID> {
             matchingItemIDs(forWords: words, stage: .ocr)
@@ -26,7 +31,14 @@ import Testing
 
         func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
             let folded = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
-            let map = stage == .ocr ? ocrByID : linkByID
+            let map: [ItemID: String]
+            switch stage {
+            case .ocr: map = ocrByID
+            case .linkMarkdown: map = linkByID
+            case .transcript:
+                guard isMediaTranscriptionAvailable else { return [] }
+                map = transcriptByID
+            }
             return Set(map.compactMap { id, text in
                 let foldedText = SearchTextFolding.fold(text)
                 return folded.allSatisfy { foldedText.contains($0) } ? id : nil
@@ -34,7 +46,14 @@ import Testing
         }
 
         func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID> {
-            let map = stage == .ocr ? ocrByID : linkByID
+            let map: [ItemID: String]
+            switch stage {
+            case .ocr: map = ocrByID
+            case .linkMarkdown: map = linkByID
+            case .transcript:
+                guard isMediaTranscriptionAvailable else { return [] }
+                map = transcriptByID
+            }
             return Set(map.compactMap { id, text in
                 text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : id
             })
@@ -766,5 +785,97 @@ import Testing
         #expect(!historyV1.isVisualIntelligenceAvailable)
         #expect(await historyV1.loadVisualMetadata(for: blueLandscape.id) == nil)
         #expect((await historyV1.loadAvailableSceneLabels(limit: 10)).isEmpty)
+    }
+
+    @Test func mediaTranscriptionSurfacesTranscriptBadgeInspectorCuesAndTimestampJumps() async throws {
+        let temporary = try TemporaryStore()
+        let secondStore = try TemporaryStore()
+        let like = reactions[0]
+
+        let ytItem = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://www.youtube.com/watch?v=abcdefghijk"))),
+                title: "Compiler Talk"
+            ),
+            reaction: like, method: .browserExtension, date: start
+        )
+        let localAudioURL = temporary.directory.appending(path: "clip.m4a")
+        try Data([0x00, 0x00, 0x00, 0x18]).write(to: localAudioURL)
+        let audioItem = try temporary.store.save(
+            Capture(content: .file(localAudioURL), title: "Voice Note"),
+            reaction: like, method: .drop, date: start.addingTimeInterval(60)
+        )
+
+        let cues = [
+            TranscriptCue(startSeconds: 0, text: "Opening", source: .youtubeChapter),
+            TranscriptCue(startSeconds: 95, endSeconds: 102, text: "Zero-copy parsing avoids heap churn.", source: .youtubeCaption),
+        ]
+        let audioCues = [
+            TranscriptCue(startSeconds: 14, endSeconds: 20, text: "Remember to benchmark cold launch.", source: .speech),
+        ]
+        let enrichment = StubEnrichment(
+            isMediaTranscriptionAvailable: true,
+            transcriptByID: [
+                ytItem.id: "[01:35] Zero-copy parsing avoids heap churn.",
+                audioItem.id: "[00:14] Remember to benchmark cold launch.",
+            ],
+            cuesByID: [
+                ytItem.id: cues,
+                audioItem.id: audioCues,
+            ]
+        )
+
+        var openedURLs: [URL] = []
+        let desktop = Desktop(
+            openURL: { openedURLs.append($0) },
+            revealInFinder: { _ in },
+            presentError: { _ in },
+            reloadQuickLook: {},
+            toggleQuickLook: {}
+        )
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            desktop: desktop,
+            enrichment: enrichment
+        )
+        #expect(history.isMediaTranscriptionAvailable)
+
+        // Searching a transcript term surfaces the Transcript badge and snippet.
+        history.searchText = "zero-copy"
+        #expect(history.visibleItems.map(\.id) == [ytItem.id])
+        let match = try #require(history.searchMatch(for: ytItem.id))
+        #expect(match.primaryBadge?.field == .transcript)
+        #expect(match.primaryBadge?.label == "Transcript")
+        #expect(match.primarySnippet?.contains("Zero-copy") == true)
+        history.searchText = ""
+
+        // Off-main enrichment loader returns cues; YouTube cue click opens exact timestamp URL.
+        let loadedYT = await history.loadEnrichment(for: ytItem.id)
+        #expect(loadedYT.transcriptCues == cues)
+        history.seekMedia(item: ytItem, to: 95)
+        #expect(openedURLs.last?.absoluteString == "https://www.youtube.com/watch?v=abcdefghijk&t=95s")
+
+        // Local audio/video cue click sets pendingMediaSeek and transitions into Review.
+        history.seekMedia(item: audioItem, to: 14)
+        #expect(history.isReviewing)
+        #expect(history.pendingMediaSeek?.itemID == audioItem.id)
+        #expect(history.pendingMediaSeek?.seconds == 14)
+
+        // Inspector + Review render transcript cues without crashing.
+        history.isInspecting = true
+        let window = HistoryWindow(history: history)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 960, height: 560))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(160))
+        let rendered = try render(window, named: "history-media-transcript")
+        #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
+
+        // Switching stores clears pendingMediaSeek cleanly.
+        history.setStore(secondStore.store)
+        #expect(history.pendingMediaSeek == nil)
     }
 }

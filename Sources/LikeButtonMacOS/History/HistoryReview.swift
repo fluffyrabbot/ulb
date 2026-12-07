@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import AVFoundation
 import LikeButtonCore
 import SwiftUI
 
@@ -55,6 +56,7 @@ struct ReviewPreview: View {
     let history: History
     @State private var loadedFullText: String?
     @State private var loadedLinkText: String?
+    @State private var loadedTranscriptCues: [TranscriptCue] = []
     @State private var parsedLinkDocument: ParsedMarkdownDocument?
     @State private var parsedSnapshotDocument: ParsedMarkdownDocument?
     @State private var loadedLinkItemKey: String?
@@ -67,10 +69,10 @@ struct ReviewPreview: View {
         case .image:
             thumbnail
         case .file(let fileName):
-            thumbnail.overlay {
-                if History.isVideo(fileName: fileName) {
-                    VideoPlayBadge(size: 56, shadowRadius: 3)
-                }
+            if AudioFormat.isTranscribableMedia(fileName: fileName) {
+                ReviewMediaPlayerView(item: item, fileName: fileName, history: history)
+            } else {
+                thumbnail
             }
         case .link(let url):
             let currentItemKey = "\(item.id)|\(history.sessionID)"
@@ -127,6 +129,16 @@ struct ReviewPreview: View {
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: 520)
+                    if loadedLinkItemKey == currentItemKey, !loadedTranscriptCues.isEmpty {
+                        ReviewTranscriptCueStrip(
+                            title: "Chapters & Captions",
+                            cues: loadedTranscriptCues
+                        ) { seconds in
+                            history.seekMedia(item: item, to: seconds)
+                        }
+                        .frame(maxWidth: 560)
+                        .padding(.top, 12)
+                    }
                 }
             }
             .task(id: "\(item.id)|\(history.sessionID)|\(history.enrichmentGeneration)") {
@@ -134,14 +146,17 @@ struct ReviewPreview: View {
                 let switchingItem = loadedLinkItemKey != targetKey
                 if switchingItem {
                     loadedLinkText = nil
+                    loadedTranscriptCues = []
                     parsedLinkDocument = nil
                     showsRawLinkCard = false
                     loadedLinkItemKey = nil
                 }
                 let detail = await history.loadEnrichment(for: item.id)
                 guard !Task.isCancelled else { return }
+                loadedTranscriptCues = detail.transcriptCues
                 let nextText = detail.linkText
                 if !switchingItem && nextText == loadedLinkText {
+                    loadedLinkItemKey = targetKey
                     return
                 }
                 let parsed: ParsedMarkdownDocument?
@@ -266,6 +281,259 @@ struct ReviewPreview: View {
             side: ThumbnailView.reviewSide, modified: history.modificationDate(of: item)
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Inline Review media preview with on-demand `AVPlayer` playback and click-to-seek transcript cues.
+/// Never faults cloud-evicted (`SF_DATALESS`) files or auto-plays silently without user intent.
+private struct ReviewMediaPlayerView: View {
+    let item: Item
+    let fileName: String
+    let history: History
+
+    @State private var player: AVPlayer?
+    @State private var isPlayingAudioVideo = false
+    @State private var currentPlaybackSeconds: Double = 0
+    @State private var transcriptCues: [TranscriptCue] = []
+    @State private var loadedItemKey: String?
+
+    private var isVideo: Bool { History.isVideo(fileName: fileName) }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Group {
+                if let player {
+                    VStack(spacing: 8) {
+                        if isVideo {
+                            ReviewAVPlayerSurface(player: player)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            VStack(spacing: 10) {
+                                Image(systemName: isPlayingAudioVideo ? "waveform.circle.fill" : "waveform.circle")
+                                    .font(.system(size: 52))
+                                    .foregroundStyle(Color.accentColor)
+                                Text(History.title(of: item))
+                                    .font(.headline)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .padding(24)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        HStack(spacing: 10) {
+                            Button {
+                                if isPlayingAudioVideo {
+                                    player.pause()
+                                    isPlayingAudioVideo = false
+                                } else {
+                                    player.play()
+                                    isPlayingAudioVideo = true
+                                }
+                            } label: {
+                                Label(
+                                    isPlayingAudioVideo ? "Pause" : "Play",
+                                    systemImage: isPlayingAudioVideo ? "pause.fill" : "play.fill"
+                                )
+                            }
+                            .controlSize(.small)
+                            Text(TranscriptCue.formatTimestamp(currentPlaybackSeconds))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Stop") {
+                                stopPlayback()
+                            }
+                            .controlSize(.small)
+                        }
+                        .frame(maxWidth: 480)
+                    }
+                    .accessibilityIdentifier("review-media-player")
+                } else {
+                    ZStack {
+                        if isVideo {
+                            ThumbnailView(
+                                file: history.store.fileURL(of: item),
+                                loader: history.thumbnails,
+                                fills: false,
+                                side: ThumbnailView.reviewSide,
+                                modified: history.modificationDate(of: item)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            VideoPlayBadge(size: 56, shadowRadius: 3)
+                        } else {
+                            VStack(spacing: 10) {
+                                Image(systemName: "waveform.circle.fill")
+                                    .font(.system(size: 52))
+                                    .foregroundStyle(.secondary)
+                                Text(History.title(of: item))
+                                    .font(.headline)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .padding(24)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        startPlayback(at: nil)
+                    }
+                    .help(history.isDataless(item)
+                        ? "Stored in iCloud — download locally to play"
+                        : "Play inside Review")
+                }
+            }
+            if !transcriptCues.isEmpty {
+                ReviewTranscriptCueStrip(
+                    title: "Transcript & Keyframes",
+                    cues: transcriptCues
+                ) { seconds in
+                    startPlayback(at: seconds)
+                }
+                .frame(maxWidth: 680)
+            }
+        }
+        .task(id: "\(item.id)|\(history.sessionID)|\(history.enrichmentGeneration)") {
+            let key = "\(item.id)|\(history.sessionID)"
+            if loadedItemKey != key {
+                stopPlayback()
+                transcriptCues = []
+                loadedItemKey = nil
+            }
+            let detail = await history.loadEnrichment(for: item.id)
+            guard !Task.isCancelled else { return }
+            transcriptCues = detail.transcriptCues
+            loadedItemKey = key
+            consumePendingSeekIfMatching()
+        }
+        .onChange(of: history.pendingMediaSeek) { _, _ in
+            consumePendingSeekIfMatching()
+        }
+        .onDisappear {
+            stopPlayback()
+        }
+    }
+
+    private func consumePendingSeekIfMatching() {
+        guard let request = history.pendingMediaSeek, request.itemID == item.id else { return }
+        history.pendingMediaSeek = nil
+        startPlayback(at: request.seconds)
+    }
+
+    private func startPlayback(at seconds: Double?) {
+        guard !history.isDataless(item) else { return }
+        let fileURL = history.store.fileURL(of: item)
+        let activePlayer: AVPlayer
+        if let existing = player {
+            activePlayer = existing
+        } else {
+            let created = AVPlayer(url: fileURL)
+            player = created
+            activePlayer = created
+        }
+        if let seconds {
+            let clamped = max(0, seconds)
+            currentPlaybackSeconds = clamped
+            let target = CMTime(seconds: clamped, preferredTimescale: 600)
+            activePlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        activePlayer.play()
+        isPlayingAudioVideo = true
+    }
+
+    private func stopPlayback() {
+        player?.pause()
+        player = nil
+        isPlayingAudioVideo = false
+        currentPlaybackSeconds = 0
+    }
+}
+
+private struct ReviewAVPlayerSurface: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerLayerView, context: Context) {
+        if nsView.playerLayer.player !== player {
+            nsView.playerLayer.player = player
+        }
+    }
+
+    final class PlayerLayerView: NSView {
+        let playerLayer = AVPlayerLayer()
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            layer = CALayer()
+            playerLayer.videoGravity = .resizeAspect
+            layer?.addSublayer(playerLayer)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func layout() {
+            super.layout()
+            playerLayer.frame = bounds
+        }
+    }
+}
+
+private struct ReviewTranscriptCueStrip: View {
+    let title: String
+    let cues: [TranscriptCue]
+    let onSelectTimestamp: (Double) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(cues.prefix(60).enumerated()), id: \.offset) { _, cue in
+                        Button {
+                            onSelectTimestamp(cue.startSeconds)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(cue.formattedTimestamp)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                if cue.source == .youtubeChapter || cue.source == .keyframeOCR {
+                                    Text(cue.source.title)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(SearchMatchDetail.sanitizeDisplayText(cue.text))
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(2)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Jump to \(cue.formattedTimestamp)")
+                    }
+                }
+            }
+            .frame(maxHeight: 150)
+        }
+        .accessibilityIdentifier("review-transcript-cues")
     }
 }
 

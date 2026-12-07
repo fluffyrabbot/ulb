@@ -66,6 +66,9 @@ struct SearchMatchDetail: Sendable, Equatable {
         if matchedFields.contains(.ocr) {
             return Badge(field: .ocr, label: "Image text", symbolName: "text.viewfinder")
         }
+        if matchedFields.contains(.transcript) {
+            return Badge(field: .transcript, label: "Transcript", symbolName: "waveform")
+        }
         if matchedFields.contains(.linkText) {
             return Badge(field: .linkText, label: "Linked page", symbolName: "doc.text")
         }
@@ -99,9 +102,9 @@ struct SearchMatchDetail: Sendable, Equatable {
     var primarySnippet: String? {
         let preferredOrder: [MatchField]
         if matchedDirectlyInTitle {
-            preferredOrder = [.ocr, .linkText]
+            preferredOrder = [.ocr, .transcript, .linkText]
         } else {
-            preferredOrder = [.ocr, .linkText, .product, .textBody, .pageTitle, .url]
+            preferredOrder = [.ocr, .transcript, .linkText, .product, .textBody, .pageTitle, .url]
         }
         for field in preferredOrder {
             if let raw = snippets[field], let normalized = Self.normalizeSnippet(raw) {

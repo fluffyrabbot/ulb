@@ -57,18 +57,20 @@ public enum ItemExport {
         reaction: Reaction,
         snapshot: StoreSnapshot,
         store: ItemStore,
-        texts: (ocrText: String?, linkText: String?)?
+        texts: EnrichmentTexts?
     ) -> Data? {
         guard (try? store.itemRepository.validatedFileURL(of: item)) != nil else { return nil }
         let ocrText = texts?.ocrText.flatMap { $0.isEmpty ? nil : $0 }
         let extractedLinkText = texts?.linkText.flatMap { $0.isEmpty ? nil : $0 }
+        let transcriptText = texts?.transcriptText.flatMap { $0.isEmpty ? nil : $0 }
         let description = ItemDescription(
             item: item,
             reaction: reaction,
             store: store,
             fileSize: snapshot.fileSizes[item.id],
             ocrText: ocrText,
-            extractedLinkText: extractedLinkText
+            extractedLinkText: extractedLinkText,
+            transcriptText: transcriptText
         )
         guard var line = try? encoder.encode(description) else { return nil }
         line.append(0x0A)

@@ -166,9 +166,9 @@ import Testing
             var requestedBatches: [[ItemID]] { lock.withLock { batches } }
             func ocrText(for itemID: ItemID) -> String? { nil }
             func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { ids }
-            func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)] {
+            func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: EnrichmentTexts] {
                 lock.withLock { batches.append(itemIDs) }
-                return Dictionary(uniqueKeysWithValues: itemIDs.map { ($0, (ocrText: "shared", linkText: nil)) })
+                return Dictionary(uniqueKeysWithValues: itemIDs.map { ($0, EnrichmentTexts(ocrText: "shared")) })
             }
         }
         let reaction = Reaction.standard[0]

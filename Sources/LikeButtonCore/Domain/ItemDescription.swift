@@ -67,6 +67,10 @@ public struct ItemDescription: Codable, Sendable, Equatable {
     public var extractedLinkText: String?
     /// Present, and true, when `extractedLinkText` stops short of the full extracted link text.
     public var isLinkTextShortened: Bool?
+    /// Speech, keyframe OCR, or YouTube caption transcript extracted for a media or video item, when available.
+    public var transcriptText: String?
+    /// Present, and true, when `transcriptText` stops short of the full transcript text.
+    public var isTranscriptShortened: Bool?
 
     /// Describes an item under one of the store's reactions.
     ///
@@ -75,6 +79,8 @@ public struct ItemDescription: Codable, Sendable, Equatable {
     ///   - ocrText: optional OCR text extracted for the item.
     ///   - extractedLinkText: optional extracted markdown/text for a link item.
     ///   - linkTextLimit: the most characters of `extractedLinkText` given, or nil for all of it.
+    ///   - transcriptText: optional audio/video or YouTube transcript extracted for the item.
+    ///   - transcriptLimit: the most characters of `transcriptText` given, or nil for all of it.
     public init(
         item: Item,
         reaction: Reaction,
@@ -83,7 +89,9 @@ public struct ItemDescription: Codable, Sendable, Equatable {
         textLimit: Int? = nil,
         ocrText: String? = nil,
         extractedLinkText: String? = nil,
-        linkTextLimit: Int? = nil
+        linkTextLimit: Int? = nil,
+        transcriptText: String? = nil,
+        transcriptLimit: Int? = nil
     ) {
         id = item.id.rawValue
         file = store.fileURL(of: item).nativePath
@@ -134,6 +142,14 @@ public struct ItemDescription: Codable, Sendable, Equatable {
                 self.isLinkTextShortened = true
             } else {
                 self.extractedLinkText = extractedLinkText
+            }
+        }
+        if let transcriptText {
+            if let transcriptLimit, transcriptText.count > transcriptLimit {
+                self.transcriptText = String(transcriptText.prefix(max(0, transcriptLimit)))
+                self.isTranscriptShortened = true
+            } else {
+                self.transcriptText = transcriptText
             }
         }
     }

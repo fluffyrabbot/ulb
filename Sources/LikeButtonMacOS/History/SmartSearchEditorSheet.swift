@@ -142,6 +142,9 @@ struct SmartSearchEditorSheet: View {
                         Text("Any").tag(Optional<IndexedTextStage>.none)
                         Text("Has Image or PDF Text (OCR)").tag(Optional(IndexedTextStage.ocr))
                         Text("Has Extracted Link Text").tag(Optional(IndexedTextStage.linkMarkdown))
+                        if history.isMediaTranscriptionAvailable || requiredEnrichmentStage == .transcript {
+                            Text("Has Audio/Video Transcript").tag(Optional(IndexedTextStage.transcript))
+                        }
                     }
                     Toggle("Offline Markdown snapshots only", isOn: $offlineSnapshotsOnly)
                     Toggle("Products only", isOn: $productsOnly)

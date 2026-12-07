@@ -318,8 +318,8 @@ struct HistoryContent: View {
 
     static func indexingProgressText(for status: StoreIndexStatus) -> String? {
         guard status.isIndexing else { return nil }
-        let completed = status.ocrIndexedCount + status.linkIndexedCount
-        let total = completed + status.pendingOCRCount + status.pendingLinkCount
+        let completed = status.ocrIndexedCount + status.linkIndexedCount + status.transcriptIndexedCount
+        let total = completed + status.pendingOCRCount + status.pendingLinkCount + status.pendingTranscriptCount
         if total > 0 {
             return "Indexing \(completed)/\(total)…"
         }

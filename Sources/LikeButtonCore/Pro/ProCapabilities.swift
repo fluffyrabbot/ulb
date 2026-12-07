@@ -34,6 +34,7 @@ public enum Ed25519PublicKeyValidation: Sendable {
 public enum IndexedTextStage: String, Codable, Sendable, Hashable, CaseIterable {
     case ocr
     case linkMarkdown = "link_markdown"
+    case transcript
 }
 
 /// Live progress and backlog summary reported by a `StoreIndexing` implementation.
@@ -44,6 +45,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
     public var pendingOCRCount: Int
     public var linkIndexedCount: Int
     public var pendingLinkCount: Int
+    public var transcriptIndexedCount: Int
+    public var pendingTranscriptCount: Int
     /// Monotonic counter incremented when semantic embeddings or perceptual hashes update.
     public var semanticRevision: Int
 
@@ -56,6 +59,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
         pendingOCRCount: Int = 0,
         linkIndexedCount: Int = 0,
         pendingLinkCount: Int = 0,
+        transcriptIndexedCount: Int = 0,
+        pendingTranscriptCount: Int = 0,
         semanticRevision: Int = 0
     ) {
         self.isIndexing = isIndexing
@@ -64,6 +69,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
         self.pendingOCRCount = pendingOCRCount
         self.linkIndexedCount = linkIndexedCount
         self.pendingLinkCount = pendingLinkCount
+        self.transcriptIndexedCount = transcriptIndexedCount
+        self.pendingTranscriptCount = pendingTranscriptCount
         self.semanticRevision = semanticRevision
     }
 }
@@ -144,34 +151,45 @@ public enum LicenseStatus: Sendable, Equatable {
     case licensed(edition: String, email: String?)
 }
 
-/// Text found in the content of items, such as the words in a picture or linked page,
-/// that a search matches besides an item's own words. The open build finds none.
+/// Text found in the content of items, such as the words in a picture, linked page,
+/// or audio/video transcript, that a search matches besides an item's own words. The open build finds none.
 public protocol EnrichmentReading: Sendable {
+    /// `true` strictly when `v2` media transcription / keyframe OCR / YouTube captions are unlocked.
+    var isMediaTranscriptionAvailable: Bool { get }
     func ocrText(for itemID: ItemID) -> String?
     func linkText(for itemID: ItemID) -> String?
+    func transcriptText(for itemID: ItemID) -> String?
+    func transcriptCues(for itemID: ItemID) -> [TranscriptCue]
     func matchingItemIDs(forWords words: [String]) -> Set<ItemID>
     func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID>
     func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID>
-    func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)]
+    func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: EnrichmentTexts]
 }
 
 extension EnrichmentReading {
+    public var isMediaTranscriptionAvailable: Bool { false }
     public func linkText(for itemID: ItemID) -> String? { nil }
+    public func transcriptText(for itemID: ItemID) -> String? { nil }
+    public func transcriptCues(for itemID: ItemID) -> [TranscriptCue] { [] }
 
     public func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
         switch stage {
         case .ocr: matchingItemIDs(forWords: words)
-        case .linkMarkdown: []
+        case .linkMarkdown, .transcript: []
         }
     }
 
     public func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID> { [] }
 
-    public func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)] {
-        var result: [ItemID: (ocrText: String?, linkText: String?)] = [:]
+    public func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: EnrichmentTexts] {
+        var result: [ItemID: EnrichmentTexts] = [:]
         result.reserveCapacity(itemIDs.count)
         for itemID in itemIDs {
-            result[itemID] = (ocrText(for: itemID), linkText(for: itemID))
+            result[itemID] = EnrichmentTexts(
+                ocrText: ocrText(for: itemID),
+                linkText: linkText(for: itemID),
+                transcriptText: transcriptText(for: itemID)
+            )
         }
         return result
     }

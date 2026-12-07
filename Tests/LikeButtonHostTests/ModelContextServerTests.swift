@@ -726,9 +726,10 @@ import Testing
         func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
             let folded = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
             guard !folded.isEmpty else { return [] }
-            let source = switch stage {
+            let source: [ItemID: String] = switch stage {
             case .ocr: ocrByID
             case .linkMarkdown: linkByID
+            case .transcript: [:]
             }
             return Set(source.compactMap { itemID, text in
                 let foldedText = SearchTextFolding.fold(text)

@@ -983,7 +983,7 @@ package struct ModelContextServer: Sendable {
     }
 
     private static func preferredSnippet(for match: QueryMatch) -> String? {
-        for field in [MatchField.textBody, .ocr, .product, .linkText, .title, .pageTitle] {
+        for field in [MatchField.textBody, .ocr, .transcript, .product, .linkText, .title, .pageTitle] {
             if let snippet = match.snippets[field] { return snippet }
         }
         return nil
@@ -1015,6 +1015,7 @@ package struct ModelContextServer: Sendable {
         }
         let ocrText = capabilities.enrichment.ocrText(for: found.item.id).flatMap { $0.isEmpty ? nil : $0 }
         let linkText = capabilities.enrichment.linkText(for: found.item.id)
+        let transcriptText = capabilities.enrichment.transcriptText(for: found.item.id)
         let description = ItemDescription(
             item: found.item,
             reaction: found.reaction,
@@ -1039,7 +1040,7 @@ package struct ModelContextServer: Sendable {
             }
         }
         let detail = ItemDetail(
-            description: OutputProjection.itemDescription(description, linkText: linkText),
+            description: OutputProjection.itemDescription(description, linkText: linkText, transcriptText: transcriptText),
             imageOmittedReason: omittedReason
         )
         return try OutputProjection.success(detail, image: attachedImage)
@@ -1148,7 +1149,7 @@ package struct ModelContextServer: Sendable {
             return (.image(data: encoded, mimeType: mediaType), nil)
         }
 
-        static func itemDescription(_ value: ItemDescription, linkText: String? = nil) -> ItemDescription {
+        static func itemDescription(_ value: ItemDescription, linkText: String? = nil, transcriptText: String? = nil) -> ItemDescription {
             var description = value
             description.id = Identifier(description.id).projected
             description.reaction.identifier = Identifier(description.reaction.identifier).projected
@@ -1180,6 +1181,10 @@ package struct ModelContextServer: Sendable {
             if let link = delimitedExtractedLinkText(linkText) {
                 description.extractedLinkText = link.text
                 description.isLinkTextShortened = link.isShortened ? true : nil
+            }
+            if let transcript = delimitedExtractedLinkText(transcriptText) {
+                description.transcriptText = transcript.text
+                description.isTranscriptShortened = transcript.isShortened ? true : nil
             }
             return description
         }

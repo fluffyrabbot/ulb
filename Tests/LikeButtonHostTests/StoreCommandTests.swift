@@ -43,7 +43,7 @@ import Testing
     }
 
     @Test func explicitStoreDirectoryExtractsStoreFlagAcrossMultiOptionInvocations() {
-        for command in ["search", "related", "ocr", "export-markdown"] {
+        for command in ["search", "related", "ocr", "transcript", "export-markdown"] {
             #expect(StoreCommand.isNamed(in: ["like-button-host", command]))
         }
 
@@ -151,6 +151,66 @@ import Testing
             defaultStore: store.rootDirectory
         )
         #expect(badWidth.status == 64)
+    }
+
+    @Test func transcriptCommandSupportsPlainTimestampsAndV2Gating() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let ytItem = try store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://www.youtube.com/watch?v=abcdefghijk"))),
+                title: "Architecture Deep Dive"
+            ),
+            reaction: like, method: .browserExtension, date: date
+        )
+        let cues = [
+            TranscriptCue(startSeconds: 0, text: "Introduction", source: .youtubeChapter),
+            TranscriptCue(startSeconds: 75, endSeconds: 84, text: "SQLite WAL snapshots stay lock-free.", source: .youtubeCaption),
+        ]
+
+        // v1 / open-source builds must reject transcript command cleanly.
+        let v1Capabilities = ProCapabilities(
+            enrichment: StubCLIEnrichmentReader(
+                isMediaTranscriptionAvailable: false,
+                transcriptByID: [ytItem.id: "SQLite WAL snapshots"],
+                cuesByID: [ytItem.id: cues]
+            )
+        )
+        let denied = try runCommand(
+            ["like-button-host", "transcript", ytItem.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v1Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(denied.status == 1)
+        #expect(denied.stderr.contains("Pro v2"))
+
+        // v2 build outputs plain text and timestamped cues accurately.
+        let v2Capabilities = ProCapabilities(
+            enrichment: StubCLIEnrichmentReader(
+                isMediaTranscriptionAvailable: true,
+                transcriptByID: [ytItem.id: "[01:15] SQLite WAL snapshots stay lock-free."],
+                cuesByID: [ytItem.id: cues]
+            )
+        )
+        let plain = try runCommand(
+            ["like-button-host", "transcript", ytItem.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(plain.status == 0)
+        #expect(plain.stdout.contains("SQLite WAL snapshots stay lock-free."))
+
+        let timestamped = try runCommand(
+            ["like-button-host", "transcript", ytItem.id.rawValue, "--timestamps", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(timestamped.status == 0)
+        #expect(timestamped.stdout.contains("[00:00] [Chapter] Introduction"))
+        #expect(timestamped.stdout.contains("[01:15] [Caption] SQLite WAL snapshots stay lock-free."))
     }
 
     @Test func searchCommandSupportsLexicalEnrichmentFiltersMarkdownAndProSemanticGating() throws {
@@ -423,18 +483,30 @@ import Testing
 }
 
 private struct StubCLIEnrichmentReader: EnrichmentReading {
+    var isMediaTranscriptionAvailable = false
     var ocrByID: [ItemID: String] = [:]
     var linkByID: [ItemID: String] = [:]
+    var transcriptByID: [ItemID: String] = [:]
+    var cuesByID: [ItemID: [TranscriptCue]] = [:]
 
     func ocrText(for itemID: ItemID) -> String? { ocrByID[itemID] }
     func linkText(for itemID: ItemID) -> String? { linkByID[itemID] }
+    func transcriptText(for itemID: ItemID) -> String? { isMediaTranscriptionAvailable ? transcriptByID[itemID] : nil }
+    func transcriptCues(for itemID: ItemID) -> [TranscriptCue] { isMediaTranscriptionAvailable ? (cuesByID[itemID] ?? []) : [] }
 
     func matchingItemIDs(forWords words: [String]) -> Set<ItemID> {
         matchingItemIDs(forWords: words, stage: .ocr)
     }
 
     func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
-        let source = stage == .ocr ? ocrByID : linkByID
+        let source: [ItemID: String]
+        switch stage {
+        case .ocr: source = ocrByID
+        case .linkMarkdown: source = linkByID
+        case .transcript:
+            guard isMediaTranscriptionAvailable else { return [] }
+            source = transcriptByID
+        }
         let foldedWords = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
         guard !foldedWords.isEmpty else { return [] }
         return Set(source.compactMap { id, text in

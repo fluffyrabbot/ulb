@@ -21,6 +21,7 @@ public enum MatchField: String, Codable, Sendable, Hashable, CaseIterable {
     case textBody
     case ocr
     case linkText
+    case transcript
     case semantic
 }
 
@@ -161,13 +162,15 @@ public struct QueryService: Sendable {
 
         var ocrCandidateIDs: Set<ItemID> = []
         var linkCandidateIDs: Set<ItemID> = []
+        var transcriptCandidateIDs: Set<ItemID> = []
         // The enrichment API intersects its terms. A match can span independent fields
         // (including metadata), so take the union of distinct single-term results.
         for word in Set(foldedWords) {
             ocrCandidateIDs.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .ocr))
             linkCandidateIDs.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .linkMarkdown))
+            transcriptCandidateIDs.formUnion(enrichment.matchingItemIDs(forWords: [word], stage: .transcript))
         }
-        let enrichmentIDs = ocrCandidateIDs.union(linkCandidateIDs)
+        let enrichmentIDs = ocrCandidateIDs.union(linkCandidateIDs).union(transcriptCandidateIDs)
 
         let index = searchIndex.flatMap { $0.isBound(to: snapshotID, itemCount: items.count) ? $0 : nil }
         let bodies = index?.validateBodies(in: store) ?? SearchIndex.BodyValidation()
@@ -255,12 +258,12 @@ public struct QueryService: Sendable {
         var heap = RankedPage(capacity: end)
         var page: [VerifiedMatch] = []
         var totalCount = 0
-        typealias EnrichmentText = (ocrText: String?, linkText: String?)
-        func texts(for id: ItemID, in results: [ItemID: EnrichmentText]) -> EnrichmentText {
+        func texts(for id: ItemID, in results: [ItemID: EnrichmentTexts]) -> EnrichmentTexts {
             let result = results[id]
-            return (
-                ocrCandidateIDs.contains(id) && result?.ocrText?.isEmpty == false ? result?.ocrText : nil,
-                linkCandidateIDs.contains(id) && result?.linkText?.isEmpty == false ? result?.linkText : nil
+            return EnrichmentTexts(
+                ocrText: ocrCandidateIDs.contains(id) && result?.ocrText?.isEmpty == false ? result?.ocrText : nil,
+                linkText: linkCandidateIDs.contains(id) && result?.linkText?.isEmpty == false ? result?.linkText : nil,
+                transcriptText: transcriptCandidateIDs.contains(id) && result?.transcriptText?.isEmpty == false ? result?.transcriptText : nil
             )
         }
 
@@ -289,11 +292,13 @@ public struct QueryService: Sendable {
             for candidate in candidates {
                 let item = items[candidate.ordinal]
                 let fetchedEnrichment = verificationTexts[item.id] != nil ? texts(for: item.id, in: verificationTexts) : nil
-                let (ocrText, linkText) = fetchedEnrichment ?? (nil, nil)
+                let ocrText = fetchedEnrichment?.ocrText
+                let linkText = fetchedEnrichment?.linkText
+                let transcriptText = fetchedEnrichment?.transcriptText
                 let body = candidate.matchesMetadata ? nil : fullText(at: candidate.ordinal)
                 if !candidate.matchesMetadata {
-                    guard body != nil || ocrText != nil || linkText != nil else { continue }
-                    let combined = [candidate.rawText, body, ocrText, linkText].compactMap { $0 }.joined(separator: "\n")
+                    guard body != nil || ocrText != nil || linkText != nil || transcriptText != nil else { continue }
+                    let combined = [candidate.rawText, body, ocrText, linkText, transcriptText].compactMap { $0 }.joined(separator: "\n")
                     let folded = SearchTextFolding.fold(combined)
                     guard foldedWords.allSatisfy({ folded.contains($0) }) else { continue }
                 }
@@ -303,7 +308,12 @@ public struct QueryService: Sendable {
                 guard lexicalPageSize != 0 else { continue }
                 if ranked {
                     let score = Self.relevanceScore(
-                        for: item, foldedWords: foldedWords, textOverride: body, ocrText: ocrText, linkText: linkText
+                        for: item,
+                        foldedWords: foldedWords,
+                        textOverride: body,
+                        ocrText: ocrText,
+                        linkText: linkText,
+                        transcriptText: transcriptText
                     )
                     let match = VerifiedMatch(
                         ordinal: candidate.ordinal, score: score, matchesMetadata: candidate.matchesMetadata,
@@ -356,12 +366,16 @@ public struct QueryService: Sendable {
                     continue
                 }
                 let body = match.matchesMetadata ? nil : fullText(at: match.ordinal)
-                let (ocrText, linkText) = match.enrichment ?? texts(for: item.id, in: pageTexts)
+                let resolvedEnrichment = match.enrichment ?? texts(for: item.id, in: pageTexts)
                 var (fields, snippets) = matchDetails(
                     for: item, words: query.words, foldedWords: foldedWords, textOverride: body
                 )
                 if match.isSemantic { fields.insert(.semantic) }
-                for (field, text) in [(MatchField.ocr, ocrText), (.linkText, linkText)] {
+                for (field, text) in [
+                    (MatchField.ocr, resolvedEnrichment.ocrText),
+                    (.linkText, resolvedEnrichment.linkText),
+                    (.transcript, resolvedEnrichment.transcriptText),
+                ] {
                     guard let text, !text.isEmpty else { continue }
                     let folded = SearchTextFolding.fold(text)
                     guard foldedWords.contains(where: { folded.contains($0) }) else { continue }
@@ -437,7 +451,7 @@ public struct QueryService: Sendable {
         let ordinal: Int
         let score: Double?
         let matchesMetadata: Bool
-        let enrichment: (ocrText: String?, linkText: String?)?
+        let enrichment: EnrichmentTexts?
         var isLexical = true
         var isSemantic = false
     }
@@ -478,7 +492,8 @@ public struct QueryService: Sendable {
         foldedWords: [String],
         textOverride: String?,
         ocrText: String?,
-        linkText: String?
+        linkText: String?,
+        transcriptText: String?
     ) -> Double {
         let joinedPhrase: String? = foldedWords.count >= 2 ? foldedWords.joined(separator: " ") : nil
 
@@ -502,6 +517,7 @@ public struct QueryService: Sendable {
         total += scoreField(item.sourceApplicationLabel, weight: 4.0, phraseBonus: 0.0, foldedWords: foldedWords, joinedPhrase: nil)
         total += scoreField(bodyText, weight: 3.5, phraseBonus: 7.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
         total += scoreField(ocrText, weight: 3.0, phraseBonus: 6.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
+        total += scoreField(transcriptText, weight: 2.8, phraseBonus: 5.5, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
         total += scoreField(linkText, weight: 2.5, phraseBonus: 5.0, foldedWords: foldedWords, joinedPhrase: joinedPhrase)
         return total
     }

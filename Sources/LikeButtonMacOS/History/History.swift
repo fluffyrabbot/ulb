@@ -246,6 +246,13 @@ final class History {
     var isInspecting = false
     /// Optional section identifier to scroll the Inspector to (for example, `"inspector-related-items"`).
     var inspectorScrollTarget: String?
+    /// Requested playback seek target when clicking a timestamped transcript cue.
+    struct MediaSeekRequest: Equatable, Sendable {
+        let id = UUID()
+        let itemID: Item.ID
+        let seconds: Double
+    }
+    var pendingMediaSeek: MediaSeekRequest?
     /// Item identifier queued to scroll into view after a programmatic reveal (e.g. clicking a related item).
     var revealedItemID: Item.ID?
     @ObservationIgnored private var pendingRevealItemID: Item.ID?
@@ -373,6 +380,7 @@ final class History {
     private func handleIndexStatusChange(_ newStatus: StoreIndexStatus) {
         let indexedCountsChanged = newStatus.ocrIndexedCount != indexStatus.ocrIndexedCount
             || newStatus.linkIndexedCount != indexStatus.linkIndexedCount
+            || newStatus.transcriptIndexedCount != indexStatus.transcriptIndexedCount
             || newStatus.semanticRevision != indexStatus.semanticRevision
         if newStatus != indexStatus {
             indexStatus = newStatus
@@ -440,6 +448,7 @@ final class History {
         pendingRevealItemID = nil
         revealedItemID = nil
         inspectorScrollTarget = nil
+        pendingMediaSeek = nil
         isInspecting = false
         queryOutput = .empty
         lifecycle.withLock { state in
@@ -560,6 +569,10 @@ final class History {
     var isVisualIntelligenceAvailable: Bool {
         _ = licenseStatus
         return semantic.isVisualIntelligenceAvailable
+    }
+    var isMediaTranscriptionAvailable: Bool {
+        _ = licenseStatus
+        return enrichment.isMediaTranscriptionAvailable
     }
     var hasActiveVisualFilter: Bool {
         isVisualIntelligenceAvailable && !visualFilter.isEmpty
@@ -1148,20 +1161,46 @@ final class History {
         return resolved
     }
 
-    /// Loads OCR and extracted link text for an item off the main actor.
+    /// Loads OCR, extracted link text, and timestamped transcript cues for an item off the main actor.
     func loadEnrichment(for itemID: ItemID) async -> ItemEnrichmentDetail {
         let reader = enrichment
         let targetSession = sessionID
         let detail = await Task.detached(priority: .userInitiated) {
             let ocr = reader.ocrText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let link = reader.linkText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let transcript = reader.transcriptText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cues = reader.transcriptCues(for: itemID)
             return ItemEnrichmentDetail(
                 ocrText: ocr?.isEmpty == false ? ocr : nil,
-                linkText: link?.isEmpty == false ? link : nil
+                linkText: link?.isEmpty == false ? link : nil,
+                transcriptText: transcript?.isEmpty == false ? transcript : nil,
+                transcriptCues: cues
             )
         }.value
         guard !Task.isCancelled, sessionID == targetSession else { return .empty }
         return detail
+    }
+
+    /// Jumps to a timestamped cue: opens timestamped YouTube URLs or seeks local media inside Review.
+    func seekMedia(item: Item, to seconds: Double) {
+        let clamped = max(0, seconds.isFinite ? seconds : 0)
+        switch item.payload {
+        case .link(let url):
+            if let jumpURL = YouTubeURL.timestampURL(for: url, seconds: clamped) {
+                desktop.openURL(jumpURL)
+            } else {
+                desktop.openURL(url)
+            }
+        case .file(let fileName) where AudioFormat.isTranscribableMedia(fileName: fileName):
+            pendingMediaSeek = MediaSeekRequest(itemID: item.id, seconds: clamped)
+            if !isReviewing {
+                beginReview(at: item)
+            } else if reviewedItem?.id != item.id {
+                select(item.id)
+            }
+        case .file, .image, .text:
+            break
+        }
     }
 
     /// Loads derived visual metadata (dimensions, OKLab swatches, Vision scene labels) off the main actor.

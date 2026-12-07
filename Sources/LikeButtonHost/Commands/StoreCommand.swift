@@ -25,6 +25,7 @@ package enum StoreCommand {
     package static let searchName = "search"
     package static let relatedName = "related"
     package static let ocrName = "ocr"
+    package static let transcriptName = "transcript"
     package static let exportMarkdownName = "export-markdown"
 
     static let names = [
@@ -34,6 +35,7 @@ package enum StoreCommand {
         searchName,
         relatedName,
         ocrName,
+        transcriptName,
         exportMarkdownName,
     ]
     static let storeOption = "--store"
@@ -81,6 +83,8 @@ package enum StoreCommand {
             Lists visually or semantically related items for a saved item (requires Pro).
           \(programName) ocr <item-id-or-uuid> [--store <folder>]
             Writes indexed Apple Vision OCR text for an image or PDF item to standard output.
+          \(programName) transcript <item-id-or-uuid> [--timestamps] [--store <folder>]
+            Writes indexed audio/video speech, keyframe OCR, or YouTube caption transcript text (requires Pro v2).
           \(programName) export-markdown <destination> [--clone-media | --copy-media | --no-media] [--reaction-subfolders] [--no-related] [--no-incremental] [--template <pattern>] [--since <YYYY-MM-DD|ISO8601>] [--json] [--store <folder>]
             Exports the store as a Markdown/Obsidian vault with YAML frontmatter and managed blocks (requires Pro).
         """
@@ -184,6 +188,15 @@ package enum StoreCommand {
             )
         case ocrName:
             return runOCR(
+                options: options,
+                programName: programName,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case transcriptName:
+            return runTranscript(
                 options: options,
                 programName: programName,
                 capabilities: capabilities,
@@ -832,6 +845,122 @@ package enum StoreCommand {
         }
     }
 
+    // MARK: - Transcript Command
+
+    private struct TranscriptArguments {
+        var itemSpec: String
+        var includeTimestamps = false
+        var storeOverride: URL?
+    }
+
+    private static func parseTranscriptArguments(_ options: [String]) throws -> TranscriptArguments {
+        var itemSpecs: [String] = []
+        var includeTimestamps = false
+        var storeOverride: URL?
+        var positionalOnly = false
+        var index = 0
+
+        while index < options.count {
+            let token = options[index]
+            if positionalOnly {
+                itemSpecs.append(token)
+                index += 1
+                continue
+            }
+            if token == "--" {
+                positionalOnly = true
+                index += 1
+                continue
+            }
+            if token == "--timestamps" {
+                includeTimestamps = true
+                index += 1
+            } else if token == storeOption {
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    throw CLIUsageError(message: "\(storeOption) requires a value.")
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            } else if token.hasPrefix("-") {
+                throw CLIUsageError(message: "Unknown option '\(token)'.")
+            } else {
+                itemSpecs.append(token)
+                index += 1
+            }
+        }
+
+        guard itemSpecs.count == 1, !itemSpecs[0].isEmpty else {
+            throw CLIUsageError(message: "transcript requires exactly one <item-id-or-uuid>.")
+        }
+        return TranscriptArguments(itemSpec: itemSpecs[0], includeTimestamps: includeTimestamps, storeOverride: storeOverride)
+    }
+
+    private static func runTranscript(
+        options: [String],
+        programName: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        let parsed: TranscriptArguments
+        do {
+            parsed = try parseTranscriptArguments(options)
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+            return 64
+        }
+
+        guard capabilities.enrichment.isMediaTranscriptionAvailable else {
+            writeError("Transcript lookup requires an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
+
+        guard let itemStore = openReadyStore(
+            override: parsed.storeOverride,
+            defaultDirectory: storeDirectory,
+            errorOutput: errorOutput
+        ) else {
+            return 1
+        }
+
+        let snapshot = itemStore.snapshot()
+        guard let item = resolveItem(parsed.itemSpec, in: snapshot, store: itemStore) else {
+            writeError("No item matches '\(parsed.itemSpec)'.", to: errorOutput)
+            return 1
+        }
+
+        if parsed.includeTimestamps {
+            let cues = capabilities.enrichment.transcriptCues(for: item.id)
+            if !cues.isEmpty {
+                let rendered = cues.map { "[\($0.formattedTimestamp)] [\($0.source.title)] \($0.text)" }.joined(separator: "\n") + "\n"
+                do {
+                    try writeText(rendered, to: output)
+                    return 0
+                } catch {
+                    writeError("Transcript output failed: \(error.localizedDescription)", to: errorOutput)
+                    return 1
+                }
+            }
+        }
+
+        guard let rawText = capabilities.enrichment.transcriptText(for: item.id),
+              !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            writeError("No transcript is indexed for '\(item.id.rawValue)'.", to: errorOutput)
+            return 1
+        }
+
+        do {
+            let line = rawText.hasSuffix("\n") ? rawText : rawText + "\n"
+            try writeText(line, to: output)
+            return 0
+        } catch {
+            writeError("Transcript output failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
     // MARK: - Export Markdown Command
 
     private struct ExportMarkdownArguments {
@@ -1062,7 +1191,7 @@ package enum StoreCommand {
     }
 
     private static func preferredSnippet(for match: QueryMatch) -> String? {
-        for field in [MatchField.textBody, .ocr, .product, .linkText, .title, .pageTitle] {
+        for field in [MatchField.textBody, .ocr, .transcript, .product, .linkText, .title, .pageTitle] {
             if let snippet = match.snippets[field] { return snippet }
         }
         return nil

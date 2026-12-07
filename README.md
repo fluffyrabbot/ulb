@@ -125,9 +125,10 @@ On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Conte
 # Search saved items (lexical + OCR/link text when indexed; add --semantic in Pro, or --color/--scene/--aspect/--min-width/--min-height in Pro v2; --jsonl default or --markdown):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" search "shader" --reaction Love --limit 20 --markdown
 
-# Pro CLI helpers (related items, indexed OCR text, incremental Obsidian/Markdown vault export):
+# Pro CLI helpers (related items, indexed OCR text, audio/video/YouTube transcripts in Pro v2, incremental Obsidian/Markdown vault export):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" related "<item-id-or-uuid>" --limit 10
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" ocr "<item-id-or-uuid>"
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" transcript "<item-id-or-uuid>" --timestamps
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" export-markdown ~/ObsidianVault --clone-media --reaction-subfolders
 
 # Drain any deferred background media upgrades (runs automatically in the macOS app):

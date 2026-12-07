@@ -9,11 +9,11 @@ import Testing
 
     private final class BulkRecordingEnrichmentReader: EnrichmentReading, @unchecked Sendable {
         private let lock = NSLock()
-        private let texts: [ItemID: (ocrText: String?, linkText: String?)]
+        private let texts: [ItemID: EnrichmentTexts]
         private var recordedBulkCalls: [[ItemID]] = []
         private var singleReadCount = 0
 
-        init(texts: [ItemID: (ocrText: String?, linkText: String?)]) {
+        init(texts: [ItemID: EnrichmentTexts]) {
             self.texts = texts
         }
 
@@ -35,11 +35,16 @@ import Testing
             return texts[itemID]?.linkText
         }
 
+        func transcriptText(for itemID: ItemID) -> String? {
+            lock.withLock { singleReadCount += 1 }
+            return texts[itemID]?.transcriptText
+        }
+
         func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
 
-        func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)] {
+        func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: EnrichmentTexts] {
             lock.withLock { recordedBulkCalls.append(itemIDs) }
-            var result: [ItemID: (ocrText: String?, linkText: String?)] = [:]
+            var result: [ItemID: EnrichmentTexts] = [:]
             for itemID in itemIDs {
                 if let entry = texts[itemID] {
                     result[itemID] = entry
@@ -71,9 +76,9 @@ import Testing
         )
 
         let reader = BulkRecordingEnrichmentReader(texts: [
-            imageItem.id: (ocrText: "Receipt total $42.00", linkText: nil),
-            linkItem.id: (ocrText: nil, linkText: "# Guide\nExtracted page body"),
-            plainTextItem.id: (ocrText: "", linkText: ""),
+            imageItem.id: EnrichmentTexts(ocrText: "Receipt total $42.00"),
+            linkItem.id: EnrichmentTexts(linkText: "# Guide\nExtracted page body", transcriptText: "[00:05] Spoken walkthrough"),
+            plainTextItem.id: EnrichmentTexts(ocrText: "", linkText: "", transcriptText: ""),
         ])
 
         let snapshot = temporary.store.snapshot()
@@ -87,10 +92,13 @@ import Testing
         let byID = Dictionary(uniqueKeysWithValues: descriptions.map { ($0.id, $0) })
         #expect(byID[imageItem.id.rawValue]?.ocrText == "Receipt total $42.00")
         #expect(byID[imageItem.id.rawValue]?.extractedLinkText == nil)
+        #expect(byID[imageItem.id.rawValue]?.transcriptText == nil)
         #expect(byID[linkItem.id.rawValue]?.ocrText == nil)
         #expect(byID[linkItem.id.rawValue]?.extractedLinkText == "# Guide\nExtracted page body")
+        #expect(byID[linkItem.id.rawValue]?.transcriptText == "[00:05] Spoken walkthrough")
         #expect(byID[plainTextItem.id.rawValue]?.ocrText == nil)
         #expect(byID[plainTextItem.id.rawValue]?.extractedLinkText == nil)
+        #expect(byID[plainTextItem.id.rawValue]?.transcriptText == nil)
 
         let pipe = Pipe()
         let writtenCount = try ItemExport.write(temporary.store, to: pipe.fileHandleForWriting, enrichment: reader)

@@ -29,12 +29,26 @@ struct ResolvedRelatedItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Extracted Pro text loaded off the main actor for the Inspector and Review views.
+/// Extracted Pro text and timestamped cues loaded off the main actor for the Inspector and Review views.
 struct ItemEnrichmentDetail: Equatable, Sendable {
-    static let empty = ItemEnrichmentDetail(ocrText: nil, linkText: nil)
+    static let empty = ItemEnrichmentDetail(ocrText: nil, linkText: nil, transcriptText: nil, transcriptCues: [])
 
     let ocrText: String?
     let linkText: String?
+    let transcriptText: String?
+    let transcriptCues: [TranscriptCue]
+
+    init(
+        ocrText: String?,
+        linkText: String?,
+        transcriptText: String? = nil,
+        transcriptCues: [TranscriptCue] = []
+    ) {
+        self.ocrText = ocrText
+        self.linkText = linkText
+        self.transcriptText = transcriptText
+        self.transcriptCues = transcriptCues
+    }
 }
 
 /// Trailing inspector panel surfacing provenance, extracted OCR/link text, related items, and duplicate triggers.
@@ -111,6 +125,14 @@ struct ItemInspectorView: View {
                                     fullText: linkText,
                                     copyLabel: "Copy Linked Page Text",
                                     accessibilityID: "inspector-link-text"
+                                )
+                            }
+                            if isCurrentItemLoaded,
+                               enrichment.transcriptText != nil || !enrichment.transcriptCues.isEmpty {
+                                transcriptSection(
+                                    for: item,
+                                    fullText: enrichment.transcriptText,
+                                    cues: enrichment.transcriptCues
                                 )
                             }
                             if history.isSemanticSearchAvailable {
@@ -479,6 +501,77 @@ struct ItemInspectorView: View {
             }
             .buttonStyle(.link)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func transcriptSection(
+        for item: Item,
+        fullText: String?,
+        cues: [TranscriptCue]
+    ) -> some View {
+        if cues.isEmpty, let fullText {
+            extractedTextSection(
+                title: "Transcript",
+                fullText: fullText,
+                copyLabel: "Copy Transcript",
+                accessibilityID: "inspector-transcript-text"
+            )
+        } else {
+            let copyPayload = fullText ?? cues.map { "[\($0.formattedTimestamp)] \($0.text)" }.joined(separator: "\n")
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Transcript")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Copy") {
+                        HistoryActions.copyText(copyPayload)
+                    }
+                    .controlSize(.mini)
+                    .accessibilityLabel("Copy Transcript")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(cues.prefix(40).enumerated()), id: \.offset) { _, cue in
+                        Button {
+                            history.seekMedia(item: item, to: cue.startSeconds)
+                        } label: {
+                            HStack(alignment: .top, spacing: 6) {
+                                Text(cue.formattedTimestamp)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if cue.source == .youtubeChapter || cue.source == .keyframeOCR {
+                                        Text(cue.source.title)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(SearchMatchDetail.sanitizeDisplayText(cue.text))
+                                        .font(.caption)
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Jump to \(cue.formattedTimestamp)")
+                    }
+                }
+                if cues.count > 40 {
+                    Text("Showing first 40 of \(cues.count) cues · Copy copies full transcript")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .accessibilityIdentifier("inspector-transcript-cues")
         }
     }
 
