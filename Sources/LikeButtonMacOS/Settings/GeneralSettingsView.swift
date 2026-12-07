@@ -307,8 +307,13 @@ struct GeneralSettingsView: View {
                                 }
                             }
                         case .licensed:
-                            Button("Deactivate") {
-                                isConfirmingDeactivation = true
+                            HStack(spacing: 8) {
+                                Button("Change Key…") {
+                                    licenseController.beginActivation()
+                                }
+                                Button("Deactivate") {
+                                    isConfirmingDeactivation = true
+                                }
                             }
                         }
                     } label: {
