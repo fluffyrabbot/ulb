@@ -209,6 +209,39 @@ import LikeButtonCore
         #expect(controller.exportResultSummary == "Exported to ObsidianVault: 1 created, 2 updated, 3 unchanged (4 cloned media).")
     }
 
+    @Test func accountBackfillManagesKeychainTokensAndRunsPreviewAndSyncWithWatcherCoordination() async throws {
+        let temporary = try TemporaryStore()
+        var events: [String] = []
+        let rescuer = MockBacklogRescuer()
+        let controller = ArchiveSettingsController(
+            store: temporary.store,
+            onPauseWatcher: { events.append("pause") },
+            onResumeWatcher: { flush in events.append("resume:\(flush)") },
+            onDidImport: { events.append("reload") },
+            backlogRescue: rescuer
+        )
+
+        #expect(controller.hasStoredBackfillToken == false)
+        controller.backfillTokenInput = "ghp_test_secret_token"
+        controller.saveBackfillToken()
+        #expect(controller.backfillTokenInput.isEmpty)
+        #expect(controller.hasStoredBackfillToken == true)
+        #expect(controller.backfillTokenStatusMessage == "Token saved in Keychain.")
+
+        controller.backfillAccountIdentifier = "octocat"
+        await controller.runBackfill(dryRun: true)
+        #expect(events.isEmpty)
+        #expect(controller.backfillResultSummary == "Ready to save 2 new items (1 already saved).")
+
+        await controller.runBackfill(dryRun: false)
+        #expect(events == ["pause", "reload", "resume:false"])
+        #expect(controller.backfillResultSummary == "Saved 2 of 3 (1 already saved).")
+
+        controller.removeBackfillToken()
+        #expect(controller.hasStoredBackfillToken == false)
+        #expect(controller.backfillTokenStatusMessage == "Token removed from Keychain.")
+    }
+
     @Test func discordPackageDirectoryImportsIntoExplicitTargetReactionWithSourceNotice() async throws {
         let temporary = try TemporaryStore()
         let channelDir = temporary.directory.appending(path: "c23456789012345678", directoryHint: .isDirectory)
@@ -418,5 +451,32 @@ private final class MockV2MarkdownExporter: MarkdownExporting, @unchecked Sendab
             mediaClonedCount: 4,
             destinationDirectory: destinationDirectory
         )
+    }
+}
+
+private final class MockBacklogRescuer: BacklogRescuing, @unchecked Sendable {
+    private let lock = NSLock()
+    let isAvailable = true
+    private var tokens: [BacklogBackfillSource: String] = [:]
+
+    func hasStoredToken(for source: BacklogBackfillSource) -> Bool {
+        lock.withLock { tokens[source] != nil }
+    }
+
+    func saveToken(_ token: String, for source: BacklogBackfillSource) throws {
+        lock.withLock { tokens[source] = token }
+    }
+
+    func deleteToken(for source: BacklogBackfillSource) throws {
+        _ = lock.withLock { tokens.removeValue(forKey: source) }
+    }
+
+    func runBackfill(
+        _ request: BacklogBackfillRequest,
+        in store: ItemStore,
+        onProgress: @escaping @Sendable (BacklogBackfillProgress) -> Void
+    ) async throws -> ImportReport {
+        onProgress(BacklogBackfillProgress(pagesFetched: 1, entriesDiscovered: 3, statusMessage: "Fetched page 1…"))
+        return ImportReport(totalCandidates: 3, leftOutCount: 0, importedCount: 2, skippedDuplicateCount: 1)
     }
 }

@@ -23,6 +23,7 @@ import LikeButtonCore
         rateChanges: Recorder<Void> = Recorder(),
         settingsChanges: Recorder<Void> = Recorder(),
         connections: Recorder<SourceApplication?> = Recorder(),
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         fetch: @escaping @Sendable (BrowserMediaDownload) async -> DownloadedMedia? = { _ in nil }
     ) -> BrowserRequestDispatcher {
         BrowserRequestDispatcher(
@@ -37,7 +38,8 @@ import LikeButtonCore
             ratesDidChange: { rateChanges.record(()) },
             application: browser,
             itemsDidChange: { changes.record($0) },
-            browserDidConnect: { connections.record($0) }
+            browserDidConnect: { connections.record($0) },
+            backlogRescue: backlogRescue
         )
     }
 
@@ -338,5 +340,62 @@ import LikeButtonCore
         let tooLargeReply = try JSONDecoder().decode(BrowserReply.self, from: tinyData)
         #expect(!tooLargeReply.ok)
         #expect(tooLargeReply.error?.contains("too large") == true)
+    }
+
+    @Test func listExternalKeysGatesUnlicensedAndPreservesPostedAtOnScrollRescue() async throws {
+        let temporary = try TemporaryStore()
+        let openDispatcher = makeDispatcher(temporary)
+
+        // Open-source / unlicensed dispatcher hides Scroll Rescue and refuses list-external-keys.
+        let openList = await openDispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
+        #expect(openList.ok)
+        #expect(openList.state?.backlogRescueAvailable == false)
+
+        let refusedKeys = await openDispatcher.dispatch(BrowserRequest(payload: .listExternalKeys(externalReaction: ExternalReaction.bookmarkOnX.rawValue)))
+        #expect(!refusedKeys.ok)
+        #expect(refusedKeys.error == BrowserRequestError.backlogRescueUnavailable.message)
+
+        // Licensed Pro dispatcher exposes backlogRescueAvailable, preserves historical postedAt, and lists keys.
+        let proDispatcher = makeDispatcher(temporary, backlogRescue: AvailableBacklogRescuer())
+        let proList = await proDispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
+        #expect(proList.ok)
+        #expect(proList.state?.backlogRescueAvailable == true)
+
+        let historicalDate = Date(timeIntervalSince1970: 1_750_000_000)
+        let rescueRecord = BrowserRequest(payload: .recordExternalReaction(
+            externalReaction: ExternalReaction.bookmarkOnX.rawValue,
+            url: "https://x.com/NASA/status/777888",
+            title: "Historical Bookmark",
+            pageURL: "https://x.com/i/bookmarks",
+            pageTitle: "Bookmarks / X",
+            media: nil,
+            text: "Saved from scroll rescue",
+            postedAt: historicalDate.timeIntervalSince1970 * 1000,
+            silent: true
+        ))
+        let saved = await proDispatcher.dispatch(rescueRecord)
+        #expect(saved.ok)
+        #expect(saved.saved == "text")
+
+        let storedItem = try #require(try temporary.store.items().first)
+        #expect(abs(storedItem.captureDate.timeIntervalSince(historicalDate)) < 1.0)
+
+        let keysReply = await proDispatcher.dispatch(BrowserRequest(payload: .listExternalKeys(externalReaction: ExternalReaction.bookmarkOnX.rawValue)))
+        #expect(keysReply.ok)
+        #expect(keysReply.keys == ["777888"])
+    }
+}
+
+private struct AvailableBacklogRescuer: BacklogRescuing {
+    let isAvailable = true
+    func hasStoredToken(for source: BacklogBackfillSource) -> Bool { false }
+    func saveToken(_ token: String, for source: BacklogBackfillSource) throws {}
+    func deleteToken(for source: BacklogBackfillSource) throws {}
+    func runBackfill(
+        _ request: BacklogBackfillRequest,
+        in store: ItemStore,
+        onProgress: @escaping @Sendable (BacklogBackfillProgress) -> Void
+    ) async throws -> ImportReport {
+        ImportReport()
     }
 }

@@ -118,7 +118,8 @@ package struct NativeMessagingHost: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture,
         pendingMediaQueue: @escaping @Sendable (URL) -> PendingMediaQueue? = { _ in nil },
-        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.dispatcher = BrowserRequestDispatcher(
             resolveStore: resolveStoreWithSettings,
@@ -135,7 +136,8 @@ package struct NativeMessagingHost: Sendable {
             browserDidConnect: browserDidConnect,
             picture: picture,
             pendingMediaQueue: pendingMediaQueue,
-            pendingMediaDidChange: pendingMediaDidChange
+            pendingMediaDidChange: pendingMediaDidChange,
+            backlogRescue: backlogRescue
         )
     }
 
@@ -187,7 +189,8 @@ package struct NativeMessagingHost: Sendable {
         settings: HostSettingsStore = .resolved(),
         supportsClipboardOrigin: Bool = false,
         application: SourceApplication? = parentApplication(),
-        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture
+        picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture,
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) -> NativeMessagingHost {
         let storeResolver = BrowserRequestDispatcher.storeResolver(
             settings: settings, storeDirectory: storeDirectory, isStoreMissing: isStoreMissing, override: resolveStore
@@ -206,7 +209,8 @@ package struct NativeMessagingHost: Sendable {
             browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
             picture: picture,
             pendingMediaQueue: { PendingMediaQueue.defaultQueue(for: $0) },
-            pendingMediaDidChange: pendingMediaAnnouncement(for: settings.file)
+            pendingMediaDidChange: pendingMediaAnnouncement(for: settings.file),
+            backlogRescue: backlogRescue
         )
     }
 

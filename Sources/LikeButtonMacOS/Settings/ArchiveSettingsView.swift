@@ -207,6 +207,95 @@ struct ArchiveSettingsView: View {
                     }
                 }
             }
+
+            if controller.backlogRescue.isAvailable {
+                Section("Account Backfill") {
+                    Picker("Source", selection: $controller.selectedBackfillSource) {
+                        ForEach(BacklogBackfillSource.allCases) { source in
+                            Text(source.title).tag(source)
+                        }
+                    }
+                    .disabled(controller.isRunningBackfill)
+
+                    TextField(
+                        controller.selectedBackfillSource.identifierLabel,
+                        text: $controller.backfillAccountIdentifier,
+                        prompt: Text(controller.selectedBackfillSource.identifierPlaceholder)
+                    )
+                    .disabled(controller.isRunningBackfill)
+
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            SecureField(
+                                controller.hasStoredBackfillToken ? "Token saved in Keychain" : "Paste token",
+                                text: $controller.backfillTokenInput
+                            )
+                            .frame(minWidth: 140)
+                            .disabled(controller.isRunningBackfill)
+                            Button("Save") {
+                                controller.saveBackfillToken()
+                            }
+                            .disabled(controller.isRunningBackfill || controller.backfillTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if controller.hasStoredBackfillToken {
+                                Button("Remove") {
+                                    controller.removeBackfillToken()
+                                }
+                                .disabled(controller.isRunningBackfill)
+                            }
+                        }
+                    } label: {
+                        Text(controller.selectedBackfillSource.tokenLabel)
+                        Text("Stored only in your macOS login Keychain; never written to store folders or settings.")
+                    }
+
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            Button("Preview") {
+                                Task { await controller.runBackfill(dryRun: true) }
+                            }
+                            .disabled(controller.isRunningBackfill)
+                            Button("Sync Now") {
+                                Task { await controller.runBackfill(dryRun: false) }
+                            }
+                            .disabled(controller.isRunningBackfill)
+                        }
+                    } label: {
+                        Text("Fetch history")
+                        Text("Deduplicates against items already saved in your folders.")
+                    }
+
+                    if controller.isRunningBackfill, let progress = controller.backfillProgressMessage {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(progress)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let tokenStatus = controller.backfillTokenStatusMessage {
+                        Text(tokenStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let result = controller.backfillResultSummary {
+                        Text(result)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let error = controller.backfillError {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("For X Bookmarks, Bluesky Saved, and Reddit Saved, open the page in Chrome or Safari and start Scroll Rescue from the toolbar popup or page HUD.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)

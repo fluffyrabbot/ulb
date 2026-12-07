@@ -162,6 +162,26 @@ package struct ExternalReactionLedger: Sendable {
         return !files(under: reaction, recording: subject, of: external).isEmpty
     }
 
+    /// Returns all canonical subject keys currently recorded under `external` without opening
+    /// dataless cloud files or duplicating keys across multi-file posts.
+    func recordedSubjectKeys(of external: ExternalReaction) -> [String] {
+        guard let reaction = reaction(holding: external) else { return [] }
+        let uncached = reconcile(under: reaction, of: external)
+        let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
+        let (_, cached) = snapshotCache.externalEntries(for: folderKey)
+        var keys: Set<String> = []
+        keys.reserveCapacity(cached.count + uncached.count)
+        for entry in cached.values {
+            if let key = entry.subjectKey, !key.isEmpty {
+                keys.insert(key)
+            }
+        }
+        for key in uncached.values where !key.isEmpty {
+            keys.insert(key)
+        }
+        return keys.sorted()
+    }
+
     @discardableResult
     func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
         try lock.ensureNotBeingMoved()

@@ -253,6 +253,7 @@ final class ApplicationWindows {
                 semantic: parts.capabilities.semantic,
                 indexing: parts.capabilities.indexing,
                 markdownExport: parts.capabilities.markdownExport,
+                backlogRescue: parts.capabilities.backlogRescue,
                 license: parts.capabilities.license
             )
             archiveSettingsController = archiveController
@@ -279,6 +280,7 @@ final class ApplicationWindows {
                 semantic: parts.capabilities.semantic,
                 indexing: parts.capabilities.indexing,
                 markdownExport: parts.capabilities.markdownExport,
+                backlogRescue: parts.capabilities.backlogRescue,
                 unregisterFromBrowsers: ApplicationParts.unregisterFromBrowsers,
                 registerWithBrowsers: ApplicationParts.registerWithBrowsers
             )

@@ -16,6 +16,8 @@ package struct BrowserRequestDispatcher: Sendable {
     package static let maximumStoredPictureSize = 64 * 1024
     /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
     package static let browserPictureSide = 64
+    /// Maximum subject keys returned by `list-external-keys` so replies stay safely under 1 MiB.
+    package static let maximumListedExternalKeys = 20_000
 
     let resolveStore: @Sendable (HostSettings) throws -> (store: ItemStore, isStoreMissing: Bool)
     let settings: HostSettingsStore
@@ -32,6 +34,7 @@ package struct BrowserRequestDispatcher: Sendable {
     let picture: @Sendable (URL) -> Data?
     let pendingMediaQueue: @Sendable (URL) -> PendingMediaQueue?
     let pendingMediaDidChange: @Sendable () -> Void
+    let backlogRescue: any BacklogRescuing
     private let subjectGate = ExternalReactionSubjectGate()
 
     init(
@@ -49,7 +52,8 @@ package struct BrowserRequestDispatcher: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
         pendingMediaQueue: @escaping @Sendable (URL) -> PendingMediaQueue? = { _ in nil },
-        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.resolveStore = resolveStore
         self.settings = settings
@@ -66,6 +70,7 @@ package struct BrowserRequestDispatcher: Sendable {
         self.picture = picture
         self.pendingMediaQueue = pendingMediaQueue
         self.pendingMediaDidChange = pendingMediaDidChange
+        self.backlogRescue = backlogRescue
     }
 
     init(
@@ -84,7 +89,8 @@ package struct BrowserRequestDispatcher: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
         pendingMediaQueue: PendingMediaQueue? = nil,
-        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.init(
             resolveStore: { _ in (store, isStoreMissing) },
@@ -101,7 +107,8 @@ package struct BrowserRequestDispatcher: Sendable {
             browserDidConnect: browserDidConnect,
             picture: picture,
             pendingMediaQueue: { _ in pendingMediaQueue },
-            pendingMediaDidChange: pendingMediaDidChange
+            pendingMediaDidChange: pendingMediaDidChange,
+            backlogRescue: backlogRescue
         )
     }
 
@@ -121,7 +128,8 @@ package struct BrowserRequestDispatcher: Sendable {
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
         picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
         pendingMediaQueue: (@Sendable (URL) -> PendingMediaQueue?)? = nil,
-        pendingMediaDidChange: @escaping @Sendable () -> Void = {}
+        pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) -> BrowserRequestDispatcher {
         let storeResolver = Self.storeResolver(
             settings: settings, storeDirectory: storeDirectory, isStoreMissing: isStoreMissing, override: resolveStore
@@ -140,7 +148,8 @@ package struct BrowserRequestDispatcher: Sendable {
             browserDidConnect: browserDidConnect,
             picture: picture,
             pendingMediaQueue: pendingMediaQueue ?? { PendingMediaQueue.defaultQueue(for: $0) },
-            pendingMediaDidChange: pendingMediaDidChange
+            pendingMediaDidChange: pendingMediaDidChange,
+            backlogRescue: backlogRescue
         )
     }
 
@@ -198,7 +207,7 @@ package struct BrowserRequestDispatcher: Sendable {
 
         let needsStore: Bool
         switch request.payload {
-        case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction:
+        case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction, .listExternalKeys:
             needsStore = true
         case .setExternalReactionRecorded, .setRecording, .countSeen, .setCountingSeen,
              .setCaptureBarConfiguration, .noteCopy, .setNotingClipboardOrigin:
@@ -361,7 +370,8 @@ package struct BrowserRequestDispatcher: Sendable {
             captureBar: currentSettings.captureBar,
             notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil,
             discordSaveEmoji: HostSettings.normalizedDiscordSaveEmoji(currentSettings.discordSaveEmoji),
-            discordIncludeDirectMessages: currentSettings.discordIncludeDirectMessages
+            discordIncludeDirectMessages: currentSettings.discordIncludeDirectMessages,
+            backlogRescueAvailable: backlogRescue.isAvailable
         )
         return result
     }
@@ -477,6 +487,14 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (.failure(.storeFailed), currentSettings)
             }
 
+        case .listExternalKeys(let external):
+            guard let store else { return (.failure(.storeFailed), currentSettings) }
+            guard backlogRescue.isAvailable else {
+                return (.failure(.backlogRescueUnavailable), currentSettings)
+            }
+            let keys = Array(store.recordedSubjectKeys(of: external).prefix(Self.maximumListedExternalKeys))
+            return (BrowserReply(ok: true, keys: keys), currentSettings)
+
         case .setExternalReactionRecorded(let external, let recorded):
             return mutateSettings(current: currentSettings) { $0.recordingChoice.setIncluded(external, recorded) }
 
@@ -568,7 +586,8 @@ package struct BrowserRequestDispatcher: Sendable {
             func record() throws -> [Item] {
                 try store.record(
                     event.externalReaction, givenTo: event.subject, title: event.title,
-                    pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application
+                    pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application,
+                    date: event.postedAt ?? Date()
                 )
             }
             if canUpgradePlaceholder {

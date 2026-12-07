@@ -9,24 +9,26 @@ public struct SafariWebExtensionBridge: Sendable {
 
     private let dispatcher: BrowserRequestDispatcher
 
-    public init(settingsFile: URL? = nil) {
+    public init(settingsFile: URL? = nil, backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()) {
         let settings = HostSettingsStore(file: settingsFile ?? Self.defaultSettingsFile())
         self.init(dispatcher: NativeMessagingHost.live(
             settings: settings,
             supportsClipboardOrigin: true,
-            application: SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+            application: SourceApplication(identifier: "com.apple.Safari", name: "Safari"),
+            backlogRescue: backlogRescue
         ).dispatcher)
     }
 
     /// Creates a bridge bound to an explicit store directory (used by iOS when accessing a
     /// security-scoped iCloud Drive or Files folder).
-    public init(storeDirectory: URL, settingsFile: URL? = nil) {
+    public init(storeDirectory: URL, settingsFile: URL? = nil, backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()) {
         let settings = HostSettingsStore(file: settingsFile ?? Self.defaultSettingsFile())
         self.init(dispatcher: NativeMessagingHost.live(
             storeDirectory: storeDirectory,
             settings: settings,
             supportsClipboardOrigin: true,
-            application: SourceApplication(identifier: "com.apple.Safari", name: "Safari")
+            application: SourceApplication(identifier: "com.apple.Safari", name: "Safari"),
+            backlogRescue: backlogRescue
         ).dispatcher)
     }
 

@@ -155,4 +155,34 @@ import Testing
         #expect(ApplicationController.licenseKeyOffered(by: []) == nil)
         #expect(ApplicationController.licenseKeyOffered(by: invalidURLs + [valid, uppercaseSchemeAndHost]) == "ULB1.eyJlZGl0aW9uIjoidjEifQ.c2ln")
     }
+
+    @Test func macOSLiveHostRetainsClipboardOriginSupportWhenPassingBacklogRescue() async throws {
+        struct UnlockedBacklogRescuer: BacklogRescuing {
+            var isAvailable: Bool { true }
+            func hasStoredToken(for source: BacklogBackfillSource) -> Bool { false }
+            func saveToken(_ token: String, for source: BacklogBackfillSource) throws {}
+            func deleteToken(for source: BacklogBackfillSource) throws {}
+            func runBackfill(
+                _ request: BacklogBackfillRequest,
+                in store: ItemStore,
+                onProgress: @escaping @Sendable (BacklogBackfillProgress) -> Void
+            ) async throws -> ImportReport {
+                ImportReport()
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        try temporary.settings.mutate {
+            $0.storeDirectory = temporary.store.rootDirectory.path(percentEncoded: false)
+        }
+        let host = NativeMessagingHost.live(
+            settings: temporary.settings,
+            backlogRescue: UnlockedBacklogRescuer()
+        )
+        let requestData = Data(#"{"version":2,"action":"list-reactions"}"#.utf8)
+        let reply = await host.reply(to: requestData)
+        #expect(reply.ok)
+        #expect(reply.state?.notesClipboardOrigin == false)
+        #expect(reply.state?.backlogRescueAvailable == true)
+    }
 }

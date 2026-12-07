@@ -95,6 +95,7 @@ final class SettingsWindow: NSWindow {
         semantic: any SemanticScoring = NoOpSemanticScorer(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         unregisterFromBrowsers: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
@@ -117,6 +118,7 @@ final class SettingsWindow: NSWindow {
             semantic: semantic,
             indexing: indexing,
             markdownExport: markdownExport,
+            backlogRescue: backlogRescue,
             license: license
         )
         let discordWebhooks = discordWebhooks ?? DiscordWebhookController(settings: settings)

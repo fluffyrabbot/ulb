@@ -47,10 +47,11 @@ package enum BrowserCapturePlanner {
                 )
             )
 
-        case .recordExternalReaction(let identifier, let url, let title, let pageURL, let pageTitle, let media, let text):
+        case .recordExternalReaction(let identifier, let url, let title, let pageURL, let pageTitle, let media, let text, let postedAt, let silent):
             return .recordExternalReaction(try externalReactionEvent(
                 externalReaction: identifier, url: url, title: title,
-                pageURL: pageURL, pageTitle: pageTitle, media: media, text: text
+                pageURL: pageURL, pageTitle: pageTitle, media: media, text: text,
+                postedAt: postedAt, silent: silent ?? false
             ))
 
         case .withdrawExternalReaction(let identifier, let url, let title, let pageURL, let pageTitle):
@@ -58,6 +59,9 @@ package enum BrowserCapturePlanner {
                 externalReaction: identifier, url: url, title: title,
                 pageURL: pageURL, pageTitle: pageTitle, media: nil, text: nil
             ))
+
+        case .listExternalKeys(let identifier):
+            return .listExternalKeys(try externalReaction(named: identifier))
 
         case .setExternalReactionRecorded(let identifier, let recorded):
             let external = try externalReaction(named: identifier)
@@ -282,7 +286,9 @@ package enum BrowserCapturePlanner {
         pageURL rawPageURL: String?,
         pageTitle rawPageTitle: String?,
         media sentMedia: [BrowserRequest.Media]?,
-        text: String?
+        text: String?,
+        postedAt rawPostedAt: Double? = nil,
+        silent: Bool = false
     ) throws -> ExternalReactionEvent {
         let external = try externalReaction(named: identifier)
         guard let url else { throw BrowserRequestError.missingContent }
@@ -309,6 +315,14 @@ package enum BrowserCapturePlanner {
         let words = external.keepsWords
             ? text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : String($0.prefix(maximumTextLength)) }
             : nil
+        let postedAt: Date? = {
+            guard let rawPostedAt, rawPostedAt.isFinite else { return nil }
+            let seconds = rawPostedAt / 1000
+            let minSeconds: TimeInterval = 946_684_800 // 2000-01-01T00:00:00Z
+            let maxSeconds = Date().timeIntervalSince1970 + 86_400
+            guard seconds >= minSeconds && seconds <= maxSeconds else { return nil }
+            return Date(timeIntervalSince1970: seconds)
+        }()
         return ExternalReactionEvent(
             externalReaction: external,
             subject: subject,
@@ -316,7 +330,9 @@ package enum BrowserCapturePlanner {
             pageURL: pageURL,
             pageTitle: pageURL == nil ? nil : rawPageTitle.flatMap(title),
             media: media,
-            words: words
+            words: words,
+            postedAt: postedAt,
+            silent: silent
         )
     }
 

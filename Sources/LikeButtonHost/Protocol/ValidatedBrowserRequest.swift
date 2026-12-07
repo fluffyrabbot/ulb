@@ -143,10 +143,15 @@ package struct ExternalReactionEvent: Sendable, Equatable {
     package let media: [BrowserMediaDownload]
     /// The words of the subject, kept where no picture or video of it could be had.
     package let words: String?
+    /// Optional original post date preserved during Scroll Rescue, or `nil` to use capture time.
+    package let postedAt: Date?
+    /// True when sent by Scroll Rescue so bulk saves stay quiet.
+    package let silent: Bool
 
     package init(
         externalReaction: ExternalReaction, subject: ExternalReaction.Subject, title: String? = nil,
-        pageURL: URL? = nil, pageTitle: String? = nil, media: [BrowserMediaDownload] = [], words: String? = nil
+        pageURL: URL? = nil, pageTitle: String? = nil, media: [BrowserMediaDownload] = [], words: String? = nil,
+        postedAt: Date? = nil, silent: Bool = false
     ) {
         self.externalReaction = externalReaction
         self.subject = subject
@@ -155,6 +160,8 @@ package struct ExternalReactionEvent: Sendable, Equatable {
         self.pageTitle = pageTitle
         self.media = media
         self.words = words
+        self.postedAt = postedAt
+        self.silent = silent
     }
 }
 
@@ -171,6 +178,7 @@ package enum ValidatedBrowserRequest: Sendable, Equatable {
     case save(reaction: Reaction, plan: BrowserCapturePlan)
     case recordExternalReaction(ExternalReactionEvent)
     case withdrawExternalReaction(ExternalReactionEvent)
+    case listExternalKeys(ExternalReaction)
     case setExternalReactionRecorded(ExternalReaction, Bool)
     case setRecording(Bool)
     case countSeen([SeenCount])

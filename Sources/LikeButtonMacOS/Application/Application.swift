@@ -110,7 +110,7 @@ package func runApplication(
             await HeadlessCommand.runIfRequested(
                 arguments: arguments,
                 programName: programName,
-                host: NativeMessagingHost.live(settings: settings),
+                host: NativeMessagingHost.live(settings: settings, backlogRescue: capabilities.backlogRescue),
                 capabilities: capabilities,
                 storeDirectory: storeDirectory
             )
@@ -273,7 +273,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         guard let group = SafariBridgeLocation.appGroupIdentifier(in: .main),
               let socketURL = SafariBridgeLocation.socketURL(forAppGroup: group, createContainerDirectory: true)
         else { return }
-        let bridge = SafariWebExtensionBridge(settingsFile: parts.settings.file)
+        let bridge = SafariWebExtensionBridge(settingsFile: parts.settings.file, backlogRescue: parts.capabilities.backlogRescue)
         let server = SafariBridgeServer(socketURL: socketURL, bridge: bridge)
         do {
             try server.start()

@@ -209,6 +209,7 @@ package struct SafeHTTPHopRequest: Sendable {
     package let method: String
     package let contentType: String?
     package let userAgent: String
+    package let additionalHeaders: [(name: String, value: String)]
     package let body: Data?
 
     package init(
@@ -222,6 +223,7 @@ package struct SafeHTTPHopRequest: Sendable {
         method: String = "GET",
         contentType: String? = nil,
         userAgent: String = "UniversalLikeButton/1.0",
+        additionalHeaders: [(name: String, value: String)] = [],
         body: Data? = nil,
         deadline: ContinuousClock.Instant? = nil
     ) {
@@ -235,6 +237,7 @@ package struct SafeHTTPHopRequest: Sendable {
         self.method = method
         self.contentType = contentType
         self.userAgent = userAgent
+        self.additionalHeaders = additionalHeaders
         self.body = body
     }
 }
@@ -252,6 +255,7 @@ package struct SafeHTTPFetchPolicy: Sendable {
     package let redirectReferer: (@Sendable (URL) -> String?)?
     package let allowedMIMETypes: Set<String>?
     package let bodylessSuccessStatuses: Set<Int>
+    package let additionalHeaders: [(name: String, value: String)]
 
     package init(
         allowLoopback: Bool,
@@ -265,7 +269,8 @@ package struct SafeHTTPFetchPolicy: Sendable {
         initialReferer: String? = nil,
         redirectReferer: (@Sendable (URL) -> String?)? = nil,
         allowedMIMETypes: Set<String>? = nil,
-        bodylessSuccessStatuses: Set<Int> = []
+        bodylessSuccessStatuses: Set<Int> = [],
+        additionalHeaders: [(name: String, value: String)] = []
     ) {
         self.allowLoopback = allowLoopback
         self.requireHTTPSForNonLoopback = requireHTTPSForNonLoopback
@@ -279,6 +284,7 @@ package struct SafeHTTPFetchPolicy: Sendable {
         self.redirectReferer = redirectReferer
         self.allowedMIMETypes = allowedMIMETypes
         self.bodylessSuccessStatuses = bodylessSuccessStatuses
+        self.additionalHeaders = additionalHeaders
     }
 }
 
@@ -343,6 +349,7 @@ package enum SafeHTTPTransport: Sendable {
         var hadHTTPSHop = initialURL.scheme?.lowercased() == "https"
         var redirectCount = 0
         var referer = policy.initialReferer
+        var currentHeaders = try validatedAdditionalHeaders(policy.additionalHeaders)
         let deadline = deadline ?? .now.advanced(by: .seconds(policy.timeout))
         let runHop = executeHop ?? defaultHopExecutor
 
@@ -357,6 +364,7 @@ package enum SafeHTTPTransport: Sendable {
                 timeout: policy.timeout,
                 maximumBytes: policy.maximumBytes,
                 allowLoopback: policy.allowLoopback,
+                additionalHeaders: currentHeaders,
                 deadline: deadline
             )
 
@@ -400,6 +408,12 @@ package enum SafeHTTPTransport: Sendable {
                 ) else {
                     throw SafeFetchError.disallowedAddress
                 }
+                if !sameOrigin(currentURL, nextURL) {
+                    currentHeaders.removeAll { header in
+                        let lower = header.name.lowercased()
+                        return lower == "authorization" || lower == "cookie"
+                    }
+                }
                 redirectCount += 1
                 currentURL = nextURL
                 hadHTTPSHop = hadHTTPSHop || nextURL.scheme?.lowercased() == "https"
@@ -412,6 +426,33 @@ package enum SafeHTTPTransport: Sendable {
                 return SafeHTTPFetchResult(finalURL: currentURL, head: head, receivedBody: true)
             }
         }
+    }
+
+    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
+        let leftScheme = lhs.scheme?.lowercased()
+        let rightScheme = rhs.scheme?.lowercased()
+        guard let leftScheme, leftScheme == rightScheme else { return false }
+        let leftHost = SafeAddressValidator.normalizedHost(of: lhs)
+        let rightHost = SafeAddressValidator.normalizedHost(of: rhs)
+        guard let leftHost, leftHost == rightHost else { return false }
+        let defaultPort = leftScheme == "https" ? 443 : 80
+        return (lhs.port ?? defaultPort) == (rhs.port ?? defaultPort)
+    }
+
+    private static func validatedAdditionalHeaders(_ headers: [(name: String, value: String)]) throws -> [(name: String, value: String)] {
+        let reserved: Set<String> = ["host", "connection", "content-length", "transfer-encoding", "accept-encoding", "referer", "user-agent"]
+        var validated: [(name: String, value: String)] = []
+        validated.reserveCapacity(headers.count)
+        for header in headers {
+            guard SafeHTTPResponseHead.isFieldName(header.name),
+                  !reserved.contains(header.name.lowercased()),
+                  header.value.utf8.allSatisfy({ $0 == 9 || ($0 >= 32 && $0 != 127) })
+            else {
+                throw SafeFetchError.invalidURL
+            }
+            validated.append(header)
+        }
+        return validated
     }
 
     static func validatedHop(
@@ -891,6 +932,9 @@ package enum DarwinPinnedTransport {
             if let contentType = request.contentType, !contentType.isEmpty {
                 lines.append("Content-Type: \(contentType)")
             }
+            for header in request.additionalHeaders {
+                lines.append("\(header.name): \(header.value)")
+            }
             if let body = request.body {
                 lines.append("Content-Length: \(body.count)")
             }
@@ -1068,6 +1112,12 @@ package enum CurlPinnedConfig: Sendable {
                 throw SafeFetchError.invalidURL
             }
             lines.append("referer = \"\(escapedReferer)\"")
+        }
+        for header in request.additionalHeaders {
+            guard let escapedHeader = escapeConfigValue("\(header.name): \(header.value)") else {
+                throw SafeFetchError.invalidURL
+            }
+            lines.append("header = \"\(escapedHeader)\"")
         }
         guard let escapedURL = escapeConfigValue(request.url.absoluteString) else {
             throw SafeFetchError.invalidURL

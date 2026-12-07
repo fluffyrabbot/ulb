@@ -41,6 +41,8 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     case missingNoting
     /// A temporary signed media URL could not be downloaded and had no durable fallback page.
     case mediaUnavailable
+    /// Backlog Scroll Rescue requires a Pro license.
+    case backlogRescueUnavailable
 
     /// The text shown to the person in the browser.
     package var message: String {
@@ -78,6 +80,7 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
             "Noting where copies come from is turned off in the application, so nothing was noted."
         case .missingNoting: "The request does not say whether to note where copies come from."
         case .mediaUnavailable: "The media could not be downloaded from its temporary link, so nothing was saved."
+        case .backlogRescueUnavailable: "Backlog rescue requires an active Pro license."
         }
     }
 }

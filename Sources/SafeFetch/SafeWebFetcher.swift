@@ -9,6 +9,7 @@ public struct SafeWebFetchResponse: Sendable, Equatable {
     public var mimeType: String?
     public var charsetEncoding: String?
     public var retryAfterSeconds: Int?
+    public var linkHeader: String?
     public var body: Data
 
     public init(
@@ -17,6 +18,7 @@ public struct SafeWebFetchResponse: Sendable, Equatable {
         mimeType: String? = nil,
         charsetEncoding: String? = nil,
         retryAfterSeconds: Int? = nil,
+        linkHeader: String? = nil,
         body: Data = Data()
     ) {
         self.finalURL = finalURL
@@ -24,6 +26,7 @@ public struct SafeWebFetchResponse: Sendable, Equatable {
         self.mimeType = mimeType
         self.charsetEncoding = charsetEncoding
         self.retryAfterSeconds = retryAfterSeconds
+        self.linkHeader = linkHeader
         self.body = body
     }
 }
@@ -39,6 +42,12 @@ public struct SafeWebFetcher: Sendable {
         "application/xhtml+xml",
         "text/plain",
         "text/markdown",
+    ]
+    public static let allowedJSONMIMETypes: Set<String> = [
+        "application/json",
+        "application/vnd.github+json",
+        "application/vnd.github.star+json",
+        "application/did+ld+json",
     ]
     private static let retryableStatuses: Set<Int> = {
         var statuses: Set<Int> = [403, 429]
@@ -89,6 +98,24 @@ public struct SafeWebFetcher: Sendable {
     }
 
     public func fetch(_ url: URL) async throws -> SafeWebFetchResponse {
+        try await fetch(url, allowedMIMETypes: Self.allowedMIMETypes, headers: [])
+    }
+
+    /// Fetches a JSON API resource with strict SSRF/DNS-pinning protection, optional headers
+    /// (stripping `Authorization`/`Cookie` automatically on cross-origin redirects), and
+    /// response `Link` header extraction for pagination.
+    public func fetchJSON(
+        _ url: URL,
+        headers: [(name: String, value: String)] = []
+    ) async throws -> SafeWebFetchResponse {
+        try await fetch(url, allowedMIMETypes: Self.allowedJSONMIMETypes, headers: headers)
+    }
+
+    private func fetch(
+        _ url: URL,
+        allowedMIMETypes: Set<String>,
+        headers: [(name: String, value: String)]
+    ) async throws -> SafeWebFetchResponse {
         let storage = BodyBuffer(maximumBytes: maximumBytes)
         let policy = SafeHTTPFetchPolicy(
             allowLoopback: allowLoopback,
@@ -97,8 +124,9 @@ public struct SafeWebFetcher: Sendable {
             maximumRedirects: maximumRedirects,
             timeout: timeout,
             acceptEncodingIdentity: true,
-            allowedMIMETypes: Self.allowedMIMETypes,
-            bodylessSuccessStatuses: Self.retryableStatuses
+            allowedMIMETypes: allowedMIMETypes,
+            bodylessSuccessStatuses: Self.retryableStatuses,
+            additionalHeaders: headers
         )
 
         let result = try await SafeHTTPTransport.run(
@@ -117,6 +145,7 @@ public struct SafeWebFetcher: Sendable {
             mimeType: mimeType,
             charsetEncoding: charsetEncoding,
             retryAfterSeconds: retryAfter,
+            linkHeader: result.head.headerValue(named: "link"),
             body: result.receivedBody ? storage.snapshot() : Data()
         )
     }

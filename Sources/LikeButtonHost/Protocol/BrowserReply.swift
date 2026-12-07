@@ -27,6 +27,8 @@ package struct HostState: Codable, Sendable, Equatable {
     /// Whether Discord Direct Messages (`discord.com/channels/@me/...`) are included in
     /// automatic trigger-emoji watching and clipboard-origin attribution (default `false`).
     package var discordIncludeDirectMessages: Bool
+    /// Whether Pro Day-Zero Backlog Scroll Rescue is available in this build/license state.
+    package var backlogRescueAvailable: Bool
 
     package init(
         revision: String? = nil,
@@ -37,7 +39,8 @@ package struct HostState: Codable, Sendable, Equatable {
         captureBar: CaptureBarConfiguration = .default,
         notesClipboardOrigin: Bool? = nil,
         discordSaveEmoji: String = HostSettings.defaultDiscordSaveEmoji,
-        discordIncludeDirectMessages: Bool = false
+        discordIncludeDirectMessages: Bool = false,
+        backlogRescueAvailable: Bool = false
     ) {
         self.revision = revision
         self.recordedExternalReactions = recordedExternalReactions
@@ -48,6 +51,7 @@ package struct HostState: Codable, Sendable, Equatable {
         self.notesClipboardOrigin = notesClipboardOrigin
         self.discordSaveEmoji = discordSaveEmoji
         self.discordIncludeDirectMessages = discordIncludeDirectMessages
+        self.backlogRescueAvailable = backlogRescueAvailable
     }
 }
 
@@ -86,6 +90,8 @@ package struct BrowserReply: Codable, Sendable, Equatable {
     package var saved: String?
     /// How many items were moved to the Trash, in answer to `withdraw-external-reaction`.
     package var removed: Int?
+    /// Already-archived canonical subject keys, in answer to `list-external-keys`.
+    package var keys: [String]?
     package var error: String?
     /// Current host revision and setting flags.
     package var state: HostState?
@@ -96,6 +102,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         reactions: [BrowserReaction]? = nil,
         saved: String? = nil,
         removed: Int? = nil,
+        keys: [String]? = nil,
         error: String? = nil,
         state: HostState? = nil
     ) {
@@ -104,6 +111,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         self.reactions = reactions
         self.saved = saved
         self.removed = removed
+        self.keys = keys
         self.error = error
         self.state = state
     }

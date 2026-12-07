@@ -19,6 +19,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case recordExternalReaction = "record-external-reaction"
         /// Reports that the person took an external reaction back, so its record is withdrawn.
         case withdrawExternalReaction = "withdraw-external-reaction"
+        /// Lists already-archived subject keys for an external reaction during Pro Scroll Rescue.
+        case listExternalKeys = "list-external-keys"
         /// Asks to turn an external reaction's own switch on or off, as the switch in
         /// the browser does. The setting is the application's; the reply says how it stands.
         case setExternalReactionRecorded = "set-external-reaction-recorded"
@@ -92,11 +94,12 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         )
         case recordExternalReaction(
             externalReaction: String?, url: String?, title: String?, pageURL: String?, pageTitle: String?,
-            media: [Media]?, text: String?
+            media: [Media]?, text: String?, postedAt: Double? = nil, silent: Bool? = nil
         )
         case withdrawExternalReaction(
             externalReaction: String?, url: String?, title: String?, pageURL: String?, pageTitle: String?
         )
+        case listExternalKeys(externalReaction: String?)
         case setExternalReactionRecorded(externalReaction: String?, recorded: Bool?)
         case setRecording(recorded: Bool?)
         case countSeen(counts: [CountEntry]?)
@@ -111,6 +114,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             case .save: .save
             case .recordExternalReaction: .recordExternalReaction
             case .withdrawExternalReaction: .withdrawExternalReaction
+            case .listExternalKeys: .listExternalKeys
             case .setExternalReactionRecorded: .setExternalReactionRecorded
             case .setRecording: .setRecording
             case .countSeen: .countSeen
@@ -184,6 +188,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         /// Whether the origin of the clipboard is to be noted; required for
         /// `set-noting-clipboard-origin`.
         case noting
+        /// Optional original post timestamp (milliseconds since 1970) carried by Scroll Rescue.
+        case postedAt
+        /// Optional flag marking bulk Scroll Rescue records so browser/UI feedback stays quiet.
+        case silent
     }
 
     package init(from decoder: Decoder) throws {
@@ -215,7 +223,9 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
                 pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
                 pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle),
                 media: try container.decodeIfPresent([Media].self, forKey: .media),
-                text: try container.decodeIfPresent(String.self, forKey: .text)
+                text: try container.decodeIfPresent(String.self, forKey: .text),
+                postedAt: try container.decodeIfPresent(Double.self, forKey: .postedAt),
+                silent: try container.decodeIfPresent(Bool.self, forKey: .silent)
             )
         case .withdrawExternalReaction:
             payload = .withdrawExternalReaction(
@@ -224,6 +234,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
                 title: try container.decodeIfPresent(String.self, forKey: .title),
                 pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
                 pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle)
+            )
+        case .listExternalKeys:
+            payload = .listExternalKeys(
+                externalReaction: try container.decodeIfPresent(String.self, forKey: .externalReaction)
             )
         case .setExternalReactionRecorded:
             payload = .setExternalReactionRecorded(
@@ -270,7 +284,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
             try container.encodeIfPresent(media, forKey: .media)
             try container.encodeIfPresent(product, forKey: .product)
-        case .recordExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle, let media, let text):
+        case .recordExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle, let media, let text, let postedAt, let silent):
             try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
             try container.encodeIfPresent(url, forKey: .url)
             try container.encodeIfPresent(title, forKey: .title)
@@ -278,12 +292,16 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
             try container.encodeIfPresent(media, forKey: .media)
             try container.encodeIfPresent(text, forKey: .text)
+            try container.encodeIfPresent(postedAt, forKey: .postedAt)
+            try container.encodeIfPresent(silent, forKey: .silent)
         case .withdrawExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle):
             try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
             try container.encodeIfPresent(url, forKey: .url)
             try container.encodeIfPresent(title, forKey: .title)
             try container.encodeIfPresent(pageURL, forKey: .pageURL)
             try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
+        case .listExternalKeys(let externalReaction):
+            try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
         case .setExternalReactionRecorded(let externalReaction, let recorded):
             try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
             try container.encodeIfPresent(recorded, forKey: .recorded)

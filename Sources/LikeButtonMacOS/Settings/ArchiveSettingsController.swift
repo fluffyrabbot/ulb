@@ -29,6 +29,7 @@ final class ArchiveSettingsController {
     @ObservationIgnored let semantic: any SemanticScoring
     @ObservationIgnored let indexing: any StoreIndexing
     @ObservationIgnored let markdownExport: any MarkdownExporting
+    @ObservationIgnored let backlogRescue: any BacklogRescuing
     @ObservationIgnored let license: any LicenseProviding
 
     var store: ItemStore { storeProvider() }
@@ -63,6 +64,27 @@ final class ArchiveSettingsController {
     var lastExportReport: MarkdownExportReport?
     var exportError: String?
 
+    var selectedBackfillSource: BacklogBackfillSource = .githubStars {
+        didSet {
+            if selectedBackfillSource != oldValue {
+                backfillTokenInput = ""
+                backfillTokenStatusMessage = nil
+                backfillError = nil
+                lastBackfillReport = nil
+                refreshBackfillTokenStatus()
+            }
+        }
+    }
+    var backfillAccountIdentifier = ""
+    var backfillTokenInput = ""
+    private(set) var hasStoredBackfillToken = false
+    var isRunningBackfill = false
+    var backfillProgressMessage: String?
+    var lastBackfillReport: ImportReport?
+    var lastBackfillWasDryRun = false
+    var backfillError: String?
+    var backfillTokenStatusMessage: String?
+
     var copyMediaOnExport: Bool {
         get { exportMediaMode != .none }
         set { exportMediaMode = newValue ? .cloneOrCopy : .none }
@@ -92,6 +114,7 @@ final class ArchiveSettingsController {
         semantic: any SemanticScoring = NoOpSemanticScorer(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         license: any LicenseProviding = NoOpLicenseProvider()
     ) {
         self.storeProvider = storeProvider
@@ -105,12 +128,15 @@ final class ArchiveSettingsController {
         self.semantic = semantic
         self.indexing = indexing
         self.markdownExport = markdownExport
+        self.backlogRescue = backlogRescue
         self.license = license
         self.licenseStatus = license.status
+        self.hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
 
         self.licenseObserverID = license.addStatusObserver { [weak self] nextStatus in
             deliverToMainActor {
                 self?.licenseStatus = nextStatus
+                self?.refreshBackfillTokenStatus()
             }
         }
         self.indexingObserverID = indexing.addStatusObserver { [weak self] nextStatus in
@@ -139,6 +165,7 @@ final class ArchiveSettingsController {
         semantic: any SemanticScoring = NoOpSemanticScorer(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         license: any LicenseProviding = NoOpLicenseProvider()
     ) {
         self.init(
@@ -151,6 +178,7 @@ final class ArchiveSettingsController {
             semantic: semantic,
             indexing: indexing,
             markdownExport: markdownExport,
+            backlogRescue: backlogRescue,
             license: license
         )
     }
@@ -264,6 +292,26 @@ final class ArchiveSettingsController {
             summary += " (\(mediaParts.joined(separator: ", ")) media)"
         }
         return summary + "."
+    }
+
+    var backfillResultSummary: String? {
+        guard let report = lastBackfillReport else { return nil }
+        if lastBackfillWasDryRun {
+            if report.importedCount == 0 {
+                return "All \(report.totalCandidates) entries are already saved."
+            }
+            let word = report.importedCount == 1 ? "item" : "items"
+            return "Ready to save \(report.importedCount) new \(word) (\(report.skippedDuplicateCount) already saved)."
+        }
+        var summary = "Saved \(report.importedCount) of \(report.totalCandidates) (\(report.skippedDuplicateCount) already saved"
+        if report.failedCount > 0 {
+            summary += ", \(report.failedCount) failed"
+        }
+        summary += ")."
+        if let failure = report.failures.first {
+            summary += " \(failure.label) was not saved: \(failure.reason)"
+        }
+        return summary
     }
 
     var ocrIndexSummary: String {
@@ -416,6 +464,92 @@ final class ArchiveSettingsController {
             lastExportReport = report
         } catch {
             exportError = error.localizedDescription
+        }
+    }
+
+    func refreshBackfillTokenStatus() {
+        hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
+    }
+
+    func saveBackfillToken() {
+        backfillError = nil
+        backfillTokenStatusMessage = nil
+        do {
+            try backlogRescue.saveToken(backfillTokenInput, for: selectedBackfillSource)
+            backfillTokenInput = ""
+            hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
+            backfillTokenStatusMessage = "Token saved in Keychain."
+        } catch {
+            backfillError = error.localizedDescription
+        }
+    }
+
+    func removeBackfillToken() {
+        backfillError = nil
+        backfillTokenStatusMessage = nil
+        do {
+            try backlogRescue.deleteToken(for: selectedBackfillSource)
+            hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
+            backfillTokenStatusMessage = "Token removed from Keychain."
+        } catch {
+            backfillError = error.localizedDescription
+        }
+    }
+
+    func runBackfill(dryRun: Bool) async {
+        guard !isRunningBackfill else { return }
+        guard backlogRescue.isAvailable else {
+            backfillError = ProCapabilityError.unconfigured.localizedDescription
+            return
+        }
+
+        let request = BacklogBackfillRequest(
+            source: selectedBackfillSource,
+            accountIdentifier: backfillAccountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
+            dryRun: dryRun
+        )
+        let store = self.store
+        let session = dryRun ? nil : sessionProvider()
+        let rescuer = self.backlogRescue
+
+        backfillError = nil
+        lastBackfillReport = nil
+        lastBackfillWasDryRun = dryRun
+        backfillProgressMessage = dryRun ? "Fetching preview…" : "Starting backfill…"
+        isRunningBackfill = true
+
+        if !dryRun {
+            if let session { session.pauseWatcher() } else { onPauseWatcher() }
+        }
+        var flushChanges = true
+        defer {
+            isRunningBackfill = false
+            backfillProgressMessage = nil
+            if !dryRun {
+                if let session {
+                    session.resumeWatcher(flushChanges: true)
+                    session.requestReload(preparing: true)
+                } else {
+                    onResumeWatcher(flushChanges)
+                }
+            }
+        }
+
+        do {
+            let report = try await Task.detached(priority: .userInitiated) { [weak self] in
+                try await rescuer.runBackfill(request, in: store) { progress in
+                    deliverToMainActor {
+                        self?.backfillProgressMessage = progress.statusMessage
+                    }
+                }
+            }.value
+            if !dryRun, session == nil {
+                flushChanges = false
+                onDidImport()
+            }
+            lastBackfillReport = report
+        } catch {
+            backfillError = error.localizedDescription
         }
     }
 }

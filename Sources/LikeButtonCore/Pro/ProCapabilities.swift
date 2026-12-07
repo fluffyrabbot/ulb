@@ -410,6 +410,106 @@ public struct NoOpSmartSearchProvider: SmartSearchProviding {
     public var isAvailable: Bool { false }
 }
 
+/// First-party external reaction sources supported by opt-in Pro API backfill.
+public enum BacklogBackfillSource: String, Codable, Sendable, Equatable, CaseIterable, Identifiable {
+    case githubStars = "github-stars"
+    case blueskyLikes = "bluesky-likes"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .githubStars: "GitHub Stars"
+        case .blueskyLikes: "Bluesky Likes"
+        }
+    }
+
+    public var identifierLabel: String {
+        switch self {
+        case .githubStars: "GitHub username"
+        case .blueskyLikes: "Bluesky handle or DID"
+        }
+    }
+
+    public var identifierPlaceholder: String {
+        switch self {
+        case .githubStars: "octocat (optional when token is saved)"
+        case .blueskyLikes: "alice.bsky.social"
+        }
+    }
+
+    public var tokenLabel: String {
+        switch self {
+        case .githubStars: "Personal access token (optional)"
+        case .blueskyLikes: "Bearer access token (optional)"
+        }
+    }
+}
+
+/// Parameters for an explicit, user-triggered first-party API backlog backfill run.
+public struct BacklogBackfillRequest: Sendable, Equatable {
+    public var source: BacklogBackfillSource
+    public var accountIdentifier: String
+    public var dryRun: Bool
+    public var maximumPages: Int
+
+    public init(
+        source: BacklogBackfillSource,
+        accountIdentifier: String,
+        dryRun: Bool = false,
+        maximumPages: Int = 25
+    ) {
+        self.source = source
+        self.accountIdentifier = accountIdentifier
+        self.dryRun = dryRun
+        self.maximumPages = max(1, min(maximumPages, 100))
+    }
+}
+
+/// Live progress update reported during an opt-in first-party API backfill.
+public struct BacklogBackfillProgress: Sendable, Equatable {
+    public var pagesFetched: Int
+    public var entriesDiscovered: Int
+    public var statusMessage: String
+
+    public init(pagesFetched: Int, entriesDiscovered: Int, statusMessage: String) {
+        self.pagesFetched = pagesFetched
+        self.entriesDiscovered = entriesDiscovered
+        self.statusMessage = statusMessage
+    }
+}
+
+/// Gates Day-Zero Backlog Rescue (browser Scroll Rescue and opt-in Keychain-backed first-party
+/// API backfill for GitHub Stars and Bluesky Likes) behind a Pro entitlement.
+public protocol BacklogRescuing: Sendable {
+    var isAvailable: Bool { get }
+    func hasStoredToken(for source: BacklogBackfillSource) -> Bool
+    func saveToken(_ token: String, for source: BacklogBackfillSource) throws
+    func deleteToken(for source: BacklogBackfillSource) throws
+    func runBackfill(
+        _ request: BacklogBackfillRequest,
+        in store: ItemStore,
+        onProgress: @escaping @Sendable (BacklogBackfillProgress) -> Void
+    ) async throws -> ImportReport
+}
+
+public struct NoOpBacklogRescuer: BacklogRescuing {
+    public init() {}
+    public var isAvailable: Bool { false }
+    public func hasStoredToken(for source: BacklogBackfillSource) -> Bool { false }
+    public func saveToken(_ token: String, for source: BacklogBackfillSource) throws {
+        throw ProCapabilityError.unconfigured
+    }
+    public func deleteToken(for source: BacklogBackfillSource) throws {}
+    public func runBackfill(
+        _ request: BacklogBackfillRequest,
+        in store: ItemStore,
+        onProgress: @escaping @Sendable (BacklogBackfillProgress) -> Void
+    ) async throws -> ImportReport {
+        throw ProCapabilityError.unconfigured
+    }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
 /// the application keeps its settings in, the store's folder as the settings name it
 /// at the moment of asking, and whether link indexing and auto-snapshots are enabled.
@@ -445,6 +545,7 @@ public struct ProCapabilities: Sendable {
     public var semantic: any SemanticScoring
     public var linkSnapshotting: any LinkSnapshotting
     public var smartSearches: any SmartSearchProviding
+    public var backlogRescue: any BacklogRescuing
 
     public static let openSource = ProCapabilities()
 
@@ -455,7 +556,8 @@ public struct ProCapabilities: Sendable {
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         semantic: any SemanticScoring = NoOpSemanticScorer(),
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
-        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider()
+        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
@@ -464,5 +566,6 @@ public struct ProCapabilities: Sendable {
         self.semantic = semantic
         self.linkSnapshotting = linkSnapshotting
         self.smartSearches = smartSearches
+        self.backlogRescue = backlogRescue
     }
 }

@@ -347,6 +347,11 @@ public struct ItemStore: Sendable {
         externalLedger.isOnRecord(subject, of: external)
     }
 
+    /// Returns all subject keys currently archived under `external`, sorted deterministically.
+    public func recordedSubjectKeys(of external: ExternalReaction) -> [String] {
+        externalLedger.recordedSubjectKeys(of: external)
+    }
+
     @discardableResult
     public func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
         try externalLedger.withdraw(external, from: subject)
