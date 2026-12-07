@@ -36,6 +36,8 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
     public var requiredEnrichmentStage: IndexedTextStage?
     /// When `true`, limits results to durable `.md` offline link snapshots.
     public var offlineSnapshotsOnly: Bool
+    /// Optional `v2` visual filter (dominant color, scene, aspect ratio, minimum resolution).
+    public var visualFilter: VisualFilter?
 
     public init(
         id: UUID = UUID(),
@@ -50,7 +52,8 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
         maximumPriceAmount: Decimal? = nil,
         recentDays: Int? = nil,
         requiredEnrichmentStage: IndexedTextStage? = nil,
-        offlineSnapshotsOnly: Bool = false
+        offlineSnapshotsOnly: Bool = false,
+        visualFilter: VisualFilter? = nil
     ) {
         self.id = id
         self.name = name
@@ -65,11 +68,12 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
         self.recentDays = recentDays
         self.requiredEnrichmentStage = requiredEnrichmentStage
         self.offlineSnapshotsOnly = offlineSnapshotsOnly
+        self.visualFilter = visualFilter.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, symbolName, searchText, ranking, reactionIdentifier, kind, site
-        case productsOnly, maximumPriceAmount, recentDays, requiredEnrichmentStage, offlineSnapshotsOnly
+        case productsOnly, maximumPriceAmount, recentDays, requiredEnrichmentStage, offlineSnapshotsOnly, visualFilter
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,6 +91,7 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
         let recentDays = try container.decodeIfPresent(Int.self, forKey: .recentDays)
         let requiredEnrichmentStage = try? container.decodeIfPresent(IndexedTextStage.self, forKey: .requiredEnrichmentStage)
         let offlineSnapshotsOnly = try container.decodeIfPresent(Bool.self, forKey: .offlineSnapshotsOnly) ?? false
+        let visualFilter = try? container.decodeIfPresent(VisualFilter.self, forKey: .visualFilter)
         self = SavedSmartSearch(
             id: id,
             name: name,
@@ -100,7 +105,8 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
             maximumPriceAmount: maximumPriceAmount,
             recentDays: recentDays,
             requiredEnrichmentStage: requiredEnrichmentStage,
-            offlineSnapshotsOnly: offlineSnapshotsOnly
+            offlineSnapshotsOnly: offlineSnapshotsOnly,
+            visualFilter: visualFilter
         ).sanitized()
     }
 
@@ -136,7 +142,8 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
             maximumPriceAmount: resolvedPrice,
             recentDays: resolvedDays,
             requiredEnrichmentStage: requiredEnrichmentStage,
-            offlineSnapshotsOnly: offlineSnapshotsOnly
+            offlineSnapshotsOnly: offlineSnapshotsOnly,
+            visualFilter: visualFilter.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
@@ -160,7 +167,8 @@ public struct SavedSmartSearch: Identifiable, Codable, Sendable, Equatable, Hash
             productsOnly: productsOnly || maximumPriceAmount != nil,
             maximumPriceAmount: maximumPriceAmount,
             requiredEnrichmentStage: requiredEnrichmentStage,
-            offlineSnapshotsOnly: offlineSnapshotsOnly
+            offlineSnapshotsOnly: offlineSnapshotsOnly,
+            visualFilter: visualFilter
         )
     }
 

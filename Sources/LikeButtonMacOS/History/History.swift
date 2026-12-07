@@ -100,6 +100,15 @@ final class History {
             }
         }
     }
+    /// Active visual filter (OKLab color swatch, Vision scene label, aspect ratio, minimum pixel size).
+    var visualFilter = VisualFilter() {
+        didSet {
+            if visualFilter != oldValue {
+                if !isApplyingProgrammaticReveal { pendingRevealItemID = nil }
+                refreshQuery()
+            }
+        }
+    }
     /// How search matches are ordered when `searchText` is non-empty.
     var searchRanking: QueryRanking {
         didSet {
@@ -354,6 +363,9 @@ final class History {
             if case .smartSearch = section { section = .all }
             if case .smartSearch = activeSheet { activeSheet = nil }
         }
+        if !isVisualIntelligenceAvailable && !visualFilter.isEmpty {
+            visualFilter = VisualFilter()
+        }
         enrichmentGeneration &+= 1
         refreshQuery()
     }
@@ -440,6 +452,7 @@ final class History {
         selectionState.clear()
         if isReviewing { isReviewing = false }
         if section != .all { section = .all }
+        if !visualFilter.isEmpty { visualFilter = VisualFilter() }
         thumbnails.clearCache()
 
         let emptySnapshot = StoreSnapshot(
@@ -543,6 +556,13 @@ final class History {
     var isSemanticSearchAvailable: Bool {
         _ = licenseStatus
         return semantic.isAvailable
+    }
+    var isVisualIntelligenceAvailable: Bool {
+        _ = licenseStatus
+        return semantic.isVisualIntelligenceAvailable
+    }
+    var hasActiveVisualFilter: Bool {
+        isVisualIntelligenceAvailable && !visualFilter.isEmpty
     }
     var isLinkSnapshottingAvailable: Bool {
         _ = licenseStatus
@@ -650,9 +670,16 @@ final class History {
             case .site(let host): site = host
             }
             let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let activeVisualFilter = hasActiveVisualFilter ? visualFilter : nil
             let suggestedName: String
             if !trimmedSearch.isEmpty {
                 suggestedName = String(trimmedSearch.prefix(40))
+            } else if let scene = activeVisualFilter?.sceneLabel {
+                suggestedName = scene.capitalized
+            } else if let aspect = activeVisualFilter?.aspectRatio {
+                suggestedName = "\(aspect.title) Images"
+            } else if let hex = activeVisualFilter?.targetColorHex {
+                suggestedName = "Color \(hex)"
             } else if let site {
                 suggestedName = site
             } else if let kind {
@@ -664,13 +691,14 @@ final class History {
             }
             draft = SavedSmartSearch(
                 name: suggestedName,
-                symbolName: kind?.symbolName ?? (productsOnly ? "bag" : SavedSmartSearch.defaultSymbolName),
+                symbolName: kind?.symbolName ?? (activeVisualFilter != nil ? "photo" : (productsOnly ? "bag" : SavedSmartSearch.defaultSymbolName)),
                 searchText: trimmedSearch,
                 ranking: searchRanking,
                 reactionIdentifier: reactionID,
                 kind: kind,
                 site: site,
-                productsOnly: productsOnly
+                productsOnly: productsOnly,
+                visualFilter: activeVisualFilter
             )
         } else {
             draft = SavedSmartSearch(name: "")
@@ -728,7 +756,8 @@ final class History {
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
             savedSmartSearches: isSmartSearchesAvailable ? savedSmartSearches : [],
-            section: section, searchText: searchText, searchRanking: searchRanking, layout: layout,
+            section: section, searchText: searchText, visualFilter: hasActiveVisualFilter ? visualFilter : nil,
+            searchRanking: searchRanking, layout: layout,
             grouping: grouping, sort: sort, listSortOverridesRelevance: listSortOverridesRelevance,
             enrichmentGeneration: enrichmentGeneration
         )
@@ -1135,6 +1164,30 @@ final class History {
         return detail
     }
 
+    /// Loads derived visual metadata (dimensions, OKLab swatches, Vision scene labels) off the main actor.
+    func loadVisualMetadata(for itemID: ItemID) async -> VisualMetadata? {
+        guard isVisualIntelligenceAvailable else { return nil }
+        let scorer = semantic
+        let targetSession = sessionID
+        let metadata = await Task.detached(priority: .userInitiated) {
+            scorer.visualMetadata(for: itemID)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return nil }
+        return metadata
+    }
+
+    /// Loads frequent Vision scene labels in the current store off the main actor.
+    func loadAvailableSceneLabels(limit: Int = 24) async -> [(label: String, count: Int)] {
+        guard isVisualIntelligenceAvailable, limit > 0 else { return [] }
+        let scorer = semantic
+        let targetSession = sessionID
+        let labels = await Task.detached(priority: .userInitiated) {
+            scorer.availableSceneLabels(limit: limit)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return [] }
+        return labels
+    }
+
     /// Selects and scrolls to an item anywhere in the current store, mapping stack members to
     /// their cover cell and routing unlisted external records to their site reaction folder.
     func revealItem(_ itemID: Item.ID) {
@@ -1147,14 +1200,16 @@ final class History {
         let isListedInAll = index.listedItems.contains { $0.id == itemID }
         let targetSection: HistorySection = isListedInAll ? .all : .reaction(target.reactionIdentifier)
         let needsSearchClear = !searchText.isEmpty
+        let needsVisualFilterClear = !visualFilter.isEmpty
         let needsSectionChange = section != targetSection
-        guard needsSearchClear || needsSectionChange else {
+        guard needsSearchClear || needsVisualFilterClear || needsSectionChange else {
             pendingRevealItemID = nil
             return
         }
         isApplyingProgrammaticReveal = true
         pendingRevealItemID = itemID
         if needsSearchClear { searchText = "" }
+        if needsVisualFilterClear { visualFilter = VisualFilter() }
         if needsSectionChange { section = targetSection }
         isApplyingProgrammaticReveal = false
         if standaloneQuery != nil {

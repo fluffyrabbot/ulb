@@ -211,19 +211,33 @@ public struct RelatedItemMatch: Sendable, Equatable {
     }
 }
 
-/// Read-only retrieval from an optional semantic index.
+/// Read-only retrieval from an optional semantic and visual intelligence index.
 public protocol SemanticScoring: Sendable {
     var isAvailable: Bool { get }
+    /// `true` strictly when `v2` visual/color/scene intelligence is unlocked (never `true` on `v1` or open-source builds).
+    var isVisualIntelligenceAvailable: Bool { get }
+    var embeddingModelPackStatus: EmbeddingModelPackStatus { get }
     func semanticScores(for query: String, limit: Int) -> [SemanticScore]
     func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch]
     /// Reads precomputed clusters without file I/O.
     func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]]
+    /// Reads derived visual metadata (dimensions, aspect ratio, 5-swatch OKLab palette, scene labels) from rebuildable cache.
+    func visualMetadata(for itemID: ItemID) -> VisualMetadata?
+    /// Returns item IDs matching `filter` (color, scene, aspect ratio, minimum resolution) without touching cloud-evicted files.
+    func matchingVisualItemIDs(for filter: VisualFilter) -> Set<ItemID>
+    /// Returns top indexed Vision scene labels ordered by descending frequency.
+    func availableSceneLabels(limit: Int) -> [(label: String, count: Int)]
 }
 
 extension SemanticScoring {
+    public var isVisualIntelligenceAvailable: Bool { false }
+    public var embeddingModelPackStatus: EmbeddingModelPackStatus { .builtInOnly }
     public func semanticScores(for query: String, limit: Int) -> [SemanticScore] { [] }
     public func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch] { [] }
     public func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]] { [] }
+    public func visualMetadata(for itemID: ItemID) -> VisualMetadata? { nil }
+    public func matchingVisualItemIDs(for filter: VisualFilter) -> Set<ItemID> { [] }
+    public func availableSceneLabels(limit: Int) -> [(label: String, count: Int)] { [] }
 }
 
 public struct NoOpSemanticScorer: SemanticScoring {

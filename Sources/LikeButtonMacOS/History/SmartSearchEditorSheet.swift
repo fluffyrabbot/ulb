@@ -28,6 +28,7 @@ struct SmartSearchEditorSheet: View {
     @State private var maximumPriceText: String
     @State private var requiredEnrichmentStage: IndexedTextStage?
     @State private var offlineSnapshotsOnly: Bool
+    @State private var visualFilter: VisualFilter
 
     private static let recencyOptions: [(label: String, days: Int?)] = [
         ("Any time", nil),
@@ -53,6 +54,7 @@ struct SmartSearchEditorSheet: View {
         _maximumPriceText = State(initialValue: draft.maximumPriceAmount.map { "\($0)" } ?? "")
         _requiredEnrichmentStage = State(initialValue: draft.requiredEnrichmentStage)
         _offlineSnapshotsOnly = State(initialValue: draft.offlineSnapshotsOnly)
+        _visualFilter = State(initialValue: draft.visualFilter ?? VisualFilter())
     }
 
     private var allReactions: [Reaction] {
@@ -147,6 +149,38 @@ struct SmartSearchEditorSheet: View {
                         TextField("Maximum Price", text: $maximumPriceText, prompt: Text("e.g. 100"))
                     }
                 }
+                if history.isVisualIntelligenceAvailable || !visualFilter.isEmpty {
+                    Section("Visual Filters") {
+                        Picker("Aspect Ratio", selection: $visualFilter.aspectRatio) {
+                            Text("Any").tag(Optional<AspectRatioCategory>.none)
+                            ForEach(AspectRatioCategory.allCases, id: \.self) { category in
+                                Text(category.title).tag(Optional(category))
+                            }
+                        }
+                        TextField(
+                            "Scene Label",
+                            text: Binding(
+                                get: { visualFilter.sceneLabel ?? "" },
+                                set: {
+                                    let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    visualFilter.sceneLabel = trimmed.isEmpty ? nil : trimmed
+                                }
+                            ),
+                            prompt: Text("e.g. architecture, beach, document")
+                        )
+                        if let hex = visualFilter.targetColorHex {
+                            HStack {
+                                Text("Color")
+                                Spacer()
+                                Text(hex)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                Button("Clear") { visualFilter.targetColorHex = nil }
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             Divider()
@@ -174,7 +208,8 @@ struct SmartSearchEditorSheet: View {
                         maximumPriceAmount: productsOnly ? parsedMaximumPrice : nil,
                         recentDays: recentDays,
                         requiredEnrichmentStage: requiredEnrichmentStage,
-                        offlineSnapshotsOnly: offlineSnapshotsOnly
+                        offlineSnapshotsOnly: offlineSnapshotsOnly,
+                        visualFilter: visualFilter.isEmpty ? nil : visualFilter
                     ).sanitized()
                     history.saveSmartSearch(saved)
                     history.section = .smartSearch(saved.id)
@@ -203,5 +238,6 @@ struct SmartSearchEditorSheet: View {
         maximumPriceText = template.maximumPriceAmount.map { "\($0)" } ?? ""
         requiredEnrichmentStage = template.requiredEnrichmentStage
         offlineSnapshotsOnly = template.offlineSnapshotsOnly
+        visualFilter = template.visualFilter ?? VisualFilter()
     }
 }

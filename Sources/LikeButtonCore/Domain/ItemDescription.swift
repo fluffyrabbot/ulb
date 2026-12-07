@@ -172,6 +172,8 @@ public struct ItemQuery: Sendable, Equatable {
     public var requiredEnrichmentStage: IndexedTextStage?
     /// When `true`, limits results to durable offline link snapshots (`.offlineSnapshot`).
     public var offlineSnapshotsOnly: Bool
+    /// Optional `v2` visual filter (dominant OKLab color, Vision scene label, aspect ratio, minimum resolution).
+    public var visualFilter: VisualFilter?
     /// When `true` with no specific reaction filter, keeps external reaction records even
     /// if a copy was filed under a button reaction.
     public var includeFiledExternalRecords: Bool?
@@ -191,6 +193,7 @@ public struct ItemQuery: Sendable, Equatable {
         maximumPriceAmount: Decimal? = nil,
         requiredEnrichmentStage: IndexedTextStage? = nil,
         offlineSnapshotsOnly: Bool = false,
+        visualFilter: VisualFilter? = nil,
         includeFiledExternalRecords: Bool? = nil
     ) {
         self.words = words
@@ -207,6 +210,7 @@ public struct ItemQuery: Sendable, Equatable {
         self.maximumPriceAmount = maximumPriceAmount
         self.requiredEnrichmentStage = requiredEnrichmentStage
         self.offlineSnapshotsOnly = offlineSnapshotsOnly
+        self.visualFilter = visualFilter.flatMap { $0.isEmpty ? nil : $0 }
         self.includeFiledExternalRecords = includeFiledExternalRecords
     }
 

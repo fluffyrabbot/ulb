@@ -47,6 +47,11 @@ package enum StoreCommand {
         "--since",
         "--until",
         "--max-price",
+        "--color",
+        "--scene",
+        "--aspect",
+        "--min-width",
+        "--min-height",
         "--limit",
         "--template",
     ]
@@ -69,7 +74,7 @@ package enum StoreCommand {
           \(programName) share-storage [--store <folder>]
             Makes saved files that hold the same bytes share their storage, where the
             file system can (APFS, Btrfs, XFS). Every file keeps its name, record and dates.
-          \(programName) search [<query>...] [--semantic] [--reaction <id-or-title>] [--site <host>] [--kind <kind>] [--application <name>] [--since <YYYY-MM-DD|ISO8601>] [--until <YYYY-MM-DD|ISO8601>] [--products] [--max-price <amount>] [--snapshots] [--limit <N>] [--jsonl | --markdown] [--store <folder>]
+          \(programName) search [<query>...] [--semantic] [--reaction <id-or-title>] [--site <host>] [--kind <kind>] [--application <name>] [--since <YYYY-MM-DD|ISO8601>] [--until <YYYY-MM-DD|ISO8601>] [--products] [--max-price <amount>] [--snapshots] [--color <#RRGGBB>] [--scene <label>] [--aspect <portrait|square|landscape>] [--min-width <px>] [--min-height <px>] [--limit <N>] [--jsonl | --markdown] [--store <folder>]
             Searches saved items (including OCR and extracted link text when indexed) and
             writes matching records as JSON Lines (default) or Markdown on standard output.
           \(programName) related <item-id-or-uuid> [--limit <N>] [--jsonl | --markdown] [--store <folder>]
@@ -285,6 +290,7 @@ package enum StoreCommand {
         var productsOnly = false
         var maximumPriceAmount: Decimal?
         var offlineSnapshotsOnly = false
+        var visualFilter = VisualFilter()
         var limit = 25
         var format: OutputFormat = .jsonl
         var storeOverride: URL?
@@ -372,6 +378,37 @@ package enum StoreCommand {
             case "--snapshots":
                 parsed.offlineSnapshotsOnly = true
                 index += 1
+            case "--color":
+                let raw = try nextValue(for: token)
+                guard let normalized = ColorSwatch.normalizeHex(raw) else {
+                    throw CLIUsageError(message: "Invalid hex color '\(raw)' for --color; expected #RRGGBB.")
+                }
+                parsed.visualFilter.targetColorHex = normalized
+            case "--scene":
+                let raw = try nextValue(for: token).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !raw.isEmpty else {
+                    throw CLIUsageError(message: "--scene requires a non-empty label.")
+                }
+                parsed.visualFilter.sceneLabel = raw
+            case "--aspect":
+                let raw = try nextValue(for: token)
+                guard let aspect = AspectRatioCategory(rawValue: raw.lowercased()) else {
+                    let valid = AspectRatioCategory.allCases.map(\.rawValue).joined(separator: ", ")
+                    throw CLIUsageError(message: "Unknown aspect '\(raw)'; expected one of: \(valid).")
+                }
+                parsed.visualFilter.aspectRatio = aspect
+            case "--min-width":
+                let raw = try nextValue(for: token)
+                guard let width = Int(raw), width > 0 else {
+                    throw CLIUsageError(message: "--min-width must be a positive whole number of pixels.")
+                }
+                parsed.visualFilter.minimumPixelWidth = width
+            case "--min-height":
+                let raw = try nextValue(for: token)
+                guard let height = Int(raw), height > 0 else {
+                    throw CLIUsageError(message: "--min-height must be a positive whole number of pixels.")
+                }
+                parsed.visualFilter.minimumPixelHeight = height
             case "--limit":
                 let raw = try nextValue(for: token)
                 guard let limit = Int(raw), (1...1000).contains(limit) else {
@@ -430,6 +467,10 @@ package enum StoreCommand {
             writeError("Semantic search requires an active Pro license.", to: errorOutput)
             return 1
         }
+        if !parsed.visualFilter.isEmpty && !capabilities.semantic.isVisualIntelligenceAvailable {
+            writeError("Visual filters (--color, --scene, --aspect, --min-width, --min-height) require an active Pro v2 license.", to: errorOutput)
+            return 1
+        }
 
         guard let itemStore = openReadyStore(
             override: parsed.storeOverride,
@@ -449,7 +490,8 @@ package enum StoreCommand {
             dateLimit: parsed.until,
             productsOnly: parsed.productsOnly,
             maximumPriceAmount: parsed.maximumPriceAmount,
-            offlineSnapshotsOnly: parsed.offlineSnapshotsOnly
+            offlineSnapshotsOnly: parsed.offlineSnapshotsOnly,
+            visualFilter: parsed.visualFilter.isEmpty ? nil : parsed.visualFilter
         )
 
         if let reactionSpec = parsed.reaction {
@@ -464,7 +506,7 @@ package enum StoreCommand {
         let service = QueryService(
             store: itemStore,
             enrichment: capabilities.enrichment,
-            semantic: parsed.semantic ? capabilities.semantic : NoOpSemanticScorer()
+            semantic: (parsed.semantic || !parsed.visualFilter.isEmpty) ? capabilities.semantic : NoOpSemanticScorer()
         )
         let ranking: QueryRanking = parsed.semantic ? .relevance : .newestFirst
         let result = service.execute(query, in: snapshot, limit: parsed.limit, ranking: ranking)

@@ -15,6 +15,7 @@ struct HistoryQuery {
         let savedSmartSearches: [SavedSmartSearch]
         let section: HistorySection
         let searchText: String
+        let visualFilter: VisualFilter?
         let searchRanking: QueryRanking
         let layout: HistoryLayout
         let grouping: HistoryGrouping
@@ -33,6 +34,7 @@ struct HistoryQuery {
             savedSmartSearches: [SavedSmartSearch] = [],
             section: HistorySection,
             searchText: String,
+            visualFilter: VisualFilter? = nil,
             searchRanking: QueryRanking,
             layout: HistoryLayout,
             grouping: HistoryGrouping,
@@ -50,6 +52,7 @@ struct HistoryQuery {
             self.savedSmartSearches = savedSmartSearches
             self.section = section
             self.searchText = searchText
+            self.visualFilter = visualFilter?.isEmpty == false ? visualFilter : nil
             self.searchRanking = searchRanking
             self.layout = layout
             self.grouping = grouping
@@ -90,6 +93,7 @@ struct HistoryQuery {
         let enrichmentGeneration: Int
         let section: HistorySection
         let searchText: String
+        let visualFilter: VisualFilter?
         let searchRanking: QueryRanking
         let layout: HistoryLayout
         let grouping: HistoryGrouping
@@ -121,7 +125,8 @@ struct HistoryQuery {
     mutating func evaluate(_ input: Input, now: Date = Date(), calendar: Calendar = .current) -> Output {
         let key = Key(
             sessionID: input.sessionID, generation: input.generation, enrichmentGeneration: input.enrichmentGeneration,
-            section: input.section, searchText: input.searchText, searchRanking: input.searchRanking, layout: input.layout,
+            section: input.section, searchText: input.searchText, visualFilter: input.visualFilter,
+            searchRanking: input.searchRanking, layout: input.layout,
             grouping: input.grouping, sort: input.sort, listSortOverridesRelevance: input.listSortOverridesRelevance,
             reactionIDs: input.reactions.map(\.id), groups: input.groups,
             savedSmartSearches: input.savedSmartSearches,
@@ -161,7 +166,8 @@ struct HistoryQuery {
         let hasEffectiveWords: Bool
         if case .smartSearch(let smartSearchID) = input.section {
             if let saved = input.savedSmartSearches.first(where: { $0.id == smartSearchID }) {
-                let query = saved.makeItemQuery(additionalWords: words, now: now, calendar: calendar)
+                var query = saved.makeItemQuery(additionalWords: words, now: now, calendar: calendar)
+                query.visualFilter = Self.mergedVisualFilter(base: query.visualFilter, overlay: input.visualFilter)
                 hasEffectiveWords = !query.words.isEmpty
                 effectiveRanking = words.isEmpty ? saved.ranking : input.searchRanking
                 let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
@@ -177,12 +183,12 @@ struct HistoryQuery {
                 effectiveRanking = input.searchRanking
                 hasEffectiveWords = !words.isEmpty
             }
-        } else if words.isEmpty {
+        } else if words.isEmpty && (input.visualFilter?.isEmpty ?? true) {
             matching = index.items(in: input.section, groups: input.groups)
             effectiveRanking = input.searchRanking
             hasEffectiveWords = false
         } else {
-            var query = ItemQuery(words: words)
+            var query = ItemQuery(words: words, visualFilter: input.visualFilter)
             switch input.section {
             case .all: break
             case .products: query.productsOnly = true
@@ -193,12 +199,14 @@ struct HistoryQuery {
             case .smartSearch: break
             }
             effectiveRanking = input.searchRanking
-            hasEffectiveWords = true
+            hasEffectiveWords = !words.isEmpty
             let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
             matching = queryResult.matches.map(\.item)
-            rawMatchesByID.reserveCapacity(queryResult.matches.count)
-            for match in queryResult.matches {
-                rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
+            if hasEffectiveWords {
+                rawMatchesByID.reserveCapacity(queryResult.matches.count)
+                for match in queryResult.matches {
+                    rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
+                }
             }
         }
 
@@ -317,6 +325,34 @@ struct HistoryQuery {
             return sort.isAscending ? items.reversed() : items
         case .size:
             return ordered(items, ascending: sort.isAscending, by: Self.compare) { contents.fileSizes[$0.id] }
+        }
+    }
+
+    private static func mergedVisualFilter(base: VisualFilter?, overlay: VisualFilter?) -> VisualFilter? {
+        let left = base?.isEmpty == false ? base : nil
+        let right = overlay?.isEmpty == false ? overlay : nil
+        switch (left, right) {
+        case (nil, nil): return nil
+        case (let first?, nil): return first
+        case (nil, let second?): return second
+        case (let first?, let second?):
+            func maxOptional(_ lhs: Int?, _ rhs: Int?) -> Int? {
+                switch (lhs, rhs) {
+                case (nil, nil): nil
+                case (let a?, nil): a
+                case (nil, let b?): b
+                case (let a?, let b?): max(a, b)
+                }
+            }
+            let combined = VisualFilter(
+                targetColorHex: second.targetColorHex ?? first.targetColorHex,
+                maximumColorDistance: second.targetColorHex != nil ? second.maximumColorDistance : first.maximumColorDistance,
+                sceneLabel: second.sceneLabel ?? first.sceneLabel,
+                aspectRatio: second.aspectRatio ?? first.aspectRatio,
+                minimumPixelWidth: maxOptional(first.minimumPixelWidth, second.minimumPixelWidth),
+                minimumPixelHeight: maxOptional(first.minimumPixelHeight, second.minimumPixelHeight)
+            )
+            return combined.isEmpty ? nil : combined
         }
     }
 

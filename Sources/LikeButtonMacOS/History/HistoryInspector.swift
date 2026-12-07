@@ -45,6 +45,7 @@ struct ItemInspectorView: View {
 
     @State private var loadedForID: Item.ID?
     @State private var enrichment: ItemEnrichmentDetail = .empty
+    @State private var visualMetadata: VisualMetadata?
     @State private var related: [ResolvedRelatedItem] = []
     @State private var nearDuplicateCount = 0
     @State private var isLoading = false
@@ -93,6 +94,9 @@ struct ItemInspectorView: View {
                                 nearDuplicatesSection(for: item, count: nearDuplicateCount)
                             }
                             metadataSection(for: item)
+                            if isCurrentItemLoaded, history.isVisualIntelligenceAvailable, let visualMetadata {
+                                visualDetailsSection(visualMetadata)
+                            }
                             if isCurrentItemLoaded, let ocrText = enrichment.ocrText {
                                 extractedTextSection(
                                     title: "Text in Image",
@@ -134,6 +138,7 @@ struct ItemInspectorView: View {
                     let switchingItems = loadedForID != item.id
                     if switchingItems {
                         enrichment = .empty
+                        visualMetadata = nil
                         related = []
                         nearDuplicateCount = 0
                         loadedForID = nil
@@ -152,10 +157,12 @@ struct ItemInspectorView: View {
                     let itemID = item.id
                     let duplicates = history.nearDuplicateItemIDs(for: itemID).count
                     async let loadedEnrichment = history.loadEnrichment(for: itemID)
+                    async let loadedVisual = history.loadVisualMetadata(for: itemID)
                     async let loadedRelated = history.loadRelatedItems(for: itemID, limit: 10)
-                    let (nextEnrichment, nextRelated) = await (loadedEnrichment, loadedRelated)
+                    let (nextEnrichment, nextVisual, nextRelated) = await (loadedEnrichment, loadedVisual, loadedRelated)
                     guard !Task.isCancelled, history.inspectedItem?.id == itemID else { return }
                     enrichment = nextEnrichment
+                    visualMetadata = nextVisual
                     related = nextRelated
                     nearDuplicateCount = duplicates
                     loadedForID = itemID
@@ -359,6 +366,87 @@ struct ItemInspectorView: View {
                 linkRow("Address", url: targetURL)
             }
         }
+    }
+
+    private func visualDetailsSection(_ metadata: VisualMetadata) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Visual Details")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if metadata.pixelWidth > 0, metadata.pixelHeight > 0 {
+                detailRow(
+                    "Dimensions",
+                    "\(metadata.pixelWidth) × \(metadata.pixelHeight) · \(metadata.aspectRatioCategory.title)"
+                )
+            }
+            if !metadata.dominantColors.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Palette")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(metadata.dominantColors, id: \.hex) { swatch in
+                            let rgb = swatch.srgbComponents
+                            let isSelected = history.visualFilter.targetColorHex == swatch.hex
+                            Button {
+                                if isSelected {
+                                    history.visualFilter.targetColorHex = nil
+                                } else {
+                                    history.visualFilter.targetColorHex = swatch.hex
+                                }
+                            } label: {
+                                Circle()
+                                    .fill(Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: 1))
+                                    .frame(width: 22, height: 22)
+                                    .overlay {
+                                        Circle()
+                                            .strokeBorder(
+                                                isSelected ? Color.accentColor : Color.primary.opacity(0.2),
+                                                lineWidth: isSelected ? 2.5 : 1
+                                            )
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .help("Filter by \(swatch.hex) (\(Int((swatch.coverage * 100).rounded()))%)")
+                            .accessibilityLabel("Filter by color \(swatch.hex)")
+                        }
+                    }
+                }
+            }
+            if !metadata.sceneLabels.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Scenes")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(metadata.sceneLabels, id: \.self) { label in
+                                let isSelected = history.visualFilter.sceneLabel?.caseInsensitiveCompare(label) == .orderedSame
+                                Button {
+                                    if isSelected {
+                                        history.visualFilter.sceneLabel = nil
+                                    } else {
+                                        history.visualFilter.sceneLabel = label
+                                    }
+                                } label: {
+                                    Text(label)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.12),
+                                            in: Capsule()
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .help("Filter by scene '\(label)'")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("inspector-visual-details")
     }
 
     private func detailRow(_ label: String, _ value: String) -> some View {

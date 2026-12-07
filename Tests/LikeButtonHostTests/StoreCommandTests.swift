@@ -48,13 +48,109 @@ import Testing
         }
 
         let extracted = StoreCommand.explicitStoreDirectory(in: [
-            "like-button-host", "search", "swift", "--semantic", "--site", "example.com", "--store", "/tmp/custom-vault", "--limit", "5",
+            "like-button-host", "search", "swift", "--semantic", "--color", "#2563EB", "--scene", "ocean",
+            "--aspect", "landscape", "--min-width", "1920", "--site", "example.com", "--store", "/tmp/custom-vault", "--limit", "5",
         ])
         #expect(extracted == URL(fileURLWithPath: "/tmp/custom-vault", isDirectory: true))
 
         // Ignores `--store` when it appears as the value of another flag or after `--`.
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--site", "--store", "needle"]) == nil)
+        #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--scene", "--store", "needle"]) == nil)
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--", "--store", "/tmp/nope"]) == nil)
+    }
+
+    @Test func searchCommandSupportsVisualFilterFlagsAndEnforcesV2Gating() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let wideBlue = try store.save(
+            Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47, 1]), typeIdentifier: "public.png"), title: "Blue Bridge"),
+            reaction: like, method: .drop, date: date
+        )
+        let tallRed = try store.save(
+            Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47, 2]), typeIdentifier: "public.png"), title: "Red Poster"),
+            reaction: like, method: .drop, date: date.addingTimeInterval(30)
+        )
+
+        let metadata: [ItemID: VisualMetadata] = [
+            wideBlue.id: VisualMetadata(
+                pixelWidth: 2560, pixelHeight: 1440,
+                dominantColors: [try #require(ColorSwatch.fromHex("#2563EB", coverage: 0.75))],
+                sceneLabels: ["bridge", "architecture"]
+            ),
+            tallRed.id: VisualMetadata(
+                pixelWidth: 900, pixelHeight: 1600,
+                dominantColors: [try #require(ColorSwatch.fromHex("#DC2626", coverage: 0.8))],
+                sceneLabels: ["poster"]
+            ),
+        ]
+
+        // v1 Pro key (semantic available, visual intelligence NOT unlocked) must reject visual flags cleanly.
+        let v1Capabilities = ProCapabilities(
+            semantic: StubCLISemanticScorer(
+                isAvailable: true,
+                isVisualIntelligenceAvailable: false,
+                visualMetadataByID: metadata
+            )
+        )
+        let v1Denied = try runCommand(
+            ["like-button-host", "search", "--color", "#2563EB", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v1Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(v1Denied.status == 1)
+        #expect(v1Denied.stderr.contains("Pro v2"))
+
+        // v2 Pro key filters accurately by color, scene, aspect ratio, and pixel dimensions without requiring --semantic.
+        let v2Capabilities = ProCapabilities(
+            semantic: StubCLISemanticScorer(
+                isAvailable: true,
+                isVisualIntelligenceAvailable: true,
+                visualMetadataByID: metadata
+            )
+        )
+        let filtered = try runCommand(
+            [
+                "like-button-host", "search",
+                "--color", "#3B82F6",
+                "--scene", "architecture",
+                "--aspect", "landscape",
+                "--min-width", "1920",
+                "--min-height", "1080",
+                "--store", store.rootDirectory.path(percentEncoded: false),
+            ],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(filtered.status == 0)
+        let lines = filtered.stdout.split(separator: "\n").map(String.init)
+        #expect(lines.count == 1)
+        let hit = try #require(try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
+        #expect(hit["id"] as? String == wideBlue.id.rawValue)
+
+        // Malformed visual flag values exit with usage code 64.
+        let badColor = try runCommand(
+            ["like-button-host", "search", "--color", "blue", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(badColor.status == 64)
+
+        let badAspect = try runCommand(
+            ["like-button-host", "search", "--aspect", "panoramic", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(badAspect.status == 64)
+
+        let badWidth = try runCommand(
+            ["like-button-host", "search", "--min-width", "0", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: v2Capabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(badWidth.status == 64)
     }
 
     @Test func searchCommandSupportsLexicalEnrichmentFiltersMarkdownAndProSemanticGating() throws {
@@ -350,8 +446,10 @@ private struct StubCLIEnrichmentReader: EnrichmentReading {
 
 private struct StubCLISemanticScorer: SemanticScoring {
     var isAvailable: Bool
+    var isVisualIntelligenceAvailable: Bool = false
     var scoresByQuery: [String: [SemanticScore]] = [:]
     var relatedByID: [ItemID: [RelatedItemMatch]] = [:]
+    var visualMetadataByID: [ItemID: VisualMetadata] = [:]
 
     func semanticScores(for query: String, limit: Int) -> [SemanticScore] {
         Array((scoresByQuery[query] ?? []).prefix(limit))
@@ -359,6 +457,18 @@ private struct StubCLISemanticScorer: SemanticScoring {
 
     func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch] {
         Array((relatedByID[itemID] ?? []).prefix(limit))
+    }
+
+    func visualMetadata(for itemID: ItemID) -> VisualMetadata? {
+        guard isVisualIntelligenceAvailable else { return nil }
+        return visualMetadataByID[itemID]
+    }
+
+    func matchingVisualItemIDs(for filter: VisualFilter) -> Set<ItemID> {
+        guard isVisualIntelligenceAvailable, !filter.isEmpty else { return [] }
+        return Set(visualMetadataByID.compactMap { id, metadata in
+            filter.matches(metadata) ? id : nil
+        })
     }
 }
 

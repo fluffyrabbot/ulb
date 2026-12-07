@@ -69,9 +69,11 @@ import Testing
 
     private struct StubSemantic: SemanticScoring {
         var isAvailable = true
+        var isVisualIntelligenceAvailable = false
         var scoresByQuery: [String: [SemanticScore]] = [:]
         var relatedByID: [ItemID: [RelatedItemMatch]] = [:]
         var clusters: [[ItemID]] = []
+        var visualMetadataByID: [ItemID: VisualMetadata] = [:]
 
         func semanticScores(for query: String, limit: Int) -> [SemanticScore] {
             Array((scoresByQuery[query.lowercased()] ?? []).prefix(limit))
@@ -83,6 +85,27 @@ import Testing
 
         func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]] {
             clusters
+        }
+
+        func visualMetadata(for itemID: ItemID) -> VisualMetadata? {
+            guard isVisualIntelligenceAvailable else { return nil }
+            return visualMetadataByID[itemID]
+        }
+
+        func matchingVisualItemIDs(for filter: VisualFilter) -> Set<ItemID> {
+            guard isVisualIntelligenceAvailable, !filter.isEmpty else { return [] }
+            return Set(visualMetadataByID.compactMap { id, meta in filter.matches(meta) ? id : nil })
+        }
+
+        func availableSceneLabels(limit: Int) -> [(label: String, count: Int)] {
+            guard isVisualIntelligenceAvailable, limit > 0 else { return [] }
+            var counts: [String: Int] = [:]
+            for meta in visualMetadataByID.values {
+                for label in Set(meta.sceneLabels) { counts[label, default: 0] += 1 }
+            }
+            return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                .prefix(limit)
+                .map { (label: $0.key, count: $0.value) }
         }
     }
 
@@ -657,5 +680,91 @@ import Testing
         history.deleteSmartSearch(id: snapshotsOnly.id)
         #expect(history.section == .all)
         #expect(temporary.settings.read().savedSmartSearches.count == 3)
+    }
+
+    @Test func visualIntelligenceFiltersHistoryInspectorAndResetsOnStoreSwitch() async throws {
+        let temporary = try TemporaryStore()
+        let secondStore = try TemporaryStore()
+        let like = reactions[0]
+
+        let blueLandscape = try temporary.store.save(
+            Capture(content: .image(try pngData(width: 200, height: 100, color: .systemBlue), typeIdentifier: "public.png"), title: "Ocean Horizon"),
+            reaction: like, method: .drop, date: start
+        )
+        let redPortrait = try temporary.store.save(
+            Capture(content: .image(try pngData(width: 100, height: 200, color: .systemRed), typeIdentifier: "public.png"), title: "Studio Portrait"),
+            reaction: like, method: .drop, date: start.addingTimeInterval(60)
+        )
+
+        let visualMeta: [ItemID: VisualMetadata] = [
+            blueLandscape.id: VisualMetadata(
+                pixelWidth: 2560, pixelHeight: 1440,
+                dominantColors: [try #require(ColorSwatch.fromHex("#2563EB", coverage: 0.8))],
+                sceneLabels: ["ocean", "sky"]
+            ),
+            redPortrait.id: VisualMetadata(
+                pixelWidth: 900, pixelHeight: 1600,
+                dominantColors: [try #require(ColorSwatch.fromHex("#DC2626", coverage: 0.85))],
+                sceneLabels: ["portrait", "studio"]
+            ),
+        ]
+
+        let semanticV2 = StubSemantic(
+            isAvailable: true,
+            isVisualIntelligenceAvailable: true,
+            visualMetadataByID: visualMeta
+        )
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            semantic: semanticV2,
+            smartSearches: StubSmartSearchProvider(isAvailable: true)
+        )
+
+        #expect(history.isVisualIntelligenceAvailable)
+        #expect(history.visibleItems.count == 2)
+
+        // Color + aspect filtering narrows History cleanly.
+        history.visualFilter = VisualFilter(targetColorHex: "#3B82F6", aspectRatio: .landscape)
+        #expect(history.hasActiveVisualFilter)
+        #expect(history.visibleItems.map(\.id) == [blueLandscape.id])
+
+        // Inspector off-main loader returns metadata and scene counts accurately.
+        let loadedMeta = await history.loadVisualMetadata(for: blueLandscape.id)
+        #expect(loadedMeta?.pixelWidth == 2560)
+        #expect(loadedMeta?.dominantColors.first?.hex == "#2563EB")
+        let scenes = await history.loadAvailableSceneLabels(limit: 10)
+        #expect(scenes.map { $0.label }.contains("ocean"))
+
+        // Revealing a filtered-out item clears visualFilter automatically so selection succeeds.
+        history.revealItem(redPortrait.id)
+        #expect(history.visualFilter.isEmpty)
+        #expect(history.selection == [redPortrait.id])
+
+        // Render HistoryWindow with Inspector + active visual filter bar without crashing.
+        history.visualFilter = VisualFilter(targetColorHex: "#DC2626", sceneLabel: "studio")
+        history.isInspecting = true
+        let window = HistoryWindow(history: history)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 960, height: 560))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(160))
+        let rendered = try render(window, named: "history-visual-intelligence")
+        #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
+
+        // Switching stores clears active visual filters cleanly.
+        history.setStore(secondStore.store)
+        #expect(history.visualFilter.isEmpty)
+
+        // v1 / open-source builds keep visual intelligence gated off cleanly.
+        let historyV1 = History(
+            store: temporary.store,
+            catalog: catalog,
+            semantic: StubSemantic(isAvailable: true, isVisualIntelligenceAvailable: false, visualMetadataByID: visualMeta)
+        )
+        #expect(!historyV1.isVisualIntelligenceAvailable)
+        #expect(await historyV1.loadVisualMetadata(for: blueLandscape.id) == nil)
+        #expect((await historyV1.loadAvailableSceneLabels(limit: 10)).isEmpty)
     }
 }

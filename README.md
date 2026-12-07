@@ -122,7 +122,7 @@ On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Conte
 # Stream all items newest-first as JSON Lines (id, file, reaction, kind, provenance, URLs, text, fileSize):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" export > items.jsonl
 
-# Search saved items (lexical + OCR/link text when indexed; add --semantic in Pro; --jsonl default or --markdown):
+# Search saved items (lexical + OCR/link text when indexed; add --semantic in Pro, or --color/--scene/--aspect/--min-width/--min-height in Pro v2; --jsonl default or --markdown):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" search "shader" --reaction Love --limit 20 --markdown
 
 # Pro CLI helpers (related items, indexed OCR text, incremental Obsidian/Markdown vault export):
