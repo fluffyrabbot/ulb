@@ -161,6 +161,9 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
   assert.match(proSection, /free forever/i);
   assert.match(proSection, /Vision OCR/);
   assert.match(proSection, /Markdown &amp; Obsidian export/);
+  assert.match(proSection, /export-markdown/);
+  assert.match(proSection, /Scroll Rescue/);
+  assert.match(proSection, /Account Backfill/);
   assert.match(proSection, /Off by default/i);
   assert.match(proSection, /data-release-link="checkoutAddress"/);
   assert.match(proSection, /data-release-note="checkoutAddress"/);
@@ -173,6 +176,8 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
   assert.match(privacySection, /Control-Shift-L/);
   assert.match(privacySection, /revokes that host permission/i);
   assert.match(privacySection, /Discord channel or thread webhook/i);
+  assert.match(privacySection, /Account Backfill API tokens/i);
+  assert.match(privacySection, /Scroll Rescue/);
   assert.match(privacySection, /macOS login keychain/i);
   assert.doesNotMatch(privacySection, /nothing else leaves your Mac/i);
 
