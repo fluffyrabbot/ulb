@@ -15,6 +15,7 @@ struct Preferences {
     static let historyItemSizeKey = "HistoryItemSize"
     static let historySortColumnKey = "HistorySortColumn"
     static let historySortAscendingKey = "HistorySortAscending"
+    static let historySearchRankingKey = "HistorySearchRanking"
     static let hasAnsweredRecordingNoticeKey = "HasAnsweredRecordingNotice"
     static let hasShownGettingStartedKey = "HasShownGettingStarted"
     static let isButtonVisibleKey = "IsButtonVisible"
@@ -73,6 +74,12 @@ struct Preferences {
             defaults.set(newValue.column.rawValue, forKey: Self.historySortColumnKey)
             defaults.set(newValue.isAscending, forKey: Self.historySortAscendingKey)
         }
+    }
+
+    /// How search matches are ordered in History: newest first unless the person chose Best Matches.
+    var historySearchRanking: QueryRanking {
+        get { defaults.string(forKey: Self.historySearchRankingKey).flatMap(QueryRanking.init(rawValue:)) ?? .newestFirst }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.historySearchRankingKey) }
     }
 
     /// Whether the person has answered the notice that says reactions given on sites

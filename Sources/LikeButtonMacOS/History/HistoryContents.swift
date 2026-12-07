@@ -15,9 +15,10 @@ final class HistoryContents {
     private(set) var index: HistoryIndex = .empty
     private(set) var generation = 0
     private(set) var pdfItemCount = 0
-    /// The sizes and modification dates of items' files read in the latest store snapshot.
+    /// The sizes, modification dates, and cloud-evicted status read in the latest store snapshot.
     @ObservationIgnored private(set) var fileSizes: [Item.ID: Int] = [:]
     @ObservationIgnored private(set) var modificationDates: [Item.ID: Date] = [:]
+    @ObservationIgnored private(set) var datalessItems: Set<Item.ID> = []
 
     init(store: ItemStore, catalog: ReactionCatalog) {
         self.store = store
@@ -53,6 +54,7 @@ final class HistoryContents {
         generation &+= 1
         fileSizes = snapshot.fileSizes
         modificationDates = snapshot.modificationDates
+        datalessItems = snapshot.datalessItems
     }
 
     func applying(
@@ -64,6 +66,7 @@ final class HistoryContents {
         for id in removedIDs {
             fileSizes.removeValue(forKey: id)
             modificationDates.removeValue(forKey: id)
+            datalessItems.remove(id)
         }
         for (id, size) in addedFileSizes {
             fileSizes[id] = size
@@ -96,6 +99,10 @@ final class HistoryContents {
 
     func modificationDate(of item: Item) -> Date? {
         modificationDates[item.id]
+    }
+
+    func isDataless(_ item: Item) -> Bool {
+        datalessItems.contains(item.id)
     }
 
     func openableURL(of item: Item) -> URL {

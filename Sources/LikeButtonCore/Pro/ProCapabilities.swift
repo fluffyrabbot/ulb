@@ -44,6 +44,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
     public var pendingOCRCount: Int
     public var linkIndexedCount: Int
     public var pendingLinkCount: Int
+    /// Monotonic counter incremented when semantic embeddings or perceptual hashes update.
+    public var semanticRevision: Int
 
     public static let idle = StoreIndexStatus()
 
@@ -53,7 +55,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
         ocrIndexedCount: Int = 0,
         pendingOCRCount: Int = 0,
         linkIndexedCount: Int = 0,
-        pendingLinkCount: Int = 0
+        pendingLinkCount: Int = 0,
+        semanticRevision: Int = 0
     ) {
         self.isIndexing = isIndexing
         self.catalogItemCount = catalogItemCount
@@ -61,6 +64,7 @@ public struct StoreIndexStatus: Sendable, Equatable {
         self.pendingOCRCount = pendingOCRCount
         self.linkIndexedCount = linkIndexedCount
         self.pendingLinkCount = pendingLinkCount
+        self.semanticRevision = semanticRevision
     }
 }
 

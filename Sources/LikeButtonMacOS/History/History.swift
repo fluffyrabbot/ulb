@@ -77,12 +77,37 @@ final class History {
 
     /// The part of the history the window shows.
     var section: HistorySection = .all {
-        didSet { if section != oldValue { selectionState.clear(); queryOutput = .empty; refreshQuery() } }
+        didSet {
+            if section != oldValue {
+                if !isApplyingProgrammaticReveal { pendingRevealItemID = nil }
+                selectionState.clear()
+                if !isReviewing { queryOutput = .empty }
+                refreshQuery()
+            }
+        }
     }
     /// Words every shown item must contain, in its name, titles, addresses or text.
-    var searchText = "" { didSet { if searchText != oldValue { refreshQuery() } } }
+    var searchText = "" {
+        didSet {
+            if searchText != oldValue {
+                if !isApplyingProgrammaticReveal { pendingRevealItemID = nil }
+                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    listSortOverridesRelevance = false
+                }
+                refreshQuery()
+            }
+        }
+    }
     /// How search matches are ordered when `searchText` is non-empty.
-    var searchRanking: QueryRanking = .newestFirst { didSet { if searchRanking != oldValue { refreshQuery() } } }
+    var searchRanking: QueryRanking {
+        didSet {
+            if searchRanking != oldValue {
+                if searchRanking == .relevance { listSortOverridesRelevance = false }
+                preferences?.historySearchRanking = searchRanking
+                refreshQuery()
+            }
+        }
+    }
     /// What the shown items are gathered by, in the grid. It is kept for the next launch.
     var grouping: HistoryGrouping {
         didSet { if grouping != oldValue { preferences?.historyGrouping = grouping; refreshQuery() } }
@@ -97,8 +122,17 @@ final class History {
     }
     /// The order of the list. It is kept for the next launch.
     var sort: HistorySort {
-        didSet { if sort != oldValue { preferences?.historySort = sort; refreshQuery() } }
+        didSet {
+            if sort != oldValue {
+                if searchRanking == .relevance { listSortOverridesRelevance = true }
+                preferences?.historySort = sort
+                refreshQuery()
+            }
+        }
     }
+    /// Transient override when a List column sort is explicitly applied while `searchRanking == .relevance`.
+    @ObservationIgnored private var listSortOverridesRelevance = false
+    @ObservationIgnored private var isApplyingProgrammaticReveal = false
 
     private var selectionState = HistorySelection()
     /// The identifiers of the selected items.
@@ -150,8 +184,56 @@ final class History {
     @ObservationIgnored let indexing: any StoreIndexing
     @ObservationIgnored let markdownExport: any MarkdownExporting
     @ObservationIgnored let webhooks: DiscordWebhookController?
+    /// Active modal sheet shown over History, unified to avoid dual-sheet collisions.
+    enum ActiveSheet: Identifiable {
+        case discord(DiscordSendRequest)
+        case duplicates(DuplicateComparisonRequest)
+
+        var id: UUID {
+            switch self {
+            case .discord(let request): request.id
+            case .duplicates(let request): request.id
+            }
+        }
+    }
+
+    var activeSheet: ActiveSheet?
+
     /// Active outbound Discord send preview sheet, when triggered from History or Review.
-    var pendingDiscordSend: DiscordSendRequest?
+    var pendingDiscordSend: DiscordSendRequest? {
+        get {
+            if case .discord(let request) = activeSheet { return request }
+            return nil
+        }
+        set {
+            if let newValue {
+                activeSheet = .discord(newValue)
+            } else if case .discord = activeSheet {
+                activeSheet = nil
+            }
+        }
+    }
+    /// Active near-duplicate comparison sheet, scoped to the current store session.
+    var pendingDuplicateComparison: DuplicateComparisonRequest? {
+        get {
+            if case .duplicates(let request) = activeSheet { return request }
+            return nil
+        }
+        set {
+            if let newValue {
+                activeSheet = .duplicates(newValue)
+            } else if case .duplicates = activeSheet {
+                activeSheet = nil
+            }
+        }
+    }
+    /// Whether the trailing item Inspector panel is open.
+    var isInspecting = false
+    /// Optional section identifier to scroll the Inspector to (for example, `"inspector-related-items"`).
+    var inspectorScrollTarget: String?
+    /// Item identifier queued to scroll into view after a programmatic reveal (e.g. clicking a related item).
+    var revealedItemID: Item.ID?
+    @ObservationIgnored private var pendingRevealItemID: Item.ID?
     private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     private(set) var enrichmentGeneration = 0
@@ -193,6 +275,7 @@ final class History {
         layout = preferences?.historyLayout ?? .grid
         itemSize = preferences?.historyItemSize ?? .standard
         sort = preferences?.historySort ?? .newestFirst
+        searchRanking = preferences?.historySearchRanking ?? .newestFirst
         if let snapshot {
             apply(snapshot)
         } else {
@@ -258,6 +341,7 @@ final class History {
     private func handleIndexStatusChange(_ newStatus: StoreIndexStatus) {
         let indexedCountsChanged = newStatus.ocrIndexedCount != indexStatus.ocrIndexedCount
             || newStatus.linkIndexedCount != indexStatus.linkIndexedCount
+            || newStatus.semanticRevision != indexStatus.semanticRevision
         if newStatus != indexStatus {
             indexStatus = newStatus
         }
@@ -320,7 +404,11 @@ final class History {
         userMutationTask = nil
         mutationRevision = 0
         isMutating = false
-        pendingDiscordSend = nil
+        activeSheet = nil
+        pendingRevealItemID = nil
+        revealedItemID = nil
+        inspectorScrollTarget = nil
+        isInspecting = false
         queryOutput = .empty
         lifecycle.withLock { state in
             state.storeLoadTask?.cancel()
@@ -428,6 +516,37 @@ final class History {
     }
     var visibleIndexByID: [Item.ID: Int] { renderedQuery.indexByID }
     var hasVisibleProducts: Bool { renderedQuery.hasProducts }
+    var isOrderedByRelevance: Bool { renderedQuery.isOrderedByRelevance }
+    var isSemanticSearchAvailable: Bool { semantic.isAvailable }
+
+    /// Match reasons and centered snippets for a visible item under the active search query.
+    func searchMatch(for itemID: Item.ID) -> SearchMatchDetail? {
+        renderedQuery.matchesByID[itemID]
+    }
+
+    /// Whether the item's file is currently cloud-evicted (`SF_DATALESS`) in the latest snapshot.
+    func isDataless(_ item: Item) -> Bool {
+        contents.isDataless(item)
+    }
+
+    /// The item currently displayed by the Inspector panel.
+    var inspectedItem: Item? {
+        isReviewing ? (reviewedFile ?? reviewedItem) : selectedItems.first
+    }
+
+    /// Updates search ordering without overwriting the person's saved List column sort.
+    func chooseSearchRanking(_ ranking: QueryRanking) {
+        listSortOverridesRelevance = false
+        if searchRanking == ranking {
+            refreshQuery()
+        } else {
+            searchRanking = ranking
+        }
+    }
+
+    var hasActiveSearchWords: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var renderedQuery: HistoryQuery.Output {
         // Read query dependencies even for standalone History instances.
@@ -441,7 +560,8 @@ final class History {
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
             section: section, searchText: searchText, searchRanking: searchRanking, layout: layout,
-            grouping: grouping, sort: sort, enrichmentGeneration: enrichmentGeneration
+            grouping: grouping, sort: sort, listSortOverridesRelevance: listSortOverridesRelevance,
+            enrichmentGeneration: enrichmentGeneration
         )
     }
 
@@ -459,7 +579,12 @@ final class History {
             else { return }
             self.queryOutput = result
             self.isQueryPending = false
-            if self.isReviewing, self.selection.isEmpty { self.selectReviewedItem() }
+            if let pendingReveal = self.pendingRevealItemID {
+                self.pendingRevealItemID = nil
+                self.applyRevealSelection(for: pendingReveal, in: result)
+            } else if self.isReviewing, self.selection.isEmpty {
+                self.selectReviewedItem()
+            }
         }
     }
 
@@ -498,6 +623,16 @@ final class History {
 
     /// Sorts the list by a column, as a click on its heading does.
     func sort(by column: HistoryColumn) {
+        if layout == .list, isOrderedByRelevance {
+            listSortOverridesRelevance = false
+            searchRanking = .newestFirst
+            if column == .date {
+                sort = .newestFirst
+            } else {
+                sort = sort.choosing(column)
+            }
+            return
+        }
         sort = sort.choosing(column)
     }
 
@@ -523,6 +658,7 @@ final class History {
     /// Selects an item as a click does: alone; added or removed with Command; or the
     /// run from the anchor to it with Shift.
     func select(_ identifier: Item.ID, toggling: Bool = false, extending: Bool = false) {
+        if !isApplyingProgrammaticReveal { pendingRevealItemID = nil }
         selectionState.select(identifier, in: visibleItemIDs, indexByID: visibleIndexByID, toggling: toggling, extending: extending)
     }
 
@@ -787,6 +923,183 @@ final class History {
         var seen: Set<ItemID> = [itemID]
         return clusters.lazy.filter { $0.contains(itemID) }.joined().filter {
             itemsByID[$0] != nil && seen.insert($0).inserted
+        }
+    }
+
+    /// Resolves related items off the main actor so SQLite/vector scoring never blocks UI updates.
+    func loadRelatedItems(for itemID: ItemID, limit: Int = 12) async -> [ResolvedRelatedItem] {
+        guard semantic.isAvailable, limit > 0 else { return [] }
+        let scorer = semantic
+        let targetSession = sessionID
+        let matches = await Task.detached(priority: .userInitiated) {
+            scorer.relatedItems(to: itemID, limit: limit)
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return [] }
+        return resolveRelatedMatches(matches, excluding: itemID)
+    }
+
+    private func resolveRelatedMatches(_ matches: [RelatedItemMatch], excluding anchorID: ItemID) -> [ResolvedRelatedItem] {
+        let itemsByID = index.itemsByID
+        var seen: Set<ItemID> = [anchorID]
+        var resolved: [ResolvedRelatedItem] = []
+        resolved.reserveCapacity(matches.count)
+        for match in matches {
+            guard seen.insert(match.itemID).inserted, let item = itemsByID[match.itemID] else { continue }
+            resolved.append(ResolvedRelatedItem(item: item, score: match.score, reason: match.reason))
+        }
+        return resolved
+    }
+
+    /// Loads OCR and extracted link text for an item off the main actor.
+    func loadEnrichment(for itemID: ItemID) async -> ItemEnrichmentDetail {
+        let reader = enrichment
+        let targetSession = sessionID
+        let detail = await Task.detached(priority: .userInitiated) {
+            let ocr = reader.ocrText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let link = reader.linkText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ItemEnrichmentDetail(
+                ocrText: ocr?.isEmpty == false ? ocr : nil,
+                linkText: link?.isEmpty == false ? link : nil
+            )
+        }.value
+        guard !Task.isCancelled, sessionID == targetSession else { return .empty }
+        return detail
+    }
+
+    /// Selects and scrolls to an item anywhere in the current store, mapping stack members to
+    /// their cover cell and routing unlisted external records to their site reaction folder.
+    func revealItem(_ itemID: Item.ID) {
+        guard let target = index.itemsByID[itemID] else { return }
+        let current = renderedQuery
+        if applyRevealSelection(for: itemID, in: current) {
+            pendingRevealItemID = nil
+            return
+        }
+        let isListedInAll = index.listedItems.contains { $0.id == itemID }
+        let targetSection: HistorySection = isListedInAll ? .all : .reaction(target.reactionIdentifier)
+        let needsSearchClear = !searchText.isEmpty
+        let needsSectionChange = section != targetSection
+        guard needsSearchClear || needsSectionChange else {
+            pendingRevealItemID = nil
+            return
+        }
+        isApplyingProgrammaticReveal = true
+        pendingRevealItemID = itemID
+        if needsSearchClear { searchText = "" }
+        if needsSectionChange { section = targetSection }
+        isApplyingProgrammaticReveal = false
+        if standaloneQuery != nil {
+            pendingRevealItemID = nil
+            _ = applyRevealSelection(for: itemID, in: renderedQuery)
+        }
+    }
+
+    @discardableResult
+    private func applyRevealSelection(for itemID: Item.ID, in output: HistoryQuery.Output) -> Bool {
+        let coverID: Item.ID
+        if output.indexByID[itemID] != nil {
+            coverID = itemID
+        } else if let mappedCover = output.coverByMemberID[itemID], output.indexByID[mappedCover] != nil {
+            coverID = mappedCover
+        } else {
+            return false
+        }
+        let wasProgrammatic = isApplyingProgrammaticReveal
+        isApplyingProgrammaticReveal = true
+        select(coverID)
+        isApplyingProgrammaticReveal = wasProgrammatic
+        if isReviewing, let stack = output.stacksByCoverID[coverID],
+           let memberIndex = stack.items.firstIndex(where: { $0.id == itemID }) {
+            reviewedFilePlace = (coverID, memberIndex)
+        }
+        revealedItemID = coverID
+        return true
+    }
+
+    /// Opens the side-by-side near-duplicate comparison sheet for `item` and its cluster.
+    @discardableResult
+    func beginDuplicateComparison(for item: Item) -> Bool {
+        let duplicateIDs = nearDuplicateItemIDs(for: item.id)
+        guard !duplicateIDs.isEmpty else { return false }
+        let clusterIDs = [item.id] + duplicateIDs
+        pendingDuplicateComparison = DuplicateComparisonRequest(
+            sessionID: sessionID,
+            anchorID: item.id,
+            clusterIDs: clusterIDs
+        )
+        return true
+    }
+
+    /// Runs a serialized mutation on the user mutation queue and awaits its completion/error.
+    func runSerializedMutation<Value: Sendable>(
+        sessionID expectedSessionID: UUID? = nil,
+        _ work: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+        let targetSession = expectedSessionID ?? sessionID
+        let previous = userMutationTask
+        let task = Task<Value, any Error> { @MainActor in
+            await previous?.value
+            try Task.checkCancellation()
+            guard self.sessionID == targetSession else { throw CancellationError() }
+            let value = try await work()
+            if self.sessionID == targetSession { self.desktop.reloadQuickLook() }
+            return value
+        }
+        userMutationTask = Task { _ = try? await task.value }
+        return try await task.value
+    }
+
+    /// Keeps `keeperID` (plus any other non-trashed copies) and moves `trashIDs` to the Trash
+    /// through the serialized user mutation queue (undoable via Command-Z).
+    func keepDuplicateAndTrashOthers(
+        keeping keeperID: Item.ID,
+        trashing trashIDs: [Item.ID],
+        sessionID expectedSessionID: UUID? = nil
+    ) async throws {
+        try await runSerializedMutation(sessionID: expectedSessionID) {
+            let itemsByID = self.index.itemsByID
+            guard itemsByID[keeperID] != nil else { return }
+            let protectedIDs: Set<Item.ID> = [keeperID]
+            var seen = protectedIDs
+            let directTargets = trashIDs.compactMap { id -> Item? in
+                guard seen.insert(id).inserted else { return nil }
+                return itemsByID[id]
+            }
+            guard !directTargets.isEmpty else { return }
+            let trashSet = Set(directTargets.map(\.id))
+            let expanded = self.stackedItems(of: directTargets).filter { item in
+                item.id != keeperID && (trashSet.contains(item.id) || !self.isRecord(item))
+            }
+            var dedupedSeen: Set<Item.ID> = [keeperID]
+            let finalTargets = expanded.filter { dedupedSeen.insert($0.id).inserted }
+            guard !finalTargets.isEmpty else { return }
+            try await self.performMutation(finalTargets.map { .trash($0) })
+        }
+    }
+
+    /// Runs cluster-scoped copy-on-write storage sharing on the serialized mutation queue.
+    func shareDuplicateStorage(
+        of items: [Item],
+        sessionID expectedSessionID: UUID? = nil
+    ) async throws -> StorageSharingReport {
+        try await runSerializedMutation(sessionID: expectedSessionID) {
+            guard !self.isMutating else { throw MutationInProgress() }
+            self.isMutating = true
+            self.mutationRevision &+= 1
+            let activeStore = self.store
+            let currentSession = self.sessionID
+            defer {
+                if self.sessionID == currentSession {
+                    self.isMutating = false
+                }
+            }
+            let report = try await Task.detached(priority: .userInitiated) {
+                try activeStore.shareStorage(of: items)
+            }.value
+            if self.sessionID == currentSession, report.sharedFileCount > 0 {
+                self.reload()
+            }
+            return report
         }
     }
 

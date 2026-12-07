@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: MIT
+
+import AppKit
+import Foundation
+import LikeButtonCore
+import LikeButtonHost
+import SwiftUI
+import Testing
+@testable import LikeButtonMacOS
+
+@MainActor
+@Suite struct HistoryProRecallTests {
+    private let reactions = Reaction.standard
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private struct StubEnrichment: EnrichmentReading {
+        var ocrByID: [ItemID: String] = [:]
+        var linkByID: [ItemID: String] = [:]
+
+        func ocrText(for itemID: ItemID) -> String? { ocrByID[itemID] }
+        func linkText(for itemID: ItemID) -> String? { linkByID[itemID] }
+
+        func matchingItemIDs(forWords words: [String]) -> Set<ItemID> {
+            matchingItemIDs(forWords: words, stage: .ocr)
+        }
+
+        func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
+            let folded = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
+            let map = stage == .ocr ? ocrByID : linkByID
+            return Set(map.compactMap { id, text in
+                let foldedText = SearchTextFolding.fold(text)
+                return folded.allSatisfy { foldedText.contains($0) } ? id : nil
+            })
+        }
+    }
+
+    private struct StubSemantic: SemanticScoring {
+        var isAvailable = true
+        var scoresByQuery: [String: [SemanticScore]] = [:]
+        var relatedByID: [ItemID: [RelatedItemMatch]] = [:]
+        var clusters: [[ItemID]] = []
+
+        func semanticScores(for query: String, limit: Int) -> [SemanticScore] {
+            Array((scoresByQuery[query.lowercased()] ?? []).prefix(limit))
+        }
+
+        func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch] {
+            Array((relatedByID[itemID] ?? []).prefix(limit))
+        }
+
+        func nearDuplicateClusters(maximumDistance: Int) -> [[ItemID]] {
+            clusters
+        }
+    }
+
+    private func pngData(width: Int, height: Int, color: NSColor = .systemBlue) throws -> Data {
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        color.setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return try #require(rep.representation(using: .png, properties: [:]))
+    }
+
+    @Test func searchMatchDetailSurfacesOCRLinkSemanticSanitizesBidiAndMergesStacks() {
+        let titleOnly = SearchMatchDetail(matchedFields: [.title])
+        #expect(titleOnly.primaryBadge == nil)
+        #expect(titleOnly.primarySnippet == nil)
+        #expect(!titleOnly.hasPresentation)
+
+        let ocrHit = SearchMatchDetail(
+            matchedFields: [.title, .ocr],
+            snippets: [.ocr: "Receipt\u{202E}\n  Total\u{0007}   $42.00  "]
+        )
+        #expect(ocrHit.primaryBadge?.field == .ocr)
+        #expect(ocrHit.primaryBadge?.label == "Image text")
+        #expect(ocrHit.primarySnippet == "Receipt Total $42.00")
+
+        let linkHit = SearchMatchDetail(
+            matchedFields: [.linkText],
+            snippets: [.linkText: "Structured concurrency in Swift actors"]
+        )
+        #expect(linkHit.primaryBadge?.field == .linkText)
+        #expect(linkHit.primaryBadge?.label == "Linked page")
+        #expect(linkHit.primarySnippet == "Structured concurrency in Swift actors")
+
+        let semanticOnly = SearchMatchDetail(matchedFields: [.semantic], relevanceScore: 0.78)
+        #expect(semanticOnly.primaryBadge?.field == .semantic)
+        #expect(semanticOnly.primaryBadge?.label == "Related")
+        #expect(semanticOnly.primarySnippet == nil)
+
+        let merged = titleOnly.merged(with: ocrHit)
+        #expect(merged.primaryBadge?.field == .ocr)
+        #expect(merged.primarySnippet == "Receipt Total $42.00")
+    }
+
+    @Test func historyQueryPreservesSavedListSortAcrossBestMatchesAndTurnsRelevanceOffOnColumnClick() throws {
+        let temporary = try TemporaryStore()
+        let photoURL = temporary.directory.appending(path: "invoice.png")
+        try pngData(width: 60, height: 60).write(to: photoURL)
+
+        let imageItem = try temporary.store.save(
+            Capture(content: .file(photoURL), title: "Scan"),
+            reaction: reactions[0], method: .drop, date: start
+        )
+        let linkItem = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://swift.org/docs")!), title: "Swift Docs"),
+            reaction: reactions[0], method: .drop, date: start.addingTimeInterval(60)
+        )
+        let semanticItem = try temporary.store.save(
+            Capture(content: .text("Actor isolation patterns"), title: "Concurrency Note"),
+            reaction: reactions[1], method: .clipboard, date: start.addingTimeInterval(120)
+        )
+
+        let enrichment = StubEnrichment(
+            ocrByID: [imageItem.id: "Order summary: ceramic teapot"],
+            linkByID: [linkItem.id: "Guide to brewing with a ceramic teapot at home"]
+        )
+        let semantic = StubSemantic(
+            scoresByQuery: ["teapot": [
+                SemanticScore(itemID: linkItem.id, similarity: 0.95),
+                SemanticScore(itemID: semanticItem.id, similarity: 0.72),
+            ]]
+        )
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog, enrichment: enrichment, semantic: semantic)
+
+        history.layout = .list
+        history.sort(by: .size)
+        let savedSizeSort = history.sort
+        history.searchText = "teapot"
+        #expect(!history.isOrderedByRelevance)
+        #expect(history.searchMatch(for: imageItem.id)?.primaryBadge?.field == .ocr)
+        #expect(history.searchMatch(for: imageItem.id)?.primarySnippet?.contains("ceramic teapot") == true)
+        #expect(history.searchMatch(for: linkItem.id)?.primaryBadge?.field == .linkText)
+
+        // Switching to Best Matches orders List by relevance WITHOUT overwriting saved Size sort.
+        history.chooseSearchRanking(.relevance)
+        #expect(history.isOrderedByRelevance)
+        #expect(history.sort == savedSizeSort)
+        #expect(history.visibleItems.contains(where: { $0.id == semanticItem.id }))
+        #expect(history.searchMatch(for: semanticItem.id)?.primaryBadge?.field == .semantic)
+        #expect(history.visibleItems.first?.id == linkItem.id)
+
+        // Clearing search immediately restores the user's saved Size sort.
+        history.searchText = ""
+        #expect(!history.hasActiveSearchWords)
+        #expect(!history.isOrderedByRelevance)
+        #expect(history.sort == savedSizeSort)
+
+        // Whitespace-only query does not trigger search bar or relevance ordering.
+        history.searchText = "   "
+        #expect(!history.hasActiveSearchWords)
+        #expect(!history.isOrderedByRelevance)
+
+        // Clicking any column header during Best Matches turns relevance off cleanly.
+        history.searchText = "teapot"
+        history.chooseSearchRanking(.relevance)
+        #expect(history.isOrderedByRelevance)
+        history.sort(by: .title)
+        #expect(history.searchRanking == .newestFirst)
+        #expect(!history.isOrderedByRelevance)
+        #expect(history.sort.column == .title)
+    }
+
+    @Test func searchRankingPersistsInPreferences() throws {
+        let temporary = try TemporaryStore()
+        let (preferences, cleanup) = try temporaryPreferences()
+        defer { cleanup() }
+
+        let first = History(store: temporary.store, preferences: preferences)
+        #expect(first.searchRanking == .newestFirst)
+        first.chooseSearchRanking(.relevance)
+        #expect(preferences.historySearchRanking == .relevance)
+
+        let second = History(store: temporary.store, preferences: preferences)
+        #expect(second.searchRanking == .relevance)
+    }
+
+    @Test func revealItemHandlesAsyncWorkerStackMembersAndUnlistedExternalRecords() async throws {
+        let temporary = try TemporaryStore()
+        let externalURL = URL(string: "https://x.com/NASA/status/41")!
+        let externalSubject = ExternalReaction.Subject(address: externalURL, key: "41")
+        let externalRecord = try #require(
+            try temporary.store.record(.likeOnX, givenTo: externalSubject, title: "NASA Record", date: start).first
+        )
+        // Filing an external record copies it to a button reaction and removes the original record from `.all`.
+        _ = try temporary.store.copy(externalRecord, to: reactions[0].id)
+
+        let sharedURL = URL(string: "https://x.com/NASA/status/42")!
+        let stackedNewer = try temporary.store.save(
+            Capture(content: .link(sharedURL), title: "NASA Launch"),
+            reaction: reactions[0], method: .browserExtension, date: start.addingTimeInterval(60)
+        )
+        let stackedOlder = try temporary.store.save(
+            Capture(content: .link(sharedURL), title: "NASA Launch"),
+            reaction: reactions[1], method: .browserExtension, date: start.addingTimeInterval(30)
+        )
+        let otherItem = try temporary.store.save(
+            Capture(content: .text("Unrelated note"), title: "Gamma"),
+            reaction: reactions[2], method: .clipboard, date: start.addingTimeInterval(120)
+        )
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        // Explicit sessionID exercises the live async HistoryQueryWorker path.
+        let history = History(store: temporary.store, catalog: catalog, sessionID: UUID())
+        await history.waitForQuery()
+
+        // 1. Non-cover stack member maps to its visible stack cover without wiping filters.
+        history.revealItem(stackedOlder.id)
+        await history.waitForQuery()
+        #expect(history.selection == [stackedNewer.id])
+        #expect(history.revealedItemID == stackedNewer.id)
+
+        // 2. Unlisted filed external record routes to its external reaction section instead of stranding in `.all`.
+        #expect(!history.items(in: .all).contains(where: { $0.id == externalRecord.id }))
+        history.revealItem(externalRecord.id)
+        await history.waitForQuery()
+        #expect(history.section == .reaction(externalRecord.reactionIdentifier))
+        #expect(history.selection == [externalRecord.id])
+
+        // 3. Item in another section widens filters and resolves asynchronously.
+        history.searchText = "NASA"
+        await history.waitForQuery()
+        history.revealItem(otherItem.id)
+        await history.waitForQuery()
+        #expect(history.section == .all)
+        #expect(history.searchText.isEmpty)
+        #expect(history.selection == [otherItem.id])
+    }
+
+    @Test func nearDuplicateScopeDefaultsProtectSiteRecordsOtherReactionsAndCloudFiles() async throws {
+        let temporary = try TemporaryStore()
+        let smallURL = temporary.directory.appending(path: "small.png")
+        let largeURL = temporary.directory.appending(path: "large.png")
+        try pngData(width: 40, height: 40, color: .systemRed).write(to: smallURL)
+        try pngData(width: 240, height: 180, color: .systemRed).write(to: largeURL)
+
+        let sameReactionSmall = try temporary.store.save(
+            Capture(content: .file(smallURL), title: "Poster Low"),
+            reaction: reactions[0], method: .drop, date: start
+        )
+        let sameReactionLarge = try temporary.store.save(
+            Capture(content: .file(largeURL), title: "Poster High"),
+            reaction: reactions[0], method: .drop, date: start.addingTimeInterval(60)
+        )
+        let otherReactionCopy = try temporary.store.save(
+            Capture(content: .file(smallURL), title: "Poster Other"),
+            reaction: reactions[1], method: .drop, date: start.addingTimeInterval(90)
+        )
+        let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/99")!, key: "99")
+        let siteRecord = try #require(
+            try temporary.store.record(.likeOnX, givenTo: post, title: "NASA Poster", date: start.addingTimeInterval(120)).first
+        )
+
+        let smallMetrics = DuplicateItemMetrics.load(
+            for: sameReactionSmall, fileURL: temporary.store.fileURL(of: sameReactionSmall),
+            knownByteCount: nil, knownDataless: false
+        )
+        let largeMetrics = DuplicateItemMetrics.load(
+            for: sameReactionLarge, fileURL: temporary.store.fileURL(of: sameReactionLarge),
+            knownByteCount: nil, knownDataless: false
+        )
+        #expect(smallMetrics.pixelWidth == 40 && smallMetrics.pixelHeight == 40)
+        #expect(largeMetrics.pixelWidth == 240 && largeMetrics.pixelHeight == 180)
+
+        // Cloud-evicted items never read dimensions from disk and are not penalized as 0px thumbnails.
+        let datalessMetrics = DuplicateItemMetrics.load(
+            for: sameReactionLarge, fileURL: temporary.store.fileURL(of: sameReactionLarge),
+            knownByteCount: nil, knownDataless: true
+        )
+        #expect(datalessMetrics.isDataless)
+        #expect(datalessMetrics.pixelArea == nil)
+
+        let cloudRecommended = NearDuplicateRecommender.recommendedKeeperID(
+            among: [sameReactionSmall, sameReactionLarge],
+            metricsByID: [sameReactionSmall.id: smallMetrics, sameReactionLarge.id: datalessMetrics],
+            isRecord: { _ in false }
+        )
+        // With dimensions/bytes unknown on one side, tie-breaker preserves the older original cleanly.
+        #expect(cloudRecommended == sameReactionSmall.id)
+
+        // Symlink named .png is rejected cleanly without hanging or following outside store.
+        let symlinkURL = temporary.directory.appending(path: "link.png")
+        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: largeURL)
+        let symlinkMetrics = DuplicateItemMetrics.load(
+            for: sameReactionLarge, fileURL: symlinkURL, knownByteCount: nil, knownDataless: false
+        )
+        #expect(symlinkMetrics.pixelWidth == nil)
+
+        let semantic = StubSemantic(clusters: [[sameReactionSmall.id, sameReactionLarge.id, otherReactionCopy.id, siteRecord.id]])
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog, semantic: semantic)
+
+        // Default trash scope ONLY includes same-reaction non-record duplicates.
+        let defaults = NearDuplicateRecommender.defaultTrashIDs(
+            keeping: sameReactionLarge,
+            among: [sameReactionSmall, sameReactionLarge, otherReactionCopy, siteRecord],
+            isRecord: history.isRecord
+        )
+        #expect(defaults == [sameReactionSmall.id])
+
+        // Session mismatch rejects silently via CancellationError without trashing anything.
+        await #expect(throws: CancellationError.self) {
+            try await history.keepDuplicateAndTrashOthers(
+                keeping: sameReactionLarge.id,
+                trashing: [sameReactionSmall.id],
+                sessionID: UUID()
+            )
+        }
+        #expect(history.items.count == 4)
+
+        // Valid session trashes ONLY the chosen copy, leaves other reaction & site record intact, and supports Command-Z undo.
+        try await history.keepDuplicateAndTrashOthers(
+            keeping: sameReactionLarge.id,
+            trashing: Array(defaults),
+            sessionID: history.sessionID
+        )
+        #expect(Set(history.items.map(\.id)) == [sameReactionLarge.id, otherReactionCopy.id, siteRecord.id])
+        #expect(history.undoTitle == "Undo Move to Trash")
+
+        try await history.undo()
+        #expect(history.items.count == 4)
+    }
+
+    @Test func clusterScopedShareStorageTouchesOnlyPassedItems() throws {
+        let temporary = try TemporaryStore()
+        let payload = Data(repeating: 0x5A, count: 64 * 1024)
+        let fileA = temporary.directory.appending(path: "a.bin")
+        let fileB = temporary.directory.appending(path: "b.bin")
+        try payload.write(to: fileA)
+        try payload.write(to: fileB)
+
+        let item1 = try temporary.store.save(Capture(content: .file(fileA)), reaction: reactions[0], method: .drop, date: start)
+        let item2 = try temporary.store.save(Capture(content: .file(fileA)), reaction: reactions[1], method: .drop, date: start.addingTimeInterval(60))
+        let unrelated1 = try temporary.store.save(Capture(content: .file(fileB)), reaction: reactions[2], method: .drop, date: start.addingTimeInterval(120))
+        let unrelated2 = try temporary.store.save(Capture(content: .file(fileB)), reaction: reactions[3], method: .drop, date: start.addingTimeInterval(180))
+
+        let report = try temporary.store.shareStorage(of: [item1, item2])
+        #expect(report.isSupported)
+        #expect(report.sharedFileCount + report.alreadySharedFileCount == 1)
+        #expect(try temporary.store.items().contains(where: { $0.id == unrelated1.id }))
+        #expect(try temporary.store.items().contains(where: { $0.id == unrelated2.id }))
+    }
+
+    @Test func storeCommandExplicitStoreDirectoryOverridesProContextStore() throws {
+        let temporary = try TemporaryStore()
+        let isolatedDir = temporary.directory.appending(path: "isolated-store", directoryHint: .isDirectory)
+        let parsed = StoreCommand.explicitStoreDirectory(in: ["Universal Like Button", "serve-mcp", "--store", isolatedDir.path(percentEncoded: false)])
+        #expect(parsed?.standardizedFileURL == isolatedDir.standardizedFileURL)
+        #expect(StoreCommand.explicitStoreDirectory(in: ["Universal Like Button", "serve-mcp"]) == nil)
+
+        let context = makeProContext(settings: temporary.settings, storeDirectoryOverride: parsed)
+        #expect(context.storeDirectory().standardizedFileURL == isolatedDir.standardizedFileURL)
+    }
+
+    @Test func readableMarkdownParserHandlesDividersIndentationBidiSanitizationAndTruncation() {
+        let sample = """
+        # Swift Concurrency\u{202E}
+
+        Structured tasks stay scoped.
+        Second line joins paragraph.
+
+        ---
+
+        ```swift
+        actor Store {}
+        ```
+
+        > Keep folders plain.
+
+        - Top bullet
+          - Nested bullet
+        1. Numbered point
+        """
+        let doc = ReadableMarkdownParser.parseDocument(sample)
+        #expect(!doc.isTruncated)
+        #expect(doc.blocks == [
+            .heading(level: 1, text: "Swift Concurrency", index: 0),
+            .paragraph(text: "Structured tasks stay scoped. Second line joins paragraph.", index: 1),
+            .divider(index: 2),
+            .code(language: "swift", text: "actor Store {}", index: 3),
+            .quote(text: "Keep folders plain.", index: 4),
+            .bullet(level: 0, text: "Top bullet", index: 5),
+            .bullet(level: 1, text: "Nested bullet", index: 6),
+            .bullet(level: 0, text: "Numbered point", index: 7),
+        ])
+
+        let oversized = String(repeating: "Paragraph line.\n\n", count: ReadableMarkdownParser.maximumBlocks + 20)
+        let truncated = ReadableMarkdownParser.parseDocument(oversized)
+        #expect(truncated.isTruncated)
+        #expect(truncated.blocks.count == ReadableMarkdownParser.maximumBlocks)
+    }
+
+    @Test func inspectorAndReviewLinkReaderRenderInWindowAndToggleWithSingleCommandIDispatch() async throws {
+        let temporary = try TemporaryStore()
+        let linkItem = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://example.com/guide")!), title: "Local-First Guide"),
+            reaction: reactions[0], method: .browserExtension, date: start
+        )
+        let enrichment = StubEnrichment(
+            linkByID: [linkItem.id: "# Local-First Guide\n\nPlain folders never lock you in.\n"]
+        )
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog, enrichment: enrichment, semantic: StubSemantic())
+        let window = HistoryWindow(history: history)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 960, height: 560))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(!history.isInspecting)
+        history.select(linkItem.id)
+        try pressKey("i", modifiers: .command, in: window)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(history.isInspecting)
+        #expect(history.inspectedItem?.id == linkItem.id)
+
+        history.beginReview()
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(history.isReviewing)
+        #expect(history.inspectedItem?.id == linkItem.id)
+
+        // Render the Review window with both offline link reader and Inspector active.
+        let rendered = try render(window, named: "review-link-reader-and-inspector")
+        #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
+
+        try pressKey("i", modifiers: .command, in: window)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!history.isInspecting)
+    }
+}

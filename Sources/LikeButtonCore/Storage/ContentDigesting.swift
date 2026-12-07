@@ -212,6 +212,81 @@ extension ItemRepository {
         }
     }
 
+    /// Makes byte-identical files strictly within `items` share storage on copy-on-write
+    /// file systems without scanning the rest of the store.
+    func shareStorage(of items: [Item]) throws -> StorageSharingReport {
+        try lock.ensureNotBeingMoved()
+        var report = StorageSharingReport()
+        guard !FileAvailability.isUbiquitous(rootDirectory) else {
+            report.isSupported = false
+            return report
+        }
+        var seen: Set<ItemID> = []
+        let candidates: [(item: Item, file: URL, byteCount: Int64)] = items.compactMap { item in
+            guard seen.insert(item.id).inserted else { return nil }
+            let file = rootDirectory.appending(path: item.id.rawValue, directoryHint: .notDirectory)
+            guard !FileAvailability.isDataless(file),
+                  let fingerprint = SnapshotEntryCache.FileFingerprint.of(file),
+                  fingerprint.fileSize > 0
+            else { return nil }
+            return (item, file, fingerprint.fileSize)
+        }
+        var bySize: [Int64: [(item: Item, file: URL)]] = [:]
+        for candidate in candidates {
+            bySize[candidate.byteCount, default: []].append((candidate.item, candidate.file))
+        }
+        return try lock.withStagingDirectory { staging in
+            for (byteCount, group) in bySize where group.count > 1 {
+                var originals: [URL] = []
+                for entry in group.sorted(by: { $0.item.id.rawValue < $1.item.id.rawValue }) {
+                    var isDuplicate = false
+                    var index = 0
+                    while index < originals.count {
+                        let original = originals[index]
+                        let outcome: StorageSharing.Outcome
+                        do {
+                            outcome = try lock.withLock {
+                                try StorageSharing.share(entry.file, with: original, staging: staging)
+                            }
+                        } catch where Self.isTransientSharingError(error) {
+                            if !FileManager.default.fileExists(atPath: original.nativePath)
+                                || FileAvailability.isDataless(original)
+                            {
+                                originals.remove(at: index)
+                                continue
+                            }
+                            isDuplicate = true
+                            break
+                        }
+                        switch outcome {
+                        case .shared:
+                            report.sharedFileCount += 1
+                            report.sharedByteCount += byteCount
+                            isDuplicate = true
+                        case .alreadyShared:
+                            report.alreadySharedFileCount += 1
+                            isDuplicate = true
+                        case .notDuplicates:
+                            index += 1
+                            continue
+                        case .unsupported:
+                            report.isSupported = false
+                            return report
+                        }
+                        break
+                    }
+                    if !isDuplicate,
+                       FileManager.default.fileExists(atPath: entry.file.nativePath),
+                       !FileAvailability.isDataless(entry.file)
+                    {
+                        originals.append(entry.file)
+                    }
+                }
+            }
+            return report
+        }
+    }
+
     private static func isTransientSharingError(_ error: any Error) -> Bool {
         if VerifiedPath.isMissingFileError(error) { return true }
         #if !os(Windows)
@@ -240,5 +315,11 @@ extension ItemStore {
     @discardableResult
     public func shareStorageOfDuplicates() throws -> StorageSharingReport {
         try itemRepository.shareStorageOfDuplicates(among: reactions())
+    }
+
+    /// Shares copy-on-write storage strictly among byte-identical files within `items`.
+    @discardableResult
+    public func shareStorage(of items: [Item]) throws -> StorageSharingReport {
+        try itemRepository.shareStorage(of: items)
     }
 }

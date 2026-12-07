@@ -285,8 +285,14 @@ struct ItemCell: View {
         .onHover { isHovered = $0 }
         // What a caption says, and what it leaves out or cuts short, is shown when the
         // pointer rests on the cell: with no caption, that is the one place it is.
-        .help(isHovered ? history.details(of: item) : "")
+        .help(isHovered ? hoverDetails : "")
         .modifier(interaction)
+    }
+
+    private var hoverDetails: String {
+        let base = history.details(of: item)
+        guard let summary = history.searchMatch(for: item.id)?.compactSummary else { return base }
+        return "\(base) · \(summary)"
     }
 
     /// The name and the caption under the preview.
@@ -304,6 +310,20 @@ struct ItemCell: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+            }
+            if let match = history.searchMatch(for: item.id), let summary = match.compactSummary {
+                HStack(spacing: 3) {
+                    if let badge = match.primaryBadge {
+                        Image(systemName: badge.symbolName)
+                            .imageScale(.small)
+                            .accessibilityHidden(true)
+                    }
+                    Text(summary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
             HStack(spacing: 4) {
                 ForEach(history.reactions(markingCellOf: item).prefix(Self.maximumReactionMarkCount)) { reaction in

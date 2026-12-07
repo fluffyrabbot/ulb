@@ -74,8 +74,23 @@ struct HistoryContent: View {
     var body: some View {
         // The grid and the review take the keyboard as one view: were each to take
         // it for itself, it would be left behind with the one that goes away.
-        ZStack {
-            if history.isReviewing { HistoryReview(history: history) } else { content }
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                ZStack {
+                    if history.isReviewing { HistoryReview(history: history) } else { content }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if history.isInspecting {
+                    Divider()
+                    ItemInspectorView(
+                        history: history,
+                        panelWidth: min(ItemInspectorView.width, max(200, (geometry.size.width * 0.42).rounded()))
+                    ) {
+                        history.isInspecting = false
+                        focus = .grid
+                    }
+                }
+            }
         }
         .focusable()
         .focusEffectDisabled()
@@ -89,6 +104,13 @@ struct HistoryContent: View {
         // A review answers the keyboard wherever it was begun or ended from: a menu
         // of the sidebar's leaves the keyboard with the sidebar.
         .onChange(of: history.isReviewing) { focus = .grid }
+        .onChange(of: history.isInspecting) { focus = .grid }
+        .onChange(of: history.revealedItemID) { _, next in
+            if let next {
+                revealedItem = next
+                history.revealedItemID = nil
+            }
+        }
         .onChange(of: history.searchText) { _, newValue in
             if newValue != searchDraft {
                 searchDebounceTask?.cancel()
@@ -111,14 +133,19 @@ struct HistoryContent: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             history.refreshQuery()
         }
-        .sheet(item: $history.pendingDiscordSend) { request in
-            if let webhooks = history.webhooks {
-                DiscordSendSheet(
-                    request: request,
-                    isCurrentSession: { history.sessionID == request.sessionID },
-                    controller: webhooks,
-                    onManageWebhooks: onEditReactions
-                )
+        .sheet(item: $history.activeSheet, onDismiss: { focus = .grid }) { sheet in
+            switch sheet {
+            case .discord(let request):
+                if let webhooks = history.webhooks {
+                    DiscordSendSheet(
+                        request: request,
+                        isCurrentSession: { history.sessionID == request.sessionID },
+                        controller: webhooks,
+                        onManageWebhooks: onEditReactions
+                    )
+                }
+            case .duplicates(let request):
+                NearDuplicateResolverSheet(request: request, history: history)
             }
         }
     }
@@ -202,6 +229,19 @@ struct HistoryContent: View {
                 }
                 .pickerStyle(.inline)
                 .disabled(history.layout == .list)
+                Picker("Search Order", selection: Binding(
+                    get: {
+                        if history.hasActiveSearchWords {
+                            return history.isOrderedByRelevance ? .relevance : .newestFirst
+                        }
+                        return history.searchRanking
+                    },
+                    set: { history.chooseSearchRanking($0) }
+                )) {
+                    Text("Newest First").tag(QueryRanking.newestFirst)
+                    Text("Best Matches").tag(QueryRanking.relevance)
+                }
+                .pickerStyle(.inline)
                 // The window answers the keys, wherever the keyboard is; the menu shows them.
                 Section("Item Size") {
                     Button("Larger") { history.itemSize = history.itemSize.larger }
@@ -223,6 +263,17 @@ struct HistoryContent: View {
                 .keyboardShortcut("r")
                 .disabled(!history.isReviewing && history.visibleItems.isEmpty)
                 .help(history.isReviewing ? "Go back to all the items (Escape)" : "Go through the items one at a time (Command-R)")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                history.isInspecting.toggle()
+                focus = .grid
+            } label: {
+                Label("Inspector", systemImage: "info.circle")
+            }
+            .help(history.isInspecting ? "Hide Inspector (Command-I)" : "Show Inspector (Command-I)")
+            .accessibilityLabel("Inspector")
+            .accessibilityValue(history.isInspecting ? "Shown" : "Hidden")
         }
     }
 
@@ -261,6 +312,10 @@ struct HistoryContent: View {
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 0) {
+            if history.hasActiveSearchWords {
+                SearchRankingBar(history: history)
+                Divider()
+            }
             mainContent
                 .overlay(alignment: .bottomTrailing) {
                     if history.layout != .grid || history.visibleItems.isEmpty,
@@ -369,6 +424,36 @@ struct HistoryContent: View {
     static func reaction(numbered characters: String, among reactions: [Reaction]) -> Reaction? {
         guard characters.count == 1, let number = Int(characters), reactions.indices.contains(number - 1) else { return nil }
         return reactions[number - 1]
+    }
+}
+
+private struct SearchRankingBar: View {
+    @Bindable var history: History
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Search order")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Picker("Search Order", selection: Binding(
+                get: { history.isOrderedByRelevance ? QueryRanking.relevance : QueryRanking.newestFirst },
+                set: { history.chooseSearchRanking($0) }
+            )) {
+                Text("Newest").tag(QueryRanking.newestFirst)
+                Text("Best Matches").tag(QueryRanking.relevance)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .accessibilityLabel("Search Order")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.bar)
+        .accessibilityIdentifier("history-search-ranking-bar")
     }
 }
 

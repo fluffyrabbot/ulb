@@ -24,6 +24,9 @@ struct HistoryReview: View {
                 Divider()
                 ReviewControls(item: item, history: history)
             }
+        } else if history.isQueryPending {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !history.searchText.isEmpty {
             ContentUnavailableView.search(text: history.searchText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -51,6 +54,10 @@ struct ReviewPreview: View {
     let item: Item
     let history: History
     @State private var loadedFullText: String?
+    @State private var loadedLinkText: String?
+    @State private var parsedLinkDocument: ParsedMarkdownDocument?
+    @State private var loadedLinkItemKey: String?
+    @State private var showsRawLinkCard = false
 
     var body: some View {
         switch item.payload {
@@ -63,17 +70,69 @@ struct ReviewPreview: View {
                 }
             }
         case .link(let url):
-            VStack(spacing: 10) {
-                Image(systemName: "link").font(.system(size: 44)).foregroundStyle(.secondary)
-                Text(url.host() ?? url.absoluteString).font(.title2.weight(.semibold))
-                Text(url.absoluteString)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
-                    .multilineTextAlignment(.center)
-                    .truncationMode(.middle)
+            let currentItemKey = "\(item.id)|\(history.sessionID)"
+            Group {
+                if loadedLinkItemKey == currentItemKey,
+                   let linkText = loadedLinkText,
+                   let document = parsedLinkDocument,
+                   !document.blocks.isEmpty,
+                   !showsRawLinkCard {
+                    ReviewLinkReaderView(
+                        url: url,
+                        document: document,
+                        onOpenLink: { history.desktop.openURL(url) },
+                        onCopyText: { HistoryActions.copyText(linkText) },
+                        onShowLinkCard: { showsRawLinkCard = true }
+                    )
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "link").font(.system(size: 44)).foregroundStyle(.secondary)
+                        Text(url.host() ?? url.absoluteString).font(.title2.weight(.semibold))
+                        Text(url.absoluteString)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(4)
+                            .multilineTextAlignment(.center)
+                            .truncationMode(.middle)
+                        if loadedLinkItemKey == currentItemKey, parsedLinkDocument != nil {
+                            Button("Show Extracted Page Text") {
+                                showsRawLinkCard = false
+                            }
+                            .controlSize(.small)
+                            .padding(.top, 4)
+                        }
+                    }
+                    .frame(maxWidth: 520)
+                }
             }
-            .frame(maxWidth: 520)
+            .task(id: "\(item.id)|\(history.sessionID)|\(history.enrichmentGeneration)") {
+                let targetKey = "\(item.id)|\(history.sessionID)"
+                let switchingItem = loadedLinkItemKey != targetKey
+                if switchingItem {
+                    loadedLinkText = nil
+                    parsedLinkDocument = nil
+                    showsRawLinkCard = false
+                    loadedLinkItemKey = nil
+                }
+                let detail = await history.loadEnrichment(for: item.id)
+                guard !Task.isCancelled else { return }
+                let nextText = detail.linkText
+                if !switchingItem && nextText == loadedLinkText {
+                    return
+                }
+                let parsed: ParsedMarkdownDocument?
+                if let nextText, !nextText.isEmpty {
+                    parsed = await Task.detached(priority: .userInitiated) {
+                        ReadableMarkdownParser.parseDocument(nextText)
+                    }.value
+                } else {
+                    parsed = nil
+                }
+                guard !Task.isCancelled else { return }
+                loadedLinkText = nextText
+                parsedLinkDocument = parsed
+                loadedLinkItemKey = targetKey
+            }
         case .text(let preview):
             let displayText = loadedFullText ?? preview
             // In the middle when all of it can be seen at once, as a picture is; a
@@ -159,9 +218,20 @@ struct ReviewControls: View {
                     }
                     let duplicateCount = history.nearDuplicateItemIDs(for: item.id).count
                     if duplicateCount > 0 {
-                        Text(duplicateCount == 1 ? "1 near duplicate" : "\(duplicateCount) near duplicates")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Button {
+                            history.beginDuplicateComparison(for: item)
+                        } label: {
+                            Label(
+                                duplicateCount == 1 ? "1 near duplicate…" : "\(duplicateCount) near duplicates…",
+                                systemImage: "square.on.square"
+                            )
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .help("Compare near duplicates")
+                        .accessibilityIdentifier("review-compare-duplicates")
                     }
                 }
                 Spacer(minLength: 8)
@@ -373,5 +443,110 @@ private struct ProductMetadataStrip: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Offline Markdown reader sheet shown inside Review when Pro has extracted readable link text.
+struct ReviewLinkReaderView: View {
+    let url: URL
+    let document: ParsedMarkdownDocument
+    let onOpenLink: () -> Void
+    let onCopyText: () -> Void
+    let onShowLinkCard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(url.host() ?? url.absoluteString)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button("Copy Text", action: onCopyText)
+                Button("Open Link", action: onOpenLink)
+                Button("Link Card", action: onShowLinkCard)
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(document.blocks) { block in
+                        blockView(block)
+                    }
+                    if document.isTruncated {
+                        Text("Showing preview — use Copy Text or Open Link for the full page.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 8)
+                            .accessibilityIdentifier("review-link-reader-truncated")
+                    }
+                }
+                .textSelection(.enabled)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: 720, maxHeight: .infinity)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+        .accessibilityIdentifier("review-link-reader")
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: ReadableMarkdownBlock) -> some View {
+        switch block {
+        case .heading(let level, let text, _):
+            Text(text)
+                .font(level <= 1 ? .title2.weight(.bold) : level == 2 ? .title3.weight(.semibold) : .headline)
+                .padding(.top, level <= 2 ? 6 : 2)
+        case .paragraph(let text, _):
+            Text(text)
+                .font(.body)
+                .lineSpacing(4)
+        case .code(let language, let text, _):
+            VStack(alignment: .leading, spacing: 4) {
+                if let language, !language.isEmpty {
+                    Text(language)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(text)
+                        .font(.callout.monospaced())
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+        case .quote(let text, _):
+            HStack(alignment: .top, spacing: 10) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color.secondary.opacity(0.5))
+                    .frame(width: 3)
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(3)
+            }
+            .padding(.vertical, 2)
+        case .bullet(let level, let text, _):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("•")
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .font(.body)
+                    .lineSpacing(3)
+            }
+            .padding(.leading, CGFloat(level) * 14)
+        case .divider:
+            Divider()
+                .padding(.vertical, 4)
+        }
     }
 }

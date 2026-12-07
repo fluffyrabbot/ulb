@@ -83,7 +83,7 @@ struct HistoryListHeadings: View {
     var body: some View {
         HStack(spacing: HistoryColumn.spacing) {
             ForEach(columns, id: \.self) { column in
-                let isSortedBy = history.sort.column == column
+                let isSortedBy = !history.isOrderedByRelevance && history.sort.column == column
                 Button {
                     history.sort(by: column)
                 } label: {
@@ -124,7 +124,16 @@ struct ItemRow: View {
     let onClick: () -> Void
 
     static let height: CGFloat = 26
+    static let snippetRowHeight: CGFloat = 44
     static let iconSide: CGFloat = 18
+
+    private var searchMatch: SearchMatchDetail? {
+        history.searchMatch(for: item.id)
+    }
+
+    private var showsSnippetLine: Bool {
+        searchMatch?.primarySnippet != nil
+    }
 
     var body: some View {
         HStack(spacing: HistoryColumn.spacing) {
@@ -134,7 +143,7 @@ struct ItemRow: View {
         }
         .font(.callout)
         .padding(.horizontal, HistoryColumn.spacing)
-        .frame(height: Self.height)
+        .frame(height: showsSnippetLine ? Self.snippetRowHeight : Self.height)
         .background(isSelected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(isShaded ? 0.06 : 0))
         .contentShape(Rectangle())
         .modifier(ItemInteraction(item: item, history: history, isSelected: isSelected, onClick: onClick))
@@ -143,45 +152,72 @@ struct ItemRow: View {
     @ViewBuilder private func cell(of column: HistoryColumn) -> some View {
         switch column {
         case .title:
-            HStack(spacing: 6) {
-                icon.frame(width: Self.iconSide, height: Self.iconSide)
-                Text(ItemFormatter.listTitle(
-                    of: item,
-                    resolvedTitle: history.text(in: column, of: item),
-                    showingPriceColumn: columns.contains(.price)
-                ))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(1)
-                // How many files the row stands for, where that is more than the one named.
-                if let stack = history.stack(of: item) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "square.stack").imageScale(.small)
-                        Text("\(stack.items.count)")
-                    }
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
-                    .fixedSize()
-                    .help(stack.summary)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(stack.summary)
-                }
-                if let badge = ItemFormatter.productListBadge(of: item),
-                   !(columns.contains(.price) && badge == ItemFormatter.productPriceBadge(of: item)) {
-                    Text(badge)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    icon.frame(width: Self.iconSide, height: Self.iconSide)
+                    Text(ItemFormatter.listTitle(
+                        of: item,
+                        resolvedTitle: history.text(in: column, of: item),
+                        showingPriceColumn: columns.contains(.price)
+                    ))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(2)
+                    // How many files the row stands for, where that is more than the one named.
+                    if let stack = history.stack(of: item) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "square.stack").imageScale(.small)
+                            Text("\(stack.items.count)")
+                        }
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .truncationMode(.tail)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(Color.secondary.opacity(0.12), in: Capsule())
-                        .frame(maxWidth: 160, alignment: .leading)
+                        .fixedSize()
+                        .layoutPriority(1)
+                        .help(stack.summary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(stack.summary)
+                    }
+                    if let badge = ItemFormatter.productListBadge(of: item),
+                       !(columns.contains(.price) && badge == ItemFormatter.productPriceBadge(of: item)) {
+                        Text(badge)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                            .frame(maxWidth: 160, alignment: .leading)
+                            .layoutPriority(0)
+                    }
+                    if let matchBadge = searchMatch?.primaryBadge {
+                        HStack(spacing: 3) {
+                            Image(systemName: matchBadge.symbolName)
+                                .imageScale(.small)
+                                .accessibilityHidden(true)
+                            Text(matchBadge.label)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
                         .layoutPriority(0)
+                    }
+                }
+                if let snippet = searchMatch?.primarySnippet {
+                    Text(snippet)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, Self.iconSide + 6)
                 }
             }
         case .price:

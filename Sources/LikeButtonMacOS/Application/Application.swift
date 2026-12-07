@@ -10,10 +10,16 @@ import SafeFetch
 
 /// Builds the `ProContext` passed to `makeProCapabilities`, reading `linkIndexingEnabled`
 /// dynamically so toggling it in Settings takes effect without restarting.
-package func makeProContext(settings: HostSettingsStore) -> ProContext {
-    ProContext(
+package func makeProContext(settings: HostSettingsStore, storeDirectoryOverride: URL? = nil) -> ProContext {
+    let storeDirectory: @Sendable () -> URL
+    if let override = storeDirectoryOverride {
+        storeDirectory = { override }
+    } else {
+        storeDirectory = { StoreLocationSetting(settings: settings).resolve().directory }
+    }
+    return ProContext(
         supportDirectory: settings.file.deletingLastPathComponent(),
-        storeDirectory: { StoreLocationSetting(settings: settings).resolve().directory },
+        storeDirectory: storeDirectory,
         isLinkIndexingEnabled: { settings.read().linkIndexingEnabled }
     )
 }
@@ -59,7 +65,8 @@ public func runApplication(
     makeProCapabilities: ((ProContext) -> ProCapabilities)? = nil
 ) -> Never {
     let settings = HostSettingsStore.resolved()
-    let context = makeProContext(settings: settings)
+    let storeOverride = StoreCommand.explicitStoreDirectory(in: CommandLine.arguments)
+    let context = makeProContext(settings: settings, storeDirectoryOverride: storeOverride)
     let capabilities = makeProCapabilities?(context) ?? .openSource
     runApplication(
         settings: settings,

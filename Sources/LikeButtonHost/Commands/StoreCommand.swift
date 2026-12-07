@@ -41,6 +41,15 @@ package enum StoreCommand {
         return names.contains(name)
     }
 
+    /// Returns the explicit `--store <folder>` directory when `arguments` name a store command with one.
+    package static func explicitStoreDirectory(in arguments: [String]) -> URL? {
+        let words = Array(arguments.dropFirst())
+        guard let name = words.first, names.contains(name) else { return nil }
+        let options = Array(words.dropFirst())
+        guard options.count == 2, options[0] == storeOption, !options[1].isEmpty else { return nil }
+        return URL(fileURLWithPath: options[1], isDirectory: true)
+    }
+
     /// Runs the command the arguments name, and returns the program's exit status.
     ///
     /// - Parameter storeDirectory: the store the application uses, and whether it is a

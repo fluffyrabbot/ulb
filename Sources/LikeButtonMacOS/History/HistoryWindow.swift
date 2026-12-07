@@ -55,13 +55,22 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
         toolbar?.items.lazy.compactMap { ($0 as? NSSearchToolbarItem)?.searchField }.first
     }
 
-    /// Command-F finds, as in every other window: the application has no Edit menu to
-    /// carry the key, so the window takes it.
+    /// Command-F finds and Command-I toggles the Inspector: the application has no Edit/View
+    /// main menu to carry these keys, so the window dispatches them in one place.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown, event.shortcutModifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f",
-           let item = toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
-            item.beginSearchInteraction()
-            return true
+        if event.type == .keyDown, event.shortcutModifiers == .command {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "f":
+                if let item = toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
+                    item.beginSearchInteraction()
+                    return true
+                }
+            case "i":
+                history.isInspecting.toggle()
+                return true
+            default:
+                break
+            }
         }
         if changeItemSize(for: event) { return true }
         return super.performKeyEquivalent(with: event)

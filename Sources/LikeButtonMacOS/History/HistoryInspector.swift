@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import AppKit
+import LikeButtonCore
+import SwiftUI
+
+/// A related item resolved against the active store snapshot.
+struct ResolvedRelatedItem: Identifiable, Equatable, Sendable {
+    let item: Item
+    let score: Double
+    let reason: RelatedItemReason
+
+    var id: Item.ID { item.id }
+
+    var reasonTitle: String {
+        switch reason {
+        case .semantic: "Similar"
+        case .visual: "Visual match"
+        case .nearDuplicate: "Near duplicate"
+        }
+    }
+
+    var reasonSymbolName: String {
+        switch reason {
+        case .semantic: "sparkles"
+        case .visual: "photo.on.rectangle"
+        case .nearDuplicate: "square.on.square"
+        }
+    }
+}
+
+/// Extracted Pro text loaded off the main actor for the Inspector and Review views.
+struct ItemEnrichmentDetail: Equatable, Sendable {
+    static let empty = ItemEnrichmentDetail(ocrText: nil, linkText: nil)
+
+    let ocrText: String?
+    let linkText: String?
+}
+
+/// Trailing inspector panel surfacing provenance, extracted OCR/link text, related items, and duplicate triggers.
+struct ItemInspectorView: View {
+    @Bindable var history: History
+    var panelWidth: CGFloat = ItemInspectorView.width
+    let onClose: () -> Void
+
+    @State private var loadedForID: Item.ID?
+    @State private var enrichment: ItemEnrichmentDetail = .empty
+    @State private var related: [ResolvedRelatedItem] = []
+    @State private var nearDuplicateCount = 0
+    @State private var isLoading = false
+
+    static let width: CGFloat = 290
+    static let relatedSectionID = "inspector-related-items"
+    private static let previewCharacterLimit = 2_400
+
+    private func searchMatch(for item: Item) -> SearchMatchDetail? {
+        if let direct = history.searchMatch(for: item.id) { return direct }
+        if history.isReviewing, let cover = history.reviewedItem {
+            return history.searchMatch(for: cover.id)
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Inspector")
+                    .font(.headline)
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .imageScale(.small)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Hide Inspector (Command-I)")
+                .accessibilityLabel("Hide Inspector")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            Divider()
+            if let item = history.inspectedItem {
+                let isCurrentItemLoaded = loadedForID == item.id
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            headerSection(for: item)
+                            if let match = searchMatch(for: item), match.hasPresentation {
+                                searchMatchSection(match)
+                            }
+                            if isCurrentItemLoaded, nearDuplicateCount > 0 {
+                                nearDuplicatesSection(for: item, count: nearDuplicateCount)
+                            }
+                            metadataSection(for: item)
+                            if isCurrentItemLoaded, let ocrText = enrichment.ocrText {
+                                extractedTextSection(
+                                    title: "Text in Image",
+                                    fullText: ocrText,
+                                    copyLabel: "Copy Image Text",
+                                    accessibilityID: "inspector-ocr-text"
+                                )
+                            }
+                            if isCurrentItemLoaded, let linkText = enrichment.linkText {
+                                extractedTextSection(
+                                    title: "Linked Page Text",
+                                    fullText: linkText,
+                                    copyLabel: "Copy Linked Page Text",
+                                    accessibilityID: "inspector-link-text"
+                                )
+                            }
+                            if history.isSemanticSearchAvailable {
+                                relatedItemsSection(isLoaded: isCurrentItemLoaded)
+                                    .id(Self.relatedSectionID)
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .onChange(of: history.inspectorScrollTarget) { _, target in
+                        guard let target else { return }
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            proxy.scrollTo(target, anchor: .top)
+                        }
+                        history.inspectorScrollTarget = nil
+                    }
+                    .onAppear {
+                        if let target = history.inspectorScrollTarget {
+                            proxy.scrollTo(target, anchor: .top)
+                            history.inspectorScrollTarget = nil
+                        }
+                    }
+                }
+                .task(id: "\(item.id)|\(history.sessionID)|\(history.enrichmentGeneration)") {
+                    let switchingItems = loadedForID != item.id
+                    if switchingItems {
+                        enrichment = .empty
+                        related = []
+                        nearDuplicateCount = 0
+                        loadedForID = nil
+                    }
+                    isLoading = true
+                    defer {
+                        if loadedForID == item.id || switchingItems {
+                            isLoading = false
+                        }
+                    }
+                    // Debounce rapid keyboard arrow stepping so detached SQLite reads do not pile up.
+                    if switchingItems {
+                        try? await Task.sleep(for: .milliseconds(90))
+                        guard !Task.isCancelled else { return }
+                    }
+                    let itemID = item.id
+                    let duplicates = history.nearDuplicateItemIDs(for: itemID).count
+                    async let loadedEnrichment = history.loadEnrichment(for: itemID)
+                    async let loadedRelated = history.loadRelatedItems(for: itemID, limit: 10)
+                    let (nextEnrichment, nextRelated) = await (loadedEnrichment, loadedRelated)
+                    guard !Task.isCancelled, history.inspectedItem?.id == itemID else { return }
+                    enrichment = nextEnrichment
+                    related = nextRelated
+                    nearDuplicateCount = duplicates
+                    loadedForID = itemID
+                    if let target = history.inspectorScrollTarget {
+                        history.inspectorScrollTarget = target
+                    }
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("No Selection", systemImage: "info.circle")
+                } description: {
+                    Text("Select an item to inspect its details, extracted text, and related saves.")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(width: panelWidth)
+        .background(.background)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("history-inspector")
+    }
+
+    private func headerSection(for item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(History.title(of: item))
+                .font(.subheadline.weight(.semibold))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                if let reaction = history.reaction(of: item) {
+                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 14)
+                    Text(reaction.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                Text(History.kind(of: item).singularTitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if history.isDataless(item) {
+                Label("Stored in cloud — not downloaded locally", systemImage: "icloud")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                Button("Open") { HistoryActions.open([item], in: history) }
+                Button("Finder") { HistoryActions.showInFinder([item], in: history) }
+                if history.markdownExport.isAvailable,
+                   let reaction = history.reaction(of: item) {
+                    Button("Markdown") {
+                        let exporter = history.markdownExport
+                        let store = history.store
+                        let enrichmentReader = history.enrichment
+                        Task.detached(priority: .userInitiated) {
+                            guard let markdown = exporter.markdown(
+                                for: item,
+                                reaction: reaction,
+                                store: store,
+                                enrichment: enrichmentReader
+                            ) else { return }
+                            await MainActor.run {
+                                HistoryActions.copyText(markdown)
+                            }
+                        }
+                    }
+                    .help("Copy as Markdown")
+                }
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func searchMatchSection(_ match: SearchMatchDetail) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                if let badge = match.primaryBadge {
+                    Image(systemName: badge.symbolName)
+                        .imageScale(.small)
+                    Text("Matched in \(badge.label.lowercased())")
+                } else {
+                    Text("Search Match")
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            if let snippet = match.primarySnippet {
+                Text(snippet)
+                    .font(.caption)
+                    .textSelection(.enabled)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
+    private func nearDuplicatesSection(for item: Item, count: Int) -> some View {
+        Button {
+            history.beginDuplicateComparison(for: item)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.on.square")
+                    .imageScale(.small)
+                Text(count == 1 ? "Compare 1 Near Duplicate…" : "Compare \(count) Near Duplicates…")
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .imageScale(.small)
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("inspector-compare-duplicates")
+    }
+
+    private func metadataSection(for item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Details")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            detailRow("Saved", History.savedText(of: item.captureDate))
+            if let bytes = history.byteCount(of: item) {
+                detailRow("Size", ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+            }
+            if let site = HistoryGrouping.site(of: item) {
+                detailRow("Site", site)
+            }
+            if let app = HistoryGrouping.application(of: item) {
+                detailRow("App", app)
+            }
+            ForEach(ItemFormatter.productMetadataItems(of: item)) { productField in
+                detailRow(productField.label, productField.value)
+            }
+            if let pageURL = item.provenance.pageURL {
+                linkRow("Page", url: pageURL)
+            }
+            if let sourceURL = item.provenance.sourceURL, sourceURL != item.provenance.pageURL {
+                linkRow("Source", url: sourceURL)
+            }
+            if case .link(let targetURL) = item.payload,
+               targetURL != item.provenance.pageURL,
+               targetURL != item.provenance.sourceURL {
+                linkRow("Address", url: targetURL)
+            }
+        }
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 68, alignment: .leading)
+            Text(value)
+                .font(.caption)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func linkRow(_ label: String, url: URL) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 68, alignment: .leading)
+            Button {
+                history.desktop.openURL(url)
+            } label: {
+                Text(url.absoluteString)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
+            }
+            .buttonStyle(.link)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func extractedTextSection(
+        title: String,
+        fullText: String,
+        copyLabel: String,
+        accessibilityID: String
+    ) -> some View {
+        let sanitized = SearchMatchDetail.sanitizeDisplayText(fullText)
+        let prefixSlice = sanitized.prefix(Self.previewCharacterLimit + 1)
+        let isTruncated = prefixSlice.count > Self.previewCharacterLimit
+        let previewText = isTruncated
+            ? String(sanitized.prefix(Self.previewCharacterLimit)) + "…"
+            : String(prefixSlice)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy") {
+                    HistoryActions.copyText(fullText)
+                }
+                .controlSize(.mini)
+                .accessibilityLabel(copyLabel)
+            }
+            Text(previewText)
+                .font(.caption)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityIdentifier(accessibilityID)
+            if isTruncated {
+                Text("Showing preview · Copy copies full text")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private func relatedItemsSection(isLoaded: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Related Items")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if isLoading || !isLoaded {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+            if isLoaded, related.isEmpty {
+                Text(history.indexStatus.isIndexing
+                    ? "Indexing is still running — related items will appear once indexed."
+                    : "No related items found in this store.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            } else if isLoaded {
+                ForEach(related) { match in
+                    Button {
+                        history.revealItem(match.item.id)
+                    } label: {
+                        HStack(spacing: 8) {
+                            relatedThumbnail(for: match.item)
+                                .frame(width: 28, height: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(History.title(of: match.item))
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                HStack(spacing: 4) {
+                                    Image(systemName: match.reasonSymbolName)
+                                        .imageScale(.small)
+                                    Text(match.reasonTitle)
+                                    if let reaction = history.reaction(of: match.item) {
+                                        Text("·")
+                                        Text(reaction.title)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(6)
+                        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(History.title(of: match.item)), \(match.reasonTitle)")
+                }
+            }
+        }
+        .accessibilityIdentifier(Self.relatedSectionID)
+    }
+
+    @ViewBuilder
+    private func relatedThumbnail(for item: Item) -> some View {
+        switch item.payload {
+        case .image:
+            ThumbnailView(
+                file: history.store.fileURL(of: item),
+                loader: history.thumbnails,
+                fills: true,
+                side: ThumbnailView.rowSide,
+                modified: history.modificationDate(of: item)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+        case .file(let fileName):
+            ThumbnailView(
+                file: history.store.fileURL(of: item),
+                loader: history.thumbnails,
+                fills: History.isVideo(fileName: fileName),
+                side: ThumbnailView.rowSide,
+                modified: history.modificationDate(of: item)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+        case .link, .text:
+            Image(systemName: History.kind(of: item).symbolName)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+        }
+    }
+}

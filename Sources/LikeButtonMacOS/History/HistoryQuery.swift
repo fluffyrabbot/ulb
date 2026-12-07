@@ -18,25 +18,65 @@ struct HistoryQuery {
         let layout: HistoryLayout
         let grouping: HistoryGrouping
         let sort: HistorySort
+        let listSortOverridesRelevance: Bool
         let enrichmentGeneration: Int
+
+        init(
+            sessionID: UUID,
+            generation: Int,
+            index: HistoryIndex,
+            store: ItemStore,
+            fileSizes: [Item.ID: Int],
+            reactions: [Reaction],
+            groups: [ReactionGroup],
+            section: HistorySection,
+            searchText: String,
+            searchRanking: QueryRanking,
+            layout: HistoryLayout,
+            grouping: HistoryGrouping,
+            sort: HistorySort,
+            listSortOverridesRelevance: Bool = false,
+            enrichmentGeneration: Int
+        ) {
+            self.sessionID = sessionID
+            self.generation = generation
+            self.index = index
+            self.store = store
+            self.fileSizes = fileSizes
+            self.reactions = reactions
+            self.groups = groups
+            self.section = section
+            self.searchText = searchText
+            self.searchRanking = searchRanking
+            self.layout = layout
+            self.grouping = grouping
+            self.sort = sort
+            self.listSortOverridesRelevance = listSortOverridesRelevance
+            self.enrichmentGeneration = enrichmentGeneration
+        }
     }
 
     struct Output: Sendable {
         static let empty = Output(
-            items: [], stacksByCoverID: [:], groups: [], ids: [], indexByID: [:], groupRanges: [], hasProducts: false,
-            showsSeveralReactions: false
+            items: [], stacksByCoverID: [:], coverByMemberID: [:], matchesByID: [:], groups: [], ids: [], indexByID: [:],
+            groupRanges: [], hasProducts: false, showsSeveralReactions: false, isOrderedByRelevance: false
         )
         /// What each cell shows, in the order shown: one item for each subject among those
         /// the section and the search give.
         let items: [Item]
         /// Every cell that stands for more than one item, by the item it shows.
         let stacksByCoverID: [Item.ID: SubjectStack]
+        /// Reverse index from every stacked member item ID to its visible stack cover ID.
+        let coverByMemberID: [Item.ID: Item.ID]
+        /// Match reasons and centered excerpts for the active search query, keyed by visible item ID.
+        let matchesByID: [Item.ID: SearchMatchDetail]
         let groups: [HistoryGroup]
         let ids: [Item.ID]
         let indexByID: [Item.ID: Int]
         let groupRanges: [Range<Int>]
         let hasProducts: Bool
         let showsSeveralReactions: Bool
+        let isOrderedByRelevance: Bool
     }
 
     private struct Key: Equatable {
@@ -49,6 +89,7 @@ struct HistoryQuery {
         let layout: HistoryLayout
         let grouping: HistoryGrouping
         let sort: HistorySort
+        let listSortOverridesRelevance: Bool
         let reactionIDs: [ReactionID]
         let groups: [ReactionGroup]
         let day: Date
@@ -75,7 +116,8 @@ struct HistoryQuery {
         let key = Key(
             sessionID: input.sessionID, generation: input.generation, enrichmentGeneration: input.enrichmentGeneration,
             section: input.section, searchText: input.searchText, searchRanking: input.searchRanking, layout: input.layout,
-            grouping: input.grouping, sort: input.sort, reactionIDs: input.reactions.map(\.id), groups: input.groups,
+            grouping: input.grouping, sort: input.sort, listSortOverridesRelevance: input.listSortOverridesRelevance,
+            reactionIDs: input.reactions.map(\.id), groups: input.groups,
             day: calendar.startOfDay(for: now), calendar: calendar
         )
         guard self.key != key else { return output }
@@ -94,6 +136,7 @@ struct HistoryQuery {
         searchSessionID = input.sessionID
         let words = input.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
         let matching: [Item]
+        var rawMatchesByID: [Item.ID: SearchMatchDetail] = [:]
         if words.isEmpty {
             matching = index.items(in: input.section, groups: input.groups)
         } else {
@@ -112,23 +155,60 @@ struct HistoryQuery {
                 foldedSearchTextByID: index.foldedSearchableTextByID, bodyStore: input.store
             )
             searchSnapshot = snapshot
-            matching = QueryService(store: input.store, enrichment: enrichment, semantic: semantic)
-                .execute(query, in: snapshot, ranking: input.searchRanking).matches.map(\.item)
+            let queryResult = QueryService(store: input.store, enrichment: enrichment, semantic: semantic)
+                .execute(query, in: snapshot, ranking: input.searchRanking)
+            matching = queryResult.matches.map(\.item)
+            rawMatchesByID.reserveCapacity(queryResult.matches.count)
+            for match in queryResult.matches {
+                rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
+            }
         }
 
         // Every save of one subject is one cell, placed where the subject first comes.
         let (covers, stacksByCoverID) = SubjectStack.cells(of: matching, subjectKey: index.subjectKey(of:))
+        var coverByMemberID: [Item.ID: Item.ID] = [:]
+        for (coverID, stack) in stacksByCoverID {
+            for member in stack.items {
+                coverByMemberID[member.id] = coverID
+            }
+        }
+        var matchesByID: [Item.ID: SearchMatchDetail] = [:]
+        if !rawMatchesByID.isEmpty {
+            matchesByID.reserveCapacity(covers.count)
+            for cover in covers {
+                if let stack = stacksByCoverID[cover.id] {
+                    var combined: SearchMatchDetail?
+                    for member in stack.items {
+                        if let detail = rawMatchesByID[member.id] {
+                            combined = combined.map { $0.merged(with: detail) } ?? detail
+                        }
+                    }
+                    if let combined { matchesByID[cover.id] = combined }
+                } else if let detail = rawMatchesByID[cover.id] {
+                    matchesByID[cover.id] = detail
+                }
+            }
+        }
         let groups: [HistoryGroup]
         let items: [Item]
+        let isOrderedByRelevance: Bool
         if input.layout == .list {
             groups = []
-            items = sorted(covers, contents: input, sort: input.sort)
+            if input.searchRanking == .relevance && !words.isEmpty && !input.listSortOverridesRelevance {
+                items = covers
+                isOrderedByRelevance = true
+            } else {
+                items = sorted(covers, contents: input, sort: input.sort)
+                isOrderedByRelevance = false
+            }
         } else if input.searchRanking == .relevance && !words.isEmpty {
             groups = covers.isEmpty ? [] : [HistoryGroup(id: "relevance", title: "Best Matches", items: covers)]
             items = covers
+            isOrderedByRelevance = true
         } else {
             groups = input.grouping.groups(of: covers, sessions: index.sessionsByID, now: now, calendar: calendar)
             items = groups.flatMap(\.items)
+            isOrderedByRelevance = false
         }
         var end = 0
         let ranges = groups.map { group in
@@ -139,10 +219,12 @@ struct HistoryQuery {
         let ids = items.map(\.id)
         let firstReaction = matching.first?.reactionIdentifier
         output = Output(
-            items: items, stacksByCoverID: stacksByCoverID, groups: groups, ids: ids,
+            items: items, stacksByCoverID: stacksByCoverID, coverByMemberID: coverByMemberID, matchesByID: matchesByID,
+            groups: groups, ids: ids,
             indexByID: Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first }),
             groupRanges: ranges, hasProducts: items.contains(where: \.isProduct),
-            showsSeveralReactions: matching.contains { $0.reactionIdentifier != firstReaction }
+            showsSeveralReactions: matching.contains { $0.reactionIdentifier != firstReaction },
+            isOrderedByRelevance: isOrderedByRelevance
         )
         self.key = key
         return output

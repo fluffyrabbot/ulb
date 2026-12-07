@@ -154,6 +154,23 @@ struct ItemInteraction: ViewModifier {
         Button("Show in Finder") { HistoryActions.showInFinder(targets, in: history) }
         Button("Review from Here") { history.beginReview(at: item) }
         if targets.count == 1 {
+            Button("Inspect") {
+                if !history.selection.contains(item.id) { history.select(item.id) }
+                history.inspectorScrollTarget = nil
+                history.isInspecting = true
+            }
+            if history.isSemanticSearchAvailable {
+                Button("Find Related") {
+                    if !history.selection.contains(item.id) { history.select(item.id) }
+                    history.inspectorScrollTarget = ItemInspectorView.relatedSectionID
+                    history.isInspecting = true
+                }
+            }
+            if !history.nearDuplicateItemIDs(for: item.id).isEmpty {
+                Button("Compare Near Duplicates…") {
+                    history.beginDuplicateComparison(for: item)
+                }
+            }
             if let source = item.provenance.sourceURL {
                 Button("Open Source Address") { history.desktop.openURL(source) }
             }
