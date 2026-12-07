@@ -740,6 +740,93 @@ public struct NoOpSmartAutomator: SmartAutomating {
     public var isAvailable: Bool { false }
 }
 
+/// Gates deny-by-default scoped MCP Context Packs (`mcp-policy.json`), per-client `0o600`
+/// bearer tokens for the warm `127.0.0.1` localhost MCP server, append-only local MCP audit logs,
+/// "Ask Your Archive" (`⌘K`) grounded local Q&A, and named Multi-Vault workspaces behind
+/// `v2` `.mcpContextPacks`.
+public protocol ContextPackProviding: Sendable {
+    var isAvailable: Bool { get }
+
+    func contextPacks() -> [MCPContextPack]
+    func contextPack(named name: String) -> MCPContextPack?
+    func saveContextPacks(_ packs: [MCPContextPack]) throws
+
+    func warmServerConfiguration() -> WarmMCPServerConfiguration
+    func saveWarmServerConfiguration(_ configuration: WarmMCPServerConfiguration) throws
+
+    func clientTokens() -> [MCPClientTokenSummary]
+    func mintClientToken(clientLabel: String, packName: String) throws -> MintedMCPClientToken
+    func revokeClientToken(id: UUID) throws
+    func verifyBearerToken(_ rawToken: String) -> VerifiedMCPClientToken?
+
+    func recordAuditEntry(_ entry: MCPAuditEntry)
+    func recentAuditEntries(limit: Int) -> [MCPAuditEntry]
+    func clearAuditLog() throws
+
+    func localLLMSettings() -> LocalLLMSettings
+    func saveLocalLLMSettings(_ settings: LocalLLMSettings) throws
+    func askArchive(
+        question: String,
+        packName: String?,
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        entities: any EntityProviding
+    ) async throws -> ArchiveAnswer
+
+    func namedVaults() -> [NamedVault]
+    func saveNamedVaults(_ vaults: [NamedVault]) throws
+    func defaultMCPPackName(for storeDirectory: URL) -> String?
+}
+
+extension ContextPackProviding {
+    public func contextPacks() -> [MCPContextPack] { [] }
+    public func contextPack(named name: String) -> MCPContextPack? { nil }
+    public func saveContextPacks(_ packs: [MCPContextPack]) throws { throw ProCapabilityError.unconfigured }
+
+    public func warmServerConfiguration() -> WarmMCPServerConfiguration { .disabled }
+    public func saveWarmServerConfiguration(_ configuration: WarmMCPServerConfiguration) throws {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func clientTokens() -> [MCPClientTokenSummary] { [] }
+    public func mintClientToken(clientLabel: String, packName: String) throws -> MintedMCPClientToken {
+        throw ProCapabilityError.unconfigured
+    }
+    public func revokeClientToken(id: UUID) throws { throw ProCapabilityError.unconfigured }
+    public func verifyBearerToken(_ rawToken: String) -> VerifiedMCPClientToken? { nil }
+
+    public func recordAuditEntry(_ entry: MCPAuditEntry) {}
+    public func recentAuditEntries(limit: Int) -> [MCPAuditEntry] { [] }
+    public func clearAuditLog() throws { throw ProCapabilityError.unconfigured }
+
+    public func localLLMSettings() -> LocalLLMSettings { .default }
+    public func saveLocalLLMSettings(_ settings: LocalLLMSettings) throws {
+        throw ProCapabilityError.unconfigured
+    }
+    public func askArchive(
+        question: String,
+        packName: String?,
+        snapshot: StoreSnapshot,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        entities: any EntityProviding
+    ) async throws -> ArchiveAnswer {
+        throw ProCapabilityError.unconfigured
+    }
+
+    public func namedVaults() -> [NamedVault] { [] }
+    public func saveNamedVaults(_ vaults: [NamedVault]) throws { throw ProCapabilityError.unconfigured }
+    public func defaultMCPPackName(for storeDirectory: URL) -> String? { nil }
+}
+
+public struct NoOpContextPackProvider: ContextPackProviding {
+    public init() {}
+    public var isAvailable: Bool { false }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
 /// the application keeps its settings in, the store's folder as the settings name it
 /// at the moment of asking, and whether link indexing and auto-snapshots are enabled.
@@ -779,6 +866,7 @@ public struct ProCapabilities: Sendable {
     public var entities: any EntityProviding
     public var archiveHealth: any ArchiveHealthAuditing
     public var automation: any SmartAutomating
+    public var contextPacks: any ContextPackProviding
 
     public static let openSource = ProCapabilities()
 
@@ -793,7 +881,8 @@ public struct ProCapabilities: Sendable {
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         entities: any EntityProviding = NoOpEntityProvider(),
         archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor(),
-        automation: any SmartAutomating = NoOpSmartAutomator()
+        automation: any SmartAutomating = NoOpSmartAutomator(),
+        contextPacks: any ContextPackProviding = NoOpContextPackProvider()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
@@ -806,5 +895,6 @@ public struct ProCapabilities: Sendable {
         self.entities = entities
         self.archiveHealth = archiveHealth
         self.automation = automation
+        self.contextPacks = contextPacks
     }
 }

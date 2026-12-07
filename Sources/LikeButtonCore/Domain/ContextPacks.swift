@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+// MARK: - Deny-by-Default Scoped MCP Context Packs
+
+/// Named deny-by-default access profile scoping what an external MCP client (or local Q&A query)
+/// may read from the archive. Empty `allowedReactionIDs` denies all items by default.
+public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
+    public static let defaultMaxCharsLimit = 24_000
+    public static let minimumMaxCharsLimit = 500
+    public static let maximumMaxCharsLimit = 200_000
+
+    public var id: UUID
+    /// Slug identifier used on CLI (`serve-mcp --pack <name>`) and token bindings (e.g. `"engineering"`).
+    public var name: String
+    public var title: String
+    public var summary: String
+    /// Explicit allowlist of reaction identifiers. When empty, ZERO items are accessible (deny-by-default).
+    public var allowedReactionIDs: [ReactionID]
+    /// Optional explicit allowlist of site hosts (e.g. `"github.com"`, `"swift.org"`). Empty allows any site within allowed reactions.
+    public var allowedSites: [String]
+    /// Optional explicit allowlist of item kinds. Empty allows any kind within allowed reactions.
+    public var allowedKinds: [ItemKind]
+    /// Excludes Discord Direct Messages (`discord.com/channels/@me/...`) by default.
+    public var excludeDiscordDirectMessages: Bool
+    /// Excludes likely receipts, invoices, and order confirmations by default.
+    public var excludeReceiptsAndOrders: Bool
+    /// Applies best-effort secret and PII redaction across returned titles, snippets, text, OCR, link text, and transcripts.
+    public var redactSecretsAndPII: Bool
+    /// Disables inline Base64 image payloads by default unless explicitly opted in.
+    public var allowInlineImages: Bool
+    /// Default character budget for MCP tool and resource responses.
+    public var defaultMaxChars: Int
+    /// Optional store folder path scoping this pack to a specific vault (`nil` applies to any active store).
+    public var storePath: String?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        title: String,
+        summary: String = "",
+        allowedReactionIDs: [ReactionID] = [],
+        allowedSites: [String] = [],
+        allowedKinds: [ItemKind] = [],
+        excludeDiscordDirectMessages: Bool = true,
+        excludeReceiptsAndOrders: Bool = true,
+        redactSecretsAndPII: Bool = true,
+        allowInlineImages: Bool = false,
+        defaultMaxChars: Int = MCPContextPack.defaultMaxCharsLimit,
+        storePath: String? = nil
+    ) {
+        self.id = id
+        self.name = Self.normalizedSlug(name)
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = cleanTitle.isEmpty ? self.name : cleanTitle
+        self.summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.allowedReactionIDs = Array(NSOrderedSet(array: allowedReactionIDs).compactMap { $0 as? ReactionID })
+        self.allowedSites = Self.normalizedSites(allowedSites)
+        self.allowedKinds = Array(NSOrderedSet(array: allowedKinds).compactMap { $0 as? ItemKind })
+        self.excludeDiscordDirectMessages = excludeDiscordDirectMessages
+        self.excludeReceiptsAndOrders = excludeReceiptsAndOrders
+        self.redactSecretsAndPII = redactSecretsAndPII
+        self.allowInlineImages = allowInlineImages
+        self.defaultMaxChars = min(max(defaultMaxChars, Self.minimumMaxCharsLimit), Self.maximumMaxCharsLimit)
+        if let rawPath = storePath?.trimmingCharacters(in: .whitespacesAndNewlines), !rawPath.isEmpty {
+            self.storePath = rawPath
+        } else {
+            self.storePath = nil
+        }
+    }
+
+    /// Evaluates whether `item` is permitted under this deny-by-default Context Pack.
+    public func allows(_ item: Item, additionalText: String? = nil) -> Bool {
+        // Deny-by-default: must explicitly allow at least one reaction and match the item's reaction.
+        guard !allowedReactionIDs.isEmpty, allowedReactionIDs.contains(item.reactionIdentifier) else {
+            return false
+        }
+        if !allowedKinds.isEmpty, !allowedKinds.contains(ItemKind(of: item)) {
+            return false
+        }
+        if !allowedSites.isEmpty {
+            let itemHosts = Self.candidateHosts(of: item)
+            let matchesAllowedSite = itemHosts.contains { host in
+                allowedSites.contains { allowed in
+                    host == allowed || host.hasSuffix(".\(allowed)")
+                }
+            }
+            guard matchesAllowedSite else { return false }
+        }
+        if excludeDiscordDirectMessages, Self.isDiscordDirectMessage(item) {
+            return false
+        }
+        if excludeReceiptsAndOrders, MCPSecretRedactor.looksLikeReceiptOrOrder(item, additionalText: additionalText) {
+            return false
+        }
+        return true
+    }
+
+    /// Evaluates whether `reactionID` is permitted under this deny-by-default Context Pack.
+    public func allows(reactionID: ReactionID) -> Bool {
+        !allowedReactionIDs.isEmpty && allowedReactionIDs.contains(reactionID)
+    }
+
+    public static func normalizedSlug(_ raw: String) -> String {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var out = ""
+        var lastWasDash = false
+        for scalar in lower.unicodeScalars {
+            if (scalar.value >= 97 && scalar.value <= 122) || (scalar.value >= 48 && scalar.value <= 57) {
+                out.unicodeScalars.append(scalar)
+                lastWasDash = false
+            } else if !out.isEmpty && !lastWasDash {
+                out.append("-")
+                lastWasDash = true
+            }
+        }
+        while out.hasSuffix("-") { out.removeLast() }
+        return out.isEmpty ? "pack" : String(out.prefix(48))
+    }
+
+    private static func normalizedSites(_ raw: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for entry in raw {
+            let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let stripped = trimmed
+                .replacingOccurrences(of: "https://", with: "")
+                .replacingOccurrences(of: "http://", with: "")
+                .split(separator: "/").first.map(String.init) ?? ""
+            guard !stripped.isEmpty, seen.insert(stripped).inserted else { continue }
+            result.append(stripped)
+        }
+        return result
+    }
+
+    private static func candidateHosts(of item: Item) -> [String] {
+        var hosts: [String] = []
+        if let site = item.site?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !site.isEmpty {
+            hosts.append(site)
+        }
+        var urls: [URL] = []
+        if case .link(let url) = item.payload { urls.append(url) }
+        if let pageURL = item.provenance.pageURL { urls.append(pageURL) }
+        if let sourceURL = item.provenance.sourceURL { urls.append(sourceURL) }
+        for url in urls {
+            if let host = url.host(percentEncoded: false)?.lowercased(), !host.isEmpty {
+                hosts.append(host)
+            }
+        }
+        return hosts
+    }
+
+    private static func isDiscordDirectMessage(_ item: Item) -> Bool {
+        if case .link(let url) = item.payload, DiscordAddress.message(from: url)?.isDirectMessage == true {
+            return true
+        }
+        if let page = item.provenance.pageURL, DiscordAddress.message(from: page)?.isDirectMessage == true {
+            return true
+        }
+        if let source = item.provenance.sourceURL, DiscordAddress.message(from: source)?.isDirectMessage == true {
+            return true
+        }
+        return false
+    }
+}
+
+/// Metadata for a minted per-client bearer token (never stores raw secret after initial minting).
+public struct MCPClientTokenSummary: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var clientLabel: String
+    public var packName: String
+    public var tokenPrefix: String
+    public var createdAt: Date
+    public var revokedAt: Date?
+
+    public init(
+        id: UUID = UUID(),
+        clientLabel: String,
+        packName: String,
+        tokenPrefix: String,
+        createdAt: Date = Date(),
+        revokedAt: Date? = nil
+    ) {
+        self.id = id
+        self.clientLabel = clientLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.packName = MCPContextPack.normalizedSlug(packName)
+        self.tokenPrefix = tokenPrefix
+        self.createdAt = createdAt
+        self.revokedAt = revokedAt
+    }
+
+    public var isRevoked: Bool { revokedAt != nil }
+}
+
+/// Returned exactly once when minting a new per-client localhost MCP bearer token.
+public struct MintedMCPClientToken: Sendable, Equatable {
+    public var summary: MCPClientTokenSummary
+    public var rawBearerToken: String
+
+    public init(summary: MCPClientTokenSummary, rawBearerToken: String) {
+        self.summary = summary
+        self.rawBearerToken = rawBearerToken
+    }
+}
+
+/// Authenticated client identity resolved from a valid bearer token on the warm localhost MCP endpoint.
+public struct VerifiedMCPClientToken: Sendable, Equatable {
+    public var tokenID: UUID
+    public var clientLabel: String
+    public var packName: String
+
+    public init(tokenID: UUID, clientLabel: String, packName: String) {
+        self.tokenID = tokenID
+        self.clientLabel = clientLabel
+        self.packName = packName
+    }
+}
+
+/// One append-only durable audit record written to `Application Support/mcp-audit.jsonl` (`0o600`)
+/// whenever an MCP client reads from the archive.
+public struct MCPAuditEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var timestamp: Date
+    public var transport: String
+    public var packName: String?
+    public var clientLabel: String?
+    public var method: String
+    public var target: String
+    public var storePath: String
+    public var returnedItemCount: Int
+    public var redactionCount: Int
+    public var wasDenied: Bool
+    public var denialReason: String?
+
+    public init(
+        id: UUID = UUID(),
+        timestamp: Date = Date(),
+        transport: String,
+        packName: String?,
+        clientLabel: String? = nil,
+        method: String,
+        target: String,
+        storePath: String,
+        returnedItemCount: Int = 0,
+        redactionCount: Int = 0,
+        wasDenied: Bool = false,
+        denialReason: String? = nil
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.transport = transport
+        self.packName = packName
+        self.clientLabel = clientLabel
+        self.method = method
+        self.target = target
+        self.storePath = storePath
+        self.returnedItemCount = returnedItemCount
+        self.redactionCount = redactionCount
+        self.wasDenied = wasDenied
+        self.denialReason = denialReason
+    }
+}
+
+/// Live state of the optional warm `127.0.0.1` Streamable HTTP MCP server.
+public struct WarmMCPServerConfiguration: Codable, Sendable, Equatable {
+    public static let defaultPort: UInt16 = 48175
+
+    public var isEnabled: Bool
+    public var port: UInt16
+
+    public static let disabled = WarmMCPServerConfiguration(isEnabled: false, port: defaultPort)
+
+    public init(isEnabled: Bool = false, port: UInt16 = defaultPort) {
+        self.isEnabled = isEnabled
+        self.port = port >= 1024 ? port : Self.defaultPort
+    }
+}
+
+// MARK: - "Ask Your Archive" (⌘K Local-First Grounded Q&A)
+
+public enum LocalLLMBackendKind: String, Codable, Sendable, Equatable, CaseIterable, Identifiable {
+    case extractiveOnly = "extractive_only"
+    case appleFoundationModels = "apple_foundation_models"
+    case ollama
+    case lmStudio = "lm_studio"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .extractiveOnly: "Local Extractive (Zero Model Required)"
+        case .appleFoundationModels: "Apple Foundation Models (On-Device)"
+        case .ollama: "Ollama (Localhost)"
+        case .lmStudio: "LM Studio (Localhost)"
+        }
+    }
+
+    public var defaultEndpoint: String {
+        switch self {
+        case .extractiveOnly, .appleFoundationModels: ""
+        case .ollama: "http://127.0.0.1:11434"
+        case .lmStudio: "http://127.0.0.1:1234"
+        }
+    }
+
+    public var defaultModelName: String {
+        switch self {
+        case .extractiveOnly, .appleFoundationModels: ""
+        case .ollama: "llama3.2"
+        case .lmStudio: "local-model"
+        }
+    }
+}
+
+/// User configuration for local-first grounded archive Q&A (`⌘K`).
+/// Restricts Ollama / LM Studio endpoints strictly to loopback (`127.0.0.1` / `localhost` / `::1`)
+/// unless `allowRemoteHost` is explicitly opted in.
+public struct LocalLLMSettings: Codable, Sendable, Equatable {
+    public var backend: LocalLLMBackendKind
+    public var endpointURLString: String
+    public var modelName: String
+    public var allowRemoteHost: Bool
+    public var maximumContextItems: Int
+
+    public static let `default` = LocalLLMSettings()
+
+    public init(
+        backend: LocalLLMBackendKind = .extractiveOnly,
+        endpointURLString: String = "http://127.0.0.1:11434",
+        modelName: String = "llama3.2",
+        allowRemoteHost: Bool = false,
+        maximumContextItems: Int = 8
+    ) {
+        self.backend = backend
+        self.endpointURLString = endpointURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.modelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.allowRemoteHost = allowRemoteHost
+        self.maximumContextItems = min(max(1, maximumContextItems), 20)
+    }
+}
+
+public enum LocalLLMError: Error, LocalizedError, Equatable, Sendable {
+    case invalidEndpointURL
+    case credentialsInEndpointURLNotAllowed
+    case remoteHostBlocked(String)
+    case emptyQuestion
+    case backendUnavailable(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidEndpointURL:
+            "The local LLM endpoint must be a valid http:// or https:// URL."
+        case .credentialsInEndpointURLNotAllowed:
+            "Endpoint URLs must not contain embedded usernames or passwords."
+        case .remoteHostBlocked(let host):
+            "Blocked non-loopback LLM host '\(host)'. Only localhost / 127.0.0.1 is permitted unless you explicitly enable remote hosts."
+        case .emptyQuestion:
+            "Enter a question to ask your archive."
+        case .backendUnavailable(let detail):
+            detail
+        }
+    }
+}
+
+/// Validates user-configured Ollama / LM Studio endpoint URLs, enforcing loopback-only by default.
+public enum LocalLLMEndpointValidator: Sendable {
+    private static let loopbackHosts: Set<String> = [
+        "127.0.0.1",
+        "localhost",
+        "::1",
+        "[::1]",
+    ]
+
+    public static func validate(_ rawURL: String, allowRemoteHost: Bool) throws -> URL {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              let url = components.url
+        else {
+            throw LocalLLMError.invalidEndpointURL
+        }
+        if components.user != nil || components.password != nil {
+            throw LocalLLMError.credentialsInEndpointURLNotAllowed
+        }
+        if !allowRemoteHost, !isLoopbackHost(host) {
+            throw LocalLLMError.remoteHostBlocked(host)
+        }
+        return url
+    }
+
+    public static func isLoopbackHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        return loopbackHosts.contains(lower) || lower.hasPrefix("127.")
+    }
+}
+
+/// Clickable local citation anchored to an exact item and file on disk.
+public struct ArchiveCitation: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(index)-\(itemID.rawValue)" }
+    public var index: Int
+    public var itemID: ItemID
+    public var title: String
+    public var reactionTitle: String
+    public var filePath: String
+    public var site: String?
+    public var captureDate: Date
+    public var excerpt: String
+
+    public init(
+        index: Int,
+        itemID: ItemID,
+        title: String,
+        reactionTitle: String,
+        filePath: String,
+        site: String? = nil,
+        captureDate: Date,
+        excerpt: String
+    ) {
+        self.index = index
+        self.itemID = itemID
+        self.title = title
+        self.reactionTitle = reactionTitle
+        self.filePath = filePath
+        self.site = site
+        self.captureDate = captureDate
+        self.excerpt = excerpt
+    }
+}
+
+/// Grounded response returned by "Ask Your Archive" (`⌘K`).
+public struct ArchiveAnswer: Codable, Sendable, Equatable {
+    public var question: String
+    public var answerMarkdown: String
+    public var citations: [ArchiveCitation]
+    public var backendUsed: String
+    public var modelUsed: String?
+    public var packNameUsed: String?
+    public var isGroundedFallback: Bool
+
+    public init(
+        question: String,
+        answerMarkdown: String,
+        citations: [ArchiveCitation],
+        backendUsed: String,
+        modelUsed: String? = nil,
+        packNameUsed: String? = nil,
+        isGroundedFallback: Bool = false
+    ) {
+        self.question = question
+        self.answerMarkdown = answerMarkdown
+        self.citations = citations
+        self.backendUsed = backendUsed
+        self.modelUsed = modelUsed
+        self.packNameUsed = packNameUsed
+        self.isGroundedFallback = isGroundedFallback
+    }
+}
+
+// MARK: - Named Multi-Vault Workspaces
+
+/// First-class named archive folder workspace switchable from the menu bar.
+public struct NamedVault: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var directoryPath: String
+    public var defaultMCPPackName: String?
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        directoryPath: String,
+        defaultMCPPackName: String? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.name = cleanName.isEmpty ? URL(fileURLWithPath: directoryPath).lastPathComponent : cleanName
+        self.directoryPath = StoreLocation.comparablePath(of: URL(fileURLWithPath: directoryPath, isDirectory: true))
+        if let rawPack = defaultMCPPackName?.trimmingCharacters(in: .whitespacesAndNewlines), !rawPack.isEmpty {
+            self.defaultMCPPackName = MCPContextPack.normalizedSlug(rawPack)
+        } else {
+            self.defaultMCPPackName = nil
+        }
+        self.createdAt = createdAt
+    }
+
+    public var directoryURL: URL {
+        URL(fileURLWithPath: directoryPath, isDirectory: true)
+    }
+}

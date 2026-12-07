@@ -217,7 +217,7 @@ import Testing
         #expect((parseError["error"] as? [String: Any])?["code"] as? Int == -32700)
         #expect(parseError["id"] is NSNull)
 
-        let unknown = try answer(server, ["jsonrpc": "2.0", "id": "a", "method": "resources/list"])
+        let unknown = try answer(server, ["jsonrpc": "2.0", "id": "a", "method": "logging/setLevel"])
         #expect(unknown["id"] as? String == "a")
         #expect((unknown["error"] as? [String: Any])?["code"] as? Int == -32601)
 

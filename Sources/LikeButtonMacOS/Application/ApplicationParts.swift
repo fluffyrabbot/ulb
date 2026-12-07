@@ -41,6 +41,12 @@ final class ApplicationParts {
     let updateController: UpdateController
     let storeLocation: StoreLocationController
     let browserConnection: BrowserConnection
+    private var localhostMCPServer: LocalhostMCPServer?
+
+    var activeWarmMCPPort: UInt16? {
+        guard let server = localhostMCPServer, server.isRunning else { return nil }
+        return server.boundPort
+    }
 
     var onStoreActivation: () -> Void = {}
     var onStoreReload: (StoreLoadResult) -> Void = { _ in }
@@ -96,6 +102,7 @@ final class ApplicationParts {
             entities: capabilities.entities,
             archiveHealth: capabilities.archiveHealth,
             automation: capabilities.automation,
+            contextPacks: capabilities.contextPacks,
             webhooks: discordWebhooks,
             sessionID: session.id
         )
@@ -128,6 +135,16 @@ final class ApplicationParts {
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in
             clipboardOrigin.origin(of: pasteboard)
         }
+        history.onSwitchVault = { [weak self] vault in
+            _ = self?.switchToNamedVault(vault)
+        }
+        history.onWarmMCPServerChanged = { [weak self] in
+            self?.reconcileWarmMCPServer()
+        }
+        history.warmMCPServerPort = { [weak self] in
+            self?.activeWarmMCPPort
+        }
+        reconcileWarmMCPServer()
         activateSession()
     }
 
@@ -172,8 +189,66 @@ final class ApplicationParts {
         history.setStore(nextStore, sessionID: session.id)
         discordWebhooks.reload()
         discordWebhooks.onBindingsChanged()
+        reconcileWarmMCPServer()
         onStoreActivation()
         activateSession()
+    }
+
+    /// Switches the running application in-process to a configured `NamedVault` after validating
+    /// directory safety and persisting the location for the browser host.
+    @discardableResult
+    func switchToNamedVault(_ vault: NamedVault) -> Bool {
+        let destination = vault.directoryURL
+        guard StoreLocation.isSelectableDirectory(destination) else { return false }
+        let currentPath = StoreLocation.comparablePath(of: store.rootDirectory)
+        let targetPath = StoreLocation.comparablePath(of: destination)
+        if currentPath == targetPath { return true }
+        do {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            try StoreLocationSetting(settings: settings).keep(destination)
+        } catch {
+            Self.logger.error("Named vault switch failed: \(String(describing: error), privacy: .public)")
+            return false
+        }
+        switchStore(to: destination)
+        return true
+    }
+
+    /// Starts, restarts, or stops the optional warm `127.0.0.1` Streamable HTTP MCP server to match
+    /// the active Pro `v2` license and persisted configuration.
+    func reconcileWarmMCPServer() {
+        guard capabilities.contextPacks.isAvailable else {
+            localhostMCPServer?.stop()
+            localhostMCPServer = nil
+            return
+        }
+        let config = capabilities.contextPacks.warmServerConfiguration()
+        guard config.isEnabled else {
+            localhostMCPServer?.stop()
+            localhostMCPServer = nil
+            return
+        }
+        if let existing = localhostMCPServer, existing.isRunning, existing.boundPort == config.port {
+            return
+        }
+        localhostMCPServer?.stop()
+        localhostMCPServer = nil
+        let activeSettings = settings
+        let server = LocalhostMCPServer(
+            resolveStore: {
+                let resolved = try activeSettings.storeLocation()
+                return (ItemStore(rootDirectory: resolved.directory), resolved.isMissing)
+            },
+            version: BuildVersion.stated,
+            capabilities: capabilities,
+            port: config.port
+        )
+        do {
+            try server.start()
+            localhostMCPServer = server
+        } catch {
+            Self.logger.error("Warm localhost MCP server could not start: \(String(describing: error), privacy: .public)")
+        }
     }
 
     func requestStoreReload(preparing: Bool = false, confirming reactionIdentifier: ReactionID? = nil) {
@@ -222,6 +297,8 @@ final class ApplicationParts {
     }
 
     func stop() {
+        localhostMCPServer?.stop()
+        localhostMCPServer = nil
         clipboardOrigin.stop()
         session.stop()
     }

@@ -12,6 +12,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     private var statusItem: NSStatusItem?
     private let clipboardMenu = NSMenu()
+    private let vaultsMenu = NSMenu()
+    private var vaultsMenuItem: NSMenuItem?
     private var buttonVisibilityItem: NSMenuItem?
     private var recordingItem: RecordingMenuItem?
     private var checkForUpdatesItem: NSMenuItem?
@@ -43,6 +45,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = NSMenu()
         menu.delegate = self
         menu.addItem(withTitle: "Show History", action: #selector(showHistory), keyEquivalent: "").target = self
+
+        let vaultsItem = NSMenuItem(title: "Switch Vault", action: nil, keyEquivalent: "")
+        vaultsItem.submenu = vaultsMenu
+        vaultsItem.isHidden = !parts.capabilities.contextPacks.isAvailable
+        menu.addItem(vaultsItem)
+        vaultsMenuItem = vaultsItem
+        fillVaultsMenu()
 
         let clipboardItem = NSMenuItem(title: "Save Clipboard As", action: nil, keyEquivalent: "")
         clipboardItem.submenu = clipboardMenu
@@ -87,6 +96,34 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
     }
 
+    /// Lists every named Multi-Vault workspace when Pro `v2` `.mcpContextPacks` is unlocked.
+    func fillVaultsMenu() {
+        vaultsMenu.removeAllItems()
+        let available = parts.capabilities.contextPacks.isAvailable
+        vaultsMenuItem?.isHidden = !available
+        guard available else { return }
+
+        let currentPath = StoreLocation.comparablePath(of: parts.store.rootDirectory)
+        let vaults = parts.capabilities.contextPacks.namedVaults()
+        if vaults.isEmpty {
+            let emptyItem = NSMenuItem(title: "No Named Vaults Yet", action: nil, keyEquivalent: "")
+            emptyItem.isEnabled = false
+            vaultsMenu.addItem(emptyItem)
+        } else {
+            for vault in vaults {
+                let item = NSMenuItem(title: vault.name, action: #selector(switchToVaultFromMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = vault
+                item.state = vault.directoryPath == currentPath ? .on : .off
+                vaultsMenu.addItem(item)
+            }
+        }
+        vaultsMenu.addItem(.separator())
+        let manageItem = NSMenuItem(title: "Manage Vaults & MCP…", action: #selector(manageVaultsAndMCP), keyEquivalent: "")
+        manageItem.target = self
+        vaultsMenu.addItem(manageItem)
+    }
+
     func updateToolTip() {
         statusItem?.button?.toolTip = parts.updateController.statusItemToolTip
     }
@@ -94,6 +131,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// The menu says what its command would do to the button now, and whether
     /// reactions given on sites are recorded now.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        fillVaultsMenu()
         buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : "Show Button"
         recordingItem?.showSetting()
         checkForUpdatesItem?.title = parts.updateController.menuItemTitle
@@ -108,6 +146,16 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc private func showHistory() {
         windows?.showHistory()
+    }
+
+    @objc private func switchToVaultFromMenu(_ sender: NSMenuItem) {
+        guard let vault = sender.representedObject as? NamedVault else { return }
+        _ = parts.switchToNamedVault(vault)
+    }
+
+    @objc private func manageVaultsAndMCP() {
+        windows?.showHistory()
+        parts.history.beginContextPacks(tab: .vaultsAndAudit)
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {

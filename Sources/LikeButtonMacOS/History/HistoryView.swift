@@ -155,6 +155,10 @@ struct HistoryContent: View {
                 ArchiveHealthSheet(request: request, history: history)
             case .smartAutomation(let request):
                 SmartAutomationSheet(request: request, history: history)
+            case .askArchive(let request):
+                AskArchiveSheet(request: request, history: history)
+            case .contextPacks(let request):
+                ContextPacksAndVaultsSheet(request: request, history: history)
             }
         }
     }
@@ -322,6 +326,26 @@ struct HistoryContent: View {
                 }
                 .help("Run deterministic filing rules, Finder tags mirroring, digests, and Rediscover")
                 .accessibilityIdentifier("history-smart-automation-button")
+            }
+        }
+        if history.isContextPacksAvailable {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    history.beginAskArchive()
+                } label: {
+                    Label("Ask Archive", systemImage: "sparkles")
+                }
+                .help("Ask Your Archive with grounded local citations (Command-K)")
+                .accessibilityIdentifier("history-ask-archive-button")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    history.beginContextPacks()
+                } label: {
+                    Label("MCP & Vaults", systemImage: "network.badge.shield.half.filled")
+                }
+                .help("Manage deny-by-default MCP Context Packs, 127.0.0.1 MCP server, local LLM, and named vaults")
+                .accessibilityIdentifier("history-context-packs-button")
             }
         }
         ToolbarItem(placement: .primaryAction) {

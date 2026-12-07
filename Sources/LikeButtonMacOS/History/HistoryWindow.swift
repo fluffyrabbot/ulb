@@ -68,6 +68,11 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
             case "i":
                 history.isInspecting.toggle()
                 return true
+            case "k":
+                if history.isContextPacksAvailable {
+                    history.beginAskArchive()
+                    return true
+                }
             default:
                 break
             }

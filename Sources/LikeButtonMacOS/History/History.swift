@@ -209,6 +209,7 @@ final class History {
     @ObservationIgnored let entities: any EntityProviding
     @ObservationIgnored let archiveHealth: any ArchiveHealthAuditing
     @ObservationIgnored let automation: any SmartAutomating
+    @ObservationIgnored let contextPacks: any ContextPackProviding
     @ObservationIgnored let webhooks: DiscordWebhookController?
     /// Active modal sheet shown over History, unified to avoid dual-sheet collisions.
     enum ActiveSheet: Identifiable {
@@ -218,6 +219,8 @@ final class History {
         case productComparison(ProductComparisonRequest)
         case archiveHealth(ArchiveHealthRequest)
         case smartAutomation(SmartAutomationRequest)
+        case askArchive(AskArchiveRequest)
+        case contextPacks(ContextPacksRequest)
 
         var id: UUID {
             switch self {
@@ -227,6 +230,8 @@ final class History {
             case .productComparison(let request): request.id
             case .archiveHealth(let request): request.id
             case .smartAutomation(let request): request.id
+            case .askArchive(let request): request.id
+            case .contextPacks(let request): request.id
             }
         }
     }
@@ -274,7 +279,7 @@ final class History {
     var pendingMediaSeek: MediaSeekRequest?
     /// Item identifier queued to scroll into view after a programmatic reveal (e.g. clicking a related item).
     var revealedItemID: Item.ID?
-    @ObservationIgnored private var pendingRevealItemID: Item.ID?
+    @ObservationIgnored private(set) var pendingRevealItemID: Item.ID?
     private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     private(set) var enrichmentGeneration = 0
@@ -282,12 +287,17 @@ final class History {
     private(set) var savedSmartSearches: [SavedSmartSearch] = []
     /// Active deterministic Rediscover deck entries for `Review -> Rediscover`.
     private(set) var rediscoverEntries: [RediscoverEntry] = []
+    /// Default MCP Context Pack name bound to the active store vault, reset on every store switch.
+    private(set) var activeMCPPackName: String?
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
     @ObservationIgnored private let settings: HostSettingsStore?
     @ObservationIgnored private var storeGeneration: UInt64 = 0
     @ObservationIgnored private let lifecycle = OSAllocatedUnfairLock(initialState: LifecycleState())
     @ObservationIgnored var requestSessionReload: (() -> Void)?
+    @ObservationIgnored var onSwitchVault: (@MainActor (NamedVault) -> Void)?
+    @ObservationIgnored var onWarmMCPServerChanged: (@MainActor () -> Void)?
+    @ObservationIgnored var warmMCPServerPort: (@MainActor () -> UInt16?)?
 
     init(
         store: ItemStore,
@@ -306,6 +316,7 @@ final class History {
         entities: any EntityProviding = NoOpEntityProvider(),
         archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor(),
         automation: any SmartAutomating = NoOpSmartAutomator(),
+        contextPacks: any ContextPackProviding = NoOpContextPackProvider(),
         webhooks: DiscordWebhookController? = nil,
         sessionID: UUID? = nil
     ) {
@@ -327,8 +338,10 @@ final class History {
         self.entities = entities
         self.archiveHealth = archiveHealth
         self.automation = automation
+        self.contextPacks = contextPacks
         self.webhooks = webhooks
         self.licenseStatus = license.status
+        self.activeMCPPackName = contextPacks.isAvailable ? contextPacks.defaultMCPPackName(for: store.rootDirectory) : nil
         self.savedSmartSearches = settings?.read().savedSmartSearches ?? []
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
@@ -415,6 +428,14 @@ final class History {
                 section = .all
             }
         }
+        if !isContextPacksAvailable {
+            if case .askArchive = activeSheet { activeSheet = nil }
+            if case .contextPacks = activeSheet { activeSheet = nil }
+            activeMCPPackName = nil
+        } else {
+            activeMCPPackName = contextPacks.defaultMCPPackName(for: store.rootDirectory)
+        }
+        onWarmMCPServerChanged?()
         enrichmentGeneration &+= 1
         refreshQuery()
     }
@@ -492,6 +513,7 @@ final class History {
         inspectorScrollTarget = nil
         pendingMediaSeek = nil
         isInspecting = false
+        enrichmentGeneration = 0
         queryOutput = .empty
         lifecycle.withLock { state in
             state.storeLoadTask?.cancel()
@@ -503,9 +525,11 @@ final class History {
         selectionState.clear()
         if isReviewing { isReviewing = false }
         if section != .all { section = .all }
+        if !searchText.isEmpty { searchText = "" }
         if !visualFilter.isEmpty { visualFilter = VisualFilter() }
         if !entityFilter.isEmpty { entityFilter = EntityFilter() }
         if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
+        activeMCPPackName = isContextPacksAvailable ? contextPacks.defaultMCPPackName(for: store.rootDirectory) : nil
         thumbnails.clearCache()
 
         let emptySnapshot = StoreSnapshot(
@@ -632,6 +656,10 @@ final class History {
     var isSmartAutomationAvailable: Bool {
         _ = licenseStatus
         return automation.isAvailable
+    }
+    var isContextPacksAvailable: Bool {
+        _ = licenseStatus
+        return contextPacks.isAvailable
     }
     var hasActiveVisualFilter: Bool {
         isVisualIntelligenceAvailable && !visualFilter.isEmpty
@@ -1686,6 +1714,44 @@ final class History {
             datalessItems: contents.datalessItems,
             contentDigests: contents.index.contentDigestsByID
         )
+    }
+
+    // MARK: - Scoped MCP Context Packs, Ask Your Archive (⌘K) & Named Vaults
+
+    /// Opens the "Ask Your Archive" (`⌘K`) local-first grounded Q&A sheet.
+    func beginAskArchive(packName: String? = nil) {
+        guard isContextPacksAvailable else { return }
+        activeSheet = .askArchive(
+            AskArchiveRequest(sessionID: sessionID, initialPackName: packName ?? activeMCPPackName)
+        )
+    }
+
+    /// Opens the MCP Context Packs, Localhost MCP, Local LLM & Named Vaults sheet.
+    func beginContextPacks(tab: ContextPacksTab = .packs) {
+        guard isContextPacksAvailable else { return }
+        activeSheet = .contextPacks(ContextPacksRequest(sessionID: sessionID, initialTab: tab))
+    }
+
+    /// Executes a local-first grounded Q&A query off the main actor over the active store snapshot.
+    func askArchive(question: String, packName: String? = nil) async throws -> ArchiveAnswer {
+        guard isContextPacksAvailable else { throw ProCapabilityError.unconfigured }
+        let provider = contextPacks
+        let activeStore = store
+        let enrichmentReader = enrichment
+        let semanticScorer = semantic
+        let entityProvider = entities
+        let snapshot = currentStoreSnapshot()
+        return try await Task.detached(priority: .userInitiated) {
+            try await provider.askArchive(
+                question: question,
+                packName: packName,
+                snapshot: snapshot,
+                in: activeStore,
+                enrichment: enrichmentReader,
+                semantic: semanticScorer,
+                entities: entityProvider
+            )
+        }.value
     }
 
     /// Selects and scrolls to an item anywhere in the current store, mapping stack members to

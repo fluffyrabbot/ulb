@@ -5,6 +5,7 @@ import Foundation
 import LikeButtonCore
 import LikeButtonHost
 import os
+import SafeFetch
 import SwiftUI
 import Testing
 @testable import LikeButtonMacOS
@@ -1474,5 +1475,241 @@ import Testing
         await #expect(throws: ProCapabilityError.unconfigured) {
             _ = try await lockedHistory.syncFinderTags(settings: FinderTagMirrorSettings(isEnabled: true), dryRun: true)
         }
+    }
+
+    @Test func askArchiveAndContextPacksEnforceV2GateAndRenderCleanly() async throws {
+        final class StubContextPacks: ContextPackProviding, @unchecked Sendable {
+            let isAvailable: Bool
+            private let lock = NSLock()
+            var packs: [MCPContextPack] = []
+            var vaults: [NamedVault] = []
+            var llm: LocalLLMSettings = .default
+
+            init(isAvailable: Bool) { self.isAvailable = isAvailable }
+
+            func contextPacks() -> [MCPContextPack] { lock.withLock { packs } }
+            func contextPack(named name: String) -> MCPContextPack? {
+                lock.withLock { packs.first { $0.name == MCPContextPack.normalizedSlug(name) } }
+            }
+            func saveContextPacks(_ newPacks: [MCPContextPack]) throws {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                lock.withLock { packs = newPacks }
+            }
+            func localLLMSettings() -> LocalLLMSettings { lock.withLock { llm } }
+            func saveLocalLLMSettings(_ settings: LocalLLMSettings) throws {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                lock.withLock { llm = settings }
+            }
+            func namedVaults() -> [NamedVault] { lock.withLock { vaults } }
+            func saveNamedVaults(_ newVaults: [NamedVault]) throws {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                lock.withLock { vaults = newVaults }
+            }
+            func defaultMCPPackName(for storeDirectory: URL) -> String? {
+                guard isAvailable else { return nil }
+                let target = StoreLocation.comparablePath(of: storeDirectory)
+                return lock.withLock { vaults.first { $0.directoryPath == target }?.defaultMCPPackName }
+            }
+            func askArchive(
+                question: String,
+                packName: String?,
+                snapshot: StoreSnapshot,
+                in store: ItemStore,
+                enrichment: any EnrichmentReading,
+                semantic: any SemanticScoring,
+                entities: any EntityProviding
+            ) async throws -> ArchiveAnswer {
+                guard isAvailable else { throw ProCapabilityError.unconfigured }
+                let first = snapshot.items.first
+                let citation = first.map {
+                    ArchiveCitation(
+                        index: 1,
+                        itemID: $0.id,
+                        title: $0.provenance.title ?? $0.id.rawValue,
+                        reactionTitle: "Like",
+                        filePath: store.fileURL(of: $0).nativePath,
+                        captureDate: $0.captureDate,
+                        excerpt: "Grounded match"
+                    )
+                }
+                return ArchiveAnswer(
+                    question: question,
+                    answerMarkdown: "Grounded answer citing [1].",
+                    citations: citation.map { [$0] } ?? [],
+                    backendUsed: LocalLLMBackendKind.extractiveOnly.title,
+                    packNameUsed: packName
+                )
+            }
+        }
+
+        let temporary = try TemporaryStore()
+        let like = reactions[0]
+        let saved = try temporary.store.save(
+            Capture(content: .text("Zero-copy APFS notes"), title: "APFS Architecture"),
+            reaction: like, method: .clipboard, date: start
+        )
+        let provider = StubContextPacks(isAvailable: true)
+        provider.packs = [MCPContextPack(name: "engineering", title: "Engineering", allowedReactionIDs: [like.id])]
+        provider.vaults = [
+            NamedVault(name: "Personal", directoryPath: temporary.store.rootDirectory.path(percentEncoded: false), defaultMCPPackName: "engineering"),
+        ]
+
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog, contextPacks: provider)
+        #expect(history.isContextPacksAvailable)
+        #expect(history.activeMCPPackName == "engineering")
+
+        let answer = try await history.askArchive(question: "APFS", packName: "engineering")
+        #expect(answer.citations.map(\.itemID) == [saved.id])
+
+        // Render AskArchiveSheet & ContextPacksAndVaultsSheet in hosted NSWindows (isReleasedWhenClosed = false).
+        let askWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        askWindow.isReleasedWhenClosed = false
+        defer { askWindow.close() }
+        askWindow.contentView = NSHostingView(
+            rootView: AskArchiveSheet(request: AskArchiveRequest(sessionID: history.sessionID), history: history)
+        )
+        askWindow.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        let askImg = try render(askWindow, named: "ask-archive-sheet")
+        #expect(askImg.pixelsWide > 0 && askImg.pixelsHigh > 0)
+
+        let packsWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 860, height: 640),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        packsWindow.isReleasedWhenClosed = false
+        defer { packsWindow.close() }
+        packsWindow.contentView = NSHostingView(
+            rootView: ContextPacksAndVaultsSheet(request: ContextPacksRequest(sessionID: history.sessionID), history: history)
+        )
+        packsWindow.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        let packsImg = try render(packsWindow, named: "context-packs-vaults-sheet")
+        #expect(packsImg.pixelsWide > 0 && packsImg.pixelsHigh > 0)
+
+        // Open-source / v1 builds keep Ask Archive & Context Packs strictly gated off.
+        let lockedHistory = History(store: temporary.store, catalog: catalog, contextPacks: StubContextPacks(isAvailable: false))
+        #expect(!lockedHistory.isContextPacksAvailable)
+        #expect(lockedHistory.activeMCPPackName == nil)
+        await #expect(throws: ProCapabilityError.unconfigured) {
+            _ = try await lockedHistory.askArchive(question: "APFS")
+        }
+    }
+
+    /// Automated Multi-Vault Per-Store State Reset Invariant Harness:
+    /// Verifies that switching stores via `ApplicationParts.switchToNamedVault` cleanly resets every
+    /// per-store state field (`selection`, `activeSheet`, `isInspecting`, `pendingRevealItemID`,
+    /// `revealedItemID`, `enrichmentGeneration`, `searchText`, `visualFilter`, `entityFilter`,
+    /// `rediscoverEntries`, `isReviewing`, `section`, `undoableChanges`, store-scoped `webhooks`,
+    /// and `activeMCPPackName`).
+    @Test func storeSwitchResetsAllPerStoreStateFieldsCleanly() async throws {
+        final class VaultPackProvider: ContextPackProviding, @unchecked Sendable {
+            let isAvailable = true
+            let vaults: [NamedVault]
+            init(vaults: [NamedVault]) { self.vaults = vaults }
+            func namedVaults() -> [NamedVault] { vaults }
+            func defaultMCPPackName(for storeDirectory: URL) -> String? {
+                let target = StoreLocation.comparablePath(of: storeDirectory)
+                return vaults.first { $0.directoryPath == target }?.defaultMCPPackName
+            }
+        }
+
+        final class InMemoryWebhookSecrets: DiscordWebhookSecretStoring, @unchecked Sendable {
+            func save(_ webhookURL: DiscordWebhookURL, for destinationID: UUID) throws {}
+            func load(for destinationID: UUID) throws -> DiscordWebhookURL {
+                guard let url = DiscordWebhookURL(parsing: "https://discord.com/api/webhooks/123456789012345678/SECRET_TOKEN_ALPHA_12345") else {
+                    throw DiscordWebhookKeychainError.notFound
+                }
+                return url
+            }
+            func delete(for destinationID: UUID) throws {}
+        }
+
+        let vaultA = try TemporaryStore()
+        let vaultB = try TemporaryStore()
+        let like = reactions[0]
+        let itemA = try vaultA.store.save(
+            Capture(content: .text("Vault A note"), title: "Personal Note"),
+            reaction: like, method: .clipboard, date: start
+        )
+        _ = try vaultB.store.save(
+            Capture(content: .text("Vault B note"), title: "Work Spec"),
+            reaction: like, method: .clipboard, date: start
+        )
+
+        let destination = DiscordWebhookDestination(name: "Personal Channel")
+        try vaultA.settings.mutate { settings in
+            settings.discordWebhooks = [destination]
+            _ = settings.setWebhookBinding(destination.id, for: like, in: vaultA.store.rootDirectory)
+        }
+
+        let namedA = NamedVault(
+            name: "Personal",
+            directoryPath: StoreLocation.comparablePath(of: vaultA.store.rootDirectory),
+            defaultMCPPackName: "personal-pack"
+        )
+        let namedB = NamedVault(
+            name: "Work Engineering",
+            directoryPath: StoreLocation.comparablePath(of: vaultB.store.rootDirectory),
+            defaultMCPPackName: "engineering-pack"
+        )
+        let capabilities = ProCapabilities(contextPacks: VaultPackProvider(vaults: [namedA, namedB]))
+
+        let parts = ApplicationParts(
+            storeDirectory: vaultA.store.rootDirectory,
+            settings: vaultA.settings,
+            preferences: Preferences(defaults: UserDefaults(suiteName: "ulb-vault-reset-\(UUID().uuidString)")!),
+            capabilities: capabilities,
+            discordWebhookSecretStore: InMemoryWebhookSecrets()
+        )
+        defer { parts.stop() }
+        let history = parts.history
+        history.apply(vaultA.store.snapshot())
+        await history.waitForQuery()
+
+        // Dirty EVERY per-store state field in Vault A!
+        history.selection = [itemA.id]
+        history.isInspecting = true
+        history.searchText = "Personal"
+        history.visualFilter = VisualFilter(targetColorHex: "#112233")
+        history.entityFilter = EntityFilter(kind: .githubRepo, value: "apple/swift")
+        history.revealedItemID = itemA.id
+        history.beginAskArchive()
+        history.beginReview()
+        #expect(history.activeMCPPackName == "personal-pack")
+        #expect(parts.discordWebhooks.boundDestination(for: like, in: vaultA.store.rootDirectory)?.id == destination.id)
+
+        // Switch to Named Vault B!
+        let switched = parts.switchToNamedVault(namedB)
+        #expect(switched)
+        #expect(StoreLocation.comparablePath(of: parts.store.rootDirectory) == namedB.directoryPath)
+
+        // Verify EVERY SINGLE per-store state field reset cleanly with zero bleed from Vault A!
+        #expect(history.selection.isEmpty)
+        #expect(history.activeSheet == nil)
+        #expect(!history.isInspecting)
+        #expect(history.pendingRevealItemID == nil)
+        #expect(history.revealedItemID == nil)
+        #expect(history.inspectorScrollTarget == nil)
+        #expect(history.pendingMediaSeek == nil)
+        #expect(history.enrichmentGeneration == 0)
+        #expect(history.searchText.isEmpty)
+        #expect(history.visualFilter.isEmpty)
+        #expect(history.entityFilter.isEmpty)
+        #expect(history.rediscoverEntries.isEmpty)
+        #expect(!history.isReviewing)
+        #expect(history.section == .all)
+        #expect(history.undoableChanges.isEmpty)
+        #expect(history.activeMCPPackName == "engineering-pack")
+        // Store-scoped webhook binding from Vault A does NOT leak onto Vault B!
+        #expect(parts.discordWebhooks.boundDestination(for: like, in: vaultB.store.rootDirectory) == nil)
     }
 }

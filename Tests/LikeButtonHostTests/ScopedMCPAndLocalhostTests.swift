@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+import Testing
+@testable import LikeButtonCore
+@testable import LikeButtonHost
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+@Suite struct ScopedMCPAndLocalhostTests {
+    private final class StubContextPackProvider: ContextPackProviding, @unchecked Sendable {
+        let isAvailable: Bool
+        private let lock = NSLock()
+        private var packs: [MCPContextPack]
+        private var tokensBySecret: [String: VerifiedMCPClientToken]
+        private(set) var auditLog: [MCPAuditEntry] = []
+
+        init(
+            isAvailable: Bool = true,
+            packs: [MCPContextPack] = [],
+            tokensBySecret: [String: VerifiedMCPClientToken] = [:]
+        ) {
+            self.isAvailable = isAvailable
+            self.packs = packs
+            self.tokensBySecret = tokensBySecret
+        }
+
+        func contextPacks() -> [MCPContextPack] { lock.withLock { packs } }
+        func contextPack(named name: String) -> MCPContextPack? {
+            let slug = MCPContextPack.normalizedSlug(name)
+            return lock.withLock { packs.first { $0.name == slug } }
+        }
+        func verifyBearerToken(_ rawToken: String) -> VerifiedMCPClientToken? {
+            lock.withLock { tokensBySecret[rawToken] }
+        }
+        func recordAuditEntry(_ entry: MCPAuditEntry) {
+            lock.withLock { auditLog.append(entry) }
+        }
+        func recentAuditEntries(limit: Int) -> [MCPAuditEntry] {
+            lock.withLock { Array(auditLog.suffix(limit).reversed()) }
+        }
+    }
+
+    private func sendRPC(_ server: ModelContextServer, _ payload: [String: Any]) throws -> [String: Any] {
+        let requestData = try JSONSerialization.data(withJSONObject: payload)
+        let replyData = try #require(server.reply(to: requestData))
+        return try #require(try JSONSerialization.jsonObject(with: replyData) as? [String: Any])
+    }
+
+    @Test func scopedMCPServerEnforcesDenyByDefaultRedactionMaxCharsResourcesPromptsAndAuditLog() throws {
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        let love = Reaction.standard[1]
+        let now = Date()
+
+        let allowedItem = try temporary.store.save(
+            Capture(
+                content: .text("Swift compiler notes for alice@example.org using key sk-proj-abcdefghijklmnopqrstuvwxyz123456"),
+                sourceURL: URL(string: "https://github.com/apple/swift"),
+                title: "Swift Compiler Secret Notes"
+            ),
+            reaction: like, method: .clipboard, date: now.addingTimeInterval(-600)
+        )
+        let deniedReactionItem = try temporary.store.save(
+            Capture(content: .text("Private journal entry"), title: "Private Diary"),
+            reaction: love, method: .clipboard, date: now.addingTimeInterval(-300)
+        )
+        let deniedReceiptItem = try temporary.store.save(
+            Capture(
+                content: .link(try #require(URL(string: "https://github.com/orders/receipt/42"))),
+                title: "Order Confirmation #42"
+            ),
+            reaction: like, method: .browserExtension, date: now.addingTimeInterval(-120)
+        )
+
+        let pack = MCPContextPack(
+            name: "engineering",
+            title: "Engineering",
+            allowedReactionIDs: [like.id],
+            excludeDiscordDirectMessages: true,
+            excludeReceiptsAndOrders: true,
+            redactSecretsAndPII: true,
+            allowInlineImages: false,
+            defaultMaxChars: 24_000
+        )
+        let provider = StubContextPackProvider(isAvailable: true, packs: [pack])
+        let server = ModelContextServer(
+            store: temporary.store,
+            version: "2.0.0",
+            capabilities: ProCapabilities(contextPacks: provider),
+            activePack: pack,
+            transportLabel: "stdio",
+            clientLabel: "test-client"
+        )
+
+        // 1. Initialize advertises tools, resources, and prompts.
+        let initResp = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": ["protocolVersion": "2025-11-25"],
+        ])
+        let caps = try #require((initResp["result"] as? [String: Any])?["capabilities"] as? [String: Any])
+        #expect(caps["tools"] != nil)
+        #expect(caps["resources"] != nil)
+        #expect(caps["prompts"] != nil)
+
+        // 2. reactions lists strictly allowlisted reaction(s).
+        let reactionsResp = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": ["name": "reactions", "arguments": [:]],
+        ])
+        let reactionsStruct = try #require((reactionsResp["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        let reactionList = try #require(reactionsStruct["reactions"] as? [[String: Any]])
+        #expect(reactionList.count == 1)
+        #expect(reactionList.first?["identifier"] as? String == like.id.rawValue)
+        #expect(reactionList.first?["itemCount"] as? Int == 1) // receipt excluded!
+
+        // 3. items returns only allowedItem and redacts email + API key!
+        let itemsResp = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": ["name": "items", "arguments": ["maxChars": 2000]],
+        ])
+        let itemsText = try #require(((itemsResp["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String)
+        #expect(itemsText.contains(allowedItem.id.rawValue))
+        #expect(!itemsText.contains(deniedReactionItem.id.rawValue))
+        #expect(!itemsText.contains(deniedReceiptItem.id.rawValue))
+        #expect(!itemsText.contains("alice@example.org"))
+        #expect(!itemsText.contains("sk-proj-"))
+        #expect(itemsText.contains("[REDACTED:EMAIL]"))
+        #expect(itemsText.contains("[REDACTED:API_KEY]"))
+
+        // 4. Direct item call on denied item returns generic missing-item error (zero existence oracle).
+        let deniedCall = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": ["name": "item", "arguments": ["id": deniedReactionItem.id.rawValue]],
+        ])
+        let deniedResult = try #require(deniedCall["result"] as? [String: Any])
+        #expect(deniedResult["isError"] as? Bool == true)
+        let deniedText = try #require((deniedResult["content"] as? [[String: Any]])?.first?["text"] as? String)
+        #expect(deniedText.contains("No item has the id"))
+
+        // 5. resources/list & resources/read (`ulb://digest/weekly` and `ulb://item/{id}`) respect pack & redaction!
+        let resList = try sendRPC(server, ["jsonrpc": "2.0", "id": 5, "method": "resources/list"])
+        let resources = try #require((resList["result"] as? [String: Any])?["resources"] as? [[String: Any]])
+        #expect(resources.compactMap { $0["uri"] as? String }.contains("ulb://digest/weekly"))
+
+        let resRead = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 6, "method": "resources/read",
+            "params": ["uri": "ulb://digest/weekly"],
+        ])
+        let digestContent = try #require(((resRead["result"] as? [String: Any])?["contents"] as? [[String: Any]])?.first?["text"] as? String)
+        #expect(digestContent.contains("# Weekly Archive Digest"))
+        #expect(!digestContent.contains("Private Diary"))
+
+        // 6. prompts/list & prompts/get (`research_brief_on_topic`) return scoped grounded prompt!
+        let promptsResp = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 7, "method": "prompts/get",
+            "params": ["name": "research_brief_on_topic", "arguments": ["topic": "Swift"]],
+        ])
+        let promptMsg = try #require((((promptsResp["result"] as? [String: Any])?["messages"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["text"] as? String)
+        #expect(promptMsg.contains(allowedItem.id.rawValue))
+        #expect(!promptMsg.contains("sk-proj-"))
+
+        // 7. Audit log recorded every read, redaction count, and denial!
+        let entries = provider.recentAuditEntries(limit: 20)
+        #expect(entries.count >= 5)
+        #expect(entries.contains { $0.target == "items" && $0.redactionCount >= 2 && !$0.wasDenied })
+        #expect(entries.contains { $0.target == "item" && $0.wasDenied })
+        #expect(entries.contains { $0.method == "resources/read" && $0.target == "ulb://digest/weekly" })
+        #expect(entries.contains { $0.method == "prompts/get" && $0.target == "research_brief_on_topic" })
+    }
+
+    #if !os(Windows)
+    @Test func localhostMCPServerRejectsDNSRebindingBadOriginBadBearerAndServesAuthenticatedPack() throws {
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        _ = try temporary.store.save(
+            Capture(content: .text("Authenticated MCP item"), title: "Scoped Item"),
+            reaction: like, method: .clipboard
+        )
+
+        let pack = MCPContextPack(name: "eng", title: "Eng", allowedReactionIDs: [like.id])
+        let validToken = "ulb_mcp_test_secret_token_1234567890"
+        let provider = StubContextPackProvider(
+            isAvailable: true,
+            packs: [pack],
+            tokensBySecret: [
+                validToken: VerifiedMCPClientToken(tokenID: UUID(), clientLabel: "Cursor", packName: "eng"),
+            ]
+        )
+
+        let store = temporary.store
+        let server = LocalhostMCPServer(
+            resolveStore: { (store, false) },
+            version: "2.0.0",
+            capabilities: ProCapabilities(contextPacks: provider),
+            port: 0 // Ephemeral 127.0.0.1 port
+        )
+        try server.start()
+        defer { server.stop() }
+        let port = server.boundPort
+        #expect(port > 0)
+
+        let pingJSON = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"reactions","arguments":{}}}"#
+
+        // 1. DNS-rebinding attack (foreign Host header) -> 403 Forbidden.
+        let badHost = try sendRawHTTP(
+            port: port,
+            rawRequest: "POST /mcp HTTP/1.1\r\nHost: evil.example.com:\(port)\r\nAuthorization: Bearer \(validToken)\r\nContent-Length: \(pingJSON.utf8.count)\r\n\r\n\(pingJSON)"
+        )
+        #expect(badHost.statusLine.contains("403"))
+
+        // 2. Cross-origin browser CSRF (foreign Origin header) -> 403 Forbidden.
+        let badOrigin = try sendRawHTTP(
+            port: port,
+            rawRequest: "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nOrigin: https://attacker.example\r\nAuthorization: Bearer \(validToken)\r\nContent-Length: \(pingJSON.utf8.count)\r\n\r\n\(pingJSON)"
+        )
+        #expect(badOrigin.statusLine.contains("403"))
+
+        // 3. Missing or invalid Bearer token -> 401 Unauthorized + audit denial logged.
+        let badBearer = try sendRawHTTP(
+            port: port,
+            rawRequest: "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nAuthorization: Bearer wrong-token\r\nContent-Length: \(pingJSON.utf8.count)\r\n\r\n\(pingJSON)"
+        )
+        #expect(badBearer.statusLine.contains("401"))
+
+        // 4. Valid loopback Host + valid Bearer token -> 200 OK serving pack-scoped JSON-RPC!
+        let validResp = try sendRawHTTP(
+            port: port,
+            rawRequest: "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nAuthorization: Bearer \(validToken)\r\nContent-Type: application/json\r\nContent-Length: \(pingJSON.utf8.count)\r\n\r\n\(pingJSON)"
+        )
+        #expect(validResp.statusLine.contains("200 OK"))
+        #expect(validResp.body.contains(like.id.rawValue))
+
+        // Audit log captured both the 401 denial and the authorized "Cursor" read!
+        let audit = provider.recentAuditEntries(limit: 10)
+        #expect(audit.contains { $0.wasDenied && $0.method == "http/auth" })
+        #expect(audit.contains { !$0.wasDenied && $0.clientLabel == "Cursor" && $0.packName == "eng" })
+    }
+
+    private func sendRawHTTP(port: UInt16, rawRequest: String) throws -> (statusLine: String, body: String) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #expect(fd >= 0)
+        defer { close(fd) }
+
+        var addr = sockaddr_in()
+        #if canImport(Darwin)
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr = in_addr(s_addr: UInt32(INADDR_LOOPBACK).bigEndian)
+
+        let connected = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                connect(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        #expect(connected == 0)
+
+        let data = Data(rawRequest.utf8)
+        data.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            _ = send(fd, base, rawBuffer.count, 0)
+        }
+
+        var response = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let n = recv(fd, &chunk, chunk.count, 0)
+            if n <= 0 { break }
+            response.append(contentsOf: chunk[0..<n])
+        }
+        let text = String(decoding: response, as: UTF8.self)
+        let parts = text.components(separatedBy: "\r\n\r\n")
+        let statusLine = parts.first?.components(separatedBy: "\r\n").first ?? ""
+        let body = parts.dropFirst().joined(separator: "\r\n\r\n")
+        return (statusLine, body)
+    }
+    #endif
+
+    @Test func storeCommandServeMCPGatesPackAndHTTPBehindV2() throws {
+        let temporary = try TemporaryStore()
+        let rootDirectory = temporary.store.rootDirectory
+        let stderrPipe = Pipe()
+        let statusPack = StoreCommand.run(
+            arguments: ["like-button-host", "serve-mcp", "--pack", "engineering"],
+            capabilities: .openSource,
+            storeDirectory: { (rootDirectory, false) },
+            input: Pipe().fileHandleForReading,
+            output: Pipe().fileHandleForWriting,
+            errorOutput: stderrPipe.fileHandleForWriting
+        )
+        try stderrPipe.fileHandleForWriting.close()
+        let packErr = String(decoding: try stderrPipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        #expect(statusPack == 1)
+        #expect(packErr.contains("Pro v2"))
+
+        let httpErrPipe = Pipe()
+        let statusHTTP = StoreCommand.run(
+            arguments: ["like-button-host", "serve-mcp", "--http", "--port", "48175"],
+            capabilities: .openSource,
+            storeDirectory: { (rootDirectory, false) },
+            input: Pipe().fileHandleForReading,
+            output: Pipe().fileHandleForWriting,
+            errorOutput: httpErrPipe.fileHandleForWriting
+        )
+        try httpErrPipe.fileHandleForWriting.close()
+        let httpErr = String(decoding: try httpErrPipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        #expect(statusHTTP == 1)
+        #expect(httpErr.contains("Pro v2"))
+
+        // Verify explicitStoreDirectory works alongside --pack and --port.
+        #expect(StoreCommand.explicitStoreDirectory(
+            in: ["like-button-host", "serve-mcp", "--pack", "eng", "--port", "48175", "--store", temporary.store.rootDirectory.path(percentEncoded: false)]
+        )?.standardizedFileURL == temporary.store.rootDirectory.standardizedFileURL)
+    }
+}

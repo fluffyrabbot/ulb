@@ -68,6 +68,8 @@ package enum StoreCommand {
         "--template",
         "--period",
         "--undo",
+        "--pack",
+        "--port",
     ]
 
     private static let jsonEncoder: JSONEncoder = {
@@ -82,9 +84,10 @@ package enum StoreCommand {
             Writes every saved item as JSON Lines on standard output: one item to a
             line, with its reaction, kind, date, origin, a link's address and a text's
             words, for a language model or any other program to read.
-          \(programName) serve-mcp [--store <folder>]
+          \(programName) serve-mcp [--pack <name>] [--http [--port <port>]] [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
-            output, for an assistant such as Claude or ChatGPT to search. It only reads.
+            output (read-only). Add --pack <name> for a deny-by-default Pro v2 Context Pack
+            or --http [--port <port>] for the 127.0.0.1 Bearer-authenticated Streamable HTTP server.
           \(programName) share-storage [--store <folder>]
             Makes saved files that hold the same bytes share their storage, where the
             file system can (APFS, Btrfs, XFS). Every file keeps its name, record and dates.
@@ -176,9 +179,20 @@ package enum StoreCommand {
         let options = Array(words.dropFirst())
 
         switch name {
-        case exportName, modelContextServerName, shareStorageName:
+        case exportName, shareStorageName:
             return runLegacyCommand(
                 name: name,
+                options: options,
+                programName: programName,
+                version: version,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                input: input,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case modelContextServerName:
+            return runModelContextServer(
                 options: options,
                 programName: programName,
                 version: version,
@@ -298,20 +312,6 @@ package enum StoreCommand {
             writeError("Usage:\n\(usage(programName: programName))", to: errorOutput)
             return 64
         }
-        let cache = StoreCache { directory in
-            ItemStore(rootDirectory: directory)
-        }
-        let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool) = {
-            let resolved = try location()
-            return (cache.store(at: resolved.directory), resolved.isMissing)
-        }
-        if name == modelContextServerName {
-            return ModelContextServer(
-                resolveStore: resolveStore,
-                version: version,
-                capabilities: capabilities
-            ).run(input: input, output: output, errorOutput: errorOutput)
-        }
         guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
             return 1
         }
@@ -333,6 +333,116 @@ package enum StoreCommand {
             writeError("The items could not be exported: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
+    }
+
+    private static func runModelContextServer(
+        options: [String],
+        programName: String,
+        version: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        input: FileHandle,
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var packName: String?
+        var useHTTP = false
+        var httpPort: UInt16 = WarmMCPServerConfiguration.defaultPort
+        var storeOverride: URL?
+        var index = 0
+
+        while index < options.count {
+            let token = options[index]
+            switch token {
+            case "--pack":
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("--pack requires a Context Pack name.\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+                    return 64
+                }
+                packName = options[index + 1]
+                index += 2
+            case "--http":
+                useHTTP = true
+                index += 1
+            case "--port":
+                guard index + 1 < options.count,
+                      let parsed = UInt16(options[index + 1]),
+                      parsed >= 1024
+                else {
+                    writeError("--port requires an unprivileged TCP port (1024-65535).\nUsage:\n\(usage(programName: programName))", to: errorOutput)
+                    return 64
+                }
+                httpPort = parsed
+                index += 2
+            case storeOption:
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("\(storeOption) requires a folder path.", to: errorOutput)
+                    return 64
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            default:
+                writeError("Usage:\n\(usage(programName: programName))", to: errorOutput)
+                return 64
+            }
+        }
+
+        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
+        if let storeOverride {
+            location = { HostSettingsStore.explicitStoreLocation(storeOverride) }
+        } else {
+            location = storeDirectory
+        }
+        let cache = StoreCache { directory in
+            ItemStore(rootDirectory: directory)
+        }
+        let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool) = {
+            let resolved = try location()
+            return (cache.store(at: resolved.directory), resolved.isMissing)
+        }
+
+        if useHTTP {
+            guard capabilities.contextPacks.isAvailable else {
+                writeError("The warm localhost HTTP MCP server requires an active Pro v2 license.", to: errorOutput)
+                return 1
+            }
+            let server = LocalhostMCPServer(
+                resolveStore: resolveStore,
+                version: version,
+                capabilities: capabilities,
+                port: httpPort
+            )
+            do {
+                try server.start()
+                writeError("Serving ULB MCP on http://127.0.0.1:\(server.boundPort)/mcp (Bearer token required).", to: errorOutput)
+                server.waitUntilStopped()
+                return 0
+            } catch {
+                writeError("Localhost MCP server failed: \(error.localizedDescription)", to: errorOutput)
+                return 1
+            }
+        }
+
+        var resolvedPack: MCPContextPack?
+        if let packName {
+            guard capabilities.contextPacks.isAvailable else {
+                writeError("Scoped MCP Context Packs require an active Pro v2 license.", to: errorOutput)
+                return 1
+            }
+            guard let pack = capabilities.contextPacks.contextPack(named: packName) else {
+                writeError("No MCP Context Pack is named '\(packName)'.", to: errorOutput)
+                return 1
+            }
+            resolvedPack = pack
+        }
+
+        return ModelContextServer(
+            resolveStore: resolveStore,
+            version: version,
+            capabilities: capabilities,
+            activePack: resolvedPack,
+            transportLabel: "stdio"
+        ).run(input: input, output: output, errorOutput: errorOutput)
     }
 
     // MARK: - Search Command
