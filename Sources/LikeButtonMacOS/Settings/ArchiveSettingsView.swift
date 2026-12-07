@@ -162,6 +162,13 @@ struct ArchiveSettingsView: View {
                         Text("Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.")
                     }
 
+                    if controller.linkIndexingEnabled {
+                        Toggle(isOn: $controller.autoSaveLinkSnapshots) {
+                            Text("Save offline Markdown copies automatically")
+                            Text("Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.")
+                        }
+                    }
+
                     if controller.linkIndexingEnabled || controller.indexStatus.linkIndexedCount > 0 || controller.indexStatus.pendingLinkCount > 0 {
                         LabeledContent {
                             Text(controller.linkIndexSummary)

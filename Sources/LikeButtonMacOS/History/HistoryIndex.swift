@@ -176,6 +176,7 @@ struct HistoryIndex: Sendable {
             return members.reduce(into: Set<SubjectKey>()) { $0.formUnion(subjectCounts.byReaction[$1] ?? []) }.count
         case .kind(let kind): return subjectCounts.byKind[kind] ?? 0
         case .site(let site): return subjectCounts.bySite[site] ?? 0
+        case .smartSearch: return 0
         }
     }
 
@@ -189,6 +190,7 @@ struct HistoryIndex: Sendable {
             return items.filter { members.contains($0.reactionIdentifier) }
         case .kind(let kind): return listedItems.filter { History.kind(of: $0) == kind }
         case .site(let site): return listedItems.filter { HistoryGrouping.site(of: $0) == site }
+        case .smartSearch: return listedItems
         }
     }
 

@@ -166,6 +166,12 @@ public struct ItemQuery: Sendable, Equatable {
     public var dateLimit: Date?
     /// When `true`, limits results to items carrying structured product provenance.
     public var productsOnly: Bool
+    /// Optional maximum parsed product price amount (compared against `ProductSnapshot.priceAmount`).
+    public var maximumPriceAmount: Decimal?
+    /// Optional required Pro enrichment stage (`ocr` or `link_markdown`).
+    public var requiredEnrichmentStage: IndexedTextStage?
+    /// When `true`, limits results to durable offline link snapshots (`.offlineSnapshot`).
+    public var offlineSnapshotsOnly: Bool
     /// When `true` with no specific reaction filter, keeps external reaction records even
     /// if a copy was filed under a button reaction.
     public var includeFiledExternalRecords: Bool?
@@ -182,6 +188,9 @@ public struct ItemQuery: Sendable, Equatable {
         earliestDate: Date? = nil,
         dateLimit: Date? = nil,
         productsOnly: Bool = false,
+        maximumPriceAmount: Decimal? = nil,
+        requiredEnrichmentStage: IndexedTextStage? = nil,
+        offlineSnapshotsOnly: Bool = false,
         includeFiledExternalRecords: Bool? = nil
     ) {
         self.words = words
@@ -195,6 +204,9 @@ public struct ItemQuery: Sendable, Equatable {
         self.earliestDate = earliestDate
         self.dateLimit = dateLimit
         self.productsOnly = productsOnly
+        self.maximumPriceAmount = maximumPriceAmount
+        self.requiredEnrichmentStage = requiredEnrichmentStage
+        self.offlineSnapshotsOnly = offlineSnapshotsOnly
         self.includeFiledExternalRecords = includeFiledExternalRecords
     }
 

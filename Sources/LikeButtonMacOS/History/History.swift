@@ -2,6 +2,7 @@
 
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 import os
 import UniformTypeIdentifiers
@@ -53,6 +54,7 @@ enum HistorySection: Hashable, Sendable {
     case group(ReactionGroupID)
     case kind(ItemKind)
     case site(String)
+    case smartSearch(UUID)
 }
 
 /// A site items were saved from, as `HistoryGrouping.site(of:)` names it, and how many.
@@ -183,16 +185,20 @@ final class History {
     @ObservationIgnored let license: any LicenseProviding
     @ObservationIgnored let indexing: any StoreIndexing
     @ObservationIgnored let markdownExport: any MarkdownExporting
+    @ObservationIgnored let linkSnapshotting: any LinkSnapshotting
+    @ObservationIgnored let smartSearches: any SmartSearchProviding
     @ObservationIgnored let webhooks: DiscordWebhookController?
     /// Active modal sheet shown over History, unified to avoid dual-sheet collisions.
     enum ActiveSheet: Identifiable {
         case discord(DiscordSendRequest)
         case duplicates(DuplicateComparisonRequest)
+        case smartSearch(SmartSearchEditRequest)
 
         var id: UUID {
             switch self {
             case .discord(let request): request.id
             case .duplicates(let request): request.id
+            case .smartSearch(let request): request.id
             }
         }
     }
@@ -237,8 +243,11 @@ final class History {
     private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     private(set) var enrichmentGeneration = 0
+    /// Saved smart searches pinned to the History sidebar (stored in `settings.json`, never inside Finder folders).
+    private(set) var savedSmartSearches: [SavedSmartSearch] = []
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
+    @ObservationIgnored private let settings: HostSettingsStore?
     @ObservationIgnored private var storeGeneration: UInt64 = 0
     @ObservationIgnored private let lifecycle = OSAllocatedUnfairLock(initialState: LifecycleState())
     @ObservationIgnored var requestSessionReload: (() -> Void)?
@@ -247,6 +256,7 @@ final class History {
         store: ItemStore,
         catalog: ReactionCatalog,
         preferences: Preferences? = nil,
+        settings: HostSettingsStore? = nil,
         snapshot: StoreSnapshot? = nil,
         desktop: Desktop = .live,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
@@ -254,6 +264,8 @@ final class History {
         license: any LicenseProviding = NoOpLicenseProvider(),
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
+        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         webhooks: DiscordWebhookController? = nil,
         sessionID: UUID? = nil
     ) {
@@ -263,14 +275,18 @@ final class History {
         self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment, semantic: semantic) : nil
         self.queryWorker = HistoryQueryWorker(enrichment: enrichment, semantic: semantic)
         self.preferences = preferences
+        self.settings = settings
         self.desktop = desktop
         self.enrichment = enrichment
         self.semantic = semantic
         self.license = license
         self.indexing = indexing
         self.markdownExport = markdownExport
+        self.linkSnapshotting = linkSnapshotting
+        self.smartSearches = smartSearches
         self.webhooks = webhooks
         self.licenseStatus = license.status
+        self.savedSmartSearches = settings?.read().savedSmartSearches ?? []
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
         itemSize = preferences?.historyItemSize ?? .standard
@@ -334,6 +350,10 @@ final class History {
     private func handleLicenseStatusChange(_ newStatus: LicenseStatus) {
         guard newStatus != licenseStatus else { return }
         licenseStatus = newStatus
+        if !isSmartSearchesAvailable {
+            if case .smartSearch = section { section = .all }
+            if case .smartSearch = activeSheet { activeSheet = nil }
+        }
         enrichmentGeneration &+= 1
         refreshQuery()
     }
@@ -490,7 +510,10 @@ final class History {
     }
 
     func count(in section: HistorySection) -> Int {
-        contents.index.count(in: section, groups: catalog.groups)
+        if case .smartSearch(let id) = section {
+            return renderedQuery.smartSearchCounts[id] ?? 0
+        }
+        return contents.index.count(in: section, groups: catalog.groups)
     }
 
     /// The items the window shows, in the order it shows them: those of the section
@@ -517,7 +540,152 @@ final class History {
     var visibleIndexByID: [Item.ID: Int] { renderedQuery.indexByID }
     var hasVisibleProducts: Bool { renderedQuery.hasProducts }
     var isOrderedByRelevance: Bool { renderedQuery.isOrderedByRelevance }
-    var isSemanticSearchAvailable: Bool { semantic.isAvailable }
+    var isSemanticSearchAvailable: Bool {
+        _ = licenseStatus
+        return semantic.isAvailable
+    }
+    var isLinkSnapshottingAvailable: Bool {
+        _ = licenseStatus
+        return linkSnapshotting.isAvailable
+    }
+    var isSmartSearchesAvailable: Bool {
+        _ = licenseStatus
+        return smartSearches.isAvailable
+    }
+
+    /// Whether `item` is a durable offline Markdown link snapshot.
+    func isOfflineSnapshot(_ item: Item) -> Bool {
+        item.provenance.method == .offlineSnapshot
+    }
+
+    /// Returns an existing offline Markdown snapshot in the same reaction folder as `item`, if any.
+    func offlineSnapshot(for item: Item) -> Item? {
+        guard case .link(let linkURL) = item.payload else { return nil }
+        let targetCanonical = ImportDeduplicator.canonicalURLString(for: linkURL)
+        return contents.index.items.first { candidate in
+            candidate.reactionIdentifier == item.reactionIdentifier
+                && candidate.provenance.method == .offlineSnapshot
+                && (candidate.provenance.sourceURL ?? candidate.provenance.pageURL)
+                    .map(ImportDeduplicator.canonicalURLString(for:)) == targetCanonical
+        }
+    }
+
+    /// Saves a durable offline Markdown snapshot beside `item` inside its reaction folder.
+    @discardableResult
+    func saveOfflineSnapshot(
+        of item: Item,
+        sessionID expectedSessionID: UUID? = nil
+    ) async throws -> LinkSnapshotResult {
+        try await runSerializedMutation(sessionID: expectedSessionID) {
+            guard !self.isMutating else { throw MutationInProgress() }
+            guard let reaction = self.reaction(of: item)
+                ?? self.store.reactions().first(where: { $0.id == item.reactionIdentifier })
+            else {
+                throw ItemStore.StoreError.unknownReaction(item.reactionIdentifier)
+            }
+            self.isMutating = true
+            self.mutationRevision &+= 1
+            let activeStore = self.store
+            let snapshotter = self.linkSnapshotting
+            let enrichmentReader = self.enrichment
+            let currentSession = self.sessionID
+            defer {
+                if self.sessionID == currentSession {
+                    self.isMutating = false
+                }
+            }
+            let result = try await Task.detached(priority: .userInitiated) {
+                try await snapshotter.saveOfflineSnapshot(
+                    of: item,
+                    reaction: reaction,
+                    in: activeStore,
+                    enrichment: enrichmentReader
+                )
+            }.value
+            if self.sessionID == currentSession, !result.alreadyExisted {
+                self.reload()
+            }
+            return result
+        }
+    }
+
+    func smartSearch(id: UUID) -> SavedSmartSearch? {
+        savedSmartSearches.first { $0.id == id }
+    }
+
+    func saveSmartSearch(_ search: SavedSmartSearch) {
+        let clean = search.sanitized()
+        if let existingIndex = savedSmartSearches.firstIndex(where: { $0.id == clean.id }) {
+            savedSmartSearches[existingIndex] = clean
+        } else {
+            savedSmartSearches.append(clean)
+        }
+        persistSmartSearches()
+        refreshQuery()
+    }
+
+    func deleteSmartSearch(id: UUID) {
+        guard savedSmartSearches.contains(where: { $0.id == id }) else { return }
+        savedSmartSearches.removeAll { $0.id == id }
+        persistSmartSearches()
+        if section == .smartSearch(id) {
+            section = .all
+        } else {
+            refreshQuery()
+        }
+    }
+
+    func beginNewSmartSearch(fromCurrentState: Bool = false) {
+        let draft: SavedSmartSearch
+        if fromCurrentState {
+            var reactionID: ReactionID?
+            var kind: ItemKind?
+            var site: String?
+            var productsOnly = false
+            switch section {
+            case .all, .group, .smartSearch: break
+            case .products: productsOnly = true
+            case .reaction(let id): reactionID = id
+            case .kind(let itemKind): kind = itemKind
+            case .site(let host): site = host
+            }
+            let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suggestedName: String
+            if !trimmedSearch.isEmpty {
+                suggestedName = String(trimmedSearch.prefix(40))
+            } else if let site {
+                suggestedName = site
+            } else if let kind {
+                suggestedName = kind.title
+            } else if productsOnly {
+                suggestedName = "Products"
+            } else {
+                suggestedName = "Saved Search"
+            }
+            draft = SavedSmartSearch(
+                name: suggestedName,
+                symbolName: kind?.symbolName ?? (productsOnly ? "bag" : SavedSmartSearch.defaultSymbolName),
+                searchText: trimmedSearch,
+                ranking: searchRanking,
+                reactionIdentifier: reactionID,
+                kind: kind,
+                site: site,
+                productsOnly: productsOnly
+            )
+        } else {
+            draft = SavedSmartSearch(name: "")
+        }
+        activeSheet = .smartSearch(SmartSearchEditRequest(existingID: nil, initialDraft: draft))
+    }
+
+    func beginEditSmartSearch(_ search: SavedSmartSearch) {
+        activeSheet = .smartSearch(SmartSearchEditRequest(existingID: search.id, initialDraft: search))
+    }
+
+    private func persistSmartSearches() {
+        let snapshot = savedSmartSearches
+        settings?.mutateLoggingFailure { $0.savedSmartSearches = snapshot }
+    }
 
     /// Match reasons and centered snippets for a visible item under the active search query.
     func searchMatch(for itemID: Item.ID) -> SearchMatchDetail? {
@@ -559,6 +727,7 @@ final class History {
         HistoryQuery.Input(
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
+            savedSmartSearches: isSmartSearchesAvailable ? savedSmartSearches : [],
             section: section, searchText: searchText, searchRanking: searchRanking, layout: layout,
             grouping: grouping, sort: sort, listSortOverridesRelevance: listSortOverridesRelevance,
             enrichmentGeneration: enrichmentGeneration

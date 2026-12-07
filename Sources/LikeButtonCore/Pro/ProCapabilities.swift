@@ -95,6 +95,7 @@ public protocol EnrichmentReading: Sendable {
     func linkText(for itemID: ItemID) -> String?
     func matchingItemIDs(forWords words: [String]) -> Set<ItemID>
     func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID>
+    func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID>
     func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)]
 }
 
@@ -107,6 +108,8 @@ extension EnrichmentReading {
         case .linkMarkdown: []
         }
     }
+
+    public func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID> { [] }
 
     public func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: (ocrText: String?, linkText: String?)] {
         var result: [ItemID: (ocrText: String?, linkText: String?)] = [:]
@@ -278,27 +281,77 @@ public struct NoOpMarkdownExporter: MarkdownExporting {
     }
 }
 
+/// Result of saving a durable offline Markdown snapshot for a saved link.
+public struct LinkSnapshotResult: Sendable, Equatable {
+    public var item: Item
+    public var alreadyExisted: Bool
+
+    public init(item: Item, alreadyExisted: Bool) {
+        self.item = item
+        self.alreadyExisted = alreadyExisted
+    }
+}
+
+/// Materializes extracted readable page text as a durable plain `.md` snapshot beside a `.webloc` link.
+public protocol LinkSnapshotting: Sendable {
+    var isAvailable: Bool { get }
+    func saveOfflineSnapshot(
+        of item: Item,
+        reaction: Reaction,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading
+    ) async throws -> LinkSnapshotResult
+}
+
+public struct NoOpLinkSnapshotter: LinkSnapshotting {
+    public init() {}
+    public var isAvailable: Bool { false }
+
+    public func saveOfflineSnapshot(
+        of item: Item,
+        reaction: Reaction,
+        in store: ItemStore,
+        enrichment: any EnrichmentReading
+    ) async throws -> LinkSnapshotResult {
+        throw ProCapabilityError.unconfigured
+    }
+}
+
+/// Gates saved smart searches behind a Pro entitlement while leaving open-source builds free of Pro chrome.
+public protocol SmartSearchProviding: Sendable {
+    var isAvailable: Bool { get }
+}
+
+public struct NoOpSmartSearchProvider: SmartSearchProviding {
+    public init() {}
+    public var isAvailable: Bool { false }
+}
+
 /// What a private build is told when it is asked for its capabilities: the folder
 /// the application keeps its settings in, the store's folder as the settings name it
-/// at the moment of asking, and whether link indexing is enabled.
+/// at the moment of asking, and whether link indexing and auto-snapshots are enabled.
 public struct ProContext: Sendable {
     public let supportDirectory: URL
     public let storeDirectory: @Sendable () -> URL
     public let isLinkIndexingEnabled: @Sendable () -> Bool
+    public let isAutoSaveLinkSnapshotsEnabled: @Sendable () -> Bool
 
     public init(
         supportDirectory: URL,
         storeDirectory: @escaping @Sendable () -> URL,
-        isLinkIndexingEnabled: @escaping @Sendable () -> Bool = { false }
+        isLinkIndexingEnabled: @escaping @Sendable () -> Bool = { false },
+        isAutoSaveLinkSnapshotsEnabled: @escaping @Sendable () -> Bool = { false }
     ) {
         self.supportDirectory = supportDirectory
         self.storeDirectory = storeDirectory
         self.isLinkIndexingEnabled = isLinkIndexingEnabled
+        self.isAutoSaveLinkSnapshotsEnabled = isAutoSaveLinkSnapshotsEnabled
     }
 }
 
 /// What a private build adds to the application and to its headless commands: the
-/// text it finds in items, semantic retrieval, the index it keeps, its license, and Markdown export.
+/// text it finds in items, semantic retrieval, durable link snapshots, smart searches,
+/// the index it keeps, its license, and Markdown export.
 /// It is given at the composition root (`runApplication(makeProCapabilities:)`); the open
 /// build gives none of them.
 public struct ProCapabilities: Sendable {
@@ -307,6 +360,8 @@ public struct ProCapabilities: Sendable {
     public var license: any LicenseProviding
     public var markdownExport: any MarkdownExporting
     public var semantic: any SemanticScoring
+    public var linkSnapshotting: any LinkSnapshotting
+    public var smartSearches: any SmartSearchProviding
 
     public static let openSource = ProCapabilities()
 
@@ -315,12 +370,16 @@ public struct ProCapabilities: Sendable {
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         license: any LicenseProviding = NoOpLicenseProvider(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
-        semantic: any SemanticScoring = NoOpSemanticScorer()
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
+        linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
+        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider()
     ) {
         self.enrichment = enrichment
         self.indexing = indexing
         self.license = license
         self.markdownExport = markdownExport
         self.semantic = semantic
+        self.linkSnapshotting = linkSnapshotting
+        self.smartSearches = smartSearches
     }
 }

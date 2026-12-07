@@ -12,6 +12,7 @@ struct HistoryQuery {
         let fileSizes: [Item.ID: Int]
         let reactions: [Reaction]
         let groups: [ReactionGroup]
+        let savedSmartSearches: [SavedSmartSearch]
         let section: HistorySection
         let searchText: String
         let searchRanking: QueryRanking
@@ -29,6 +30,7 @@ struct HistoryQuery {
             fileSizes: [Item.ID: Int],
             reactions: [Reaction],
             groups: [ReactionGroup],
+            savedSmartSearches: [SavedSmartSearch] = [],
             section: HistorySection,
             searchText: String,
             searchRanking: QueryRanking,
@@ -45,6 +47,7 @@ struct HistoryQuery {
             self.fileSizes = fileSizes
             self.reactions = reactions
             self.groups = groups
+            self.savedSmartSearches = savedSmartSearches
             self.section = section
             self.searchText = searchText
             self.searchRanking = searchRanking
@@ -59,7 +62,7 @@ struct HistoryQuery {
     struct Output: Sendable {
         static let empty = Output(
             items: [], stacksByCoverID: [:], coverByMemberID: [:], matchesByID: [:], groups: [], ids: [], indexByID: [:],
-            groupRanges: [], hasProducts: false, showsSeveralReactions: false, isOrderedByRelevance: false
+            groupRanges: [], smartSearchCounts: [:], hasProducts: false, showsSeveralReactions: false, isOrderedByRelevance: false
         )
         /// What each cell shows, in the order shown: one item for each subject among those
         /// the section and the search give.
@@ -74,6 +77,8 @@ struct HistoryQuery {
         let ids: [Item.ID]
         let indexByID: [Item.ID: Int]
         let groupRanges: [Range<Int>]
+        /// Subject counts for each configured saved smart search, computed off-main alongside the query.
+        let smartSearchCounts: [UUID: Int]
         let hasProducts: Bool
         let showsSeveralReactions: Bool
         let isOrderedByRelevance: Bool
@@ -92,6 +97,7 @@ struct HistoryQuery {
         let listSortOverridesRelevance: Bool
         let reactionIDs: [ReactionID]
         let groups: [ReactionGroup]
+        let savedSmartSearches: [SavedSmartSearch]
         let day: Date
         let calendar: Calendar
     }
@@ -118,6 +124,7 @@ struct HistoryQuery {
             section: input.section, searchText: input.searchText, searchRanking: input.searchRanking, layout: input.layout,
             grouping: input.grouping, sort: input.sort, listSortOverridesRelevance: input.listSortOverridesRelevance,
             reactionIDs: input.reactions.map(\.id), groups: input.groups,
+            savedSmartSearches: input.savedSmartSearches,
             day: calendar.startOfDay(for: now), calendar: calendar
         )
         guard self.key != key else { return output }
@@ -135,10 +142,45 @@ struct HistoryQuery {
         searchGeneration = input.generation
         searchSessionID = input.sessionID
         let words = input.searchText.split(whereSeparator: \.isWhitespace).map(String.init)
+        let queryService = QueryService(store: input.store, enrichment: enrichment, semantic: semantic)
+
+        func resolvedSnapshot() -> StoreSnapshot {
+            if let existing = searchSnapshot { return existing }
+            let created = StoreSnapshot(
+                reactions: input.reactions, groups: input.groups, items: index.items,
+                fileSizes: input.fileSizes, rawSearchTextByID: index.searchableTextByID,
+                foldedSearchTextByID: index.foldedSearchableTextByID, bodyStore: input.store
+            )
+            searchSnapshot = created
+            return created
+        }
+
         let matching: [Item]
         var rawMatchesByID: [Item.ID: SearchMatchDetail] = [:]
-        if words.isEmpty {
+        let effectiveRanking: QueryRanking
+        let hasEffectiveWords: Bool
+        if case .smartSearch(let smartSearchID) = input.section {
+            if let saved = input.savedSmartSearches.first(where: { $0.id == smartSearchID }) {
+                let query = saved.makeItemQuery(additionalWords: words, now: now, calendar: calendar)
+                hasEffectiveWords = !query.words.isEmpty
+                effectiveRanking = words.isEmpty ? saved.ranking : input.searchRanking
+                let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
+                matching = queryResult.matches.map(\.item)
+                if hasEffectiveWords {
+                    rawMatchesByID.reserveCapacity(queryResult.matches.count)
+                    for match in queryResult.matches {
+                        rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
+                    }
+                }
+            } else {
+                matching = []
+                effectiveRanking = input.searchRanking
+                hasEffectiveWords = !words.isEmpty
+            }
+        } else if words.isEmpty {
             matching = index.items(in: input.section, groups: input.groups)
+            effectiveRanking = input.searchRanking
+            hasEffectiveWords = false
         } else {
             var query = ItemQuery(words: words)
             switch input.section {
@@ -148,19 +190,31 @@ struct HistoryQuery {
             case .group(let id): query.reactionIdentifiers = Set(input.groups.first { $0.id == id }?.members ?? [])
             case .kind(let kind): query.kind = kind
             case .site(let site): query.site = site
+            case .smartSearch: break
             }
-            let snapshot = searchSnapshot ?? StoreSnapshot(
-                reactions: input.reactions, groups: input.groups, items: index.items,
-                fileSizes: input.fileSizes, rawSearchTextByID: index.searchableTextByID,
-                foldedSearchTextByID: index.foldedSearchableTextByID, bodyStore: input.store
-            )
-            searchSnapshot = snapshot
-            let queryResult = QueryService(store: input.store, enrichment: enrichment, semantic: semantic)
-                .execute(query, in: snapshot, ranking: input.searchRanking)
+            effectiveRanking = input.searchRanking
+            hasEffectiveWords = true
+            let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
             matching = queryResult.matches.map(\.item)
             rawMatchesByID.reserveCapacity(queryResult.matches.count)
             for match in queryResult.matches {
                 rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
+            }
+        }
+
+        var smartSearchCounts: [UUID: Int] = [:]
+        if !input.savedSmartSearches.isEmpty {
+            let snapshot = resolvedSnapshot()
+            smartSearchCounts.reserveCapacity(input.savedSmartSearches.count)
+            for saved in input.savedSmartSearches {
+                let savedQuery = saved.makeItemQuery(now: now, calendar: calendar)
+                let countResult = queryService.execute(savedQuery, in: snapshot, ranking: .newestFirst)
+                var subjects: Set<SubjectKey> = []
+                subjects.reserveCapacity(countResult.matches.count)
+                for match in countResult.matches {
+                    subjects.insert(index.subjectKey(of: match.item))
+                }
+                smartSearchCounts[saved.id] = subjects.count
             }
         }
 
@@ -194,14 +248,14 @@ struct HistoryQuery {
         let isOrderedByRelevance: Bool
         if input.layout == .list {
             groups = []
-            if input.searchRanking == .relevance && !words.isEmpty && !input.listSortOverridesRelevance {
+            if effectiveRanking == .relevance && hasEffectiveWords && !input.listSortOverridesRelevance {
                 items = covers
                 isOrderedByRelevance = true
             } else {
                 items = sorted(covers, contents: input, sort: input.sort)
                 isOrderedByRelevance = false
             }
-        } else if input.searchRanking == .relevance && !words.isEmpty {
+        } else if effectiveRanking == .relevance && hasEffectiveWords {
             groups = covers.isEmpty ? [] : [HistoryGroup(id: "relevance", title: "Best Matches", items: covers)]
             items = covers
             isOrderedByRelevance = true
@@ -222,7 +276,7 @@ struct HistoryQuery {
             items: items, stacksByCoverID: stacksByCoverID, coverByMemberID: coverByMemberID, matchesByID: matchesByID,
             groups: groups, ids: ids,
             indexByID: Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first }),
-            groupRanges: ranges, hasProducts: items.contains(where: \.isProduct),
+            groupRanges: ranges, smartSearchCounts: smartSearchCounts, hasProducts: items.contains(where: \.isProduct),
             showsSeveralReactions: matching.contains { $0.reactionIdentifier != firstReaction },
             isOrderedByRelevance: isOrderedByRelevance
         )

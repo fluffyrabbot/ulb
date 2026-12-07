@@ -81,6 +81,51 @@ struct HistorySidebar: View {
                     .tag(HistorySection.products)
                     .contextMenu { reviewButton(of: .products) }
             }
+            if history.isSmartSearchesAvailable {
+                Section {
+                    if history.savedSmartSearches.isEmpty {
+                        Button {
+                            history.beginNewSmartSearch(fromCurrentState: false)
+                        } label: {
+                            Label("New Smart Search…", systemImage: "plus.magnifyingglass")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("sidebar-new-smart-search")
+                    } else {
+                        ForEach(history.savedSmartSearches) { smartSearch in
+                            Label(smartSearch.name, systemImage: smartSearch.symbolName)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .badge(history.count(in: .smartSearch(smartSearch.id)))
+                                .tag(HistorySection.smartSearch(smartSearch.id))
+                                .contextMenu {
+                                    reviewButton(of: .smartSearch(smartSearch.id))
+                                    Divider()
+                                    Button("Edit Smart Search…") {
+                                        history.beginEditSmartSearch(smartSearch)
+                                    }
+                                    Button("Delete", role: .destructive) {
+                                        history.deleteSmartSearch(id: smartSearch.id)
+                                    }
+                                }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Smart Searches")
+                        Spacer()
+                        Button {
+                            history.beginNewSmartSearch(fromCurrentState: false)
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("New Smart Search")
+                        .accessibilityLabel("New Smart Search")
+                    }
+                }
+            }
             Section {
                 ForEach(history.reactions) { reaction in
                     let boundDestination = history.webhooks?.boundDestination(for: reaction, in: history.store.rootDirectory)

@@ -196,6 +196,7 @@ public struct QueryService: Sendable {
         let normalizedSite = query.site.map(WebURL.normalizeSiteHost)
         let normalizedExcludedSites = Set(query.excludedSites.map(WebURL.normalizeSiteHost))
         let foldedApplication = query.sourceApplication.map { SearchTextFolding.fold($0) }
+        let requiredStageIDs: Set<ItemID>? = query.requiredEnrichmentStage.map { enrichment.indexedItemIDs(for: $0) }
 
         func passesFilters(_ item: Item) -> Bool {
             if let identifier = query.reactionIdentifier {
@@ -206,7 +207,14 @@ public struct QueryService: Sendable {
                 return false
             }
             guard !query.excludedReactions.contains(item.reactionIdentifier) else { return false }
-            if query.productsOnly && !item.isProduct { return false }
+            if (query.productsOnly || query.maximumPriceAmount != nil) && !item.isProduct { return false }
+            if let maximumPriceAmount = query.maximumPriceAmount {
+                guard let priceAmount = item.provenance.product?.priceAmount,
+                      priceAmount <= maximumPriceAmount
+                else { return false }
+            }
+            if let requiredStageIDs, !requiredStageIDs.contains(item.id) { return false }
+            if query.offlineSnapshotsOnly, item.provenance.method != .offlineSnapshot { return false }
             if let kind = query.kind, ItemKind(of: item) != kind { return false }
             if let normalizedSite, item.site != normalizedSite { return false }
             if let itemSite = item.site, normalizedExcludedSites.contains(itemSite) { return false }

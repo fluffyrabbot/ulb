@@ -194,6 +194,27 @@ enum ReadableMarkdownParser {
     static let maximumBlocks = 250
     static let maximumCharacters = 48_000
 
+    /// Strips a leading YAML frontmatter block (`--- ... ---`) from a saved Markdown snapshot
+    /// while leaving ordinary horizontal rules inside body text untouched.
+    static func strippingYAMLFrontmatter(_ markdown: String) -> String {
+        let normalized = markdown
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else {
+            return markdown
+        }
+        let searchLimit = min(lines.count, 60)
+        for index in 1..<searchLimit {
+            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+            if trimmed == "---" || trimmed == "..." {
+                let bodyLines = lines.dropFirst(index + 1)
+                return bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return markdown
+    }
+
     static func parseDocument(_ markdown: String) -> ParsedMarkdownDocument {
         let prefixSlice = markdown.prefix(maximumCharacters + 1)
         let wasCharacterTruncated = prefixSlice.count > maximumCharacters

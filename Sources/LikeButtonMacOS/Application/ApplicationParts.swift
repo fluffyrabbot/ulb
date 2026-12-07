@@ -83,6 +83,7 @@ final class ApplicationParts {
             store: store,
             catalog: catalog,
             preferences: preferences,
+            settings: settings,
             snapshot: folderSnapshot,
             desktop: desktop,
             enrichment: capabilities.enrichment,
@@ -90,6 +91,8 @@ final class ApplicationParts {
             license: capabilities.license,
             indexing: capabilities.indexing,
             markdownExport: capabilities.markdownExport,
+            linkSnapshotting: capabilities.linkSnapshotting,
+            smartSearches: capabilities.smartSearches,
             webhooks: discordWebhooks,
             sessionID: session.id
         )

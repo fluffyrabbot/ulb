@@ -41,6 +41,8 @@ public struct Provenance: Codable, Sendable, Equatable {
         case archiveImport = "archive-import"
         /// Content was received from the system Share Sheet or Services menu.
         case shareSheet = "share-sheet"
+        /// Durable offline Markdown snapshot materialized from a saved web link.
+        case offlineSnapshot = "offline-snapshot"
     }
 
     /// How the item was captured, or nil for a file put into the store by other means,
@@ -131,7 +133,7 @@ public struct Item: Identifiable, Sendable, Equatable {
 
 /// What an item is, as the history's sidebar sorts items by it and as programs outside
 /// the application are told it.
-public enum ItemKind: String, CaseIterable, Hashable, Sendable {
+public enum ItemKind: String, Codable, CaseIterable, Hashable, Sendable {
     case images, videos, links, text, files
 
     /// The kind of an item: a file is a video when its name says it is one.

@@ -146,6 +146,8 @@ struct HistoryContent: View {
                 }
             case .duplicates(let request):
                 NearDuplicateResolverSheet(request: request, history: history)
+            case .smartSearch(let request):
+                SmartSearchEditorSheet(request: request, history: history)
             }
         }
     }
@@ -192,6 +194,7 @@ struct HistoryContent: View {
         case .group(let identifier): history.entry(ofGroup: identifier)?.title ?? "Group"
         case .kind(let kind): kind.title
         case .site(let site): site
+        case .smartSearch(let id): history.smartSearch(id: id)?.name ?? "Smart Search"
         }
     }
 
@@ -310,10 +313,15 @@ struct HistoryContent: View {
         )
     }
 
+    private var activeSmartSearch: SavedSmartSearch? {
+        guard case .smartSearch(let id) = history.section else { return nil }
+        return history.smartSearch(id: id)
+    }
+
     @ViewBuilder private var content: some View {
         VStack(spacing: 0) {
-            if history.hasActiveSearchWords {
-                SearchRankingBar(history: history)
+            if history.hasActiveSearchWords || activeSmartSearch != nil {
+                SearchRankingBar(history: history, activeSmartSearch: activeSmartSearch)
                 Divider()
             }
             mainContent
@@ -429,26 +437,49 @@ struct HistoryContent: View {
 
 private struct SearchRankingBar: View {
     @Bindable var history: History
+    let activeSmartSearch: SavedSmartSearch?
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("Search order")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Picker("Search Order", selection: Binding(
-                get: { history.isOrderedByRelevance ? QueryRanking.relevance : QueryRanking.newestFirst },
-                set: { history.chooseSearchRanking($0) }
-            )) {
-                Text("Newest").tag(QueryRanking.newestFirst)
-                Text("Best Matches").tag(QueryRanking.relevance)
+            if let activeSmartSearch {
+                Label(activeSmartSearch.name, systemImage: activeSmartSearch.symbolName)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Text("Search order")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .fixedSize()
-            .accessibilityLabel("Search Order")
+            Spacer(minLength: 4)
+            if history.hasActiveSearchWords || !(activeSmartSearch?.searchText.isEmpty ?? true) {
+                Picker("Search Order", selection: Binding(
+                    get: { history.isOrderedByRelevance ? QueryRanking.relevance : QueryRanking.newestFirst },
+                    set: { history.chooseSearchRanking($0) }
+                )) {
+                    Text("Newest").tag(QueryRanking.newestFirst)
+                    Text("Best Matches").tag(QueryRanking.relevance)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityLabel("Search Order")
+            }
+            if let activeSmartSearch {
+                Button("Edit…") {
+                    history.beginEditSmartSearch(activeSmartSearch)
+                }
+                .controlSize(.small)
+                .accessibilityIdentifier("edit-smart-search-button")
+            } else if history.isSmartSearchesAvailable, history.hasActiveSearchWords {
+                Button("Save Search…") {
+                    history.beginNewSmartSearch(fromCurrentState: true)
+                }
+                .controlSize(.small)
+                .accessibilityIdentifier("save-smart-search-button")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)

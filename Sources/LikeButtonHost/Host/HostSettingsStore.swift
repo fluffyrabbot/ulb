@@ -22,6 +22,8 @@ package struct HostSettings: Codable, Equatable, Sendable {
     package var captureBar: CaptureBarConfiguration = .default
     package var notesClipboardOrigin: Bool = false
     package var linkIndexingEnabled: Bool = false
+    package var autoSaveLinkSnapshots: Bool = false
+    package var savedSmartSearches: [SavedSmartSearch] = []
     package var discordSaveEmoji: String = Self.defaultDiscordSaveEmoji
     package var discordIncludeDirectMessages: Bool = false
     package var discordWebhooks: [DiscordWebhookDestination] = []
@@ -34,6 +36,7 @@ package struct HostSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version, storeDirectory, storeDirectoryBookmark, symbolStyle, recordsExternalReactions
         case excludedExternalReactions, countsPostsSeen, captureBar, notesClipboardOrigin, linkIndexingEnabled
+        case autoSaveLinkSnapshots, savedSmartSearches
         case discordSaveEmoji, discordIncludeDirectMessages
         case discordWebhooks, reactionWebhookBindings
     }
@@ -62,6 +65,12 @@ package struct HostSettings: Codable, Equatable, Sendable {
         try captureBar.encode(to: captureEncoder)
         try fields.encode(notesClipboardOrigin, forKey: .notesClipboardOrigin)
         try fields.encode(linkIndexingEnabled, forKey: .linkIndexingEnabled)
+        if autoSaveLinkSnapshots {
+            try fields.encode(autoSaveLinkSnapshots, forKey: .autoSaveLinkSnapshots)
+        }
+        if !savedSmartSearches.isEmpty {
+            try fields.encode(savedSmartSearches.map { $0.sanitized() }, forKey: .savedSmartSearches)
+        }
         let normalizedEmoji = Self.normalizedDiscordSaveEmoji(discordSaveEmoji)
         if normalizedEmoji != Self.defaultDiscordSaveEmoji {
             try fields.encode(normalizedEmoji, forKey: .discordSaveEmoji)
@@ -105,6 +114,9 @@ package struct HostSettings: Codable, Equatable, Sendable {
         captureBar = (try? container.decodeIfPresent(CaptureBarConfiguration.self, forKey: .captureBar)) ?? .default
         notesClipboardOrigin = try container.decodeIfPresent(Bool.self, forKey: .notesClipboardOrigin) ?? false
         linkIndexingEnabled = try container.decodeIfPresent(Bool.self, forKey: .linkIndexingEnabled) ?? false
+        autoSaveLinkSnapshots = try container.decodeIfPresent(Bool.self, forKey: .autoSaveLinkSnapshots) ?? false
+        savedSmartSearches = (try? container.decodeIfPresent([SavedSmartSearch].self, forKey: .savedSmartSearches))?
+            .map { $0.sanitized() } ?? []
         let rawEmoji = (try? container.decodeIfPresent(String.self, forKey: .discordSaveEmoji)) ?? Self.defaultDiscordSaveEmoji
         discordSaveEmoji = Self.normalizedDiscordSaveEmoji(rawEmoji)
         discordIncludeDirectMessages = try container.decodeIfPresent(Bool.self, forKey: .discordIncludeDirectMessages) ?? false

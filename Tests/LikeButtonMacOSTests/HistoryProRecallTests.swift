@@ -32,6 +32,39 @@ import Testing
                 return folded.allSatisfy { foldedText.contains($0) } ? id : nil
             })
         }
+
+        func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID> {
+            let map = stage == .ocr ? ocrByID : linkByID
+            return Set(map.compactMap { id, text in
+                text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : id
+            })
+        }
+    }
+
+    private struct StubLinkSnapshotter: LinkSnapshotting {
+        var isAvailable = true
+        var bodyByURL: [String: String] = [:]
+
+        func saveOfflineSnapshot(
+            of item: Item,
+            reaction: Reaction,
+            in store: ItemStore,
+            enrichment: any EnrichmentReading
+        ) async throws -> LinkSnapshotResult {
+            guard isAvailable else { throw ProCapabilityError.unconfigured }
+            guard case .link(let url) = item.payload else { throw CocoaError(.fileWriteUnsupportedScheme) }
+            if let existing = store.existingOfflineSnapshot(for: item) {
+                return LinkSnapshotResult(item: existing, alreadyExisted: true)
+            }
+            let body = enrichment.linkText(for: item.id) ?? bodyByURL[url.absoluteString] ?? "# Snapshot\n\nSaved offline body."
+            let doc = "---\nsource_url: \"\(url.absoluteString)\"\n---\n\n\(body)\n"
+            let saved = try store.saveOfflineSnapshot(markdown: doc, for: item)
+            return LinkSnapshotResult(item: saved, alreadyExisted: false)
+        }
+    }
+
+    private struct StubSmartSearchProvider: SmartSearchProviding {
+        var isAvailable = true
     }
 
     private struct StubSemantic: SemanticScoring {
@@ -432,5 +465,197 @@ import Testing
         try pressKey("i", modifiers: .command, in: window)
         try await Task.sleep(for: .milliseconds(100))
         #expect(!history.isInspecting)
+    }
+
+    @Test func offlineLinkSnapshotStacksWithWeblocSurvivesExternalWithdrawAndSearchesWithoutCache() async throws {
+        let temporary = try TemporaryStore()
+        let articleURL = URL(string: "https://example.com/essays/local-first-archive")!
+        let articleLink = try temporary.store.save(
+            Capture(content: .link(articleURL), title: "Local-First Archive"),
+            reaction: reactions[0], method: .browserExtension, date: start
+        )
+        let xURL = URL(string: "https://x.com/NASA/status/77")!
+        let xRecord = try #require(
+            try temporary.store.record(
+                .likeOnX,
+                givenTo: ExternalReaction.Subject(address: xURL, key: "77"),
+                title: "NASA Update",
+                date: start.addingTimeInterval(60)
+            ).first
+        )
+
+        let snapshotter = StubLinkSnapshotter(bodyByURL: [
+            articleURL.absoluteString: "# Local-First Archive\n\nDurable markdown survives dead domains forever.\n\n---\n\nSecond section.",
+            xURL.absoluteString: "# NASA Update\n\nArtemis trajectory notes archived permanently.",
+        ])
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            linkSnapshotting: snapshotter
+        )
+
+        let firstResult = try await history.saveOfflineSnapshot(of: articleLink)
+        #expect(!firstResult.alreadyExisted)
+        #expect(firstResult.item.provenance.method == .offlineSnapshot)
+        #expect(firstResult.item.id.rawValue.hasSuffix(".md"))
+
+        // Second save deduplicates cleanly without creating another `.md` file.
+        let secondResult = try await history.saveOfflineSnapshot(of: articleLink)
+        #expect(secondResult.alreadyExisted)
+        #expect(secondResult.item.id == firstResult.item.id)
+
+        // The `.md` snapshot stacks cleanly with the original `.webloc` under one visible History cell.
+        let cover = try #require(history.visibleItems.first(where: { $0.id == firstResult.item.id || $0.id == articleLink.id }))
+        let stack = try #require(history.stack(of: cover))
+        #expect(Set(stack.items.map(\.id)) == [articleLink.id, firstResult.item.id])
+
+        // Frontmatter stripping removes leading YAML while preserving body horizontal rules.
+        let fullMarkdown = try #require(temporary.store.fullText(of: firstResult.item))
+        let stripped = ReadableMarkdownParser.strippingYAMLFrontmatter(fullMarkdown)
+        #expect(!stripped.hasPrefix("---"))
+        #expect(stripped.contains("---"))
+        #expect(stripped.contains("Durable markdown survives dead domains forever."))
+
+        // Snapshot for an external reaction survives withdrawal of the external like record.
+        let xSnapshotResult = try await history.saveOfflineSnapshot(of: xRecord)
+        #expect(!xSnapshotResult.alreadyExisted)
+        #expect(try temporary.store.withdraw(.likeOnX, from: ExternalReaction.Subject(address: xURL, key: "77")) == 1)
+
+        // Fresh History with NoOpEnrichmentReader (simulating purged Caches) still finds text inside both `.md` snapshots.
+        let freshCatalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let freshHistory = History(store: temporary.store, catalog: freshCatalog)
+        freshHistory.searchText = "dead domains"
+        #expect(freshHistory.visibleItems.contains(where: { $0.id == firstResult.item.id }))
+
+        freshHistory.searchText = "Artemis trajectory"
+        #expect(freshHistory.visibleItems.contains(where: { $0.id == xSnapshotResult.item.id }))
+    }
+
+    @Test func savedSmartSearchesFilterByRecencyPriceEnrichmentStageAndPersistInSettings() async throws {
+        let temporary = try TemporaryStore()
+        let now = Date()
+        let oldDate = Calendar.current.date(byAdding: .day, value: -45, to: now)!
+        let imageURL = temporary.directory.appending(path: "diagram.png")
+        try pngData(width: 64, height: 64, color: .systemTeal).write(to: imageURL)
+
+        let recentImage = try temporary.store.save(
+            Capture(content: .file(imageURL), title: "Architecture Diagram"),
+            reaction: reactions[0], method: .drop, date: now.addingTimeInterval(-3600)
+        )
+        let cheapProduct = try temporary.store.save(
+            Capture(
+                content: .link(URL(string: "https://shop.example.com/desk-lamp")!),
+                title: "Desk Lamp",
+                product: ProductSnapshot(price: "$49.00", currency: "USD", brand: "Studio")
+            ),
+            reaction: reactions[0], method: .browserExtension, date: now.addingTimeInterval(-1800)
+        )
+        let expensiveProduct = try temporary.store.save(
+            Capture(
+                content: .link(URL(string: "https://shop.example.com/monitor")!),
+                title: "Studio Monitor",
+                product: ProductSnapshot(price: "$499.00", currency: "USD", brand: "Studio")
+            ),
+            reaction: reactions[0], method: .browserExtension, date: now.addingTimeInterval(-1200)
+        )
+        let oldLink = try temporary.store.save(
+            Capture(content: .link(URL(string: "https://docs.swift.org/concurrency")!), title: "Swift Concurrency"),
+            reaction: reactions[1], method: .browserExtension, date: oldDate
+        )
+        let offlineDoc = try temporary.store.saveOfflineSnapshot(
+            markdown: "---\nsource_url: \"https://docs.swift.org/concurrency\"\n---\n\n# Swift Concurrency\n\nActors isolate mutable state.\n",
+            for: oldLink,
+            date: now.addingTimeInterval(-600)
+        )
+
+        let enrichment = StubEnrichment(
+            ocrByID: [recentImage.id: "Actor Isolation Flowchart"],
+            linkByID: [oldLink.id: "Swift structured concurrency guide"]
+        )
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(
+            store: temporary.store,
+            catalog: catalog,
+            settings: temporary.settings,
+            enrichment: enrichment,
+            smartSearches: StubSmartSearchProvider(isAvailable: true)
+        )
+
+        let under100 = SavedSmartSearch(
+            name: "Products Under $100",
+            symbolName: "bag",
+            productsOnly: true,
+            maximumPriceAmount: Decimal(100)
+        )
+        let ocrImages = SavedSmartSearch(
+            name: "Images with Text",
+            symbolName: "photo",
+            kind: .images,
+            requiredEnrichmentStage: .ocr
+        )
+        let recentWeek = SavedSmartSearch(
+            name: "Saved This Week",
+            symbolName: "clock",
+            recentDays: 7
+        )
+        let snapshotsOnly = SavedSmartSearch(
+            name: "Offline Snapshots",
+            symbolName: "doc.text",
+            offlineSnapshotsOnly: true
+        )
+
+        history.saveSmartSearch(under100)
+        history.saveSmartSearch(ocrImages)
+        history.saveSmartSearch(recentWeek)
+        history.saveSmartSearch(snapshotsOnly)
+
+        #expect(history.count(in: .smartSearch(under100.id)) == 1)
+        #expect(history.count(in: .smartSearch(ocrImages.id)) == 1)
+        #expect(history.count(in: .smartSearch(recentWeek.id)) == 4)
+        #expect(history.count(in: .smartSearch(snapshotsOnly.id)) == 1)
+
+        history.section = .smartSearch(under100.id)
+        #expect(history.visibleItems.map(\.id) == [cheapProduct.id])
+        #expect(!history.visibleItems.contains(where: { $0.id == expensiveProduct.id }))
+
+        history.section = .smartSearch(ocrImages.id)
+        #expect(history.visibleItems.map(\.id) == [recentImage.id])
+
+        // Live toolbar search refines inside the active smart search.
+        history.searchText = "Flowchart"
+        #expect(history.visibleItems.map(\.id) == [recentImage.id])
+        history.searchText = "nonexistent-token"
+        #expect(history.visibleItems.isEmpty)
+        history.searchText = ""
+
+        history.section = .smartSearch(snapshotsOnly.id)
+        #expect(history.visibleItems.map(\.id) == [offlineDoc.id])
+
+        // Smart searches persist in settings.json across fresh History instances without mutating the store folder.
+        let reloadedHistory = History(
+            store: temporary.store,
+            catalog: catalog,
+            settings: temporary.settings,
+            enrichment: enrichment,
+            smartSearches: StubSmartSearchProvider(isAvailable: true)
+        )
+        #expect(reloadedHistory.savedSmartSearches.map(\.name) == [
+            "Products Under $100", "Images with Text", "Saved This Week", "Offline Snapshots"
+        ])
+
+        // Render HistoryWindow with Smart Searches in the sidebar and open the editor sheet.
+        let window = HistoryWindow(history: history)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 960, height: 560))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        let rendered = try render(window, named: "history-smart-searches")
+        #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
+
+        // Deleting the active smart search safely returns to `.all`.
+        history.deleteSmartSearch(id: snapshotsOnly.id)
+        #expect(history.section == .all)
+        #expect(temporary.settings.read().savedSmartSearches.count == 3)
     }
 }

@@ -20,7 +20,11 @@ package func makeProContext(settings: HostSettingsStore, storeDirectoryOverride:
     return ProContext(
         supportDirectory: settings.file.deletingLastPathComponent(),
         storeDirectory: storeDirectory,
-        isLinkIndexingEnabled: { settings.read().linkIndexingEnabled }
+        isLinkIndexingEnabled: { settings.read().linkIndexingEnabled },
+        isAutoSaveLinkSnapshotsEnabled: {
+            let current = settings.read()
+            return current.linkIndexingEnabled && current.autoSaveLinkSnapshots
+        }
     )
 }
 

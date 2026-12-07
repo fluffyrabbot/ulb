@@ -61,6 +61,7 @@ final class ArchiveSettingsController {
     private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     @ObservationIgnored private var fallbackLinkIndexingEnabled = false
+    @ObservationIgnored private var fallbackAutoSaveLinkSnapshots = false
     @ObservationIgnored private var didReceiveIndexStatusUpdate = false
     @ObservationIgnored private nonisolated(unsafe) var licenseObserverID: UUID?
     @ObservationIgnored private nonisolated(unsafe) var indexingObserverID: UUID?
@@ -167,6 +168,26 @@ final class ArchiveSettingsController {
                     settings.mutateLoggingFailure { $0.linkIndexingEnabled = newValue }
                 } else {
                     fallbackLinkIndexingEnabled = newValue
+                }
+            }
+            let indexing = self.indexing
+            Task { await indexing.refreshPolicy() }
+        }
+    }
+
+    var autoSaveLinkSnapshots: Bool {
+        get {
+            access(keyPath: \.autoSaveLinkSnapshots)
+            return settings?.read().autoSaveLinkSnapshots ?? fallbackAutoSaveLinkSnapshots
+        }
+        set {
+            let current = settings?.read().autoSaveLinkSnapshots ?? fallbackAutoSaveLinkSnapshots
+            guard newValue != current else { return }
+            withMutation(keyPath: \.autoSaveLinkSnapshots) {
+                if let settings {
+                    settings.mutateLoggingFailure { $0.autoSaveLinkSnapshots = newValue }
+                } else {
+                    fallbackAutoSaveLinkSnapshots = newValue
                 }
             }
             let indexing = self.indexing

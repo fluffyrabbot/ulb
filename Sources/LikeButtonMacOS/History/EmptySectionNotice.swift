@@ -74,6 +74,13 @@ struct EmptySectionNotice: Equatable {
                 description: "Whatever is saved from a page of this site is listed here.",
                 folderReaction: nil
             )
+        case .smartSearch:
+            self.init(
+                title: "No matching items",
+                symbolName: "magnifyingglass",
+                description: "No saved items match this smart search right now.",
+                folderReaction: nil
+            )
         }
     }
 

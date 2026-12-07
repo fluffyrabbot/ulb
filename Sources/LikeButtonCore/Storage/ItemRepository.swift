@@ -60,6 +60,76 @@ package struct ItemRepository: Sendable {
         }
     }
 
+    @discardableResult
+    func saveOfflineSnapshot(
+        markdown: String,
+        for item: Item,
+        date: Date = Date()
+    ) throws -> Item {
+        guard case .link(let linkURL) = item.payload else {
+            throw CocoaError(.fileWriteUnsupportedScheme)
+        }
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "No readable page text was available to save."
+            ])
+        }
+        let payloadData = Data(markdown.utf8)
+        guard payloadData.count <= StoreCodec.maximumTextSize else {
+            throw CocoaError(.fileWriteOutOfSpace, userInfo: [
+                NSLocalizedDescriptionKey: "Offline snapshot exceeds the maximum supported size."
+            ])
+        }
+        try lock.ensureNotBeingMoved()
+        let baseTitle = item.provenance.title
+            ?? item.provenance.pageTitle
+            ?? linkURL.host()
+            ?? "Snapshot"
+        let record = StoreCodec.Record(
+            version: StoreCodec.recordVersion,
+            captureDate: date.unixMilliseconds,
+            provenance: Provenance(
+                method: .offlineSnapshot,
+                externalReaction: nil,
+                application: item.provenance.application,
+                sourceURL: linkURL,
+                title: item.provenance.title ?? item.provenance.pageTitle,
+                pageURL: item.provenance.pageURL,
+                pageTitle: item.provenance.pageTitle,
+                product: item.provenance.product
+            ),
+            linkURL: linkURL
+        )
+        return try lock.withStagingDirectory { staging in
+            let file = staging.appending(path: "snapshot.md")
+            try VerifiedPath.write(payloadData, to: file)
+            try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
+            let stem = "\(Self.datePrefix(of: date)) \(Self.fileNameSafe(baseTitle))"
+            let staged = StagedItem(file: file, fileExtension: "md", stem: stem)
+            return try lock.withLock {
+                let current = try reactions.currentReaction(item.reactionIdentifier, among: reactions.reactions())
+                return try self.item(at: place(staged, into: current), reaction: current)
+            }
+        }
+    }
+
+    func existingOfflineSnapshot(for item: Item) -> Item? {
+        guard case .link(let linkURL) = item.payload else { return nil }
+        let targetCanonical = ImportDeduplicator.canonicalURLString(for: linkURL)
+        return (try? lock.withLock {
+            guard let reaction = reactions.reactions().first(where: { $0.id == item.reactionIdentifier }) else {
+                return nil
+            }
+            let entries = readEntries(for: [reaction])
+            return entries.first(where: { entry in
+                entry.item.provenance.method == .offlineSnapshot
+                    && (entry.item.provenance.sourceURL ?? entry.item.provenance.pageURL)
+                        .map(ImportDeduplicator.canonicalURLString(for:)) == targetCanonical
+            })?.item
+        }) ?? nil
+    }
+
     struct StagedItem {
         let file: URL
         let fileExtension: String
@@ -453,7 +523,7 @@ package struct ItemRepository: Sendable {
                     if let allowed = LinkFile.allowedTargetURL(from: url.absoluteString) { return .link(allowed) }
                 }
                 return .file(fileName: name)
-            case "txt":
+            case "txt", "md", "markdown":
                 return .text("")
             default:
                 return ImageFormat.isImage(filenameExtension: file.pathExtension)
@@ -464,7 +534,7 @@ package struct ItemRepository: Sendable {
         switch ext {
         case LinkFile.propertyListExtension, LinkFile.internetShortcutExtension, "desktop":
             if let url = linkContents?.url { return .link(url) }
-        case "txt":
+        case "txt", "md", "markdown":
             if let text = StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.textPreviewByteLimit) {
                 return .text(text)
             }

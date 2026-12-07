@@ -56,8 +56,11 @@ struct ReviewPreview: View {
     @State private var loadedFullText: String?
     @State private var loadedLinkText: String?
     @State private var parsedLinkDocument: ParsedMarkdownDocument?
+    @State private var parsedSnapshotDocument: ParsedMarkdownDocument?
     @State private var loadedLinkItemKey: String?
     @State private var showsRawLinkCard = false
+    @State private var showsRawSnapshotText = false
+    @State private var isSavingSnapshot = false
 
     var body: some View {
         switch item.payload {
@@ -71,6 +74,7 @@ struct ReviewPreview: View {
             }
         case .link(let url):
             let currentItemKey = "\(item.id)|\(history.sessionID)"
+            let existingSnapshot = history.offlineSnapshot(for: item)
             Group {
                 if loadedLinkItemKey == currentItemKey,
                    let linkText = loadedLinkText,
@@ -78,11 +82,17 @@ struct ReviewPreview: View {
                    !document.blocks.isEmpty,
                    !showsRawLinkCard {
                     ReviewLinkReaderView(
-                        url: url,
+                        headerTitle: url.host() ?? url.absoluteString,
+                        isOfflineSnapshot: false,
                         document: document,
+                        snapshotState: history.isLinkSnapshottingAvailable
+                            ? (isSavingSnapshot ? .saving : (existingSnapshot != nil ? .saved : .available))
+                            : .hidden,
+                        onSaveSnapshot: { saveOfflineSnapshot() },
                         onOpenLink: { history.desktop.openURL(url) },
                         onCopyText: { HistoryActions.copyText(linkText) },
-                        onShowLinkCard: { showsRawLinkCard = true }
+                        alternateToggleTitle: "Link Card",
+                        onToggleAlternate: { showsRawLinkCard = true }
                     )
                 } else {
                     VStack(spacing: 10) {
@@ -94,13 +104,27 @@ struct ReviewPreview: View {
                             .lineLimit(4)
                             .multilineTextAlignment(.center)
                             .truncationMode(.middle)
-                        if loadedLinkItemKey == currentItemKey, parsedLinkDocument != nil {
-                            Button("Show Extracted Page Text") {
-                                showsRawLinkCard = false
+                        HStack(spacing: 8) {
+                            if loadedLinkItemKey == currentItemKey, parsedLinkDocument != nil {
+                                Button("Show Extracted Page Text") {
+                                    showsRawLinkCard = false
+                                }
                             }
-                            .controlSize(.small)
-                            .padding(.top, 4)
+                            if history.isLinkSnapshottingAvailable {
+                                if let existingSnapshot {
+                                    Button("Show Offline Copy") {
+                                        history.revealItem(existingSnapshot.id)
+                                    }
+                                } else {
+                                    Button(isSavingSnapshot ? "Saving Snapshot…" : "Save Offline Snapshot") {
+                                        saveOfflineSnapshot()
+                                    }
+                                    .disabled(isSavingSnapshot)
+                                }
+                            }
                         }
+                        .controlSize(.small)
+                        .padding(.top, 4)
                     }
                     .frame(maxWidth: 520)
                 }
@@ -135,20 +159,86 @@ struct ReviewPreview: View {
             }
         case .text(let preview):
             let displayText = loadedFullText ?? preview
-            // In the middle when all of it can be seen at once, as a picture is; a
-            // text longer than that is read from its beginning.
-            ViewThatFits(in: .vertical) {
-                Self.sheet(of: displayText)
-                ScrollView { Self.sheet(of: displayText).frame(maxWidth: .infinity) }
+            Group {
+                if history.isOfflineSnapshot(item),
+                   let document = parsedSnapshotDocument,
+                   !document.blocks.isEmpty,
+                   !showsRawSnapshotText {
+                    let sourceURL = item.provenance.sourceURL ?? item.provenance.pageURL
+                    ReviewLinkReaderView(
+                        headerTitle: sourceURL?.host() ?? History.title(of: item),
+                        isOfflineSnapshot: true,
+                        document: document,
+                        snapshotState: .hidden,
+                        onSaveSnapshot: {},
+                        onOpenLink: sourceURL.map { url in { history.desktop.openURL(url) } },
+                        onCopyText: { HistoryActions.copyText(displayText) },
+                        alternateToggleTitle: "Raw Markdown",
+                        onToggleAlternate: { showsRawSnapshotText = true }
+                    )
+                } else {
+                    VStack(spacing: 8) {
+                        if history.isOfflineSnapshot(item), parsedSnapshotDocument != nil {
+                            HStack {
+                                Spacer()
+                                Button("Formatted View") {
+                                    showsRawSnapshotText = false
+                                }
+                                .controlSize(.small)
+                            }
+                            .frame(maxWidth: Self.sheetWidth)
+                        }
+                        // In the middle when all of it can be seen at once, as a picture is; a
+                        // text longer than that is read from its beginning.
+                        ViewThatFits(in: .vertical) {
+                            Self.sheet(of: displayText)
+                            ScrollView { Self.sheet(of: displayText).frame(maxWidth: .infinity) }
+                        }
+                    }
+                }
             }
             .task(id: "\(item.id)|\(preview.utf8.count)|\(history.modificationDate(of: item)?.timeIntervalSince1970 ?? 0)") {
                 loadedFullText = nil
-                guard (history.byteCount(of: item) ?? Int.max) > preview.utf8.count else { return }
+                parsedSnapshotDocument = nil
+                showsRawSnapshotText = false
                 let store = history.store
                 let currentItem = item
-                let full = await Task.detached(priority: .userInitiated) { store.fullText(of: currentItem) }.value
-                guard !Task.isCancelled else { return }
-                loadedFullText = full
+                let isSnapshot = history.isOfflineSnapshot(currentItem)
+                let needsFullLoad = (history.byteCount(of: currentItem) ?? Int.max) > preview.utf8.count
+                let resolvedText: String
+                if needsFullLoad {
+                    let full = await Task.detached(priority: .userInitiated) { store.fullText(of: currentItem) }.value
+                    guard !Task.isCancelled else { return }
+                    loadedFullText = full
+                    resolvedText = full ?? preview
+                } else {
+                    resolvedText = preview
+                }
+                if isSnapshot {
+                    let parsed = await Task.detached(priority: .userInitiated) {
+                        let body = ReadableMarkdownParser.strippingYAMLFrontmatter(resolvedText)
+                        return ReadableMarkdownParser.parseDocument(body)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    parsedSnapshotDocument = parsed
+                }
+            }
+        }
+    }
+
+    private func saveOfflineSnapshot() {
+        guard !isSavingSnapshot else { return }
+        isSavingSnapshot = true
+        let target = item
+        let session = history.sessionID
+        Task { @MainActor in
+            defer { isSavingSnapshot = false }
+            do {
+                _ = try await history.saveOfflineSnapshot(of: target, sessionID: session)
+            } catch is CancellationError {
+                return
+            } catch {
+                history.desktop.presentError(error)
             }
         }
     }
@@ -446,28 +536,64 @@ private struct ProductMetadataStrip: View {
     }
 }
 
-/// Offline Markdown reader sheet shown inside Review when Pro has extracted readable link text.
+/// Offline Markdown reader sheet shown inside Review for extracted `link_markdown` and durable `.md` snapshots.
 struct ReviewLinkReaderView: View {
-    let url: URL
+    enum SnapshotButtonState: Equatable {
+        case hidden
+        case available
+        case saving
+        case saved
+    }
+
+    let headerTitle: String
+    let isOfflineSnapshot: Bool
     let document: ParsedMarkdownDocument
-    let onOpenLink: () -> Void
+    let snapshotState: SnapshotButtonState
+    let onSaveSnapshot: () -> Void
+    let onOpenLink: (() -> Void)?
     let onCopyText: () -> Void
-    let onShowLinkCard: () -> Void
+    let alternateToggleTitle: String
+    let onToggleAlternate: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "doc.text")
+                Image(systemName: isOfflineSnapshot ? "doc.richtext" : "doc.text")
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Text(url.host() ?? url.absoluteString)
+                Text(headerTitle)
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if isOfflineSnapshot {
+                    Text("Offline Snapshot")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.14), in: Capsule())
+                }
                 Spacer(minLength: 8)
+                switch snapshotState {
+                case .hidden:
+                    EmptyView()
+                case .available:
+                    Button("Save Snapshot", action: onSaveSnapshot)
+                        .accessibilityIdentifier("review-save-offline-snapshot")
+                case .saving:
+                    ProgressView()
+                        .controlSize(.small)
+                case .saved:
+                    Label("Offline Copy Saved", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("review-offline-snapshot-saved")
+                }
                 Button("Copy Text", action: onCopyText)
-                Button("Open Link", action: onOpenLink)
-                Button("Link Card", action: onShowLinkCard)
+                if let onOpenLink {
+                    Button(isOfflineSnapshot ? "Open Original" : "Open Link", action: onOpenLink)
+                }
+                Button(alternateToggleTitle, action: onToggleAlternate)
             }
             .controlSize(.small)
             .padding(.horizontal, 16)

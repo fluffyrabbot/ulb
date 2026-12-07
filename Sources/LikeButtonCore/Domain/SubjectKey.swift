@@ -25,6 +25,15 @@ public enum SubjectKey: Hashable, Sendable {
             self = .named(recorded.reaction.site, recorded.subject.key)
             return
         }
+        if item.provenance.method == .offlineSnapshot,
+           let address = item.provenance.sourceURL ?? item.provenance.pageURL {
+            if let named = ExternalSiteDescriptor.subject(at: address, namingOnlyItsOwnPage: true) {
+                self = .named(named.site, named.subject.key)
+                return
+            }
+            self = .address(ImportDeduplicator.canonicalURLString(for: address))
+            return
+        }
         let namingAddresses: [URL]
         switch item.payload {
         case .link(let address): namingAddresses = [address]

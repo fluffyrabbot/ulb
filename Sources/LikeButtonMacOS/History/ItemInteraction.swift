@@ -194,6 +194,27 @@ struct ItemInteraction: ViewModifier {
                     HistoryActions.copyText(markdown)
                 }
             }
+            if case .link = item.payload, history.isLinkSnapshottingAvailable {
+                if let snapshot = history.offlineSnapshot(for: item) {
+                    Button("Show Offline Snapshot") {
+                        history.revealItem(snapshot.id)
+                    }
+                } else {
+                    Button("Save Offline Snapshot") {
+                        let session = history.sessionID
+                        let target = item
+                        Task { @MainActor in
+                            do {
+                                _ = try await history.saveOfflineSnapshot(of: target, sessionID: session)
+                            } catch is CancellationError {
+                                return
+                            } catch {
+                                history.desktop.presentError(error)
+                            }
+                        }
+                    }
+                }
+            }
         }
         let discordDigest = HistoryActions.discordDigest(for: targets, in: history)
         if discordDigest.parts.count == 1 {

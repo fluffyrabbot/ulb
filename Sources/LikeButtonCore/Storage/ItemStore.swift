@@ -204,6 +204,21 @@ public struct ItemStore: Sendable {
         )
     }
 
+    /// Saves a durable offline Markdown snapshot alongside a saved `.webloc`/`.url` link in the same reaction folder.
+    @discardableResult
+    public func saveOfflineSnapshot(
+        markdown: String,
+        for item: Item,
+        date: Date = Date()
+    ) throws -> Item {
+        try itemRepository.saveOfflineSnapshot(markdown: markdown, for: item, date: date)
+    }
+
+    /// Returns an existing offline Markdown snapshot for `item` in the same reaction folder, if one already exists.
+    public func existingOfflineSnapshot(for item: Item) -> Item? {
+        itemRepository.existingOfflineSnapshot(for: item)
+    }
+
     package struct PlaceholderFingerprint: Codable, Equatable, Sendable {
         let file: SnapshotEntryCache.FileFingerprint
         let contentDigest: UInt64

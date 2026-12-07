@@ -48,6 +48,7 @@ struct ItemInspectorView: View {
     @State private var related: [ResolvedRelatedItem] = []
     @State private var nearDuplicateCount = 0
     @State private var isLoading = false
+    @State private var isSavingSnapshot = false
 
     static let width: CGFloat = 290
     static let relatedSectionID = "inspector-related-items"
@@ -198,6 +199,12 @@ struct ItemInspectorView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if history.isOfflineSnapshot(item) {
+                Label("Durable offline Markdown snapshot", systemImage: "doc.richtext")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("inspector-offline-snapshot-badge")
+            }
             if history.isDataless(item) {
                 Label("Stored in cloud — not downloaded locally", systemImage: "icloud")
                     .font(.caption)
@@ -228,6 +235,50 @@ struct ItemInspectorView: View {
                 }
             }
             .controlSize(.small)
+            if case .link = item.payload, history.isLinkSnapshottingAvailable {
+                if let snapshot = history.offlineSnapshot(for: item) {
+                    HStack(spacing: 6) {
+                        Label("Offline copy saved", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Show") {
+                            history.revealItem(snapshot.id)
+                        }
+                        .controlSize(.small)
+                    }
+                    .accessibilityIdentifier("inspector-offline-copy-saved")
+                } else {
+                    Button {
+                        guard !isSavingSnapshot else { return }
+                        isSavingSnapshot = true
+                        let target = item
+                        let session = history.sessionID
+                        Task { @MainActor in
+                            defer { isSavingSnapshot = false }
+                            do {
+                                _ = try await history.saveOfflineSnapshot(of: target, sessionID: session)
+                            } catch is CancellationError {
+                                return
+                            } catch {
+                                history.desktop.presentError(error)
+                            }
+                        }
+                    } label: {
+                        if isSavingSnapshot {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.mini)
+                                Text("Saving Offline Snapshot…")
+                            }
+                        } else {
+                            Label("Save Offline Snapshot", systemImage: "arrow.down.doc")
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(isSavingSnapshot)
+                    .accessibilityIdentifier("inspector-save-offline-snapshot")
+                }
+            }
         }
     }
 
