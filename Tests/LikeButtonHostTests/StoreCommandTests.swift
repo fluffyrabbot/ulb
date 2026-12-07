@@ -41,4 +41,360 @@ import Testing
         #expect(status == 0 ? said.hasPrefix("1 file in ") : said.contains("cannot share storage"))
         #endif
     }
+
+    @Test func explicitStoreDirectoryExtractsStoreFlagAcrossMultiOptionInvocations() {
+        for command in ["search", "related", "ocr", "export-markdown"] {
+            #expect(StoreCommand.isNamed(in: ["like-button-host", command]))
+        }
+
+        let extracted = StoreCommand.explicitStoreDirectory(in: [
+            "like-button-host", "search", "swift", "--semantic", "--site", "example.com", "--store", "/tmp/custom-vault", "--limit", "5",
+        ])
+        #expect(extracted == URL(fileURLWithPath: "/tmp/custom-vault", isDirectory: true))
+
+        // Ignores `--store` when it appears as the value of another flag or after `--`.
+        #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--site", "--store", "needle"]) == nil)
+        #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--", "--store", "/tmp/nope"]) == nil)
+    }
+
+    @Test func searchCommandSupportsLexicalEnrichmentFiltersMarkdownAndProSemanticGating() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        let love = Reaction.standard[1]
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let productItem = try store.save(
+            Capture(
+                content: .link(URL(string: "https://shop.example.com/item/42")!),
+                sourceURL: URL(string: "https://shop.example.com/item/42")!,
+                title: "Mechanical Keyboard",
+                product: ProductSnapshot(price: "$49.00", currency: "USD", brand: "KeyWorks")
+            ),
+            reaction: love,
+            method: .browserExtension,
+            date: baseDate
+        )
+        let imageItem = try store.save(
+            Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47]), typeIdentifier: "public.png"), title: "Architecture Diagram"),
+            reaction: like,
+            method: .drop,
+            date: baseDate.addingTimeInterval(60)
+        )
+        let docLink = try store.save(
+            Capture(
+                content: .link(URL(string: "https://docs.example.com/spec")!),
+                sourceURL: URL(string: "https://docs.example.com/spec")!,
+                title: "Durable Spec"
+            ),
+            reaction: like,
+            method: .browserExtension,
+            date: baseDate.addingTimeInterval(90)
+        )
+        let snapshotItem = try store.saveOfflineSnapshot(
+            markdown: "# Durable Spec\n\nOffline copy body",
+            for: docLink,
+            date: baseDate.addingTimeInterval(120)
+        )
+
+        let enrichment = StubCLIEnrichmentReader(ocrByID: [imageItem.id: "Distributed consensus state machine"])
+        let semantic = StubCLISemanticScorer(
+            isAvailable: true,
+            scoresByQuery: ["raft protocol": [SemanticScore(itemID: imageItem.id, similarity: 0.91)]]
+        )
+        let proCapabilities = ProCapabilities(enrichment: enrichment, semantic: semantic)
+
+        // 1. OCR-backed lexical JSONL search.
+        let ocrResult = try runCommand(
+            ["like-button-host", "search", "consensus", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(ocrResult.status == 0)
+        let ocrLines = ocrResult.stdout.split(separator: "\n").map(String.init)
+        #expect(ocrLines.count == 1)
+        let ocrJSON = try #require(try JSONSerialization.jsonObject(with: Data(ocrLines[0].utf8)) as? [String: Any])
+        #expect(ocrJSON["id"] as? String == imageItem.id.rawValue)
+        #expect((ocrJSON["matchedFields"] as? [String])?.contains("ocr") == true)
+        #expect((ocrJSON["snippet"] as? String)?.contains("consensus") == true)
+
+        // 2. Structured product & max-price filter.
+        let underBudget = try runCommand(
+            ["like-button-host", "search", "--products", "--max-price", "60", "--reaction", "Love", "--markdown", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(underBudget.status == 0)
+        #expect(underBudget.stdout.contains("Mechanical Keyboard"))
+        #expect(underBudget.stdout.contains("https://shop.example.com/item/42"))
+
+        let overBudget = try runCommand(
+            ["like-button-host", "search", "--products", "--max-price", "20", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(overBudget.status == 0)
+        #expect(overBudget.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        // 3. Offline snapshots filter.
+        let snapshotsResult = try runCommand(
+            ["like-button-host", "search", "--snapshots", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(snapshotsResult.status == 0)
+        #expect(snapshotsResult.stdout.contains(snapshotItem.id.rawValue))
+        #expect(!snapshotsResult.stdout.contains(productItem.id.rawValue))
+
+        // 4. Semantic search gates when unavailable, succeeds when Pro semantic is active.
+        let gatedSemantic = try runCommand(
+            ["like-button-host", "search", "raft", "protocol", "--semantic", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(gatedSemantic.status == 1)
+        #expect(gatedSemantic.stderr.contains("Pro license"))
+
+        let semanticOK = try runCommand(
+            ["like-button-host", "search", "raft", "protocol", "--semantic", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(semanticOK.status == 0)
+        #expect(semanticOK.stdout.contains(imageItem.id.rawValue))
+        #expect(semanticOK.stdout.contains("relevanceScore"))
+
+        let emptySemantic = try runCommand(
+            ["like-button-host", "search", "--semantic", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(emptySemantic.status == 64)
+    }
+
+    @Test func relatedAndOCRCommandsResolveByItemIDAndUUIDAndGateUnlicensed() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let source = try store.save(
+            Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47]), typeIdentifier: "public.png"), title: "Source Shot"),
+            reaction: like,
+            method: .drop,
+            date: date
+        )
+        let neighbor = try store.save(
+            Capture(content: .text("Companion notes"), title: "Companion"),
+            reaction: like,
+            method: .clipboard,
+            date: date.addingTimeInterval(30)
+        )
+        let sourceUUID = try #require(store.itemUUID(of: source))
+
+        let proCapabilities = ProCapabilities(
+            enrichment: StubCLIEnrichmentReader(ocrByID: [source.id: "Recognized Vision text"]),
+            semantic: StubCLISemanticScorer(
+                isAvailable: true,
+                relatedByID: [source.id: [RelatedItemMatch(itemID: neighbor.id, score: 0.88, reason: .semantic)]]
+            )
+        )
+
+        // Related fails when semantic capability is unavailable.
+        let gatedRelated = try runCommand(
+            ["like-button-host", "related", source.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(gatedRelated.status == 1)
+
+        // Related resolves by stable ulb_uuid and emits JSONL and Markdown.
+        let relatedJSONL = try runCommand(
+            ["like-button-host", "related", sourceUUID.uuidString, "--limit", "5", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(relatedJSONL.status == 0)
+        let relatedObj = try #require(try JSONSerialization.jsonObject(with: Data(relatedJSONL.stdout.trimmingCharacters(in: .whitespacesAndNewlines).utf8)) as? [String: Any])
+        #expect(relatedObj["id"] as? String == neighbor.id.rawValue)
+        #expect(relatedObj["reason"] as? String == "semantic")
+
+        let relatedMD = try runCommand(
+            ["like-button-host", "related", source.id.rawValue, "--markdown", "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(relatedMD.status == 0)
+        #expect(relatedMD.stdout.contains("Companion"))
+        #expect(relatedMD.stdout.contains("0.880"))
+
+        // OCR resolves by item ID and UUID, and errors cleanly when absent.
+        let ocrOK = try runCommand(
+            ["like-button-host", "ocr", sourceUUID.uuidString, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(ocrOK.status == 0)
+        #expect(ocrOK.stdout == "Recognized Vision text\n")
+
+        let ocrMissing = try runCommand(
+            ["like-button-host", "ocr", neighbor.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(ocrMissing.status == 1)
+        #expect(ocrMissing.stderr.contains("No OCR text"))
+    }
+
+    @Test func exportMarkdownCommandForwardsOptionsSupportsJSONAndRejectsInsideStore() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        let like = Reaction.standard[0]
+        _ = try store.save(Capture(content: .text("Export body")), reaction: like, method: .clipboard)
+
+        let destination = temporary.directory.appending(path: "VaultOut", directoryHint: .isDirectory)
+
+        // Fails cleanly when markdown export capability is unavailable.
+        let gated = try runCommand(
+            ["like-button-host", "export-markdown", destination.path(percentEncoded: false), "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: .openSource,
+            defaultStore: store.rootDirectory
+        )
+        #expect(gated.status == 1)
+        #expect(gated.stderr.contains("Pro license"))
+
+        let spy = SpyCLIMarkdownExporter()
+        let proCapabilities = ProCapabilities(markdownExport: spy)
+
+        // Rejects exporting inside the store root directory.
+        let insideStore = store.rootDirectory.appending(path: "NestedVault", directoryHint: .isDirectory)
+        let insideResult = try runCommand(
+            ["like-button-host", "export-markdown", insideStore.path(percentEncoded: false), "--store", store.rootDirectory.path(percentEncoded: false)],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(insideResult.status == 1)
+        #expect(spy.lastOptions == nil)
+
+        // Forwards all flags and emits JSON report when `--json` is passed.
+        let ok = try runCommand(
+            [
+                "like-button-host", "export-markdown", destination.path(percentEncoded: false),
+                "--copy-media", "--reaction-subfolders", "--no-related", "--no-incremental",
+                "--template", "{{date}} {{slug}}", "--since", "2026-01-01", "--json",
+                "--store", store.rootDirectory.path(percentEncoded: false),
+            ],
+            capabilities: proCapabilities,
+            defaultStore: store.rootDirectory
+        )
+        #expect(ok.status == 0)
+        let captured = try #require(spy.lastOptions)
+        #expect(captured.mediaMode == .copy)
+        #expect(captured.preserveReactionSubfolders == true)
+        #expect(captured.includeRelatedWikilinks == false)
+        #expect(captured.incrementalManagedBlocks == false)
+        #expect(captured.fileNameTemplate == "{{date}} {{slug}}")
+        #expect(captured.since != nil)
+
+        let decodedReport = try JSONDecoder().decode(MarkdownExportReport.self, from: Data(ok.stdout.utf8))
+        #expect(decodedReport.writtenCount == 1)
+        #expect(decodedReport.updatedCount == 2)
+        #expect(decodedReport.skippedCount == 3)
+        #expect(decodedReport.mediaClonedCount == 4)
+    }
+
+    private func runCommand(
+        _ arguments: [String],
+        capabilities: ProCapabilities,
+        defaultStore: URL
+    ) throws -> (status: Int32, stdout: String, stderr: String) {
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        let status = StoreCommand.run(
+            arguments: arguments,
+            capabilities: capabilities,
+            storeDirectory: { (defaultStore, false) },
+            input: Pipe().fileHandleForReading,
+            output: stdoutPipe.fileHandleForWriting,
+            errorOutput: stderrPipe.fileHandleForWriting
+        )
+        try stdoutPipe.fileHandleForWriting.close()
+        try stderrPipe.fileHandleForWriting.close()
+        let stdout = String(decoding: try stdoutPipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        let stderr = String(decoding: try stderrPipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        return (status, stdout, stderr)
+    }
+}
+
+private struct StubCLIEnrichmentReader: EnrichmentReading {
+    var ocrByID: [ItemID: String] = [:]
+    var linkByID: [ItemID: String] = [:]
+
+    func ocrText(for itemID: ItemID) -> String? { ocrByID[itemID] }
+    func linkText(for itemID: ItemID) -> String? { linkByID[itemID] }
+
+    func matchingItemIDs(forWords words: [String]) -> Set<ItemID> {
+        matchingItemIDs(forWords: words, stage: .ocr)
+    }
+
+    func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID> {
+        let source = stage == .ocr ? ocrByID : linkByID
+        let foldedWords = words.map { SearchTextFolding.fold($0) }.filter { !$0.isEmpty }
+        guard !foldedWords.isEmpty else { return [] }
+        return Set(source.compactMap { id, text in
+            let folded = SearchTextFolding.fold(text)
+            return foldedWords.allSatisfy { folded.contains($0) } ? id : nil
+        })
+    }
+}
+
+private struct StubCLISemanticScorer: SemanticScoring {
+    var isAvailable: Bool
+    var scoresByQuery: [String: [SemanticScore]] = [:]
+    var relatedByID: [ItemID: [RelatedItemMatch]] = [:]
+
+    func semanticScores(for query: String, limit: Int) -> [SemanticScore] {
+        Array((scoresByQuery[query] ?? []).prefix(limit))
+    }
+
+    func relatedItems(to itemID: ItemID, limit: Int) -> [RelatedItemMatch] {
+        Array((relatedByID[itemID] ?? []).prefix(limit))
+    }
+}
+
+private final class SpyCLIMarkdownExporter: MarkdownExporting, @unchecked Sendable {
+    private let lock = NSLock()
+    let isAvailable = true
+    private(set) var lastOptions: MarkdownExportOptions?
+
+    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? { nil }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        to destinationDirectory: URL,
+        copyMedia: Bool
+    ) throws -> MarkdownExportReport {
+        MarkdownExportReport(writtenCount: snapshot.items.count, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
+    }
+
+    func exportVault(
+        snapshot: StoreSnapshot,
+        store: ItemStore,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        to destinationDirectory: URL,
+        options: MarkdownExportOptions
+    ) throws -> MarkdownExportReport {
+        lock.withLock { lastOptions = options }
+        return MarkdownExportReport(
+            writtenCount: snapshot.items.count,
+            updatedCount: 2,
+            skippedCount: 3,
+            mediaCopiedCount: 1,
+            mediaClonedCount: 4,
+            destinationDirectory: destinationDirectory
+        )
+    }
 }

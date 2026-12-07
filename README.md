@@ -122,6 +122,14 @@ On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Conte
 # Stream all items newest-first as JSON Lines (id, file, reaction, kind, provenance, URLs, text, fileSize):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" export > items.jsonl
 
+# Search saved items (lexical + OCR/link text when indexed; add --semantic in Pro; --jsonl default or --markdown):
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" search "shader" --reaction Love --limit 20 --markdown
+
+# Pro CLI helpers (related items, indexed OCR text, incremental Obsidian/Markdown vault export):
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" related "<item-id-or-uuid>" --limit 10
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" ocr "<item-id-or-uuid>"
+"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" export-markdown ~/ObsidianVault --clone-media --reaction-subfolders
+
 # Drain any deferred background media upgrades (runs automatically in the macOS app):
 like-button-host drain-media
 
@@ -151,8 +159,8 @@ When a build supplies a semantic index (Pro), `items` with `sort: "relevance"` a
 | `Sources/CLinuxFileSystem` | Minimal C shim exposing Linux `renameat2` (`RENAME_NOREPLACE`). |
 | `Sources/CWindowsSystem` | Minimal C shim for `LikeButtonCore` on Windows: NTFS alternate data streams, non-replacing rename, `LockFileEx`, file identity, and Recycle Bin (`IFileOperation`), rejecting reparse points. |
 | `Sources/CWindowsHost` | Windows C shim scoped strictly to `SafeFetch` and `LikeButtonHost`: per-user registry manifest keys (`advapi32`), parent browser executable lookup, and `GetAddrInfoW` DNS resolution (`ws2_32`). |
-| `Sources/LikeButtonHost` | Native Messaging v2 protocol, Safari App Group socket bridge (`SafariBridgeServer`/`SafariBridgeClient`), `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `export`, `share-storage`, and `ModelContextServer` (`serve-mcp`). |
-| `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `share-storage`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
+| `Sources/LikeButtonHost` | Native Messaging v2 protocol, Safari App Group socket bridge (`SafariBridgeServer`/`SafariBridgeClient`), `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `StoreCommand` (`export`, `share-storage`, `search`, `related`, `ocr`, `export-markdown`), and `ModelContextServer` (`serve-mcp`). |
+| `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `share-storage`, `search`, `related`, `ocr`, `export-markdown`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
 | `Sources/LikeButtonPageAssets` | Build-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` (excluded from runtime app/host binaries). |
 | `Sources/LikeButtonPageAssetsCommand` | `like-button-page-assets` CLI entry point. |
 | `Sources/LikeButtonMacOS` | macOS menu bar app, floating `ReactionPanel`, `HistoryWindow`, `Review` triage, `SettingsWindow`, `GettingStartedWindow`, `ReactionPicker`, in-process store switching, and `FSEventStream` watcher. |
