@@ -7,7 +7,7 @@ import Foundation
 package enum BuildVersion {
     /// What the application shows where its bundle states no version, as when it is
     /// run from the package.
-    package static let fallback = "0.4.0"
+    package static let fallback = "0.5.0"
 
     /// The version the bundle states. The host on Linux and Windows has no bundle and
     /// says so, not a version it might not be.

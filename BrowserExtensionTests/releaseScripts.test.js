@@ -198,6 +198,11 @@ async function releaseFixture(context) {
     await writeFile(path.join(app, "Contents", "Info.plist"), `<?xml version="1.0"?>
 <plist version="1.0"><dict>${Object.entries(plist)
   .map(([key, value]) => `<key>${key}</key><string>${value}</string>`).join("")}</dict></plist>`);
+    await mkdir(path.join(app, "Contents", "Resources"), { recursive: true });
+    await writeFile(
+      path.join(app, "Contents", "Resources", "PrivacyInfo.xcprivacy"),
+      `<?xml version="1.0"?><plist version="1.0"><dict><key>NSPrivacyTracking</key><false/></dict></plist>`,
+    );
   };
   const writeSafariPlist = async ({ version = built.version, build = built.build } = {}) => {
     if (!safariExtensionName) return;
@@ -211,6 +216,11 @@ async function releaseFixture(context) {
     await writeFile(path.join(appex, "Contents", "Info.plist"), `<?xml version="1.0"?>
 <plist version="1.0"><dict>${Object.entries(plist)
   .map(([key, value]) => `<key>${key}</key><string>${value}</string>`).join("")}</dict></plist>`);
+    await mkdir(path.join(appex, "Contents", "Resources"), { recursive: true });
+    await writeFile(
+      path.join(appex, "Contents", "Resources", "PrivacyInfo.xcprivacy"),
+      `<?xml version="1.0"?><plist version="1.0"><dict><key>NSPrivacyTracking</key><false/></dict></plist>`,
+    );
   };
   await mkdir(tools);
   await writeFile(path.join(directory, "project.yml"), project);
@@ -350,6 +360,25 @@ test("release packaging rejects a stale or missing embedded Safari extension", {
     fixture.packageRelease(),
     /Expected embedded Safari Web Extension Info\.plist missing or unreadable/,
   );
+});
+
+test("release packaging rejects missing PrivacyInfo.xcprivacy on app or Safari extension", { skip: releaseToolingSkip }, async (context) => {
+  const fixture = await releaseFixture(context);
+  const safariPrivacy = path.join(
+    fixture.app,
+    "Contents",
+    "PlugIns",
+    "Universal Like Button Safari Extension.appex",
+    "Contents",
+    "Resources",
+    "PrivacyInfo.xcprivacy",
+  );
+  await rm(safariPrivacy);
+  await assert.rejects(fixture.packageRelease(), /Expected embedded Safari extension privacy manifest missing/);
+
+  const appPrivacy = path.join(fixture.app, "Contents", "Resources", "PrivacyInfo.xcprivacy");
+  await rm(appPrivacy);
+  await assert.rejects(fixture.packageRelease(), /Expected built app asset missing:.*PrivacyInfo\.xcprivacy/);
 });
 
 test("macOS, iOS, release metadata, and BuildVersion.fallback stay in version and build lockstep", async () => {

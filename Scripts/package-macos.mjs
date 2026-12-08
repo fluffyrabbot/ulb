@@ -578,6 +578,7 @@ export async function packageMacOS(options = {}) {
     path.join("Contents", "MacOS", metadata.productName),
     path.join("Contents", "Frameworks", "Sparkle.framework"),
     path.join("Contents", "Info.plist"),
+    path.join("Contents", "Resources", "PrivacyInfo.xcprivacy"),
   ]) {
     const requiredPath = path.join(appPath, requiredRelative);
     assert.ok(await exists(requiredPath), `Expected built app asset missing: ${requiredPath}`);
@@ -587,6 +588,19 @@ export async function packageMacOS(options = {}) {
   if (safariExtensionName) {
     assertFileName(safariExtensionName);
     await readBuiltSafariExtensionMetadata(appPath, safariExtensionName, metadata);
+    const safariPrivacyPath = path.join(
+      appPath,
+      "Contents",
+      "PlugIns",
+      `${safariExtensionName}.appex`,
+      "Contents",
+      "Resources",
+      "PrivacyInfo.xcprivacy",
+    );
+    assert.ok(
+      await exists(safariPrivacyPath),
+      `Expected embedded Safari extension privacy manifest missing: ${safariPrivacyPath}`,
+    );
   }
   const builtLicensePublicKey = await optionalPlistStringValue(
     path.join(appPath, "Contents", "Info.plist"),
