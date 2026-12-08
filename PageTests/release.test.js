@@ -311,10 +311,21 @@ async function startRangePageServer(replacements = {}) {
 }
 
 let releaseServer;
+let unpublishedReleaseServer;
 let publishedReleaseServer;
 
 before(async () => {
   releaseServer = await startRangePageServer();
+  unpublishedReleaseServer = await startRangePageServer({
+    "/release.js": `export const release = {
+      version: "0.5.0",
+      minimumSystemVersion: "14.0",
+      diskImageAddress: null,
+      extensionAddress: null,
+      sourceAddress: null,
+      checkoutAddress: null,
+    };`,
+  });
   publishedReleaseServer = await startRangePageServer({
     "/release.js": `export const release = {
       version: "1.2.0",
@@ -329,6 +340,7 @@ before(async () => {
 
 after(async () => {
   await releaseServer?.stop();
+  await unpublishedReleaseServer?.stop();
   await publishedReleaseServer?.stop();
 });
 
@@ -359,9 +371,15 @@ for (const engine of engines) {
       assert.ok(scrollWidth <= width, `content is ${scrollWidth}px wide in a ${width}px window`);
 
       const checkoutLink = page.locator('[data-release-link="checkoutAddress"]');
-      assert.equal(await checkoutLink.getAttribute("href"), null);
-      assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
-      assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+      if (release.checkoutAddress) {
+        assert.equal(await checkoutLink.getAttribute("href"), release.checkoutAddress);
+        assert.equal(await checkoutLink.getAttribute("aria-disabled"), null);
+        assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+      } else {
+        assert.equal(await checkoutLink.getAttribute("href"), null);
+        assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
+        assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+      }
 
       const mobileBanner = page.locator("#mobile-handoff");
       if (width <= 760) {
@@ -387,6 +405,12 @@ for (const engine of engines) {
       assert.equal(videoMetrics.videoWidth, 1280);
       assert.equal(videoMetrics.videoHeight, 720);
       assert.equal(Math.round(videoMetrics.duration), 35);
+
+      await page.goto(unpublishedReleaseServer.origin);
+      await page.waitForSelector("html[data-ready=true]");
+      assert.equal(await checkoutLink.getAttribute("href"), null);
+      assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
+      assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
 
       await page.goto(publishedReleaseServer.origin);
       await page.waitForSelector("html[data-ready=true]");
