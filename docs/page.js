@@ -6,6 +6,7 @@ import { saveExamples } from "./ui/demonstrationExamples.js";
 import { createNotice, iconElement } from "./ui/elements.js";
 import { mountFolderListing } from "./ui/folderListing.js";
 import { mountHistoryView } from "./ui/historyView.js";
+import { mountLicenseActivation } from "./ui/licenseActivation.js";
 import { mountReactionButton } from "./ui/reactionButton.js";
 import { mountReactionEditor } from "./ui/reactionEditor.js";
 import { mountProfileSwitcher } from "./ui/profileSwitcher.js";
@@ -27,6 +28,7 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
   mountSharedSet({ doc, win });
 
   const notice = createNotice(doc);
+  mountLicenseActivation({ doc, win, notice });
   const saveUnder = (identifier, capture) => {
     const item = store.save(identifier, capture);
     if (item) notice.show(`Saved under ${folderName(store.reaction(identifier))}`);

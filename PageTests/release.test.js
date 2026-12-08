@@ -394,6 +394,25 @@ for (const engine of engines) {
       assert.equal(await checkoutLink.getAttribute("aria-disabled"), null);
       assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
 
+      // Verify client-side-only #license= activation banner renders cleanly at 320px and 1280px and rejects invalid fragments.
+      const sampleLicenseKey = "ULB1.eyJrZXlJZCI6ImsxIiwiZWRpdGlvbiI6InYxIn0.AAAAAAAAAAAAAAAA";
+      await page.goto(`${releaseServer.origin}/#license=${sampleLicenseKey}`);
+      await page.waitForSelector("html[data-ready=true]");
+      const activationSection = page.locator("#license-activation");
+      assert.equal(await activationSection.isVisible(), true);
+      assert.match(await page.locator("#license-activation-heading").textContent(), /\(v1\)/);
+      assert.equal(
+        await page.locator("#license-activation-open").getAttribute("href"),
+        `universal-like-button://license/${sampleLicenseKey}`,
+      );
+      assert.equal(await page.locator("#license-activation-key").textContent(), sampleLicenseKey);
+      const activationScrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(activationScrollWidth <= width, `#license banner overflows ${width}px viewport (${activationScrollWidth}px)`);
+
+      await page.goto(`${releaseServer.origin}/#license=javascript:alert(1)`);
+      await page.waitForSelector("html[data-ready=true]");
+      assert.equal(await activationSection.isVisible(), false);
+
       assert.deepEqual(problems, []);
       await page.close();
     });

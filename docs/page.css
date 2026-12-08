@@ -106,6 +106,8 @@ section.shared-set {
 .shared-set-lines { margin-top: 20px; font-size: clamp(17px, 2vw, 19px); color: var(--text-secondary); }
 .shared-set-action { margin-top: 20px; }
 .shared-set-note { margin-top: 14px; font-size: 14px; color: var(--text-secondary); max-width: 46em; }
+.license-activation-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 20px; }
+.license-activation-code { margin-top: 16px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--hairline); border-radius: 10px; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; word-break: break-all; }
 
 .lede { font-size: clamp(18px, 2.2vw, 22px); line-height: 1.45; color: var(--text-secondary); margin-top: 20px; max-width: 34em; }
 .section-lede { color: var(--text-secondary); margin-top: 14px; max-width: 40em; }
