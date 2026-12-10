@@ -94,6 +94,12 @@ package enum BrowserCapturePlanner {
         case .setNotingClipboardOrigin(let noting):
             guard let noting else { throw BrowserRequestError.missingNoting }
             return .setNotingClipboardOrigin(noting)
+
+        case .noteSiteCheck(let site, let found):
+            guard let site = site.flatMap(ExternalReaction.Site.init(rawValue:)),
+                  let finding = found.flatMap(SiteCheckFinding.init(rawValue:))
+            else { throw BrowserRequestError.invalidSiteCheck }
+            return .noteSiteCheck(site, finding, day: today)
         }
     }
 

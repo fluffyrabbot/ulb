@@ -21,6 +21,7 @@ import LikeButtonCore
         supportsClipboardOrigin: Bool = false,
         changes: Recorder<Reaction> = Recorder(),
         rateChanges: Recorder<Void> = Recorder(),
+        siteCheckChanges: Recorder<Void> = Recorder(),
         settingsChanges: Recorder<Void> = Recorder(),
         connections: Recorder<SourceApplication?> = Recorder(),
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
@@ -36,6 +37,7 @@ import LikeButtonCore
             downloader: MediaDownloader(fetch: fetch),
             rates: ratesFile(temporary),
             ratesDidChange: { rateChanges.record(()) },
+            siteChecksDidChange: { siteCheckChanges.record(()) },
             application: browser,
             itemsDidChange: { changes.record($0) },
             browserDidConnect: { connections.record($0) },
@@ -294,6 +296,53 @@ import LikeButtonCore
         #expect(ratesFile(temporary).tally().entries == [
             ReactionRateTally.Entry(day: today, site: .x, seen: 12, given: [.likeOnX: 3]),
         ])
+    }
+
+    @Test func aSiteCheckIsKeptUnderTheHostsDayAndTheSitesNotFoundComeBackWithTheReactions() async throws {
+        let temporary = try TemporaryStore()
+        let siteCheckChanges = Recorder<Void>()
+        let dispatcher = makeDispatcher(temporary, siteCheckChanges: siteCheckChanges)
+        let checks = settingsStore(temporary).siteChecksFile
+        // It is kept beside the settings, never in the store.
+        #expect(checks.url == temporary.directory.appending(path: "settings/site-checks.json"))
+
+        let raw = await dispatcher.dispatch(data: Data(#"{"version":2,"action":"note-site-check","site":"pinterest","found":"post"}"#.utf8))
+        let noted = try JSONDecoder().decode(BrowserReply.self, from: raw)
+        #expect(noted.ok)
+        #expect(noted.state?.sitesNotFound == [])
+        #expect(siteCheckChanges.values.count == 1)
+        let today = CalendarDay(Date())
+        #expect(checks.records()[.pinterest] == SiteCheckRecord(postDays: [today]))
+
+        // The same finding the same day changes nothing, so nothing is announced.
+        let again = await dispatcher.dispatch(BrowserRequest(payload: .noteSiteCheck(site: "pinterest", found: "post")))
+        #expect(again.ok)
+        #expect(siteCheckChanges.values.count == 1)
+
+        for offset in 1...2 { try checks.note(.post, on: .pinterest, day: today.adding(days: -offset)) }
+        let listed = await dispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
+        #expect(listed.state?.sitesNotFound == [
+            HostState.SiteNotFound(SiteNotFound(site: .pinterest, evidence: .init(since: today.adding(days: -2), postsFound: true))),
+        ])
+        // A reply to anything else does not say.
+        let other = await dispatcher.dispatch(BrowserRequest(payload: .setCountingSeen(counting: false)))
+        #expect(other.state?.sitesNotFound == nil)
+
+        for invalid in [BrowserRequest.Payload.noteSiteCheck(site: "mastodon", found: "post"), .noteSiteCheck(site: "x", found: "everything"),
+                        .noteSiteCheck(site: nil, found: "post")] {
+            let refused = await dispatcher.dispatch(BrowserRequest(payload: invalid))
+            #expect(refused.error == BrowserRequestError.invalidSiteCheck.message)
+        }
+
+        // A site with no reaction recorded is not checked, and not shown.
+        let off = await dispatcher.dispatch(BrowserRequest(payload: .setExternalReactionRecorded(
+            externalReaction: ExternalReaction.saveOnPinterest.rawValue, recorded: false
+        )))
+        #expect(off.ok)
+        let unrecorded = await dispatcher.dispatch(BrowserRequest(payload: .noteSiteCheck(site: "pinterest", found: "control")))
+        #expect(unrecorded.error == BrowserRequestError.siteNotChecked.message)
+        #expect(unrecorded.state?.sitesNotFound == [])
+        #expect(siteCheckChanges.values.count == 1)
     }
 
     @Test func dispatchesRawDataErrorsMissingStoreAndReplySizeLimits() async throws {

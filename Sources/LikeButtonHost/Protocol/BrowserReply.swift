@@ -29,6 +29,26 @@ package struct HostState: Codable, Sendable, Equatable {
     package var discordIncludeDirectMessages: Bool
     /// Whether Pro Day-Zero Backlog Scroll Rescue is available in this build/license state.
     package var backlogRescueAvailable: Bool
+    /// The sites, among those with a reaction recorded, whose checks have not found a
+    /// control the record can use (see `SiteCheckRecord`). Present on replies to
+    /// `list-reactions` and `note-site-check`, and omitted on others.
+    package var sitesNotFound: [SiteNotFound]?
+
+    /// A site whose checks have not found a control the record can use.
+    package struct SiteNotFound: Codable, Sendable, Equatable {
+        /// The site's identifier (see `ExternalReaction.Site`).
+        package var site: String
+        /// The first day that counted against the site, as `yyyy-mm-dd`.
+        package var since: String
+        /// Whether posts were found on the site's pages, only no control in them.
+        package var postsFound: Bool
+
+        package init(_ notFound: LikeButtonCore.SiteNotFound) {
+            site = notFound.site.rawValue
+            since = notFound.evidence.since.description
+            postsFound = notFound.evidence.postsFound
+        }
+    }
 
     package init(
         revision: String? = nil,
@@ -40,7 +60,8 @@ package struct HostState: Codable, Sendable, Equatable {
         notesClipboardOrigin: Bool? = nil,
         discordSaveEmoji: String = HostSettings.defaultDiscordSaveEmoji,
         discordIncludeDirectMessages: Bool = false,
-        backlogRescueAvailable: Bool = false
+        backlogRescueAvailable: Bool = false,
+        sitesNotFound: [SiteNotFound]? = nil
     ) {
         self.revision = revision
         self.recordedExternalReactions = recordedExternalReactions
@@ -52,6 +73,7 @@ package struct HostState: Codable, Sendable, Equatable {
         self.discordSaveEmoji = discordSaveEmoji
         self.discordIncludeDirectMessages = discordIncludeDirectMessages
         self.backlogRescueAvailable = backlogRescueAvailable
+        self.sitesNotFound = sitesNotFound
     }
 }
 

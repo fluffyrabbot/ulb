@@ -28,6 +28,7 @@ package struct BrowserRequestDispatcher: Sendable {
     let downloader: MediaDownloader
     let rates: ReactionRateFile
     let ratesDidChange: @Sendable () -> Void
+    let siteChecksDidChange: @Sendable () -> Void
     let application: SourceApplication?
     let itemsDidChange: @Sendable (URL, Reaction) -> Void
     let browserDidConnect: @Sendable (SourceApplication?) -> Void
@@ -47,6 +48,7 @@ package struct BrowserRequestDispatcher: Sendable {
         downloader: MediaDownloader,
         rates: ReactionRateFile,
         ratesDidChange: @escaping @Sendable () -> Void = {},
+        siteChecksDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
@@ -64,6 +66,7 @@ package struct BrowserRequestDispatcher: Sendable {
         self.downloader = downloader
         self.rates = rates
         self.ratesDidChange = ratesDidChange
+        self.siteChecksDidChange = siteChecksDidChange
         self.application = application
         self.itemsDidChange = itemsDidChange
         self.browserDidConnect = browserDidConnect
@@ -84,6 +87,7 @@ package struct BrowserRequestDispatcher: Sendable {
         downloader: MediaDownloader,
         rates: ReactionRateFile,
         ratesDidChange: @escaping @Sendable () -> Void = {},
+        siteChecksDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (Reaction) -> Void = { _ in },
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
@@ -102,6 +106,7 @@ package struct BrowserRequestDispatcher: Sendable {
             downloader: downloader,
             rates: rates,
             ratesDidChange: ratesDidChange,
+            siteChecksDidChange: siteChecksDidChange,
             application: application,
             itemsDidChange: { _, reaction in itemsDidChange(reaction) },
             browserDidConnect: browserDidConnect,
@@ -193,6 +198,7 @@ package struct BrowserRequestDispatcher: Sendable {
             switch request.payload {
             case .recordExternalReaction, .withdrawExternalReaction: failure = .notRecorded
             case .countSeen: failure = .notCounted
+            case .noteSiteCheck: failure = .siteNotChecked
             case .noteCopy: failure = .originNotNoted
             case .setExternalReactionRecorded, .setRecording, .setCountingSeen, .setCaptureBarConfiguration,
                  .setNotingClipboardOrigin: failure = .settingNotKept
@@ -210,7 +216,7 @@ package struct BrowserRequestDispatcher: Sendable {
         case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction, .listExternalKeys:
             needsStore = true
         case .setExternalReactionRecorded, .setRecording, .countSeen, .setCountingSeen,
-             .setCaptureBarConfiguration, .noteCopy, .setNotingClipboardOrigin:
+             .setCaptureBarConfiguration, .noteCopy, .setNotingClipboardOrigin, .noteSiteCheck:
             needsStore = false
         }
 
@@ -255,11 +261,21 @@ package struct BrowserRequestDispatcher: Sendable {
             currentSettings = answered.settings
         }
 
+        // The browser shows which sites are not found when it lists the reactions, as its
+        // popup does on opening, and after a check, which may have changed which they are.
+        let sitesNotFound: [SiteNotFound]?
+        switch request.payload {
+        case .listReactions, .noteSiteCheck:
+            sitesNotFound = settings.siteChecksFile.sitesNotFound(among: currentSettings.recordingChoice.recordedSites)
+        default:
+            sitesNotFound = nil
+        }
         return attachState(
             to: reply,
             requestId: requestId,
             settings: currentSettings,
-            revision: currentRevision
+            revision: currentRevision,
+            sitesNotFound: sitesNotFound
         )
     }
 
@@ -356,7 +372,8 @@ package struct BrowserRequestDispatcher: Sendable {
         to reply: BrowserReply,
         requestId: String? = nil,
         settings currentSettings: HostSettings,
-        revision: String?
+        revision: String?,
+        sitesNotFound: [SiteNotFound]? = nil
     ) -> BrowserReply {
         var result = reply
         result.requestId = requestId ?? reply.requestId
@@ -371,7 +388,8 @@ package struct BrowserRequestDispatcher: Sendable {
             notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil,
             discordSaveEmoji: HostSettings.normalizedDiscordSaveEmoji(currentSettings.discordSaveEmoji),
             discordIncludeDirectMessages: currentSettings.discordIncludeDirectMessages,
-            backlogRescueAvailable: backlogRescue.isAvailable
+            backlogRescueAvailable: backlogRescue.isAvailable,
+            sitesNotFound: sitesNotFound?.map(HostState.SiteNotFound.init)
         )
         return result
     }
@@ -514,6 +532,18 @@ package struct BrowserRequestDispatcher: Sendable {
 
         case .setCountingSeen(let counting):
             return mutateSettings(current: currentSettings) { $0.countsPostsSeen = counting }
+
+        case .noteSiteCheck(let site, let finding, let day):
+            guard currentSettings.recordingChoice.recordedSites.contains(site) else {
+                return (.failure(.siteNotChecked), currentSettings)
+            }
+            do {
+                if try settings.siteChecksFile.note(finding, on: site, day: day) { siteChecksDidChange() }
+                return (BrowserReply(ok: true), currentSettings)
+            } catch {
+                HostLog.error("Adding to the checks of sites failed: \(String(describing: error))")
+                return (.failure(.storeFailed), currentSettings)
+            }
 
         case .setCaptureBarConfiguration(let patch):
             return mutateSettings(current: currentSettings) { $0.captureBar.apply(patch) }

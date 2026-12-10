@@ -28,6 +28,10 @@ package struct NativeMessagingHost: Sendable {
     package static let reactionRatesDidChangeNotification = Notification.Name(
         "com.memorysynchub.universal-like-button.reaction-rates-did-change"
     )
+    /// Posted to other processes when the host adds to the checks of sites' pages.
+    package static let siteChecksDidChangeNotification = Notification.Name(
+        "com.memorysynchub.universal-like-button.site-checks-did-change"
+    )
 
     /// Posted to other processes when a browser reports a copy made on a page, with
     /// the copy (see `PageCopy.userInfo`).
@@ -82,6 +86,7 @@ package struct NativeMessagingHost: Sendable {
         downloader: MediaDownloader,
         rates: ReactionRateFile,
         ratesDidChange: @escaping @Sendable () -> Void = {},
+        siteChecksDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
@@ -97,6 +102,7 @@ package struct NativeMessagingHost: Sendable {
             downloader: downloader,
             rates: rates,
             ratesDidChange: ratesDidChange,
+            siteChecksDidChange: siteChecksDidChange,
             application: application,
             itemsDidChange: itemsDidChange,
             browserDidConnect: browserDidConnect,
@@ -113,6 +119,7 @@ package struct NativeMessagingHost: Sendable {
         downloader: MediaDownloader,
         rates: ReactionRateFile,
         ratesDidChange: @escaping @Sendable () -> Void = {},
+        siteChecksDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
@@ -131,6 +138,7 @@ package struct NativeMessagingHost: Sendable {
             downloader: downloader,
             rates: rates,
             ratesDidChange: ratesDidChange,
+            siteChecksDidChange: siteChecksDidChange,
             application: application,
             itemsDidChange: itemsDidChange,
             browserDidConnect: browserDidConnect,
@@ -152,6 +160,7 @@ package struct NativeMessagingHost: Sendable {
         downloader: MediaDownloader,
         rates: ReactionRateFile,
         ratesDidChange: @escaping @Sendable () -> Void = {},
+        siteChecksDidChange: @escaping @Sendable () -> Void = {},
         application: SourceApplication?,
         itemsDidChange: @escaping @Sendable (Reaction) -> Void,
         browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
@@ -167,6 +176,7 @@ package struct NativeMessagingHost: Sendable {
             downloader: downloader,
             rates: rates,
             ratesDidChange: ratesDidChange,
+            siteChecksDidChange: siteChecksDidChange,
             application: application,
             itemsDidChange: { _, reaction in itemsDidChange(reaction) },
             browserDidConnect: browserDidConnect,
@@ -204,6 +214,7 @@ package struct NativeMessagingHost: Sendable {
             downloader: .live,
             rates: .located(in: BrowserIntegration.supportDirectory()),
             ratesDidChange: ratesAnnouncement(for: settings.file),
+            siteChecksDidChange: siteChecksAnnouncement(for: settings.file),
             application: application,
             itemsDidChange: { directory, reaction in announceItemChange(reaction, in: directory) },
             browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
@@ -266,6 +277,22 @@ package struct NativeMessagingHost: Sendable {
         return {
             DistributedNotificationCenter.default().postNotificationName(
                 reactionRatesDidChangeNotification,
+                object: nil,
+                userInfo: [settingsFileNotificationKey: path],
+                deliverImmediately: true
+            )
+        }
+        #else
+        return {}
+        #endif
+    }
+
+    static func siteChecksAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
+        #if os(macOS)
+        let path = HostSettingsStore.comparablePath(of: settingsFile)
+        return {
+            DistributedNotificationCenter.default().postNotificationName(
+                siteChecksDidChangeNotification,
                 object: nil,
                 userInfo: [settingsFileNotificationKey: path],
                 deliverImmediately: true

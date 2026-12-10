@@ -219,12 +219,24 @@ package struct HostSettingsStore: Sendable {
     /// Separate heartbeat file for browser connection timestamps so native-messaging traffic
     /// never contends with or rewrites `settings.json`.
     package var contactsFile: URL {
+        companionFile(named: "browser-contacts.json")
+    }
+
+    /// The record of the checks of sites' pages (`SiteCheckFile`), which the browser's
+    /// host adds to and the application reads.
+    package var siteChecksFile: SiteCheckFile {
+        SiteCheckFile(url: companionFile(named: "site-checks.json"))
+    }
+
+    /// A file kept beside the settings, named for them when they are not `settings.json`,
+    /// so that settings kept apart, as a test keeps them, keep their companions apart too.
+    private func companionFile(named name: String) -> URL {
         let directory = file.deletingLastPathComponent()
         if file.lastPathComponent == "settings.json" {
-            return directory.appending(path: "browser-contacts.json")
+            return directory.appending(path: name)
         }
         let stem = file.deletingPathExtension().lastPathComponent
-        return directory.appending(path: "\(stem)-browser-contacts.json")
+        return directory.appending(path: "\(stem)-\(name)")
     }
 
     package var contactsLockURL: URL {

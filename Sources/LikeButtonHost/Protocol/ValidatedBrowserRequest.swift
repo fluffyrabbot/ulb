@@ -187,6 +187,8 @@ package enum ValidatedBrowserRequest: Sendable, Equatable {
     /// A copy made on a page. The browser it was made in is the host's to say.
     case noteCopy(PageCopy)
     case setNotingClipboardOrigin(Bool)
+    /// What a check of a site's page found, on the host's own day.
+    case noteSiteCheck(ExternalReaction.Site, SiteCheckFinding, day: CalendarDay)
 }
 
 extension PageCopy {

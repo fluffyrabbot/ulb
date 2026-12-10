@@ -45,6 +45,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         /// switch in the browser does. The setting is the application's; the reply says
         /// how it stands.
         case setNotingClipboardOrigin = "set-noting-clipboard-origin"
+        /// Reports what a check of a site's page found: how far it got toward a reaction
+        /// control the record can use (see `SiteCheckFinding`). Only while a reaction
+        /// given on that site is recorded. It names the site and the finding, never the page.
+        case noteSiteCheck = "note-site-check"
     }
 
     /// What the person reacted to.
@@ -107,6 +111,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case setCaptureBarConfiguration(captureBar: CaptureBarConfiguration.Patch?)
         case noteCopy(pageURL: String?, pageTitle: String?, time: Double?)
         case setNotingClipboardOrigin(noting: Bool?)
+        case noteSiteCheck(site: String?, found: String?)
 
         package var action: Action {
             switch self {
@@ -122,6 +127,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             case .setCaptureBarConfiguration: .setCaptureBarConfiguration
             case .noteCopy: .noteCopy
             case .setNotingClipboardOrigin: .setNotingClipboardOrigin
+            case .noteSiteCheck: .noteSiteCheck
             }
         }
     }
@@ -192,6 +198,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case postedAt
         /// Optional flag marking bulk Scroll Rescue records so browser/UI feedback stays quiet.
         case silent
+        /// The site whose page was checked (see `ExternalReaction.Site`); required for `note-site-check`.
+        case site
+        /// What the check found (see `SiteCheckFinding`); required for `note-site-check`.
+        case found
     }
 
     package init(from decoder: Decoder) throws {
@@ -262,6 +272,11 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             )
         case .setNotingClipboardOrigin:
             payload = .setNotingClipboardOrigin(noting: try container.decodeIfPresent(Bool.self, forKey: .noting))
+        case .noteSiteCheck:
+            payload = .noteSiteCheck(
+                site: try container.decodeIfPresent(String.self, forKey: .site),
+                found: try container.decodeIfPresent(String.self, forKey: .found)
+            )
         }
         self.init(version: version, requestId: requestId, payload: payload)
     }
@@ -319,6 +334,9 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             try container.encodeIfPresent(time, forKey: .time)
         case .setNotingClipboardOrigin(let noting):
             try container.encodeIfPresent(noting, forKey: .noting)
+        case .noteSiteCheck(let site, let found):
+            try container.encodeIfPresent(site, forKey: .site)
+            try container.encodeIfPresent(found, forKey: .found)
         }
     }
 }

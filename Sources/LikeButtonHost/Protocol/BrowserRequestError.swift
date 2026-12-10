@@ -29,6 +29,10 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     case invalidCount
     case notCounted
     case missingCounting
+    /// A check of a site's page names no site this version knows, or no finding it knows.
+    case invalidSiteCheck
+    /// A check of a site's page arrived while no reaction given on that site is recorded.
+    case siteNotChecked
     /// A request to update the pointer capture bar configuration gave no fields to change.
     case missingCaptureBarConfiguration
     /// A host rule in a capture bar configuration patch carried an invalid hostname.
@@ -73,6 +77,8 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
         case .invalidCount: "The count could not be read."
         case .notCounted: "The count of posts seen is turned off in the application, so nothing was counted."
         case .missingCounting: "The request does not say whether to turn the count on or off."
+        case .invalidSiteCheck: "The check of the site could not be read."
+        case .siteNotChecked: "No reaction given on that site is recorded in the application, so its check was not kept."
         case .missingCaptureBarConfiguration: "The request does not say how to update the pointer capture bar."
         case .invalidHostRule: "The host name in the capture bar rule is not valid."
         case .missingTime: "The request does not say when the copy was made."
