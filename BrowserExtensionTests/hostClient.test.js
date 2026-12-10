@@ -60,32 +60,37 @@ function makeFakeAPI(handlers) {
   return { api, ports };
 }
 
-test("hostClient multiplexes fast requests past slow media requests over one port and disconnects when idle", async () => {
+// A client that held the fast requests behind the save would wait for ever: the timeout fails it.
+test("hostClient multiplexes fast requests past slow media requests over one port and disconnects when idle", { timeout: 5_000 }, async () => {
   const completionOrder = [];
+  let releaseSlowSave = null;
   const { api, ports } = makeFakeAPI([
     (_port, request, { reply }) => {
-      const delay = request.delay ?? 0;
-      setTimeout(() => {
+      const answer = () => {
         completionOrder.push(request.id);
         reply({ ok: true, id: request.id, requestId: request.requestId });
-      }, delay);
+      };
+      // The save is answered only once the test lets it, so the fast requests are
+      // answered past it however long the machine takes.
+      if (request.action === "save") releaseSlowSave = answer;
+      else setTimeout(answer, request.delay ?? 0);
     },
     (_port, request, { reply }) => reply({ ok: true, id: request.id, requestId: request.requestId, reopened: true }),
   ]);
 
   const client = createHostClient(api, "host.example", { idleTimeoutMs: 40 });
-  const slowMedia = client.send({ action: "save", id: "slow-save", delay: 40 });
+  const slowMedia = client.send({ action: "save", id: "slow-save" });
   const fastList = client.send({ action: "list-reactions", id: "fast-list", delay: 0 });
   const fastSetting = client.send({ action: "set-recording", id: "fast-setting", delay: 5 });
 
-  const results = await Promise.all([slowMedia, fastList, fastSetting]);
-  assert.deepEqual(results, [
-    { ok: true, id: "slow-save" },
+  assert.deepEqual(await Promise.all([fastList, fastSetting]), [
     { ok: true, id: "fast-list" },
     { ok: true, id: "fast-setting" },
-  ]);
-  assert.equal(completionOrder[0], "fast-list", "fast control request completes before slow media save");
-  assert.equal(completionOrder[2], "slow-save");
+  ], "fast control requests complete while the media save is still pending");
+  assert.equal(typeof releaseSlowSave, "function", "the save was sent first, on the same port");
+  releaseSlowSave();
+  assert.deepEqual(await slowMedia, { ok: true, id: "slow-save" });
+  assert.deepEqual(completionOrder, ["fast-list", "fast-setting", "slow-save"]);
   assert.equal(ports.length, 1);
   assert.equal(ports[0].disconnectedByClient, false);
 
