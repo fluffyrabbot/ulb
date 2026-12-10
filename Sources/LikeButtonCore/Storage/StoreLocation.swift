@@ -75,7 +75,9 @@ public enum StoreLocation {
         try VerifiedPath.ensureDirectory(directory, create: true)
     }
 
-    package static func prepareExportDirectory(_ url: URL, outside store: URL) throws {
+    /// Makes the folder an export writes to, refusing one that is the store, inside it
+    /// or around it, or that the person could not have chosen for a store.
+    public static func prepareExportDirectory(_ url: URL, outside store: URL) throws {
         try VerifiedPath.validate(url)
         guard VerifiedPath.isComponent(url.lastPathComponent),
               isSelectableDirectory(url.deletingLastPathComponent())

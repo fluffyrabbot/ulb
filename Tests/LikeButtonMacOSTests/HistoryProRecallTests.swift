@@ -431,7 +431,7 @@ import Testing
         #expect(parsed?.standardizedFileURL == isolatedDir.standardizedFileURL)
         #expect(StoreCommand.explicitStoreDirectory(in: ["Universal Like Button", "serve-mcp"]) == nil)
 
-        let context = makeProContext(settings: temporary.settings, storeDirectoryOverride: parsed)
+        let context = makeProContext(settings: temporary.settings, storeDirectoryOverride: { parsed })
         #expect(context.storeDirectory().standardizedFileURL == isolatedDir.standardizedFileURL)
     }
 

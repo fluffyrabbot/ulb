@@ -74,12 +74,20 @@ var targets: [Target] = [
 
 #if os(macOS)
 products += [
+    .library(name: "LikeButtonApplicationInterface", targets: ["LikeButtonApplicationInterface"]),
     .library(name: "LikeButtonMacOS", targets: ["LikeButtonMacOS"]),
 ]
 targets += [
+    // What a private build adds to the application is declared here, apart from the
+    // application, so that the private build is made against this and never the
+    // application's own code.
+    .target(
+        name: "LikeButtonApplicationInterface",
+        dependencies: ["LikeButtonCore", "LikeButtonHost"]
+    ),
     .target(
         name: "LikeButtonMacOS",
-        dependencies: ["LikeButtonCore", "LikeButtonHost", "SafeFetch"]
+        dependencies: ["LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "SafeFetch"]
     ),
     .testTarget(
         name: "LikeButtonMacOSTests",

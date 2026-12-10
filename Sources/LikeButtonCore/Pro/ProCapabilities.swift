@@ -852,7 +852,7 @@ public struct ProContext: Sendable {
 /// What a private build adds to the application and to its headless commands: the
 /// text it finds in items, semantic retrieval, durable link snapshots, smart searches,
 /// the index it keeps, its license, and Markdown export.
-/// It is given at the composition root (`runApplication(makeProCapabilities:)`); the open
+/// It is given at the composition root (in `ApplicationAdditions`, to `runApplication(makeAdditions:)`); the open
 /// build gives none of them.
 public struct ProCapabilities: Sendable {
     public var enrichment: any EnrichmentReading

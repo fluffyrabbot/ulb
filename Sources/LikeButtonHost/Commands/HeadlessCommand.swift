@@ -15,9 +15,9 @@ package enum HeadlessCommand {
     package static let storeCommandThreadName = "ulb.store-cmd"
 
     /// Whether the arguments ask for the host, a store command, or draining pending media.
-    package static func isRequested(in arguments: [String]) -> Bool {
+    package static func isRequested(in arguments: [String], additionalCommands: [AdditionalStoreCommand] = []) -> Bool {
         NativeMessagingHost.isHostInvocation(arguments: arguments)
-            || StoreCommand.isNamed(in: arguments)
+            || StoreCommand.isNamed(in: arguments, additionalCommands: additionalCommands)
             || isDrainMediaNamed(in: arguments)
     }
 
@@ -42,6 +42,7 @@ package enum HeadlessCommand {
         version: String = BuildVersion.stated,
         host: @autoclosure () -> NativeMessagingHost,
         capabilities: ProCapabilities = .openSource,
+        additionalCommands: [AdditionalStoreCommand] = [],
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool)
     ) async -> Int32? {
         await runIfRequested(
@@ -50,6 +51,7 @@ package enum HeadlessCommand {
             version: version,
             host: host(),
             capabilities: capabilities,
+            additionalCommands: additionalCommands,
             storeDirectory: storeDirectory,
             input: .standardInput,
             output: .standardOutput,
@@ -65,6 +67,7 @@ package enum HeadlessCommand {
         version: String = BuildVersion.stated,
         host: @autoclosure () -> NativeMessagingHost,
         capabilities: ProCapabilities = .openSource,
+        additionalCommands: [AdditionalStoreCommand] = [],
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
@@ -73,7 +76,7 @@ package enum HeadlessCommand {
         if NativeMessagingHost.isHostInvocation(arguments: arguments) {
             return await host().run(input: input, output: output)
         }
-        if StoreCommand.isNamed(in: arguments) {
+        if StoreCommand.isNamed(in: arguments, additionalCommands: additionalCommands) {
             let inputBox = UncheckedSendableBox(value: input)
             let outputBox = UncheckedSendableBox(value: output)
             let errorBox = UncheckedSendableBox(value: errorOutput)
@@ -83,6 +86,7 @@ package enum HeadlessCommand {
                     programName: programName,
                     version: version,
                     capabilities: capabilities,
+                    additionalCommands: additionalCommands,
                     storeDirectory: storeDirectory,
                     input: inputBox.value,
                     output: outputBox.value,

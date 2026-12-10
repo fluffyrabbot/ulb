@@ -43,8 +43,13 @@ import Testing
     }
 
     @Test func explicitStoreDirectoryExtractsStoreFlagAcrossMultiOptionInvocations() {
-        for command in ["search", "related", "ocr", "transcript", "export-markdown"] {
+        for command in ["export", "serve-mcp", "share-storage", "search"] {
             #expect(StoreCommand.isNamed(in: ["like-button-host", command]))
+        }
+        // A command a private build adds is none of the program's own.
+        for command in ["related", "ocr", "transcript", "entities", "health", "digest", "rules", "export-markdown"] {
+            #expect(!StoreCommand.isNamed(in: ["like-button-host", command]))
+            #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", command, "--store", "/tmp/custom-vault"]) == nil)
         }
 
         let extracted = StoreCommand.explicitStoreDirectory(in: [
@@ -57,6 +62,79 @@ import Testing
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--site", "--store", "needle"]) == nil)
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--scene", "--store", "needle"]) == nil)
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--", "--store", "/tmp/nope"]) == nil)
+    }
+
+    @Test func additionalCommandIsNamedDescribedGivenItsStoreAndRun() throws {
+        let temporary = try TemporaryStore()
+        let store = temporary.store
+        try store.save(Capture(content: .text("Kept words"), title: "Note"), reaction: Reaction.standard[0], method: .clipboard)
+        let elsewhere = temporary.directory.appending(path: "not-there", directoryHint: .isDirectory)
+
+        let count = AdditionalStoreCommand(
+            name: "count",
+            valueTakingOptions: ["--label"],
+            usage: { "  \($0) count [--label <word>] [--store <folder>]\n    Writes how many items the store holds." },
+            run: { invocation in
+                var label = "items"
+                var override: URL?
+                var index = 0
+                while index < invocation.options.count {
+                    switch invocation.options[index] {
+                    case "--label" where index + 1 < invocation.options.count:
+                        label = invocation.options[index + 1]
+                    case AdditionalStoreCommand.storeOption where index + 1 < invocation.options.count:
+                        override = URL(fileURLWithPath: invocation.options[index + 1], isDirectory: true)
+                    default:
+                        invocation.writeUsageError("Unknown option '\(invocation.options[index])'.")
+                        return 64
+                    }
+                    index += 2
+                }
+                guard let opened = invocation.openReadyStore(at: override) else { return 1 }
+                do {
+                    try invocation.write("\(invocation.programName) \(label)\n")
+                    try invocation.writeJSONLine(["count": try opened.items().count])
+                    return 0
+                } catch {
+                    invocation.writeError("Count output failed: \(error.localizedDescription)")
+                    return 1
+                }
+            }
+        )
+        let arguments = ["like-button-host", "count"]
+
+        // Without the addition the word names nothing, and nothing runs.
+        #expect(!StoreCommand.isNamed(in: arguments))
+        #expect(try runCommand(arguments, capabilities: .openSource, defaultStore: store.rootDirectory).status == 64)
+
+        #expect(StoreCommand.isNamed(in: arguments, additionalCommands: [count]))
+        #expect(HeadlessCommand.isRequested(in: arguments, additionalCommands: [count]))
+        let usage = StoreCommand.usage(programName: "like-button-host", additionalCommands: [count])
+        #expect(usage.hasPrefix(StoreCommand.usage(programName: "like-button-host")))
+        #expect(usage.hasSuffix("  like-button-host count [--label <word>] [--store <folder>]\n    Writes how many items the store holds."))
+
+        // The store the application uses, where the words name none.
+        let ran = try runCommand(arguments + ["--label", "kept"], additionalCommands: [count], defaultStore: store.rootDirectory)
+        #expect(ran.status == 0)
+        #expect(ran.stdout == "like-button-host kept\n{\"count\":1}\n")
+
+        // `--store` is read among an added command's words as among the program's own:
+        // not where it is the value of one of the command's options.
+        let named = arguments + ["--label", "kept", "--store", elsewhere.path(percentEncoded: false)]
+        #expect(StoreCommand.explicitStoreDirectory(in: named, additionalCommands: [count])?.standardizedFileURL == elsewhere.standardizedFileURL)
+        #expect(StoreCommand.explicitStoreDirectory(in: arguments + ["--label", "--store", "kept"], additionalCommands: [count]) == nil)
+        #expect(StoreCommand.explicitStoreDirectory(in: named) == nil)
+
+        // A store that is not there is said to be so, and the command does not go on.
+        let missing = try runCommand(named, additionalCommands: [count], defaultStore: store.rootDirectory)
+        #expect(missing.status == 1)
+        #expect(missing.stdout.isEmpty)
+        #expect(missing.stderr.contains("is not there."))
+
+        // What is wrong with the words is said before the whole usage.
+        let wrong = try runCommand(arguments + ["--loud"], additionalCommands: [count], defaultStore: store.rootDirectory)
+        #expect(wrong.status == 64)
+        #expect(wrong.stderr == "Unknown option '--loud'.\nUsage:\n\(usage)\n")
     }
 
     @Test func searchCommandSupportsVisualFilterFlagsAndEnforcesV2Gating() throws {
@@ -151,66 +229,6 @@ import Testing
             defaultStore: store.rootDirectory
         )
         #expect(badWidth.status == 64)
-    }
-
-    @Test func transcriptCommandSupportsPlainTimestampsAndV2Gating() throws {
-        let temporary = try TemporaryStore()
-        let store = temporary.store
-        let like = Reaction.standard[0]
-        let date = Date(timeIntervalSince1970: 1_800_000_000)
-
-        let ytItem = try store.save(
-            Capture(
-                content: .link(try #require(URL(string: "https://www.youtube.com/watch?v=abcdefghijk"))),
-                title: "Architecture Deep Dive"
-            ),
-            reaction: like, method: .browserExtension, date: date
-        )
-        let cues = [
-            TranscriptCue(startSeconds: 0, text: "Introduction", source: .youtubeChapter),
-            TranscriptCue(startSeconds: 75, endSeconds: 84, text: "SQLite WAL snapshots stay lock-free.", source: .youtubeCaption),
-        ]
-
-        // v1 / open-source builds must reject transcript command cleanly.
-        let v1Capabilities = ProCapabilities(
-            enrichment: StubCLIEnrichmentReader(
-                isMediaTranscriptionAvailable: false,
-                transcriptByID: [ytItem.id: "SQLite WAL snapshots"],
-                cuesByID: [ytItem.id: cues]
-            )
-        )
-        let denied = try runCommand(
-            ["like-button-host", "transcript", ytItem.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: v1Capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(denied.status == 1)
-        #expect(denied.stderr.contains("Pro v2"))
-
-        // v2 build outputs plain text and timestamped cues accurately.
-        let v2Capabilities = ProCapabilities(
-            enrichment: StubCLIEnrichmentReader(
-                isMediaTranscriptionAvailable: true,
-                transcriptByID: [ytItem.id: "[01:15] SQLite WAL snapshots stay lock-free."],
-                cuesByID: [ytItem.id: cues]
-            )
-        )
-        let plain = try runCommand(
-            ["like-button-host", "transcript", ytItem.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: v2Capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(plain.status == 0)
-        #expect(plain.stdout.contains("SQLite WAL snapshots stay lock-free."))
-
-        let timestamped = try runCommand(
-            ["like-button-host", "transcript", ytItem.id.rawValue, "--timestamps", "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: v2Capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(timestamped.status == 0)
-        #expect(timestamped.stdout.contains("[00:00] [Chapter] Introduction"))
-        #expect(timestamped.stdout.contains("[01:15] [Caption] SQLite WAL snapshots stay lock-free."))
     }
 
     @Test func searchCommandSupportsLexicalEnrichmentFiltersMarkdownAndProSemanticGating() throws {
@@ -328,138 +346,7 @@ import Testing
         #expect(emptySemantic.status == 64)
     }
 
-    @Test func relatedAndOCRCommandsResolveByItemIDAndUUIDAndGateUnlicensed() throws {
-        let temporary = try TemporaryStore()
-        let store = temporary.store
-        let like = Reaction.standard[0]
-        let date = Date(timeIntervalSince1970: 1_800_000_000)
-
-        let source = try store.save(
-            Capture(content: .image(Data([0x89, 0x50, 0x4E, 0x47]), typeIdentifier: "public.png"), title: "Source Shot"),
-            reaction: like,
-            method: .drop,
-            date: date
-        )
-        let neighbor = try store.save(
-            Capture(content: .text("Companion notes"), title: "Companion"),
-            reaction: like,
-            method: .clipboard,
-            date: date.addingTimeInterval(30)
-        )
-        let sourceUUID = try #require(store.itemUUID(of: source))
-
-        let proCapabilities = ProCapabilities(
-            enrichment: StubCLIEnrichmentReader(ocrByID: [source.id: "Recognized Vision text"]),
-            semantic: StubCLISemanticScorer(
-                isAvailable: true,
-                relatedByID: [source.id: [RelatedItemMatch(itemID: neighbor.id, score: 0.88, reason: .semantic)]]
-            )
-        )
-
-        // Related fails when semantic capability is unavailable.
-        let gatedRelated = try runCommand(
-            ["like-button-host", "related", source.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(gatedRelated.status == 1)
-
-        // Related resolves by stable ulb_uuid and emits JSONL and Markdown.
-        let relatedJSONL = try runCommand(
-            ["like-button-host", "related", sourceUUID.uuidString, "--limit", "5", "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: proCapabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(relatedJSONL.status == 0)
-        let relatedObj = try #require(try JSONSerialization.jsonObject(with: Data(relatedJSONL.stdout.trimmingCharacters(in: .whitespacesAndNewlines).utf8)) as? [String: Any])
-        #expect(relatedObj["id"] as? String == neighbor.id.rawValue)
-        #expect(relatedObj["reason"] as? String == "semantic")
-
-        let relatedMD = try runCommand(
-            ["like-button-host", "related", source.id.rawValue, "--markdown", "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: proCapabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(relatedMD.status == 0)
-        #expect(relatedMD.stdout.contains("Companion"))
-        #expect(relatedMD.stdout.contains("0.880"))
-
-        // OCR resolves by item ID and UUID, and errors cleanly when absent.
-        let ocrOK = try runCommand(
-            ["like-button-host", "ocr", sourceUUID.uuidString, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: proCapabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(ocrOK.status == 0)
-        #expect(ocrOK.stdout == "Recognized Vision text\n")
-
-        let ocrMissing = try runCommand(
-            ["like-button-host", "ocr", neighbor.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: proCapabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(ocrMissing.status == 1)
-        #expect(ocrMissing.stderr.contains("No OCR text"))
-    }
-
-    @Test func exportMarkdownCommandForwardsOptionsSupportsJSONAndRejectsInsideStore() throws {
-        let temporary = try TemporaryStore()
-        let store = temporary.store
-        let like = Reaction.standard[0]
-        _ = try store.save(Capture(content: .text("Export body")), reaction: like, method: .clipboard)
-
-        let destination = temporary.directory.appending(path: "VaultOut", directoryHint: .isDirectory)
-
-        // Fails cleanly when markdown export capability is unavailable.
-        let gated = try runCommand(
-            ["like-button-host", "export-markdown", destination.path(percentEncoded: false), "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(gated.status == 1)
-        #expect(gated.stderr.contains("Pro license"))
-
-        let spy = SpyCLIMarkdownExporter()
-        let proCapabilities = ProCapabilities(markdownExport: spy)
-
-        // Rejects exporting inside the store root directory.
-        let insideStore = store.rootDirectory.appending(path: "NestedVault", directoryHint: .isDirectory)
-        let insideResult = try runCommand(
-            ["like-button-host", "export-markdown", insideStore.path(percentEncoded: false), "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: proCapabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(insideResult.status == 1)
-        #expect(spy.lastOptions == nil)
-
-        // Forwards all flags and emits JSON report when `--json` is passed.
-        let ok = try runCommand(
-            [
-                "like-button-host", "export-markdown", destination.path(percentEncoded: false),
-                "--copy-media", "--reaction-subfolders", "--no-related", "--no-incremental",
-                "--template", "{{date}} {{slug}}", "--since", "2026-01-01", "--json",
-                "--store", store.rootDirectory.path(percentEncoded: false),
-            ],
-            capabilities: proCapabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(ok.status == 0)
-        let captured = try #require(spy.lastOptions)
-        #expect(captured.mediaMode == .copy)
-        #expect(captured.preserveReactionSubfolders == true)
-        #expect(captured.includeRelatedWikilinks == false)
-        #expect(captured.incrementalManagedBlocks == false)
-        #expect(captured.fileNameTemplate == "{{date}} {{slug}}")
-        #expect(captured.since != nil)
-
-        let decodedReport = try JSONDecoder().decode(MarkdownExportReport.self, from: Data(ok.stdout.utf8))
-        #expect(decodedReport.writtenCount == 1)
-        #expect(decodedReport.updatedCount == 2)
-        #expect(decodedReport.skippedCount == 3)
-        #expect(decodedReport.mediaClonedCount == 4)
-    }
-
-    @Test func searchEntityFiltersAndEntitiesCommandEnforceV2GateAndReturnJSON() throws {
+    @Test func searchEntityFiltersEnforceV2Gate() throws {
         let temporary = try TemporaryStore()
         let store = temporary.store
         let like = Reaction.standard[0]
@@ -471,9 +358,8 @@ import Testing
             Capture(content: .text("Grocery list"), title: "Groceries"),
             reaction: like, method: .clipboard
         )
-        let paperUUID = try #require(store.itemUUID(of: paper))
 
-        // Open-source / v1 builds reject --entity-kind/--entity and `entities` cleanly.
+        // Open-source / v1 builds reject --entity-kind/--entity cleanly.
         let gatedSearch = try runCommand(
             ["like-button-host", "search", "--entity-kind", "github_repo", "--store", store.rootDirectory.path(percentEncoded: false)],
             capabilities: .openSource,
@@ -481,14 +367,6 @@ import Testing
         )
         #expect(gatedSearch.status == 1)
         #expect(gatedSearch.stderr.contains("Pro v2"))
-
-        let gatedEntities = try runCommand(
-            ["like-button-host", "entities", paper.id.rawValue, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(gatedEntities.status == 1)
-        #expect(gatedEntities.stderr.contains("Pro v2"))
 
         // Invalid --entity-kind returns usage exit 64.
         let badKind = try runCommand(
@@ -528,148 +406,13 @@ import Testing
         #expect(lines.count == 1)
         #expect(filtered.stdout.contains(paper.id.rawValue))
         #expect(!filtered.stdout.contains(other.id.rawValue))
-
-        // `entities` resolves by stable UUID and emits structured ItemEntitySummary JSON.
-        let entityResult = try runCommand(
-            ["like-button-host", "entities", paperUUID.uuidString, "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: v2Capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(entityResult.status == 0)
-        let decoded = try JSONDecoder().decode(ItemEntitySummary.self, from: Data(entityResult.stdout.utf8))
-        #expect(decoded == summary)
     }
 
-    @Test func healthCommandEnforcesV2GateAndOutputsStructuredOverviewJSON() throws {
-        let temporary = try TemporaryStore()
-        let store = temporary.store
-        let like = Reaction.standard[0]
-        _ = try store.save(
-            Capture(content: .link(try #require(URL(string: "https://example.com/article"))), title: "Article"),
-            reaction: like, method: .browserExtension
-        )
-
-        let gated = try runCommand(
-            ["like-button-host", "health", "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(gated.status == 1)
-        #expect(gated.stderr.contains("Pro v2"))
-
-        let badUsage = try runCommand(
-            ["like-button-host", "health", "--bogus"],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(badUsage.status == 64)
-
-        let v2Caps = ProCapabilities(archiveHealth: StubCLIArchiveHealthAuditor())
-        let ok = try runCommand(
-            ["like-button-host", "health", "--store", store.rootDirectory.path(percentEncoded: false)],
-            capabilities: v2Caps,
-            defaultStore: store.rootDirectory
-        )
-        #expect(ok.status == 0)
-        let decoded = try JSONDecoder().decode(ArchiveHealthOverview.self, from: Data(ok.stdout.utf8))
-        #expect(decoded.storage.totalItems == 1)
-        #expect(decoded.cachedLinkHealth.first?.state == .dying)
-    }
-
-    @Test func digestAndRulesCommandsEnforceV2GateAndSupportDryRunApplyUndo() throws {
-        let temporary = try TemporaryStore()
-        let store = temporary.store
-        let like = Reaction.standard[0]
-        let love = Reaction.standard[1]
-        let item = try store.save(
-            Capture(content: .link(try #require(URL(string: "https://github.com/apple/swift"))), title: "Swift Repo"),
-            reaction: like, method: .browserExtension, date: Date().addingTimeInterval(-3600)
-        )
-
-        // Open-source / v1 builds reject both digest and rules cleanly.
-        let lockedDigest = try runCommand(
-            ["like-button-host", "digest"],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(lockedDigest.status == 1)
-        #expect(lockedDigest.stderr.contains("Pro v2"))
-
-        let lockedRules = try runCommand(
-            ["like-button-host", "rules"],
-            capabilities: .openSource,
-            defaultStore: store.rootDirectory
-        )
-        #expect(lockedRules.status == 1)
-        #expect(lockedRules.stderr.contains("Pro v2"))
-
-        // Explicit --store extraction works across new value-taking options (--period, --undo).
-        #expect(StoreCommand.explicitStoreDirectory(
-            in: ["like-button-host", "digest", "--period", "monthly", "--store", store.rootDirectory.path(percentEncoded: false)]
-        )?.standardizedFileURL == store.rootDirectory.standardizedFileURL)
-        #expect(StoreCommand.explicitStoreDirectory(
-            in: ["like-button-host", "rules", "--undo", UUID().uuidString, "--store", store.rootDirectory.path(percentEncoded: false)]
-        )?.standardizedFileURL == store.rootDirectory.standardizedFileURL)
-
-        let stub = StubCLISmartAutomator(targetReactionID: love.id, matchedItemID: item.id, sourceReactionID: like.id)
-        let capabilities = ProCapabilities(automation: stub)
-
-        // Digest outputs Markdown by default and structured JSON with --json.
-        let mdDigest = try runCommand(
-            ["like-button-host", "digest", "--period", "monthly"],
-            capabilities: capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(mdDigest.status == 0)
-        #expect(mdDigest.stdout.contains("# Monthly Archive Digest"))
-
-        let jsonDigest = try runCommand(
-            ["like-button-host", "digest", "--period", "weekly", "--json"],
-            capabilities: capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(jsonDigest.status == 0)
-        let decodedDigest = try JSONDecoder().decode(ArchiveDigestReport.self, from: Data(jsonDigest.stdout.utf8))
-        #expect(decodedDigest.period == .weekly)
-        #expect(decodedDigest.totalItems == 1)
-
-        // Rules defaults to mandatory dry-run preview without executing mutations.
-        let dryRun = try runCommand(
-            ["like-button-host", "rules", "--json"],
-            capabilities: capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(dryRun.status == 0)
-        let decodedPreview = try JSONDecoder().decode(FilingRulePreview.self, from: Data(dryRun.stdout.utf8))
-        #expect(decodedPreview.moveCount == 1)
-        #expect(stub.appliedCount == 0)
-
-        // --apply executes and emits a durable journal ID; --undo rolls it back cleanly.
-        let applyRun = try runCommand(
-            ["like-button-host", "rules", "--apply", "--json"],
-            capabilities: capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(applyRun.status == 0)
-        let execution = try JSONDecoder().decode(FilingRuleExecutionReport.self, from: Data(applyRun.stdout.utf8))
-        let journalID = try #require(execution.journalEntryID)
-        #expect(execution.movedCount == 1)
-        #expect(stub.appliedCount == 1)
-
-        let undoRun = try runCommand(
-            ["like-button-host", "rules", "--undo", journalID.uuidString, "--json"],
-            capabilities: capabilities,
-            defaultStore: store.rootDirectory
-        )
-        #expect(undoRun.status == 0)
-        let undoReport = try JSONDecoder().decode(FilingRuleUndoReport.self, from: Data(undoRun.stdout.utf8))
-        #expect(undoReport.journalEntryID == journalID)
-        #expect(undoReport.movedBackCount == 1)
-    }
 
     private func runCommand(
         _ arguments: [String],
-        capabilities: ProCapabilities,
+        capabilities: ProCapabilities = .openSource,
+        additionalCommands: [AdditionalStoreCommand] = [],
         defaultStore: URL
     ) throws -> (status: Int32, stdout: String, stderr: String) {
         let stdoutPipe = Pipe()
@@ -677,6 +420,7 @@ import Testing
         let status = StoreCommand.run(
             arguments: arguments,
             capabilities: capabilities,
+            additionalCommands: additionalCommands,
             storeDirectory: { (defaultStore, false) },
             input: Pipe().fileHandleForReading,
             output: stdoutPipe.fileHandleForWriting,
@@ -752,27 +496,6 @@ private struct StubCLISemanticScorer: SemanticScoring {
     }
 }
 
-private struct StubCLIArchiveHealthAuditor: ArchiveHealthAuditing {
-    let isAvailable = true
-    func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview {
-        let storage = store.storageHygieneReport(snapshot: snapshot)
-        let provenance = store.auditImageProvenance(snapshot: snapshot)
-        let dyingRecord = snapshot.items.first.map {
-            LinkHealthRecord(
-                itemID: $0.id,
-                url: URL(string: "https://example.com/article")!,
-                state: .dying,
-                httpStatusCode: 404
-            )
-        }
-        return ArchiveHealthOverview(
-            storage: storage,
-            provenance: provenance,
-            cachedLinkHealth: dyingRecord.map { [$0] } ?? []
-        )
-    }
-}
-
 private struct StubCLIEntityProvider: EntityProviding {
     var isAvailable: Bool
     var summaryByID: [ItemID: ItemEntitySummary] = [:]
@@ -787,113 +510,5 @@ private struct StubCLIEntityProvider: EntityProviding {
         return Set(summaryByID.compactMap { id, summary in
             summary.entities.contains(where: { filter.matches($0) }) ? id : nil
         })
-    }
-}
-
-private final class SpyCLIMarkdownExporter: MarkdownExporting, @unchecked Sendable {
-    private let lock = NSLock()
-    let isAvailable = true
-    private(set) var lastOptions: MarkdownExportOptions?
-
-    func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? { nil }
-
-    func exportVault(
-        snapshot: StoreSnapshot,
-        store: ItemStore,
-        enrichment: any EnrichmentReading,
-        to destinationDirectory: URL,
-        copyMedia: Bool
-    ) throws -> MarkdownExportReport {
-        MarkdownExportReport(writtenCount: snapshot.items.count, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
-    }
-
-    func exportVault(
-        snapshot: StoreSnapshot,
-        store: ItemStore,
-        enrichment: any EnrichmentReading,
-        semantic: any SemanticScoring,
-        to destinationDirectory: URL,
-        options: MarkdownExportOptions
-    ) throws -> MarkdownExportReport {
-        lock.withLock { lastOptions = options }
-        return MarkdownExportReport(
-            writtenCount: snapshot.items.count,
-            updatedCount: 2,
-            skippedCount: 3,
-            mediaCopiedCount: 1,
-            mediaClonedCount: 4,
-            destinationDirectory: destinationDirectory
-        )
-    }
-}
-
-private final class StubCLISmartAutomator: SmartAutomating, @unchecked Sendable {
-    let isAvailable = true
-    let targetReactionID: ReactionID
-    let matchedItemID: ItemID
-    let sourceReactionID: ReactionID
-    private let lock = NSLock()
-    private var _appliedCount = 0
-
-    var appliedCount: Int { lock.withLock { _appliedCount } }
-
-    init(targetReactionID: ReactionID, matchedItemID: ItemID, sourceReactionID: ReactionID) {
-        self.targetReactionID = targetReactionID
-        self.matchedItemID = matchedItemID
-        self.sourceReactionID = sourceReactionID
-    }
-
-    func filingRules() -> [FilingRule] {
-        [
-            FilingRule(
-                name: "Move GitHub",
-                condition: FilingRuleCondition(siteContains: "github.com"),
-                action: .move,
-                targetReactionID: targetReactionID
-            )
-        ]
-    }
-
-    func previewFilingRules(
-        _ rules: [FilingRule],
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        enrichment: any EnrichmentReading,
-        entities: any EntityProviding
-    ) throws -> FilingRulePreview {
-        FilingRulePreview(
-            storePath: store.rootDirectory.path(percentEncoded: false),
-            isUbiquitousStore: false,
-            storageCopyNotice: "Local APFS clones supported.",
-            actions: [
-                FilingRulePlannedAction(
-                    ruleID: rules.first?.id ?? UUID(),
-                    ruleName: "Move GitHub",
-                    itemID: matchedItemID,
-                    itemTitle: "Swift Repo",
-                    sourceReactionID: sourceReactionID,
-                    targetReactionID: targetReactionID,
-                    action: .move
-                )
-            ]
-        )
-    }
-
-    func applyFilingRulePreview(_ preview: FilingRulePreview, in store: ItemStore) throws -> FilingRuleExecutionReport {
-        lock.withLock { _appliedCount += 1 }
-        return FilingRuleExecutionReport(journalEntryID: UUID(), movedCount: preview.moveCount)
-    }
-
-    func undoFilingRuleJournalEntry(id: UUID, in store: ItemStore) throws -> FilingRuleUndoReport {
-        FilingRuleUndoReport(journalEntryID: id, movedBackCount: 1)
-    }
-
-    func generateDigest(
-        period: DigestPeriod,
-        snapshot: StoreSnapshot,
-        enrichment: any EnrichmentReading,
-        now: Date
-    ) throws -> ArchiveDigestReport {
-        ArchiveDigestGenerator.generate(period: period, snapshot: snapshot, enrichment: enrichment, now: now)
     }
 }

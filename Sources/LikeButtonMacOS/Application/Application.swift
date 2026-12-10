@@ -2,24 +2,28 @@
 
 import AppKit
 import Carbon.HIToolbox
+import LikeButtonApplicationInterface
 import LikeButtonCore
 import LikeButtonHost
 import os
 import OSLog
 import SafeFetch
 
-/// Builds the `ProContext` passed to `makeProCapabilities`, reading `linkIndexingEnabled`
+/// Builds the `ProContext` passed to `makeAdditions`, reading `linkIndexingEnabled`
 /// dynamically so toggling it in Settings takes effect without restarting.
-package func makeProContext(settings: HostSettingsStore, storeDirectoryOverride: URL? = nil) -> ProContext {
-    let storeDirectory: @Sendable () -> URL
-    if let override = storeDirectoryOverride {
-        storeDirectory = { override }
-    } else {
-        storeDirectory = { StoreLocationSetting(settings: settings).resolve().directory }
-    }
-    return ProContext(
+///
+/// - Parameter storeDirectoryOverride: the store a command names with `--store`, asked
+///   each time the store's folder is: which words name one is known only once the
+///   private build has said which commands it adds.
+package func makeProContext(
+    settings: HostSettingsStore,
+    storeDirectoryOverride: @escaping @Sendable () -> URL? = { nil }
+) -> ProContext {
+    ProContext(
         supportDirectory: settings.file.deletingLastPathComponent(),
-        storeDirectory: storeDirectory,
+        storeDirectory: {
+            storeDirectoryOverride() ?? StoreLocationSetting(settings: settings).resolve().directory
+        },
         isLinkIndexingEnabled: { settings.read().linkIndexingEnabled },
         isAutoSaveLinkSnapshotsEnabled: {
             let current = settings.read()
@@ -66,15 +70,17 @@ package func makeHeadlessCommandThread(
 @MainActor
 public func runApplication(
     makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil,
-    makeProCapabilities: ((ProContext) -> ProCapabilities)? = nil
+    makeAdditions: ((ProContext) -> ApplicationAdditions)? = nil
 ) -> Never {
     let settings = HostSettingsStore.resolved()
-    let storeOverride = StoreCommand.explicitStoreDirectory(in: CommandLine.arguments)
-    let context = makeProContext(settings: settings, storeDirectoryOverride: storeOverride)
-    let capabilities = makeProCapabilities?(context) ?? .openSource
+    let storeOverride = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    let context = makeProContext(settings: settings, storeDirectoryOverride: { storeOverride.withLock { $0 } })
+    let additions = makeAdditions?(context) ?? .none
+    let named = StoreCommand.explicitStoreDirectory(in: CommandLine.arguments, additionalCommands: additions.storeCommands)
+    storeOverride.withLock { $0 = named }
     runApplication(
         settings: settings,
-        capabilities: capabilities,
+        additions: additions,
         makeUpdateDriver: makeUpdateDriver
     )
 }
@@ -82,11 +88,13 @@ public func runApplication(
 @MainActor
 package func runApplication(
     settings: HostSettingsStore,
-    capabilities: ProCapabilities,
+    additions: ApplicationAdditions,
     makeUpdateDriver: (() -> (any UpdateDriver)?)? = nil
 ) -> Never {
     let arguments = CommandLine.arguments
-    if StoreCommand.isNamed(in: arguments) {
+    let capabilities = additions.capabilities
+    let additionalCommands = additions.storeCommands
+    if StoreCommand.isNamed(in: arguments, additionalCommands: additionalCommands) {
         let programName = URL(fileURLWithPath: arguments.first ?? "Universal Like Button").lastPathComponent
         let storeDirectory = resolvedCommandStoreDirectory(settings: settings)
         let thread = Thread {
@@ -94,6 +102,7 @@ package func runApplication(
                 arguments: arguments,
                 programName: programName,
                 capabilities: capabilities,
+                additionalCommands: additionalCommands,
                 storeDirectory: storeDirectory
             )
             exit(status)
