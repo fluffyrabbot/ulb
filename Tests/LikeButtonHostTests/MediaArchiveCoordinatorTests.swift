@@ -120,8 +120,13 @@ import Testing
         #expect(remaining.nextAttemptMilliseconds == now.addingTimeInterval(PendingMediaQueue.retryDelays[0]).unixMilliseconds)
     }
 
-    @Test(arguments: [0, 2])
+    /// The stand-in clock says all but `secondsRemaining` of the allowance is spent once the first
+    /// candidate has answered. What is left is then measured against the real clock, so it is
+    /// long: a remainder of 2 seconds ran out on Windows, where a test under the whole suite
+    /// waits longer than that for its turn.
+    @Test(arguments: [0, 60])
     func discordCandidateFallbackSpendsOnlyTheRemainingDeadline(secondsRemaining: Int) async throws {
+        let allowance = 600
         let url = URL(string: "https://media.discordapp.net/attachments/123456789012345678/234567890123456789/image.png?width=640")!
         let address = try #require(SafeResolvedAddress(family: .ipv4, bytes: [162, 159, 130, 233]))
         let request = BrowserMediaDownload(media: .image, url: url, pageURL: nil, pageTitle: nil)
@@ -129,12 +134,12 @@ import Testing
         let times = Recorder<ContinuousClock.Instant>()
         let hops = Recorder<SafeHTTPHopRequest>()
         let result = await MediaDownloader.downloadResultLive(
-            request, allowLoopback: false, timeout: 10,
+            request, allowLoopback: false, timeout: TimeInterval(allowance),
             clock: { times.values.last ?? start },
             resolveAddresses: { _, _ in [address] },
             executeHop: { hop, onHeaders, _ in
                 hops.record(hop)
-                times.record(start.advanced(by: .seconds(10 - secondsRemaining)))
+                times.record(start.advanced(by: .seconds(allowance - secondsRemaining)))
                 let head = SafeHTTPResponseHead(statusCode: 404)
                 _ = try onHeaders(head)
                 return head
