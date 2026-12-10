@@ -64,7 +64,10 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "LikeButtonCoreTests",
-        dependencies: ["LikeButtonCore"]
+        dependencies: [
+            "LikeButtonCore",
+            .target(name: "CLinuxFileSystem", condition: .when(platforms: [.linux, .android])),
+        ]
     ),
     .testTarget(
         name: "LikeButtonHostTests",

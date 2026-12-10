@@ -241,7 +241,7 @@ import Glibc
     }
 
     private func sendRawHTTP(port: UInt16, rawRequest: String) throws -> (statusLine: String, body: String) {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        let fd = socket(AF_INET, streamSocketType, 0)
         #expect(fd >= 0)
         defer { close(fd) }
 

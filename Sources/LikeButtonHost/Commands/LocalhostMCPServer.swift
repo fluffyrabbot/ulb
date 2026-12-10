@@ -10,6 +10,14 @@ import Glibc
 import Musl
 #endif
 
+/// The socket type of a TCP connection, as `socket` takes it. The C library of GNU
+/// declares it as an enumeration; the others declare a number.
+#if canImport(Glibc)
+let streamSocketType = Int32(SOCK_STREAM.rawValue)
+#elseif !os(Windows)
+let streamSocketType = SOCK_STREAM
+#endif
+
 /// Hardened warm Streamable HTTP MCP server bound strictly to `127.0.0.1` (loopback only).
 ///
 /// Security invariants enforced before any archive access:
@@ -85,7 +93,7 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             guard listenFD < 0 else { return }
             isStopped = false
 
-            let fd = socket(AF_INET, SOCK_STREAM, 0)
+            let fd = socket(AF_INET, streamSocketType, 0)
             guard fd >= 0 else {
                 throw ServerError.bindFailed(errno)
             }
@@ -153,7 +161,7 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             return fd
         }
         if fdToClose >= 0 {
-            _ = shutdown(fdToClose, SHUT_RDWR)
+            _ = shutdown(fdToClose, Int32(SHUT_RDWR))
             close(fdToClose)
         }
         #endif

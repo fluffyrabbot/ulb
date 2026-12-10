@@ -7,6 +7,8 @@ import Testing
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+// Swift's module of the C library leaves out the calls on extended attributes.
+import CLinuxFileSystem
 #endif
 
 @Suite struct ArchiveDiagnosticsTests {
@@ -116,10 +118,14 @@ import Glibc
         let shareReport = try temporary.store.shareStorageOfDuplicates()
         if shareReport.isSupported {
             #expect(shareReport.sharedFileCount == 1)
+            // Only APFS says which files share their storage; on Btrfs and XFS the report
+            // still counts every duplicate as reclaimable.
+            #if canImport(Darwin)
             let reportAfter = temporary.store.storageHygieneReport(snapshot: snapshotWithDataless)
             #expect(reportAfter.reclaimableDuplicateFileCount == 0)
             #expect(reportAfter.reclaimableDuplicateBytes == 0)
             #expect(reportAfter.alreadySharedDuplicateFileCount == 1)
+            #endif
         }
     }
 

@@ -9,6 +9,8 @@ import Testing
     private let love = Reaction.standard[1]
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    // Finder keeps its tags only on the systems of Apple; elsewhere `FinderTagStore` reads none and writes none.
+    #if canImport(Darwin)
     @Test func finderTagsRoundTripPreservesUserTagsColorLabelsAndSkipsDataless() throws {
         let temporary = try TemporaryStore()
         let localItem = try temporary.store.save(
@@ -75,6 +77,7 @@ import Testing
         #expect(secondReport.unchangedCount == 2)
         #expect(secondReport.skippedDatalessCount == 1)
     }
+    #endif
 
     @Test func archiveDigestSynthesizesSessionsTasteRatesAndSanitizedMarkdown() throws {
         let temporary = try TemporaryStore()
