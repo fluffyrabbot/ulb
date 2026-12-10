@@ -5,13 +5,13 @@ import LikeButtonCore
 import LikeButtonHost
 
 /// Errors raised when an expiring desktop Discord attachment link cannot be rescued locally.
-enum DiscordMediaPreparationError: Error, LocalizedError, Equatable {
+package enum DiscordMediaPreparationError: Error, LocalizedError, Equatable {
     case expiredAttachment
     case attachmentTooLarge
     case unsupportedSignedAttachment
     case downloadFailed
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .expiredAttachment:
             "The temporary Discord media link has expired. Copy or drag the media from Discord again."
@@ -27,28 +27,28 @@ enum DiscordMediaPreparationError: Error, LocalizedError, Equatable {
 
 /// Output of `DiscordMediaPreparation.prepare`, carrying a ready-to-save `Capture` and an
 /// optional temporary directory holding a downloaded video file to clean up after commit.
-struct PreparedDesktopCapture: Sendable {
-    let capture: Capture
-    let temporaryDirectoryToCleanup: URL?
+package struct PreparedCapture: Sendable {
+    package let capture: Capture
+    package let temporaryDirectoryToCleanup: URL?
 
-    init(capture: Capture, temporaryDirectoryToCleanup: URL? = nil) {
+    package init(capture: Capture, temporaryDirectoryToCleanup: URL? = nil) {
         self.capture = capture
         self.temporaryDirectoryToCleanup = temporaryDirectoryToCleanup
     }
 
-    func cleanup() {
+    package func cleanup() {
         guard let temporaryDirectoryToCleanup else { return }
         try? FileManager.default.removeItem(at: temporaryDirectoryToCleanup)
     }
 }
 
-/// Shared desktop preparation pipeline invoked by both `CaptureController` (drops/clipboard) and
-/// `ShareExtensionAdapter` (macOS Services / Share Sheet) to:
+/// Shared preparation pipeline invoked by `CaptureController` (drops/clipboard on the Mac) and by
+/// `StagedShareBatch` saves (Services on the Mac, the Share extension on iOS) to:
 /// 1. Strip ephemeral Discord CDN signature tokens (`ex`, `is`, `hm`) from companion provenance
 ///    on every capture kind (`.file`, `.image`, `.text`, `.link`).
 /// 2. Rescue bare `cdn.discordapp.com` / `media.discordapp.net` attachment links into durable
 ///    local image or video bytes through `SafeFetch`-backed `MediaDownloader`.
-enum DiscordMediaPreparation: Sendable {
+package enum DiscordMediaPreparation: Sendable {
     private static let imageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "avif", "svg",
     ]
@@ -57,14 +57,14 @@ enum DiscordMediaPreparation: Sendable {
     ]
 
     /// Whether `capture` requires async media download (or signed-URL rejection) before saving.
-    static func needsAsyncRescue(_ capture: Capture) -> Bool {
+    package static func needsAsyncRescue(_ capture: Capture) -> Bool {
         guard case .link(let url) = capture.content else { return false }
         return DiscordAddress.attachment(from: url) != nil
             || DiscordAddress.containsSignedAttachmentToken(url)
     }
 
     /// Infers whether a Discord attachment filename represents an image or video, or `nil` for other files.
-    static func inferredMediaKind(for attachment: DiscordAttachment) -> BrowserMedia? {
+    package static func inferredMediaKind(for attachment: DiscordAttachment) -> BrowserMedia? {
         let ext = (attachment.fileName as NSString).pathExtension.lowercased()
         if imageExtensions.contains(ext) { return .image }
         if videoExtensions.contains(ext) { return .video }
@@ -73,7 +73,7 @@ enum DiscordMediaPreparation: Sendable {
 
     /// Synchronously strips signed Discord CDN tokens from companion provenance (`sourceURL` and
     /// `pageURL`) and normalizes Discord message permalink `.link` targets.
-    static func sanitizingProvenance(of capture: Capture) -> Capture {
+    package static func sanitizingProvenance(of capture: Capture) -> Capture {
         var sanitized = capture
         sanitized.sourceURL = capture.sourceURL.map(DiscordAddress.sanitizingProvenanceURL)
         sanitized.pageURL = capture.pageURL.map(DiscordAddress.sanitizingProvenanceURL)
@@ -85,12 +85,12 @@ enum DiscordMediaPreparation: Sendable {
 
     /// Prepares `capture` for canonical storage, downloading bare Discord attachment links into
     /// local bytes and refusing to write signed `ex`/`is`/`hm` URLs into `.webloc` files.
-    static func prepare(
+    package static func prepare(
         _ capture: Capture,
         downloader: MediaDownloader = .live
-    ) async throws -> PreparedDesktopCapture {
+    ) async throws -> PreparedCapture {
         guard case .link(let url) = capture.content else {
-            return PreparedDesktopCapture(capture: sanitizingProvenance(of: capture))
+            return PreparedCapture(capture: sanitizingProvenance(of: capture))
         }
 
         if let attachment = DiscordAddress.attachment(from: url) {
@@ -101,7 +101,7 @@ enum DiscordMediaPreparation: Sendable {
 
             guard let mediaKind = inferredMediaKind(for: attachment) else {
                 if let safePageURL {
-                    return PreparedDesktopCapture(capture: Capture(
+                    return PreparedCapture(capture: Capture(
                         content: .link(safePageURL),
                         sourceURL: attachment.durableSourceURL,
                         title: capture.title ?? attachment.fileName,
@@ -113,7 +113,7 @@ enum DiscordMediaPreparation: Sendable {
                 if attachment.hasSignedToken {
                     throw DiscordMediaPreparationError.unsupportedSignedAttachment
                 }
-                return PreparedDesktopCapture(capture: sanitizingProvenance(of: capture))
+                return PreparedCapture(capture: sanitizingProvenance(of: capture))
             }
 
             let request = BrowserMediaDownload(
@@ -128,7 +128,7 @@ enum DiscordMediaPreparation: Sendable {
             let outcome = await downloader.download(request)
             switch outcome {
             case .downloaded(.image(let data, let typeIdentifier)):
-                return PreparedDesktopCapture(capture: Capture(
+                return PreparedCapture(capture: Capture(
                     content: .image(data, typeIdentifier: typeIdentifier),
                     sourceURL: attachment.durableSourceURL,
                     title: capture.title ?? attachment.fileName,
@@ -137,7 +137,7 @@ enum DiscordMediaPreparation: Sendable {
                     product: capture.product
                 ))
             case .downloaded(.video(let file)):
-                return PreparedDesktopCapture(
+                return PreparedCapture(
                     capture: Capture(
                         content: .file(file),
                         sourceURL: attachment.durableSourceURL,
@@ -150,7 +150,7 @@ enum DiscordMediaPreparation: Sendable {
                 )
             case .expired:
                 if let safePageURL {
-                    return PreparedDesktopCapture(capture: fallbackLinkCapture(
+                    return PreparedCapture(capture: fallbackLinkCapture(
                         destination: safePageURL,
                         title: capture.title ?? attachment.fileName,
                         pageTitle: capture.pageTitle,
@@ -160,7 +160,7 @@ enum DiscordMediaPreparation: Sendable {
                 throw DiscordMediaPreparationError.expiredAttachment
             case .sizeExceeded:
                 if let safePageURL {
-                    return PreparedDesktopCapture(capture: fallbackLinkCapture(
+                    return PreparedCapture(capture: fallbackLinkCapture(
                         destination: safePageURL,
                         title: capture.title ?? attachment.fileName,
                         pageTitle: capture.pageTitle,
@@ -170,7 +170,7 @@ enum DiscordMediaPreparation: Sendable {
                 throw DiscordMediaPreparationError.attachmentTooLarge
             case .httpError, .invalidFormat, .policyRejected, .cancelled, .transportError:
                 if let safePageURL {
-                    return PreparedDesktopCapture(capture: fallbackLinkCapture(
+                    return PreparedCapture(capture: fallbackLinkCapture(
                         destination: safePageURL,
                         title: capture.title ?? attachment.fileName,
                         pageTitle: capture.pageTitle,
@@ -184,7 +184,7 @@ enum DiscordMediaPreparation: Sendable {
         if DiscordAddress.containsSignedAttachmentToken(url) {
             if let pageURL = capture.pageURL, !DiscordAddress.containsSignedAttachmentToken(pageURL) {
                 let safePageURL = DiscordAddress.sanitizingProvenanceURL(pageURL)
-                return PreparedDesktopCapture(capture: fallbackLinkCapture(
+                return PreparedCapture(capture: fallbackLinkCapture(
                     destination: safePageURL,
                     title: capture.title,
                     pageTitle: capture.pageTitle,
@@ -194,7 +194,7 @@ enum DiscordMediaPreparation: Sendable {
             throw DiscordMediaPreparationError.downloadFailed
         }
 
-        return PreparedDesktopCapture(capture: sanitizingProvenance(of: capture))
+        return PreparedCapture(capture: sanitizingProvenance(of: capture))
     }
 
     private static func fallbackLinkCapture(

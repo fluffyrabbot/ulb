@@ -5,6 +5,7 @@ import Carbon.HIToolbox
 import LikeButtonApplicationInterface
 import LikeButtonCore
 import LikeButtonHost
+import LikeButtonShare
 import os
 import OSLog
 import SafeFetch
@@ -229,7 +230,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     /// Saves selected URLs, text, files, or images handed in via macOS Services under the primary reaction.
     @objc func saveFromService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>?) {
         guard let reaction = defaultServiceReaction,
-              let batch = ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: pasteboard)
+              let batch = ServicesShareAdapter.stagedBatch(from: pasteboard)
         else {
             error?.pointee = "Nothing to save from the selected content."
             NSSound.beep()
@@ -251,16 +252,11 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             }
             return
         }
-        if batch.payloads.contains(where: ShareExtensionAdapter.requiresAsyncResolution(for:)) {
+        if batch.requiresAsyncResolution {
             _ = handleServiceBatch(batch, under: reaction)
             return
         }
-        let outcome = ShareExtensionAdapter.saveBatchSynchronously(
-            batch,
-            reaction: reaction,
-            in: parts.store,
-            notifyHost: false
-        )
+        let outcome = batch.saveSynchronously(to: reaction, in: parts.store)
         if !outcome.savedItems.isEmpty {
             parts.requestStoreReload(preparing: false, confirming: reaction.id)
         }
@@ -308,7 +304,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         }
     ) -> Task<Item?, Never> {
         guard let reaction = defaultServiceReaction,
-              let batch = ShareExtensionAdapter.stagedPayloads(fromServicePasteboard: pasteboard)
+              let batch = ServicesShareAdapter.stagedBatch(from: pasteboard)
         else {
             NSSound.beep()
             return Task { nil }
@@ -331,7 +327,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
     }
 
     private func handleServiceBatch(
-        _ batch: ShareExtensionAdapter.StagedShareBatch,
+        _ batch: StagedShareBatch,
         under reaction: Reaction,
         resolveShortlink: @escaping @Sendable (URL) async -> URL? = {
             await SafeRedirectResolver().resolveRetailShortlink($0)
@@ -340,13 +336,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         let store = parts.store
         let totalCount = batch.payloads.count + batch.rejectedCount
         return Task { @MainActor [weak self] in
-            let outcome = await ShareExtensionAdapter.saveBatch(
-                batch,
-                reaction: reaction,
-                in: store,
-                resolveShortlink: resolveShortlink,
-                notifyHost: false
-            )
+            let outcome = await batch.save(to: reaction, in: store, resolveShortlink: resolveShortlink)
             if !outcome.savedItems.isEmpty {
                 self?.parts.requestStoreReload(preparing: false, confirming: reaction.id)
             }

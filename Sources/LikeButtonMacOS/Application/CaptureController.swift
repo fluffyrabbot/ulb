@@ -3,6 +3,7 @@
 import AppKit
 import LikeButtonCore
 import LikeButtonHost
+import LikeButtonShare
 import os
 
 /// What a request to save the clipboard came to.

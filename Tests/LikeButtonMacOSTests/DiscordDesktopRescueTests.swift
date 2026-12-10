@@ -6,6 +6,7 @@ import Testing
 import LikeButtonCore
 @testable import LikeButtonHost
 @testable import LikeButtonMacOS
+import LikeButtonShare
 
 @MainActor
 @Suite struct DiscordDesktopRescueTests {
@@ -133,7 +134,7 @@ import LikeButtonCore
         #expect(rawBytes.range(of: Data(Self.sentinel.utf8)) == nil)
     }
 
-    @Test func shareExtensionAdapterPreservesDiscordMessageProseAndRescuesSignedAttachmentLinks() async throws {
+    @Test func shareBatchPreservesDiscordMessageProseAndRescuesSignedAttachmentLinks() async throws {
         let temporary = try TemporaryStore()
         let permalink = URL(string: "https://ptb.discord.com/channels/123456789012345678/234567890123456789/345678901234567890")!
 
@@ -142,12 +143,11 @@ import LikeButtonCore
             urls: [permalink],
             text: "Full architecture explanation from #engineering.\nSecond line preserved verbatim."
         )
-        #expect(!ShareExtensionAdapter.requiresAsyncResolution(for: prosePayload))
-        let proseItem = try #require(try ShareExtensionAdapter.normalizeAndSaveSynchronously(
-            payload: prosePayload,
-            reaction: reactions[0],
-            in: temporary.store
-        ))
+        let proseBatch = StagedShareBatch(payloads: [prosePayload])
+        #expect(!proseBatch.requiresAsyncResolution)
+        let proseOutcome = proseBatch.saveSynchronously(to: reactions[0], in: temporary.store)
+        #expect(proseOutcome.failedCount == 0)
+        let proseItem = try #require(proseOutcome.savedItems.first)
         if case .text(let body) = proseItem.payload {
             #expect(body == "Full architecture explanation from #engineering.\nSecond line preserved verbatim.")
         } else {
@@ -161,18 +161,23 @@ import LikeButtonCore
             string: "https://cdn.discordapp.com/attachments/123456789012345678/234567890123456789/shared.png?ex=7fffffff&is=60000000&hm=\(Self.sentinel)"
         )!
         let attachmentPayload = SharePayload(urls: [signedAttachmentURL])
-        #expect(ShareExtensionAdapter.requiresAsyncResolution(for: attachmentPayload))
+        let attachmentBatch = StagedShareBatch(payloads: [attachmentPayload])
+        #expect(attachmentBatch.requiresAsyncResolution)
         let png = Self.pngBytes
-        let rescuedItem = try #require(try await ShareExtensionAdapter.normalizeAndSave(
-            payload: attachmentPayload,
-            reaction: reactions[1],
+        let unsavedOutcome = attachmentBatch.saveSynchronously(to: reactions[1], in: temporary.store)
+        #expect(unsavedOutcome.savedItems.isEmpty)
+        #expect(unsavedOutcome.firstError as? DiscordMediaPreparationError == .downloadFailed)
+        let rescuedOutcome = await attachmentBatch.save(
+            to: reactions[1],
             in: temporary.store,
             downloader: MediaDownloader(download: { _ in .downloaded(.image(png, typeIdentifier: "public.png")) })
-        ))
+        )
+        #expect(rescuedOutcome.failedCount == 0)
+        let rescuedItem = try #require(rescuedOutcome.savedItems.first)
         if case .image = rescuedItem.payload {
             // Expected local image
         } else {
-            Issue.record("Expected rescued .image from ShareExtensionAdapter, got \(rescuedItem.payload)")
+            Issue.record("Expected rescued .image from a share batch, got \(rescuedItem.payload)")
         }
         #expect(rescuedItem.provenance.sourceURL?.absoluteString == "https://cdn.discordapp.com/attachments/123456789012345678/234567890123456789/shared.png")
         let rawBytes = try Data(contentsOf: temporary.store.rootDirectory.appending(path: rescuedItem.id.rawValue))

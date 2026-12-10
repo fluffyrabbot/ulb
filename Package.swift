@@ -79,8 +79,15 @@ var targets: [Target] = [
 products += [
     .library(name: "LikeButtonApplicationInterface", targets: ["LikeButtonApplicationInterface"]),
     .library(name: "LikeButtonMacOS", targets: ["LikeButtonMacOS"]),
+    .library(name: "LikeButtonShare", targets: ["LikeButtonShare"]),
 ]
 targets += [
+    // What a share brings in, read and saved the same way through Services on the Mac and
+    // through the Share extension of the iOS application.
+    .target(
+        name: "LikeButtonShare",
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "SafeFetch"]
+    ),
     // What a private build adds to the application is declared here, apart from the
     // application, so that the private build is made against this and never the
     // application's own code.
@@ -90,11 +97,11 @@ targets += [
     ),
     .target(
         name: "LikeButtonMacOS",
-        dependencies: ["LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "SafeFetch"]
+        dependencies: ["LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonShare", "SafeFetch"]
     ),
     .testTarget(
         name: "LikeButtonMacOSTests",
-        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonMacOS"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonMacOS", "LikeButtonShare"]
     ),
 ]
 #endif
