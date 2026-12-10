@@ -19,7 +19,7 @@ targets:
       - path: Shared
     dependencies:
       - package: UniversalLikeButton
-        product: LikeButtonHost
+        product: LikeButtonShare
       - target: UniversalLikeButtoniOSShareExtension
         embed: true
       - target: UniversalLikeButtoniOSSafariExtension
@@ -66,7 +66,7 @@ targets:
       - path: Shared
     dependencies:
       - package: UniversalLikeButton
-        product: LikeButtonHost
+        product: LikeButtonShare
     info:
       path: ShareExtension/Info.plist
       properties:
@@ -151,7 +151,7 @@ targets:
     dependencies:
       - target: UniversalLikeButtoniOS
       - package: UniversalLikeButton
-        product: LikeButtonHost
+        product: LikeButtonShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.memorysynchub.universal-like-button.ios.tests

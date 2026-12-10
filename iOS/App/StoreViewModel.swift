@@ -2,8 +2,8 @@
 
 import Foundation
 import LikeButtonCore
+import LikeButtonShare
 import Observation
-import SafeFetch
 
 @Observable
 @MainActor
@@ -141,37 +141,26 @@ final class StoreViewModel {
             )
         }
 
-        let normalized = await IOSShareExtractor.normalize(payload)
-        guard let capture = normalized?.capture else {
-            errorMessage = "Nothing could be saved from that input."
-            return false
-        }
-
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
+        let application = SourceApplication(identifier: Bundle.main.bundleIdentifier, name: "Universal Like Button")
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<ShareSaveOutcome, Error> in
             do {
-                try StoreBookmark.withStore { store, _ in
-                    _ = try store.save(
-                        capture,
-                        reaction: reaction,
-                        method: .shareSheet,
-                        application: SourceApplication(
-                            identifier: Bundle.main.bundleIdentifier,
-                            name: "Universal Like Button"
-                        )
-                    )
-                }
-                return .success(())
+                return try .success(await StoreBookmark.withStoreAsync { store, _ in
+                    await StagedShareBatch(payloads: [payload]).save(to: reaction, in: store, application: application)
+                })
             } catch {
                 return .failure(error)
             }
         }.value
 
         switch result {
-        case .success:
+        case .success(let outcome) where !outcome.savedItems.isEmpty:
             statusMessage = "Saved to \(reaction.title)"
             errorMessage = nil
             reload()
             return true
+        case .success(let outcome):
+            errorMessage = outcome.firstError?.localizedDescription ?? "Nothing could be saved from that input."
+            return false
         case .failure(let error):
             errorMessage = error.localizedDescription
             return false

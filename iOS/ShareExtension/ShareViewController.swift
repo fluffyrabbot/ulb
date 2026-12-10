@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import LikeButtonCore
+import LikeButtonShare
 import SwiftUI
 import UIKit
 
@@ -45,7 +46,7 @@ private struct ShareSheetView: View {
     let onComplete: () -> Void
     let onCancel: () -> Void
 
-    @State private var batch: IOSShareExtractor.StagedShareBatch?
+    @State private var batch: StagedShareBatch?
     @State private var reactions: [Reaction] = []
     @State private var folderName = StoreBookmark.defaultFolderName
     @State private var isLoading = true
@@ -220,10 +221,10 @@ private struct ShareSheetView: View {
         errorMessage = nil
 
         Task {
-            let outcome = await Task.detached(priority: .userInitiated) { () -> Result<IOSShareExtractor.BatchSaveOutcome, Error> in
+            let outcome = await Task.detached(priority: .userInitiated) { () -> Result<ShareSaveOutcome, Error> in
                 do {
                     return try .success(await StoreBookmark.withStoreAsync { store, _ in
-                        await IOSShareExtractor.save(currentBatch, to: reaction, in: store)
+                        await currentBatch.save(to: reaction, in: store)
                     })
                 } catch {
                     return .failure(error)

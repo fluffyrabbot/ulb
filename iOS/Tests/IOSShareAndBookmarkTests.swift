@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import LikeButtonCore
 import LikeButtonHost
+import LikeButtonShare
 import UniformTypeIdentifiers
 @testable import UniversalLikeButtoniOS
 import XCTest
@@ -69,8 +70,7 @@ final class IOSShareAndBookmarkTests: XCTestCase {
         XCTAssertEqual(batch.payloads.count, 1)
         XCTAssertEqual(batch.rejectedCount, 0)
 
-        let outcome = await IOSShareExtractor.save(
-            batch,
+        let outcome = await batch.save(
             to: reaction,
             in: store,
             resolveShortlink: { _ in
@@ -82,6 +82,23 @@ final class IOSShareAndBookmarkTests: XCTestCase {
         let saved = try XCTUnwrap(outcome.savedItems.first)
         XCTAssertEqual(saved.provenance.method, .shareSheet)
         XCTAssertEqual(saved.provenance.pageURL?.absoluteString, "https://www.amazon.com/dp/B00006JSUA")
+    }
+
+    func testShareExtractorDropsCredentialedAddressesAndCountsAttachmentsPastTheLimit() async throws {
+        let item = NSExtensionItem()
+        item.attachments = [
+            NSItemProvider(item: URL(string: "https://user:secret@shop.example/products/coat")! as NSURL, typeIdentifier: UTType.url.identifier),
+        ] + (0..<ShareLimits.maximumAttachments).map { index in
+            NSItemProvider(item: URL(string: "https://shop.example/item-\(index)")! as NSURL, typeIdentifier: UTType.url.identifier)
+        }
+
+        let batch = await IOSShareExtractor.extract(from: [item])
+        defer { batch.cleanup() }
+        let urls = batch.payloads.flatMap(\.urls)
+        XCTAssertEqual(urls.count, ShareLimits.maximumAttachments - 1)
+        XCTAssertFalse(urls.contains { $0.user() != nil })
+        XCTAssertEqual(batch.rejectedCount, 1)
+        XCTAssertEqual(batch.firstRejection, .payloadTooLarge)
     }
 
     func testShareExtractorRejectsSymlinkFileAttachment() async throws {

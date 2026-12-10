@@ -21,7 +21,7 @@ Every Discord capability in this specification obeys six non-negotiable constrai
 ```mermaid
 flowchart TD
     DiscordWeb["Discord Web (discord.com)"] --> Ext["BrowserExtension (discordReactions.js + captureBar.js)"]
-    DiscordApp["Discord Desktop App (Electron)"] --> MacIntake["LikeButtonMacOS (CaptureController + ShareExtensionAdapter)"]
+    DiscordApp["Discord Desktop App (Electron)"] --> MacIntake["LikeButtonMacOS (CaptureController + ServicesShareAdapter)"]
     DiscordExport["Discord Data Package / Channel JSON"] --> Importer["LikeButtonCore (ArchiveImporter + ArchiveImportCoordinator)"]
 
     Ext --> Host["LikeButtonHost (NativeMessagingHost + MediaDownloader)"]
@@ -127,7 +127,7 @@ Electron Discord supplies different pasteboard representations depending on the 
 
 - **Unified async preparation seam:**
   - Snapshot `(store, reaction, method, pasteboardCaptures, promisedFiles, sourceApplication)` synchronously at gesture time before AppKit drag/Services callbacks return.
-  - Route both `CaptureController` (drag/drop and clipboard) and `ShareExtensionAdapter` (macOS Services) through a single async `DiscordMediaPreparation` step that keeps promised files alive until commit, rescues bare signed Discord media URLs through `MediaDownloader`, strips `ex`/`is`/`hm` from all companion provenance, and preserves per-item failure reporting and clipboard change-count deduplication.
+  - Route both `CaptureController` (drag/drop and clipboard) and `ServicesShareAdapter` (macOS Services) through a single async `DiscordMediaPreparation` step that keeps promised files alive until commit, rescues bare signed Discord media URLs through `MediaDownloader`, strips `ex`/`is`/`hm` from all companion provenance, and preserves per-item failure reporting and clipboard change-count deduplication.
   - **Honest application attribution:** Preserve `SourceApplication` when supplied by drag frontmost-app or opted-in `ClipboardOriginController`, and leave it unset (rather than fabricating `"Discord"`) when macOS Services provides no source app—relying on canonical `discord.com` `pageURL` for History's **Group by Site** view.
   - **Pre-implementation gate:** Record sanitized macOS pasteboard type inventories from Discord Stable across all four gestures (including promise-plus-URL drags) before expanding support claims to PTB or Canary.
 
@@ -331,7 +331,7 @@ Before enabling Milestone 2 in any release:
 ```mermaid
 flowchart LR
     M1A1["M1A.1 DiscordAddress + Typed MediaDownloadResult + SafeFetch stdin curl"] --> M1A2["M1A.2 BrowserExtension Tier-1 Capture + protocol.js pageURL + CWS Disclosures"]
-    M1A1 --> M1A3["M1A.3 Unified Async Desktop Rescue (CaptureController + ShareExtensionAdapter)"]
+    M1A1 --> M1A3["M1A.3 Unified Async Desktop Rescue (CaptureController + ServicesShareAdapter)"]
     M1A1 --> M1A4["M1A.4 Offline Discord Importer + ArchiveImportCoordinator Text/Folder Support"]
     M1A2 --> M1B["M1B Trigger-Emoji Watcher (Two-Step Picker + Live DOM Trace Gate)"]
 
