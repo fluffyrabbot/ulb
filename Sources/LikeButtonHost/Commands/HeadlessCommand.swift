@@ -164,12 +164,17 @@ package enum HeadlessCommand {
         _ work: @escaping @Sendable () -> Result
     ) async -> Result {
         await withCheckedContinuation { continuation in
+            // Foundation on Linux and Windows names a thread through the handle `start()` stores
+            // as it returns. A name given before then is dropped, and the thread keeps the name
+            // of the thread that made it, so the thread names itself once `start()` has returned.
+            let started = DispatchSemaphore(value: 0)
             let thread = Thread {
+                started.wait()
                 Thread.current.name = name
                 continuation.resume(returning: work())
             }
-            thread.name = name
             thread.start()
+            started.signal()
         }
     }
 }

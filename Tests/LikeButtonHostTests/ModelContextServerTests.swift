@@ -1044,6 +1044,30 @@ import Testing
         #expect(mcpLinkText.contains("Headless Link Body"))
         #expect(mcpLinkText.hasPrefix(ModelContextServer.untrustedWebContentOpeningMarker))
         #expect(mcpLinkText.hasSuffix(ModelContextServer.untrustedWebContentClosingMarker))
+
+        // 4. Every store command's thread carries the name, not most of them. Foundation on Linux
+        //    drops a name a thread is given before `Thread.start()` has returned: under load about
+        //    one start in a hundred in a container, and the first run on a real Linux machine.
+        let concurrentThreadNames = Recorder<String>()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<2_000 {
+                group.addTask {
+                    _ = await HeadlessCommand.runIfRequested(
+                        arguments: ["like-button-host", StoreCommand.searchName, "headless"],
+                        host: host,
+                        storeDirectory: {
+                            concurrentThreadNames.record(Thread.current.name ?? "")
+                            return (rootDirectory, true)
+                        },
+                        input: .nullDevice,
+                        output: .nullDevice,
+                        errorOutput: .nullDevice
+                    )
+                }
+            }
+        }
+        #expect(concurrentThreadNames.values.count == 2_000)
+        #expect(Set(concurrentThreadNames.values) == [HeadlessCommand.storeCommandThreadName])
     }
 
     // MARK: - Relevance Sort and Prompt-Injection Hardening
