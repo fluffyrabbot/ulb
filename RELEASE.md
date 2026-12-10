@@ -5,7 +5,7 @@ This document covers reproducible builds, code signing, packaging, and Chrome We
 ## Open-Source & Official Builds
 
 - Everything in the core desktop application, browser extension, CLI/MCP host, and storage core builds directly from this repository (`ProCapabilities.openSource`).
-- Official signed macOS releases can optionally link an external module that gives `ApplicationAdditions` (its `ProCapabilities` and the store commands it adds, declared in the `MIT` `LikeButtonApplicationInterface`) to `runApplication(makeAdditions:)`, using `Scripts/package-macos.mjs` (`--repo-dir`, `--project-name`, `--scheme`, `--license-public-key`).
+- Official signed macOS releases can optionally link an external module that gives `ApplicationAdditions` (its `ProCapabilities`, the store commands it adds, and the commands and sheets it adds to the History window, declared in the `MIT` `LikeButtonApplicationInterface`) to `runApplication(makeAdditions:)`, using `Scripts/package-macos.mjs` (`--repo-dir`, `--project-name`, `--scheme`, `--license-public-key`).
 - Built directly from this repository, the app has no license UI, no background OCR/link indexing, and no external license-server dependencies.
 
 ## macOS Code Signing, Notarization, and Packaging

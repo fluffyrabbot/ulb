@@ -68,13 +68,14 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
             case "i":
                 history.isInspecting.toggle()
                 return true
-            case "k":
-                if history.isContextPacksAvailable {
-                    history.beginAskArchive()
-                    return true
-                }
             default:
                 break
+            }
+            // A key a private build's command answers to.
+            if let key = event.charactersIgnoringModifiers?.lowercased().first,
+               let command = history.command(forKeyEquivalent: key) {
+                Task { @MainActor [history] in await command.perform(history) }
+                return true
             }
         }
         if changeItemSize(for: event) { return true }

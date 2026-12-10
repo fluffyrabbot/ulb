@@ -4,6 +4,7 @@ import os
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import LikeButtonApplicationInterface
 import LikeButtonCore
 @testable import LikeButtonMacOS
 
@@ -681,6 +682,93 @@ import LikeButtonCore
                 return matches
             }
         }
+    }
+
+    /// What a private build adds to the window is known to it only as commands: each is
+    /// shown where it is placed for as long as it is available, and what it has the
+    /// window present or review leaves when the license no longer allows it.
+    @Test func addedCommandsAreShownWherePlacedWhileAvailableAndWhatTheyBeginLeavesWithTheLicense() async throws {
+        let temporary = try TemporaryStore()
+        let note = try temporary.store.save(
+            Capture(content: .text("Old words"), title: "Old Note"), reaction: reactions[0], method: .clipboard, date: start
+        )
+        let license = MutableLicenseProvider(isConfigured: true, status: .licensed(edition: "pro", email: nil))
+        let isUnlocked: @MainActor @Sendable () -> Bool = { license.status != .unlicensed }
+        let additions = HistoryWindowAdditions(commands: [
+            HistoryCommand(
+                id: "added-sheet", title: "Added", systemImage: "star", help: "Presents what is added",
+                placement: .toolbar, keyEquivalent: "k",
+                isAvailable: { _ in isUnlocked() },
+                perform: { window in window.present(HistorySheet(whileAvailable: isUnlocked) { Text("Added sheet") }) }
+            ),
+            HistoryCommand(
+                id: "added-review", title: "Review Again…", systemImage: "clock", placement: .reviewMenu,
+                isAvailable: { _ in isUnlocked() },
+                perform: { window in
+                    window.beginReview(
+                        rediscovering: [RediscoverEntry(itemID: note.id, ageDays: 40, score: 1, reason: "Not seen in 40 days")],
+                        whileAvailable: isUnlocked
+                    )
+                }
+            ),
+            HistoryCommand(
+                id: "added-never", title: "Never", systemImage: "xmark", placement: .vaultsMenu,
+                isAvailable: { _ in false }, perform: { _ in }
+            ),
+        ])
+        let history = History(
+            store: temporary.store,
+            catalog: ReactionCatalog(store: temporary.store, settings: temporary.settings),
+            license: license,
+            additions: additions
+        )
+        await history.waitForQuery()
+
+        #expect(history.commands(at: .toolbar).map(\.id) == ["added-sheet"])
+        #expect(history.commands(at: .reviewMenu).map(\.id) == ["added-review"])
+        #expect(history.commands(at: .vaultsMenu).isEmpty)
+        #expect(history.command(forKeyEquivalent: "k")?.id == "added-sheet")
+        #expect(history.command(forKeyEquivalent: "j") == nil)
+
+        // Command with the command's key performs it in the window.
+        let window = HistoryWindow(history: history)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let commandK = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40
+        ))
+        #expect(window.performKeyEquivalent(with: commandK))
+        for _ in 0..<50 where history.activeSheet == nil { await Task.yield() }
+        guard case .added(let sheet) = history.activeSheet else {
+            Issue.record("The command's sheet is not presented.")
+            return
+        }
+        #expect(sheet.isAvailable())
+
+        // The review an added command begins is of the items it names, each with why.
+        history.activeSheet = nil
+        await history.commands(at: .reviewMenu)[0].perform(history)
+        await history.waitForQuery()
+        #expect(history.isReviewing)
+        #expect(history.section == .rediscover)
+        #expect(history.count(in: .rediscover) == 1)
+        #expect(history.reviewedItem?.id == note.id)
+        #expect(history.rediscoverReason(for: note.id) == "Not seen in 40 days")
+
+        // Without the license no command is shown, and what the commands began is gone.
+        await history.commands(at: .toolbar)[0].perform(history)
+        #expect(history.activeSheet != nil)
+        license.setStatus(.unlicensed)
+        for _ in 0..<50 where history.licenseStatus != .unlicensed { await Task.yield() }
+        #expect(history.commands(at: .toolbar).isEmpty)
+        #expect(history.commands(at: .reviewMenu).isEmpty)
+        #expect(history.command(forKeyEquivalent: "k") == nil)
+        #expect(history.activeSheet == nil)
+        #expect(history.rediscoverEntries.isEmpty)
+        #expect(!history.isReviewing)
+        #expect(history.section == .all)
+        #expect(!window.performKeyEquivalent(with: commandK))
     }
 
     private final class MutableLicenseProvider: LicenseProviding {

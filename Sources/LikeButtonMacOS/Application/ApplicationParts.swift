@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import LikeButtonApplicationInterface
 import LikeButtonCore
 import LikeButtonHost
 import OSLog
@@ -58,6 +59,7 @@ final class ApplicationParts {
         desktop: Desktop = .live,
         updateDriver: (any UpdateDriver)? = nil,
         capabilities: ProCapabilities = .openSource,
+        historyWindow: HistoryWindowAdditions = .none,
         discordWebhookSecretStore: any DiscordWebhookSecretStoring = DiscordWebhookKeychain(),
         discordWebhookSend: DiscordWebhookController.SendPayload? = nil,
         scanStore: StoreSession.Scanner? = nil
@@ -100,9 +102,7 @@ final class ApplicationParts {
             linkSnapshotting: capabilities.linkSnapshotting,
             smartSearches: capabilities.smartSearches,
             entities: capabilities.entities,
-            archiveHealth: capabilities.archiveHealth,
-            automation: capabilities.automation,
-            contextPacks: capabilities.contextPacks,
+            additions: historyWindow,
             webhooks: discordWebhooks,
             sessionID: session.id
         )
@@ -141,7 +141,7 @@ final class ApplicationParts {
         history.onWarmMCPServerChanged = { [weak self] in
             self?.reconcileWarmMCPServer()
         }
-        history.warmMCPServerPort = { [weak self] in
+        history.activeWarmMCPServerPort = { [weak self] in
             self?.activeWarmMCPPort
         }
         reconcileWarmMCPServer()

@@ -151,14 +151,8 @@ struct HistoryContent: View {
                 SmartSearchEditorSheet(request: request, history: history)
             case .productComparison(let request):
                 ProductComparisonSheet(request: request, history: history)
-            case .archiveHealth(let request):
-                ArchiveHealthSheet(request: request, history: history)
-            case .smartAutomation(let request):
-                SmartAutomationSheet(request: request, history: history)
-            case .askArchive(let request):
-                AskArchiveSheet(request: request, history: history)
-            case .contextPacks(let request):
-                ContextPacksAndVaultsSheet(request: request, history: history)
+            case .added(let sheet):
+                sheet.content()
             }
         }
     }
@@ -306,65 +300,35 @@ struct HistoryContent: View {
                 .accessibilityIdentifier("history-compare-products-button")
             }
         }
-        if history.isArchiveHealthAvailable {
-            ToolbarItem(placement: .primaryAction) {
+        // What a private build adds to the toolbar, in the order it gives it.
+        ToolbarItemGroup(placement: .primaryAction) {
+            ForEach(history.commands(at: .toolbar)) { command in
                 Button {
-                    history.beginArchiveHealth()
+                    Task { @MainActor in await command.perform(history) }
                 } label: {
-                    Label("Archive Health", systemImage: "checkmark.shield")
+                    Label(command.title, systemImage: command.systemImage)
                 }
-                .help("Audit dying links, storage duplicates, cloud readiness, and image provenance")
-                .accessibilityIdentifier("history-archive-health-button")
-            }
-        }
-        if history.isSmartAutomationAvailable {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    history.beginSmartAutomation()
-                } label: {
-                    Label("Rules & Digests", systemImage: "wand.and.stars")
-                }
-                .help("Run deterministic filing rules, Finder tags mirroring, digests, and Rediscover")
-                .accessibilityIdentifier("history-smart-automation-button")
-            }
-        }
-        if history.isContextPacksAvailable {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    history.beginAskArchive()
-                } label: {
-                    Label("Ask Archive", systemImage: "sparkles")
-                }
-                .help("Ask Your Archive with grounded local citations (Command-K)")
-                .accessibilityIdentifier("history-ask-archive-button")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    history.beginContextPacks()
-                } label: {
-                    Label("MCP & Vaults", systemImage: "network.badge.shield.half.filled")
-                }
-                .help("Manage deny-by-default MCP Context Packs, 127.0.0.1 MCP server, local LLM, and named vaults")
-                .accessibilityIdentifier("history-context-packs-button")
+                .help(command.help)
+                .accessibilityIdentifier(command.id)
             }
         }
         ToolbarItem(placement: .primaryAction) {
-            if history.isSmartAutomationAvailable && !history.isReviewing {
+            let reviewCommands = history.commands(at: .reviewMenu)
+            if !reviewCommands.isEmpty && !history.isReviewing {
                 Menu {
                     Button("Review Current View") {
                         toggleReview()
                     }
                     .disabled(history.visibleItems.isEmpty)
                     Divider()
-                    Button("Rediscover Forgotten Saves…") {
-                        Task { @MainActor in
-                            await history.beginRediscoverReview()
-                            focus = .grid
+                    ForEach(reviewCommands) { command in
+                        Button(command.title) {
+                            Task { @MainActor in
+                                await command.perform(history)
+                                focus = .grid
+                            }
                         }
-                    }
-                    .accessibilityIdentifier("history-review-rediscover-item")
-                    Button("Weekly & Monthly Digests…") {
-                        history.beginSmartAutomation(tab: .digestsAndRediscover)
+                        .accessibilityIdentifier(command.id)
                     }
                 } label: {
                     Text("Review")
@@ -374,7 +338,7 @@ struct HistoryContent: View {
                     }
                 }
                 .keyboardShortcut("r")
-                .help("Go through the items one at a time (Command-R), or choose Rediscover")
+                .help("Go through the items one at a time (Command-R), or choose another review from the menu")
             } else {
                 Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
                     .keyboardShortcut("r")

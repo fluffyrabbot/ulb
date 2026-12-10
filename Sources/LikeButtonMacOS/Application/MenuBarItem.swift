@@ -118,10 +118,15 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
                 vaultsMenu.addItem(item)
             }
         }
+        let commands = parts.history.commands(at: .vaultsMenu)
+        guard !commands.isEmpty else { return }
         vaultsMenu.addItem(.separator())
-        let manageItem = NSMenuItem(title: "Manage Vaults & MCP…", action: #selector(manageVaultsAndMCP), keyEquivalent: "")
-        manageItem.target = self
-        vaultsMenu.addItem(manageItem)
+        for command in commands {
+            let item = NSMenuItem(title: command.title, action: #selector(performHistoryCommandFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = command.id
+            vaultsMenu.addItem(item)
+        }
     }
 
     func updateToolTip() {
@@ -153,9 +158,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         _ = parts.switchToNamedVault(vault)
     }
 
-    @objc private func manageVaultsAndMCP() {
+    /// Shows the History window, then performs there the command the entry stands for.
+    @objc private func performHistoryCommandFromMenu(_ sender: NSMenuItem) {
+        guard let identifier = sender.representedObject as? String,
+              let command = parts.history.commands(at: .vaultsMenu).first(where: { $0.id == identifier })
+        else { return }
         windows?.showHistory()
-        parts.history.beginContextPacks(tab: .vaultsAndAudit)
+        Task { @MainActor [history = parts.history] in await command.perform(history) }
     }
 
     @objc private func saveClipboardFromMenu(_ sender: NSMenuItem) {

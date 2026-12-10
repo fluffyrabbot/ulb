@@ -4,8 +4,8 @@ import LikeButtonCore
 import LikeButtonHost
 
 /// What a private build adds to the application: the capabilities its searches, exports
-/// and Model Context Protocol servers ask for, and the store commands it runs besides
-/// the application's own.
+/// and Model Context Protocol servers ask for, the store commands it runs besides the
+/// application's own, and the commands and sheets of its History window.
 ///
 /// It is given at the composition root (`runApplication(makeAdditions:)`), and is made
 /// of nothing but what the `MIT` modules declare, so that a private build links none of
@@ -13,14 +13,17 @@ import LikeButtonHost
 public struct ApplicationAdditions: Sendable {
     public var capabilities: ProCapabilities
     public var storeCommands: [AdditionalStoreCommand]
+    public var historyWindow: HistoryWindowAdditions
 
     public static let none = ApplicationAdditions()
 
     public init(
         capabilities: ProCapabilities = .openSource,
-        storeCommands: [AdditionalStoreCommand] = []
+        storeCommands: [AdditionalStoreCommand] = [],
+        historyWindow: HistoryWindowAdditions = .none
     ) {
         self.capabilities = capabilities
         self.storeCommands = storeCommands
+        self.historyWindow = historyWindow
     }
 }

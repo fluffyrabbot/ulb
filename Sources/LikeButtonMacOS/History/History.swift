@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import LikeButtonApplicationInterface
 import LikeButtonCore
 import LikeButtonHost
 import Observation
@@ -207,9 +208,8 @@ final class History {
     @ObservationIgnored let linkSnapshotting: any LinkSnapshotting
     @ObservationIgnored let smartSearches: any SmartSearchProviding
     @ObservationIgnored let entities: any EntityProviding
-    @ObservationIgnored let archiveHealth: any ArchiveHealthAuditing
-    @ObservationIgnored let automation: any SmartAutomating
-    @ObservationIgnored let contextPacks: any ContextPackProviding
+    /// What a private build adds to the window.
+    @ObservationIgnored let additions: HistoryWindowAdditions
     @ObservationIgnored let webhooks: DiscordWebhookController?
     /// Active modal sheet shown over History, unified to avoid dual-sheet collisions.
     enum ActiveSheet: Identifiable {
@@ -217,10 +217,8 @@ final class History {
         case duplicates(DuplicateComparisonRequest)
         case smartSearch(SmartSearchEditRequest)
         case productComparison(ProductComparisonRequest)
-        case archiveHealth(ArchiveHealthRequest)
-        case smartAutomation(SmartAutomationRequest)
-        case askArchive(AskArchiveRequest)
-        case contextPacks(ContextPacksRequest)
+        /// A sheet a private build has the window present.
+        case added(HistorySheet)
 
         var id: UUID {
             switch self {
@@ -228,10 +226,7 @@ final class History {
             case .duplicates(let request): request.id
             case .smartSearch(let request): request.id
             case .productComparison(let request): request.id
-            case .archiveHealth(let request): request.id
-            case .smartAutomation(let request): request.id
-            case .askArchive(let request): request.id
-            case .contextPacks(let request): request.id
+            case .added(let sheet): sheet.id
             }
         }
     }
@@ -285,10 +280,11 @@ final class History {
     private(set) var enrichmentGeneration = 0
     /// Saved smart searches pinned to the History sidebar (stored in `settings.json`, never inside Finder folders).
     private(set) var savedSmartSearches: [SavedSmartSearch] = []
-    /// Active deterministic Rediscover deck entries for `Review -> Rediscover`.
+    /// The items an added command has the window review again, each with why
+    /// (`Review -> Rediscover`).
     private(set) var rediscoverEntries: [RediscoverEntry] = []
-    /// Default MCP Context Pack name bound to the active store vault, reset on every store switch.
-    private(set) var activeMCPPackName: String?
+    /// Whether those items may stay, asked when the license changes.
+    @ObservationIgnored private var isRediscoverAvailable: @MainActor @Sendable () -> Bool = { true }
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
     @ObservationIgnored private let settings: HostSettingsStore?
@@ -297,7 +293,7 @@ final class History {
     @ObservationIgnored var requestSessionReload: (() -> Void)?
     @ObservationIgnored var onSwitchVault: (@MainActor (NamedVault) -> Void)?
     @ObservationIgnored var onWarmMCPServerChanged: (@MainActor () -> Void)?
-    @ObservationIgnored var warmMCPServerPort: (@MainActor () -> UInt16?)?
+    @ObservationIgnored var activeWarmMCPServerPort: (@MainActor () -> UInt16?)?
 
     init(
         store: ItemStore,
@@ -314,9 +310,7 @@ final class History {
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         entities: any EntityProviding = NoOpEntityProvider(),
-        archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor(),
-        automation: any SmartAutomating = NoOpSmartAutomator(),
-        contextPacks: any ContextPackProviding = NoOpContextPackProvider(),
+        additions: HistoryWindowAdditions = .none,
         webhooks: DiscordWebhookController? = nil,
         sessionID: UUID? = nil
     ) {
@@ -336,12 +330,9 @@ final class History {
         self.linkSnapshotting = linkSnapshotting
         self.smartSearches = smartSearches
         self.entities = entities
-        self.archiveHealth = archiveHealth
-        self.automation = automation
-        self.contextPacks = contextPacks
+        self.additions = additions
         self.webhooks = webhooks
         self.licenseStatus = license.status
-        self.activeMCPPackName = contextPacks.isAvailable ? contextPacks.defaultMCPPackName(for: store.rootDirectory) : nil
         self.savedSmartSearches = settings?.read().savedSmartSearches ?? []
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
@@ -417,23 +408,13 @@ final class History {
             if !entityFilter.isEmpty { entityFilter = EntityFilter() }
             if case .productComparison = activeSheet { activeSheet = nil }
         }
-        if !isArchiveHealthAvailable {
-            if case .archiveHealth = activeSheet { activeSheet = nil }
-        }
-        if !isSmartAutomationAvailable {
-            if case .smartAutomation = activeSheet { activeSheet = nil }
+        if case .added(let sheet) = activeSheet, !sheet.isAvailable() { activeSheet = nil }
+        if !isRediscoverAvailable() {
             if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
             if section == .rediscover {
                 if isReviewing { isReviewing = false }
                 section = .all
             }
-        }
-        if !isContextPacksAvailable {
-            if case .askArchive = activeSheet { activeSheet = nil }
-            if case .contextPacks = activeSheet { activeSheet = nil }
-            activeMCPPackName = nil
-        } else {
-            activeMCPPackName = contextPacks.defaultMCPPackName(for: store.rootDirectory)
         }
         onWarmMCPServerChanged?()
         enrichmentGeneration &+= 1
@@ -529,7 +510,6 @@ final class History {
         if !visualFilter.isEmpty { visualFilter = VisualFilter() }
         if !entityFilter.isEmpty { entityFilter = EntityFilter() }
         if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
-        activeMCPPackName = isContextPacksAvailable ? contextPacks.defaultMCPPackName(for: store.rootDirectory) : nil
         thumbnails.clearCache()
 
         let emptySnapshot = StoreSnapshot(
@@ -649,18 +629,6 @@ final class History {
         _ = licenseStatus
         return entities.isAvailable
     }
-    var isArchiveHealthAvailable: Bool {
-        _ = licenseStatus
-        return archiveHealth.isAvailable
-    }
-    var isSmartAutomationAvailable: Bool {
-        _ = licenseStatus
-        return automation.isAvailable
-    }
-    var isContextPacksAvailable: Bool {
-        _ = licenseStatus
-        return contextPacks.isAvailable
-    }
     var hasActiveVisualFilter: Bool {
         isVisualIntelligenceAvailable && !visualFilter.isEmpty
     }
@@ -669,12 +637,6 @@ final class History {
     }
     var allProductItems: [Item] {
         contents.index.items.filter(\.isProduct)
-    }
-    var allLinkItems: [Item] {
-        contents.index.items.filter {
-            if case .link = $0.payload { return true }
-            return false
-        }
     }
     var isLinkSnapshottingAvailable: Bool {
         _ = licenseStatus
@@ -874,7 +836,7 @@ final class History {
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
             savedSmartSearches: isSmartSearchesAvailable ? savedSmartSearches : [],
-            rediscoverItemIDs: isSmartAutomationAvailable ? rediscoverEntries.map(\.itemID) : [],
+            rediscoverItemIDs: rediscoverEntries.map(\.itemID),
             section: section, searchText: searchText, visualFilter: hasActiveVisualFilter ? visualFilter : nil,
             entityFilter: hasActiveEntityFilter ? entityFilter : nil,
             searchRanking: searchRanking, layout: layout,
@@ -1407,285 +1369,18 @@ final class History {
         )
     }
 
-    /// Opens the Archive Health & Storage Hygiene Cockpit sheet.
-    func beginArchiveHealth() {
-        guard isArchiveHealthAvailable else { return }
-        activeSheet = .archiveHealth(ArchiveHealthRequest(sessionID: sessionID))
-    }
-
-    /// Computes local storage breakdown, cloud-eviction readiness, image provenance audit,
-    /// and cached link-rot records off the main actor (zero network I/O).
-    func loadArchiveHealthOverview() async -> ArchiveHealthOverview {
-        guard isArchiveHealthAvailable else { return .empty }
-        let auditor = archiveHealth
-        let activeStore = store
-        let targetSession = sessionID
-        let snapshot = StoreSnapshot(
-            reactions: contents.reactions + catalog.externalReactions,
-            groups: catalog.groups,
-            items: contents.items,
-            fileSizes: contents.fileSizes,
-            modificationDates: contents.modificationDates,
-            datalessItems: contents.datalessItems
-        )
-        let loaded = await Task.detached(priority: .userInitiated) {
-            auditor.overview(for: snapshot, in: activeStore)
-        }.value
-        guard !Task.isCancelled, sessionID == targetSession else { return .empty }
-        return loaded
-    }
-
-    /// Runs an explicit, user-triggered throttled link-rot audit over `SafeWebFetcher`.
-    func auditSavedLinks(
-        for items: [Item],
-        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
-    ) async throws -> LinkAuditSummary {
-        guard isArchiveHealthAvailable else {
-            throw ProCapabilityError.unconfigured
-        }
-        let targetSession = sessionID
-        let summary = try await archiveHealth.auditLinks(items, onProgress: onProgress)
-        if sessionID == targetSession {
-            enrichmentGeneration &+= 1
-        }
-        return summary
-    }
-
-    /// Runs an explicit opt-in Wayback Machine lookup for a single saved link item.
-    func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot? {
-        guard isArchiveHealthAvailable else {
-            throw ProCapabilityError.unconfigured
-        }
-        let targetSession = sessionID
-        let found = try await archiveHealth.lookupWaybackSnapshot(for: item)
-        if sessionID == targetSession, found != nil {
-            enrichmentGeneration &+= 1
-        }
-        return found
-    }
-
-    /// Explicitly repairs mismatched PNG/JPEG provenance metadata on the serialized mutation queue.
-    func repairArchiveProvenance(
-        for itemIDs: [ItemID],
-        sessionID expectedSessionID: UUID? = nil
-    ) async throws -> ProvenanceRepairReport {
-        guard isArchiveHealthAvailable else {
-            throw ProCapabilityError.unconfigured
-        }
-        return try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
-            let activeStore = self.store
-            let auditor = self.archiveHealth
-            let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
-            let report = try await auditor.repairProvenance(for: itemIDs, in: activeStore)
-            if self.sessionID == currentSession, report.repairedCount > 0 {
-                self.reload()
-            }
-            return report
-        }
-    }
-
-    /// Runs full-store copy-on-write storage sharing on the serialized mutation queue.
-    func shareArchiveDuplicateStorage(
-        sessionID expectedSessionID: UUID? = nil
-    ) async throws -> StorageSharingReport {
-        guard isArchiveHealthAvailable else {
-            throw ProCapabilityError.unconfigured
-        }
-        return try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
-            let activeStore = self.store
-            let auditor = self.archiveHealth
-            let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
-            let report = try await auditor.shareDuplicateStorage(in: activeStore)
-            if self.sessionID == currentSession, report.sharedFileCount > 0 {
-                self.reload()
-            }
-            return report
-        }
-    }
-
-    // MARK: - Smart Automation (Filing Rules, Finder Tags, Digests & Rediscover)
-
-    /// Opens the Pro `v2` Rules, Finder Tags & Digests sheet.
-    func beginSmartAutomation(tab: SmartAutomationTab = .filingRules) {
-        guard isSmartAutomationAvailable else { return }
-        activeSheet = .smartAutomation(SmartAutomationRequest(sessionID: sessionID, initialTab: tab))
-    }
-
-    /// Computes a mandatory dry-run preview of `rules` off the main actor without mutating any folder.
-    func previewFilingRules(_ rules: [FilingRule]) async throws -> FilingRulePreview {
-        guard isSmartAutomationAvailable else { throw ProCapabilityError.unconfigured }
-        let automator = automation
-        let activeStore = store
-        let enrichmentReader = enrichment
-        let entityProvider = entities
-        let snapshot = currentStoreSnapshot()
-        return try await Task.detached(priority: .userInitiated) {
-            try automator.previewFilingRules(
-                rules,
-                snapshot: snapshot,
-                in: activeStore,
-                enrichment: enrichmentReader,
-                entities: entityProvider
-            )
-        }.value
-    }
-
-    /// Applies an inspected dry-run filing-rule preview on the serialized mutation queue and records a durable undo journal.
-    func applyFilingRulePreview(
-        _ preview: FilingRulePreview,
-        sessionID expectedSessionID: UUID? = nil
-    ) async throws -> FilingRuleExecutionReport {
-        guard isSmartAutomationAvailable else { throw ProCapabilityError.unconfigured }
-        return try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
-            let activeStore = self.store
-            let automator = self.automation
-            let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
-            let report = try await Task.detached(priority: .userInitiated) {
-                try automator.applyFilingRulePreview(preview, in: activeStore)
-            }.value
-            if self.sessionID == currentSession, report.movedCount > 0 || report.copiedCount > 0 {
-                self.reload()
-            }
-            return report
-        }
-    }
-
-    /// Rolls back a durable filing-rule journal batch on the serialized mutation queue.
-    func undoFilingRuleJournalEntry(
-        id: UUID,
-        sessionID expectedSessionID: UUID? = nil
-    ) async throws -> FilingRuleUndoReport {
-        guard isSmartAutomationAvailable else { throw ProCapabilityError.unconfigured }
-        return try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
-            let activeStore = self.store
-            let automator = self.automation
-            let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
-            let report = try await Task.detached(priority: .userInitiated) {
-                try automator.undoFilingRuleJournalEntry(id: id, in: activeStore)
-            }.value
-            if self.sessionID == currentSession, report.movedBackCount > 0 || report.removedCopiesCount > 0 {
-                self.reload()
-            }
-            return report
-        }
-    }
-
-    /// Previews or writes opt-in macOS Finder tags (`kMDItemUserTags`) off the main actor.
-    func syncFinderTags(
-        settings: FinderTagMirrorSettings,
-        dryRun: Bool,
-        sessionID expectedSessionID: UUID? = nil
-    ) async throws -> FinderTagSyncReport {
-        guard isSmartAutomationAvailable else { throw ProCapabilityError.unconfigured }
-        let snapshot = currentStoreSnapshot()
-        if dryRun {
-            let activeStore = store
-            let automator = automation
-            return try await Task.detached(priority: .userInitiated) {
-                try automator.syncFinderTags(snapshot: snapshot, in: activeStore, settings: settings, dryRun: true)
-            }.value
-        }
-        return try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
-            let activeStore = self.store
-            let automator = self.automation
-            let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
-            return try await Task.detached(priority: .userInitiated) {
-                try automator.syncFinderTags(snapshot: snapshot, in: activeStore, settings: settings, dryRun: false)
-            }.value
-        }
-    }
-
-    /// Synthesizes a local weekly or monthly sitting & taste Markdown digest off the main actor.
-    func generateArchiveDigest(period: DigestPeriod, now: Date = Date()) async -> ArchiveDigestReport? {
-        guard isSmartAutomationAvailable else { return nil }
-        let automator = automation
-        let enrichmentReader = enrichment
-        let snapshot = currentStoreSnapshot()
-        let targetSession = sessionID
-        let report = await Task.detached(priority: .userInitiated) {
-            try? automator.generateDigest(
-                period: period,
-                snapshot: snapshot,
-                enrichment: enrichmentReader,
-                now: now
-            )
-        }.value
-        guard !Task.isCancelled, sessionID == targetSession else { return nil }
-        return report
-    }
-
-    /// Builds the deterministic forgotten-saves Rediscover deck off the main actor.
-    func loadRediscoverEntries(
-        minimumAgeDays: Int = RediscoverQueueBuilder.defaultMinimumAgeDays,
-        limit: Int = RediscoverQueueBuilder.defaultLimit,
-        now: Date = Date()
-    ) async -> [RediscoverEntry] {
-        guard isSmartAutomationAvailable else { return [] }
-        let automator = automation
-        let enrichmentReader = enrichment
-        let snapshot = currentStoreSnapshot()
-        let targetSession = sessionID
-        let entries = await Task.detached(priority: .userInitiated) {
-            (try? automator.rediscoverEntries(
-                snapshot: snapshot,
-                enrichment: enrichmentReader,
-                minimumAgeDays: minimumAgeDays,
-                limit: limit,
-                now: now
-            )) ?? []
-        }.value
-        guard !Task.isCancelled, sessionID == targetSession else { return [] }
-        return entries
-    }
+    // MARK: - What a private build adds
 
     /// Returns the human-readable Rediscover resurfacing reason for `itemID`, when active.
     func rediscoverReason(for itemID: Item.ID) -> String? {
         rediscoverEntries.first(where: { $0.itemID == itemID })?.reason
     }
 
-    /// Launches `Review -> Rediscover` directly over `entries`.
-    func beginRediscoverReview(entries: [RediscoverEntry]) {
-        guard isSmartAutomationAvailable else { return }
+    func beginReview(
+        rediscovering entries: [RediscoverEntry],
+        whileAvailable isAvailable: @escaping @MainActor @Sendable () -> Bool
+    ) {
+        isRediscoverAvailable = isAvailable
         rediscoverEntries = entries
         section = .rediscover
         selection = []
@@ -1693,18 +1388,53 @@ final class History {
         beginReview()
     }
 
-    /// Computes today's Rediscover deck and enters `Review -> Rediscover` directly.
-    func beginRediscoverReview(
-        minimumAgeDays: Int = RediscoverQueueBuilder.defaultMinimumAgeDays,
-        limit: Int = RediscoverQueueBuilder.defaultLimit,
-        now: Date = Date()
-    ) async {
-        guard isSmartAutomationAvailable else { return }
-        let entries = await loadRediscoverEntries(minimumAgeDays: minimumAgeDays, limit: limit, now: now)
-        beginRediscoverReview(entries: entries)
+    /// The commands a private build adds at `placement` that are available now.
+    func commands(at placement: HistoryCommand.Placement) -> [HistoryCommand] {
+        _ = licenseStatus
+        return additions.commands.filter { $0.placement == placement && $0.isAvailable(self) }
     }
 
-    private func currentStoreSnapshot() -> StoreSnapshot {
+    /// The available command that Command with `key` performs in the window.
+    func command(forKeyEquivalent key: Character) -> HistoryCommand? {
+        _ = licenseStatus
+        return additions.commands.first { $0.keyEquivalent == key && $0.isAvailable(self) }
+    }
+
+    func present(_ sheet: HistorySheet) {
+        activeSheet = .added(sheet)
+    }
+
+    func changeStore<Value: Sendable>(
+        sessionID expectedSessionID: UUID?,
+        _ work: @escaping @Sendable (ItemStore) async throws -> Value,
+        reloadingWhere changed: @escaping @Sendable (Value) -> Bool
+    ) async throws -> Value {
+        try await runSerializedMutation(sessionID: expectedSessionID) {
+            guard !self.isMutating else { throw MutationInProgress() }
+            self.isMutating = true
+            self.mutationRevision &+= 1
+            let activeStore = self.store
+            let currentSession = self.sessionID
+            defer {
+                if self.sessionID == currentSession {
+                    self.isMutating = false
+                }
+            }
+            let value = try await Task.detached(priority: .userInitiated) {
+                try await work(activeStore)
+            }.value
+            if self.sessionID == currentSession, changed(value) {
+                self.reload()
+            }
+            return value
+        }
+    }
+
+    func noteEnrichmentChanged() {
+        enrichmentGeneration &+= 1
+    }
+
+    var storeSnapshot: StoreSnapshot {
         StoreSnapshot(
             reactions: contents.reactions + catalog.externalReactions,
             groups: catalog.groups,
@@ -1714,44 +1444,6 @@ final class History {
             datalessItems: contents.datalessItems,
             contentDigests: contents.index.contentDigestsByID
         )
-    }
-
-    // MARK: - Scoped MCP Context Packs, Ask Your Archive (⌘K) & Named Vaults
-
-    /// Opens the "Ask Your Archive" (`⌘K`) local-first grounded Q&A sheet.
-    func beginAskArchive(packName: String? = nil) {
-        guard isContextPacksAvailable else { return }
-        activeSheet = .askArchive(
-            AskArchiveRequest(sessionID: sessionID, initialPackName: packName ?? activeMCPPackName)
-        )
-    }
-
-    /// Opens the MCP Context Packs, Localhost MCP, Local LLM & Named Vaults sheet.
-    func beginContextPacks(tab: ContextPacksTab = .packs) {
-        guard isContextPacksAvailable else { return }
-        activeSheet = .contextPacks(ContextPacksRequest(sessionID: sessionID, initialTab: tab))
-    }
-
-    /// Executes a local-first grounded Q&A query off the main actor over the active store snapshot.
-    func askArchive(question: String, packName: String? = nil) async throws -> ArchiveAnswer {
-        guard isContextPacksAvailable else { throw ProCapabilityError.unconfigured }
-        let provider = contextPacks
-        let activeStore = store
-        let enrichmentReader = enrichment
-        let semanticScorer = semantic
-        let entityProvider = entities
-        let snapshot = currentStoreSnapshot()
-        return try await Task.detached(priority: .userInitiated) {
-            try await provider.askArchive(
-                question: question,
-                packName: packName,
-                snapshot: snapshot,
-                in: activeStore,
-                enrichment: enrichmentReader,
-                semantic: semanticScorer,
-                entities: entityProvider
-            )
-        }.value
     }
 
     /// Selects and scrolls to an item anywhere in the current store, mapping stack members to
@@ -1874,25 +1566,11 @@ final class History {
         of items: [Item],
         sessionID expectedSessionID: UUID? = nil
     ) async throws -> StorageSharingReport {
-        try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
-            let activeStore = self.store
-            let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
-            let report = try await Task.detached(priority: .userInitiated) {
-                try activeStore.shareStorage(of: items)
-            }.value
-            if self.sessionID == currentSession, report.sharedFileCount > 0 {
-                self.reload()
-            }
-            return report
-        }
+        try await changeStore(
+            sessionID: expectedSessionID,
+            { try $0.shareStorage(of: items) },
+            reloadingWhere: { $0.sharedFileCount > 0 }
+        )
     }
 
     /// The reviewed item's place among the items shown, counted from 1, and how many
