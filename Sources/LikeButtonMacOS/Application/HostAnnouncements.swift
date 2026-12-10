@@ -6,7 +6,7 @@ import LikeButtonHost
 
 /// What the native messaging host announces from its own process, each passed on to
 /// the part of the application it concerns: items stored, a browser connected, a
-/// setting changed, a copy on a page, and a count of the rates.
+/// setting changed, a copy on a page, a count of the rates, and a check of a site.
 @MainActor
 final class HostAnnouncements {
     private let notificationCenter: NotificationCenter
@@ -20,6 +20,7 @@ final class HostAnnouncements {
         onSettingsDidChange: @escaping @MainActor () -> Void = {},
         onPageCopy: @escaping @MainActor (PageCopy) -> Void = { _ in },
         onReactionRatesDidChange: @escaping @MainActor () -> Void = {},
+        onSiteChecksDidChange: @escaping @MainActor () -> Void = {},
         onPendingMediaDidChange: @escaping @MainActor () -> Void = {}
     ) {
         self.notificationCenter = notificationCenter
@@ -80,6 +81,16 @@ final class HostAnnouncements {
 
         observers.append(
             notificationCenter.addObserver(
+                forName: NativeMessagingHost.siteChecksDidChangeNotification, object: nil, queue: nil
+            ) { notification in
+                let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
+                guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
+                Self.deliverOnMain(onSiteChecksDidChange)
+            }
+        )
+
+        observers.append(
+            notificationCenter.addObserver(
                 forName: NativeMessagingHost.pendingMediaDidChangeNotification, object: nil, queue: nil
             ) { notification in
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
@@ -112,6 +123,9 @@ final class HostAnnouncements {
             },
             onReactionRatesDidChange: { [weak parts] in
                 parts?.reactionRatesDidChangeElsewhere()
+            },
+            onSiteChecksDidChange: { [weak parts] in
+                parts?.recordingController.siteChecksDidChangeElsewhere()
             },
             onPendingMediaDidChange: { [weak parts] in
                 parts?.drainPendingMedia()

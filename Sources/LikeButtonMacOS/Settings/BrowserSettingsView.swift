@@ -34,6 +34,16 @@ struct BrowserSettingsView: View {
         }
     }
 
+    /// What a site's row says when the browser's checks have not found a control there
+    /// the record can use.
+    static func notFoundCaption(_ evidence: SiteNotFound.Evidence, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let components = DateComponents(year: evidence.since.year, month: evidence.since.month, day: evidence.since.day)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).day().month(.abbreviated)
+        let since = calendar.date(from: components).map { $0.formatted(style) } ?? evidence.since.description
+        let what = evidence.postsFound ? "Buttons" : "Posts"
+        return "\(what) not found since \(since). The site may have changed, so reactions given there may not be recorded."
+    }
+
     private func rowCaption(for site: ExternalReaction.Site) -> String? {
         if site == .discord {
             let dmState = recording.discordIncludeDirectMessages ? "DMs included" : "DMs excluded"
@@ -127,6 +137,7 @@ struct BrowserSettingsView: View {
             Section {
                 VStack(spacing: 6) {
                     let sites = ExternalReaction.Site.allCases
+                    let notFound = Dictionary(uniqueKeysWithValues: recording.sitesNotFound.map { ($0.site, $0.evidence) })
                     ForEach(Array(sites.enumerated()), id: \.element) { index, site in
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 1) {
@@ -135,6 +146,16 @@ struct BrowserSettingsView: View {
                                     Text(caption)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                }
+                                if let evidence = notFound[site] {
+                                    Label {
+                                        Text(Self.notFoundCaption(evidence))
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    } icon: {
+                                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 }
                             }
                             Spacer(minLength: 8)

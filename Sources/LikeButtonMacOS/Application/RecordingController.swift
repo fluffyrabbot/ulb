@@ -119,4 +119,16 @@ final class RecordingController {
     func settingsDidChangeElsewhere() {
         withMutation(keyPath: \.choice) {}
     }
+
+    /// The sites, among those with a reaction recorded, whose checks in the browser have
+    /// not found a control the record can use: reactions given there may not be recorded.
+    var sitesNotFound: [SiteNotFound] {
+        access(keyPath: \.sitesNotFound)
+        return settings.siteChecksFile.sitesNotFound(among: choice.recordedSites)
+    }
+
+    /// Reads the checks of sites again, after the native messaging host added to them.
+    func siteChecksDidChangeElsewhere() {
+        withMutation(keyPath: \.sitesNotFound) {}
+    }
 }

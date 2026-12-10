@@ -223,6 +223,19 @@ import LikeButtonCore
         #expect(BrowserSettingsView.sitesTitle == "On Each Site")
         #expect(BrowserSettingsView.noticeText == "The likes, bookmarks, upvotes, saves, and stars you give on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
     }
+
+    /// Said as the extension's popup says it (`siteNotFoundText` in protocol.js).
+    @Test func aSiteNotFoundIsSaidByWhatItsChecksFoundAndSinceWhen() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Pacific/Kiritimati"))
+        let changed = "The site may have changed, so reactions given there may not be recorded."
+        let buttons = SiteNotFound.Evidence(since: try #require(CalendarDay("2026-12-08")), postsFound: true)
+        #expect(BrowserSettingsView.notFoundCaption(buttons, calendar: calendar, locale: Locale(identifier: "en_GB"))
+            == "Buttons not found since 8 Dec. \(changed)")
+        let posts = SiteNotFound.Evidence(since: try #require(CalendarDay("2026-12-01")), postsFound: false)
+        #expect(BrowserSettingsView.notFoundCaption(posts, calendar: calendar, locale: Locale(identifier: "en_US"))
+            == "Posts not found since Dec 1. \(changed)")
+    }
 }
 
 /// Every external reaction but those named: what is recorded with their switches off.
