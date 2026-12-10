@@ -41,11 +41,34 @@ export function chosenEngines(known, list = process.env.LIKE_BUTTON_PAGE_ENGINES
   return known.filter((engine) => names.includes(engine.name));
 }
 
-/** The browsers the journeys run in: Chromium, and WebKit as the nearest thing to Safari. */
+/**
+ * The browsers the journeys run in: Chromium, and WebKit as the nearest thing to Safari.
+ *
+ * `loadsVideo` is false for Playwright's WebKit build for Windows. It says it can play
+ * the page's video, then never asks for the file and never gives up on it: the element
+ * stays at "loading" with nothing loaded, whatever its `preload` says (WebKit 27.2 on
+ * Windows 11). A journey there cannot check a video, and the page's load event, which
+ * waits for the video, never comes.
+ */
 export const engines = chosenEngines([
-  { name: "Chromium", browserType: chromium, executablePath: cachedBrowserExecutable(chromium) },
-  { name: "WebKit", browserType: webkit, executablePath: cachedBrowserExecutable(webkit) },
+  { name: "Chromium", browserType: chromium, executablePath: cachedBrowserExecutable(chromium), loadsVideo: true },
+  {
+    name: "WebKit",
+    browserType: webkit,
+    executablePath: cachedBrowserExecutable(webkit),
+    loadsVideo: process.platform !== "win32",
+  },
 ]);
+
+/**
+ * Takes a browser's page to an address of the page under test and waits until the page's
+ * own script has set it up. The browser's load event is not waited for: no journey needs
+ * what it adds, and it waits for the video, which one browser never finishes with.
+ */
+export async function navigate(page, address) {
+  await page.goto(address, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("html[data-ready=true]");
+}
 
 if (isEveryTestRequired) {
   const missing = engines.filter((engine) => !engine.executablePath).map((engine) => engine.name);

@@ -13,7 +13,7 @@ import { release } from "../docs/release.js";
 import { tablerIconPaths } from "../docs/tablerIconPaths.js";
 import { renderRelease } from "../docs/ui/releaseBanner.js";
 import { readProjectMetadata } from "../Scripts/lib/projectMetadata.mjs";
-import { engines, pageDirectory, repositoryDirectory } from "./support.js";
+import { engines, navigate, pageDirectory, repositoryDirectory } from "./support.js";
 
 test("the page names the version and the system the project builds for", async () => {
   const metadata = await readProjectMetadata(repositoryDirectory);
@@ -346,6 +346,7 @@ after(async () => {
 
 for (const engine of engines) {
   const skip = !engine.executablePath && `no ${engine.name} build is installed for Playwright`;
+  const videoSkip = skip || (!engine.loadsVideo && `Playwright's ${engine.name} build for this system never loads a video`);
   let browser;
 
   before(async () => {
@@ -356,7 +357,7 @@ for (const engine of engines) {
   });
 
   for (const width of [320, 1280]) {
-    test(`Pro checkout, mobile handoff banner, and demo video behave cleanly (${engine.name}, ${width}px)`, { skip }, async () => {
+    test(`The demo video loads at its stated size and length (${engine.name}, ${width}px)`, { skip: videoSkip }, async () => {
       const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
       const problems = [];
       page.on("pageerror", (error) => problems.push(String(error)));
@@ -364,8 +365,35 @@ for (const engine of engines) {
         if (message.type() === "error") problems.push(message.text());
       });
 
-      await page.goto(releaseServer.origin);
-      await page.waitForSelector("html[data-ready=true]");
+      await navigate(page, releaseServer.origin);
+      const video = page.locator("video.demo-video");
+      await video.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => {
+        const el = document.querySelector("video.demo-video");
+        return Boolean(el && el.readyState >= 1);
+      });
+      const videoMetrics = await video.evaluate((el) => ({
+        videoWidth: el.videoWidth,
+        videoHeight: el.videoHeight,
+        duration: el.duration,
+      }));
+      assert.equal(videoMetrics.videoWidth, 1280);
+      assert.equal(videoMetrics.videoHeight, 720);
+      assert.equal(Math.round(videoMetrics.duration), 35);
+
+      assert.deepEqual(problems, []);
+      await page.close();
+    });
+
+    test(`Pro checkout, mobile handoff banner, and license link behave cleanly (${engine.name}, ${width}px)`, { skip }, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
+      const problems = [];
+      page.on("pageerror", (error) => problems.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") problems.push(message.text());
+      });
+
+      await navigate(page, releaseServer.origin);
 
       const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(scrollWidth <= width, `content is ${scrollWidth}px wide in a ${width}px window`);
@@ -391,37 +419,19 @@ for (const engine of engines) {
         assert.equal(await mobileBanner.isVisible(), false);
       }
 
-      const video = page.locator("video.demo-video");
-      await video.scrollIntoViewIfNeeded();
-      await page.waitForFunction(() => {
-        const el = document.querySelector("video.demo-video");
-        return Boolean(el && el.readyState >= 1);
-      });
-      const videoMetrics = await video.evaluate((el) => ({
-        videoWidth: el.videoWidth,
-        videoHeight: el.videoHeight,
-        duration: el.duration,
-      }));
-      assert.equal(videoMetrics.videoWidth, 1280);
-      assert.equal(videoMetrics.videoHeight, 720);
-      assert.equal(Math.round(videoMetrics.duration), 35);
-
-      await page.goto(unpublishedReleaseServer.origin);
-      await page.waitForSelector("html[data-ready=true]");
+      await navigate(page, unpublishedReleaseServer.origin);
       assert.equal(await checkoutLink.getAttribute("href"), null);
       assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
       assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
 
-      await page.goto(publishedReleaseServer.origin);
-      await page.waitForSelector("html[data-ready=true]");
+      await navigate(page, publishedReleaseServer.origin);
       assert.equal(await checkoutLink.getAttribute("href"), "https://example.com/pro-checkout");
       assert.equal(await checkoutLink.getAttribute("aria-disabled"), null);
       assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
 
       // Verify client-side-only #license= activation banner renders cleanly at 320px and 1280px and rejects invalid fragments.
       const sampleLicenseKey = "ULB1.eyJrZXlJZCI6ImsxIiwiZWRpdGlvbiI6InYxIn0.AAAAAAAAAAAAAAAA";
-      await page.goto(`${releaseServer.origin}/#license=${sampleLicenseKey}`);
-      await page.waitForSelector("html[data-ready=true]");
+      await navigate(page, `${releaseServer.origin}/#license=${sampleLicenseKey}`);
       const activationSection = page.locator("#license-activation");
       assert.equal(await activationSection.isVisible(), true);
       assert.match(await page.locator("#license-activation-heading").textContent(), /\(v1\)/);
@@ -433,8 +443,7 @@ for (const engine of engines) {
       const activationScrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(activationScrollWidth <= width, `#license banner overflows ${width}px viewport (${activationScrollWidth}px)`);
 
-      await page.goto(`${releaseServer.origin}/#license=javascript:alert(1)`);
-      await page.waitForSelector("html[data-ready=true]");
+      await navigate(page, `${releaseServer.origin}/#license=javascript:alert(1)`);
       assert.equal(await activationSection.isVisible(), false);
 
       assert.deepEqual(problems, []);

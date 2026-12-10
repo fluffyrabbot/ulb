@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
 import { release } from "../docs/release.js";
-import { engines, startServer } from "./support.js";
+import { engines, navigate, startServer } from "./support.js";
 
 const widths = [320, 1280];
 const savedName = (title) =>
@@ -79,8 +79,7 @@ for (const engine of engines) {
     page.on("console", (message) => {
       if (message.type() === "error") page.problems.push(message.text());
     });
-    await page.goto(origin + fragment);
-    await page.waitForSelector("html[data-ready=true]");
+    await navigate(page, origin + fragment);
     return page;
   }
 
