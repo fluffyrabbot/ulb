@@ -386,6 +386,11 @@ extension ItemStore {
             return
         }
         _ = try FileManager.default.replaceItemAt(target, withItemAt: replacement)
+        #elseif os(Windows)
+        // Foundation has no replacement of one file by another on Windows (the call stops
+        // the program), and the store has none of its own there, so the repair of an
+        // image's embedded record fails for that item and is counted as failed.
+        throw CocoaError(.featureUnsupported)
         #else
         _ = try FileManager.default.replaceItemAt(target, withItemAt: replacement)
         #endif

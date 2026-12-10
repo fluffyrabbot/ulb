@@ -12,6 +12,7 @@ import CLinuxFileSystem
 #endif
 
 @Suite struct ArchiveDiagnosticsTests {
+    #if !os(Windows)
     private static func removeExtendedAttribute(_ name: String, from url: URL) throws {
         let platformName = ExtendedAttribute.platformName(name)
         #if canImport(Darwin)
@@ -28,6 +29,7 @@ import CLinuxFileSystem
         #expect(status == 0)
         #endif
     }
+    #endif
     private let like = Reaction.standard[0]
     private let love = Reaction.standard[1]
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -129,6 +131,9 @@ import CLinuxFileSystem
         }
     }
 
+    // Windows keeps the record in a stream of the file, which this test has no call to
+    // remove, and the repair of an embedded record is not made there.
+    #if !os(Windows)
     @Test func imageProvenanceAuditAndRepairFixesMissingXattrMissingChunkAndSkipsDataless() throws {
         let temporary = try TemporaryStore()
         let healthy = try temporary.store.save(
@@ -228,4 +233,5 @@ import CLinuxFileSystem
         #expect(auditAfter.healthyImageCount == 3)
         #expect(auditAfter.skippedDatalessCount == 1)
     }
+    #endif
 }
