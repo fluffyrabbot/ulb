@@ -63,7 +63,7 @@ public enum FinderTagStore: Sendable {
         managedNamespace: Set<String>
     ) -> [String] {
         let managedLower = Set(managedNamespace.map { $0.lowercased() })
-        let desiredClean = FilingRule.normalizedTags(desiredManagedTags)
+        let desiredClean = FinderTagMirrorSettings.normalizedTags(desiredManagedTags)
         let desiredLower = Set(desiredClean.map { $0.lowercased() })
 
         // Preserve any existing color label attached to a desired tag (e.g. "ULB/Read\n4").

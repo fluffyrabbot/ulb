@@ -577,169 +577,6 @@ public struct NoOpEntityProvider: EntityProviding {
     public var isAvailable: Bool { false }
 }
 
-/// Gates on-demand link-rot auditing, explicit opt-in Wayback Machine lookup, and the
-/// Storage / Cloud-Readiness / Provenance hygiene console behind `v2` `.archiveHygiene`.
-public protocol ArchiveHealthAuditing: Sendable {
-    var isAvailable: Bool { get }
-    func cachedLinkHealth(for itemIDs: [ItemID]) -> [ItemID: LinkHealthRecord]
-    func allCachedLinkHealth() -> [LinkHealthRecord]
-    func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview
-    func auditLinks(
-        _ items: [Item],
-        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
-    ) async throws -> LinkAuditSummary
-    func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot?
-    func repairProvenance(for itemIDs: [ItemID], in store: ItemStore) async throws -> ProvenanceRepairReport
-    func shareDuplicateStorage(in store: ItemStore) async throws -> StorageSharingReport
-}
-
-extension ArchiveHealthAuditing {
-    public func cachedLinkHealth(for itemIDs: [ItemID]) -> [ItemID: LinkHealthRecord] { [:] }
-    public func allCachedLinkHealth() -> [LinkHealthRecord] { [] }
-    public func overview(for snapshot: StoreSnapshot, in store: ItemStore) -> ArchiveHealthOverview { .empty }
-    public func auditLinks(
-        _ items: [Item],
-        onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
-    ) async throws -> LinkAuditSummary {
-        throw ProCapabilityError.unconfigured
-    }
-    public func lookupWaybackSnapshot(for item: Item) async throws -> WaybackSnapshot? {
-        throw ProCapabilityError.unconfigured
-    }
-    public func repairProvenance(for itemIDs: [ItemID], in store: ItemStore) async throws -> ProvenanceRepairReport {
-        throw ProCapabilityError.unconfigured
-    }
-    public func shareDuplicateStorage(in store: ItemStore) async throws -> StorageSharingReport {
-        throw ProCapabilityError.unconfigured
-    }
-}
-
-public struct NoOpArchiveHealthAuditor: ArchiveHealthAuditing {
-    public init() {}
-    public var isAvailable: Bool { false }
-}
-
-/// Gates deterministic auto-filing rules (with mandatory dry-run preview and durable undo journal),
-/// opt-in macOS Finder tags (`kMDItemUserTags`) mirroring, local weekly/monthly sitting & taste digests,
-/// and the `Review -> Rediscover` resurfacing queue behind `v2` `.smartAutomation`.
-public protocol SmartAutomating: Sendable {
-    var isAvailable: Bool { get }
-
-    func filingRules() -> [FilingRule]
-    func saveFilingRules(_ rules: [FilingRule]) throws
-    func filingRuleJournal(limit: Int) -> [FilingRuleJournalEntry]
-
-    func previewFilingRules(
-        _ rules: [FilingRule],
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        enrichment: any EnrichmentReading,
-        entities: any EntityProviding
-    ) throws -> FilingRulePreview
-
-    func applyFilingRulePreview(
-        _ preview: FilingRulePreview,
-        in store: ItemStore
-    ) throws -> FilingRuleExecutionReport
-
-    func undoFilingRuleJournalEntry(
-        id: UUID,
-        in store: ItemStore
-    ) throws -> FilingRuleUndoReport
-
-    func finderTagMirrorSettings() -> FinderTagMirrorSettings
-    func saveFinderTagMirrorSettings(_ settings: FinderTagMirrorSettings) throws
-    func syncFinderTags(
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        settings: FinderTagMirrorSettings,
-        dryRun: Bool
-    ) throws -> FinderTagSyncReport
-
-    func generateDigest(
-        period: DigestPeriod,
-        snapshot: StoreSnapshot,
-        enrichment: any EnrichmentReading,
-        now: Date
-    ) throws -> ArchiveDigestReport
-
-    func rediscoverEntries(
-        snapshot: StoreSnapshot,
-        enrichment: any EnrichmentReading,
-        minimumAgeDays: Int,
-        limit: Int,
-        now: Date
-    ) throws -> [RediscoverEntry]
-}
-
-extension SmartAutomating {
-    public func filingRules() -> [FilingRule] { [] }
-    public func saveFilingRules(_ rules: [FilingRule]) throws { throw ProCapabilityError.unconfigured }
-    public func filingRuleJournal(limit: Int) -> [FilingRuleJournalEntry] { [] }
-
-    public func previewFilingRules(
-        _ rules: [FilingRule],
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        enrichment: any EnrichmentReading,
-        entities: any EntityProviding
-    ) throws -> FilingRulePreview {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func applyFilingRulePreview(
-        _ preview: FilingRulePreview,
-        in store: ItemStore
-    ) throws -> FilingRuleExecutionReport {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func undoFilingRuleJournalEntry(
-        id: UUID,
-        in store: ItemStore
-    ) throws -> FilingRuleUndoReport {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func finderTagMirrorSettings() -> FinderTagMirrorSettings { .disabled }
-    public func saveFinderTagMirrorSettings(_ settings: FinderTagMirrorSettings) throws {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func syncFinderTags(
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        settings: FinderTagMirrorSettings,
-        dryRun: Bool
-    ) throws -> FinderTagSyncReport {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func generateDigest(
-        period: DigestPeriod,
-        snapshot: StoreSnapshot,
-        enrichment: any EnrichmentReading,
-        now: Date
-    ) throws -> ArchiveDigestReport {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func rediscoverEntries(
-        snapshot: StoreSnapshot,
-        enrichment: any EnrichmentReading,
-        minimumAgeDays: Int,
-        limit: Int,
-        now: Date
-    ) throws -> [RediscoverEntry] {
-        throw ProCapabilityError.unconfigured
-    }
-}
-
-public struct NoOpSmartAutomator: SmartAutomating {
-    public init() {}
-    public var isAvailable: Bool { false }
-}
-
 /// Gates deny-by-default scoped MCP Context Packs (`mcp-policy.json`), per-client `0o600`
 /// bearer tokens for the warm `127.0.0.1` localhost MCP server, append-only local MCP audit logs,
 /// "Ask Your Archive" (`⌘K`) grounded local Q&A, and named Multi-Vault workspaces behind
@@ -849,9 +686,12 @@ public struct ProContext: Sendable {
     }
 }
 
-/// What a private build adds to the application and to its headless commands: the
-/// text it finds in items, semantic retrieval, durable link snapshots, smart searches,
-/// the index it keeps, its license, and Markdown export.
+/// What the open code asks of a private build: the text it finds in items, semantic
+/// retrieval, durable link snapshots, smart searches, the index it keeps, its license,
+/// Markdown export, entities, backlog backfill, and MCP context packs.
+/// A protocol belongs here only while open code calls it. A workflow only the private
+/// build has keeps its protocol and vocabulary there and is added to the application
+/// through `ApplicationAdditions`.
 /// It is given at the composition root (in `ApplicationAdditions`, to `runApplication(makeAdditions:)`); the open
 /// build gives none of them.
 public struct ProCapabilities: Sendable {
@@ -864,8 +704,6 @@ public struct ProCapabilities: Sendable {
     public var smartSearches: any SmartSearchProviding
     public var backlogRescue: any BacklogRescuing
     public var entities: any EntityProviding
-    public var archiveHealth: any ArchiveHealthAuditing
-    public var automation: any SmartAutomating
     public var contextPacks: any ContextPackProviding
 
     public static let openSource = ProCapabilities()
@@ -880,8 +718,6 @@ public struct ProCapabilities: Sendable {
         smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         entities: any EntityProviding = NoOpEntityProvider(),
-        archiveHealth: any ArchiveHealthAuditing = NoOpArchiveHealthAuditor(),
-        automation: any SmartAutomating = NoOpSmartAutomator(),
         contextPacks: any ContextPackProviding = NoOpContextPackProvider()
     ) {
         self.enrichment = enrichment
@@ -893,8 +729,6 @@ public struct ProCapabilities: Sendable {
         self.smartSearches = smartSearches
         self.backlogRescue = backlogRescue
         self.entities = entities
-        self.archiveHealth = archiveHealth
-        self.automation = automation
         self.contextPacks = contextPacks
     }
 }

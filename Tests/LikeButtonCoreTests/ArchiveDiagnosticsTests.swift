@@ -9,7 +9,7 @@ import Darwin
 import Glibc
 #endif
 
-@Suite struct ArchiveHealthTests {
+@Suite struct ArchiveDiagnosticsTests {
     private static func removeExtendedAttribute(_ name: String, from url: URL) throws {
         let platformName = ExtendedAttribute.platformName(name)
         #if canImport(Darwin)
@@ -221,14 +221,5 @@ import Glibc
         #expect(auditAfter.issues.isEmpty)
         #expect(auditAfter.healthyImageCount == 3)
         #expect(auditAfter.skippedDatalessCount == 1)
-    }
-
-    @Test func waybackSnapshotFormatsTimestampsCleanly() throws {
-        let snap = WaybackSnapshot(
-            originalURL: try #require(URL(string: "https://example.com/old")),
-            archiveURL: try #require(URL(string: "https://web.archive.org/web/20240615143022/https://example.com/old")),
-            timestamp: "20240615143022"
-        )
-        #expect(snap.formattedDate == "2024-06-15")
     }
 }
