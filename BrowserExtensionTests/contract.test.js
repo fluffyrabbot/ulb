@@ -43,6 +43,7 @@ import {
   RESCUE_LIST_KEYS_MESSAGE_TYPE,
   RESCUE_START_MESSAGE_TYPE,
   SAVE_KINDS,
+  SITE_CHECK_FINDINGS,
   countSeenBatchRequest,
   detectBacklogRescueTarget,
   externalReactionOutcomeTitle,
@@ -57,9 +58,11 @@ import {
   normalizeCaptureBarConfiguration,
   normalizeDiscordSaveEmoji,
   noteCopyRequest,
+  noteSiteCheckRequest,
   outcomeTitle,
   recordedSetting,
   recordingSwitches,
+  sitesNotFound,
   requestHostSettings,
   saveRequestForCandidate,
   saveRequestForMedia,
@@ -216,6 +219,7 @@ const requestCases = [
   }],
   [noteCopyRequest(tab, { time: 123, text: "Clipboard contents" }), { action: "note-copy", ...page, time: 123 }],
   [setNotingClipboardOriginRequest(true), { action: "set-noting-clipboard-origin", noting: true }],
+  [noteSiteCheckRequest("pinterest", "post"), { action: "note-site-check", site: "pinterest", found: "post" }],
 ].map(([actual, expected]) => ({ actual, expected: { version: 2, ...expected } }));
 
 const replyFixture = {
@@ -232,6 +236,7 @@ const replyFixture = {
     discordSaveEmoji: "e\u0301",
     discordIncludeDirectMessages: false,
     backlogRescueAvailable: false,
+    sitesNotFound: [],
   },
 };
 
@@ -346,6 +351,7 @@ nativeHostTest("every part of the state in the host's replies is read by the ext
   assert.equal(typeof state.revision, "string");
   assert.ok(recordedSetting(replies[0]));
   assert.ok(recordingSwitches(replies[0]));
+  assert.deepEqual(sitesNotFound(replies[0]), new Map());
   assert.deepEqual(normalizeCaptureBarConfiguration(state.captureBar), state.captureBar);
 });
 
@@ -378,6 +384,28 @@ nativeHostTest("the host records the external reactions the extension knows, eac
     swiftDeclarationBody(await swiftDeclaration(["Sources", "LikeButtonCore"], /\benum Site:\s*String\b/)),
   ).sort();
   assert.deepEqual(sites, [...new Set(EXTERNAL_REACTIONS.map((reaction) => reaction.siteIdentifier))].sort());
+});
+
+nativeHostTest("the host reads each check of a site the extension can send, and no other", async (askHost) => {
+  const sites = [...new Set(EXTERNAL_REACTIONS.map((reaction) => reaction.siteIdentifier))];
+  const requests = [
+    ...sites.flatMap((site) => SITE_CHECK_FINDINGS.map((found) => noteSiteCheckRequest(site, found))),
+    noteSiteCheckRequest("a-site-no-one-checks", "post"),
+    noteSiteCheckRequest("x", "a-finding-no-check-makes"),
+  ];
+  const { replies } = await askHost(requests);
+  const unreadable = "The check of the site could not be read.";
+  for (const [index, request] of requests.slice(0, -2).entries()) {
+    // Kept, or refused for the site having no reaction recorded: either way, read.
+    assert.notEqual(replies[index].error, unreadable, `${request.site} ${request.found}`);
+    assert.ok(Array.isArray(replies[index].state.sitesNotFound), `${request.site} ${request.found}`);
+  }
+  assert.deepEqual(replies.slice(-2).map((reply) => reply.error), [unreadable, unreadable]);
+
+  const findings = swiftRawCases(
+    swiftDeclarationBody(await swiftDeclaration(["Sources", "LikeButtonCore"], /\benum SiteCheckFinding:\s*String\b/)),
+  );
+  assert.deepEqual(findings, SITE_CHECK_FINDINGS, "the same findings, from least to most");
 });
 
 nativeHostTest("the host keeps as many characters of text as the extension sends", async (askHost) => {

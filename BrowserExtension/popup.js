@@ -31,6 +31,8 @@ import {
   setNotingClipboardOriginRequest,
   setRecordedRequest,
   setRecordingRequest,
+  siteNotFoundText,
+  sitesNotFound,
 } from "./protocol.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -199,6 +201,8 @@ async function makeCaptureBarControls(tabHost) {
 
 const recordingSwitch = document.getElementById("recording");
 const externalSwitches = new Map();
+/** Each checked site's note, shown when its checks have not found a control the record can use. */
+const siteNotFoundNotes = new Map();
 const unavailableElement = document.getElementById("external-unavailable");
 const SWITCH_NEEDS_APPLICATION = "The switches are the application's setting, so they work once the application is connected.";
 
@@ -215,6 +219,18 @@ function showRecorded(reply) {
   unavailableElement.hidden = reason === null;
   unavailableElement.textContent = reason ?? "";
   return Boolean(switches);
+}
+
+/** Shows which sites are not found, when the reply says; one that does not leaves them as they were. */
+function showSitesNotFound(reply) {
+  const sites = sitesNotFound(reply);
+  if (!sites) return false;
+  for (const [site, note] of siteNotFoundNotes) {
+    const notFound = sites.get(site);
+    note.hidden = !notFound;
+    note.textContent = notFound ? siteNotFoundText(notFound) : "";
+  }
+  return true;
 }
 
 let lastHostReply;
@@ -259,6 +275,7 @@ function applyHostReply(reply) {
   return {
     captureBar: showCaptureBar(reply),
     recorded: showRecorded(reply),
+    sitesNotFound: showSitesNotFound(reply),
     counting: showCounting(reply),
     clipboardOrigin: showClipboardOrigin(reply),
     backlogRescue: showBacklogRescue(reply),
@@ -289,8 +306,12 @@ async function makeExternalSwitches() {
       legend.textContent = `On ${reaction.site}`;
       gestures = document.createElement("div");
       gestures.className = "site-gestures";
-      group.append(legend, gestures);
+      const note = document.createElement("p");
+      note.className = "site-not-found";
+      note.hidden = true;
+      group.append(legend, gestures, note);
       switches.append(group);
+      siteNotFoundNotes.set(reaction.siteIdentifier, note);
       sites.set(reaction.site, gestures);
     }
     const label = document.createElement("label");

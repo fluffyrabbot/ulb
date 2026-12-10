@@ -272,6 +272,18 @@ h2 {
   white-space: nowrap;
 }
 
+#external-switches .site-not-found {
+  grid-column: 1 / -1;
+  margin: 2px 0 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, #d97706 45%, transparent);
+  background: color-mix(in srgb, #d97706 14%, transparent);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 #capture-bar-note,
 #external-unavailable,
 #external-note,

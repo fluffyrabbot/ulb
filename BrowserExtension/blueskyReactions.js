@@ -153,8 +153,8 @@
 
   globalThis.watchExternalReactions({
     identifier: "bluesky",
+    postSelector: POST,
     posts: {
-      selector: POST,
       addressOf: (post) => postAddress(pathOfPost(post)),
       identityAttributes: ["href", "data-testid"],
     },

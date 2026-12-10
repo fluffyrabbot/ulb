@@ -109,6 +109,7 @@ async function standIn({ counting = true, recorded = [] } = {}) {
           globalThis.listed += 1;
           return { ok: true, reactions: [], ...common };
         }
+        if (request.action === "note-site-check") return { ok: true, ...common };
         globalThis.requests.push(request);
         if (request.action === "count-seen" && !counting) return { ok: false, error: "The count is off.", ...common };
         return { ok: true, saved: "link", ...common };

@@ -70,6 +70,17 @@ async function reactionFixture({ url = "https://example.org/feed", settings = {}
     visibilityState: "visible",
     addEventListener() {},
     removeEventListener() {},
+    querySelectorAll(selector) {
+      const found = [];
+      const visit = (node) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) found.push(child);
+          visit(child);
+        }
+      };
+      visit(this.documentElement);
+      return found;
+    },
     createTreeWalker(root) {
       // The fixture uses a flat iterator over the tree the browser would traverse.
       function* descendants(node) {
@@ -103,7 +114,11 @@ async function reactionFixture({ url = "https://example.org/feed", settings = {}
     },
     chrome: {
       storage: { local: { get: async () => settings }, onChanged: { addListener() {}, removeListener() {} } },
-      runtime: { id: "extension", sendMessage: async (message) => messages.push(message) },
+      runtime: {
+        id: "extension",
+        getManifest: () => ({ version: "9.9.9" }),
+        sendMessage: async (message) => messages.push(message),
+      },
     },
     MutationObserver: class {
       constructor(callback) {
@@ -202,6 +217,10 @@ for (const site of ["x", "bluesky"]) {
       else control.attributes["aria-label"] = "Unlike";
       advance(1000);
       assert.equal(snapshots, Number(recording));
+      // A control that changed over as it was clicked is found, and the page's checks end;
+      // a site with nothing recorded is not checked.
+      assert.deepEqual(messages.filter((message) => message.type === "site-check").map((message) => message.found),
+        recording ? ["control"] : []);
       const type = recording ? "external-reaction" : "reaction-counted";
       const recorded = messages.filter((message) => message.type === type);
       assert.equal(recorded.length, 1);
@@ -224,13 +243,145 @@ for (const site of ["x", "bluesky"]) {
   }
 }
 
+/**
+ * A site of the test's own, whose posts are `article`s with a like control in each, a
+ * `button` saying whether the like is given in `aria-pressed`, for checks of its pages.
+ */
+async function checkFixture({ recorded = true, isCheckedPage } = {}) {
+  const fixture = await reactionFixture({ settings: { externalReactions: { "example-like": recorded } } });
+  const { context, Element, messages } = fixture;
+  const navigation = new Map();
+  context.navigation = {
+    addEventListener: (name, listener) => navigation.set(name, listener),
+    removeEventListener: (name) => navigation.delete(name),
+  };
+  context.watchExternalReactions({
+    identifier: "example",
+    postSelector: "article",
+    gestures: [{
+      externalReaction: "example-like",
+      isControl: (element) => element.localName === "button",
+      controlIn: (post) => post.children.find((child) => child.localName === "button") ?? null,
+      isGiven: (control) => ({ true: true, false: false })[control.getAttribute("aria-pressed")] ?? null,
+    }],
+    subjectIdentityOf: (control) => ({ scope: control.closest("article"), address: control.closest("article")?.getAttribute("data-permalink") }),
+    subjectOf: () => null,
+    isCheckedPage,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  let posts = 0;
+  return {
+    ...fixture,
+    /** What the checks reported, in order. */
+    checks: () => messages.filter((message) => message.type === "site-check").map((message) => message.found),
+    /** Adds a post, with a control whose `aria-pressed` is `pressed` (none when null), or no control at all. */
+    post({ control = true, pressed = "false" } = {}) {
+      const post = new Element("article", { "data-permalink": `https://example.org/post/${++posts}` });
+      if (control) post.append(new Element("button", pressed === null ? {} : { "aria-pressed": pressed }));
+      fixture.document.documentElement.append(post);
+      return post;
+    },
+    navigate(address) {
+      context.location = new URL(address);
+      navigation.get("navigatesuccess")?.({});
+    },
+  };
+}
+
+test("a page whose post has a control that reads as a click reads it is reported at its first check, and once", async () => {
+  const { advance, checks, messages, post } = await checkFixture();
+  post({ control: false });
+  post();
+  advance(2_999);
+  assert.deepEqual(checks(), []);
+  advance(1);
+  assert.deepEqual(checks(), ["control"]);
+  assert.deepEqual({ ...messages.find((message) => message.type === "site-check") },
+    { type: "site-check", site: "example", found: "control", version: "9.9.9" }, "the site and the finding alone");
+  advance(120_000);
+  assert.deepEqual(checks(), ["control"]);
+});
+
+for (const [name, layout, finding] of [
+  ["posts whose controls cannot be read", (post) => { post({ pressed: null }); post({ control: false }); }, "post"],
+  ["a page with no posts", () => {}, "nothing"],
+]) {
+  test(`${name} is reported once the page's checks are over`, async () => {
+    const { advance, checks, post } = await checkFixture();
+    layout(post);
+    advance(29_999);
+    assert.deepEqual(checks(), []);
+    advance(1);
+    assert.deepEqual(checks(), [finding]);
+    advance(120_000);
+    assert.deepEqual(checks(), [finding]);
+  });
+}
+
+test("a post that is not shown is not looked at, and a page the site does not check reports nothing", async () => {
+  const hidden = await checkFixture();
+  hidden.post({ control: false }).checkVisibility = () => false;
+  hidden.advance(30_000);
+  assert.deepEqual(hidden.checks(), ["nothing"], "a hidden post is no post");
+
+  const unchecked = await checkFixture({ isCheckedPage: () => unchecked.context.location.pathname.startsWith("/post/") });
+  unchecked.post({ control: false });
+  unchecked.advance(30_000);
+  assert.deepEqual(unchecked.checks(), []);
+  unchecked.navigate("https://example.org/post/1");
+  unchecked.advance(30_000);
+  assert.deepEqual(unchecked.checks(), ["post"]);
+});
+
+test("a site none of whose reactions is recorded is not checked", async () => {
+  const { advance, checks, post } = await checkFixture({ recorded: false });
+  post();
+  advance(120_000);
+  assert.deepEqual(checks(), []);
+});
+
+test("a post the pointer rests on is checked, for a site that draws a post's controls only then", async () => {
+  const { advance, checks, listeners, post, Element } = await checkFixture();
+  const pin = post({ control: false });
+  // The picture is a post of its own, within the pin, whose controls are drawn beside it.
+  const picture = new Element("article");
+  pin.append(picture);
+  advance(5_000);
+  const control = new Element("button", { "aria-pressed": "false" });
+  pin.append(control);
+  listeners.get("pointerover")({ isTrusted: false, composedPath: () => [picture, pin] });
+  advance(1_000);
+  assert.deepEqual(checks(), [], "a pointer the page moved is not the person's");
+  listeners.get("pointerover")({ isTrusted: true, composedPath: () => [picture, pin] });
+  advance(599);
+  assert.deepEqual(checks(), []);
+  advance(1);
+  assert.deepEqual(checks(), ["control"]);
+  advance(120_000);
+  assert.deepEqual(checks(), ["control"], "nothing less is reported of the page once a control is found");
+});
+
+test("a page the site shows in place of another is checked anew, and what the other's checks found is reported on leaving it", async () => {
+  const { advance, checks, navigate, post } = await checkFixture();
+  const first = post({ control: false });
+  advance(10_000);
+  first.isConnected = false;
+  navigate("https://example.org/feed/2");
+  assert.deepEqual(checks(), ["post"]);
+  post();
+  advance(2_999);
+  assert.deepEqual(checks(), ["post"]);
+  advance(1);
+  assert.deepEqual(checks(), ["post", "control"]);
+});
+
 async function seenFixture() {
   const fixture = await reactionFixture({ settings: { countsPostsSeen: true } });
   fixture.context.watchExternalReactions({
     identifier: "example",
     gestures: [],
+    postSelector: "article",
     posts: {
-      selector: "article",
       addressOf: (post) => post.getAttribute("data-permalink"),
       identityAttributes: ["data-permalink"],
     },

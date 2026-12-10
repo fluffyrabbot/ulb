@@ -337,8 +337,8 @@
   globalThis.watchExternalReactions({
     identifier: "reddit",
     // A post is counted where it is listed, in either layout, by the address its reactions are given to.
+    postSelector: POST,
     posts: {
-      selector: POST,
       addressOf: postAddress,
       identityAttributes: ["permalink", "data-permalink"],
     },

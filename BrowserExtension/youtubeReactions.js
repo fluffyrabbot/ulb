@@ -73,6 +73,10 @@
   };
 
   globalThis.watchExternalReactions({
+    identifier: "youtube",
+    postSelector: POST,
+    // The home page's player, which previews videos, has no like control of its own.
+    isCheckedPage: () => videoIdentifier() !== null,
     gestures,
     subjectIdentityOf: (control) => ({ address: videoAddress(control) }),
     subjectOf: (control) => extractPost(control),

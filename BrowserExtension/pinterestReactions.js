@@ -151,6 +151,8 @@
   };
 
   globalThis.watchExternalReactions({
+    identifier: "pinterest",
+    postSelector: POST,
     // The control changes over once Pinterest has answered.
     settleDelay: 2000,
     gestures,

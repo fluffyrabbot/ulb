@@ -97,6 +97,8 @@
   };
 
   globalThis.watchExternalReactions({
+    identifier: "github",
+    postSelector: POST,
     // The page changes the control over once GitHub has answered.
     settleDelay: 2000,
     gestures,

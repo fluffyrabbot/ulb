@@ -166,8 +166,8 @@
   globalThis.watchExternalReactions({
     identifier: "x",
     // Each post in a list, and the one a post's page is of, is an `article`.
+    postSelector: POST,
     posts: {
-      selector: POST,
       addressOf: (post) => postAddress(pathOfPost(post)),
       identityAttributes: ["href"],
     },

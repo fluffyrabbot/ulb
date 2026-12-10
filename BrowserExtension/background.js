@@ -43,6 +43,7 @@ import {
   RETRY_ALARM_NAME,
   RETRY_MENU_ID,
   RETRY_PERIOD_IN_MINUTES,
+  SITE_CHECK_MESSAGE_TYPE,
   bundledSiteMatches,
   captureBarScript,
   externalReaction,
@@ -65,6 +66,7 @@ import {
   normalizeDiscordSaveEmoji,
   normalizeHost,
   noteCopyRequest,
+  noteSiteCheckRequest,
   outcomeTitle,
   pageCopyScript,
   pageNotReadableReply,
@@ -543,6 +545,30 @@ async function reportPageCopy(message, tab) {
   if (!reply.ok && !reply.notConnected && !reply.outcomeUnknown) await listReactionsIfChanged();
 }
 
+// MARK: Checks of sites' pages
+
+/** Session storage key holding the day and which checks were passed to the application that day. */
+const SITE_CHECKS_SENT_KEY = "siteChecksSent";
+const runSiteCheckStep = createSerialQueue();
+
+/**
+ * Passes the application what a check of a site's page found, once a day for each site
+ * and finding: it keeps days, so another of the same day would say nothing more. Once a
+ * control was found on a site that day, nothing less found there is passed on.
+ */
+function noteSiteCheck(message) {
+  return runSiteCheckStep(async () => {
+    const day = dayOf(new Date());
+    const stored = (await api.storage.session.get(SITE_CHECKS_SENT_KEY))[SITE_CHECKS_SENT_KEY];
+    const sent = stored?.day === day && Array.isArray(stored.sent) ? stored.sent : [];
+    const key = `${message.site}:${message.found}`;
+    if (sent.includes(key) || sent.includes(`${message.site}:control`)) return;
+    const reply = await sendToHost(api, noteSiteCheckRequest(message.site, message.found));
+    if (!reply.ok) return;
+    await api.storage.session.set({ [SITE_CHECKS_SENT_KEY]: { day, sent: [...sent, key] } });
+  });
+}
+
 // MARK: Daily post counts
 
 const runCountStep = createSerialQueue();
@@ -807,6 +833,13 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === REACTION_COUNTED_MESSAGE_TYPE) {
     noteCounted(sender.tab, (state, day) => noteReaction(state, day, message.externalReaction, message.address, message.given === true)).then(
+      () => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
+  }
+  if (message?.type === SITE_CHECK_MESSAGE_TYPE) {
+    noteSiteCheck(message).then(
       () => sendResponse({ ok: true }),
       () => sendResponse({ ok: false }),
     );

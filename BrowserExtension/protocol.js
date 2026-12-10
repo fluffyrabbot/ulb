@@ -170,6 +170,8 @@ export const {
   CLIPBOARD_ORIGIN_SETTING_KEY,
   RESCUE_LIST_KEYS_MESSAGE_TYPE,
   RESCUE_START_MESSAGE_TYPE,
+  SITE_CHECK_FINDINGS,
+  SITE_CHECK_MESSAGE_TYPE,
   availabilityForTargets,
   bundledSiteMatches,
   canonicalCaptureTargets,
@@ -458,6 +460,30 @@ export function recordingSwitches(reply) {
   };
 }
 
+/**
+ * The sites a reply says are not found, as a map from each site's identifier to
+ * `{ since, postsFound }`; null when the reply does not say, as a reply to anything but
+ * `list-reactions` and `note-site-check` does not.
+ */
+export function sitesNotFound(reply) {
+  const list = reply?.state?.sitesNotFound;
+  if (!Array.isArray(list)) return null;
+  const sites = new Map();
+  for (const entry of list.slice(0, EXTERNAL_REACTIONS.length)) {
+    if (!EXTERNAL_REACTIONS.some((each) => each.siteIdentifier === entry?.site) ||
+        typeof entry.since !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.since) || typeof entry.postsFound !== "boolean") continue;
+    sites.set(entry.site, { since: entry.since, postsFound: entry.postsFound });
+  }
+  return sites;
+}
+
+/** What a site's switches say when its checks have not found a control the record can use. */
+export function siteNotFoundText({ since, postsFound }, locale = undefined) {
+  const [year, month, day] = since.split("-").map(Number);
+  const date = new Date(year, month - 1, day).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${postsFound ? "Buttons" : "Posts"} not found since ${date}. The site may have changed, so reactions given there may not be recorded.`;
+}
+
 export function setRecordedRequest(identifier, recorded) {
   return { version: PROTOCOL_VERSION, action: "set-external-reaction-recorded", externalReaction: identifier, recorded };
 }
@@ -487,6 +513,14 @@ export function countSeenBatchRequest(entries) {
       given: Object.fromEntries(Object.entries(given).filter(([, change]) => change !== 0)),
     })),
   };
+}
+
+/**
+ * Reports what a check of a site's page found, one of `SITE_CHECK_FINDINGS`. The
+ * application keeps it under the day it is on; nothing of the page goes with it.
+ */
+export function noteSiteCheckRequest(site, found) {
+  return { version: PROTOCOL_VERSION, action: "note-site-check", site, found };
 }
 
 export const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
@@ -568,13 +602,18 @@ const messageFields = {
   [PAGE_COPY_MESSAGE_TYPE]: ["time"],
   [POSTS_SEEN_MESSAGE_TYPE]: ["site", "addresses"],
   [REACTION_COUNTED_MESSAGE_TYPE]: ["externalReaction", "given", "address"],
+  [SITE_CHECK_MESSAGE_TYPE]: ["site", "found", "version"],
   [RECORDED_CHECK_MESSAGE_TYPE]: [],
   [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE]: ["version"],
   [CAPTURE_BAR_SAVE_MESSAGE_TYPE]: ["candidate", "reaction", "version"],
   [CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE]: ["host", "version"],
 };
 
-const VERSIONED_MESSAGE_TYPES = [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE, CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE];
+// A check made by a page's script of another version is of that version's reading of
+// the site, not this one's, so it is not passed on.
+const VERSIONED_MESSAGE_TYPES = [
+  CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE, CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE, SITE_CHECK_MESSAGE_TYPE,
+];
 
 /** The answer to a page whose scripts were loaded with another version of the extension. */
 export const ANOTHER_VERSION_REPLY = {
@@ -584,7 +623,8 @@ export const ANOTHER_VERSION_REPLY = {
 
 /**
  * Whether a message from a page's script comes from another version of the extension:
- * a type this version does not know, or a capture bar message that names another version.
+ * a type this version does not know, or a capture bar message or site check that names
+ * another version.
  * Only messages from this extension's own scripts reach this check.
  */
 export function isFromAnotherVersion(message, runtime) {
@@ -670,6 +710,12 @@ export function validInternalMessage(message, sender, runtime) {
     }
     case PAGE_COPY_MESSAGE_TYPE:
       return Number.isSafeInteger(message.time) && message.time > 0;
+    case SITE_CHECK_MESSAGE_TYPE: {
+      if (!EXTERNAL_REACTIONS.some((each) => each.siteIdentifier === message.site) || !SITE_CHECK_FINDINGS.includes(message.found)) {
+        return false;
+      }
+      return siteAddressMatcher(runtime, message.site)(tab.url);
+    }
     case POSTS_SEEN_MESSAGE_TYPE: {
       if (!EXTERNAL_REACTIONS.some(each => each.siteIdentifier === message.site)) return false;
       const matches = siteAddressMatcher(runtime, message.site);

@@ -37,6 +37,7 @@ const IDEMPOTENT_ACTIONS = new Set([
   "set-noting-clipboard-origin",
   "record-external-reaction",
   "withdraw-external-reaction",
+  "note-site-check",
 ]);
 
 const HOST_ACTIONS = new Set([...IDEMPOTENT_ACTIONS, "save", "count-seen", "note-copy"]);

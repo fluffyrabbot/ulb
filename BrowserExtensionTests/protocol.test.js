@@ -9,6 +9,10 @@ import {
   validInternalMessage,
   isFromAnotherVersion,
   ANOTHER_VERSION_REPLY,
+  SITE_CHECK_FINDINGS,
+  SITE_CHECK_MESSAGE_TYPE,
+  siteNotFoundText,
+  sitesNotFound,
   CAPTURE_BAR_DEFAULTS,
   CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
   CAPTURE_BAR_SAVE_MESSAGE_TYPE,
@@ -720,7 +724,7 @@ test("only the popup and welcome page can ask the worker for host settings", () 
 
 test("messages from page scripts of another extension version are told apart", () => {
   const runtime = { getManifest: () => ({ version: "0.2.0" }) };
-  for (const type of ["capture-bar-reactions", "capture-bar-save", "capture-bar-hide-host"]) {
+  for (const type of ["capture-bar-reactions", "capture-bar-save", "capture-bar-hide-host", "site-check"]) {
     assert.equal(isFromAnotherVersion({ type, version: "0.2.0" }, runtime), false, type);
     assert.equal(isFromAnotherVersion({ type, version: "0.1.0" }, runtime), true, type);
     assert.equal(isFromAnotherVersion({ type }, runtime), true, type);
@@ -779,6 +783,38 @@ test("count and reaction messages must name a site matching both tab and subject
   assert.equal(validInternalMessage(message, sender, runtime), true);
   assert.equal(validInternalMessage({ ...message, site: "github" }, sender, runtime), false);
   assert.equal(validInternalMessage({ ...message, addresses: ["https://x.com.example.org/"] }, sender, runtime), false);
+});
+
+test("a check of a site's page names that site, a finding, and its version, and nothing of the page", async () => {
+  const manifest = await readManifest();
+  const runtime = { id: "extension", getManifest: () => manifest };
+  const sender = { id: runtime.id, tab: { url: "https://www.pinterest.com/pin/804103708517843932/" } };
+  const message = { type: SITE_CHECK_MESSAGE_TYPE, site: "pinterest", found: "post", version: manifest.version };
+  for (const found of SITE_CHECK_FINDINGS) {
+    assert.equal(validInternalMessage({ ...message, found }, sender, runtime), true, found);
+  }
+  assert.equal(validInternalMessage({ ...message, site: "x" }, sender, runtime), false, "another site than the tab's");
+  assert.equal(validInternalMessage({ ...message, site: "example" }, sender, runtime), false, "a site no reaction is given on");
+  assert.equal(validInternalMessage({ ...message, found: "everything" }, sender, runtime), false, "a finding no check makes");
+  assert.equal(validInternalMessage({ ...message, address: sender.tab.url }, sender, runtime), false, "an address of the page");
+  assert.equal(validInternalMessage({ ...message, version: undefined }, sender, runtime), false, "no version");
+  assert.equal(validInternalMessage(message, { ...sender, frameId: 2 }, runtime), false, "a frame within the page");
+});
+
+test("a reply's sites not found are read for the sites the extension knows, and said as the application says them", () => {
+  assert.equal(sitesNotFound({ ok: true, state: {} }), null, "a reply that does not say leaves the notes as they were");
+  const read = sitesNotFound({ ok: true, state: { sitesNotFound: [
+    { site: "pinterest", since: "2026-12-08", postsFound: true },
+    { site: "youtube", since: "2026-12-01", postsFound: false },
+    { site: "mastodon", since: "2026-12-01", postsFound: false },
+    { site: "x", since: "8 December", postsFound: true },
+    { site: "reddit", since: "2026-12-01" },
+  ] } });
+  assert.deepEqual([...read.keys()], ["pinterest", "youtube"]);
+  assert.equal(siteNotFoundText(read.get("pinterest"), "en-GB"),
+    "Buttons not found since 8 Dec. The site may have changed, so reactions given there may not be recorded.");
+  assert.equal(siteNotFoundText(read.get("youtube"), "en-US"),
+    "Posts not found since Dec 1. The site may have changed, so reactions given there may not be recorded.");
 });
 
 test("checkout and hash-routed payment URLs are rejected at save and internal message boundaries", async () => {

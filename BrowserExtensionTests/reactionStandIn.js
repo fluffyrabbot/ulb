@@ -18,7 +18,7 @@ export const EVERY_EXTERNAL_REACTION = EXTERNAL_REACTIONS.map((each) => each.ide
 
 /**
  * Replaces the application, in a service worker, with a stand-in that keeps every
- * request but those for its reactions. `recorded` is what its setting has it record:
+ * request but those for its reactions, and keeps the checks of sites apart. `recorded` is what its setting has it record:
  * everything (of `everything`), nothing, or the external reactions listed. Its replies
  * say how the setting stands, as the application's do, and it refuses a reaction it
  * does not record. `heard` is what the browser last heard of the setting, which is
@@ -49,7 +49,9 @@ export async function standIn(
       discordIncludeDirectMessages,
     }) => {
       await chrome.alarms.clear(retryAlarm);
+      await chrome.storage.session.remove("siteChecksSent");
       globalThis.requests = [];
+      globalThis.siteChecks = [];
       globalThis.listed ??= 0;
       globalThis.universalLikeButtonTestHostHandler = async (request) => {
         const common = {
@@ -67,6 +69,10 @@ export async function standIn(
         if (request.action === "list-reactions") {
           globalThis.listed += 1;
           return { ok: true, reactions: [{ id: "heart", title: "Love", emoji: "❤️" }], ...common };
+        }
+        if (request.action === "note-site-check") {
+          globalThis.siteChecks.push(request);
+          return { ok: true, ...common, state: { ...common.state, sitesNotFound: [] } };
         }
         globalThis.requests.push(request);
         if (!recorded.includes(request.externalReaction)) {
@@ -107,6 +113,10 @@ export const heardOf = (worker, identifier) =>
 
 /** The requests the stand-in was sent, but those for its reactions. */
 export const requestsTo = (worker) => worker.evaluate(() => globalThis.requests);
+
+/** The checks of sites the stand-in was sent, as `[site, found]`. */
+export const siteChecksTo = (worker) =>
+  worker.evaluate(() => globalThis.siteChecks.map((request) => [request.site, request.found]));
 
 /** How many times the stand-in was asked for its reactions, which is how a page asks what is recorded. */
 export const timesListed = (worker) => worker.evaluate(() => globalThis.listed ?? 0);

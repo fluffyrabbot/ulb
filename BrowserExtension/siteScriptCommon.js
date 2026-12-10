@@ -28,6 +28,9 @@
   const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
   const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
   const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
+  const SITE_CHECK_MESSAGE_TYPE = "site-check";
+  /** What a check of a site's page may find, from least to most (see `SiteCheckFinding`). */
+  const SITE_CHECK_FINDINGS = Object.freeze(["nothing", "post", "control"]);
   const DISCORD_SAVE_EMOJI_SETTING_KEY = "discordSaveEmoji";
   const DISCORD_INCLUDE_DMS_SETTING_KEY = "discordIncludeDirectMessages";
   const DEFAULT_DISCORD_SAVE_EMOJI = "🔖";
@@ -566,6 +569,8 @@
     POSTS_SEEN_SETTING_KEY,
     POSTS_SEEN_MESSAGE_TYPE,
     REACTION_COUNTED_MESSAGE_TYPE,
+    SITE_CHECK_MESSAGE_TYPE,
+    SITE_CHECK_FINDINGS,
     DISCORD_SAVE_EMOJI_SETTING_KEY,
     DISCORD_INCLUDE_DMS_SETTING_KEY,
     DEFAULT_DISCORD_SAVE_EMOJI,

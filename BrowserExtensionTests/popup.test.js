@@ -63,6 +63,7 @@ async function openPopup(
     noting = false,
     readsEverySite = false,
     grantsEverySite = true,
+    sitesNotFound = null,
   },
 ) {
   const initialCaptureBar = {
@@ -89,6 +90,7 @@ async function openPopup(
       everyExternalReaction,
       readsEverySite,
       grantsEverySite,
+      sitesNotFound,
     }) => {
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
@@ -165,7 +167,10 @@ async function openPopup(
           reply = setReply ?? { ok: true };
           if (reply.ok) window.setting.recording = request.recorded;
         }
-        return withSetting(reply);
+        const answered = withSetting(reply);
+        // As the application's, only a reply with the reactions says which sites are not found.
+        if (request.action === "list-reactions" && sitesNotFound) answered.state.sitesNotFound = sitesNotFound;
+        return answered;
       };
       window.chrome = {
         tabs: { query: async () => [tab] },
@@ -239,6 +244,7 @@ async function openPopup(
       everyExternalReaction,
       readsEverySite,
       grantsEverySite,
+      sitesNotFound,
     },
   );
   await page.goto(`${server.origin}/popup.html`);
@@ -656,6 +662,34 @@ for (const width of widths) {
           assert.ok(row.labels[1].x > row.labels[0].x, "second gesture sits right of first gesture");
         }
       }
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`a site whose checks keep finding less than a working control says so under its switches (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      readsEverySite: true,
+      sitesNotFound: [
+        { site: "pinterest", since: "2026-12-08", postsFound: true },
+        { site: "github", since: "2026-12-01", postsFound: false },
+      ],
+    });
+    const noteOf = (site) => page.getByRole("group", { name: `On ${site}`, exact: true }).locator(".site-not-found");
+    const changed = "The site may have changed, so reactions given there may not be recorded.";
+    try {
+      await page.getByRole("button", { name: "Funny" }).waitFor();
+      await noteOf("Pinterest").waitFor();
+      assert.equal(await noteOf("Pinterest").innerText(), `Buttons not found since Dec 8. ${changed}`);
+      assert.equal(await noteOf("GitHub").innerText(), `Posts not found since Dec 1. ${changed}`);
+      for (const site of ["X", "YouTube", "Reddit", "Bluesky", "Discord"]) assert.equal(await noteOf(site).isVisible(), false, site);
+      await assertFitsWidth(page, width);
+
+      // A reply that does not say leaves the notes as they were.
+      await page.getByRole("group", { name: "On Pinterest", exact: true }).getByRole("checkbox", { name: "Saves" }).uncheck();
+      await page.waitForFunction(() => window.setting.excluded.includes("pinterest-save"));
+      assert.equal(await noteOf("Pinterest").isVisible(), true);
     } finally {
       await page.close();
     }

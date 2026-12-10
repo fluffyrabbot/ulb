@@ -11,7 +11,7 @@ import path from "node:path";
 import test, { after, before } from "node:test";
 
 import { CAPTURE_BAR_SCRIPTS, EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
-import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle, standIn } from "./reactionStandIn.js";
+import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle, siteChecksTo, standIn } from "./reactionStandIn.js";
 import {
   chromiumExecutable,
   extensionDirectory,
@@ -1301,6 +1301,27 @@ test("with a site's record turned off its reactions are not reported, and the ot
     await reddit.close();
     await currentReddit.close();
     await github.close();
+  }
+});
+
+test("a page of a site whose reactions are recorded is checked, and what was found reaches the application once a day", { skip }, async () => {
+  await standIn(worker, { recorded: ["youtube-like", "pinterest-save"] });
+  const checked = (count) => waitFor(async () => (await siteChecksTo(worker)).length === count, `${count} checks to reach the application`);
+  const pages = [];
+  try {
+    pages.push(await open(`https://www.youtube.com/watch?v=${VIDEO}`));
+    await checked(1);
+    // A second page of the site the same day finds what the first did, which is no news.
+    pages.push(await open(`https://www.youtube.com/shorts/${VIDEO}`));
+    pages.push(await open(`https://www.pinterest.com/pin/${PIN}/`));
+    await checked(2);
+    // A site with no reaction recorded is not checked.
+    pages.push(await open("https://github.com/octocat/Hello-World"));
+    await settle(3500);
+    assert.deepEqual(await siteChecksTo(worker), [["youtube", "control"], ["pinterest", "control"]]);
+    assert.deepEqual(await requests(), [], "a check is not a reaction");
+  } finally {
+    for (const page of pages) await page.close();
   }
 });
 

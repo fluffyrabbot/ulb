@@ -23,7 +23,13 @@
 // be told, nothing is reported. It never runs in a private window.
 //
 // When a site changes its pages, reactions go unnoticed there until its script is
-// brought up to date; nothing false is recorded meanwhile.
+// brought up to date; nothing false is recorded meanwhile. So that this shows, while a
+// reaction given on the site is recorded, the page is checked: a few times after it
+// opens or the site shows another page in it, and on the post the pointer rests on, for
+// a site that draws a post's controls only then. A check looks for posts, and in them
+// for a control read as a click on it is read. The service worker passes the
+// application what the checks of a page found, the site and the finding alone, and the
+// application shows a site whose checks keep finding less than a working control.
 //
 // Apart from the record, and only once the person has turned it on in the application,
 // it counts the posts they see on a site whose script says what a post is, for the
@@ -46,6 +52,9 @@
     REACTION_COUNTED_MESSAGE_TYPE,
     MAXIMUM_SEEN_ADDRESSES,
     MAXIMUM_COPY_COUNT,
+    SITE_CHECK_MESSAGE_TYPE,
+    SITE_CHECK_FINDINGS,
+    EXTENSION_VERSION,
     collapsed,
     shortened,
   } = globalThis.universalLikeButtonCommon;
@@ -65,6 +74,13 @@
   const MAXIMUM_COUNTED_ADDRESSES = 5000;
   /** Maximum DOM nodes examined in one idle or animation-frame callback. */
   const SEEN_MUTATION_NODE_BUDGET = 256;
+
+  /** When a page is checked, in milliseconds after it is shown, or after the site shows another page in it. */
+  const CHECK_DELAYS = [3_000, 10_000, 30_000];
+  /** How long the pointer rests on a post before that post is checked, in milliseconds. */
+  const POINTED_CHECK_DELAY = 600;
+  /** Most posts looked at in one check of a page. */
+  const MAXIMUM_CHECKED_POSTS = 24;
 
   /**
    * The words an element shows, as its text and line breaks say them, with an emoji a
@@ -125,11 +141,14 @@
    * - `subjectIdentityOf(control)`: the same address and optional scope, without extracting payload.
    * - `keyScope()`: the thing the keyboard is on, for a site with keys.
    * - `settleDelay`: how long the site takes to change a control over, if longer than most.
-   * - `identifier`: the application's name for the site, as a count names it.
-   * - `posts`, for a site whose posts are counted when seen: `selector`, which matches
-   *   each post's element in the page's own tree, and `addressOf(post)`, the post's own
-   *   address in full, the one its reactions are given to, or null, and optional
-   *   `identityAttributes` naming the attributes the site uses to recycle a post.
+   * - `identifier`: the application's name for the site, as a count and a check name it.
+   * - `postSelector`: what matches each post's element in the page's own tree, which
+   *   holds the post's controls, or is one, as a gesture's `controlIn` finds them.
+   * - `isCheckedPage()`, optional: whether the page shown now is one whose posts have
+   *   controls the record can use, for a site that matches posts elsewhere too.
+   * - `posts`, for a site whose posts are counted when seen: `addressOf(post)`, the
+   *   post's own address in full, the one its reactions are given to, or null, and
+   *   optional `identityAttributes` naming the attributes the site uses to recycle a post.
    */
   function watchExternalReactions(site) {
     if (api.extension?.inIncognitoContext) return;
@@ -150,10 +169,12 @@
       recorded = new Set(
         site.gestures.map((gesture) => gesture.externalReaction).filter((identifier) => setting?.[identifier] === true),
       );
+      if (recorded.size > 0 && !disposed) pageChecks.start();
+      else pageChecks.stop();
     }
 
     function readCounting(stored) {
-      counting = stored === true && Boolean(site.identifier) && site.supportsSeenCounting !== false;
+      counting = stored === true && Boolean(site.identifier) && Boolean(site.posts) && site.supportsSeenCounting !== false;
       if (counting && !disposed) seenCounter.start();
       else seenCounter.stop();
     }
@@ -190,6 +211,7 @@
       if (onClick) window.removeEventListener("click", onClick, { capture: true });
       if (onKeyDown) window.removeEventListener("keydown", onKeyDown, { capture: true });
       seenCounter.dispose();
+      pageChecks.dispose();
       if (globalThis.universalLikeButtonReactionWatcher === handle) delete globalThis.universalLikeButtonReactionWatcher;
     }
 
@@ -202,6 +224,7 @@
     }
 
     const seenCounter = countsPostsSeen(site, report, ensureLive);
+    const pageChecks = checksPages(site, report, ensureLive, findingIn);
 
     onStorageChanged = (changes, area) => {
       if (!ensureLive() || area !== "local") return;
@@ -269,6 +292,23 @@
     }
 
     /**
+     * What a check finds in `post`: `control` when a recorded gesture's control is in it
+     * and reads as a click on it is read (the control is known as one, whether its
+     * reaction is given can be told, and what it is given to has an address), else `post`.
+     */
+    function findingIn(post) {
+      for (const gesture of site.gestures) {
+        if (!isRecorded(gesture)) continue;
+        const control = read(() => gesture.controlIn?.(post));
+        if (!(control instanceof Element) || read(() => gesture.isControl(control)) !== true) continue;
+        if (read(() => gesture.isGiven(control)) === null) continue;
+        if (!read(() => site.subjectIdentityOf(control, gesture))?.address) continue;
+        return "control";
+      }
+      return "post";
+    }
+
+    /**
      * Follows a click or key press the person made on a gesture's control: watches the
      * surrounding scope for DOM transitions (debounced quietly once flipped) with a fallback
      * deadline, verifies post identity on SPAs, and reports when the control changed over.
@@ -332,6 +372,8 @@
           return;
         }
         cleanup();
+        // A control that changed over as the person clicked it is one that works.
+        pageChecks.noteControl();
         if (counting) {
           report({ type: REACTION_COUNTED_MESSAGE_TYPE, externalReaction: gesture.externalReaction, address: subject.address, given: isGiven });
         }
@@ -414,6 +456,165 @@
   }
 
   /**
+   * The checks of a site's pages, which do nothing until started. A page is checked when
+   * it has been shown a while, three times, unless a control is found first; a page the
+   * site shows in its place begins again. Until a control is found, a post the pointer
+   * rests on is checked too, for a site that draws a post's controls only then. Once a
+   * page's checks are over, or it is left, what the furthest of them found is reported;
+   * a control is reported at once, and ends the checks for as long as the page is open.
+   * Only posts that are shown are looked at, and only on a page the site has checked. A
+   * site that names no posts is not checked.
+   */
+  function checksPages(site, report, ensureLive, findingIn) {
+    const postSelector = site.postSelector;
+    if (!site.identifier || typeof postSelector !== "string") return { start() {}, stop() {}, noteControl() {}, dispose() {} };
+    const rank = (finding) => SITE_CHECK_FINDINGS.indexOf(finding);
+    let started = false;
+    /** Whether a control was found while the page was open, which ends its checks. */
+    let found = false;
+    /** The address of the page being checked, or null between pages. */
+    let address = null;
+    /** The furthest a check of the page got, or null before its first. */
+    let best = null;
+    /** What was reported of the page, or null. */
+    let reported = null;
+    /** The address of the last page whose checks were all made, which is not checked again. */
+    let lastChecked = null;
+    let timers = [];
+    let pointedTimer = null;
+
+    function send(finding) {
+      reported = finding;
+      if (!ensureLive()) return;
+      report({ type: SITE_CHECK_MESSAGE_TYPE, site: site.identifier, found: finding, version: EXTENSION_VERSION });
+    }
+
+    function clearTimers() {
+      for (const timer of timers) clearTimeout(timer);
+      timers = [];
+      clearTimeout(pointedTimer);
+      pointedTimer = null;
+    }
+
+    /** Ends the checks of the page, reporting what they found unless that was reported. */
+    function endPage() {
+      clearTimers();
+      if (best !== null && reported === null) send(best);
+      address = null;
+      best = null;
+      reported = null;
+    }
+
+    /** Begins the checks of the page shown now, while it is on the screen. */
+    function beginPage() {
+      endPage();
+      if (!started || found || document.visibilityState !== "visible") return;
+      address = location.href;
+      timers = CHECK_DELAYS.map((delay, index) => setTimeout(() => checkPage(index === CHECK_DELAYS.length - 1), delay));
+    }
+
+    function note(finding) {
+      if (best === null || rank(finding) > rank(best)) best = finding;
+      if (best !== "control") return;
+      found = true;
+      clearTimers();
+      if (reported !== "control") send("control");
+      removeListeners();
+    }
+
+    function isCheckedPage() {
+      try {
+        return site.isCheckedPage?.() ?? true;
+      } catch {
+        return false;
+      }
+    }
+
+    function checkPage(isLast) {
+      if (!started || found || !ensureLive()) return;
+      // A page put away, or replaced by another, is checked again when it is shown.
+      if (document.visibilityState !== "visible" || location.href !== address) {
+        beginPage();
+        return;
+      }
+      if (isCheckedPage()) {
+        let finding = "nothing";
+        const shown = Array.from(document.querySelectorAll(postSelector)).filter((post) => post.checkVisibility?.() !== false);
+        for (const post of shown.slice(0, MAXIMUM_CHECKED_POSTS)) {
+          finding = findingIn(post);
+          if (finding === "control") break;
+        }
+        note(finding);
+      }
+      if (isLast && !found) {
+        lastChecked = address;
+        endPage();
+      }
+    }
+
+    /** Each post the pointer is over, innermost first: a site may draw a post's controls in the post around it. */
+    function postsPointedAt(event) {
+      return event.composedPath().filter((element) => element instanceof Element && element.matches(postSelector));
+    }
+
+    function onPointerOver(event) {
+      if (!started || found || !event.isTrusted || pointedTimer !== null) return;
+      const posts = postsPointedAt(event);
+      if (posts.length === 0) return;
+      pointedTimer = setTimeout(() => {
+        pointedTimer = null;
+        if (!started || found || !ensureLive()) return;
+        if (posts.some((post) => post.isConnected && findingIn(post) === "control")) note("control");
+      }, POINTED_CHECK_DELAY);
+    }
+
+    function onShown() {
+      if (document.visibilityState === "visible" && timers.length === 0 && location.href !== lastChecked) beginPage();
+    }
+
+    function onNavigated() {
+      if (location.href !== address) beginPage();
+    }
+
+    function addListeners() {
+      window.addEventListener("pointerover", onPointerOver, { capture: true, passive: true });
+      document.addEventListener("visibilitychange", onShown);
+      globalThis.navigation?.addEventListener?.("navigatesuccess", onNavigated);
+    }
+
+    function removeListeners() {
+      window.removeEventListener("pointerover", onPointerOver, { capture: true });
+      document.removeEventListener("visibilitychange", onShown);
+      globalThis.navigation?.removeEventListener?.("navigatesuccess", onNavigated);
+    }
+
+    function stop() {
+      if (!started) return;
+      started = false;
+      clearTimers();
+      removeListeners();
+      address = null;
+      best = null;
+      reported = null;
+    }
+
+    return {
+      start() {
+        if (started) return;
+        started = true;
+        if (found) return;
+        addListeners();
+        beginPage();
+      },
+      stop,
+      noteControl() {
+        if (started && !found) note("control");
+      },
+      dispose: stop,
+    };
+  }
+
+  /**
    * The count of a site's posts seen, which does nothing until started. It notices
    * each post as the page adds it, follows how much of it is on the screen, and once
    * one has been seen gathers its address for the service worker, once for the page.
@@ -421,7 +622,9 @@
    */
   function countsPostsSeen(site, report, ensureLive) {
     const posts = site.posts;
-    if (!posts || typeof IntersectionObserver !== "function") return { start() {}, stop() {}, dispose() {} };
+    if (!posts || typeof site.postSelector !== "string" || typeof IntersectionObserver !== "function") {
+      return { start() {}, stop() {}, dispose() {} };
+    }
     const observed = new Set();
     /** Visible rows, with the identity that started their dwell interval. */
     const onScreen = new Map();
@@ -506,7 +709,7 @@
     }
 
     function observe(post) {
-      if (observed.has(post) || !post.matches(posts.selector)) return;
+      if (observed.has(post) || !post.matches(site.postSelector)) return;
       observed.add(post);
       intersections.observe(post);
     }
@@ -541,7 +744,7 @@
         if (visited > 0 && usesIdleCallback && !deadline.didTimeout && deadline.timeRemaining() <= 0) break;
         if (pendingIdentity.size) {
           const post = takeFirst(pendingIdentity);
-          if (post.isConnected && post.matches(posts.selector)) {
+          if (post.isConnected && post.matches(site.postSelector)) {
             observe(post);
             refreshIdentity(post);
           } else {
@@ -661,7 +864,7 @@
           for (const record of records) {
             const target = record.target;
             if (target instanceof Element) {
-              const post = observed.has(target) ? target : target.closest(posts.selector);
+              const post = observed.has(target) ? target : target.closest(site.postSelector);
               if (post && (record.type === "attributes" || (record.type === "childList" && onScreen.has(post)))) {
                 pendingIdentity.add(post);
               }
