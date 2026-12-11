@@ -385,6 +385,7 @@ import Testing
         )
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog, webhooks: webhooks)
+        await history.waitUntilShown()
         history.select(item.id)
         let window = HistoryWindow(history: history)
         defer { window.close() }
@@ -397,6 +398,7 @@ import Testing
         history.pendingDiscordSend = nil
 
         history.beginReview(at: item)
+        await history.waitUntilShown()
         window.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         try pressKey("d", modifiers: [.command, .shift], in: window)

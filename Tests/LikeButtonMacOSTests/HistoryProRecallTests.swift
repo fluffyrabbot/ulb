@@ -176,7 +176,7 @@ import Testing
         #expect(merged.primarySnippet == "Receipt Total $42.00")
     }
 
-    @Test func historyQueryPreservesSavedListSortAcrossBestMatchesAndTurnsRelevanceOffOnColumnClick() throws {
+    @Test func historyQueryPreservesSavedListSortAcrossBestMatchesAndTurnsRelevanceOffOnColumnClick() async throws {
         let temporary = try TemporaryStore()
         let photoURL = temporary.directory.appending(path: "invoice.png")
         try pngData(width: 60, height: 60).write(to: photoURL)
@@ -208,9 +208,12 @@ import Testing
         let history = History(store: temporary.store, catalog: catalog, enrichment: enrichment, semantic: semantic)
 
         history.layout = .list
+        await history.waitUntilShown()
         history.sort(by: .size)
+        await history.waitUntilShown()
         let savedSizeSort = history.sort
         history.searchText = "teapot"
+        await history.waitUntilShown()
         #expect(!history.isOrderedByRelevance)
         #expect(history.searchMatch(for: imageItem.id)?.primaryBadge?.field == .ocr)
         #expect(history.searchMatch(for: imageItem.id)?.primarySnippet?.contains("ceramic teapot") == true)
@@ -218,6 +221,7 @@ import Testing
 
         // Switching to Best Matches orders List by relevance WITHOUT overwriting saved Size sort.
         history.chooseSearchRanking(.relevance)
+        await history.waitUntilShown()
         #expect(history.isOrderedByRelevance)
         #expect(history.sort == savedSizeSort)
         #expect(history.visibleItems.contains(where: { $0.id == semanticItem.id }))
@@ -226,36 +230,43 @@ import Testing
 
         // Clearing search immediately restores the user's saved Size sort.
         history.searchText = ""
+        await history.waitUntilShown()
         #expect(!history.hasActiveSearchWords)
         #expect(!history.isOrderedByRelevance)
         #expect(history.sort == savedSizeSort)
 
         // Whitespace-only query does not trigger search bar or relevance ordering.
         history.searchText = "   "
+        await history.waitUntilShown()
         #expect(!history.hasActiveSearchWords)
         #expect(!history.isOrderedByRelevance)
 
         // Clicking any column header during Best Matches turns relevance off cleanly.
         history.searchText = "teapot"
+        await history.waitUntilShown()
         history.chooseSearchRanking(.relevance)
+        await history.waitUntilShown()
         #expect(history.isOrderedByRelevance)
         history.sort(by: .title)
+        await history.waitUntilShown()
         #expect(history.searchRanking == .newestFirst)
         #expect(!history.isOrderedByRelevance)
         #expect(history.sort.column == .title)
     }
 
-    @Test func searchRankingPersistsInPreferences() throws {
+    @Test func searchRankingPersistsInPreferences() async throws {
         let temporary = try TemporaryStore()
         let (preferences, cleanup) = try temporaryPreferences()
         defer { cleanup() }
 
         let first = History(store: temporary.store, preferences: preferences)
+        await first.waitUntilShown()
         #expect(first.searchRanking == .newestFirst)
         first.chooseSearchRanking(.relevance)
         #expect(preferences.historySearchRanking == .relevance)
 
         let second = History(store: temporary.store, preferences: preferences)
+        await second.waitUntilShown()
         #expect(second.searchRanking == .relevance)
     }
 
@@ -284,8 +295,7 @@ import Testing
         )
 
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
-        // Explicit sessionID exercises the live async HistoryQueryWorker path.
-        let history = History(store: temporary.store, catalog: catalog, sessionID: UUID())
+        let history = History(store: temporary.store, catalog: catalog)
         await history.waitForQuery()
 
         // 1. Non-cover stack member maps to its visible stack cover without wiping filters.
@@ -373,6 +383,7 @@ import Testing
         let semantic = StubSemantic(clusters: [[sameReactionSmall.id, sameReactionLarge.id, otherReactionCopy.id, siteRecord.id]])
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog, semantic: semantic)
+        await history.waitUntilShown()
 
         // Default trash scope ONLY includes same-reaction non-record duplicates.
         let defaults = NearDuplicateRecommender.defaultTrashIDs(
@@ -485,6 +496,7 @@ import Testing
         )
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog, enrichment: enrichment, semantic: StubSemantic())
+        await history.waitUntilShown()
         let window = HistoryWindow(history: history)
         defer { window.close() }
         window.setContentSize(NSSize(width: 960, height: 560))
@@ -499,6 +511,7 @@ import Testing
         #expect(history.inspectedItem?.id == linkItem.id)
 
         history.beginReview()
+        await history.waitUntilShown()
         try await Task.sleep(for: .milliseconds(250))
         #expect(history.isReviewing)
         #expect(history.inspectedItem?.id == linkItem.id)
@@ -539,14 +552,17 @@ import Testing
             catalog: catalog,
             linkSnapshotting: snapshotter
         )
+        await history.waitUntilShown()
 
         let firstResult = try await history.saveOfflineSnapshot(of: articleLink)
+        await history.waitUntilShown()
         #expect(!firstResult.alreadyExisted)
         #expect(firstResult.item.provenance.method == .offlineSnapshot)
         #expect(firstResult.item.id.rawValue.hasSuffix(".md"))
 
         // Second save deduplicates cleanly without creating another `.md` file.
         let secondResult = try await history.saveOfflineSnapshot(of: articleLink)
+        await history.waitUntilShown()
         #expect(secondResult.alreadyExisted)
         #expect(secondResult.item.id == firstResult.item.id)
 
@@ -564,6 +580,7 @@ import Testing
 
         // Snapshot for an external reaction survives withdrawal of the external like record.
         let xSnapshotResult = try await history.saveOfflineSnapshot(of: xRecord)
+        await history.waitUntilShown()
         #expect(!xSnapshotResult.alreadyExisted)
         #expect(try temporary.store.withdraw(.likeOnX, from: ExternalReaction.Subject(address: xURL, key: "77")) == 1)
 
@@ -571,9 +588,11 @@ import Testing
         let freshCatalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let freshHistory = History(store: temporary.store, catalog: freshCatalog)
         freshHistory.searchText = "dead domains"
+        await freshHistory.waitUntilShown()
         #expect(freshHistory.visibleItems.contains(where: { $0.id == firstResult.item.id }))
 
         freshHistory.searchText = "Artemis trajectory"
+        await freshHistory.waitUntilShown()
         #expect(freshHistory.visibleItems.contains(where: { $0.id == xSnapshotResult.item.id }))
     }
 
@@ -626,6 +645,7 @@ import Testing
             enrichment: enrichment,
             smartSearches: StubSmartSearchProvider(isAvailable: true)
         )
+        await history.waitUntilShown()
 
         let under100 = SavedSmartSearch(
             name: "Products Under $100",
@@ -651,9 +671,13 @@ import Testing
         )
 
         history.saveSmartSearch(under100)
+        await history.waitUntilShown()
         history.saveSmartSearch(ocrImages)
+        await history.waitUntilShown()
         history.saveSmartSearch(recentWeek)
+        await history.waitUntilShown()
         history.saveSmartSearch(snapshotsOnly)
+        await history.waitUntilShown()
 
         #expect(history.count(in: .smartSearch(under100.id)) == 1)
         #expect(history.count(in: .smartSearch(ocrImages.id)) == 1)
@@ -661,20 +685,25 @@ import Testing
         #expect(history.count(in: .smartSearch(snapshotsOnly.id)) == 1)
 
         history.section = .smartSearch(under100.id)
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [cheapProduct.id])
         #expect(!history.visibleItems.contains(where: { $0.id == expensiveProduct.id }))
 
         history.section = .smartSearch(ocrImages.id)
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [recentImage.id])
 
         // Live toolbar search refines inside the active smart search.
         history.searchText = "Flowchart"
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [recentImage.id])
         history.searchText = "nonexistent-token"
+        await history.waitUntilShown()
         #expect(history.visibleItems.isEmpty)
         history.searchText = ""
 
         history.section = .smartSearch(snapshotsOnly.id)
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [offlineDoc.id])
 
         // Smart searches persist in settings.json across fresh History instances without mutating the store folder.
@@ -685,6 +714,7 @@ import Testing
             enrichment: enrichment,
             smartSearches: StubSmartSearchProvider(isAvailable: true)
         )
+        await reloadedHistory.waitUntilShown()
         #expect(reloadedHistory.savedSmartSearches.map(\.name) == [
             "Products Under $100", "Images with Text", "Saved This Week", "Offline Snapshots"
         ])
@@ -700,6 +730,7 @@ import Testing
 
         // Deleting the active smart search safely returns to `.all`.
         history.deleteSmartSearch(id: snapshotsOnly.id)
+        await history.waitUntilShown()
         #expect(history.section == .all)
         #expect(temporary.settings.read().savedSmartSearches.count == 3)
     }
@@ -743,12 +774,14 @@ import Testing
             semantic: semanticV2,
             smartSearches: StubSmartSearchProvider(isAvailable: true)
         )
+        await history.waitUntilShown()
 
         #expect(history.isVisualIntelligenceAvailable)
         #expect(history.visibleItems.count == 2)
 
         // Color + aspect filtering narrows History cleanly.
         history.visualFilter = VisualFilter(targetColorHex: "#3B82F6", aspectRatio: .landscape)
+        await history.waitUntilShown()
         #expect(history.hasActiveVisualFilter)
         #expect(history.visibleItems.map(\.id) == [blueLandscape.id])
 
@@ -761,11 +794,13 @@ import Testing
 
         // Revealing a filtered-out item clears visualFilter automatically so selection succeeds.
         history.revealItem(redPortrait.id)
+        await history.waitUntilShown()
         #expect(history.visualFilter.isEmpty)
         #expect(history.selection == [redPortrait.id])
 
         // Render HistoryWindow with Inspector + active visual filter bar without crashing.
         history.visualFilter = VisualFilter(targetColorHex: "#DC2626", sceneLabel: "studio")
+        await history.waitUntilShown()
         history.isInspecting = true
         let window = HistoryWindow(history: history)
         defer { window.close() }
@@ -776,7 +811,8 @@ import Testing
         #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
 
         // Switching stores clears active visual filters cleanly.
-        history.setStore(secondStore.store)
+        history.switchStore(to: secondStore.store)
+        await history.waitUntilShown()
         #expect(history.visualFilter.isEmpty)
 
         // v1 / open-source builds keep visual intelligence gated off cleanly.
@@ -785,6 +821,7 @@ import Testing
             catalog: catalog,
             semantic: StubSemantic(isAvailable: true, isVisualIntelligenceAvailable: false, visualMetadataByID: visualMeta)
         )
+        await historyV1.waitUntilShown()
         #expect(!historyV1.isVisualIntelligenceAvailable)
         #expect(await historyV1.loadVisualMetadata(for: blueLandscape.id) == nil)
         #expect((await historyV1.loadAvailableSceneLabels(limit: 10)).isEmpty)
@@ -844,16 +881,19 @@ import Testing
             desktop: desktop,
             enrichment: enrichment
         )
+        await history.waitUntilShown()
         #expect(history.isMediaTranscriptionAvailable)
 
         // Searching a transcript term surfaces the Transcript badge and snippet.
         history.searchText = "zero-copy"
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [ytItem.id])
         let match = try #require(history.searchMatch(for: ytItem.id))
         #expect(match.primaryBadge?.field == .transcript)
         #expect(match.primaryBadge?.label == "Transcript")
         #expect(match.primarySnippet?.contains("Zero-copy") == true)
         history.searchText = ""
+        await history.waitUntilShown()
 
         // Off-main enrichment loader returns cues; YouTube cue click opens exact timestamp URL.
         let loadedYT = await history.loadEnrichment(for: ytItem.id)
@@ -878,7 +918,8 @@ import Testing
         #expect(rendered.pixelsWide > 0 && rendered.pixelsHigh > 0)
 
         // Switching stores clears pendingMediaSeek cleanly.
-        history.setStore(secondStore.store)
+        history.switchStore(to: secondStore.store)
+        await history.waitUntilShown()
         #expect(history.pendingMediaSeek == nil)
     }
 
@@ -1015,16 +1056,19 @@ import Testing
             catalog: catalog,
             entities: provider
         )
+        await history.waitUntilShown()
         #expect(history.isEntityExtractionAvailable)
         #expect(history.allProductItems.count == 2)
 
         // Entity filter narrows visible items and toggles cleanly.
         history.filterByEntity(repoEntity)
+        await history.waitUntilShown()
         #expect(history.hasActiveEntityFilter)
         #expect(history.visibleItems.map(\.id) == [paperItem.id])
 
         // Revealing a filtered-out item clears entityFilter cleanly.
         history.revealItem(productUSD.id)
+        await history.waitUntilShown()
         #expect(history.entityFilter.isEmpty)
         #expect(history.selection == [productUSD.id])
 
@@ -1049,6 +1093,7 @@ import Testing
         // Render HistoryWindow with Inspector showing entities/bibliography + entity filter bar.
         history.select(paperItem.id)
         history.filterByEntity(repoEntity)
+        await history.waitUntilShown()
         history.isInspecting = true
         let window = HistoryWindow(history: history)
         defer { window.close() }
@@ -1079,7 +1124,8 @@ import Testing
         #expect(renderedSheet.pixelsWide > 0 && renderedSheet.pixelsHigh > 0)
 
         // Switching stores clears active entity filters.
-        history.setStore(secondStore.store)
+        history.switchStore(to: secondStore.store)
+        await history.waitUntilShown()
         #expect(history.entityFilter.isEmpty)
 
         // Open-source / v1 builds keep entity extraction and manual price refresh strictly gated off.
@@ -1088,6 +1134,7 @@ import Testing
             catalog: catalog,
             entities: StubEntityProvider(isAvailable: false)
         )
+        await lockedHistory.waitUntilShown()
         #expect(!lockedHistory.isEntityExtractionAvailable)
         #expect(await lockedHistory.loadEntitySummary(for: paperItem.id).isEmpty)
         #expect(await lockedHistory.loadPriceHistory(for: productUSD) == nil)

@@ -64,11 +64,12 @@ import LikeButtonCore
         #expect(HistoryContent.columnCount(width: 50, itemSize: HistoryItemSize(80)) == 1)
     }
 
-    @Test func theSizeIsKeptForTheNextLaunch() throws {
+    @Test func theSizeIsKeptForTheNextLaunch() async throws {
         let temporary = try TemporaryStore()
         let (preferences, removePreferences) = try temporaryPreferences()
         defer { removePreferences() }
         let history = History(store: temporary.store, preferences: preferences)
+        await history.waitUntilShown()
         #expect(history.itemSize == .standard)
         history.itemSize = HistoryItemSize(96)
         #expect(History(store: temporary.store, preferences: preferences).itemSize.width == 96)
@@ -82,22 +83,27 @@ import LikeButtonCore
         #expect(History(store: temporary.store).itemSize == .standard)
     }
 
-    @Test func aCellIsMarkedWithItsReactionOnlyWhereTheItemsShownAreUnderSeveral() throws {
+    @Test func aCellIsMarkedWithItsReactionOnlyWhereTheItemsShownAreUnderSeveral() async throws {
         let temporary = try storeOfLinksAndANote()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.showsSeveralReactions)
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         #expect(!history.showsSeveralReactions)
         history.section = .all
         history.searchText = "cherry"
+        await history.waitUntilShown()
         #expect(!history.showsSeveralReactions, "what a search finds may be under one")
         history.searchText = "nothing like this"
+        await history.waitUntilShown()
         #expect(!history.showsSeveralReactions)
     }
 
-    @Test func theLineUnderTheGridSaysWhatACaptionWouldWhereThereIsNone() throws {
+    @Test func theLineUnderTheGridSaysWhatACaptionWouldWhereThereIsNone() async throws {
         let temporary = try storeOfLinksAndANote()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
         calendar.locale = Locale(identifier: "en_US")
@@ -130,6 +136,7 @@ import LikeButtonCore
     @Test func commandPlusAndMinusChangeTheSizeOnceAPressAndOnlyInTheGrid() async throws {
         let temporary = try storeOfLinksAndANote()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let window = HistoryWindow(history: history)
         window.setContentSize(NSSize(width: 960, height: 520))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -143,19 +150,24 @@ import LikeButtonCore
         #expect(history.itemSize.width == 80)
 
         history.layout = .list
+        await history.waitUntilShown()
         try pressKey("=", modifiers: .command, in: window)
         #expect(history.itemSize.width == 80, "the list has no item size")
         history.layout = .grid
+        await history.waitUntilShown()
         history.beginReview()
+        await history.waitUntilShown()
         try pressKey("=", modifiers: .command, in: window)
         #expect(history.itemSize.width == 80, "a review draws one item as large as it can")
         history.endReview()
+        await history.waitUntilShown()
         _ = temporary
     }
 
     @Test func smallItemsFitMoreColumnsInTheWindowAndDrawLinksAsTheirSitesTile() async throws {
         let temporary = try storeOfLinksAndANote()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         history.itemSize = HistoryItemSize(80)
         let bitmap = try await render(history, size: NSSize(width: 430, height: 360), named: "history-small-items")
         #expect(history.columnCount == 4)
@@ -178,6 +190,7 @@ import LikeButtonCore
         try temporary.store.save(Capture(content: .file(picture)), reaction: reactions[1], method: .drop, date: start)
         try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .clipboard, date: start.addingTimeInterval(60))
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         history.itemSize = HistoryItemSize(80)
         #expect(history.showsSeveralReactions)
         let image = try #require(history.items.first { if case .image = $0.payload { true } else { false } })

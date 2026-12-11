@@ -21,6 +21,7 @@ import LikeButtonCore
             )
         }
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let window = HistoryWindow(history: history)
         window.setContentSize(NSSize(width: width, height: 520))
         try await settle(window)
@@ -36,25 +37,32 @@ import LikeButtonCore
     }
 
     @Test func theWindowIsTitledByWhatItShowsAndHowMany() async throws {
-        let (_, history, window) = try await historyInAWindow()
+        let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
+        defer { withExtendedLifetime(temporary) {} }
         #expect(window.title == "All Items")
         #expect(window.subtitle == "3 items")
 
         history.section = .reaction(reactions[1].id)
+        await history.waitUntilShown()
         try await settle(window)
         #expect(window.title == history.catalog.menuTitle(of: reactions[1]))
         #expect(window.subtitle == "1 item")
 
         // In a review the count is the place in it.
         history.section = .all
+        await history.waitUntilShown()
         history.beginReview()
+        await history.waitUntilShown()
         try await settle(window)
         #expect(window.title == "All Items")
         #expect(window.subtitle == "1 of 3")
     }
 
     @Test func theToolbarHoldsTheSidebarsSwitchTheLayoutsTheReviewAndTheSearch() async throws {
-        let (_, history, window) = try await historyInAWindow()
+        let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
+        defer { withExtendedLifetime(temporary) {} }
         let items = try #require(window.toolbar?.items)
         #expect(items.filter { $0 is NSSearchToolbarItem }.count == 1)
         // Beside the sidebar, not over it: the system keeps the items right of this.
@@ -74,7 +82,9 @@ import LikeButtonCore
     }
 
     @Test func commandFGoesToTheSearchFieldAndWhatIsTypedThereNarrowsTheItems() async throws {
-        let (_, history, window) = try await historyInAWindow()
+        let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
+        defer { withExtendedLifetime(temporary) {} }
         let field = try #require(window.searchField)
         #expect(window.firstResponder !== field.currentEditor())
 
@@ -102,7 +112,8 @@ import LikeButtonCore
     }
 
     @Test func atItsNarrowestTheWindowStillHasItsToolbar() async throws {
-        let (_, _, window) = try await historyInAWindow(width: 620)
+        let (temporary, _, window) = try await historyInAWindow(width: 620)
+        defer { withExtendedLifetime(temporary) {} }
         #expect(window.frame.width == 620)
         let items = try #require(window.toolbar?.items)
         #expect(items.contains { $0 is NSSearchToolbarItem })

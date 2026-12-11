@@ -40,6 +40,7 @@ import LikeButtonCore
         defer { cleanup() }
         let catalog = ReactionCatalog(store: temporary.store, settings: settings, snapshot: snapshot)
         let scorer = ClusterScorer(clusters: [[source.id, duplicate.id, staleID, duplicate.id]])
+        // What the history shows until the store is read: the snapshot, whatever the store holds.
         let history = History(store: temporary.store, catalog: catalog, snapshot: snapshot, semantic: scorer)
         #expect(history.nearDuplicateItemIDs(for: source.id) == [duplicate.id])
         #expect(history.nearDuplicateItemIDs(for: staleID).isEmpty)
@@ -76,6 +77,7 @@ import LikeButtonCore
 
     @Test func aReviewIsGoneThroughFromTheKeyboard() async throws {
         let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
 
         try pressKey("r", modifiers: .command, in: window)
         try await settle(window)
@@ -129,26 +131,32 @@ import LikeButtonCore
 
     @Test func aReviewIsBegunAtAnItemOrOfASection() async throws {
         let (temporary, history, _) = try await historyInAWindow()
+        await history.waitUntilShown()
         try await history.move([history.visibleItems[3]], to: reactions[2].id)
         #expect(try temporary.store.items().count == 4)
 
         history.beginReview(at: history.visibleItems[2])
+        await history.waitUntilShown()
         #expect(history.isReviewing)
         #expect(reviewedText(of: history) == "note 1")
         #expect(history.reviewPosition?.place == 3)
         history.endReview()
+        await history.waitUntilShown()
 
         // Of a section it starts at the section's first item, whatever was selected.
         history.beginReview(of: .reaction(reactions[0].id))
+        await history.waitUntilShown()
         #expect(history.isReviewing)
         #expect(history.section == .reaction(reactions[0].id))
         #expect(reviewedText(of: history) == "note 3")
         #expect(history.reviewPosition?.count == 3)
         history.endReview()
+        await history.waitUntilShown()
 
         // Of the section already shown too.
         history.select(history.visibleItems[2].id)
         history.beginReview(of: .reaction(reactions[0].id))
+        await history.waitUntilShown()
         #expect(reviewedText(of: history) == "note 3")
     }
 
@@ -162,12 +170,14 @@ import LikeButtonCore
     @Test func aReviewBegunFromTheSidebarAnswersTheKeyboard() async throws {
         // The store lasts as long as its holder: let go, a move would find no folder.
         let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
         defer { withExtendedLifetime(temporary) {} }
         let frame = try #require(window.contentView?.superview)
         let sidebar = try #require(views(NSOutlineView.self, in: frame).first)
         #expect(window.makeFirstResponder(sidebar))
 
         history.beginReview(of: .reaction(reactions[0].id))
+        await history.waitUntilShown()
         try await settle(window)
         try pressKey("2", in: window)
         await history.waitForUserMutation()
@@ -181,6 +191,7 @@ import LikeButtonCore
 
     @Test func undoIsNamedByWhatItWouldTakeBack() async throws {
         let (temporary, history, _) = try await historyInAWindow()
+        await history.waitUntilShown()
         defer { withExtendedLifetime(temporary) {} }
         #expect(history.undoTitle == nil)
 
@@ -239,20 +250,24 @@ import LikeButtonCore
             reaction: reactions[1], method: .browserExtension, date: start.addingTimeInterval(120)
         )
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let image = try #require(history.items.first)
         _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: image), side: ThumbnailView.reviewSide, scale: 2)
 
         history.beginReview()
+        await history.waitUntilShown()
         let wide = NSSize(width: 770, height: 520)
         // In the grid the picture fills a cell; in a review it fills the window's height.
         let large = try await render(history, size: wide, named: "review-image")
         history.endReview()
+        await history.waitUntilShown()
         _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: image), side: ThumbnailView.side, scale: 2)
         let grid = try await render(history, size: wide, named: "review-grid")
         #expect(redPixelCount(in: grid) > 0)
         #expect(redPixelCount(in: large) > 3 * redPixelCount(in: grid))
 
         history.beginReview()
+        await history.waitUntilShown()
         history.review(by: 1)
         _ = try await render(history, size: wide, named: "review-link")
         history.review(by: 1)
@@ -298,12 +313,15 @@ import LikeButtonCore
     /// in a review, and that the grid follows the grouping.
     @Test func theToolbarHasOneMenuAndTheGridFollowsTheGrouping() async throws {
         let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
         #expect(try popUpButtons(in: window).count == 1)
         history.grouping = .application
+        await history.waitUntilShown()
         history.beginReview()
+        await history.waitUntilShown()
         try await settle(window)
         #expect(try popUpButtons(in: window).count == 1)
-        #expect(history.visibleGroups().map(\.title) == ["Clipboard"])
+        #expect(history.visibleGroups.map(\.title) == ["Clipboard"])
         #expect(try temporary.store.items().count == 4)
     }
 
@@ -318,11 +336,13 @@ import LikeButtonCore
         }
         let history = History(store: temporary.store)
         history.grouping = .site
+        await history.waitUntilShown()
         _ = try await render(history, size: NSSize(width: 770, height: 620), named: "grouping-site")
         history.grouping = .application
         history.section = .reaction(reactions[3].id)
+        await history.waitUntilShown()
         _ = try await render(history, size: NSSize(width: 430, height: 300), named: "grouping-narrow")
-        #expect(history.visibleGroups().map(\.title) == ["No Application Recorded"])
+        #expect(history.visibleGroups.map(\.title) == ["No Application Recorded"])
     }
 
     @Test func captionFollowsOriginAndRelativeDayFormatting() {

@@ -132,6 +132,7 @@ import LikeButtonCore
 
         let history = History(store: temporary.store, snapshot: StoreSnapshot(reactions: reactions, groups: [], items: []))
         history.apply(last.snapshot, index: last.index)
+        await history.waitUntilShown()
         #expect(history.items.count == 1)
         #expect(history.visibleItems.first?.id == last.snapshot.items[0].id)
 
@@ -191,6 +192,42 @@ import LikeButtonCore
         await gate.allowUpTo(Int.max)
         await firstActivation.waitUntilIdle()
         #expect(parts.history.items.map(\.id) == [newItem.id])
+    }
+
+    /// A reading of the store that a History change overtook is read again once the
+    /// change is done, even when the change itself asks for no reading.
+    @Test func aReadingOvertakenByAChangeIsReadAgain() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, cleanup) = try temporaryPreferences()
+        defer { cleanup() }
+        let reaction = Reaction.standard[0]
+        let first = try temporary.store.save(Capture(content: .text("first")), reaction: reaction, method: .drop)
+        let gate = ScanGate()
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory, settings: temporary.settings, preferences: preferences,
+            scanStore: { store, preparing in
+                _ = await gate.begin(preparing: preparing)
+                await gate.finish()
+                let snapshot = store.snapshot(preparing: preparing, digestingContent: true)
+                return (snapshot, HistoryIndex(items: snapshot.items, externalReactionIDs: [], contentDigests: snapshot.contentDigests))
+            }
+        )
+        defer { parts.stop() }
+        // Only the readings this test asks for.
+        parts.session.pauseWatcher()
+        await gate.allowUpTo(1)
+        await parts.session.waitUntilIdle()
+        #expect(parts.history.items.map(\.id) == [first.id])
+
+        let second = try temporary.store.save(Capture(content: .text("second")), reaction: reaction, method: .drop)
+        parts.requestStoreReload()
+        await gate.waitForScanStarted(2)
+        // A change that alters nothing, and so asks for no reading, while the store is read.
+        let changed = try await parts.history.changeStore(sessionID: nil, { _ in false }, reloadingWhere: { $0 })
+        #expect(!changed)
+        await gate.allowUpTo(Int.max)
+        await parts.session.waitUntilIdle()
+        #expect(Set(parts.history.items.map(\.id)) == [first.id, second.id])
     }
 
 }

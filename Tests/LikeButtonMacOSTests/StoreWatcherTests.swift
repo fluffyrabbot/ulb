@@ -25,6 +25,7 @@ import LikeButtonCore
     @Test func aFileAddedInAReactionsFolderByAnotherProcessReachesTheHistory() async throws {
         let temporary = try TemporaryStore()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         var reports = 0
         let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) {
             reports += 1
@@ -46,6 +47,7 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         let saved = try temporary.store.save(Capture(content: .text("gone soon")), reaction: Reaction.standard[0], method: .drop)
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.items.count == 1)
         let watcher = try #require(StoreWatcher(directory: temporary.store.rootDirectory, latency: 0.05) { history.reload() })
         try FileManager.default.removeItem(at: temporary.store.fileURL(of: saved))

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 import LikeButtonCore
+import LikeButtonApplicationInterface
 import LikeButtonHost
 @testable import LikeButtonMacOS
 
@@ -114,17 +115,92 @@ func temporaryPreferences() throws -> (Preferences, () -> Void) {
 extension History {
     /// A history with a catalog of its own. The catalog keeps its settings in a file
     /// beside the store, which for a `TemporaryStore` is that store's own settings, and
-    /// never in the file the machine's application keeps. The store is read as the
-    /// application reads it: with a digest of what the files hold.
-    convenience init(store: ItemStore, preferences: Preferences? = nil, snapshot: StoreSnapshot? = nil) {
+    /// never in the file the machine's application keeps.
+    convenience init(
+        store: ItemStore,
+        preferences: Preferences? = nil,
+        snapshot: StoreSnapshot? = nil,
+        calendar: Calendar = .current,
+        currentDate: @escaping @Sendable () -> Date = Date.init
+    ) {
         let initial = snapshot ?? store.snapshot(preparing: false, digestingContent: true)
         let settings = HostSettingsStore(file: store.rootDirectory.deletingLastPathComponent().appending(path: "settings.json"))
         self.init(
             store: store,
             catalog: ReactionCatalog(store: store, settings: settings, snapshot: initial),
             preferences: preferences,
-            snapshot: initial
+            snapshot: initial,
+            calendar: calendar,
+            currentDate: currentDate
         )
+    }
+
+    /// A history open on a session of its own over `store`, which reads the store as the
+    /// application's does: off the main thread, and again after a change of the history's
+    /// own. The folder is not watched, so the store is read only when the test or a change
+    /// asks, and nothing a test draws changes under it. Until its first reading the history
+    /// shows `snapshot`, or the store as it is now, read with a digest of what the files hold.
+    convenience init(
+        store: ItemStore,
+        catalog: ReactionCatalog,
+        preferences: Preferences? = nil,
+        settings: HostSettingsStore? = nil,
+        snapshot: StoreSnapshot? = nil,
+        desktop: Desktop = .live,
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
+        license: any LicenseProviding = NoOpLicenseProvider(),
+        indexing: any StoreIndexing = NoOpStoreIndexer(),
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
+        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
+        entities: any EntityProviding = NoOpEntityProvider(),
+        additions: HistoryWindowAdditions = .none,
+        webhooks: DiscordWebhookController? = nil,
+        calendar: Calendar = .current,
+        currentDate: @escaping @Sendable () -> Date = Date.init
+    ) {
+        let session = StoreSession(store: store, indexing: indexing)
+        self.init(
+            session: session,
+            catalog: catalog,
+            preferences: preferences,
+            settings: settings,
+            snapshot: snapshot ?? store.snapshot(preparing: false, digestingContent: true),
+            desktop: desktop,
+            enrichment: enrichment,
+            semantic: semantic,
+            license: license,
+            indexing: indexing,
+            markdownExport: markdownExport,
+            linkSnapshotting: linkSnapshotting,
+            smartSearches: smartSearches,
+            entities: entities,
+            additions: additions,
+            webhooks: webhooks,
+            calendar: calendar,
+            currentDate: currentDate
+        )
+        session.pauseWatcher()
+        session.start(for: self, catalog: catalog, scan: nil)
+    }
+
+    /// Opens the history on a session of its own over another store, as the application
+    /// does when its store is moved.
+    func switchStore(to store: ItemStore) {
+        session.stop()
+        let next = StoreSession(store: store, indexing: NoOpStoreIndexer())
+        catalog.setStore(store)
+        open(next)
+        next.pauseWatcher()
+        next.start(for: self, catalog: catalog, scan: nil)
+    }
+
+    /// Waits until what the store holds now, and every change asked of the history so
+    /// far, is shown.
+    func waitUntilShown() async {
+        await session.waitUntilIdle()
+        await waitForQuery()
     }
 }
 
@@ -193,6 +269,8 @@ func render(_ history: History, size: NSSize, appearance: NSAppearance? = nil, n
     window.appearance = appearance
     window.contentView = hosting
     hosting.layoutSubtreeIfNeeded()
+    // The items' side asks for the shown items again when it appears.
+    await history.waitUntilShown()
     try await Task.sleep(for: .milliseconds(400))
     let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
     hosting.cacheDisplay(in: hosting.bounds, to: bitmap)

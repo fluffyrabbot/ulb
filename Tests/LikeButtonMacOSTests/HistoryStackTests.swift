@@ -70,8 +70,9 @@ import LikeButtonCore
         #expect(SubjectStack(of: [newest, first])?.summary == "Saved 2 times")
     }
 
-    @Test func aPostKeptTwiceIsOneCellAndASectionHoldsAsManyAsItShows() throws {
+    @Test func aPostKeptTwiceIsOneCellAndASectionHoldsAsManyAsItShows() async throws {
         let (temporary, history) = try storeOfAPostKeptTwice()
+        await history.waitUntilShown()
         #expect(try temporary.store.items().count == 6)
         #expect(history.visibleItems.count == 2)
         let cover = try #require(history.visibleItems.first)
@@ -94,6 +95,7 @@ import LikeButtonCore
         ]
         for section in sections {
             history.section = section
+            await history.waitUntilShown()
             #expect(history.count(in: section) == history.visibleItems.count, "\(section)")
         }
         #expect(history.count(in: .all) == 2)
@@ -101,18 +103,21 @@ import LikeButtonCore
 
         // Under one reaction a cell stands for the saves under it: here the four pictures of one save.
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         #expect(history.visibleItems.count == 2)
         let firstPicture = try #require(history.visibleItems.first)
         let pictures = try #require(history.stack(of: firstPicture))
         #expect(pictures.summary == "4 files" && pictures.reactionIdentifiers == [reactions[0].id])
         history.section = .reaction(reactions[1].id)
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.payload) == [.link(post)])
         #expect(history.visibleItems.allSatisfy { history.stack(of: $0) == nil })
     }
 
-    @Test func aSearchStacksOnlyWhatItFinds() throws {
+    @Test func aSearchStacksOnlyWhatItFinds() async throws {
         let (temporary, history) = try storeOfAPostKeptTwice()
         history.searchText = "thread"
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.payload) == [.link(post)])
         let found = try #require(history.visibleItems.first)
         #expect(history.stack(of: found) == nil)
@@ -120,7 +125,7 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 6)
     }
 
-    @Test func aPictureSavedAgainIsOneCellByWhatItHolds() throws {
+    @Test func aPictureSavedAgainIsOneCellByWhatItHolds() async throws {
         let temporary = try TemporaryStore()
         let picture = imageData(.png)
         try temporary.store.save(
@@ -131,6 +136,7 @@ import LikeButtonCore
             date: start.addingTimeInterval(60)
         )
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.visibleItems.count == 1 && history.count(in: .all) == 1)
         let cover = try #require(history.visibleItems.first)
         #expect(cover.reactionIdentifier == reactions[2].id)
@@ -139,12 +145,14 @@ import LikeButtonCore
         // Each save is still a file of its own under its own reaction.
         #expect(Set(try temporary.store.items().map(\.reactionIdentifier)) == [reactions[0].id, reactions[2].id])
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         #expect(history.visibleItems.count == 1)
         #expect(history.visibleItems.allSatisfy { history.stack(of: $0) == nil })
     }
 
     @Test func theTrashTakesEverySaveOfACellAndUndoBringsThemBack() async throws {
         let (temporary, history) = try storeOfAPostKeptTwice()
+        await history.waitUntilShown()
         let cover = try #require(history.visibleItems.first)
         let note = try #require(history.visibleItems.last)
         #expect(HistoryActions.moveToTrashTitle(of: [cover], in: history) == "Move 5 Files to Trash")
@@ -169,6 +177,7 @@ import LikeButtonCore
 
     @Test func movingACellMovesTheSaveItShowsWithEveryFileOfIt() async throws {
         let (temporary, history) = try storeOfAPostKeptTwice()
+        await history.waitUntilShown()
         let cover = try #require(history.visibleItems.first)
         try await history.move([cover], to: reactions[3].id)
         // The link went; the pictures of the other save stayed where they were.
@@ -184,6 +193,7 @@ import LikeButtonCore
 
         // Under their reaction the pictures are the save shown, and all four go together.
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         let pictures = try #require(history.visibleItems.first)
         #expect(history.stack(of: pictures)?.items.count == 4)
         try await history.move([pictures], to: reactions[2].id)
@@ -196,11 +206,13 @@ import LikeButtonCore
         #expect(try temporary.store.items().count { $0.reactionIdentifier == reactions[0].id } == 5)
     }
 
-    @Test func aReviewStepsThroughTheFilesOfACell() throws {
+    @Test func aReviewStepsThroughTheFilesOfACell() async throws {
         let (temporary, history) = try storeOfAPostKeptTwice()
+        await history.waitUntilShown()
         let cover = try #require(history.visibleItems.first)
         let stack = try #require(history.stack(of: cover))
         history.beginReview()
+        await history.waitUntilShown()
         #expect(history.reviewedItem == cover && history.reviewedFile == cover)
         #expect(history.reviewedFiles == stack.items)
         #expect(history.reviewedFilePosition.map { [$0.place, $0.count] } == [1, 5])
@@ -234,7 +246,7 @@ import LikeButtonCore
         #expect(Set(keys.map(\.id)).count == keys.count)
     }
 
-    @Test func reviewDiscordSendTargetsTheSteppedToFileInAStack() throws {
+    @Test func reviewDiscordSendTargetsTheSteppedToFileInAStack() async throws {
         let (temporary, _) = try storeOfAPostKeptTwice()
         let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings.json"))
         let webhooks = DiscordWebhookController(settings: settings) { _, _ in
@@ -245,9 +257,11 @@ import LikeButtonCore
             catalog: ReactionCatalog(store: temporary.store, settings: settings),
             webhooks: webhooks
         )
+        await history.waitUntilShown()
         let cover = try #require(history.visibleItems.first)
         let stack = try #require(history.stack(of: cover))
         history.beginReview()
+        await history.waitUntilShown()
         #expect(history.reviewFile(by: 1))
         #expect(history.reviewedFile == stack.items[1])
 

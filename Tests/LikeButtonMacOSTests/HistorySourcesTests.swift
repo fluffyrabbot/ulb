@@ -26,17 +26,19 @@ import LikeButtonCore
         items.map { if case .text(let text) = $0.payload { text } else { "?" } }
     }
 
-    @Test func sitesAreListedMostItemsFirstThenByNameAndEachIsASection() throws {
+    @Test func sitesAreListedMostItemsFirstThenByNameAndEachIsASection() async throws {
         let (temporary, history) = try storeOfNotes(from: [
             "https://x.com/NASA/status/1", "https://example.com/a", nil, "https://www.X.com/ESA/status/2",
             "https://beta.example/page", "https://alpha.example/page", "https://x.com/NASA/status/3",
         ])
+        await history.waitUntilShown()
         // A link is of the site it leads to, as under the grouping by site.
         try temporary.store.save(
             Capture(content: .link(URL(string: "https://example.com/article")!)), reaction: reactions[3], method: .clipboard,
             date: start.addingTimeInterval(3600)
         )
         history.reload()
+        await history.waitUntilShown()
         #expect(history.sites == [
             HistorySite(name: "x.com", itemCount: 3), HistorySite(name: "example.com", itemCount: 2),
             HistorySite(name: "alpha.example", itemCount: 1), HistorySite(name: "beta.example", itemCount: 1),
@@ -48,17 +50,22 @@ import LikeButtonCore
 
         history.select(history.items[0].id)
         history.section = .site("x.com")
+        await history.waitUntilShown()
         #expect(history.selection.isEmpty, "another section starts with nothing selected")
         #expect(texts(history.visibleItems) == ["note 6", "note 3", "note 0"])
         #expect(history.visibleItems.allSatisfy { HistoryGrouping.site(of: $0) == "x.com" })
         // A search narrows a site's items, and a grouping heads them as any others.
         history.searchText = "esa"
+        await history.waitUntilShown()
         #expect(texts(history.visibleItems) == ["note 3"])
         history.searchText = ""
         history.grouping = .site
-        #expect(history.visibleGroups().map(\.title) == ["x.com"])
+        await history.waitUntilShown()
+        #expect(history.visibleGroups.map(\.title) == ["x.com"])
         history.layout = .list
+        await history.waitUntilShown()
         history.sort(by: .date)
+        await history.waitUntilShown()
         #expect(texts(history.visibleItems) == ["note 0", "note 3", "note 6"])
         #expect(try temporary.store.items().count == 8)
     }
@@ -66,6 +73,7 @@ import LikeButtonCore
     @Test func aSiteStaysTheSectionWhenItsLastItemGoesAndUndoShowsTheItemAgain() async throws {
         let (temporary, history) = try storeOfNotes(from: ["https://x.com/a", "https://example.com/a"])
         history.section = .site("example.com")
+        await history.waitUntilShown()
         let only = try #require(history.visibleItems.first)
         try await history.remove([only])
         #expect(history.section == .site("example.com"))
@@ -126,6 +134,7 @@ import LikeButtonCore
         let (temporary, history) = try storeOfNotes(from: [
             "https://x.com/NASA/status/1", "https://a-very-long-subdomain-of.an-even-longer-domain-name.example/a", nil, "https://x.com/b",
         ])
+        await history.waitUntilShown()
         let (window, hosting, table) = try await sidebar(of: history, height: 560)
         try draw(hosting, named: "sidebar-sources")
         // All Items, a heading and five reactions, a heading and the one kind there
@@ -137,6 +146,7 @@ import LikeButtonCore
         table.selectRowIndexes([table.numberOfRows - 1], byExtendingSelection: false)
         try await Task.sleep(for: .milliseconds(150))
         #expect(history.section == .site("a-very-long-subdomain-of.an-even-longer-domain-name.example"))
+        await history.waitUntilShown()
         #expect(texts(history.visibleItems) == ["note 1"])
         try draw(hosting, named: "sidebar-sources-chosen")
         _ = window
@@ -145,6 +155,7 @@ import LikeButtonCore
 
     @Test func withNoSiteTheSidebarHasNoSourcesAndWithManyItOffersTheRest() async throws {
         let (temporary, history) = try storeOfNotes(from: [nil, nil])
+        await history.waitUntilShown()
         let (_, _, table) = try await sidebar(of: history, height: 560)
         #expect(history.sites.isEmpty)
         #expect(table.numberOfRows == 1 + 6 + 2)

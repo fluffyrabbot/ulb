@@ -70,65 +70,82 @@ import LikeButtonCore
         }
     }
 
-    @Test func theListIsInTheOrderOfItsColumnWithEqualItemsNewestFirstAndEmptyOnesLast() throws {
+    @Test func theListIsInTheOrderOfItsColumnWithEqualItemsNewestFirstAndEmptyOnesLast() async throws {
         let (temporary, history) = try storeOfItems()
+        await history.waitUntilShown()
         let newestFirst = ["Date palm", "cherry", "Apple", "banana 2", "banana 10"]
         #expect(titles(history.visibleItems) == newestFirst)
         // The grid does not go by the list's order.
         history.sort(by: .title)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == newestFirst)
 
         history.layout = .list
+        await history.waitUntilShown()
         // By name as the Finder orders names: without regard to case, and 2 before 10.
         #expect(titles(history.visibleItems) == ["Apple", "banana 2", "banana 10", "cherry", "Date palm"])
         history.sort(by: .title)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Date palm", "cherry", "banana 10", "banana 2", "Apple"])
 
         history.sort(by: .date)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == newestFirst)
         history.sort(by: .date)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == newestFirst.reversed())
 
         // By reaction in the order of the button, the items of one newest first.
         history.sort(by: .reaction)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["cherry", "banana 10", "Date palm", "Apple", "banana 2"])
         history.sort(by: .reaction)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["banana 2", "Date palm", "Apple", "cherry", "banana 10"])
 
         // By kind in the order of the sidebar: images, links, text.
         history.sort(by: .kind)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Date palm", "Apple", "cherry", "banana 2", "banana 10"])
 
         // Items with no site are last whichever way the sites are sorted.
         history.sort(by: .site)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Apple", "Date palm", "banana 10", "cherry", "banana 2"])
         history.sort(by: .site)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Date palm", "banana 10", "Apple", "cherry", "banana 2"])
 
         history.sort(by: .application)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Date palm", "banana 10", "banana 2", "Apple", "cherry"])
 
         // By size the largest first.
         history.sort(by: .size)
+        await history.waitUntilShown()
         let sizes = try history.visibleItems.map { try #require(history.byteCount(of: $0)) }
         #expect(sizes == sizes.sorted(by: >) && Set(sizes).count == 5)
         let notes = history.visibleItems.filter { History.kind(of: $0) == .text }
         #expect(titles(notes) == ["cherry", "banana 2", "banana 10"])
         history.sort(by: .size)
+        await history.waitUntilShown()
         #expect(history.visibleItems.compactMap { history.byteCount(of: $0) } == sizes.reversed())
 
         // A section and a search narrow the list and keep its order.
         history.sort(by: .title)
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["banana 10", "cherry"])
         history.section = .all
         history.searchText = "banana"
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["banana 2", "banana 10"])
         #expect(try temporary.store.items().count == 5)
     }
 
-    @Test func aRowSaysOfItsItemWhatEachColumnHolds() throws {
+    @Test func aRowSaysOfItsItemWhatEachColumnHolds() async throws {
         let (temporary, history) = try storeOfItems()
+        await history.waitUntilShown()
         let items = Dictionary(uniqueKeysWithValues: history.items.map { (History.title(of: $0), $0) })
         let picture = try #require(items["Date palm"]), note = try #require(items["cherry"]), link = try #require(items["Apple"])
         #expect(history.text(in: .title, of: picture) == "Date palm")
@@ -154,6 +171,7 @@ import LikeButtonCore
         #expect(history.byteCount(of: note) == 240)
         #expect(history.text(in: .size, of: link) != nil)
         history.reload()
+        await history.waitUntilShown()
         #expect(history.items.count == 3)
         #expect(history.byteCount(of: note) == nil && history.text(in: .size, of: note) == nil)
     }
@@ -192,7 +210,9 @@ import LikeButtonCore
     @Test func theSelectionTheKeysAndAReviewGoByTheListsOrder() async throws {
         let (temporary, history) = try storeOfItems()
         history.layout = .list
+        await history.waitUntilShown()
         history.sort(by: .title)
+        await history.waitUntilShown()
         history.columnCount = 3
         let inOrder = history.visibleItems
         history.select(inOrder[0].id)
@@ -207,6 +227,7 @@ import LikeButtonCore
         #expect(history.selection == [inOrder[0].id])
 
         history.beginReview()
+        await history.waitUntilShown()
         #expect(history.reviewedItem == inOrder[0])
         history.review(by: 1)
         #expect(history.reviewedItem == inOrder[1])
@@ -214,26 +235,33 @@ import LikeButtonCore
         try await history.moveReviewedItem(to: reactions[3].id)
         #expect(history.reviewedItem.map(History.title(of:)) == "banana 10")
         history.endReview()
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == titles(inOrder))
         #expect(try temporary.store.items().count == 5)
     }
 
-    @Test func theLayoutAndTheOrderAreKeptForTheNextLaunch() throws {
+    @Test func theLayoutAndTheOrderAreKeptForTheNextLaunch() async throws {
         let temporary = try TemporaryStore()
         let (preferences, removePreferences) = try temporaryPreferences()
         defer { removePreferences() }
         let history = History(store: temporary.store, preferences: preferences)
+        await history.waitUntilShown()
         #expect(history.layout == .grid && history.sort == .newestFirst)
         history.layout = .list
+        await history.waitUntilShown()
         history.sort(by: .site)
+        await history.waitUntilShown()
         history.sort(by: .site)
+        await history.waitUntilShown()
         let next = History(store: temporary.store, preferences: preferences)
+        await next.waitUntilShown()
         #expect(next.layout == .list)
         #expect(next.sort == HistorySort(column: .site, isAscending: false))
         // Values this version does not know read as the grid, newest first.
         preferences.defaults.set("columns", forKey: Preferences.historyLayoutKey)
         preferences.defaults.set("colour", forKey: Preferences.historySortColumnKey)
         let unknown = History(store: temporary.store, preferences: preferences)
+        await unknown.waitUntilShown()
         #expect(unknown.layout == .grid && unknown.sort == .newestFirst)
         // With no preferences, as the tests make a history, nothing is kept.
         #expect(History(store: temporary.store).layout == .grid)
@@ -260,6 +288,7 @@ import LikeButtonCore
 
     @Test func theKeysActOnTheListsRowsAsOnTheGridsCells() async throws {
         let (temporary, history, window) = try await listInAWindow()
+        await history.waitUntilShown()
         try pressKey(.downArrow, in: window)
         #expect(history.selectedItems.map(History.title(of:)) == ["Apple"])
         try pressKey(.downArrow, in: window)
@@ -324,6 +353,7 @@ import LikeButtonCore
     /// and what a heading does is `History.sort(by:)`, tested above.
     @Test func aRowHasTheMenuOfItsItemAcrossItsWholeWidth() async throws {
         let (temporary, history, window) = try await listInAWindow()
+        await history.waitUntilShown()
         let size = try #require(window.contentView).bounds.size
         // Down the items' side, the first point with an item's menu is the top of the
         // first row; the middle of the third row is two and a half rows below it.
@@ -347,16 +377,20 @@ import LikeButtonCore
 
     @Test func theListIsDrawnWideAndAtTheWindowsNarrowestWidth() async throws {
         let (temporary, history) = try storeOfItems()
+        await history.waitUntilShown()
         let picture = try #require(history.items.first)
         _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: picture), side: ThumbnailView.rowSide, scale: 2)
         history.layout = .list
+        await history.waitUntilShown()
         history.select(history.visibleItems[1].id)
         let wide = try await render(history, size: NSSize(width: 900, height: 320), named: "list-wide")
         #expect(wide.pixelsWide > 0)
         history.sort(by: .title)
+        await history.waitUntilShown()
         _ = try await render(history, size: NSSize(width: 770, height: 320), named: "list-by-name")
         _ = try await render(history, size: NSSize(width: 430, height: 320), named: "list-narrow")
         history.searchText = "nothing has this"
+        await history.waitUntilShown()
         _ = try await render(history, size: NSSize(width: 430, height: 320), named: "list-no-match")
         #expect(history.visibleItems.isEmpty)
     }

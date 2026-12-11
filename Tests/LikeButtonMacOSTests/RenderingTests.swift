@@ -155,6 +155,8 @@ import LikeButtonCore
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
+        // The items' side asks for the shown items again when it appears.
+        await history.waitUntilShown()
         try await Task.sleep(for: .milliseconds(300))
         return try render(hosting, named: name)
     }
@@ -240,7 +242,8 @@ import LikeButtonCore
     @Test func emptyHistoryRendersItsSidebarAndSaysThereIsNothingYet() async throws {
         let temporary = try TemporaryStore()
         let history = History(store: temporary.store)
-        #expect(history.visibleGroups().isEmpty)
+        await history.waitUntilShown()
+        #expect(history.visibleGroups.isEmpty)
         #expect(Reaction.standard.allSatisfy { history.count(in: .reaction($0.id)) == 0 })
         let bitmap = try await renderHistory(history, named: "history-empty")
         #expect(redPixelCount(in: bitmap) == 0)
@@ -251,6 +254,7 @@ import LikeButtonCore
     @Test func sidebarListsEveryReactionAndTheKindsInTheStoreWithTheirCounts() async throws {
         let temporary = try storeWithAnImageAndAText()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let hosting = NSHostingView(rootView: HistorySidebar(history: history).frame(width: 220, height: 480))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -282,11 +286,12 @@ import LikeButtonCore
         )
 
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.items.count == 3)
         #expect(history.items(in: .reaction(reactions[3].id)).map(\.payload) == [.link(URL(string: "https://example.com/article")!)])
         #expect(history.items(in: .reaction(reactions[4].id)).isEmpty)
         #expect(history.reaction(of: history.items[0])?.id == reactions[0].id)
-        #expect(history.visibleGroups().map(\.items.count) == [3])
+        #expect(history.visibleGroups.map(\.items.count) == [3])
 
         let bitmap = try await renderHistory(history, named: "history")
         #expect(redPixelCount(in: bitmap) > 100, "the image's thumbnail is drawn")
@@ -314,17 +319,20 @@ import LikeButtonCore
 
         let images = History(store: temporary.store)
         images.section = .reaction(reactions[1].id)
+        await images.waitUntilShown()
         #expect(images.visibleItems.count == 1)
         #expect(images.visibleItems.first?.id.rawValue.hasSuffix(" photo.png") == true)
         #expect(redPixelCount(in: try await renderHistory(images, named: "history-chosen-reaction")) > 100)
 
         let text = History(store: temporary.store)
         text.section = .kind(.text)
+        await text.waitUntilShown()
         #expect(text.visibleItems.map(\.payload) == [.text("A sentence worth keeping.")])
         #expect(redPixelCount(in: try await renderHistory(text, named: "history-chosen-kind")) == 0)
 
         let nothing = History(store: temporary.store)
         nothing.section = .reaction(reactions[4].id)
+        await nothing.waitUntilShown()
         #expect(nothing.visibleItems.isEmpty)
         // The heading's emoji may show a few red pixels; a thumbnail shows over a hundred.
         #expect(redPixelCount(in: try await renderHistory(nothing, named: "history-empty-reaction")) < 10)
@@ -334,9 +342,11 @@ import LikeButtonCore
         let temporary = try storeWithAnImageAndAText()
         let history = History(store: temporary.store)
         history.searchText = "nothing like this"
+        await history.waitUntilShown()
         #expect(history.visibleItems.isEmpty)
         #expect(redPixelCount(in: try await renderHistory(history, named: "history-no-match")) == 0)
         history.searchText = ""
+        await history.waitUntilShown()
         #expect(redPixelCount(in: try await renderHistory(history, width: 620, named: "history-narrow")) > 100)
         #expect(HistoryContent.columnCount(width: 150) == 1)
     }

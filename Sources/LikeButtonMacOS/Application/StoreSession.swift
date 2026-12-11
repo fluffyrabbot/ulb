@@ -29,12 +29,15 @@ final class StoreSession {
         indexWork = teardown
     }
 
+    /// Starts reading the store for `history` and `catalog`, and goes on reading it as it
+    /// changes. A reading is shown only while `history` is open on this session, and is
+    /// read again when a change of the history's own overtakes it.
     func start(
+        for history: History,
+        catalog: ReactionCatalog,
         scan: Scanner?,
-        scanRevision: @escaping @MainActor @Sendable () -> UInt64?,
-        canPublish: @escaping @MainActor @Sendable (UInt64) -> Bool,
-        onArtworkChange: @escaping @MainActor @Sendable () -> Void,
-        onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void
+        onArtworkChange: @escaping @MainActor @Sendable () -> Void = {},
+        onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void = { _ in }
     ) {
         let store = self.store
         let prepare = Task.detached(priority: .userInitiated) {
@@ -71,13 +74,22 @@ final class StoreSession {
         } else {
             scanner = nil
         }
-        coordinator = StoreCoordinator(store: store, scan: scanner, scanRevision: {
+        let id = self.id
+        catalog.requestSessionReload = { [weak self] in self?.requestReload() }
+        coordinator = StoreCoordinator(store: store, scan: scanner, settledRevision: { [weak self, weak history] in
             await preparation.value
-            return scanRevision()
-        }, canPublish: { [weak self] revision in
-            guard let self, !self.isStopped else { return false }
-            return canPublish(revision)
-        }, onLoad: onLoad)
+            guard let self, !self.isStopped, let history else { return nil }
+            return await history.settledScanRevision(for: id)
+        }, canPublish: { [weak self, weak history] revision in
+            guard let self, !self.isStopped, let history else { return false }
+            return history.acceptsScan(sessionID: id, revision: revision)
+        }, onLoad: { [weak self, weak history, weak catalog] result in
+            catalog?.apply(result.snapshot, counts: result.index.countsByReaction)
+            history?.apply(result.snapshot, index: result.index, pdfItemCount: result.pdfItemCount)
+            onLoad(result)
+            self?.index(result.snapshot)
+        })
+        requestReload()
     }
 
     func requestReload(preparing: Bool = false, confirming reactionID: ReactionID? = nil) {

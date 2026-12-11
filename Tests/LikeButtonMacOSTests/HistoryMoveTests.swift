@@ -25,6 +25,7 @@ import LikeButtonCore
 
     @Test func partialMoveRecordsUndoForTheItemThatReachedItsDestination() async throws {
         let (temporary, history) = try historyOfNotes()
+        await history.waitUntilShown()
         let first = history.visibleItems[0]
         let missing = history.visibleItems[1]
         try FileManager.default.removeItem(at: temporary.store.fileURL(of: missing))
@@ -94,6 +95,7 @@ import LikeButtonCore
         try temporary.store.save(Capture(content: .link(URL(string: "https://example.com")!)), reaction: reactions[0], method: .drop, date: start)
         try temporary.store.save(Capture(content: .text("words")), reaction: reactions[0], method: .drop, date: start)
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         history.selectAll()
 
         let type = History.draggedItemsType.identifier
@@ -123,6 +125,7 @@ import LikeButtonCore
 
     @Test func itemsDroppedOnAReactionInTheSidebarMoveToIt() async throws {
         let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
         let items = history.visibleItems
         history.select(items[0].id)
         history.select(items[1].id, toggling: true)
@@ -147,6 +150,7 @@ import LikeButtonCore
 
     @Test func aNumberKeyMovesTheSelectionAndCommandZTakesItBack() async throws {
         let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
         history.select(history.visibleItems[1].id)
 
         try pressKey("3", in: window)
@@ -170,6 +174,7 @@ import LikeButtonCore
 
     @Test func commandDeleteMovesTheSelectionToTheTrashDeleteAloneDoesNotAndCommandZPutsItBack() async throws {
         let (temporary, history, window) = try await historyInAWindow()
+        await history.waitUntilShown()
         history.select(history.visibleItems[1].id)
         try pressKey(.delete, in: window)
         await history.waitForUserMutation()
@@ -205,6 +210,7 @@ import LikeButtonCore
     /// sidebar is on a translucent material, which a drawing without a screen leaves blank.
     @Test func theReactionADragIsOverIsMarkedUntilTheDragLeaves() async throws {
         let (temporary, history) = try historyOfNotes()
+        await history.waitUntilShown()
         let size = NSSize(width: 220, height: 480)
         let hosting = NSHostingView(rootView: HistorySidebar(history: history).frame(width: size.width, height: size.height))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -248,35 +254,56 @@ import LikeButtonCore
     }
 
     @Test func optimisticMoveRemoveAndUndoPreserveStoreParitySizesAndNotifyReconciliation() async throws {
-        let (temporary, history) = try historyOfNotes()
-        var reconciliationRequests = 0
-        history.requestSessionReload = { reconciliationRequests += 1 }
+        let temporary = try TemporaryStore()
+        for index in 0..<3 {
+            try temporary.store.save(
+                Capture(content: .text("note \(index)")), reaction: reactions[0], method: .clipboard,
+                date: start.addingTimeInterval(Double(index) * 60)
+            )
+        }
+        let initial = temporary.store.snapshot(preparing: false, digestingContent: true)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings, snapshot: initial)
+        let session = StoreSession(store: temporary.store, indexing: NoOpStoreIndexer())
+        let history = History(session: session, catalog: catalog, snapshot: initial)
+        await history.waitUntilShown()
+        // Only the readings the history asks for, counted as they are shown.
+        session.pauseWatcher()
+        @MainActor final class Count { var value = 0 }
+        let readings = Count()
+        session.start(for: history, catalog: catalog, scan: nil, onLoad: { _ in readings.value += 1 })
+        await history.waitUntilShown()
+        var reconciliationRequests: Int { readings.value - 1 }
 
         let target = history.visibleItems[1]
         let originalSize = try #require(history.byteCount(of: target))
         try await history.move([target], to: reactions[2].id)
+        await history.waitUntilShown()
         #expect(reconciliationRequests == 1)
         #expect(try temporary.store.items() == history.items)
         let movedItem = try #require(history.items.first { $0.reactionIdentifier == reactions[2].id })
         #expect(history.byteCount(of: movedItem) == originalSize)
 
         try await history.remove([movedItem])
+        await history.waitUntilShown()
         #expect(reconciliationRequests == 2)
         #expect(try temporary.store.items() == history.items)
         #expect(history.items.count == 2)
 
         try await history.undo()
+        await history.waitUntilShown()
         #expect(reconciliationRequests == 3)
         #expect(try temporary.store.items() == history.items)
         let restoredItem = try #require(history.items.first { $0.reactionIdentifier == reactions[2].id })
         #expect(history.byteCount(of: restoredItem) == originalSize)
 
         try await history.undo()
+        await history.waitUntilShown()
         #expect(reconciliationRequests == 4)
         #expect(try temporary.store.items() == history.items)
         #expect(history.items.allSatisfy { $0.reactionIdentifier == reactions[0].id })
 
         try await history.redo()
+        await history.waitUntilShown()
         #expect(reconciliationRequests == 5)
         #expect(try temporary.store.items() == history.items)
     }

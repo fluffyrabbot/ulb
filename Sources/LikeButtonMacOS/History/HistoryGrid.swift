@@ -24,7 +24,7 @@ struct HistoryGrid: View {
     }
 
     var body: some View {
-        let groups = history.visibleGroups()
+        let groups = history.visibleGroups
         let itemSize = history.itemSize
         let spacing = itemSize.spacing
         let marksReactions = !itemSize.showsCaptions && history.showsSeveralReactions

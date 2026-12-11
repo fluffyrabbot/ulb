@@ -30,7 +30,7 @@ import LikeButtonCore
         items.map { if case .text(let text) = $0.payload { text } else { "?" } }
     }
 
-    @Test func sectionsHoldEachReactionAndEachKind() throws {
+    @Test func sectionsHoldEachReactionAndEachKind() async throws {
         let temporary = try TemporaryStore()
         let video = temporary.directory.appending(path: "clip.mp4")
         let document = temporary.directory.appending(path: "report.pdf")
@@ -43,6 +43,7 @@ import LikeButtonCore
         try temporary.store.save(Capture(content: .text("words")), reaction: reactions[0], method: .drop, date: start)
 
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.count(in: .all) == 5)
         #expect(history.count(in: .reaction(reactions[1].id)) == 2)
         #expect(history.count(in: .reaction(reactions[4].id)) == 0)
@@ -50,10 +51,11 @@ import LikeButtonCore
             #expect(history.count(in: .kind(kind)) == 1, "\(kind)")
         }
         history.section = .kind(.videos)
+        await history.waitUntilShown()
         #expect(history.visibleItems.first?.id.rawValue.hasSuffix(" clip.mp4") == true)
     }
 
-    @Test func aSearchNeedsEveryWordSomewhereInTheItem() throws {
+    @Test func aSearchNeedsEveryWordSomewhereInTheItem() async throws {
         let temporary = try TemporaryStore()
         try temporary.store.save(
             Capture(content: .image(Data([1]), typeIdentifier: "public.png"), sourceURL: URL(string: "https://pbs.twimg.com/a.png"),
@@ -65,18 +67,24 @@ import LikeButtonCore
         let history = History(store: temporary.store)
 
         history.searchText = "nasa"
+        await history.waitUntilShown()
         #expect(history.visibleItems.count == 1)
         history.searchText = "andromeda MERGING"
+        await history.waitUntilShown()
         #expect(texts(history.visibleItems) == ["Andromeda is merging"])
         history.searchText = "andromeda nasa"
+        await history.waitUntilShown()
         #expect(history.visibleItems.isEmpty)
         history.searchText = "imgur.com"
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.payload) == [.link(URL(string: "https://imgur.com/gallery/x")!)])
         history.searchText = "   "
+        await history.waitUntilShown()
         #expect(history.visibleItems.count == 3)
         // A search is within the chosen section.
         history.section = .reaction(reactions[0].id)
         history.searchText = "nasa"
+        await history.waitUntilShown()
         #expect(history.visibleItems.isEmpty)
     }
 
@@ -94,13 +102,15 @@ import LikeButtonCore
         #expect(HistoryGrouping.day.title(ofSpanStarting: day(30), now: now, calendar: calendar) == "December 16, 2026")
     }
 
-    @Test func itemsAreGroupedByTheDayTheyWereSaved() throws {
+    @Test func itemsAreGroupedByTheDayTheyWereSaved() async throws {
         let temporary = try TemporaryStore()
         for (offset, text) in [(0.0, "first day"), (60, "first day later"), (86_400 * 3, "another day")] {
             try temporary.store.save(Capture(content: .text(text)), reaction: reactions[0], method: .drop, date: start.addingTimeInterval(offset))
         }
-        let history = History(store: temporary.store)
-        let days = history.visibleGroups(now: start.addingTimeInterval(86_400 * 3))
+        let now = start.addingTimeInterval(86_400 * 3)
+        let history = History(store: temporary.store, currentDate: { now })
+        await history.waitUntilShown()
+        let days = history.visibleGroups
         #expect(days.map(\.title) == ["Today", days[1].title])
         #expect(days.map { texts($0.items) } == [["another day"], ["first day later", "first day"]])
     }
@@ -132,7 +142,7 @@ import LikeButtonCore
     }
 
     /// Three saved from X on two days, one from another site, a link and two with no address.
-    private func storeOfOrigins() throws -> (TemporaryStore, History) {
+    private func storeOfOrigins(calendar: Calendar = .current, now: Date = Date()) throws -> (TemporaryStore, History) {
         let temporary = try TemporaryStore()
         let safari = SourceApplication(identifier: "com.apple.Safari", name: "Safari")
         let chromium = SourceApplication(identifier: "org.chromium.Chromium", name: "Chromium")
@@ -154,16 +164,18 @@ import LikeButtonCore
             Capture(content: .link(URL(string: "https://example.com/article")!)), reaction: reactions[3], method: .clipboard,
             date: start.addingTimeInterval(86_400 * 40 + 120)
         )
-        return (temporary, History(store: temporary.store))
+        return (temporary, History(store: temporary.store, calendar: calendar, currentDate: { now }))
     }
 
-    @Test func groupedBySiteOrApplicationEachOriginsItemsAreTogetherNewestOriginFirst() throws {
+    @Test func groupedBySiteOrApplicationEachOriginsItemsAreTogetherNewestOriginFirst() async throws {
         let (temporary, history) = try storeOfOrigins()
+        await history.waitUntilShown()
         let byDay = history.visibleItems
-        #expect(history.grouping == .day && history.visibleGroups().count == 4)
+        #expect(history.grouping == .day && history.visibleGroups.count == 4)
 
         history.grouping = .site
-        var groups = history.visibleGroups()
+        await history.waitUntilShown()
+        var groups = history.visibleGroups
         // A link is under the site it leads to; `www.` and capitals make no other site;
         // an image is under the site of its page, not of the server holding its file.
         #expect(groups.map(\.title) == ["example.com", "x.com", "No Web Address"])
@@ -176,11 +188,13 @@ import LikeButtonCore
         history.select(groups[0].items[1].id)
         #expect(history.moveSelection(by: 1) == groups[1].items[0].id)
         history.beginReview()
+        await history.waitUntilShown()
         #expect(history.reviewPosition.map { [$0.place, $0.count] } == [3, 7])
         history.endReview()
 
         history.grouping = .application
-        groups = history.visibleGroups()
+        await history.waitUntilShown()
+        groups = history.visibleGroups
         #expect(groups.map(\.title) == ["Clipboard", "Safari", "Chromium", "No Application Recorded"])
         #expect(groups.map { $0.items.count } == [2, 2, 2, 1])
         #expect(Set(groups.map(\.id)).count == 4)
@@ -188,43 +202,50 @@ import LikeButtonCore
         // A search and a section narrow what is gathered.
         history.searchText = "nasa"
         history.grouping = .site
-        #expect(history.visibleGroups().map(\.title) == ["x.com"])
+        await history.waitUntilShown()
+        #expect(history.visibleGroups.map(\.title) == ["x.com"])
         #expect(texts(history.visibleItems) == ["x middle", "x oldest"])
         history.searchText = ""
         history.section = .reaction(reactions[3].id)
-        #expect(history.visibleGroups().map(\.title) == ["example.com"])
+        await history.waitUntilShown()
+        #expect(history.visibleGroups.map(\.title) == ["example.com"])
         #expect(try temporary.store.items().count == 7)
     }
 
-    @Test func groupedByWeekOrMonthTheItemsStayInTheOrderTheyWereSaved() throws {
-        let (temporary, history) = try storeOfOrigins()
-        let byDay = history.visibleItems
+    @Test func groupedByWeekOrMonthTheItemsStayInTheOrderTheyWereSaved() async throws {
         let now = start.addingTimeInterval(86_400 * 41)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         calendar.locale = Locale(identifier: "en_US")
         calendar.firstWeekday = 1
+        let (temporary, history) = try storeOfOrigins(calendar: calendar, now: now)
+        await history.waitUntilShown()
+        let byDay = history.visibleItems
 
         history.grouping = .week
+        await history.waitUntilShown()
         #expect(history.visibleItems == byDay)
-        let weeks = history.visibleGroups(now: now, calendar: calendar)
+        let weeks = history.visibleGroups
         #expect(weeks.map(\.title) == ["This Week", "Week of January 24", "Week of January 10"])
         #expect(weeks.map { $0.items.count } == [3, 1, 3])
         history.grouping = .month
-        let months = history.visibleGroups(now: now, calendar: calendar)
+        await history.waitUntilShown()
+        let months = history.visibleGroups
         #expect(months.map(\.title) == ["This Month", "Last Month"])
         #expect(months.map { $0.items.count } == [3, 4])
         #expect(months.flatMap(\.items) == byDay)
         #expect(try temporary.store.items().count == 7)
     }
 
-    @Test func theGroupingIsKeptForTheNextLaunch() throws {
+    @Test func theGroupingIsKeptForTheNextLaunch() async throws {
         let temporary = try TemporaryStore()
         let (preferences, removePreferences) = try temporaryPreferences()
         defer { removePreferences() }
         let history = History(store: temporary.store, preferences: preferences)
+        await history.waitUntilShown()
         #expect(history.grouping == .day)
         history.grouping = .site
+        await history.waitUntilShown()
         #expect(History(store: temporary.store, preferences: preferences).grouping == .site)
         // A value this version does not know reads as the day.
         preferences.defaults.set("fortnight", forKey: Preferences.historyGroupingKey)
@@ -233,8 +254,11 @@ import LikeButtonCore
         #expect(History(store: temporary.store).grouping == .day)
     }
 
-    @Test func clicksSelectAloneToggleWithCommandAndRunWithShift() throws {
-        let (_, history) = try storeOfNotes(5)
+    @Test func clicksSelectAloneToggleWithCommandAndRunWithShift() async throws {
+        let (temporary, history) = try storeOfNotes(5)
+        await history.waitUntilShown()
+        defer { withExtendedLifetime(temporary) {} }
+        await history.waitUntilShown()
         let order = history.visibleItems.map(\.id)
         history.select(order[1])
         #expect(history.selection == [order[1]])
@@ -249,11 +273,15 @@ import LikeButtonCore
         #expect(history.selection == Set(order))
         // Another section starts with nothing selected.
         history.section = .kind(.text)
+        await history.waitUntilShown()
         #expect(history.selection.isEmpty)
     }
 
-    @Test func arrowsMoveOnePlaceOrOneRowAndStopAtTheEnds() throws {
-        let (_, history) = try storeOfNotes(7)
+    @Test func arrowsMoveOnePlaceOrOneRowAndStopAtTheEnds() async throws {
+        let (temporary, history) = try storeOfNotes(7)
+        await history.waitUntilShown()
+        defer { withExtendedLifetime(temporary) {} }
+        await history.waitUntilShown()
         history.columnCount = 3
         let order = history.visibleItems.map(\.id)
         // With nothing selected, Right starts at the first item and Left at the last.
@@ -278,13 +306,14 @@ import LikeButtonCore
         #expect(history.selection == Set(order[0...1]))
     }
 
-    @Test func upAndDownFollowEachDaysOwnRows() throws {
+    @Test func upAndDownFollowEachDaysOwnRows() async throws {
         let temporary = try TemporaryStore()
         // Two days: the newer holds two items, the older three.
         for (offset, text) in [(0.0, "old a"), (60, "old b"), (120, "old c"), (86_400 * 2, "new a"), (86_400 * 2 + 60, "new b")] {
             try temporary.store.save(Capture(content: .text(text)), reaction: reactions[0], method: .drop, date: start.addingTimeInterval(offset))
         }
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         history.columnCount = 3
         let order = history.visibleItems.map(\.id)
         #expect(texts(history.visibleItems) == ["new b", "new a", "old c", "old b", "old a"])
@@ -296,6 +325,7 @@ import LikeButtonCore
 
     @Test func movingToTheTrashSelectsTheItemThatFollowed() async throws {
         let (temporary, history) = try storeOfNotes(4)
+        await history.waitUntilShown()
         let order = history.visibleItems.map(\.id)
         history.select(order[1])
         history.select(order[2], extending: true)
@@ -310,6 +340,7 @@ import LikeButtonCore
 
     @Test func itemsMovedToAnotherReactionStaySelectedWhereTheyAreStillShown() async throws {
         let (temporary, history) = try storeOfNotes(4)
+        await history.waitUntilShown()
         let before = history.visibleItems
         history.select(before[1].id)
         history.select(before[2].id, extending: true)
@@ -334,6 +365,7 @@ import LikeButtonCore
     @Test func itemsMovedOutOfTheShownReactionLeaveTheItemThatFollowedSelected() async throws {
         let (temporary, history) = try storeOfNotes(4)
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         let order = history.visibleItems.map(\.id)
         history.select(order[1])
         try await history.move(history.selectedItems, to: reactions[2].id)
@@ -344,12 +376,14 @@ import LikeButtonCore
         try await history.move(history.selectedItems, to: reactions[2].id)
         #expect(history.selection == [order[2]])
         history.section = .reaction(reactions[2].id)
+        await history.waitUntilShown()
         #expect(texts(history.visibleItems) == ["note 2", "note 0"])
         #expect(try temporary.store.items().count == 4)
     }
 
     @Test func undoTakesBackTheLatestMoveAndRedoMakesItAgain() async throws {
         let (temporary, history) = try storeOfNotes(3)
+        await history.waitUntilShown()
         let before = history.visibleItems
         try await history.move([before[0], before[1]], to: reactions[1].id)
         try await history.move([history.visibleItems[0]], to: reactions[2].id)
@@ -377,11 +411,13 @@ import LikeButtonCore
 
     @Test func undoSkipsAnItemChangedInTheFinder() async throws {
         let (temporary, history) = try storeOfNotes(3)
+        await history.waitUntilShown()
         try await history.move(Array(history.visibleItems.prefix(2)), to: reactions[1].id)
         // Renamed in the Finder since: it is no longer where the move put it.
         let renamed = temporary.store.fileURL(of: history.visibleItems[0])
         try FileManager.default.moveItem(at: renamed, to: renamed.deletingLastPathComponent().appending(path: "renamed.txt"))
         history.reload()
+        await history.waitUntilShown()
         try await history.undo()
         #expect(texts(history.items(in: .reaction(reactions[1].id))) == ["note 2"])
         #expect(texts(history.items(in: .reaction(reactions[0].id))) == ["note 1", "note 0"])
@@ -393,6 +429,7 @@ import LikeButtonCore
 
     @Test func undoPutsRemovedItemsBackSelectedAndRedoRemovesThemAgain() async throws {
         let (temporary, history) = try storeOfNotes(4)
+        await history.waitUntilShown()
         let before = history.visibleItems
         history.select(before[1].id)
         history.select(before[2].id, extending: true)
@@ -420,6 +457,7 @@ import LikeButtonCore
 
     @Test func undoTakesBackMovesAndRemovalsInTheOrderTheyWereMade() async throws {
         let (temporary, history) = try storeOfNotes(3)
+        await history.waitUntilShown()
         let before = history.visibleItems
         try await history.move([before[0]], to: reactions[1].id)
         try await history.remove([history.visibleItems[1]])
@@ -442,6 +480,7 @@ import LikeButtonCore
 
         // Put back while only its reaction is shown, an item that went there is not selected in passing.
         history.section = .reaction(reactions[2].id)
+        await history.waitUntilShown()
         try await history.undo()
         try await history.undo()
         #expect(texts(history.visibleItems).isEmpty && history.selection.isEmpty)
@@ -450,6 +489,7 @@ import LikeButtonCore
 
     @Test func aRemovalTheTrashNoLongerHoldsIsSkippedAndOneItKeepsNoPlaceForEndsUndo() async throws {
         let (temporary, history) = try storeOfNotes(3)
+        await history.waitUntilShown()
         try await history.move([history.visibleItems[0]], to: reactions[1].id)
         try await history.remove([history.visibleItems[2]])
         // The Trash emptied since.
@@ -468,6 +508,7 @@ import LikeButtonCore
             return nil
         })
         let other = History(store: silent)
+        await other.waitUntilShown()
         try await other.move([other.visibleItems[0]], to: reactions[1].id)
         #expect(other.undoableChanges.count == 1)
         try await other.remove([other.visibleItems[1]])
@@ -476,11 +517,13 @@ import LikeButtonCore
         #expect(other.visibleItems.map(\.reactionIdentifier) == [reactions[1].id])
     }
 
-    @Test func aReviewStartsAtTheSelectedItemElseTheFirstAndStopsAtEitherEnd() throws {
+    @Test func aReviewStartsAtTheSelectedItemElseTheFirstAndStopsAtEitherEnd() async throws {
         let (temporary, history) = try storeOfNotes(4)
+        await history.waitUntilShown()
         let order = history.visibleItems.map(\.id)
         #expect(!history.isReviewing)
         history.beginReview()
+        await history.waitUntilShown()
         #expect(history.isReviewing)
         #expect(history.reviewedItem?.id == order[0])
         #expect(history.selection == [order[0]])
@@ -492,10 +535,12 @@ import LikeButtonCore
         // The item a review ends on stays selected, and the next review starts there.
         history.review(by: -1)
         history.endReview()
+        await history.waitUntilShown()
         #expect(!history.isReviewing && history.selection == [order[2]])
         history.select(order[1])
         history.select(order[2], extending: true)
         history.beginReview()
+        await history.waitUntilShown()
         #expect(history.selection == [order[1]])
         // Up and down, and Shift, as Quick Look passes them on: one item, never a run.
         #expect(history.moveSelection(vertically: 1, extending: true) == order[2])
@@ -507,7 +552,9 @@ import LikeButtonCore
 
     @Test func inAReviewAMoveOrARemovalShowsTheItemThatFollowed() async throws {
         let (temporary, history) = try storeOfNotes(5)
+        await history.waitUntilShown()
         history.beginReview()
+        await history.waitUntilShown()
         // Among all items the moved item is still shown, and the review steps past it.
         try await history.moveReviewedItem(to: reactions[1].id)
         #expect(texts([history.reviewedItem].compactMap { $0 }) == ["note 3"])
@@ -528,6 +575,7 @@ import LikeButtonCore
         // Under one reaction a moved item leaves, and the one that followed is shown;
         // after the last, the one before; and then there is nothing left.
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         #expect(texts(history.visibleItems) == ["note 3", "note 1", "note 0"])
         history.review(by: 1)
         try await history.moveReviewedItem(to: reactions[3].id)
@@ -543,6 +591,7 @@ import LikeButtonCore
 
     @Test func aDragCarriesTheSelectionWhenItStartsInItElseTheOneItem() async throws {
         let (temporary, history) = try storeOfNotes(3)
+        await history.waitUntilShown()
         let items = history.visibleItems
         history.select(items[0].id)
         history.select(items[1].id, toggling: true)
@@ -567,8 +616,11 @@ import LikeButtonCore
         }
     }
 
-    @Test func aMenuActsOnTheSelectionWhenItsCellIsInItElseOnItsCellAlone() throws {
-        let (_, history) = try storeOfNotes(3)
+    @Test func aMenuActsOnTheSelectionWhenItsCellIsInItElseOnItsCellAlone() async throws {
+        let (temporary, history) = try storeOfNotes(3)
+        await history.waitUntilShown()
+        defer { withExtendedLifetime(temporary) {} }
+        await history.waitUntilShown()
         let items = history.visibleItems
         history.select(items[0].id)
         history.select(items[1].id, toggling: true)
@@ -576,12 +628,14 @@ import LikeButtonCore
         #expect(history.targets(of: items[2]).map(\.id) == [items[2].id])
     }
 
-    @Test func aSelectionKeepsWhatStillExistsAfterTheFolderChanges() throws {
+    @Test func aSelectionKeepsWhatStillExistsAfterTheFolderChanges() async throws {
         let (temporary, history) = try storeOfNotes(2)
+        await history.waitUntilShown()
         let items = history.visibleItems
         history.selectAll()
         try FileManager.default.removeItem(at: temporary.store.fileURL(of: items[0]))
         history.reload()
+        await history.waitUntilShown()
         #expect(history.selection == [items[1].id])
     }
 
@@ -872,6 +926,8 @@ import LikeButtonCore
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
+        // The items' side asks for the shown items again when it appears.
+        await history.waitUntilShown()
         try await Task.sleep(for: .milliseconds(250))
         let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
@@ -916,9 +972,13 @@ import LikeButtonCore
         let unconfiguredUnlicensed = MutableLicenseProvider(isConfigured: false, status: .unlicensed)
 
         let history = History(store: temporary.store, catalog: catalog, license: unlicensed)
+        await history.waitUntilShown()
         let licensedHistory = History(store: temporary.store, catalog: catalog, license: licensed)
+        await licensedHistory.waitUntilShown()
         let openHistory = History(store: temporary.store, catalog: catalog, license: openSource)
+        await openHistory.waitUntilShown()
         let unconfiguredHistory = History(store: temporary.store, catalog: catalog, license: unconfiguredUnlicensed)
+        await unconfiguredHistory.waitUntilShown()
         #expect(history.items.count == 2 && savedPhoto.reactionIdentifier == reactions[0].id)
         for instance in [history, licensedHistory, openHistory, unconfiguredHistory] {
             _ = await instance.thumbnails.thumbnail(
@@ -936,6 +996,7 @@ import LikeButtonCore
         for instance in [history, licensedHistory, openHistory, unconfiguredHistory] {
             instance.layout = .grid
             instance.searchText = "Grocery"
+            await instance.waitUntilShown()
             #expect(instance.visibleItems.count == 1)
         }
         #expect(HistoryContent(history: history).showsUnlicensedSearchNote)
@@ -955,6 +1016,7 @@ import LikeButtonCore
         // .list with matching search hit -> visible only for configured + unlicensed.
         for instance in [history, licensedHistory, openHistory] {
             instance.layout = .list
+            await instance.waitUntilShown()
         }
         #expect(HistoryContent(history: history).showsUnlicensedSearchNote)
         let listUnlicensed = try await renderContent(history)
@@ -966,6 +1028,7 @@ import LikeButtonCore
         // Zero-hit search (ContentUnavailableView.search) -> visible only for configured + unlicensed.
         for instance in [history, licensedHistory, openHistory] {
             instance.searchText = "nonexistent-needle"
+            await instance.waitUntilShown()
             #expect(instance.visibleItems.isEmpty)
         }
         #expect(HistoryContent(history: history).showsUnlicensedSearchNote)
@@ -995,9 +1058,13 @@ import LikeButtonCore
         let licensed = MutableLicenseProvider(isConfigured: true, status: .licensed(edition: "Pro", email: nil))
         let textVideoCatalog = ReactionCatalog(store: textAndVideoTemp.store, settings: textAndVideoTemp.settings)
         let textVideoHistory = History(store: textAndVideoTemp.store, catalog: textVideoCatalog, license: unlicensed)
+        await textVideoHistory.waitUntilShown()
         let textVideoLicensed = History(store: textAndVideoTemp.store, catalog: textVideoCatalog, license: licensed)
+        await textVideoLicensed.waitUntilShown()
         textVideoHistory.searchText = "missing"
+        await textVideoHistory.waitUntilShown()
         textVideoLicensed.searchText = "missing"
+        await textVideoLicensed.waitUntilShown()
         #expect(!textVideoHistory.contents.hasEnrichableMedia)
         #expect(!HistoryContent(history: textVideoHistory).showsUnlicensedSearchNote)
         #expect(differingPixels(try await renderContent(textVideoHistory), try await renderContent(textVideoLicensed)) == 0)
@@ -1009,9 +1076,13 @@ import LikeButtonCore
         let savedPDF = try pdfTemp.store.save(Capture(content: .file(pdf)), reaction: reactions[0], method: .drop, date: start)
         let pdfCatalog = ReactionCatalog(store: pdfTemp.store, settings: pdfTemp.settings)
         let pdfHistory = History(store: pdfTemp.store, catalog: pdfCatalog, license: unlicensed)
+        await pdfHistory.waitUntilShown()
         let pdfLicensed = History(store: pdfTemp.store, catalog: pdfCatalog, license: licensed)
+        await pdfLicensed.waitUntilShown()
         pdfHistory.searchText = "manual"
+        await pdfHistory.waitUntilShown()
         pdfLicensed.searchText = "manual"
+        await pdfLicensed.waitUntilShown()
         #expect(pdfHistory.contents.hasEnrichableMedia)
         #expect(HistoryContent(history: pdfHistory).showsUnlicensedSearchNote)
         #expect(differingPixels(try await renderContent(pdfHistory), try await renderContent(pdfLicensed)) > 100)
@@ -1031,9 +1102,13 @@ import LikeButtonCore
         )
         let linkCatalog = ReactionCatalog(store: linkTemp.store, settings: linkTemp.settings)
         let linkHistory = History(store: linkTemp.store, catalog: linkCatalog, license: unlicensed)
+        await linkHistory.waitUntilShown()
         let linkLicensed = History(store: linkTemp.store, catalog: linkCatalog, license: licensed)
+        await linkLicensed.waitUntilShown()
         linkHistory.searchText = "guide"
+        await linkHistory.waitUntilShown()
         linkLicensed.searchText = "guide"
+        await linkLicensed.waitUntilShown()
         #expect(linkHistory.contents.hasEnrichableMedia)
         #expect(HistoryContent(history: linkHistory).showsUnlicensedSearchNote)
         #expect(differingPixels(try await renderContent(linkHistory), try await renderContent(linkLicensed)) > 100)
@@ -1056,6 +1131,7 @@ import LikeButtonCore
             catalog: ReactionCatalog(store: temporary.store, settings: temporary.settings),
             indexing: indexer
         )
+        await history.waitUntilShown()
         for _ in 0..<50 where !history.indexStatus.isIndexing {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -1063,9 +1139,11 @@ import LikeButtonCore
 
         // In .grid, HistoryGridBar renders the progress without shifting the grid above it.
         history.layout = .grid
+        await history.waitUntilShown()
         let gridIndexing = try await renderContent(history)
         // In .list, IndexingStatusPill renders as an overlay without shifting list rows.
         history.layout = .list
+        await history.waitUntilShown()
         let listIndexing = try await renderContent(history)
 
         indexer.setStatus(
@@ -1083,6 +1161,7 @@ import LikeButtonCore
 
         let listIdle = try await renderContent(history)
         history.layout = .grid
+        await history.waitUntilShown()
         let gridIdle = try await renderContent(history)
 
         let scale = CGFloat(gridIdle.pixelsHigh) / 480
@@ -1097,7 +1176,7 @@ import LikeButtonCore
         #expect(differingPixels(listIndexing, listIdle, rows: listBottomCorner) > 20, "list overlay shows indexing pill")
     }
 
-    @Test func historyQueryInvalidatesOnEnrichmentGenerationAndLiveObservers() throws {
+    @Test func historyQueryInvalidatesOnEnrichmentGenerationAndLiveObservers() async throws {
         let temporary = try TemporaryStore()
         let photo = temporary.directory.appending(path: "invoice.png")
         try imageData(.png).write(to: photo)
@@ -1149,6 +1228,7 @@ import LikeButtonCore
                 indexing: indexer
             )
             activeHistory.searchText = "quarterly"
+            await activeHistory.waitUntilShown()
             #expect(activeHistory.visibleItems.isEmpty)
             #expect(activeHistory.enrichmentGeneration == 0)
 
@@ -1161,6 +1241,7 @@ import LikeButtonCore
             // Indexing count change bumps enrichmentGeneration and refreshes search results live.
             indexer.setStatus(StoreIndexStatus(isIndexing: false, catalogItemCount: 1, ocrIndexedCount: 1, pendingOCRCount: 0))
             #expect(activeHistory.enrichmentGeneration == 1)
+            await activeHistory.waitUntilShown()
             #expect(activeHistory.visibleItems.map(\.id) == [saved.id])
 
             // License activation bumps enrichmentGeneration too.
@@ -1317,7 +1398,7 @@ import LikeButtonCore
         assertParity()
     }
 
-    @Test func setStoreLoadsOffMainAsynchronouslyAndIgnoresStaleCompletions() async throws {
+    @Test func aSwitchedStoreIsReadOffTheMainThreadAndAnEarlierStoresReadingIsNotShown() async throws {
         let storeA = try TemporaryStore()
         let storeB = try TemporaryStore()
         let storeC = try TemporaryStore()
@@ -1334,24 +1415,22 @@ import LikeButtonCore
         try storeC.store.save(Capture(content: .text("in C")), reaction: reactions[1], method: .drop, date: start)
 
         let history = History(store: storeA.store)
+        await history.waitUntilShown()
         #expect(texts(history.items) == ["in A"])
 
         // Rapidly switch A -> B -> C; B's scan must never overwrite C.
-        history.setStore(storeB.store)
+        history.switchStore(to: storeB.store)
+        let sessionB = history.session
         #expect(history.items.isEmpty)
-        history.setStore(storeC.store)
+        history.switchStore(to: storeC.store)
         #expect(history.store.rootDirectory == storeC.store.rootDirectory)
-
-        for _ in 0..<100 where history.items.isEmpty {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        // Let any slower B scan finish to prove it does not overwrite C.
-        try await Task.sleep(for: .milliseconds(100))
+        await sessionB.waitUntilIdle()
+        await history.waitUntilShown()
         #expect(history.store.rootDirectory == storeC.store.rootDirectory)
         #expect(texts(history.items) == ["in C"])
     }
 
-    @Test func searchRankingSwitchesBetweenNewestFirstAndRelevanceAndInvalidatesQueryCache() throws {
+    @Test func searchRankingSwitchesBetweenNewestFirstAndRelevanceAndInvalidatesQueryCache() async throws {
         let temporary = try TemporaryStore()
         // Oldest item matches title, pageTitle, URL, and body -> highest relevance score.
         let oldestStrongest = try temporary.store.save(
@@ -1388,27 +1467,32 @@ import LikeButtonCore
         )
 
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.searchRanking == .newestFirst)
         history.layout = .grid
         history.searchText = "aurora"
+        await history.waitUntilShown()
 
         // Default `.newestFirst` orders newest to oldest.
         #expect(history.visibleItems.map(\.id) == [newestWeakest.id, middleMedium.id, oldestStrongest.id])
 
         // Switching to `.relevance` invalidates HistoryQuery cache and preserves relevance order in grid.
         history.searchRanking = .relevance
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
-        #expect(history.visibleGroups().flatMap(\.items).map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+        #expect(history.visibleGroups.flatMap(\.items).map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
 
         // Even with origin grouping (.site), active relevance search preserves relevance order in grid.
         history.grouping = .site
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
-        #expect(history.visibleGroups().flatMap(\.items).map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
+        #expect(history.visibleGroups.flatMap(\.items).map(\.id) == [oldestStrongest.id, middleMedium.id, newestWeakest.id])
 
         // Switching back to `.newestFirst` restores newest-first site grouping immediately.
         history.searchRanking = .newestFirst
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [newestWeakest.id, middleMedium.id, oldestStrongest.id])
-        #expect(history.visibleGroups().map(\.title) == ["newest.example", "middle.example", "older.example"])
+        #expect(history.visibleGroups.map(\.title) == ["newest.example", "middle.example", "older.example"])
 
         // Direct HistoryQuery cache invalidation when only searchRanking changes.
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
@@ -1437,7 +1521,8 @@ import LikeButtonCore
             sessionID: querySessionID, generation: contents.generation, index: contents.index,
             store: contents.store, fileSizes: contents.fileSizes, reactions: contents.reactions,
             groups: contents.catalog.groups, section: section, searchText: searchText, searchRanking: searchRanking,
-            layout: layout, grouping: grouping, sort: sort, enrichmentGeneration: enrichmentGeneration
+            layout: layout, grouping: grouping, sort: sort, enrichmentGeneration: enrichmentGeneration,
+            now: start, calendar: .current
         )
     }
 

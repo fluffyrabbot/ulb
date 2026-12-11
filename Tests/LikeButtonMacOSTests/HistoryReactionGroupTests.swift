@@ -96,14 +96,16 @@ import LikeButtonCore
         return bitmap
     }
 
-    @Test func aGroupIsListedWhereTheFirstOfItsReactionsWasAndShowsWhatEachHolds() throws {
+    @Test func aGroupIsListedWhereTheFirstOfItsReactionsWasAndShowsWhatEachHolds() async throws {
         let temporary = try storeOfReactions()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let listed = history.catalog.externalReactions.map(\.id)
         #expect(Set(listed) == ["x-like", "bluesky-like", "x-bookmark", "github-star"])
         #expect(history.externalReactionEntries.map(\.id) == listed.map { .reaction($0) })
 
         try history.groupReactions(["bluesky-like"], with: "x-like")
+        await history.waitUntilShown()
         let group = try #require(history.catalog.groups.first)
         let entries = history.externalReactionEntries
         // One row for the two, where the first of them in the list was, and the others as before.
@@ -116,12 +118,14 @@ import LikeButtonCore
         // The group shows what both hold, newest first, and each still shows its own.
         #expect(history.count(in: .group(group.id)) == 3)
         history.section = .group(group.id)
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Given 3", "Given 2", "Given 1"])
         #expect(history.visibleItems.map(\.reactionIdentifier) == ["bluesky-like", "x-like", "x-like"])
         #expect(history.count(in: .reaction("x-like")) == 2 && history.count(in: .reaction("bluesky-like")) == 1)
         #expect(history.count(in: .all) == 6)
         // A search looks through the group as through any section.
         history.searchText = "bsky.app"
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["Given 3"])
     }
 
@@ -149,7 +153,9 @@ import LikeButtonCore
     @Test func theListDragsEachRowGivenElsewhereAndNoOther() async throws {
         let temporary = try storeOfReactions()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         try history.groupReactions(["bluesky-like"], with: "x-like")
+        await history.waitUntilShown()
         let (window, _) = try await sidebar(of: history)
         let dragged = try listDragsReactions(in: window)
         // A row for the group and one for each of the other two given elsewhere, one after
@@ -164,6 +170,7 @@ import LikeButtonCore
     @Test func aRowDroppedOnAnotherShowsTheTwoTogetherAndTheMenuPartsThem() async throws {
         let temporary = try storeOfReactions()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let (window, _) = try await sidebar(of: history)
         let type = History.draggedReactionsType.identifier
         let external = history.catalog.externalReactions.map(\.id)
@@ -208,8 +215,10 @@ import LikeButtonCore
 
         // The menu takes one out, and parts the rest.
         HistoryActions.removeReactionFromGroup(try #require(history.catalog.reaction("x-bookmark")), in: history)
+        await history.waitUntilShown()
         #expect(history.catalog.groups.map(\.members) == [["x-like", "bluesky-like"]])
         HistoryActions.removeReactionGroup(likes, in: history)
+        await history.waitUntilShown()
         #expect(history.catalog.groups.isEmpty && temporary.store.reactionGroups().isEmpty)
         #expect(try await dropDestinations(in: window, count: buttonCount + external.count).count == buttonCount + external.count)
         // Nothing was moved by any of it.
@@ -217,19 +226,24 @@ import LikeButtonCore
         #expect(history.count(in: .reaction("x-like")) == 2)
     }
 
-    @Test func theWindowGoesOnShowingWhatItShowedWhenAGroupIsMadeJoinedOrParted() throws {
+    @Test func theWindowGoesOnShowingWhatItShowedWhenAGroupIsMadeJoinedOrParted() async throws {
         let temporary = try storeOfReactions()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
 
         // The reaction shown stays shown when it joins a group.
         history.section = .reaction("bluesky-like")
+        await history.waitUntilShown()
         HistoryActions.groupReactions(["bluesky-like"], with: "x-like", in: history)
+        await history.waitUntilShown()
         #expect(history.section == .reaction("bluesky-like"))
         let likes = try #require(history.catalog.groups.first)
 
         // A group shown that is dropped on another row gives way to the group it joins.
         history.section = .group(likes.id)
+        await history.waitUntilShown()
         HistoryActions.groupReactions(likes.members, with: "github-star", in: history)
+        await history.waitUntilShown()
         let joined = try #require(history.catalog.groups.first)
         #expect(history.catalog.groups.count == 1 && joined.id != likes.id)
         #expect(joined.members == ["github-star", "x-like", "bluesky-like"])
@@ -238,40 +252,51 @@ import LikeButtonCore
 
         // Taking one out of a group of three leaves the group shown.
         HistoryActions.removeReactionFromGroup(try #require(history.catalog.reaction("github-star")), in: history)
+        await history.waitUntilShown()
         #expect(history.section == .group(joined.id))
         // Taking one out of a group of two leaves no group: the other is shown.
         HistoryActions.removeReactionFromGroup(try #require(history.catalog.reaction("x-like")), in: history)
+        await history.waitUntilShown()
         #expect(history.catalog.groups.isEmpty)
         #expect(history.section == .reaction("bluesky-like"))
 
         // A group parted shows the first of its reactions.
         HistoryActions.groupReactions(["x-bookmark"], with: "x-like", in: history)
+        await history.waitUntilShown()
         let onX = try #require(history.catalog.groups.first)
         #expect(history.entry(ofGroup: onX.id)?.title == "X")
         history.section = .group(onX.id)
+        await history.waitUntilShown()
         HistoryActions.removeReactionGroup(onX, in: history)
+        await history.waitUntilShown()
         #expect(history.section == .reaction("x-like"))
 
         // A group parted by another copy of the application is no section when the store is read again.
         HistoryActions.groupReactions(["x-bookmark"], with: "x-like", in: history)
+        await history.waitUntilShown()
         let again = try #require(history.catalog.groups.first)
         history.section = .group(again.id)
+        await history.waitUntilShown()
         try ItemStore(rootDirectory: temporary.store.rootDirectory).removeReactionGroup(again.id)
         history.catalog.reload()
         history.reload()
+        await history.waitUntilShown()
         #expect(history.section == .all)
     }
 
     @Test func aGroupIsDrawnAsOneRowWithItsReactionsUnderItWhenOneOfThemIsShown() async throws {
         let temporary = try storeOfReactions()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let buttonCount = history.reactions.count
         let (window, hosting) = try await sidebar(of: history)
         let apart = try render(hosting, named: "history-groups-apart")
 
         try history.groupReactions(["bluesky-like"], with: "x-like")
+        await history.waitUntilShown()
         let group = try #require(history.catalog.groups.first)
         history.section = .group(group.id)
+        await history.waitUntilShown()
         try await Task.sleep(for: .milliseconds(400))
         let closed = try render(hosting, named: "history-groups-closed")
         // Two rows became one.
@@ -279,6 +304,7 @@ import LikeButtonCore
 
         // Showing one of its reactions opens the group: the row of what is shown is never out of sight.
         history.section = .reaction("bluesky-like")
+        await history.waitUntilShown()
         try await Task.sleep(for: .milliseconds(600))
         let open = try render(hosting, named: "history-groups-open")
         #expect(try await dropDestinations(in: window, count: buttonCount + 3 + 2).count == buttonCount + 3 + 2)

@@ -127,6 +127,7 @@ import LikeButtonHost
             )
         }
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let window = HistoryWindow(history: history)
         try await settle(window)
         #expect(!(window.firstResponder is NSText))

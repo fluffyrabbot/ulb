@@ -161,22 +161,28 @@ import Testing
         )
 
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         _ = await history.thumbnails.thumbnail(of: temporary.store.fileURL(of: imageItem), side: ThumbnailView.side, scale: 2)
 
         // Searches match SKU, brand, merchant, price, and availability in Grid and List.
         for term in ["NL-COAT-42", "North Loom", "$249", "In stock"] {
             history.layout = .grid
             history.searchText = term
+            await history.waitUntilShown()
             #expect(history.visibleItems.map(\.id) == [imageItem.id], "grid query: \(term)")
             history.layout = .list
+            await history.waitUntilShown()
             #expect(history.visibleItems.map(\.id) == [imageItem.id], "list query: \(term)")
         }
         history.searchText = "Grovemade"
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [linkItem.id])
         history.searchText = ""
+        await history.waitUntilShown()
 
         // Grid rendering: standard + narrow + dark appearance.
         history.layout = .grid
+        await history.waitUntilShown()
         let gridBitmap = try await render(history, size: NSSize(width: 770, height: 520), named: "product-grid-wide")
         #expect(gridBitmap.pixelsWide > 0)
         let gridNarrowDark = try await render(
@@ -189,6 +195,7 @@ import Testing
 
         // List rendering: wide + narrow.
         history.layout = .list
+        await history.waitUntilShown()
         let listWide = try await render(history, size: NSSize(width: 900, height: 340), named: "product-list-wide")
         #expect(listWide.pixelsWide > 0)
         let listNarrow = try await render(history, size: NSSize(width: 430, height: 340), named: "product-list-narrow")
@@ -208,8 +215,10 @@ import Testing
             date: start.addingTimeInterval(180)
         )
         history.reload()
+        await history.waitUntilShown()
         #expect((ItemFormatter.productListBadge(of: crowdedItem)?.count ?? 0) <= ProductSnapshot.maximumFieldLength)
         history.layout = .list
+        await history.waitUntilShown()
         let crowdedNarrow = try await render(history, size: NSSize(width: 320, height: 340), named: "product-list-crowded-320")
         #expect(crowdedNarrow.pixelsWide > 0)
 
@@ -262,7 +271,9 @@ import Testing
 
         // Review rendering with product metadata strip (770x520 and narrow 430x380 with 9 reactions).
         history.layout = .grid
+        await history.waitUntilShown()
         history.beginReview(at: imageItem)
+        await history.waitUntilShown()
         let reviewBitmap = try await render(history, size: NSSize(width: 770, height: 520), named: "product-review-wide")
         #expect(reviewBitmap.pixelsWide > 0)
 
@@ -275,7 +286,7 @@ import Testing
         #expect(reviewNarrow.pixelsWide > 0)
     }
 
-    @Test func productsSectionAndPriceSortingOrderProductsDeterministically() throws {
+    @Test func productsSectionAndPriceSortingOrderProductsDeterministically() async throws {
         let temporary = try TemporaryStore()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let reactions = Reaction.standard
@@ -341,21 +352,27 @@ import Testing
         )
 
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.count(in: .all) == 6)
         #expect(history.count(in: .products) == 5)
 
         history.section = .products
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [expensive.id, unpricedProduct.id, midNewer.id, cheap.id, midOlder.id])
         #expect(!history.visibleItems.contains { $0.id == nonProduct.id })
 
         // Search inside Products stays scoped to products.
         history.searchText = "Wool"
+        await history.waitUntilShown()
         #expect(history.visibleItems.map(\.id) == [midNewer.id])
         history.searchText = ""
+        await history.waitUntilShown()
 
         // List sort by Price: ascending first (equal prices stay newest-first, unpriced last).
         history.layout = .list
+        await history.waitUntilShown()
         history.sort(by: .price)
+        await history.waitUntilShown()
         #expect(history.sort == HistorySort(column: .price, isAscending: true))
         #expect(history.visibleItems.map(\.id) == [cheap.id, midNewer.id, midOlder.id, expensive.id, unpricedProduct.id])
         #expect(history.text(in: .price, of: cheap) == "€19,50")
@@ -363,6 +380,7 @@ import Testing
 
         // Second click sorts descending; unpriced items still stay last.
         history.sort(by: .price)
+        await history.waitUntilShown()
         #expect(history.sort == HistorySort(column: .price, isAscending: false))
         #expect(history.visibleItems.map(\.id) == [expensive.id, midNewer.id, midOlder.id, cheap.id, unpricedProduct.id])
 
@@ -374,10 +392,12 @@ import Testing
         // Sidebar Review disables for the active section when search filters it to zero items.
         #expect(HistorySidebar.canReview(.products, in: history))
         history.searchText = "NoMatchingProductQuery"
+        await history.waitUntilShown()
         #expect(history.visibleItems.isEmpty)
         #expect(!HistorySidebar.canReview(.products, in: history))
         #expect(HistorySidebar.canReview(.all, in: history))
         history.searchText = ""
+        await history.waitUntilShown()
 
         // Equal prices stay newest-first even under relevance-ranked search.
         let olderTitleMatch = try temporary.store.save(
@@ -405,9 +425,11 @@ import Testing
         history.searchText = "coat"
         history.layout = .list
         history.sort = HistorySort(column: .price, isAscending: true)
+        await history.waitUntilShown()
         let matching99Asc = history.visibleItems.filter { $0.id == olderTitleMatch.id || $0.id == newerBrandMatch.id }
         #expect(matching99Asc.map(\.id) == [newerBrandMatch.id, olderTitleMatch.id])
         history.sort = HistorySort(column: .price, isAscending: false)
+        await history.waitUntilShown()
         let matching99Desc = history.visibleItems.filter { $0.id == olderTitleMatch.id || $0.id == newerBrandMatch.id }
         #expect(matching99Desc.map(\.id) == [newerBrandMatch.id, olderTitleMatch.id])
 

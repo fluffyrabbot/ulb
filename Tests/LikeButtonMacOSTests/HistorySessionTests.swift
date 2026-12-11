@@ -18,8 +18,8 @@ import LikeButtonCore
     }
 
     /// Notes saved so many minutes after the start, under the first reaction or the
-    /// second in turn, each named by its minute.
-    private func storeOfNotes(savedAtMinutes minutes: [Double]) throws -> (TemporaryStore, History) {
+    /// second in turn, each named by its minute, in a history gathered against `now`.
+    private func storeOfNotes(savedAtMinutes minutes: [Double], now: Date) throws -> (TemporaryStore, History) {
         let temporary = try TemporaryStore()
         for (index, minute) in minutes.enumerated() {
             try temporary.store.save(
@@ -27,7 +27,7 @@ import LikeButtonCore
                 date: start.addingTimeInterval(minute * 60)
             )
         }
-        let history = History(store: temporary.store)
+        let history = History(store: temporary.store, calendar: calendar, currentDate: { now })
         history.grouping = .session
         return (temporary, history)
     }
@@ -41,12 +41,13 @@ import LikeButtonCore
         String(title.map { $0.isWhitespace ? " " : $0 })
     }
 
-    @Test func aSessionLastsUntilAPauseLongerThanHalfAnHour() throws {
+    @Test func aSessionLastsUntilAPauseLongerThanHalfAnHour() async throws {
         // A pause of exactly half an hour is still the same sitting; a minute more is not.
-        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 10, 40, 71, 300])
-        #expect(HistoryGrouping.sessionPause == 30 * 60)
         let now = start.addingTimeInterval(6 * 3600)
-        let groups = history.visibleGroups(now: now, calendar: calendar)
+        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 10, 40, 71, 300], now: now)
+        await history.waitUntilShown()
+        #expect(HistoryGrouping.sessionPause == 30 * 60)
+        let groups = history.visibleGroups
         #expect(groups.map { texts($0.items) } == [["minute 300"], ["minute 71"], ["minute 40", "minute 10", "minute 0"]])
         #expect(groups.map { plain($0.title) } == ["Today, 1:00 PM", "Today, 9:11 AM", "Today, 8:00 – 8:40 AM"])
         #expect(Set(groups.map(\.id)).count == 3)
@@ -66,19 +67,22 @@ import LikeButtonCore
         #expect(try temporary.store.items().count == 5)
     }
 
-    @Test func aSessionIsTheWholeSittingWhateverPartOfItIsShown() throws {
+    @Test func aSessionIsTheWholeSittingWhateverPartOfItIsShown() async throws {
         // The first and third are under one reaction and forty minutes apart; the
         // second, under another, makes the three one sitting.
-        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 20, 40, 121])
         let now = start.addingTimeInterval(6 * 3600)
-        let all = history.visibleGroups(now: now, calendar: calendar)
+        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 20, 40, 121], now: now)
+        await history.waitUntilShown()
+        let all = history.visibleGroups
         #expect(all.map { $0.items.count } == [1, 3])
 
         history.section = .reaction(reactions[0].id)
-        let first = history.visibleGroups(now: now, calendar: calendar)
+        await history.waitUntilShown()
+        let first = history.visibleGroups
         #expect(first.map { texts($0.items) } == [["minute 40", "minute 0"]])
         history.section = .reaction(reactions[1].id)
-        let second = history.visibleGroups(now: now, calendar: calendar)
+        await history.waitUntilShown()
+        let second = history.visibleGroups
         #expect(second.map { texts($0.items) } == [["minute 121"], ["minute 20"]])
         // Each part is headed as the sitting it is of, and is the same group.
         #expect(plain(first[0].title) == "Today, 8:00 – 8:40 AM")
@@ -87,18 +91,20 @@ import LikeButtonCore
 
         history.section = .all
         history.searchText = "minute 40"
-        #expect(history.visibleGroups(now: now, calendar: calendar).map(\.title) == [first[0].title])
+        await history.waitUntilShown()
+        #expect(history.visibleGroups.map(\.title) == [first[0].title])
         // Gathered on their own, as when no others are given, the items are their own sittings.
         let apart = HistoryGrouping.session.groups(of: history.items(in: .reaction(reactions[0].id)), now: now, calendar: calendar)
         #expect(apart.map { plain($0.title) } == ["Today, 8:40 AM", "Today, 8:00 AM"])
         #expect(try temporary.store.items().count == 4)
     }
 
-    @Test func aSessionIsHeadedByTheDayItBeganAndItsTimes() throws {
+    @Test func aSessionIsHeadedByTheDayItBeganAndItsTimes() async throws {
         // From ten to midnight until ten past, and two saves within one minute a week before.
-        let (temporary, history) = try storeOfNotes(savedAtMinutes: [950, 970, -7 * 1440, -7 * 1440 + 0.5])
         let now = start.addingTimeInterval(28 * 3600)
-        let groups = history.visibleGroups(now: now, calendar: calendar)
+        let (temporary, history) = try storeOfNotes(savedAtMinutes: [950, 970, -7 * 1440, -7 * 1440 + 0.5], now: now)
+        await history.waitUntilShown()
+        let groups = history.visibleGroups
         #expect(groups.map { $0.items.count } == [2, 2])
         #expect(plain(groups[0].title) == "Yesterday, 11:50 PM – 12:10 AM")
         #expect(plain(groups[1].title) == "January 8, 8:00 AM")
@@ -114,13 +120,15 @@ import LikeButtonCore
 
     private func history(_ history: History) -> [Item] { history.items }
 
-    @Test func theGroupingBySessionIsKeptForTheNextLaunch() throws {
+    @Test func theGroupingBySessionIsKeptForTheNextLaunch() async throws {
         let temporary = try TemporaryStore()
         let (preferences, removePreferences) = try temporaryPreferences()
         defer { removePreferences() }
         let history = History(store: temporary.store, preferences: preferences)
+        await history.waitUntilShown()
         #expect(history.grouping == .day)
         history.grouping = .session
+        await history.waitUntilShown()
         #expect(History(store: temporary.store, preferences: preferences).grouping == .session)
     }
 
@@ -136,19 +144,23 @@ import LikeButtonCore
         }
         let history = History(store: temporary.store)
         history.grouping = .session
+        await history.waitUntilShown()
         _ = try await render(history, size: NSSize(width: 770, height: 760), named: "grouping-session")
-        #expect(history.visibleGroups().map { $0.items.count } == [3, 2, 1, 1])
+        #expect(history.visibleGroups.map { $0.items.count } == [3, 2, 1, 1])
         history.section = .reaction(reactions[0].id)
+        await history.waitUntilShown()
         _ = try await render(history, size: NSSize(width: 430, height: 420), named: "grouping-session-narrow")
-        #expect(history.visibleGroups().map { $0.items.count } == [1, 1, 1])
+        #expect(history.visibleGroups.map { $0.items.count } == [1, 1, 1])
     }
 
-    @Test func copySittingForDiscordFormatsOnlyVisibleFilteredItems() throws {
-        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 10, 20])
+    @Test func copySittingForDiscordFormatsOnlyVisibleFilteredItems() async throws {
         let now = start.addingTimeInterval(3600)
+        let (temporary, history) = try storeOfNotes(savedAtMinutes: [0, 10, 20], now: now)
+        await history.waitUntilShown()
         // Filter to reaction[0] — hides the item at minute 10 (under reaction[1]) even though it is in the same sitting.
         history.section = .reaction(reactions[0].id)
-        let groups = history.visibleGroups(now: now, calendar: calendar)
+        await history.waitUntilShown()
+        let groups = history.visibleGroups
         #expect(groups.count == 1)
         #expect(groups[0].items.count == 2)
 

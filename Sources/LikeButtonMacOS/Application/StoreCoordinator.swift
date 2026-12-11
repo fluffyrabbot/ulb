@@ -14,10 +14,15 @@ struct StoreLoadResult: Sendable {
 
 /// Serializes background store scans so at most one scan runs at a time and bursty
 /// changes coalesce into at most one queued follow-up pass.
+///
+/// A scan is read against a revision of the history: `settledRevision` gives it once no
+/// change of the history's own is under way, and `publish` refuses the result when a
+/// change began meanwhile. A refused scan is asked for again, so what the store holds
+/// after the change is always read.
 actor StoreCoordinator {
     typealias Scanner = @Sendable (_ preparing: Bool) async -> (StoreSnapshot, HistoryIndex)
 
-    private let scanRevision: @MainActor @Sendable () async -> UInt64?
+    private let settledRevision: @MainActor @Sendable () async -> UInt64?
     private let scan: Scanner
     private let publish: @MainActor @Sendable (StoreLoadResult) -> Bool
 
@@ -26,18 +31,20 @@ actor StoreCoordinator {
     private var hasPendingScan = false
     private var pendingPreparing = false
     private var pendingConfirmedReactionIDs: [ReactionID] = []
-    private var deferredPreparing = false
-    private var deferredConfirmations: Set<ReactionID> = []
     private var idleContinuations: [CheckedContinuation<Void, Never>] = []
 
+    /// - Parameters:
+    ///   - settledRevision: the revision a scan is read against, given once no change of
+    ///     the history's own is under way; nil when the scan is no longer wanted.
+    ///   - canPublish: whether a scan read against a revision may still be shown.
     init(
         store: ItemStore,
         scan: Scanner? = nil,
-        scanRevision: @escaping @MainActor @Sendable () async -> UInt64? = { 0 },
+        settledRevision: @escaping @MainActor @Sendable () async -> UInt64? = { 0 },
         canPublish: @escaping @MainActor @Sendable (UInt64) -> Bool = { _ in true },
         onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void
     ) {
-        self.scanRevision = scanRevision
+        self.settledRevision = settledRevision
         self.scan = scan ?? { preparing in
             await Task.detached(priority: .userInitiated) {
                 let snapshot = store.snapshot(preparing: preparing, digestingContent: true)
@@ -61,32 +68,35 @@ actor StoreCoordinator {
 
     func requestReload(preparing: Bool = false, confirming reactionID: ReactionID? = nil) {
         guard !isStopped else { return }
-        hasPendingScan = true
-        pendingPreparing = pendingPreparing || preparing
-        if let reactionID, !pendingConfirmedReactionIDs.contains(reactionID) {
-            pendingConfirmedReactionIDs.append(reactionID)
-        }
+        enqueue(preparing: preparing, confirming: reactionID.map { [$0] } ?? [])
         guard !isScanning else { return }
         isScanning = true
         Task { await self.drainLoop() }
     }
 
+    private func enqueue(preparing: Bool, confirming reactionIDs: [ReactionID]) {
+        hasPendingScan = true
+        pendingPreparing = pendingPreparing || preparing
+        for reactionID in reactionIDs where !pendingConfirmedReactionIDs.contains(reactionID) {
+            pendingConfirmedReactionIDs.append(reactionID)
+        }
+    }
+
     private func drainLoop() async {
         while hasPendingScan, !isStopped {
-            let preparing = pendingPreparing || deferredPreparing
-            let confirmedIDs = pendingConfirmedReactionIDs + deferredConfirmations.filter { !pendingConfirmedReactionIDs.contains($0) }
-            deferredPreparing = false
-            deferredConfirmations.removeAll()
+            let preparing = pendingPreparing
+            let confirmedIDs = pendingConfirmedReactionIDs
             hasPendingScan = false
             pendingPreparing = false
             pendingConfirmedReactionIDs.removeAll()
 
-            guard let revision = await scanRevision() else {
-                deferredPreparing = deferredPreparing || preparing
-                deferredConfirmations.formUnion(confirmedIDs)
-                continue
+            guard let revision = await settledRevision(), !isStopped else {
+                // No longer wanted: the history went on to another session.
+                hasPendingScan = false
+                pendingPreparing = false
+                pendingConfirmedReactionIDs.removeAll()
+                break
             }
-            guard !isStopped else { break }
             let (snapshot, index) = await scan(preparing)
             guard !isStopped else { break }
             let result = StoreLoadResult(
@@ -95,8 +105,8 @@ actor StoreCoordinator {
                     ? index.listedItems.count(where: HistoryContents.isPDF) : 0
             )
             if !(await publish(result)) {
-                deferredPreparing = deferredPreparing || preparing
-                deferredConfirmations.formUnion(confirmedIDs)
+                // A change overtook this reading: read the store again once it is done.
+                enqueue(preparing: preparing, confirming: confirmedIDs)
             }
         }
         isScanning = false

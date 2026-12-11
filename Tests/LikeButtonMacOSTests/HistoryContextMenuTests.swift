@@ -100,6 +100,7 @@ import LikeButtonCore
             reaction: reactions[0], method: .clipboard, date: start.addingTimeInterval(120)
         )
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.items.map(\.payload).first == .text("the note above"))
         let tallImage = try #require(history.items.last)
         #expect(tallImage.payload == .image(fileName: temporary.store.fileURL(of: tallImage).lastPathComponent))
@@ -155,6 +156,7 @@ import LikeButtonCore
         let temporary = try TemporaryStore()
         try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .clipboard)
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let size = NSSize(width: 760, height: 520)
         let (window, hosting) = try await window(of: history, size: size)
 
@@ -182,6 +184,7 @@ import LikeButtonCore
         let post = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
         try temporary.store.record(.likeOnX, givenTo: post, title: "NASA on X")
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let size = NSSize(width: 760, height: 520)
         let (window, hosting) = try await window(of: history, size: size)
 
@@ -209,6 +212,7 @@ import LikeButtonCore
             )
         }
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let size = NSSize(width: 760, height: 520)
         let (window, hosting) = try await window(of: history, size: size)
         // A review begun any other way starts at the selected item, the older one here.
@@ -249,6 +253,7 @@ import LikeButtonCore
             enrichment: enrichment,
             markdownExport: exporter
         )
+        await history.waitUntilShown()
         let size = NSSize(width: 760, height: 520)
         let (window, hosting) = try await window(of: history, size: size)
 
@@ -289,6 +294,7 @@ import LikeButtonCore
             enrichment: StubEnrichmentReader(ocrTexts: [second.id: ""]),
             markdownExport: StubMarkdownExporter(isAvailable: false, outputByID: [second.id: "# Ignored"])
         )
+        await hiddenHistory.waitUntilShown()
         let size = NSSize(width: 760, height: 520)
         let (hiddenWindow, hiddenHosting) = try await window(of: hiddenHistory, size: size)
         let point = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
@@ -305,6 +311,7 @@ import LikeButtonCore
             enrichment: StubEnrichmentReader(ocrTexts: [second.id: "Recognized text"]),
             markdownExport: StubMarkdownExporter(isAvailable: true, outputByID: [:])
         )
+        await availableNilHistory.waitUntilShown()
         let (nilWindow, nilHosting) = try await window(of: availableNilHistory, size: size)
         let nilPoint = try #require(stride(from: size.height - 30, to: 0, by: -4).lazy.map { NSPoint(x: 300, y: $0) }.first { point in
             (try? self.contextMenu(of: nilHosting, in: nilWindow, at: point))?.items.contains { $0.title == "Move to Trash" } == true

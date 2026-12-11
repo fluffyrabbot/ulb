@@ -88,7 +88,7 @@ final class ApplicationParts {
             sendPayload: discordWebhookSend
         )
         history = History(
-            store: store,
+            session: session,
             catalog: catalog,
             preferences: preferences,
             settings: settings,
@@ -103,8 +103,7 @@ final class ApplicationParts {
             smartSearches: capabilities.smartSearches,
             entities: capabilities.entities,
             additions: historyWindow,
-            webhooks: discordWebhooks,
-            sessionID: session.id
+            webhooks: discordWebhooks
         )
         clickController = ClickController(preferences: preferences, captureController: captureController)
         buttonOrientation = OrientationController.button(preferences)
@@ -149,34 +148,18 @@ final class ApplicationParts {
     }
 
     private func activateSession() {
-        let session = self.session
-        history.requestSessionReload = { [weak session] in
-            session?.requestReload()
-        }
-        catalog.requestSessionReload = { [weak session] in session?.requestReload() }
         session.start(
+            for: history,
+            catalog: catalog,
             scan: scanStore,
-            scanRevision: { [weak self, weak session] in
-                guard let self, let session, self.session.id == session.id else { return nil }
-                return self.history.scanRevision
-            },
-            canPublish: { [weak self, weak session] revision in
-                guard let self, let session else { return false }
-                return self.history.acceptsScan(sessionID: session.id, revision: revision)
-            },
             onArtworkChange: { [weak self] in
                 ReactionArtwork.invalidatePictures()
                 self?.catalog.artworkDidChange()
             },
-            onLoad: { [weak self, weak session] result in
-                guard let self, let session else { return }
-                self.catalog.apply(result.snapshot, counts: result.index.countsByReaction)
-                self.history.apply(result.snapshot, index: result.index, pdfItemCount: result.pdfItemCount)
-                self.onStoreReload(result)
-                session.index(result.snapshot)
+            onLoad: { [weak self] result in
+                self?.onStoreReload(result)
             }
         )
-        session.requestReload()
     }
 
     func switchStore(to directory: URL) {
@@ -186,7 +169,7 @@ final class ApplicationParts {
         storeLocation.setDirectory(directory)
         captureController.setStore(nextStore)
         catalog.setStore(nextStore)
-        history.setStore(nextStore, sessionID: session.id)
+        history.open(session)
         discordWebhooks.reload()
         discordWebhooks.onBindingsChanged()
         reconcileWarmMCPServer()

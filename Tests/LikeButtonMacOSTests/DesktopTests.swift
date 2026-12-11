@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 @Suite struct DesktopTests {
-    @Test func whatTheHistoryTheStoreLocationAndTheBrowserPaneOpenGoesThroughTheDesktopGiven() throws {
+    @Test func whatTheHistoryTheStoreLocationAndTheBrowserPaneOpenGoesThroughTheDesktopGiven() async throws {
         let temporary = try TemporaryStore()
         try temporary.store.prepareReactions()
         let like = try #require(temporary.store.reactions().first)
@@ -29,6 +29,7 @@ import Testing
         )
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog, desktop: desktop)
+        await history.waitUntilShown()
 
         HistoryActions.open([saved], in: history)
         #expect(openedURLs == [URL(string: "https://example.com/saved")!])

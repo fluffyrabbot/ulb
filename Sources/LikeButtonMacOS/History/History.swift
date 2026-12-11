@@ -171,26 +171,62 @@ final class History {
         var licenseObserverToken: UUID?
         var indexingObserverToken: UUID?
         var initialIndexTask: Task<Void, Never>?
-        var storeLoadTask: Task<Void, Never>?
     }
 
     let contents: HistoryContents
-    @ObservationIgnored private var standaloneQuery: HistoryQuery?
     @ObservationIgnored private let queryWorker: HistoryQueryWorker
     @ObservationIgnored private var queryTask: Task<Void, Never>?
     @ObservationIgnored private var queryRevision: UInt64 = 0
     private(set) var isQueryPending = false
     private var queryOutput = HistoryQuery.Output.empty
-    private(set) var sessionID: UUID
+    /// The calendar the shown items are gathered by.
+    @ObservationIgnored private let calendar: Calendar
+    /// The moment the shown items are gathered against, as "Today" or "This Week".
+    @ObservationIgnored private let currentDate: @Sendable () -> Date
+    /// The reading of the store the history is open on.
+    private(set) var session: StoreSession
+    var sessionID: UUID { session.id }
     @ObservationIgnored private var userMutationTask: Task<Void, Never>?
     @ObservationIgnored private var mutationWorker: HistoryMutationWorker
     @ObservationIgnored private var mutationRevision: UInt64 = 0
     private(set) var isMutating = false
+    @ObservationIgnored private var settledRevisionWaiters: [CheckedContinuation<Void, Never>] = []
 
-    var scanRevision: UInt64? { isMutating ? nil : mutationRevision }
+    /// The revision a reading of the store is read against, given once no change of the
+    /// history's own is under way; nil when the history is no longer open on `sessionID`.
+    func settledScanRevision(for sessionID: UUID) async -> UInt64? {
+        while self.sessionID == sessionID, isMutating {
+            await withCheckedContinuation { settledRevisionWaiters.append($0) }
+        }
+        guard self.sessionID == sessionID else { return nil }
+        return mutationRevision
+    }
 
+    /// Whether a reading of the store read against `revision` may be shown: no change of
+    /// the history's own began since, and the history is still open on `sessionID`.
     func acceptsScan(sessionID: UUID, revision: UInt64) -> Bool {
-        self.sessionID == sessionID && scanRevision == revision
+        self.sessionID == sessionID && !isMutating && mutationRevision == revision
+    }
+
+    /// Begins the history's one change under way: a reading of the store asked for
+    /// meanwhile waits for it, and one already under way is not shown.
+    private func beginMutation() throws {
+        guard !isMutating else { throw MutationInProgress() }
+        isMutating = true
+        mutationRevision &+= 1
+    }
+
+    /// Ends the change under way, if the history is still open on the session it began in.
+    private func endMutation(of sessionID: UUID) {
+        guard self.sessionID == sessionID else { return }
+        isMutating = false
+        resumeSettledRevisionWaiters()
+    }
+
+    private func resumeSettledRevisionWaiters() {
+        let waiters = settledRevisionWaiters
+        settledRevisionWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
     }
     private var undoStack = HistoryUndoStack()
     @ObservationIgnored private let formatter = ItemFormatter()
@@ -290,17 +326,20 @@ final class History {
     @ObservationIgnored private let settings: HostSettingsStore?
     @ObservationIgnored private var storeGeneration: UInt64 = 0
     @ObservationIgnored private let lifecycle = OSAllocatedUnfairLock(initialState: LifecycleState())
-    @ObservationIgnored var requestSessionReload: (() -> Void)?
     @ObservationIgnored var onSwitchVault: (@MainActor (NamedVault) -> Void)?
     @ObservationIgnored var onWarmMCPServerChanged: (@MainActor () -> Void)?
     @ObservationIgnored var activeWarmMCPServerPort: (@MainActor () -> UInt16?)?
 
+    /// - Parameters:
+    ///   - session: the reading of the store the history is open on; it shows what the
+    ///     session reads once its owner starts it.
+    ///   - snapshot: what the history shows until the session's first reading.
     init(
-        store: ItemStore,
+        session: StoreSession,
         catalog: ReactionCatalog,
         preferences: Preferences? = nil,
         settings: HostSettingsStore? = nil,
-        snapshot: StoreSnapshot? = nil,
+        snapshot: StoreSnapshot,
         desktop: Desktop = .live,
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
         semantic: any SemanticScoring = NoOpSemanticScorer(),
@@ -312,12 +351,14 @@ final class History {
         entities: any EntityProviding = NoOpEntityProvider(),
         additions: HistoryWindowAdditions = .none,
         webhooks: DiscordWebhookController? = nil,
-        sessionID: UUID? = nil
+        calendar: Calendar = .current,
+        currentDate: @escaping @Sendable () -> Date = Date.init
     ) {
-        self.contents = HistoryContents(store: store, catalog: catalog)
-        self.sessionID = sessionID ?? UUID()
-        self.mutationWorker = HistoryMutationWorker(store: store)
-        self.standaloneQuery = sessionID == nil ? HistoryQuery(enrichment: enrichment, semantic: semantic, entities: entities) : nil
+        self.contents = HistoryContents(store: session.store, catalog: catalog)
+        self.session = session
+        self.calendar = calendar
+        self.currentDate = currentDate
+        self.mutationWorker = HistoryMutationWorker(store: session.store)
         self.queryWorker = HistoryQueryWorker(enrichment: enrichment, semantic: semantic, entities: entities)
         self.preferences = preferences
         self.settings = settings
@@ -339,11 +380,7 @@ final class History {
         itemSize = preferences?.historyItemSize ?? .standard
         sort = preferences?.historySort ?? .newestFirst
         searchRanking = preferences?.historySearchRanking ?? .newestFirst
-        if let snapshot {
-            apply(snapshot)
-        } else {
-            reload()
-        }
+        apply(snapshot)
 
         let licenseToken = license.addStatusObserver { [weak self] status in
             Self.runOnMainActor {
@@ -375,7 +412,6 @@ final class History {
             return current
         }
         state.initialIndexTask?.cancel()
-        state.storeLoadTask?.cancel()
         if let token = state.licenseObserverToken {
             license.removeStatusObserver(token)
         }
@@ -472,22 +508,19 @@ final class History {
 
     /// Reads the store again, keeping whatever of the selection still exists.
     func reload() {
-        if let requestSessionReload {
-            requestSessionReload()
-        } else {
-            apply(store.snapshot(preparing: false, digestingContent: true))
-        }
+        session.requestReload()
     }
 
-    /// Switches the history in-process to another store folder, clearing undo/selection state
-    /// and scanning the new store off the main thread.
-    func setStore(_ store: ItemStore, sessionID: UUID? = nil) {
-        self.sessionID = sessionID ?? UUID()
-        mutationWorker = HistoryMutationWorker(store: store)
+    /// Opens the history on another reading of the store, as of another folder, clearing
+    /// undo and selection state. It shows what that session reads once its owner starts it.
+    func open(_ session: StoreSession) {
+        self.session = session
+        mutationWorker = HistoryMutationWorker(store: session.store)
         userMutationTask?.cancel()
         userMutationTask = nil
         mutationRevision = 0
         isMutating = false
+        resumeSettledRevisionWaiters()
         activeSheet = nil
         pendingRevealItemID = nil
         revealedItemID = nil
@@ -496,12 +529,7 @@ final class History {
         isInspecting = false
         enrichmentGeneration = 0
         queryOutput = .empty
-        lifecycle.withLock { state in
-            state.storeLoadTask?.cancel()
-            state.storeLoadTask = nil
-        }
-        contents.setStore(store)
-        if sessionID == nil { catalog.setStore(store) }
+        contents.setStore(session.store)
         undoStack.clear()
         selectionState.clear()
         if isReviewing { isReviewing = false }
@@ -518,35 +546,6 @@ final class History {
             items: []
         )
         apply(emptySnapshot, index: .empty)
-
-        guard sessionID == nil else { return }
-        let targetGeneration = storeGeneration
-        let targetRoot = store.rootDirectory
-        let catalogExternalIDs = Set(catalog.externalReactions.map(\.id))
-        let task = Task.detached(priority: .userInitiated) { [weak self, store, targetGeneration, targetRoot, catalogExternalIDs] in
-            let snapshot = store.snapshot(preparing: false, digestingContent: true)
-            guard !Task.isCancelled else { return }
-            let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id)).union(catalogExternalIDs)
-            let builtIndex = HistoryIndex(
-                items: snapshot.items, externalReactionIDs: externalIDs, contentDigests: snapshot.contentDigests
-            )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self,
-                      !Task.isCancelled,
-                      self.storeGeneration == targetGeneration,
-                      self.store.rootDirectory == targetRoot
-                else { return }
-                self.catalog.apply(snapshot, counts: builtIndex.countsByReaction)
-                self.apply(snapshot, index: builtIndex)
-            }
-        }
-        let previousTask = lifecycle.withLock { state -> Task<Void, Never>? in
-            let previous = state.storeLoadTask
-            state.storeLoadTask = task
-            return previous
-        }
-        previousTask?.cancel()
     }
 
     private func applyOptimisticMutation(
@@ -581,7 +580,7 @@ final class History {
 
     func count(in section: HistorySection) -> Int {
         if case .smartSearch(let id) = section {
-            return renderedQuery.smartSearchCounts[id] ?? 0
+            return queryOutput.smartSearchCounts[id] ?? 0
         }
         if case .rediscover = section {
             return rediscoverEntries.count
@@ -593,26 +592,26 @@ final class History {
     /// that match the search. In the grid they are newest first, or gathered by origin
     /// when grouped by one; in the list they are in the list's order. The selection,
     /// the keys and a review all go by this order.
-    var visibleItems: [Item] { renderedQuery.items }
-    var visibleItemIDs: [Item.ID] { renderedQuery.ids }
+    var visibleItems: [Item] { queryOutput.items }
+    var visibleItemIDs: [Item.ID] { queryOutput.ids }
 
     /// The saves the cell of an item stands for, when it stands for more than the item:
     /// every save of the item's subject among those the section and the search give.
     func stack(of item: Item) -> SubjectStack? {
-        renderedQuery.stacksByCoverID[item.id]
+        queryOutput.stacksByCoverID[item.id]
     }
 
     /// Every item the cells of some items stand for, in the cells' order: of a cell
     /// that is a stack every file of it, and of any other the item itself.
     func stackedItems(of items: [Item]) -> [Item] {
-        let stacks = renderedQuery.stacksByCoverID
+        let stacks = queryOutput.stacksByCoverID
         guard !stacks.isEmpty else { return items }
         var seen: Set<Item.ID> = []
         return items.flatMap { stacks[$0.id]?.items ?? [$0] }.filter { seen.insert($0.id).inserted }
     }
-    var visibleIndexByID: [Item.ID: Int] { renderedQuery.indexByID }
-    var hasVisibleProducts: Bool { renderedQuery.hasProducts }
-    var isOrderedByRelevance: Bool { renderedQuery.isOrderedByRelevance }
+    var visibleIndexByID: [Item.ID: Int] { queryOutput.indexByID }
+    var hasVisibleProducts: Bool { queryOutput.hasProducts }
+    var isOrderedByRelevance: Bool { queryOutput.isOrderedByRelevance }
     var isSemanticSearchAvailable: Bool {
         _ = licenseStatus
         return semantic.isAvailable
@@ -677,17 +676,12 @@ final class History {
             else {
                 throw ItemStore.StoreError.unknownReaction(item.reactionIdentifier)
             }
-            self.isMutating = true
-            self.mutationRevision &+= 1
+            try self.beginMutation()
             let activeStore = self.store
             let snapshotter = self.linkSnapshotting
             let enrichmentReader = self.enrichment
             let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
+            defer { self.endMutation(of: currentSession) }
             let result = try await Task.detached(priority: .userInitiated) {
                 try await snapshotter.saveOfflineSnapshot(
                     of: item,
@@ -797,7 +791,7 @@ final class History {
 
     /// Match reasons and centered snippets for a visible item under the active search query.
     func searchMatch(for itemID: Item.ID) -> SearchMatchDetail? {
-        renderedQuery.matchesByID[itemID]
+        queryOutput.matchesByID[itemID]
     }
 
     /// Whether the item's file is currently cloud-evicted (`SF_DATALESS`) in the latest snapshot.
@@ -824,13 +818,6 @@ final class History {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private var renderedQuery: HistoryQuery.Output {
-        // Read query dependencies even for standalone History instances.
-        guard standaloneQuery != nil else { return queryOutput }
-        let input = queryInput
-        return standaloneQuery?.evaluate(input) ?? queryOutput
-    }
-
     private var queryInput: HistoryQuery.Input {
         HistoryQuery.Input(
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
@@ -841,12 +828,12 @@ final class History {
             entityFilter: hasActiveEntityFilter ? entityFilter : nil,
             searchRanking: searchRanking, layout: layout,
             grouping: grouping, sort: sort, listSortOverridesRelevance: listSortOverridesRelevance,
-            enrichmentGeneration: enrichmentGeneration
+            enrichmentGeneration: enrichmentGeneration,
+            now: currentDate(), calendar: calendar
         )
     }
 
     func refreshQuery() {
-        guard standaloneQuery == nil else { return }
         isQueryPending = true
         queryRevision &+= 1
         let revision = queryRevision
@@ -922,16 +909,14 @@ final class History {
     }
 
     /// The visible items under the headings of the grouping, in the order shown.
-    func visibleGroups(now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
-        standaloneQuery?.evaluate(queryInput, now: now, calendar: calendar).groups ?? queryOutput.groups
-    }
+    var visibleGroups: [HistoryGroup] { queryOutput.groups }
 
     // MARK: - Selection
 
     /// The selected items, in the order the window shows them.
     var selectedItems: [Item] {
         guard !selection.isEmpty else { return [] }
-        let result = renderedQuery
+        let result = queryOutput
         return selection.compactMap { result.indexByID[$0] }.sorted().map { result.items[$0] }
     }
 
@@ -967,7 +952,7 @@ final class History {
         if isReviewing || layout == .list {
             return selectionState.move(by: direction, in: visibleItemIDs, indexByID: visibleIndexByID, extending: extending)
         }
-        let result = renderedQuery
+        let result = queryOutput
         return selectionState.moveVertically(
             direction, columns: max(columnCount, 1), ranges: result.groupRanges,
             order: result.ids, indexByID: result.indexByID, extending: extending
@@ -1000,7 +985,7 @@ final class History {
     /// Records of external reactions are copied when filed under a button reaction.
     func move(_ items: [Item], to reactionIdentifier: ReactionID) async throws {
         let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
-        let stacks = renderedQuery.stacksByCoverID
+        let stacks = queryOutput.stacksByCoverID
         var seen: Set<Item.ID> = []
         let moved = items.flatMap { stacks[$0.id]?.coverSave ?? [$0] }.filter { seen.insert($0.id).inserted }
         let operations: [HistoryMutationWorker.Operation] = moved.compactMap { item in
@@ -1108,16 +1093,14 @@ final class History {
         record: ((HistoryMutationWorker.Result) -> Void)? = nil
     ) async throws {
         guard !operations.isEmpty else { return }
-        guard !isMutating else { throw MutationInProgress() }
-        isMutating = true
-        mutationRevision &+= 1
+        try beginMutation()
         let sessionID = self.sessionID
         let originalSection = section
         let order = visibleItemIDs
         defer {
             if self.sessionID == sessionID {
-                isMutating = false
-                requestSessionReload?()
+                endMutation(of: sessionID)
+                reload()
             }
         }
 
@@ -1410,16 +1393,10 @@ final class History {
         reloadingWhere changed: @escaping @Sendable (Value) -> Bool
     ) async throws -> Value {
         try await runSerializedMutation(sessionID: expectedSessionID) {
-            guard !self.isMutating else { throw MutationInProgress() }
-            self.isMutating = true
-            self.mutationRevision &+= 1
+            try self.beginMutation()
             let activeStore = self.store
             let currentSession = self.sessionID
-            defer {
-                if self.sessionID == currentSession {
-                    self.isMutating = false
-                }
-            }
+            defer { self.endMutation(of: currentSession) }
             let value = try await Task.detached(priority: .userInitiated) {
                 try await work(activeStore)
             }.value
@@ -1450,7 +1427,7 @@ final class History {
     /// their cover cell and routing unlisted external records to their site reaction folder.
     func revealItem(_ itemID: Item.ID) {
         guard let target = index.itemsByID[itemID] else { return }
-        let current = renderedQuery
+        let current = queryOutput
         if applyRevealSelection(for: itemID, in: current) {
             pendingRevealItemID = nil
             return
@@ -1472,10 +1449,6 @@ final class History {
         if needsEntityFilterClear { entityFilter = EntityFilter() }
         if needsSectionChange { section = targetSection }
         isApplyingProgrammaticReveal = false
-        if standaloneQuery != nil {
-            pendingRevealItemID = nil
-            _ = applyRevealSelection(for: itemID, in: renderedQuery)
-        }
     }
 
     @discardableResult
@@ -1687,7 +1660,7 @@ final class History {
     /// Whether the items shown are under more than one reaction, so that a cell too
     /// small for a caption is marked with its reaction. Under one, every mark would be
     /// the same.
-    var showsSeveralReactions: Bool { renderedQuery.showsSeveralReactions }
+    var showsSeveralReactions: Bool { queryOutput.showsSeveralReactions }
 
     func details(of item: Item, now: Date = Date(), calendar: Calendar = .current) -> String {
         let details = formatter.details(

@@ -626,7 +626,7 @@ import LikeButtonHost
         #expect(BrowserSettingsView.siteCaption(for: .x) == nil)
     }
 
-    @Test func gettingStartedProvidesMCPJSONConfigAndArchiveImportForResearchQueue() throws {
+    @Test func gettingStartedProvidesMCPJSONConfigAndArchiveImportForResearchQueue() async throws {
         let executable = "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button"
         #expect(
             GettingStartedView.mcpCLICommand(executablePath: executable)
@@ -660,6 +660,7 @@ import LikeButtonHost
         let clipboardOrigin = ClipboardOriginController(settings: temporary.settings)
         defer { clipboardOrigin.stop() }
         let history = History(store: temporary.store, catalog: catalog, preferences: preferences)
+        await history.waitUntilShown()
         let profileController = ArchiveProfileController(
             catalog: catalog,
             clickController: clickController,

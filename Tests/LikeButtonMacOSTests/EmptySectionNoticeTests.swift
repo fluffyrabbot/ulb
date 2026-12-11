@@ -92,11 +92,12 @@ import LikeButtonCore
         #expect(kinds([.text: 3], section: .reaction("heart")) == [.text])
     }
 
-    @Test func theSidebarOfAStoreListsOnlyTheKindsInIt() throws {
+    @Test func theSidebarOfAStoreListsOnlyTheKindsInIt() async throws {
         let temporary = try TemporaryStore()
         try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .clipboard)
         try temporary.store.save(Capture(content: .link(URL(string: "https://example.com/")!)), reaction: reactions[1], method: .drop)
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(HistorySidebar.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section) == [.links, .text])
     }
 

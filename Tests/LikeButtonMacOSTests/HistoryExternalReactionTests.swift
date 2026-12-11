@@ -64,9 +64,10 @@ import LikeButtonCore
         #expect(catalog.problem(emoji: nil, title: "liked on x", of: reactions[0]) == .duplicateTitle("Liked on X"))
     }
 
-    @Test func whatWasLikedIsInTheHistoryAsWhatWasSavedIsAndUnderItsOwnReaction() throws {
+    @Test func whatWasLikedIsInTheHistoryAsWhatWasSavedIsAndUnderItsOwnReaction() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         #expect(history.items.count == 5)
         // Newest first, the likes among the notes by when each was given.
         #expect(titles(history.items(in: .all)) == [
@@ -78,21 +79,25 @@ import LikeButtonCore
         #expect(history.sites == [HistorySite(name: "x.com", itemCount: 4), HistorySite(name: "example.com", itemCount: 1)])
 
         history.section = .reaction("x-like")
+        await history.waitUntilShown()
         // A link is called by what it links to, not by the page it was found on.
         #expect(titles(history.visibleItems) == ["NASA on X: \"Landing\"", "NASA on X: \"Orbit\"", "NASA on X: \"Launch\""])
         history.searchText = "nasa orbit"
+        await history.waitUntilShown()
         #expect(titles(history.visibleItems) == ["NASA on X: \"Orbit\""])
         history.searchText = "home"
+        await history.waitUntilShown()
         #expect(history.visibleItems.count == 3, "the page a like was given on is searched too")
     }
 
     /// A like recorded while the history is open, as the browser's host does it from
     /// another process: reading the store again shows it, and its reaction with it.
-    @Test func aLikeRecordedWhileTheHistoryIsOpenIsShownWhenTheStoreIsReadAgain() throws {
+    @Test func aLikeRecordedWhileTheHistoryIsOpenIsShownWhenTheStoreIsReadAgain() async throws {
         let temporary = try TemporaryStore()
         try temporary.store.save(Capture(content: .text("a note")), reaction: reactions[0], method: .drop, date: start)
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         let history = History(store: temporary.store, catalog: catalog)
+        await history.waitUntilShown()
         #expect(catalog.externalReactions.isEmpty)
         #expect(history.count(in: .all) == 1)
 
@@ -100,6 +105,7 @@ import LikeButtonCore
         // What the application does when the store's folder changes or the host says it stored something.
         catalog.reload()
         history.reload()
+        await history.waitUntilShown()
         #expect(catalog.externalReactions.map(\.id) == ["x-like"])
         #expect(titles(history.items(in: .all)) == ["NASA on X: \"Launch\"", "a note"])
         #expect(history.count(in: .reaction("x-like")) == 1)
@@ -109,19 +115,22 @@ import LikeButtonCore
         #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 1)
         catalog.reload()
         history.reload()
+        await history.waitUntilShown()
         #expect(titles(history.items(in: .all)) == ["a note"])
     }
 
-    @Test func aSittingIsOfWhatWasSavedAndWhatWasLikedAlike() throws {
+    @Test func aSittingIsOfWhatWasSavedAndWhatWasLikedAlike() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.grouping = .session
+        await history.waitUntilShown()
         // At 0, 10, 20 and 40 minutes: one sitting. The like at a hundred is another.
-        #expect(history.visibleGroups().map(\.items.count) == [1, 4])
+        #expect(history.visibleGroups.map(\.items.count) == [1, 4])
 
         history.section = .reaction("x-like")
+        await history.waitUntilShown()
         // The same sittings, of which the record shows its own items.
-        #expect(history.visibleGroups().map(\.items.count) == [1, 2])
+        #expect(history.visibleGroups.map(\.items.count) == [1, 2])
     }
 
     /// Filed under a reaction of the button, a record is copied there: the record still
@@ -132,6 +141,7 @@ import LikeButtonCore
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
         history.section = .reaction("x-like")
+        await history.waitUntilShown()
         let liked = try #require(history.visibleItems.last)
         history.selection = [liked.id]
         try await history.move([liked], to: "star")
@@ -156,6 +166,7 @@ import LikeButtonCore
         // Taking the like back on X withdraws the record and leaves the copy.
         #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 1)
         history.reload()
+        await history.waitUntilShown()
         #expect(history.count(in: .reaction("x-like")) == 2)
         #expect(history.items(in: .all).contains { $0.id == copy.id })
     }
@@ -164,6 +175,7 @@ import LikeButtonCore
     @Test func undoTakesBackTheCopyOfARecordAndRedoPutsItBack() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let liked = try #require(history.items(in: .reaction("x-like")).last)
         try await history.move([liked], to: "star")
         try await history.undo()
@@ -181,6 +193,7 @@ import LikeButtonCore
     @Test func anItemAndARecordFiledTogetherAreMovedAndCopiedAndTakenBackAsOne() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let note = try #require(history.items(in: .reaction(reactions[0].id)).first)
         let liked = try #require(history.items(in: .reaction("x-like")).first)
         try await history.move([note, liked], to: "star")
@@ -201,7 +214,9 @@ import LikeButtonCore
     @Test func aNumberInAReviewOfTheRecordCopiesTheItemAndGoesOn() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         history.beginReview(of: .reaction("x-like"))
+        await history.waitUntilShown()
         let first = try #require(history.reviewedItem)
         try await history.moveReviewedItem(to: "star")
         #expect(history.reviewedItem != first)
@@ -240,6 +255,7 @@ import LikeButtonCore
     @Test func theSidebarListsTheRecordUnderItsOwnHeading() async throws {
         let temporary = try storeOfNotesAndLikes()
         let history = History(store: temporary.store)
+        await history.waitUntilShown()
         let hosting = NSHostingView(rootView: HistorySidebar(history: history).frame(width: 220, height: 520))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 520), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

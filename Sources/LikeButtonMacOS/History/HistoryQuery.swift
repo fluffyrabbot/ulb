@@ -24,6 +24,9 @@ struct HistoryQuery {
         let sort: HistorySort
         let listSortOverridesRelevance: Bool
         let enrichmentGeneration: Int
+        /// The moment the items are gathered against, as "Today" or "This Week".
+        let now: Date
+        let calendar: Calendar
 
         init(
             sessionID: UUID,
@@ -44,7 +47,9 @@ struct HistoryQuery {
             grouping: HistoryGrouping,
             sort: HistorySort,
             listSortOverridesRelevance: Bool = false,
-            enrichmentGeneration: Int
+            enrichmentGeneration: Int,
+            now: Date,
+            calendar: Calendar
         ) {
             self.sessionID = sessionID
             self.generation = generation
@@ -65,6 +70,8 @@ struct HistoryQuery {
             self.sort = sort
             self.listSortOverridesRelevance = listSortOverridesRelevance
             self.enrichmentGeneration = enrichmentGeneration
+            self.now = now
+            self.calendar = calendar
         }
     }
 
@@ -133,7 +140,9 @@ struct HistoryQuery {
         self.entities = entities
     }
 
-    mutating func evaluate(_ input: Input, now: Date = Date(), calendar: Calendar = .current) -> Output {
+    mutating func evaluate(_ input: Input) -> Output {
+        let now = input.now
+        let calendar = input.calendar
         let key = Key(
             sessionID: input.sessionID, generation: input.generation, enrichmentGeneration: input.enrichmentGeneration,
             section: input.section, searchText: input.searchText, visualFilter: input.visualFilter,
