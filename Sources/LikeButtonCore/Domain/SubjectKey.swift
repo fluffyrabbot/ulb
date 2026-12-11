@@ -16,6 +16,15 @@ public enum SubjectKey: Hashable, Sendable {
     /// An item nothing else identifies: its own subject.
     case item(ItemID)
 
+    /// A web page has the same subject whether it was saved or visited.
+    public init(page address: URL) {
+        if let named = ExternalSiteDescriptor.subject(at: address, namingOnlyItsOwnPage: true) {
+            self = .named(named.site, named.subject.key)
+        } else {
+            self = .address(ImportDeduplicator.canonicalURLString(for: address))
+        }
+    }
+
     /// The subject of an item. The record of a reaction given on a site is of what the
     /// reaction was given to, and so is anything saved from that thing's own page. A link
     /// is of the page it leads to. Anything else is of what it holds when `contentDigest`
@@ -27,27 +36,20 @@ public enum SubjectKey: Hashable, Sendable {
         }
         if item.provenance.method == .offlineSnapshot,
            let address = item.provenance.sourceURL ?? item.provenance.pageURL {
-            if let named = ExternalSiteDescriptor.subject(at: address, namingOnlyItsOwnPage: true) {
-                self = .named(named.site, named.subject.key)
-                return
-            }
-            self = .address(ImportDeduplicator.canonicalURLString(for: address))
+            self.init(page: address)
             return
         }
-        let namingAddresses: [URL]
-        switch item.payload {
-        case .link(let address): namingAddresses = [address]
-        case .image, .file, .text: namingAddresses = [item.provenance.pageURL, item.provenance.sourceURL].compactMap { $0 }
+        if case .link(let address) = item.payload {
+            self.init(page: address)
+            return
         }
-        for address in namingAddresses {
+        for address in [item.provenance.pageURL, item.provenance.sourceURL].compactMap({ $0 }) {
             if let named = ExternalSiteDescriptor.subject(at: address, namingOnlyItsOwnPage: true) {
                 self = .named(named.site, named.subject.key)
                 return
             }
         }
-        if case .link(let address) = item.payload {
-            self = .address(ImportDeduplicator.canonicalURLString(for: address))
-        } else if let contentDigest {
+        if let contentDigest {
             self = .content(contentDigest)
         } else {
             self = .item(item.id)
