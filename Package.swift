@@ -11,6 +11,8 @@ var products: [Product] = [
     .executable(name: "like-button-script-generator", targets: ["LikeButtonScriptGeneratorCommand"]),
 ]
 
+var dependencies: [Package.Dependency] = []
+
 var targets: [Target] = [
     .target(name: "CLinuxFileSystem"),
     .target(
@@ -81,6 +83,10 @@ products += [
     .library(name: "LikeButtonMacOS", targets: ["LikeButtonMacOS"]),
     .library(name: "LikeButtonShare", targets: ["LikeButtonShare"]),
 ]
+// Leads the person to System Settings for a permission, beside System Settings.
+dependencies += [
+    .package(url: "https://github.com/fluffyrabbot/permissionguide", from: "0.2.0"),
+]
 targets += [
     // What a share brings in, read and saved the same way through Services on the Mac and
     // through the Share extension of the iOS application.
@@ -93,15 +99,21 @@ targets += [
     // application's own code.
     .target(
         name: "LikeButtonApplicationInterface",
-        dependencies: ["LikeButtonCore", "LikeButtonHost"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", .product(name: "PermissionGuide", package: "permissionguide")]
     ),
     .target(
         name: "LikeButtonMacOS",
-        dependencies: ["LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonShare", "SafeFetch"]
+        dependencies: [
+            "LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonShare", "SafeFetch",
+            .product(name: "PermissionGuide", package: "permissionguide"),
+        ]
     ),
     .testTarget(
         name: "LikeButtonMacOSTests",
-        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonMacOS", "LikeButtonShare"]
+        dependencies: [
+            "LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonMacOS", "LikeButtonShare",
+            .product(name: "PermissionGuide", package: "permissionguide"),
+        ]
     ),
 ]
 #endif
@@ -113,5 +125,6 @@ let package = Package(
         .iOS(.v17),
     ],
     products: products,
+    dependencies: dependencies,
     targets: targets
 )

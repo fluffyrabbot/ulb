@@ -2,6 +2,7 @@
 
 import Foundation
 import Observation
+import PermissionGuide
 import ServiceManagement
 
 /// How the application stands as a login item with macOS.
@@ -18,7 +19,6 @@ protocol LoginItemService: Sendable {
     var status: LoginItemStatus { get }
     func register() throws
     func unregister() throws
-    @MainActor func openSystemSettings()
 }
 
 struct SystemLoginItemService: LoginItemService {
@@ -39,23 +39,26 @@ struct SystemLoginItemService: LoginItemService {
     func unregister() throws {
         try SMAppService.mainApp.unregister()
     }
-
-    @MainActor func openSystemSettings() {
-        SMAppService.openSystemSettingsLoginItems()
-    }
 }
 
 /// Manages the Start at Login setting and any approval or registration error macOS reports.
+///
+/// A login item whose switch is off under App Background Activity in System Settings
+/// stands as `requiresApproval`; the guide leads there, as soon as Start at Login is turned
+/// on in that state and again from the button beside the setting.
 @MainActor
 @Observable
 final class LoginItemController {
     private let service: any LoginItemService
+    @ObservationIgnored private let guide: any SettingsGuide
 
     private(set) var status: LoginItemStatus
     private(set) var errorMessage: String?
 
-    init(service: any LoginItemService = SystemLoginItemService()) {
+    /// - Parameter guide: leads to App Background Activity; nil for `PermissionGuide`.
+    init(service: any LoginItemService = SystemLoginItemService(), guide: (any SettingsGuide)? = nil) {
         self.service = service
+        self.guide = guide ?? PermissionGuide(list: .appBackgroundActivity()) { service.status == .enabled }
         self.status = service.status
     }
 
@@ -67,7 +70,7 @@ final class LoginItemController {
     var statusNote: String? {
         if let errorMessage { return errorMessage }
         if status == .requiresApproval {
-            return "Allow Universal Like Button under Login Items in System Settings."
+            return guide.instruction
         }
         return nil
     }
@@ -93,9 +96,11 @@ final class LoginItemController {
             errorMessage = error.localizedDescription
         }
         status = service.status
+        if enabled, needsSystemSettingsApproval { openSystemSettings() }
     }
 
+    /// Opens System Settings at App Background Activity, with the guide beside it.
     func openSystemSettings() {
-        service.openSystemSettings()
+        guide.show { [weak self] in self?.refresh() }
     }
 }

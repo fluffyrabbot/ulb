@@ -245,7 +245,7 @@ struct GeneralSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if loginItem.needsSystemSettingsApproval {
-                    Button("Open Login Items…") { loginItem.openSystemSettings() }
+                    Button("Open System Settings") { loginItem.openSystemSettings() }
                 }
                 LabeledContent {
                     HStack(spacing: 12) {

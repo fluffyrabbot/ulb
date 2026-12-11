@@ -344,3 +344,21 @@ func render(_ window: NSWindow, named name: String) throws -> NSBitmapImageRep {
     }
     return bitmap
 }
+
+/// A guide to System Settings that opens nothing: it counts the times it is shown, and
+/// `grant()` does what the guide does once the permission is granted there.
+@MainActor
+final class StubSettingsGuide: SettingsGuide {
+    let instruction = "Switch on Universal Like Button under the list in System Settings."
+    private(set) var shownCount = 0
+    private var onGrant: (() -> Void)?
+
+    func show(onGrant: @escaping () -> Void) {
+        shownCount += 1
+        self.onGrant = onGrant
+    }
+
+    func grant() {
+        onGrant?()
+    }
+}
