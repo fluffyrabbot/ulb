@@ -21,9 +21,7 @@ struct ThumbnailView: View {
     static let reviewSide: CGFloat = 1024
     static let rowSide: CGFloat = 36
 
-    @State private var loaded: ThumbnailLoader.LoadedThumbnail?
-    @State private var hasNoThumbnail = false
-    @State private var loadedVersion: String?
+    @State private var loaded: (version: String, state: ThumbnailLoader.CachedState)?
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
 
@@ -46,26 +44,17 @@ struct ThumbnailView: View {
         ink.flatMap { ThumbnailBacking(of: $0, inDarkAppearance: colorScheme == .dark) }
     }
 
-    /// Changes when the file does, so an edited file gets a new thumbnail.
-    private var version: String {
-        loader.requestKey(of: file, side: side, scale: displayScale, modified: modified)
-    }
-
     var body: some View {
-        let version = self.version
-        let state = loader.cachedState(of: file, side: side, scale: displayScale, modified: modified)
-        let current: ThumbnailLoader.LoadedThumbnail? = switch state {
-        case .hit(let thumbnail): thumbnail
-        case .unavailable: nil
-        case .miss: loadedVersion == version ? loaded : nil
-        }
-        let showUnavailableIcon = switch state {
-        case .unavailable: true
-        case .hit: false
-        case .miss: loadedVersion == version && hasNoThumbnail
+        let (version, cached) = loader.lookup(of: file, side: side, scale: displayScale, modified: modified)
+        // Keep a visible cell's result if it is evicted from the shared cache.
+        let state: ThumbnailLoader.CachedState = if case .miss = cached, let loaded, loaded.version == version {
+            loaded.state
+        } else {
+            cached
         }
         Group {
-            if let current {
+            switch state {
+            case .hit(let current):
                 // An overlay takes no part in layout, so an image scaled to fill a frame
                 // of another shape is cropped by the frame rather than widening it.
                 Color.clear.overlay {
@@ -74,13 +63,13 @@ struct ThumbnailView: View {
                         .background(backing(for: current.ink)?.color)
                 }
                 .clipped()
-            } else if showUnavailableIcon {
+            case .unavailable:
                 Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.pathExtension) ?? .data))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     // A twelfth of the side around a cell's icon, and no more at any size.
                     .padding(min(20, side / 12))
-            } else {
+            case .miss:
                 Color.secondary.opacity(0.08)
             }
         }
@@ -89,24 +78,10 @@ struct ThumbnailView: View {
         .onDisappear { loaded = nil }
         .task(id: version) {
             guard !Task.isCancelled else { return }
-            loadedVersion = version
-            switch loader.cachedState(of: file, side: side, scale: displayScale, modified: modified) {
-            case .hit(let thumbnail):
-                loaded = thumbnail
-                hasNoThumbnail = false
-                return
-            case .unavailable:
-                loaded = nil
-                hasNoThumbnail = true
-                return
-            case .miss:
-                loaded = nil
-                hasNoThumbnail = false
-            }
+            if loaded?.version != version { loaded = nil }
             let result = await loader.load(of: file, side: side, scale: displayScale, modified: modified)
             guard !Task.isCancelled else { return }
-            loaded = result
-            hasNoThumbnail = result == nil
+            loaded = (version, result.map(ThumbnailLoader.CachedState.hit) ?? .unavailable)
         }
     }
 }

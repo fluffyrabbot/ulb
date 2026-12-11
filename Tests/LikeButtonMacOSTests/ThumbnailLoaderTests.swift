@@ -141,7 +141,7 @@ import Testing
         await probe.release()
         #expect(await current.value != nil)
         #expect(loader.cachedEntryCount == 1)
-        if case .miss = loader.cachedState(of: file, side: 120, scale: 1) {
+        if case .miss = loader.lookup(of: file, side: 120, scale: 1).state {
             // A changed pixel scale needs its own generation request.
         } else {
             Issue.record("Thumbnail cache reused an entry at a different scale")
@@ -232,7 +232,7 @@ import Testing
         #expect(await soloCancelled.value == nil)
         await probe.waitForCancellations(1)
         #expect(await probe.cancellations == 1)
-        if case .unavailable = loader.cachedState(of: fileB, side: 120, scale: 2, modified: fixedDate) {
+        if case .unavailable = loader.lookup(of: fileB, side: 120, scale: 2, modified: fixedDate).state {
             Issue.record("Cancelled load must not populate negative cache")
         }
 
@@ -266,7 +266,7 @@ import Testing
 
         #expect(await loader.load(of: file, side: 120, scale: 2, modified: fixedDate) == nil)
         #expect(generatorCalls == 1)
-        if case .unavailable = loader.cachedState(of: file, side: 120, scale: 2, modified: fixedDate) {
+        if case .unavailable = loader.lookup(of: file, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected negative cache entry after confirmed unavailable result")
         }
@@ -275,7 +275,7 @@ import Testing
         #expect(generatorCalls == 1)
 
         loader.clearCache()
-        if case .miss = loader.cachedState(of: file, side: 120, scale: 2, modified: fixedDate) {
+        if case .miss = loader.lookup(of: file, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected cache miss after clearCache()")
         }
@@ -303,7 +303,7 @@ import Testing
         #expect(loader.cachedByteCost == 128)
 
         // Touch A so B becomes least recently used.
-        if case .hit = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
+        if case .hit = loader.lookup(of: fileA, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected cache hit for fileA")
         }
@@ -312,15 +312,15 @@ import Testing
         _ = await loader.load(of: fileC, side: 120, scale: 2, modified: fixedDate)
         #expect(loader.cachedEntryCount == 2)
         #expect(loader.cachedByteCost == 128)
-        if case .miss = loader.cachedState(of: fileB, side: 120, scale: 2, modified: fixedDate) {
+        if case .miss = loader.lookup(of: fileB, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileB to be evicted as LRU")
         }
-        if case .hit = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
+        if case .hit = loader.lookup(of: fileA, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileA to remain cached")
         }
-        if case .hit = loader.cachedState(of: fileC, side: 120, scale: 2, modified: fixedDate) {
+        if case .hit = loader.lookup(of: fileC, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileC to remain cached")
         }
@@ -328,7 +328,7 @@ import Testing
         // Reloading B re-invokes generator and evicts A (since C was touched after A).
         _ = await loader.load(of: fileB, side: 120, scale: 2, modified: fixedDate)
         #expect(callsByFile[fileB] == 2)
-        if case .miss = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
+        if case .miss = loader.lookup(of: fileA, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileA to be evicted after fileB reload")
         }
@@ -369,15 +369,15 @@ import Testing
         _ = await loader.load(of: fileC, side: 120, scale: 2, modified: fixedDate)
         #expect(loader.cachedEntryCount == 2)
         #expect(loader.cachedByteCost == 320)
-        if case .miss = loader.cachedState(of: fileA, side: 120, scale: 2, modified: fixedDate) {
+        if case .miss = loader.lookup(of: fileA, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileA to be evicted under byte cost budget")
         }
-        if case .hit = loader.cachedState(of: fileB, side: 120, scale: 2, modified: fixedDate) {
+        if case .hit = loader.lookup(of: fileB, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileB to remain cached")
         }
-        if case .hit = loader.cachedState(of: fileC, side: 120, scale: 2, modified: fixedDate) {
+        if case .hit = loader.lookup(of: fileC, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected fileC to remain cached")
         }
@@ -386,7 +386,7 @@ import Testing
         let oversized = await loader.load(of: fileD, side: 120, scale: 2, modified: fixedDate)
         #expect(oversized != nil)
         #expect(loader.cachedByteCost <= 320)
-        if case .miss = loader.cachedState(of: fileD, side: 120, scale: 2, modified: fixedDate) {
+        if case .miss = loader.lookup(of: fileD, side: 120, scale: 2, modified: fixedDate).state {
         } else {
             Issue.record("Expected oversized entry not to be stored beyond byte budget")
         }

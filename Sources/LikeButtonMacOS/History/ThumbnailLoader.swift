@@ -241,10 +241,6 @@ final class ThumbnailLoader {
         return max(1, fallbackPixels * 4)
     }
 
-    func requestKey(of file: URL, side: CGFloat, scale: CGFloat, modified: Date?) -> String {
-        requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: isUnavailable(file))
-    }
-
     private func requestKey(of file: URL, side: CGFloat, scale: CGFloat, modified: Date?, unavailable: Bool) -> String {
         let timestamp = (modified ?? (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate)?.timeIntervalSince1970 ?? 0
         return "\(file.path(percentEncoded: false))|\(timestamp)|\(side)|\(scale)|\(unavailable)|\(generation)"
@@ -257,11 +253,13 @@ final class ThumbnailLoader {
         return isDataless(file) || FileAvailability.hasCloudPlaceholder(for: file)
     }
 
-    func cachedState(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) -> CachedState {
-        guard !isUnavailable(file) else { return .unavailable }
-        let key = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: false)
-        guard let hit = cache.value(forKey: key) else { return .miss }
-        return hit.map(CachedState.hit) ?? .unavailable
+    /// Derive the task identity and display state from the same availability check.
+    func lookup(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) -> (version: String, state: CachedState) {
+        let unavailable = isUnavailable(file)
+        let key = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: unavailable)
+        guard !unavailable else { return (key, .unavailable) }
+        guard let hit = cache.value(forKey: key) else { return (key, .miss) }
+        return (key, hit.map(CachedState.hit) ?? .unavailable)
     }
 
     /// A thumbnail of a file fitting a square of `side` points, or nil when Quick Look
