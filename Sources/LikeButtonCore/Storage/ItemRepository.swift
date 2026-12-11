@@ -314,15 +314,8 @@ package struct ItemRepository: Sendable {
             let fileManager = FileManager.default
             for reaction in reactionList {
                 let folder = reactions.folder(of: reaction)
-                let folderPath = folder.path(percentEncoded: false)
-                guard (try? VerifiedPath.ensureDirectory(folder)) != nil, let names = try? fileManager.contentsOfDirectory(atPath: folderPath) else { continue }
-                let prefix = folderPath.hasSuffix("/") ? folderPath : "\(folderPath)/"
-                for name in names {
-                    guard !Self.isHiddenItemName(name) else { continue }
-                    let fullPath = prefix + name
-                    guard let fileStat = SnapshotEntryCache.FileStat.of(path: fullPath), !fileStat.isHidden else {
-                        continue
-                    }
+                fileManager.forEachVisibleEntry(in: folder) { name, info in
+                    let fileStat = SnapshotEntryCache.FileStat.from(info)
                     let key = SnapshotEntryCache.Key(
                         reactionID: reaction.id,
                         folderName: reaction.folderName,
@@ -345,7 +338,7 @@ package struct ItemRepository: Sendable {
                     {
                         entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless, cached.rawSearchableText, cached.foldedSearchableText))
                         updatedEntries[key] = cached
-                        continue
+                        return
                     }
 
                     let fileURL = fileURLIfNeeded
@@ -368,7 +361,8 @@ package struct ItemRepository: Sendable {
             }
             if updatedEntries.count != cachedEntries.count { didChange = true }
             snapshotCache.replaceAll(with: updatedEntries, from: revision, changed: didChange)
-            return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
+            entries.sort { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
+            return entries
         }
         #endif
 
@@ -411,7 +405,8 @@ package struct ItemRepository: Sendable {
         }
         if updatedEntries.count != cachedEntries.count { didChange = true }
         snapshotCache.replaceAll(with: updatedEntries, from: revision, changed: didChange)
-        return entries.sorted { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
+        entries.sort { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
+        return entries
     }
 
     private func visibleItems(of reaction: Reaction) -> [VisibleItemEntry] {
@@ -425,15 +420,18 @@ package struct ItemRepository: Sendable {
     }
 
     func itemCount(of reaction: Reaction) -> Int {
-        itemFiles(of: reaction).count
+        #if canImport(Darwin)
+        var count = 0
+        FileManager.default.forEachVisibleEntry(in: reactions.folder(of: reaction)) { _, _ in count += 1 }
+        return count
+        #else
+        return itemFiles(of: reaction).count
+        #endif
     }
 
     private static func isHiddenItem(_ file: URL) -> Bool {
-        isHiddenItemName(file.lastPathComponent)
-    }
-
-    private static func isHiddenItemName(_ name: String) -> Bool {
-        name.hasPrefix(".") || !VerifiedPath.isComponent(name)
+        let name = file.lastPathComponent
+        return name.hasPrefix(".") || !VerifiedPath.isComponent(name)
     }
 
     func item(at file: URL, reaction: Reaction) throws -> Item {

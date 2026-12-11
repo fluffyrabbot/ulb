@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
-#if os(Windows)
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#elseif os(Windows)
 import CWindowsSystem
 #endif
 
@@ -78,6 +84,30 @@ package struct VisibleItemEntry: Sendable {
 }
 
 extension FileManager {
+    #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
+    /// Enumerate and inspect names relative to the same verified directory. The caller
+    /// only needs to build a URL for entries whose contents it will read.
+    func forEachVisibleEntry(in directory: URL, _ visit: (String, stat) -> Void) {
+        guard let descriptor = try? VerifiedPath.directory(directory, readable: true) else { return }
+        guard let stream = fdopendir(descriptor) else { close(descriptor); return }
+        defer { closedir(stream) }
+        while let entry = readdir(stream) {
+            let name = withUnsafeBytes(of: &entry.pointee.d_name) {
+                String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            guard let name, !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
+            var info = stat()
+            guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+            #if canImport(Darwin)
+            guard info.st_flags & UInt32(UF_HIDDEN) == 0 else { continue }
+            #endif
+            let kind = info.st_mode & S_IFMT
+            guard kind == S_IFDIR || kind == S_IFREG else { continue }
+            visit(name, info)
+        }
+    }
+    #endif
+
     /// The entries of a directory that the platform does not hide, together with
     /// directory/package flags from the same listing pass where supported.
     ///
@@ -86,22 +116,10 @@ extension FileManager {
     /// Outside Apple's platforms Foundation's listing of a directory with properties
     /// looks at every entry and gives up the whole directory when one has gone.
     func visibleDirectoryEntries(of directory: URL, properties: Set<URLResourceKey> = PlatformFileMetadata.folderResourceKeys) -> [VisibleEntry] {
-        guard (try? VerifiedPath.ensureDirectory(directory)) != nil else { return [] }
         #if canImport(Darwin)
-        guard let descriptor = try? VerifiedPath.directory(directory, readable: true) else { return [] }
-        guard let stream = fdopendir(descriptor) else { close(descriptor); return [] }
-        defer { closedir(stream) }
         var entries: [VisibleEntry] = []
-        while let entry = readdir(stream) {
-            let name = withUnsafeBytes(of: &entry.pointee.d_name) {
-                String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
-            }
-            guard let name, !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
-            var metadata = stat()
-            guard fstatat(descriptor, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0,
-                  metadata.st_flags & UInt32(UF_HIDDEN) == 0 else { continue }
+        forEachVisibleEntry(in: directory) { name, metadata in
             let isDirectory = metadata.st_mode & S_IFMT == S_IFDIR
-            guard isDirectory || metadata.st_mode & S_IFMT == S_IFREG else { continue }
             let url = directory.appending(path: name, directoryHint: isDirectory ? .isDirectory : .notDirectory)
             let isPackage: Bool
             if !isDirectory {
@@ -117,6 +135,7 @@ extension FileManager {
         }
         return entries
         #else
+        guard (try? VerifiedPath.ensureDirectory(directory)) != nil else { return [] }
         // The names alone are read here, which asks nothing of any entry.
         guard let names = try? contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return [] }
         return names.compactMap { name -> VisibleEntry? in

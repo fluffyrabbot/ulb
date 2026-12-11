@@ -268,15 +268,8 @@ package struct ExternalReactionLedger: Sendable {
 
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         if !FileAvailability.isUbiquitous(rootDirectory) {
-            let path = folder.nativePath
-            if (try? VerifiedPath.ensureDirectory(folder)) != nil,
-               let names = try? FileManager.default.contentsOfDirectory(atPath: path)
-            {
-                let prefix = path.hasSuffix("/") ? path : path + "/"
-                for name in names where !name.hasPrefix(".") && VerifiedPath.isComponent(name) {
-                    guard let stat = SnapshotEntryCache.FileStat.of(path: prefix + name), !stat.isHidden else { continue }
-                    inspect(name, stat: stat, file: folder.appending(path: name), useStatDataless: usesDefaultDatalessCheck)
-                }
+            FileManager.default.forEachVisibleEntry(in: folder) { name, info in
+                inspect(name, stat: .from(info), file: folder.appending(path: name), useStatDataless: usesDefaultDatalessCheck)
             }
             return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
         }

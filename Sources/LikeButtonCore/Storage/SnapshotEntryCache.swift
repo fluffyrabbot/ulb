@@ -89,7 +89,6 @@ package final class SnapshotEntryCache: @unchecked Sendable {
     package struct FileStat: Equatable, Sendable {
         package let fingerprint: FileFingerprint
         package let isDirectory: Bool
-        package let isHidden: Bool
         package let hasDatalessFlag: Bool
 
         package static func of(_ url: URL) -> FileStat? {
@@ -110,19 +109,8 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                     ctimeNs: info.change_ns
                 ),
                 isDirectory: info.is_directory != 0,
-                isHidden: info.is_hidden != 0,
                 hasDatalessFlag: info.is_offline != 0
             )
-            #else
-            return nil
-            #endif
-        }
-
-        package static func of(path: String) -> FileStat? {
-            #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
-            return path.withCString { cPath in
-                of(cPath: cPath)
-            }
             #else
             return nil
             #endif
@@ -132,8 +120,13 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         private static func of(cPath: UnsafePointer<CChar>) -> FileStat? {
             var info = stat()
             guard lstat(cPath, &info) == 0 else { return nil }
+            let kind = info.st_mode & S_IFMT
+            guard kind == S_IFDIR || kind == S_IFREG else { return nil }
+            return from(info)
+        }
+
+        static func from(_ info: stat) -> FileStat {
             let isDirectory = (info.st_mode & S_IFMT) == S_IFDIR
-            guard isDirectory || (info.st_mode & S_IFMT) == S_IFREG else { return nil }
             #if canImport(Darwin)
             let mtimeNs = Int64(info.st_mtimespec.tv_sec) &* 1_000_000_000 &+ Int64(info.st_mtimespec.tv_nsec)
             let ctimeNs = Int64(info.st_ctimespec.tv_sec) &* 1_000_000_000 &+ Int64(info.st_ctimespec.tv_nsec)
@@ -144,7 +137,6 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                 mtimeNs: mtimeNs,
                 ctimeNs: ctimeNs
             )
-            let isHidden = (info.st_flags & UInt32(UF_HIDDEN)) != 0
             let hasDatalessFlag = (info.st_flags & UInt32(SF_DATALESS)) != 0
             #else
             let mtimeNs = Int64(info.st_mtim.tv_sec) &* 1_000_000_000 &+ Int64(info.st_mtim.tv_nsec)
@@ -156,20 +148,19 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                 mtimeNs: mtimeNs,
                 ctimeNs: ctimeNs
             )
-            let isHidden = false
             let hasDatalessFlag = false
             #endif
             return FileStat(
                 fingerprint: fingerprint,
                 isDirectory: isDirectory,
-                isHidden: isHidden,
                 hasDatalessFlag: hasDatalessFlag
             )
         }
         #endif
     }
 
-    package struct Entry: Sendable {
+    /// Immutable so a scan can share unchanged entries with the previous catalog.
+    package final class Entry: Sendable {
         package let fingerprint: FileFingerprint
         package let isDataless: Bool
         package let item: Item
