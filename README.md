@@ -115,6 +115,25 @@ sh Scripts/verify-linux.sh
 powershell -ExecutionPolicy Bypass -File Scripts\verify-windows.ps1
 ```
 
+## Browser visits and saved items on macOS
+
+From this checkout, use the separate `browser-history` command to search visits alongside saved items. Choose a dedicated local folder outside your reaction store. Use a standalone database copy made after the browser has closed and written pending changes to disk. The reader uses only the selected file and never reads a companion write-ahead log.
+
+```sh
+archive="$HOME/Browser History"
+store="$HOME/Universal Like Button"
+swift run browser-history import "$archive" "Chrome Personal" "/path/to/copied/History"
+swift run browser-history visits "$archive" --search "sqlite" --limit 20
+swift run browser-history activity "$archive" "$store" --subject "https://example.org/page"
+swift run browser-history activity "$archive" "$store" --all > "$HOME/activity.jsonl"
+```
+
+The reader recognizes Chromium `History`, Firefox `places.sqlite` and Safari-family `History.db` schemas. Reuse the same label for later copies of one profile. Use distinct labels for different profiles, including different Chromium browsers. The command identifies repeated files by SHA-256 and repeated visits by browser family, normalized profile label and native ID. An inconsistent ID stops the import. Each copy is limited to 100 MiB, 250,000 accepted visits and 32 MiB of decoded address and title text.
+
+Queries return JSON Lines, newest first. The default is 50 events. Use `--limit` for 1 through 1,000 events or `--all` to stream every match. A visit's `sameSubject` lists saved items about that page or post. `capturedFromPage` lists other items captured there. Matching preserves the original visit addresses. If the archive changes during export, the command stops with an error. Discard partial output and run the query again.
+
+Keep the original numbered JSON Lines files together in the archive folder. They contain the full imported snapshots, including overlapping visits, and let the command reconstruct its SQLite index under `~/Library/Caches/UniversalLikeButton/BrowserHistory/`. Both the archive and the cache contain plaintext browsing data. Removing an archive folder alone leaves its cache behind. The cache directory can be deleted with the command stopped. The next query rebuilds the index for the selected archive. The History window, extension and MCP server continue to use the existing reaction store.
+
 ## CLI Export and Model Context Protocol (`serve-mcp`)
 
 On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button"`); on Linux and Windows, invoke `like-button-host`. Pass `--store <folder>` to read a specific folder instead of the configured store.

@@ -27,7 +27,7 @@ public struct VisitArchive: Sendable {
         let source = try BrowserSnapshot(file: file)
         let profile = try BrowserProfile(family: source.family, label: profileLabel)
         let header = Header(version: 1, profile: profile, fingerprint: source.fingerprint)
-        return try withIndex { database in
+        return try withIndex { database, _ in
             let prior = try database.prepare("SELECT profile, observations FROM imports WHERE fingerprint=?")
             try prior.bind([.text(header.fingerprint)])
             if try prior.next() {
@@ -69,8 +69,18 @@ public struct VisitArchive: Sendable {
 
     /// All readers and writers reconcile the committed files before using the index.
     /// If a process died after publishing a file, the next reader replays it.
-    func withIndex<T>(_ body: (Database) throws -> T) throws -> T {
-        try FileLock.withLock(at: directory.appending(path: ".history.lock")) {
+    func withIndex<T>(_ body: (Database, [String]) throws -> T) throws -> T {
+        // A nested archive could expose private visits as ordinary saved items.
+        var ancestor = directory
+        while ancestor.pathComponents.count > 1 {
+            for marker in [".reaction.json", ".store.lock", ".reaction-order"] {
+                if FileManager.default.fileExists(atPath: ancestor.appending(path: marker).nativePath) {
+                    throw HistoryError.reactionFolder
+                }
+            }
+            ancestor.deleteLastPathComponent()
+        }
+        return try FileLock.withLock(at: directory.appending(path: ".history.lock")) {
             try VerifiedPath.ensureDirectory(indexFile.deletingLastPathComponent(), create: true)
             let database = try Database(path: indexFile.nativePath)
             try database.execute("""
@@ -104,7 +114,7 @@ public struct VisitArchive: Sendable {
                     }
                 }
             }
-            return try body(database)
+            return try body(database, current)
         }
     }
 

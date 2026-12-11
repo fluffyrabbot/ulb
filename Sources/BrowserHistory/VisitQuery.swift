@@ -32,7 +32,7 @@ public struct VisitSummary: Equatable, Sendable {
 public extension VisitArchive {
     func summary(for subject: SubjectKey) throws -> VisitSummary? {
         guard let key = subject.lookupKey else { return nil }
-        return try withIndex { database in
+        return try withIndex { database, _ in
             let result = try database.prepare("SELECT count(*),min(time_us),max(time_us) FROM visits WHERE subject=?")
             try result.bind([.text(key)])
             guard try result.next(), try result.integer(0) > 0 else { return nil }
@@ -44,11 +44,17 @@ public extension VisitArchive {
     func visits(
         search: String = "", subject: SubjectKey? = nil, after: VisitPosition? = nil, limit: Int = 50
     ) throws -> [Visit] {
+        try visitPage(search: search, subject: subject, after: after, limit: limit, revision: nil).visits
+    }
+
+    package func visitPage(
+        search: String, subject: SubjectKey?, after: VisitPosition?, limit: Int, revision: [String]?
+    ) throws -> (visits: [Visit], revision: [String]) {
         guard (1...1000).contains(limit), search.count <= 512 else { throw HistoryError.invalidQuery }
         var conditions: [String] = []
         var values: [Value] = []
         if let subject {
-            guard let key = subject.lookupKey else { return [] }
+            guard let key = subject.lookupKey else { return ([], []) }
             conditions.append("subject=?")
             values.append(.text(key))
         }
@@ -61,7 +67,8 @@ public extension VisitArchive {
             values.append(.text(SearchTextFolding.fold(search, locale: nil)))
         }
         let predicate = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
-        return try withIndex { database in
+        return try withIndex { database, current in
+            if let revision, revision != current { throw HistoryError.archiveChanged }
             let query = try database.prepare("""
                 SELECT family,label,native_id,address,title,time_us,kind FROM visits \(predicate)
                 ORDER BY time_us DESC,profile DESC,native_id DESC LIMIT ?
@@ -76,7 +83,7 @@ public extension VisitArchive {
                     unixMicroseconds: query.integer(5), kind: query.type(6) == SQLITE_NULL ? nil : query.integer(6)
                 ))
             }
-            return visits
+            return (visits, current)
         }
     }
 }

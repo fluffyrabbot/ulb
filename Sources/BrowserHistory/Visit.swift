@@ -5,10 +5,12 @@ import Foundation
 public enum HistoryError: LocalizedError, Equatable {
     case invalidProfile, invalidDatabase, invalidArchive, limit, conflictingVisit, invalidQuery
     case database(String)
-    case duplicateProfile, indexPending
+    case duplicateProfile, indexPending, archiveChanged, reactionFolder
 
     public var errorDescription: String? {
         switch self {
+        case .archiveChanged: "The archive changed while reading. Restart the query."
+        case .reactionFolder: "Choose a visit archive outside the reaction store."
         case .indexPending: "The snapshot was saved. Reopen the archive to finish indexing it."
         case .duplicateProfile: "These database bytes have already been imported under a different profile."
         case .invalidProfile: "Choose a stable browser profile label with letters or numbers and at most 128 characters."
