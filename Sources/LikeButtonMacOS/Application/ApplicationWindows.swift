@@ -286,6 +286,8 @@ final class ApplicationWindows {
     func showGettingStarted(offering offeredProfile: ArchiveProfile? = nil) {
         parts.browserConnection.inspectRegistration()
         parts.browserConnection.contactDidChangeElsewhere()
+        parts.loginItemController.refresh()
+        for permission in parts.permissions { permission.refresh() }
         if gettingStartedWindow == nil {
             let profileController = ArchiveProfileController(
                 catalog: parts.catalog,
@@ -306,6 +308,8 @@ final class ApplicationWindows {
                 connection: parts.browserConnection,
                 recording: parts.recordingController,
                 storeLocation: parts.storeLocation,
+                loginItem: parts.loginItemController,
+                permissions: parts.permissions,
                 profileController: profileController,
                 offeredProfile: offeredProfile,
                 openArchiveSettings: { [weak self] in self?.showSettings(at: .archive) }

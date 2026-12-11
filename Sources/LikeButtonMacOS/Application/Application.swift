@@ -145,7 +145,8 @@ package func runApplication(
         settings: settings,
         updateDriver: makeUpdateDriver?(),
         capabilities: capabilities,
-        historyWindow: additions.historyWindow
+        historyWindow: additions.historyWindow,
+        permissions: additions.permissions
     )
     application.delegate = controller
     application.setActivationPolicy(.accessory)
@@ -176,7 +177,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         settings: HostSettingsStore,
         updateDriver: (any UpdateDriver)?,
         capabilities: ProCapabilities = .openSource,
-        historyWindow: HistoryWindowAdditions = .none
+        historyWindow: HistoryWindowAdditions = .none,
+        permissions: [SettingsPermission] = []
     ) {
         let parts = ApplicationParts(
             storeDirectory: storeDirectory,
@@ -184,7 +186,8 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             preferences: Preferences(),
             updateDriver: updateDriver,
             capabilities: capabilities,
-            historyWindow: historyWindow
+            historyWindow: historyWindow,
+            permissions: permissions
         )
         self.init(parts: parts, windows: ApplicationWindows(parts: parts))
     }

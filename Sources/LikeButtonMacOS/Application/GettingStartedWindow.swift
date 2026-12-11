@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import AppKit
+import LikeButtonApplicationInterface
 import LikeButtonCore
 import Observation
 import SwiftUI
@@ -17,7 +18,8 @@ final class GettingStartedState {
 
 /// The window shown at the first launch, and again from the menu or Settings:
 /// choosing a starting setup, adaptive capture/recall steps, browser connection,
-/// recording controls, and where items are kept.
+/// recording controls, where items are kept, starting at login, and the permissions in
+/// System Settings the build's capabilities need.
 final class GettingStartedWindow: NSWindow {
     private let state: GettingStartedState
 
@@ -28,6 +30,8 @@ final class GettingStartedWindow: NSWindow {
         connection: BrowserConnection,
         recording: RecordingController,
         storeLocation: StoreLocationController,
+        loginItem: LoginItemController? = nil,
+        permissions: [SettingsPermissionController] = [],
         profileController: ArchiveProfileController? = nil,
         offeredProfile: ArchiveProfile? = nil,
         openArchiveSettings: (() -> Void)? = nil,
@@ -49,6 +53,8 @@ final class GettingStartedWindow: NSWindow {
             connection: connection,
             recording: recording,
             storeLocation: storeLocation,
+            loginItem: loginItem ?? LoginItemController(),
+            permissions: permissions,
             profileController: profileController,
             state: state,
             openArchiveSettings: openArchiveSettings,
@@ -59,6 +65,8 @@ final class GettingStartedWindow: NSWindow {
         let hosting = NSHostingController(rootView: view)
         hosting.sizingOptions = [.preferredContentSize]
         contentViewController = hosting
+        // Centred at the height the steps take, not the height the window was made with.
+        setContentSize(hosting.view.fittingSize)
         center()
     }
 
@@ -75,6 +83,8 @@ struct GettingStartedView: View {
     @Bindable var connection: BrowserConnection
     @Bindable var recording: RecordingController
     let storeLocation: StoreLocationController
+    @Bindable var loginItem: LoginItemController
+    let permissions: [SettingsPermissionController]
     let profileController: ArchiveProfileController?
     @Bindable var state: GettingStartedState
     let openArchiveSettings: (() -> Void)?
@@ -87,7 +97,45 @@ struct GettingStartedView: View {
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
 
+    /// The most the steps take of the window's height before they scroll: the screen's
+    /// visible height less the title bar, the Done button and a margin, so that Done stays
+    /// on screen.
+    static func maximumStepsHeight(screenHeight: CGFloat) -> CGFloat {
+        max(screenHeight - 140, 320)
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                steps
+                    .padding([.horizontal, .top], 20)
+                    .padding(.bottom, 14)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: Self.maximumStepsHeight(screenHeight: NSScreen.main?.visibleFrame.height ?? 800))
+            Divider()
+            HStack {
+                Spacer()
+                Button("Done") {
+                    // Leaving the switch on, having read what it does, answers the notice.
+                    if recording.showsNotice { recording.keepRecording() }
+                    done()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+        }
+        .frame(width: Self.width)
+        .fixedSize(horizontal: false, vertical: true)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Back from System Settings, where a permission may have been granted.
+            loginItem.refresh()
+            for permission in permissions { permission.refresh() }
+        }
+    }
+
+    private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
@@ -118,21 +166,11 @@ struct GettingStartedView: View {
                 }
             }
 
-            adaptiveFollowUpSteps
-
-            HStack {
-                Spacer()
-                Button("Done") {
-                    // Leaving the switch on, having read what it does, answers the notice.
-                    if recording.showsNotice { recording.keepRecording() }
-                    done()
-                }
-                .keyboardShortcut(.defaultAction)
+            ForEach(Array(followUpSteps.enumerated()), id: \.element) { index, step in
+                followUpStep(step, number: index + 2)
             }
         }
-        .padding(20)
-        .frame(width: Self.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Offered Profile Banner
@@ -235,56 +273,84 @@ struct GettingStartedView: View {
         return .icon(reaction.icon)
     }
 
-    // MARK: - Adaptive Follow-up Steps
+    // MARK: - Steps After the Starting Setup
+
+    private var followUpSteps: [GettingStartedStep] {
+        Self.followUpSteps(for: emphasis, offering: permissions)
+    }
+
+    /// The steps after the first: those the starting setup's emphasis puts there, then
+    /// starting at login, then each permission the build offers now.
+    static func followUpSteps(
+        for emphasis: OnboardingEmphasis?,
+        offering permissions: [SettingsPermissionController]
+    ) -> [GettingStartedStep] {
+        setupSteps(for: emphasis)
+            + [.startAtLogin]
+            + permissions.filter(\.isOffered).map { .permission(id: $0.permission.id) }
+    }
+
+    private var emphasis: OnboardingEmphasis? { profileController?.activeProfile?.onboardingEmphasis }
+
+    /// The steps a starting setup's emphasis puts after the choice of the setup.
+    static func setupSteps(for emphasis: OnboardingEmphasis?) -> [GettingStartedStep] {
+        switch emphasis {
+        case .manualFolders: [.dragOntoButton, .location]
+        case .modelContextServer: [.assistant, .browser(showsRecordingToggle: false), .location]
+        case .browserAndImport: [.browser(showsRecordingToggle: true), .archiveImport, .location]
+        case .clipboardAndReview: [.clipboard, .browser(showsRecordingToggle: false), .location]
+        case .visualCapture: [.verticalButton, .browser(showsRecordingToggle: false), .location]
+        case .shoppingWishlists: [.products, .browser(showsRecordingToggle: false), .location]
+        case nil, .reactionsAndCard: [.dragOntoButton, .browser(showsRecordingToggle: false), .recording, .location]
+        }
+    }
 
     @ViewBuilder
-    private var adaptiveFollowUpSteps: some View {
-        switch profileController?.activeProfile?.onboardingEmphasis {
-        case .manualFolders:
-            dragStep(number: 2, description: "Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
-            locationStep(
-                number: 3,
-                extraNote: "Site recording is off, and the browser extension is optional for manual right-click saving.",
-                showsArchiveImport: Self.showsArchiveImport(for: .manualFolders)
-            )
-        case .modelContextServer:
-            mcpStep(number: 2)
-            browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .modelContextServer))
-        case .browserAndImport:
-            browserStep(number: 2, showsRecordingToggle: true)
-            archiveImportStep(number: 3)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .browserAndImport))
-        case .clipboardAndReview:
-            Step(number: 2, title: "Click to save your clipboard") {
+    private func followUpStep(_ step: GettingStartedStep, number: Int) -> some View {
+        switch step {
+        case .dragOntoButton:
+            dragStep(number: number, description: "Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
+        case .assistant:
+            mcpStep(number: number)
+        case .browser(let showsRecordingToggle):
+            browserStep(number: number, showsRecordingToggle: showsRecordingToggle)
+        case .archiveImport:
+            archiveImportStep(number: number)
+        case .clipboard:
+            Step(number: number, title: "Click to save your clipboard") {
                 Text("Clicking a reaction on the button saves the clipboard there with source application and page provenance noted. Press Command-R in the history for Review triage.")
                     .foregroundStyle(.secondary)
             }
-            browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .clipboardAndReview))
-        case .visualCapture:
-            Step(number: 2, title: "Drop images onto the vertical button") {
+        case .verticalButton:
+            Step(number: number, title: "Drop images onto the vertical button") {
                 Text("The button sits vertically along the edge of your screen; drag images, links or files onto a reaction, or right-click images in the browser. History opens as a compact square grid by site.")
                     .foregroundStyle(.secondary)
             }
-            browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .visualCapture))
-        case .shoppingWishlists:
-            Step(number: 2, title: "Save products from any store") {
+        case .products:
+            Step(number: number, title: "Save products from any store") {
                 Text("Right-click any product page or press Control-Shift-L to save its photo, price snapshot and clean link. Checkout and payment pages are excluded automatically, and History groups items by store.")
                     .foregroundStyle(.secondary)
             }
-            browserStep(number: 3, showsRecordingToggle: false)
-            locationStep(number: 4, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .shoppingWishlists))
-        case nil, .reactionsAndCard:
-            dragStep(number: 2, description: "Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
-            browserStep(number: 3, showsRecordingToggle: false)
-            Step(number: 4, title: "Choose what is recorded") {
+        case .recording:
+            Step(number: number, title: "Choose what is recorded") {
                 Text(BrowserSettingsView.noticeText)
                     .foregroundStyle(.secondary)
                 Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
             }
-            locationStep(number: 5, extraNote: nil, showsArchiveImport: Self.showsArchiveImport(for: .reactionsAndCard))
+        case .location:
+            locationStep(
+                number: number,
+                extraNote: emphasis == .manualFolders
+                    ? "Site recording is off, and the browser extension is optional for manual right-click saving."
+                    : nil,
+                showsArchiveImport: Self.showsArchiveImport(for: emphasis)
+            )
+        case .startAtLogin:
+            startAtLoginStep(number: number)
+        case .permission(let id):
+            if let permission = permissions.first(where: { $0.permission.id == id }) {
+                permissionStep(permission, number: number)
+            }
         }
     }
 
@@ -360,6 +426,49 @@ struct GettingStartedView: View {
                         copiedMCPJSON = true
                     }
                 }
+            }
+        }
+    }
+
+    private func startAtLoginStep(number: Int) -> some View {
+        Step(number: number, title: "Start at login") {
+            Toggle("Open the floating button when you sign in", isOn: $loginItem.isEnabled)
+            if let note = loginItem.statusNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if loginItem.needsSystemSettingsApproval {
+                Button("Open System Settings") { loginItem.openSystemSettings() }
+            }
+        }
+    }
+
+    private func permissionStep(_ permission: SettingsPermissionController, number: Int) -> some View {
+        Step(number: number, title: permission.permission.title) {
+            Text(permission.permission.purpose)
+                .foregroundStyle(.secondary)
+            switch permission.standing {
+            case .granted:
+                Label {
+                    Text("Allowed")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
+                }
+            case .unrequested:
+                Button(permission.permission.requestTitle) {
+                    Task { await permission.request() }
+                }
+                .disabled(permission.isRequesting)
+            case .refused:
+                Text(permission.instruction)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Open System Settings") { permission.openSystemSettings() }
+            case .restricted:
+                Text("This Mac’s configuration does not allow it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -444,6 +553,24 @@ struct GettingStartedView: View {
         }
         return Bundle.main.executablePath
     }
+}
+
+/// A step of the Getting Started window after the choice of a starting setup.
+enum GettingStartedStep: Hashable {
+    case dragOntoButton
+    /// Connecting an AI assistant over the Model Context Protocol.
+    case assistant
+    case browser(showsRecordingToggle: Bool)
+    case archiveImport
+    case clipboard
+    case verticalButton
+    case products
+    case recording
+    /// Where the items are kept.
+    case location
+    case startAtLogin
+    /// A permission in System Settings the build offers, by its identifier.
+    case permission(id: String)
 }
 
 /// A numbered step of the Getting Started window.

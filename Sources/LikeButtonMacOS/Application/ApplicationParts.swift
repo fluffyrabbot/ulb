@@ -40,6 +40,9 @@ final class ApplicationParts {
     }
     private var readRates: ReactionRateModel?
     let loginItemController: LoginItemController
+    /// The permissions in System Settings the build's capabilities need, in the order
+    /// Getting Started asks for them.
+    let permissions: [SettingsPermissionController]
     let updateController: UpdateController
     let storeLocation: StoreLocationController
     let browserConnection: BrowserConnection
@@ -61,6 +64,7 @@ final class ApplicationParts {
         updateDriver: (any UpdateDriver)? = nil,
         capabilities: ProCapabilities = .openSource,
         historyWindow: HistoryWindowAdditions = .none,
+        permissions: [SettingsPermission] = [],
         discordWebhookSecretStore: any DiscordWebhookSecretStoring = DiscordWebhookKeychain(),
         discordWebhookSend: DiscordWebhookController.SendPayload? = nil,
         scanStore: StoreSession.Scanner? = nil
@@ -105,6 +109,7 @@ final class ApplicationParts {
         recordingController = RecordingController(settings: settings, preferences: preferences)
         clipboardOrigin = ClipboardOriginController(settings: settings)
         loginItemController = LoginItemController()
+        self.permissions = permissions.map { [features] in SettingsPermissionController(permission: $0, features: features) }
         updateController = UpdateController(driver: updateDriver)
         browserConnection = BrowserConnection(
             settings: settings,
