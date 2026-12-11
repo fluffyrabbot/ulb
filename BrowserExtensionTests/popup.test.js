@@ -10,6 +10,7 @@ import {
   CAPTURE_BAR_DEFAULTS,
   EXTERNAL_REACTIONS,
 } from "../BrowserExtension/protocol.js";
+import { REQUEST_DEFINITION } from "../BrowserExtension/requestDefinition.js";
 import { chromiumExecutable, startServer } from "./support.js";
 
 const reactions = [
@@ -87,6 +88,7 @@ async function openPopup(
       initialCaptureBar,
       presets,
       noting,
+      everyAction,
       everyExternalReaction,
       readsEverySite,
       grantsEverySite,
@@ -109,7 +111,11 @@ async function openPopup(
           includedExternalReactions: included(),
           countsPostsSeen: window.setting.counting,
           captureBar: window.setting.captureBar,
-          ...(window.setting.noting === null ? {} : { notesClipboardOrigin: window.setting.noting }),
+          // A host that cannot note where copies come from names neither action.
+          notesClipboardOrigin: window.setting.noting === true,
+          actions: window.setting.noting === null
+            ? everyAction.filter((action) => action !== "note-copy" && action !== "set-noting-clipboard-origin")
+            : everyAction,
         },
       });
       const everySite = (origins) => origins.length === 2 && origins.includes("http://*/*") && origins.includes("https://*/*");
@@ -241,6 +247,7 @@ async function openPopup(
       initialCaptureBar,
       presets: CAPTURE_BAR_AVAILABILITY_PRESETS,
       noting,
+      everyAction: Object.keys(REQUEST_DEFINITION.actions),
       everyExternalReaction,
       readsEverySite,
       grantsEverySite,

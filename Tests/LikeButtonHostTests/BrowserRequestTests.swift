@@ -15,7 +15,6 @@ import Testing
 
     /// A `save` request, under a standard reaction unless the test says otherwise.
     private func saveRequest(
-        version: Int = BrowserRequest.currentVersion,
         reaction: String? = "heart",
         kind: BrowserRequest.Kind? = nil,
         url: String? = nil,
@@ -26,7 +25,6 @@ import Testing
         media: [BrowserRequest.Media]? = nil
     ) -> BrowserRequest {
         BrowserRequest(
-            version: version,
             payload: .save(
                 reaction: reaction,
                 kind: kind,
@@ -49,7 +47,67 @@ import Testing
             reaction: "heart", kind: .image, url: "https://cdn.example.com/cat.jpg", pageURL: page, pageTitle: "Cats"
         ))
         #expect(try decode(#"{"version": 2, "action": "list-reactions"}"#).action == .listReactions)
-        #expect(throws: (any Error).self) { try decode(#"{"version": 2, "action": "delete-everything"}"#) }
+    }
+
+    /// The version is read before the action, so a peer of another version is told which
+    /// side to update whatever it asks; an action this version does not define is refused
+    /// by its name, and one no version could define as unreadable.
+    @Test func theVersionIsReadBeforeTheActionAndAnUnknownActionIsNamed() {
+        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
+            try decode(#"{"version": 1, "action": "list-reactions"}"#)
+        }
+        #expect(throws: BrowserRequestError.unsupportedVersion(3)) {
+            try decode(#"{"version": 3, "action": "an-action-of-version-three"}"#)
+        }
+        #expect(throws: BrowserRequestError.unsupportedAction("delete-everything")) {
+            try decode(#"{"version": 2, "action": "delete-everything"}"#)
+        }
+        #expect(BrowserRequestError.unsupportedAction("delete-everything").message
+            == #"This version of the application does not support "delete-everything". Update the application."#)
+        #expect(throws: BrowserRequestError.unreadable) {
+            try decode(#"{"version": 2, "action": "<b>Delete</b>"}"#)
+        }
+        #expect(throws: (any Error).self) { try decode(#"{"action": "list-reactions"}"#) }
+    }
+
+    /// A value of each field a request can carry, by the field's name.
+    private static let fieldSamples: [String: String] = [
+        "knownRevision": #""0123456789abcdef""#,
+        "reaction": #""heart""#,
+        "kind": #""post""#,
+        "url": #""https://example.com/post/1""#,
+        "title": #""A post""#,
+        "text": #""Words of the post""#,
+        "pageURL": #""https://example.com/""#,
+        "pageTitle": #""Example""#,
+        "media": #"[{"kind": "image", "url": "https://example.com/picture.png"}]"#,
+        "product": #"{"price": "10.00", "currency": "USD"}"#,
+        "externalReaction": #""x-like""#,
+        "postedAt": "1750000000000",
+        "silent": "true",
+        "recorded": "false",
+        "counts": #"[{"day": "2026-12-10", "site": "x", "seen": 2, "given": {"x-like": 1}}]"#,
+        "counting": "true",
+        "captureBar": #"{"orientation": "vertical"}"#,
+        "time": "1750000000000",
+        "noting": "true",
+        "site": #""pinterest""#,
+        "found": #""post""#,
+    ]
+
+    /// What an action is said to carry is what it reads and writes: a request with every
+    /// field its action defines decodes and encodes again with those fields and no others.
+    @Test(arguments: BrowserRequest.Action.allCases)
+    func everyFieldAnActionDefinesIsReadAndWritten(action: BrowserRequest.Action) throws {
+        let members = try action.fields.map { field in
+            "\"\(field)\": \(try #require(Self.fieldSamples[field], "no sample of \(field)"))"
+        }
+        let json = "{\"version\": 2, \"requestId\": \"r1\", \"action\": \"\(action.rawValue)\", \(members.joined(separator: ", "))}"
+        let request = try decode(json)
+        #expect(request.action == action)
+        let encoded = try JSONEncoder().encode(request)
+        let object = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(Set(object.keys) == Set(BrowserRequest.envelopeFields + action.fields))
     }
 
     @Test func replyOmitsAbsentFieldsAndEncodesHostState() throws {
@@ -240,13 +298,7 @@ import Testing
         }
     }
 
-    @Test func otherVersionsAndMissingKindsAreRefused() {
-        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
-            try BrowserCapturePlanner.plan(for: saveRequest(version: 1, kind: .page, pageURL: page))
-        }
-        #expect(throws: BrowserRequestError.unsupportedVersion(99)) {
-            try BrowserCapturePlanner.plan(for: saveRequest(version: 99, kind: .page, pageURL: page))
-        }
+    @Test func missingKindsAreRefused() {
         #expect(throws: BrowserRequestError.missingKind) {
             try BrowserCapturePlanner.plan(for: saveRequest(pageURL: page))
         }
@@ -356,11 +408,6 @@ import Testing
         #expect(throws: BrowserRequestError.notSubject) {
             try event(BrowserRequest(payload: .recordExternalReaction(
                 externalReaction: "x-like", url: "https://example.com/NASA/status/1", title: nil, pageURL: nil, pageTitle: nil, media: nil, text: nil
-            )))
-        }
-        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
-            try event(BrowserRequest(version: 1, payload: .withdrawExternalReaction(
-                externalReaction: "x-like", url: post, title: nil, pageURL: nil, pageTitle: nil
             )))
         }
     }
@@ -501,12 +548,6 @@ import Testing
         )
         #expect(throws: BrowserRequestError.missingRecorded) {
             try BrowserCapturePlanner.validate(BrowserRequest(payload: .setRecording(recorded: nil)), reactions: reactions)
-        }
-        #expect(throws: BrowserRequestError.unsupportedVersion(1)) {
-            try BrowserCapturePlanner.validate(
-                BrowserRequest(version: 1, payload: .listReactions(knownRevision: nil)),
-                reactions: reactions
-            )
         }
     }
 }

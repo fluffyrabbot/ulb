@@ -6,6 +6,9 @@ import LikeButtonCore
 package enum BrowserRequestError: Error, Equatable, Sendable {
     case unreadable
     case unsupportedVersion(Int)
+    /// The request names an action this version of the application does not define, as
+    /// an extension newer than the application may.
+    case unsupportedAction(String)
     case missingReaction
     case unknownReaction(String)
     case missingKind
@@ -58,6 +61,8 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
             version < BrowserRequest.currentVersion
                 ? "Request version \(version) is not supported. Update the browser extension."
                 : "Request version \(version) is not supported. Update the application."
+        case .unsupportedAction(let action):
+            "This version of the application does not support \"\(action)\". Update the application."
         case .missingReaction: "The request names no reaction."
         case .unknownReaction(let identifier): "The reaction \"\(identifier)\" does not exist."
         case .missingKind: "The request does not say what to save."

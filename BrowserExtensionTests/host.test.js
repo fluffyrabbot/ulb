@@ -18,6 +18,7 @@ import {
   unframe,
 } from "./support.js";
 import { CAPTURE_BAR_DEFAULTS } from "../BrowserExtension/protocol.js";
+import { REQUEST_DEFINITION } from "../BrowserExtension/requestDefinition.js";
 import { EVERY_EXTERNAL_REACTION } from "./reactionStandIn.js";
 
 test("the executable answers one request with exactly one framed reply and exits", { skip: !hostIsBuilt && notBuiltReason }, async () => {
@@ -41,6 +42,14 @@ test("the executable answers one request with exactly one framed reply and exits
     await removeHostStateFiles(storeDirectory);
   }
 });
+
+/**
+ * The actions the host performs with no Pro license: on a Mac every one but Scroll
+ * Rescue's key listing, and elsewhere none that notes where the clipboard came from.
+ */
+const HOST_ACTIONS = Object.keys(REQUEST_DEFINITION.actions).filter((action) =>
+  action !== "list-external-keys" &&
+  (process.platform === "darwin" || !["note-copy", "set-noting-clipboard-origin"].includes(action)));
 
 test("a save request puts one item in the store named by the environment", { skip: !hostIsBuilt && notBuiltReason }, async () => {
   const storeDirectory = await temporaryDirectory("host");
@@ -71,8 +80,8 @@ test("a save request puts one item in the store named by the environment", { ski
           captureBar: CAPTURE_BAR_DEFAULTS,
           discordSaveEmoji: "🔖",
           discordIncludeDirectMessages: false,
-          backlogRescueAvailable: false,
-          ...(process.platform === "darwin" ? { notesClipboardOrigin: false } : {}),
+          notesClipboardOrigin: false,
+          actions: HOST_ACTIONS,
         },
       },
     );
@@ -115,12 +124,15 @@ test("clipboard origin setting is tracked on macOS via settings.json and refused
       assert.equal(accepted.state.notesClipboardOrigin, true);
       assert.deepEqual(await storedItems(storeDirectory), []);
     } else {
-      assert.equal("notesClipboardOrigin" in reply.state, false);
-      assert.equal("notesClipboardOrigin" in unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output)[0].state, false);
+      // A host with no application beside it names neither action and notes nothing.
+      assert.equal(reply.state.notesClipboardOrigin, false);
+      const [listed] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "list-reactions" }))).output);
+      assert.equal(listed.state.actions.includes("note-copy"), false);
+      assert.equal(listed.state.actions.includes("set-noting-clipboard-origin"), false);
       const [set] = unframe((await runHost(storeDirectory, frame({ version: 2, action: "set-noting-clipboard-origin", noting: true }))).output);
       assert.equal(set.ok, false);
       assert.equal(set.error, "The setting could not be kept.");
-      assert.equal("notesClipboardOrigin" in set.state, false);
+      assert.equal(set.state.notesClipboardOrigin, false);
     }
   } finally {
     await rm(storeDirectory, { recursive: true, force: true });

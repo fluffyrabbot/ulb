@@ -398,17 +398,17 @@ import LikeButtonCore
         // Open-source / unlicensed dispatcher hides Scroll Rescue and refuses list-external-keys.
         let openList = await openDispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
         #expect(openList.ok)
-        #expect(openList.state?.backlogRescueAvailable == false)
+        #expect(openList.state?.actions.contains("list-external-keys") == false)
 
         let refusedKeys = await openDispatcher.dispatch(BrowserRequest(payload: .listExternalKeys(externalReaction: ExternalReaction.bookmarkOnX.rawValue)))
         #expect(!refusedKeys.ok)
         #expect(refusedKeys.error == BrowserRequestError.backlogRescueUnavailable.message)
 
-        // Licensed Pro dispatcher exposes backlogRescueAvailable, preserves historical postedAt, and lists keys.
+        // Licensed Pro dispatcher names list-external-keys, preserves historical postedAt, and lists keys.
         let proDispatcher = makeDispatcher(temporary, backlogRescue: AvailableBacklogRescuer())
         let proList = await proDispatcher.dispatch(BrowserRequest(payload: .listReactions(knownRevision: nil)))
         #expect(proList.ok)
-        #expect(proList.state?.backlogRescueAvailable == true)
+        #expect(proList.state?.actions.contains("list-external-keys") == true)
 
         let historicalDate = Date(timeIntervalSince1970: 1_750_000_000)
         let rescueRecord = BrowserRequest(payload: .recordExternalReaction(

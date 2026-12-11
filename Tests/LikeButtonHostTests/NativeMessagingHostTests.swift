@@ -102,12 +102,15 @@ import Network
         #expect(!reply.ok)
         #expect(reply.error == BrowserRequestError.originNotNoted.message)
         #expect(copies.values.isEmpty)
-        // A host with no application beside it says nothing of the setting, and keeps none.
-        #expect(reply.state?.notesClipboardOrigin == nil)
-        #expect(await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#)).state?.notesClipboardOrigin == nil)
+        // A host with no application beside it names neither action, notes nothing, and keeps no setting.
+        let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
+        let actions = try #require(listed.state?.actions)
+        #expect(!actions.contains("note-copy") && !actions.contains("set-noting-clipboard-origin"))
+        #expect(actions.contains("save"))
+        #expect(reply.state?.notesClipboardOrigin == false)
         let set = await host.reply(to: message(#"{"version":2,"action":"set-noting-clipboard-origin","noting":true}"#))
         #expect(set.error == BrowserRequestError.settingNotKept.message)
-        #expect(set.state?.notesClipboardOrigin == nil)
+        #expect(set.state?.notesClipboardOrigin == false)
     }
 
     @Test func theSwitchInTheBrowserSetsTheApplicationsSettingAndEveryReplySaysHowItStands() async throws {
@@ -123,7 +126,9 @@ import Network
             downloader: MediaDownloader(fetch: { _ in nil }), rates: ratesFile(temporary), application: browser,
             itemsDidChange: { _ in }
         )
-        #expect(await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#)).state?.notesClipboardOrigin == false)
+        let listed = await host.reply(to: message(#"{"version":2,"action":"list-reactions"}"#))
+        #expect(listed.state?.notesClipboardOrigin == false)
+        #expect(listed.state?.actions.contains("set-noting-clipboard-origin") == true)
         // Off until turned on: word of a copy is refused, and the refusal says so.
         let refused = await host.reply(to: message(copyMessage))
         #expect(refused.error == BrowserRequestError.originNotNoted.message)
@@ -864,7 +869,7 @@ import Network
 
     @Test(arguments: [
         (#"not json"#, BrowserRequestError.unreadable),
-        (#"{"version":2,"action":"format-disk"}"#, .unreadable),
+        (#"{"version":2,"action":"format-disk"}"#, .unsupportedAction("format-disk")),
         (#"{"version":1,"action":"list-reactions"}"#, .unsupportedVersion(1)),
         (#"{"version":7,"action":"list-reactions"}"#, .unsupportedVersion(7)),
         (#"{"version":2,"action":"save","kind":"page","pageURL":"https://example.com/"}"#, .missingReaction),

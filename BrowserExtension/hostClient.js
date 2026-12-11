@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Shared admission and deadlines for pooled ports and one-shot native messages.
 
+import { REQUEST_DEFINITION } from "./requestDefinition.js";
+
 const IDLE_DISCONNECT_MS = 15_000;
 const MAXIMUM_IN_FLIGHT = 8;
 const MAXIMUM_CONCURRENT_MEDIA = 4;
 
+/** The actions whose definition in the application says `property`. */
+function actionsWhere(property) {
+  return new Set(Object.entries(REQUEST_DEFINITION.actions).filter(([, action]) => action[property]).map(([name]) => name));
+}
+
 /**
- * How long the application may take to answer. A save or a recorded reaction may fetch
- * media, which the application bounds at 20 seconds a download, run side by side; every
+ * How long the application may take to answer. An action that may fetch media, which the
+ * application bounds at 20 seconds a download, run side by side, may take longer; every
  * other action only reads or writes the store.
  */
 const ANSWER_TIME_LIMIT_MS = 20_000;
 const MEDIA_ANSWER_TIME_LIMIT_MS = 60_000;
-const MEDIA_ACTIONS = new Set(["save", "record-external-reaction"]);
+const MEDIA_ACTIONS = actionsWhere("fetchesMedia");
 
 export function answerTimeLimit(action) {
   return MEDIA_ACTIONS.has(action) ? MEDIA_ANSWER_TIME_LIMIT_MS : ANSWER_TIME_LIMIT_MS;
@@ -27,23 +34,11 @@ export class HostTimeoutError extends Error {
   }
 }
 
-const IDEMPOTENT_ACTIONS = new Set([
-  "list-reactions",
-  "list-external-keys",
-  "set-recording",
-  "set-external-reaction-recorded",
-  "set-counting-seen",
-  "set-capture-bar-configuration",
-  "set-noting-clipboard-origin",
-  "record-external-reaction",
-  "withdraw-external-reaction",
-  "note-site-check",
-]);
-
-const HOST_ACTIONS = new Set([...IDEMPOTENT_ACTIONS, "save", "count-seen", "note-copy"]);
+/** The actions the application performs the same way twice, so a lost answer may be asked again. */
+const IDEMPOTENT_ACTIONS = actionsWhere("idempotent");
 
 export function isHostAction(action) {
-  return HOST_ACTIONS.has(action);
+  return typeof action === "string" && Object.hasOwn(REQUEST_DEFINITION.actions, action);
 }
 
 function stripRequestId(reply) {

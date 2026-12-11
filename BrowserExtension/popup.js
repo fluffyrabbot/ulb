@@ -13,6 +13,7 @@ import {
   POSTS_SEEN_SETTING_KEY,
   RESCUE_START_MESSAGE_TYPE,
   detectBacklogRescueTarget,
+  hostActions,
   isCounting,
   isDefaultExcludedHost,
   isHostAllowedByCaptureBar,
@@ -241,7 +242,7 @@ const startScrollRescueButton = document.getElementById("start-scroll-rescue");
 function showBacklogRescue(reply) {
   if (!backlogRescueSection || !startScrollRescueButton) return false;
   const target = activeTabForRescue?.incognito ? null : detectBacklogRescueTarget(activeTabForRescue?.url);
-  const canRescue = reply?.state?.backlogRescueAvailable === true && target !== null;
+  const canRescue = hostActions(reply)?.has("list-external-keys") === true && target !== null;
   backlogRescueSection.hidden = !canRescue;
   if (canRescue) {
     startScrollRescueButton.textContent = `Start Scroll Rescue (${target.label})`;
@@ -357,7 +358,8 @@ const clipboardOriginSwitch = document.getElementById("noting-clipboard-origin")
 
 function showClipboardOrigin(reply) {
   const value = reply?.state?.notesClipboardOrigin;
-  const hasValue = typeof value === "boolean";
+  // The application notes where copies come from only where its platform lets it.
+  const hasValue = typeof value === "boolean" && hostActions(reply)?.has("set-noting-clipboard-origin") === true;
   if (hasValue) {
     clipboardOriginSwitch.checked = value;
     clipboardOriginSection.hidden = false;

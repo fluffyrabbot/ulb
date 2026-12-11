@@ -11,8 +11,8 @@ No Contributor License Agreement (CLA) is required for contributions limited to 
 - `Sources/LikeButtonHost/`
 - `Sources/LikeButtonHostCommand/`
 - `Sources/LikeButtonApplicationInterface/`
-- `Sources/LikeButtonPageAssets/`
-- `Sources/LikeButtonPageAssetsCommand/`
+- `Sources/LikeButtonScriptGenerator/`
+- `Sources/LikeButtonScriptGeneratorCommand/`
 - `Sources/SafeFetch/`
 - `Sources/CLinuxFileSystem/`
 - `Sources/CWindowsSystem/`

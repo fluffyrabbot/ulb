@@ -22,9 +22,6 @@ package enum BrowserCapturePlanner {
         today: CalendarDay = CalendarDay(Date()),
         reactions: () -> [Reaction]
     ) throws -> ValidatedBrowserRequest {
-        guard request.version == BrowserRequest.currentVersion else {
-            throw BrowserRequestError.unsupportedVersion(request.version)
-        }
         switch request.payload {
         case .listReactions(let knownRevision):
             guard (knownRevision?.utf8.count ?? 0) <= maximumAddressLength else { throw BrowserRequestError.unreadable }

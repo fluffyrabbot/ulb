@@ -20,15 +20,18 @@ package struct HostState: Codable, Sendable, Equatable {
     package var countsPostsSeen: Bool
     /// Unified pointer capture bar configuration shared between desktop and browser.
     package var captureBar: CaptureBarConfiguration
-    /// Whether the application notes clipboard origin on macOS; nil on headless hosts.
-    package var notesClipboardOrigin: Bool?
+    /// Whether the application notes where the clipboard came from: never where it
+    /// does not perform `note-copy`.
+    package var notesClipboardOrigin: Bool
     /// Trigger emoji watched on Discord Web when `discord-save` is enabled (NFC-normalized).
     package var discordSaveEmoji: String
     /// Whether Discord Direct Messages (`discord.com/channels/@me/...`) are included in
     /// automatic trigger-emoji watching and clipboard-origin attribution (default `false`).
     package var discordIncludeDirectMessages: Bool
-    /// Whether Pro Day-Zero Backlog Scroll Rescue is available in this build/license state.
-    package var backlogRescueAvailable: Bool
+    /// The actions the application performs now (see `BrowserRequest.Action`), so the
+    /// extension offers only what it can do: noting the clipboard's origin only where
+    /// the platform allows it, and listing Scroll Rescue's keys only where Pro is on.
+    package var actions: [String]
     /// The sites, among those with a reaction recorded, whose checks have not found a
     /// control the record can use (see `SiteCheckRecord`). Present on replies to
     /// `list-reactions` and `note-site-check`, and omitted on others.
@@ -57,10 +60,10 @@ package struct HostState: Codable, Sendable, Equatable {
         includedExternalReactions: [String] = [],
         countsPostsSeen: Bool = false,
         captureBar: CaptureBarConfiguration = .default,
-        notesClipboardOrigin: Bool? = nil,
+        notesClipboardOrigin: Bool = false,
         discordSaveEmoji: String = HostSettings.defaultDiscordSaveEmoji,
         discordIncludeDirectMessages: Bool = false,
-        backlogRescueAvailable: Bool = false,
+        actions: [String] = BrowserRequest.Action.allCases.map(\.rawValue),
         sitesNotFound: [SiteNotFound]? = nil
     ) {
         self.revision = revision
@@ -72,7 +75,7 @@ package struct HostState: Codable, Sendable, Equatable {
         self.notesClipboardOrigin = notesClipboardOrigin
         self.discordSaveEmoji = discordSaveEmoji
         self.discordIncludeDirectMessages = discordIncludeDirectMessages
-        self.backlogRescueAvailable = backlogRescueAvailable
+        self.actions = actions
         self.sitesNotFound = sitesNotFound
     }
 }

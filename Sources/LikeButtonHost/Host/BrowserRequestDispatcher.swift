@@ -285,9 +285,17 @@ package struct BrowserRequestDispatcher: Sendable {
 
     /// Decodes a raw JSON message and dispatches it, returning a `BrowserReply`.
     package func dispatch(message: Data) async -> BrowserReply {
-        if !message.isEmpty, message.count <= NativeMessageFraming.maximumMessageSize,
-           let request = try? JSONDecoder().decode(BrowserRequest.self, from: message) {
-            return await dispatch(request)
+        let refusal: BrowserRequestError
+        if message.isEmpty || message.count > NativeMessageFraming.maximumMessageSize {
+            refusal = .unreadable
+        } else {
+            do {
+                return await dispatch(try JSONDecoder().decode(BrowserRequest.self, from: message))
+            } catch {
+                // A request of another version, or naming an action this version does not
+                // define, is refused as that; anything else could not be read.
+                refusal = error as? BrowserRequestError ?? .unreadable
+            }
         }
         let fallbackRequestId: String?
         if !message.isEmpty, message.count <= NativeMessageFraming.maximumMessageSize,
@@ -297,7 +305,7 @@ package struct BrowserRequestDispatcher: Sendable {
             fallbackRequestId = nil
         }
         browserDidConnect(application)
-        return attachState(to: .failure(.unreadable), requestId: fallbackRequestId,
+        return attachState(to: .failure(refusal), requestId: fallbackRequestId,
                            settings: settings.read(), revision: nil)
     }
 
@@ -385,13 +393,28 @@ package struct BrowserRequestDispatcher: Sendable {
             includedExternalReactions: choice.included.map(\.rawValue).sorted(),
             countsPostsSeen: choice.countsPostsSeen,
             captureBar: currentSettings.captureBar,
-            notesClipboardOrigin: supportsClipboardOrigin ? currentSettings.notesClipboardOrigin : nil,
+            notesClipboardOrigin: supportsClipboardOrigin && currentSettings.notesClipboardOrigin,
             discordSaveEmoji: HostSettings.normalizedDiscordSaveEmoji(currentSettings.discordSaveEmoji),
             discordIncludeDirectMessages: currentSettings.discordIncludeDirectMessages,
-            backlogRescueAvailable: backlogRescue.isAvailable,
+            actions: performedActions.map(\.rawValue),
             sitesNotFound: sitesNotFound?.map(HostState.SiteNotFound.init)
         )
         return result
+    }
+
+    /// The actions this host performs now, which every reply names.
+    private var performedActions: [BrowserRequest.Action] {
+        BrowserRequest.Action.allCases.filter { action in
+            switch action {
+            case .noteCopy, .setNotingClipboardOrigin:
+                supportsClipboardOrigin
+            case .listExternalKeys:
+                backlogRescue.isAvailable
+            case .listReactions, .save, .recordExternalReaction, .withdrawExternalReaction, .setExternalReactionRecorded,
+                 .setRecording, .countSeen, .setCountingSeen, .setCaptureBarConfiguration, .noteSiteCheck:
+                true
+            }
+        }
     }
 
     private func browserReactions(from reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> [BrowserReaction] {

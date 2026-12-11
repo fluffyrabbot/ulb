@@ -7,8 +7,22 @@ import LikeButtonCore
 ///
 /// A request is untrusted input: it names content by web address or carries text, and
 /// can never name a file on this machine.
+///
+/// This type is the one definition of the requests the application reads: the version,
+/// the fields of the envelope, each action with its fields, and the kinds of things
+/// saved. The extension's `requestDefinition.js` is generated from it
+/// (`swift run like-button-script-generator`), and every reply names the actions the
+/// application performs now (`HostState.actions`).
+///
+/// The version changes only when a request or a reply changes meaning for a peer that
+/// relies on it. A new action, or a new optional field of an action, is added within
+/// the version: the application names the action in its replies, and a field it does
+/// not define is ignored, as an application older than the extension ignores it.
 package struct BrowserRequest: Codable, Sendable, Equatable {
     package static let currentVersion = 2
+
+    /// The fields every request carries, whatever its action.
+    package static var envelopeFields: [String] { fieldNames(EnvelopeField.self) }
 
     package enum Action: String, Codable, Sendable, CaseIterable {
         /// Asks for the reactions to offer.
@@ -49,6 +63,57 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         /// control the record can use (see `SiteCheckFinding`). Only while a reaction
         /// given on that site is recorded. It names the site and the finding, never the page.
         case noteSiteCheck = "note-site-check"
+
+        /// The fields a request for this action may carry besides the envelope's.
+        package var fields: [String] {
+            switch self {
+            case .listReactions: BrowserRequest.fieldNames(ListReactionsField.self)
+            case .save: BrowserRequest.fieldNames(SaveField.self)
+            case .recordExternalReaction: BrowserRequest.fieldNames(RecordExternalReactionField.self)
+            case .withdrawExternalReaction: BrowserRequest.fieldNames(WithdrawExternalReactionField.self)
+            case .listExternalKeys: BrowserRequest.fieldNames(ListExternalKeysField.self)
+            case .setExternalReactionRecorded: BrowserRequest.fieldNames(SetExternalReactionRecordedField.self)
+            case .setRecording: BrowserRequest.fieldNames(SetRecordingField.self)
+            case .countSeen: BrowserRequest.fieldNames(CountSeenField.self)
+            case .setCountingSeen: BrowserRequest.fieldNames(SetCountingSeenField.self)
+            case .setCaptureBarConfiguration: BrowserRequest.fieldNames(SetCaptureBarConfigurationField.self)
+            case .noteCopy: BrowserRequest.fieldNames(NoteCopyField.self)
+            case .setNotingClipboardOrigin: BrowserRequest.fieldNames(SetNotingClipboardOriginField.self)
+            case .noteSiteCheck: BrowserRequest.fieldNames(NoteSiteCheckField.self)
+            }
+        }
+
+        /// Whether performing the request again leaves things as performing it once did,
+        /// so a request whose answer was lost may be sent again.
+        package var isIdempotent: Bool {
+            switch self {
+            case .save, .countSeen, .noteCopy:
+                false
+            case .listReactions, .recordExternalReaction, .withdrawExternalReaction, .listExternalKeys,
+                 .setExternalReactionRecorded, .setRecording, .setCountingSeen, .setCaptureBarConfiguration,
+                 .setNotingClipboardOrigin, .noteSiteCheck:
+                true
+            }
+        }
+
+        /// Whether performing the request may fetch pictures or videos, each download
+        /// bounded by `MediaDownloader.totalTimeout`, so its answer may take longer.
+        package var fetchesMedia: Bool {
+            switch self {
+            case .save, .recordExternalReaction:
+                true
+            case .listReactions, .withdrawExternalReaction, .listExternalKeys, .setExternalReactionRecorded,
+                 .setRecording, .countSeen, .setCountingSeen, .setCaptureBarConfiguration, .noteCopy,
+                 .setNotingClipboardOrigin, .noteSiteCheck:
+                false
+            }
+        }
+
+        /// Whether a name an unknown action is refused under is one this protocol could
+        /// define, and so is worth naming back to the person.
+        static func isWellFormedName(_ name: String) -> Bool {
+            name.utf8.count <= 64 && name.wholeMatch(of: /[a-z]+(-[a-z]+)*/) != nil
+        }
     }
 
     /// What the person reacted to.
@@ -132,7 +197,6 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         }
     }
 
-    package var version: Int
     package var requestId: String?
     package var payload: Payload
     package var action: Action { payload.action }
@@ -149,194 +213,291 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         return valid ? raw : nil
     }
 
-    package init(version: Int = BrowserRequest.currentVersion, requestId: String? = nil, payload: Payload) {
-        self.version = version
+    package init(requestId: String? = nil, payload: Payload) {
         self.requestId = requestId
         self.payload = payload
     }
 
-    private enum CodingKeys: String, CodingKey {
+    // MARK: - Fields
+
+    // Each action reads its request through its own keys, so the fields it is said to
+    // carry (`Action.fields`) are the ones it reads.
+
+    private static func fieldNames<Field: CodingKey & CaseIterable>(_: Field.Type) -> [String] {
+        Field.allCases.map(\.stringValue)
+    }
+
+    private enum EnvelopeField: String, CodingKey, CaseIterable {
         case version
+        /// A correlation identifier the browser assigns, echoed in the reply.
         case requestId
         case action
-        /// The last reaction revision already known by the browser for `list-reactions`.
+    }
+
+    private enum ListReactionsField: String, CodingKey, CaseIterable {
+        /// The last reaction revision already known by the browser.
         case knownRevision
-        /// The identifier of the chosen reaction; required for `save`.
+    }
+
+    private enum SaveField: String, CodingKey, CaseIterable {
+        /// The identifier of the chosen reaction.
         case reaction
         case kind
-        /// The address of the image, video, link, post, or external reaction subject.
+        /// The address of the image, video, link, or post.
         case url
+        /// Explicit title for the saved candidate.
+        case title
         /// Selected text, semantic block text, or post body words.
         case text
         case pageURL
         case pageTitle
-        /// The identifier of the external reaction given or taken back, or whose record is
-        /// turned on or off (see `ExternalReaction`).
-        case externalReaction
-        /// Whether the external reaction, or with `set-recording` any at all, is to be
-        /// recorded; required for `set-external-reaction-recorded` and `set-recording`.
-        case recorded
-        /// Explicit title for a saved candidate or external reaction subject.
-        case title
-        /// Pictures and videos attached to a saved post or external reaction.
+        /// Pictures and videos attached to a saved post.
         case media
-        /// Point-in-time structured product metadata attached to a saved item.
+        /// Point-in-time structured product metadata attached to the saved item.
         case product
-        /// Multiple daily/per-site counts sent together in one `count-seen` batch request.
-        case counts
-        /// Whether posts seen are to be counted; required for `set-counting-seen`.
-        case counting
-        /// Partial update to the pointer capture bar configuration; required for `set-capture-bar-configuration`.
-        case captureBar
-        /// When a copy was made, in milliseconds since 1970 on the person's own clock;
-        /// required for `note-copy`.
-        case time
-        /// Whether the origin of the clipboard is to be noted; required for
-        /// `set-noting-clipboard-origin`.
-        case noting
-        /// Optional original post timestamp (milliseconds since 1970) carried by Scroll Rescue.
+    }
+
+    private enum RecordExternalReactionField: String, CodingKey, CaseIterable {
+        /// The identifier of the external reaction given (see `ExternalReaction`).
+        case externalReaction
+        /// The address of what the reaction was given to.
+        case url
+        case title
+        case pageURL
+        case pageTitle
+        /// Pictures and videos of what the reaction was given to.
+        case media
+        /// The words of what the reaction was given to.
+        case text
+        /// The original post's time (milliseconds since 1970), carried by Scroll Rescue.
         case postedAt
-        /// Optional flag marking bulk Scroll Rescue records so browser/UI feedback stays quiet.
+        /// Marks bulk Scroll Rescue records so browser and application feedback stays quiet.
         case silent
-        /// The site whose page was checked (see `ExternalReaction.Site`); required for `note-site-check`.
+    }
+
+    private enum WithdrawExternalReactionField: String, CodingKey, CaseIterable {
+        case externalReaction
+        case url
+        case title
+        case pageURL
+        case pageTitle
+    }
+
+    private enum ListExternalKeysField: String, CodingKey, CaseIterable {
+        case externalReaction
+    }
+
+    private enum SetExternalReactionRecordedField: String, CodingKey, CaseIterable {
+        case externalReaction
+        /// Whether the external reaction is to be recorded.
+        case recorded
+    }
+
+    private enum SetRecordingField: String, CodingKey, CaseIterable {
+        /// Whether any external reaction is to be recorded.
+        case recorded
+    }
+
+    private enum CountSeenField: String, CodingKey, CaseIterable {
+        /// The counts of several days and sites, one entry each.
+        case counts
+    }
+
+    private enum SetCountingSeenField: String, CodingKey, CaseIterable {
+        /// Whether posts seen are to be counted.
+        case counting
+    }
+
+    private enum SetCaptureBarConfigurationField: String, CodingKey, CaseIterable {
+        /// Partial update to the pointer capture bar configuration.
+        case captureBar
+    }
+
+    private enum NoteCopyField: String, CodingKey, CaseIterable {
+        case pageURL
+        case pageTitle
+        /// When the copy was made, in milliseconds since 1970 on the person's own clock.
+        case time
+    }
+
+    private enum SetNotingClipboardOriginField: String, CodingKey, CaseIterable {
+        /// Whether the origin of the clipboard is to be noted.
+        case noting
+    }
+
+    private enum NoteSiteCheckField: String, CodingKey, CaseIterable {
+        /// The site whose page was checked (see `ExternalReaction.Site`).
         case site
-        /// What the check found (see `SiteCheckFinding`); required for `note-site-check`.
+        /// What the check found (see `SiteCheckFinding`).
         case found
     }
 
+    // MARK: - Coding
+
+    /// Reads a request, refusing one of another version before reading its action, so
+    /// the refusal names the side to update; an action this version does not define is
+    /// refused by its name.
     package init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let version = try container.decode(Int.self, forKey: .version)
-        let requestId = Self.validRequestId(try container.decodeIfPresent(String.self, forKey: .requestId))
-        let action = try container.decode(Action.self, forKey: .action)
+        let envelope = try decoder.container(keyedBy: EnvelopeField.self)
+        let version = try envelope.decode(Int.self, forKey: .version)
+        guard version == Self.currentVersion else { throw BrowserRequestError.unsupportedVersion(version) }
+        let name = try envelope.decode(String.self, forKey: .action)
+        guard let action = Action(rawValue: name) else {
+            throw Action.isWellFormedName(name) ? BrowserRequestError.unsupportedAction(name) : BrowserRequestError.unreadable
+        }
+        let requestId = Self.validRequestId(try envelope.decodeIfPresent(String.self, forKey: .requestId))
         let payload: Payload
         switch action {
         case .listReactions:
-            payload = .listReactions(knownRevision: try container.decodeIfPresent(String.self, forKey: .knownRevision))
+            let fields = try decoder.container(keyedBy: ListReactionsField.self)
+            payload = .listReactions(knownRevision: try fields.decodeIfPresent(String.self, forKey: .knownRevision))
         case .save:
+            let fields = try decoder.container(keyedBy: SaveField.self)
             payload = .save(
-                reaction: try container.decodeIfPresent(String.self, forKey: .reaction),
-                kind: try container.decodeIfPresent(Kind.self, forKey: .kind),
-                url: try container.decodeIfPresent(String.self, forKey: .url),
-                title: try container.decodeIfPresent(String.self, forKey: .title),
-                text: try container.decodeIfPresent(String.self, forKey: .text),
-                pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
-                pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle),
-                media: try container.decodeIfPresent([Media].self, forKey: .media),
-                product: try container.decodeIfPresent(ProductSnapshot.self, forKey: .product)
+                reaction: try fields.decodeIfPresent(String.self, forKey: .reaction),
+                kind: try fields.decodeIfPresent(Kind.self, forKey: .kind),
+                url: try fields.decodeIfPresent(String.self, forKey: .url),
+                title: try fields.decodeIfPresent(String.self, forKey: .title),
+                text: try fields.decodeIfPresent(String.self, forKey: .text),
+                pageURL: try fields.decodeIfPresent(String.self, forKey: .pageURL),
+                pageTitle: try fields.decodeIfPresent(String.self, forKey: .pageTitle),
+                media: try fields.decodeIfPresent([Media].self, forKey: .media),
+                product: try fields.decodeIfPresent(ProductSnapshot.self, forKey: .product)
             )
         case .recordExternalReaction:
+            let fields = try decoder.container(keyedBy: RecordExternalReactionField.self)
             payload = .recordExternalReaction(
-                externalReaction: try container.decodeIfPresent(String.self, forKey: .externalReaction),
-                url: try container.decodeIfPresent(String.self, forKey: .url),
-                title: try container.decodeIfPresent(String.self, forKey: .title),
-                pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
-                pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle),
-                media: try container.decodeIfPresent([Media].self, forKey: .media),
-                text: try container.decodeIfPresent(String.self, forKey: .text),
-                postedAt: try container.decodeIfPresent(Double.self, forKey: .postedAt),
-                silent: try container.decodeIfPresent(Bool.self, forKey: .silent)
+                externalReaction: try fields.decodeIfPresent(String.self, forKey: .externalReaction),
+                url: try fields.decodeIfPresent(String.self, forKey: .url),
+                title: try fields.decodeIfPresent(String.self, forKey: .title),
+                pageURL: try fields.decodeIfPresent(String.self, forKey: .pageURL),
+                pageTitle: try fields.decodeIfPresent(String.self, forKey: .pageTitle),
+                media: try fields.decodeIfPresent([Media].self, forKey: .media),
+                text: try fields.decodeIfPresent(String.self, forKey: .text),
+                postedAt: try fields.decodeIfPresent(Double.self, forKey: .postedAt),
+                silent: try fields.decodeIfPresent(Bool.self, forKey: .silent)
             )
         case .withdrawExternalReaction:
+            let fields = try decoder.container(keyedBy: WithdrawExternalReactionField.self)
             payload = .withdrawExternalReaction(
-                externalReaction: try container.decodeIfPresent(String.self, forKey: .externalReaction),
-                url: try container.decodeIfPresent(String.self, forKey: .url),
-                title: try container.decodeIfPresent(String.self, forKey: .title),
-                pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
-                pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle)
+                externalReaction: try fields.decodeIfPresent(String.self, forKey: .externalReaction),
+                url: try fields.decodeIfPresent(String.self, forKey: .url),
+                title: try fields.decodeIfPresent(String.self, forKey: .title),
+                pageURL: try fields.decodeIfPresent(String.self, forKey: .pageURL),
+                pageTitle: try fields.decodeIfPresent(String.self, forKey: .pageTitle)
             )
         case .listExternalKeys:
-            payload = .listExternalKeys(
-                externalReaction: try container.decodeIfPresent(String.self, forKey: .externalReaction)
-            )
+            let fields = try decoder.container(keyedBy: ListExternalKeysField.self)
+            payload = .listExternalKeys(externalReaction: try fields.decodeIfPresent(String.self, forKey: .externalReaction))
         case .setExternalReactionRecorded:
+            let fields = try decoder.container(keyedBy: SetExternalReactionRecordedField.self)
             payload = .setExternalReactionRecorded(
-                externalReaction: try container.decodeIfPresent(String.self, forKey: .externalReaction),
-                recorded: try container.decodeIfPresent(Bool.self, forKey: .recorded)
+                externalReaction: try fields.decodeIfPresent(String.self, forKey: .externalReaction),
+                recorded: try fields.decodeIfPresent(Bool.self, forKey: .recorded)
             )
         case .setRecording:
-            payload = .setRecording(recorded: try container.decodeIfPresent(Bool.self, forKey: .recorded))
+            let fields = try decoder.container(keyedBy: SetRecordingField.self)
+            payload = .setRecording(recorded: try fields.decodeIfPresent(Bool.self, forKey: .recorded))
         case .countSeen:
-            payload = .countSeen(counts: try container.decodeIfPresent([CountEntry].self, forKey: .counts))
+            let fields = try decoder.container(keyedBy: CountSeenField.self)
+            payload = .countSeen(counts: try fields.decodeIfPresent([CountEntry].self, forKey: .counts))
         case .setCountingSeen:
-            payload = .setCountingSeen(counting: try container.decodeIfPresent(Bool.self, forKey: .counting))
+            let fields = try decoder.container(keyedBy: SetCountingSeenField.self)
+            payload = .setCountingSeen(counting: try fields.decodeIfPresent(Bool.self, forKey: .counting))
         case .setCaptureBarConfiguration:
+            let fields = try decoder.container(keyedBy: SetCaptureBarConfigurationField.self)
             payload = .setCaptureBarConfiguration(
-                captureBar: try container.decodeIfPresent(CaptureBarConfiguration.Patch.self, forKey: .captureBar)
+                captureBar: try fields.decodeIfPresent(CaptureBarConfiguration.Patch.self, forKey: .captureBar)
             )
         case .noteCopy:
+            let fields = try decoder.container(keyedBy: NoteCopyField.self)
             payload = .noteCopy(
-                pageURL: try container.decodeIfPresent(String.self, forKey: .pageURL),
-                pageTitle: try container.decodeIfPresent(String.self, forKey: .pageTitle),
-                time: try container.decodeIfPresent(Double.self, forKey: .time)
+                pageURL: try fields.decodeIfPresent(String.self, forKey: .pageURL),
+                pageTitle: try fields.decodeIfPresent(String.self, forKey: .pageTitle),
+                time: try fields.decodeIfPresent(Double.self, forKey: .time)
             )
         case .setNotingClipboardOrigin:
-            payload = .setNotingClipboardOrigin(noting: try container.decodeIfPresent(Bool.self, forKey: .noting))
+            let fields = try decoder.container(keyedBy: SetNotingClipboardOriginField.self)
+            payload = .setNotingClipboardOrigin(noting: try fields.decodeIfPresent(Bool.self, forKey: .noting))
         case .noteSiteCheck:
+            let fields = try decoder.container(keyedBy: NoteSiteCheckField.self)
             payload = .noteSiteCheck(
-                site: try container.decodeIfPresent(String.self, forKey: .site),
-                found: try container.decodeIfPresent(String.self, forKey: .found)
+                site: try fields.decodeIfPresent(String.self, forKey: .site),
+                found: try fields.decodeIfPresent(String.self, forKey: .found)
             )
         }
-        self.init(version: version, requestId: requestId, payload: payload)
+        self.init(requestId: requestId, payload: payload)
     }
 
     package func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(version, forKey: .version)
-        try container.encodeIfPresent(requestId, forKey: .requestId)
-        try container.encode(payload.action, forKey: .action)
+        var envelope = encoder.container(keyedBy: EnvelopeField.self)
+        try envelope.encode(Self.currentVersion, forKey: .version)
+        try envelope.encodeIfPresent(requestId, forKey: .requestId)
+        try envelope.encode(payload.action, forKey: .action)
         switch payload {
         case .listReactions(let knownRevision):
-            try container.encodeIfPresent(knownRevision, forKey: .knownRevision)
+            var fields = encoder.container(keyedBy: ListReactionsField.self)
+            try fields.encodeIfPresent(knownRevision, forKey: .knownRevision)
         case .save(let reaction, let kind, let url, let title, let text, let pageURL, let pageTitle, let media, let product):
-            try container.encodeIfPresent(reaction, forKey: .reaction)
-            try container.encodeIfPresent(kind, forKey: .kind)
-            try container.encodeIfPresent(url, forKey: .url)
-            try container.encodeIfPresent(title, forKey: .title)
-            try container.encodeIfPresent(text, forKey: .text)
-            try container.encodeIfPresent(pageURL, forKey: .pageURL)
-            try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
-            try container.encodeIfPresent(media, forKey: .media)
-            try container.encodeIfPresent(product, forKey: .product)
+            var fields = encoder.container(keyedBy: SaveField.self)
+            try fields.encodeIfPresent(reaction, forKey: .reaction)
+            try fields.encodeIfPresent(kind, forKey: .kind)
+            try fields.encodeIfPresent(url, forKey: .url)
+            try fields.encodeIfPresent(title, forKey: .title)
+            try fields.encodeIfPresent(text, forKey: .text)
+            try fields.encodeIfPresent(pageURL, forKey: .pageURL)
+            try fields.encodeIfPresent(pageTitle, forKey: .pageTitle)
+            try fields.encodeIfPresent(media, forKey: .media)
+            try fields.encodeIfPresent(product, forKey: .product)
         case .recordExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle, let media, let text, let postedAt, let silent):
-            try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
-            try container.encodeIfPresent(url, forKey: .url)
-            try container.encodeIfPresent(title, forKey: .title)
-            try container.encodeIfPresent(pageURL, forKey: .pageURL)
-            try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
-            try container.encodeIfPresent(media, forKey: .media)
-            try container.encodeIfPresent(text, forKey: .text)
-            try container.encodeIfPresent(postedAt, forKey: .postedAt)
-            try container.encodeIfPresent(silent, forKey: .silent)
+            var fields = encoder.container(keyedBy: RecordExternalReactionField.self)
+            try fields.encodeIfPresent(externalReaction, forKey: .externalReaction)
+            try fields.encodeIfPresent(url, forKey: .url)
+            try fields.encodeIfPresent(title, forKey: .title)
+            try fields.encodeIfPresent(pageURL, forKey: .pageURL)
+            try fields.encodeIfPresent(pageTitle, forKey: .pageTitle)
+            try fields.encodeIfPresent(media, forKey: .media)
+            try fields.encodeIfPresent(text, forKey: .text)
+            try fields.encodeIfPresent(postedAt, forKey: .postedAt)
+            try fields.encodeIfPresent(silent, forKey: .silent)
         case .withdrawExternalReaction(let externalReaction, let url, let title, let pageURL, let pageTitle):
-            try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
-            try container.encodeIfPresent(url, forKey: .url)
-            try container.encodeIfPresent(title, forKey: .title)
-            try container.encodeIfPresent(pageURL, forKey: .pageURL)
-            try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
+            var fields = encoder.container(keyedBy: WithdrawExternalReactionField.self)
+            try fields.encodeIfPresent(externalReaction, forKey: .externalReaction)
+            try fields.encodeIfPresent(url, forKey: .url)
+            try fields.encodeIfPresent(title, forKey: .title)
+            try fields.encodeIfPresent(pageURL, forKey: .pageURL)
+            try fields.encodeIfPresent(pageTitle, forKey: .pageTitle)
         case .listExternalKeys(let externalReaction):
-            try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
+            var fields = encoder.container(keyedBy: ListExternalKeysField.self)
+            try fields.encodeIfPresent(externalReaction, forKey: .externalReaction)
         case .setExternalReactionRecorded(let externalReaction, let recorded):
-            try container.encodeIfPresent(externalReaction, forKey: .externalReaction)
-            try container.encodeIfPresent(recorded, forKey: .recorded)
+            var fields = encoder.container(keyedBy: SetExternalReactionRecordedField.self)
+            try fields.encodeIfPresent(externalReaction, forKey: .externalReaction)
+            try fields.encodeIfPresent(recorded, forKey: .recorded)
         case .setRecording(let recorded):
-            try container.encodeIfPresent(recorded, forKey: .recorded)
+            var fields = encoder.container(keyedBy: SetRecordingField.self)
+            try fields.encodeIfPresent(recorded, forKey: .recorded)
         case .countSeen(let counts):
-            try container.encodeIfPresent(counts, forKey: .counts)
+            var fields = encoder.container(keyedBy: CountSeenField.self)
+            try fields.encodeIfPresent(counts, forKey: .counts)
         case .setCountingSeen(let counting):
-            try container.encodeIfPresent(counting, forKey: .counting)
+            var fields = encoder.container(keyedBy: SetCountingSeenField.self)
+            try fields.encodeIfPresent(counting, forKey: .counting)
         case .setCaptureBarConfiguration(let captureBar):
-            try container.encodeIfPresent(captureBar, forKey: .captureBar)
+            var fields = encoder.container(keyedBy: SetCaptureBarConfigurationField.self)
+            try fields.encodeIfPresent(captureBar, forKey: .captureBar)
         case .noteCopy(let pageURL, let pageTitle, let time):
-            try container.encodeIfPresent(pageURL, forKey: .pageURL)
-            try container.encodeIfPresent(pageTitle, forKey: .pageTitle)
-            try container.encodeIfPresent(time, forKey: .time)
+            var fields = encoder.container(keyedBy: NoteCopyField.self)
+            try fields.encodeIfPresent(pageURL, forKey: .pageURL)
+            try fields.encodeIfPresent(pageTitle, forKey: .pageTitle)
+            try fields.encodeIfPresent(time, forKey: .time)
         case .setNotingClipboardOrigin(let noting):
-            try container.encodeIfPresent(noting, forKey: .noting)
+            var fields = encoder.container(keyedBy: SetNotingClipboardOriginField.self)
+            try fields.encodeIfPresent(noting, forKey: .noting)
         case .noteSiteCheck(let site, let found):
-            try container.encodeIfPresent(site, forKey: .site)
-            try container.encodeIfPresent(found, forKey: .found)
+            var fields = encoder.container(keyedBy: NoteSiteCheckField.self)
+            try fields.encodeIfPresent(site, forKey: .site)
+            try fields.encodeIfPresent(found, forKey: .found)
         }
     }
 }

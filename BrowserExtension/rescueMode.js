@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // User-scrolled Day-Zero Backlog Rescue HUD (Pro-gated).
 //
-// Activates strictly when the native host confirms `backlogRescueAvailable === true` and the
-// user is viewing a supported backlog page (X Bookmarks/Likes, Bluesky Saved/Likes, or
-// Reddit Saved/Upvoted). Never auto-scrolls; extracts posts rendered as the user scrolls,
+// Activates strictly when the application names `list-external-keys` among the actions it
+// performs (stored as `backlogRescueAvailable`) and the user is viewing a supported backlog
+// page (X Bookmarks/Likes, Bluesky Saved/Likes, or Reddit Saved/Upvoted). Never
+// auto-scrolls; extracts posts rendered as the user scrolls,
 // deduplicates against `list-external-keys`, and submits silent `record-external-reaction`
 // messages at a bounded, backoff-aware pace.
 

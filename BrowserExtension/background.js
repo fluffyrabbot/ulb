@@ -50,6 +50,7 @@ import {
   externalReactionOutcomeTitle,
   externalReactionRequest,
   externalReactionSubjectURL,
+  hostActions,
   isCounting,
   isDiscordDirectMessagePage,
   isHostSettingsRequest,
@@ -124,8 +125,8 @@ async function mirrorHostSettings(reply) {
   const hasCaptureBar = state?.captureBar && typeof state.captureBar === "object";
   const hasDiscordEmoji = typeof state?.discordSaveEmoji === "string";
   const hasDiscordDMs = typeof state?.discordIncludeDirectMessages === "boolean";
-  const hasBacklogRescue = typeof state?.backlogRescueAvailable === "boolean";
-  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs && !hasBacklogRescue) return;
+  const actions = hostActions(reply);
+  if (!hasClipboard && !hasCounting && !setting && !hasCaptureBar && !hasDiscordEmoji && !hasDiscordDMs && !actions) return;
   try {
     const keys = [];
     if (hasClipboard) keys.push(CLIPBOARD_ORIGIN_SETTING_KEY);
@@ -134,7 +135,7 @@ async function mirrorHostSettings(reply) {
     if (hasCaptureBar) keys.push(CAPTURE_BAR_SETTING_KEY);
     if (hasDiscordEmoji) keys.push(DISCORD_SAVE_EMOJI_SETTING_KEY);
     if (hasDiscordDMs) keys.push(DISCORD_INCLUDE_DMS_SETTING_KEY);
-    if (hasBacklogRescue) keys.push(BACKLOG_RESCUE_AVAILABLE_KEY);
+    if (actions) keys.push(BACKLOG_RESCUE_AVAILABLE_KEY);
     const stored = await api.storage.local.get(keys);
     const updates = {};
     if (hasClipboard && stored[CLIPBOARD_ORIGIN_SETTING_KEY] !== state.notesClipboardOrigin) {
@@ -165,8 +166,9 @@ async function mirrorHostSettings(reply) {
     if (hasDiscordDMs && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== state.discordIncludeDirectMessages) {
       updates[DISCORD_INCLUDE_DMS_SETTING_KEY] = state.discordIncludeDirectMessages;
     }
-    if (hasBacklogRescue && stored[BACKLOG_RESCUE_AVAILABLE_KEY] !== state.backlogRescueAvailable) {
-      updates[BACKLOG_RESCUE_AVAILABLE_KEY] = state.backlogRescueAvailable;
+    // Scroll Rescue needs the keys already kept, which the application lists only where Pro is on.
+    if (actions && stored[BACKLOG_RESCUE_AVAILABLE_KEY] !== actions.has("list-external-keys")) {
+      updates[BACKLOG_RESCUE_AVAILABLE_KEY] = actions.has("list-external-keys");
     }
     if (Object.keys(updates).length > 0) {
       await api.storage.local.set(updates);

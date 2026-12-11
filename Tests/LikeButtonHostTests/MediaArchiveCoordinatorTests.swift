@@ -184,7 +184,6 @@ import Testing
         let mediaURL = "https://cdn.example.com/art/sketch.png"
         let pageURL = "https://example.com/gallery"
         let request = BrowserRequest(
-            version: BrowserRequest.currentVersion,
             payload: .save(
                 reaction: defaultReaction.id.rawValue,
                 kind: .image,
@@ -263,7 +262,6 @@ import Testing
         let postURL = "https://x.com/ada/status/1234567890123456789"
         let mediaURL = "https://pbs.twimg.com/media/abc123.jpg"
         let request = BrowserRequest(
-            version: BrowserRequest.currentVersion,
             payload: .recordExternalReaction(
                 externalReaction: ExternalReaction.likeOnX.rawValue,
                 url: postURL,
@@ -322,7 +320,6 @@ import Testing
 
         let defaultReaction = try #require(workspace.store.reactions().first)
         _ = await failingDispatcher.dispatch(BrowserRequest(
-            version: BrowserRequest.currentVersion,
             payload: .save(
                 reaction: defaultReaction.id.rawValue,
                 kind: .image,
@@ -702,7 +699,6 @@ import Testing
         )
 
         let request = BrowserRequest(
-            version: BrowserRequest.currentVersion,
             payload: .save(
                 reaction: defaultReaction.id.rawValue,
                 kind: .post,

@@ -8,7 +8,7 @@ var products: [Product] = [
     .library(name: "LikeButtonHost", targets: ["LikeButtonHost"]),
     .library(name: "SafeFetch", targets: ["SafeFetch"]),
     .executable(name: "like-button-host", targets: ["LikeButtonHostCommand"]),
-    .executable(name: "like-button-page-assets", targets: ["LikeButtonPageAssetsCommand"]),
+    .executable(name: "like-button-script-generator", targets: ["LikeButtonScriptGeneratorCommand"]),
 ]
 
 var targets: [Target] = [
@@ -55,12 +55,12 @@ var targets: [Target] = [
         dependencies: ["LikeButtonCore", "LikeButtonHost"]
     ),
     .target(
-        name: "LikeButtonPageAssets",
-        dependencies: ["LikeButtonCore"]
+        name: "LikeButtonScriptGenerator",
+        dependencies: ["LikeButtonCore", "LikeButtonHost"]
     ),
     .executableTarget(
-        name: "LikeButtonPageAssetsCommand",
-        dependencies: ["LikeButtonPageAssets"]
+        name: "LikeButtonScriptGeneratorCommand",
+        dependencies: ["LikeButtonScriptGenerator"]
     ),
     .testTarget(
         name: "LikeButtonCoreTests",
@@ -71,7 +71,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "LikeButtonHostTests",
-        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonPageAssets", "SafeFetch"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonScriptGenerator", "SafeFetch"]
     ),
 ]
 

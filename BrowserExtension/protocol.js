@@ -4,10 +4,11 @@
 
 import "./siteScriptCommon.js";
 import { HostTimeoutError, isHostAction, sendViaHostClient } from "./hostClient.js";
+import { REQUEST_DEFINITION } from "./requestDefinition.js";
 
 /** The native messaging host the application registers with the browser. */
 export const HOST_NAME = "com.memorysynchub.universal_like_button";
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = REQUEST_DEFINITION.version;
 
 export const RETRY_MENU_ID = "retry-connection";
 
@@ -37,8 +38,29 @@ export const SAVE_MENUS = [
   },
 ];
 
-/** Every save kind the extension can send to the host, matching Swift `BrowserRequest.Kind`. */
-export const SAVE_KINDS = ["image", "link", "page", "post", "text", "video"];
+/** Every kind of thing a save may be of, as the application defines them. */
+export const SAVE_KINDS = [...REQUEST_DEFINITION.kinds];
+
+/**
+ * Whether a request is one the application defines: of its version, for an action it
+ * defines, and carrying no field that action does not. A field left undefined is not sent.
+ */
+export function isDefinedRequest(request) {
+  if (request === null || typeof request !== "object" || Array.isArray(request)) return false;
+  if (request.version !== PROTOCOL_VERSION || !isHostAction(request.action)) return false;
+  const fields = [...REQUEST_DEFINITION.envelope, ...REQUEST_DEFINITION.actions[request.action].fields];
+  return Object.entries(request).every(([key, value]) => value === undefined || fields.includes(key));
+}
+
+/**
+ * The actions a reply says the application performs now, as a set; null when the reply
+ * does not say. The extension offers what an action does only while it is named.
+ */
+export function hostActions(reply) {
+  const actions = reply?.state?.actions;
+  if (!Array.isArray(actions) || actions.length > 64 || !actions.every((action) => typeof action === "string")) return null;
+  return new Set(actions);
+}
 
 export const ROOT_MENU_ID = "save-with-reaction";
 const ROOT_MENU_TITLE = "Save with reaction";
@@ -568,18 +590,18 @@ export function pageCopyScript(readsEverySite, manifest) {
 }
 
 export const HOST_SETTINGS_MESSAGE_TYPE = "host-settings";
-const settingsFields = {
-  "list-reactions": ["knownRevision"],
-  "set-capture-bar-configuration": ["captureBar"],
-  "set-counting-seen": ["counting"],
-  "set-external-reaction-recorded": ["externalReaction", "recorded"],
-  "set-noting-clipboard-origin": ["noting"],
-  "set-recording": ["recorded"],
-};
+/** The actions the popup may ask of the application through the service worker. */
+const SETTINGS_ACTIONS = [
+  "list-reactions",
+  "set-capture-bar-configuration",
+  "set-counting-seen",
+  "set-external-reaction-recorded",
+  "set-noting-clipboard-origin",
+  "set-recording",
+];
 
 export function isHostSettingsRequest(request) {
-  return request?.version === PROTOCOL_VERSION && typeof request.action === "string" && Object.hasOwn(settingsFields, request.action) &&
-    onlyFields(request, ["version", "action", ...settingsFields[request.action]]);
+  return SETTINGS_ACTIONS.includes(request?.action) && isDefinedRequest(request) && !Object.hasOwn(request, "requestId");
 }
 
 export async function requestHostSettings(api, request) {
@@ -851,7 +873,7 @@ function diagnosticDetail(error) {
 const UNUSABLE_HOST_REPLY = "The application sent no usable reply.";
 
 export async function sendToHost(api, request) {
-  if (!request || request.version !== PROTOCOL_VERSION || !isHostAction(request.action)) return { ok: false, error: "Invalid application request." };
+  if (!isDefinedRequest(request)) return { ok: false, error: "Invalid application request." };
   try {
     const reply = await sendViaHostClient(api, HOST_NAME, request);
     if (reply && !Array.isArray(reply) && typeof reply.ok === "boolean" &&

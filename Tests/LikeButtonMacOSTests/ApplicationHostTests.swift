@@ -183,6 +183,6 @@ import Testing
         let reply = await host.reply(to: requestData)
         #expect(reply.ok)
         #expect(reply.state?.notesClipboardOrigin == false)
-        #expect(reply.state?.backlogRescueAvailable == true)
+        #expect(reply.state?.actions == BrowserRequest.Action.allCases.map(\.rawValue))
     }
 }

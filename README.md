@@ -71,8 +71,8 @@ Developer maintenance commands:
 # Bump BrowserExtension/manifest.json and BrowserExtensionTests/extension-version.json after extension edits:
 node BrowserExtensionTests/recordExtensionVersion.js
 
-# Regenerate docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js from LikeButtonCore:
-swift run like-button-page-assets docs
+# Regenerate docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js and BrowserExtension/requestDefinition.js:
+swift run like-button-script-generator
 
 # Build Chrome Web Store zip (strips development "key" and validates entries):
 node Scripts/package-extension.mjs
@@ -167,8 +167,8 @@ When a build supplies a semantic index (Pro), `items` with `sort: "relevance"` a
 | `Sources/LikeButtonHost` | Native Messaging v2 protocol, Safari App Group socket bridge (`SafariBridgeServer`/`SafariBridgeClient`), `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `StoreCommand` (`export`, `share-storage`, `search`), `AdditionalStoreCommand` (the public registration point through which a private build adds commands of its own), `ModelContextServer` (`serve-mcp`), and `LocalhostMCPServer` (`127.0.0.1` Streamable HTTP MCP). |
 | `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `share-storage`, `search`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
 | `Sources/LikeButtonApplicationInterface` | `ApplicationAdditions`: what a private build adds to the macOS application (its `ProCapabilities`, its `AdditionalStoreCommand`s, and its `HistoryWindowAdditions`: commands placed in the History window, given the window as `HistoryWindowContext`, which present their own sheets), given to `runApplication(makeAdditions:)`. `MIT`, so that a private build is made against this module and never against the `GPL-3.0-only` application. |
-| `Sources/LikeButtonPageAssets` | Build-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` (excluded from runtime app/host binaries). |
-| `Sources/LikeButtonPageAssetsCommand` | `like-button-page-assets` CLI entry point. |
+| `Sources/LikeButtonScriptGenerator` | Development-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` and `BrowserExtension/requestDefinition.js` from `BrowserRequest` (excluded from runtime app/host binaries). |
+| `Sources/LikeButtonScriptGeneratorCommand` | `like-button-script-generator` CLI entry point. |
 | `Sources/LikeButtonShare` | What a share brings in, read and saved the same way on macOS and iOS: `ShareLimits`, `ShareStaging` (symlink-safe file staging), `ShareContent` (web address, text, and ImageIO image bounds), and `StagedShareBatch` saving with retail shortlink resolution and `DiscordMediaPreparation`. Used by macOS Services (`ServicesShareAdapter`) and the iOS Share Extension (`IOSShareExtractor`). |
 | `Sources/LikeButtonMacOS` | macOS menu bar app, floating `ReactionPanel`, `HistoryWindow`, `Review` triage, `SettingsWindow`, `GettingStartedWindow`, `ReactionPicker`, in-process store switching, and `FSEventStream` watcher. |
 | `Application` | Xcode macOS application target entry point wiring `SparkleUpdateDriver`, `Info.plist`, `AppIcon`, and the bundled sandboxed `UniversalLikeButtonSafariExtension`. |
@@ -182,7 +182,7 @@ When a build supplies a semantic index (Pro), `items` with `sort: "relevance"` a
 
 Source files carry explicit `SPDX-License-Identifier` headers matching the directory split below (see [SECURITY.md](SECURITY.md) for security reporting):
 
-- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/SafeFetch/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonApplicationInterface/`, `Sources/LikeButtonPageAssets/`, `Sources/LikeButtonPageAssetsCommand/`, `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `Scripts/`, `Package.swift`, `project.yml`, `package.json`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
+- **`MIT`** ([`LICENSE-MIT`](LICENSE-MIT) and [`BrowserExtension/LICENSE`](BrowserExtension/LICENSE)) covers `BrowserExtension/`, `Sources/LikeButtonCore/`, `Sources/SafeFetch/`, `Sources/LikeButtonHost/`, `Sources/LikeButtonHostCommand/`, `Sources/LikeButtonApplicationInterface/`, `Sources/LikeButtonScriptGenerator/`, `Sources/LikeButtonScriptGeneratorCommand/`, `Sources/CLinuxFileSystem/`, `Sources/CWindowsSystem/`, `Sources/CWindowsHost/`, `Scripts/`, `Package.swift`, `project.yml`, `package.json`, `docs/`, and all test suites (`Tests/`, `BrowserExtensionTests/`, `PageTests/`, `TestSupport/`).
 - **`GPL-3.0-only`** ([`LICENSE`](LICENSE)) covers `Sources/LikeButtonMacOS/`, `Sources/LikeButtonShare/`, `Application/`, and `iOS/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor licensing terms and [Application/LICENSES.txt](Application/LICENSES.txt) for bundled third-party notices.
 
 **Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.

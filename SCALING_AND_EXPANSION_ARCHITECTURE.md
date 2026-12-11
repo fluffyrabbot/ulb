@@ -40,7 +40,7 @@ Universal Like Button optimizes a constrained lexicographic objective:
 
 - **Dual-lane multiplexed native messaging (`BrowserRequest`, `BrowserReply`, `NativeMessagingHost`, `BrowserExtension/hostClient.js`):**
   - Requests carry an optional validated `requestId` (up to 64 ASCII `[A-Za-z0-9._-]` characters) echoed verbatim on replies.
-  - `NativeMessagingHost.run(input:output:)` reserves half of its 8-request concurrency budget for fast actions (`list-reactions`, `set-*`, `note-copy`, `count-seen`, `withdraw-external-reaction`) while bounding concurrent media-fetching actions (`save`, `record-external-reaction`) to 4.
+  - `NativeMessagingHost.run(input:output:)` reserves half of its 8-request concurrency budget for fast actions (`list-reactions`, `set-*`, `note-copy`, `count-seen`, `withdraw-external-reaction`) while bounding concurrent media-fetching actions (those whose `BrowserRequest.Action.fetchesMedia` is true: `save`, `record-external-reaction`) to 4.
   - Requests without `requestId` drain in-flight tasks and execute sequentially in strict FIFO order to preserve compatibility with pipelined callers.
   - `BrowserExtension/hostClient.js` correlates replies by `requestId`, discards late replies after per-request timeouts without disrupting healthy concurrent requests, and resets the port if a fast control action times out or disconnects.
 - **Read-only MCP `sessions` tool (`ModelContextServer`):**

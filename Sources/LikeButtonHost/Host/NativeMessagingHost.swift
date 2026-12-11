@@ -569,9 +569,8 @@ package struct NativeMessagingHost: Sendable {
                             continue
                         }
 
-                        let isMediaAction = envelope?.action == BrowserRequest.Action.save.rawValue
-                            || envelope?.action == BrowserRequest.Action.recordExternalReaction.rawValue
-                        let lane = isMediaAction ? media : fast
+                        let fetchesMedia = envelope?.action.flatMap(BrowserRequest.Action.init(rawValue:))?.fetchesMedia == true
+                        let lane = fetchesMedia ? media : fast
                         inFlight.enter()
                         guard !lane.submit(message) else { continue }
 

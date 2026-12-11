@@ -73,7 +73,7 @@ Add `DiscordAddress` in `Sources/LikeButtonCore/Domain/DiscordAddress.swift` and
 - **External reaction model (`ExternalReaction.swift` & `ExternalSiteDescriptor.swift`):**
   - Add `ExternalReaction.Site.discord` (`rawValue: "discord"`, `name: "Discord"`).
   - Add `ExternalReaction.saveOnDiscord = "discord-save"` (`gesture: .save`, default emoji `📎`, default folder `📎 Saved on Discord`, icon `ReactionIcon(name: "brand-discord", tint: .indigo)`).
-  - `brand-discord` already exists in `Sources/LikeButtonCore/Resources/TablerIcons/tabler-icons.json`; add it to `Sources/LikeButtonPageAssets/PageAssetGenerator.swift` where rendered on the documentation site and regenerate `docs/tablerIconPaths.js`.
+  - `brand-discord` already exists in `Sources/LikeButtonCore/Resources/TablerIcons/tabler-icons.json`; add it to `Sources/LikeButtonScriptGenerator/ScriptGenerator.swift` where rendered on the documentation site and regenerate `docs/tablerIconPaths.js`.
   - Add `ExternalSiteDescriptor` for `.discord`:
     - `keepsWords: true`
     - `mediaRules`:

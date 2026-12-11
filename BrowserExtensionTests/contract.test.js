@@ -49,7 +49,9 @@ import {
   externalReactionOutcomeTitle,
   externalReactionRequest,
   externalSubjectKey,
+  hostActions,
   isCounting,
+  isDefinedRequest,
   isHostSettingsRequest,
   isNotingClipboardOrigin,
   listExternalKeysRequest,
@@ -75,14 +77,19 @@ import {
   setRecordedRequest,
   setRecordingRequest,
 } from "../BrowserExtension/protocol.js";
+import { REQUEST_DEFINITION } from "../BrowserExtension/requestDefinition.js";
 import { dayOf } from "../BrowserExtension/seenCount.js";
 import { MAXIMUM_VIDEO_SIZE } from "../BrowserExtension/xMedia.js";
 import { readManifest, repositoryDirectory } from "../TestSupport/index.mjs";
 
 const readRepositoryFile = (...segments) => readFile(path.join(repositoryDirectory, ...segments), "utf8");
 
-/** The reply a host that cannot decode a request gives: for an action or a kind it does not know. */
+/** The reply a host that cannot decode a request gives, as for a kind it does not know. */
 const UNREADABLE_ERROR = "The request could not be read.";
+
+/** The reply a host gives to an action it does not define, as an older application does. */
+const unsupportedActionError = (action) =>
+  `This version of the application does not support "${action}". Update the application.`;
 
 /**
  * Asks the host, in a store and setting of its own that are removed afterwards. Each
@@ -196,8 +203,17 @@ const requestCases = [
   }, { media }), {
     action: "save", reaction: "heart", kind: "post", ...page, url: postURL, title: "Example post", text: "Post text", media,
   }],
+  [saveRequestForCandidate(tab, "heart", {
+    kind: "page", address: "https://x.com/shop/item", product: { price: "10.00", currency: "usd" },
+  }), {
+    action: "save", reaction: "heart", kind: "page", ...page, url: "https://x.com/shop/item",
+    product: { price: "10.00", currency: "USD" },
+  }],
   [externalReactionRequest(tab, { ...reaction, given: true }, media), {
     action: "record-external-reaction", ...externalFields, media, text: "Post text",
+  }],
+  [externalReactionRequest(tab, { ...reaction, given: true, postedAt: 1_750_000_000_000, silent: true }), {
+    action: "record-external-reaction", ...externalFields, text: "Post text", postedAt: 1_750_000_000_000, silent: true,
   }],
   [externalReactionRequest(tab, { ...reaction, given: false }, media), {
     action: "withdraw-external-reaction", ...externalFields,
@@ -235,18 +251,37 @@ const replyFixture = {
     notesClipboardOrigin: true,
     discordSaveEmoji: "e\u0301",
     discordIncludeDirectMessages: false,
-    backlogRescueAvailable: false,
+    actions: Object.keys(REQUEST_DEFINITION.actions),
     sitesNotFound: [],
   },
 };
 
-test("the v2 request builders match the wire fixtures and the Swift action enum", async () => {
+test("the request builders send only the fields the application defines, and between them every one", () => {
   for (const { actual, expected } of requestCases) {
     assert.deepEqual(actual, expected, expected.action);
+    assert.ok(isDefinedRequest(actual), expected.action);
   }
-  const actions = [...new Set(requestCases.map(({ expected }) => expected.action))].sort();
-  const declaration = await swiftDeclaration(["Sources", "LikeButtonHost"], /\benum Action:\s*String\b/);
-  assert.deepEqual(swiftRawCases(swiftDeclarationBody(declaration)).sort(), actions);
+  const sent = new Map();
+  for (const { expected } of requestCases) {
+    const fields = sent.get(expected.action) ?? new Set();
+    Object.keys(expected).filter((key) => !REQUEST_DEFINITION.envelope.includes(key)).forEach((key) => fields.add(key));
+    sent.set(expected.action, fields);
+  }
+  assert.deepEqual([...sent.keys()].sort(), Object.keys(REQUEST_DEFINITION.actions).sort());
+  for (const [action, { fields }] of Object.entries(REQUEST_DEFINITION.actions)) {
+    assert.deepEqual([...sent.get(action)].sort(), [...fields].sort(), action);
+  }
+});
+
+test("a request of another version, for an action not defined, or with a field its action does not define is not sent", async () => {
+  const api = { runtime: { sendNativeMessage: async () => assert.fail("nothing is sent") } };
+  const refusal = { ok: false, error: "Invalid application request." };
+  const request = listReactionsRequest();
+  assert.deepEqual(await sendToHost(api, { ...request, version: PROTOCOL_VERSION + 1 }), refusal);
+  assert.deepEqual(await sendToHost(api, { ...request, action: "an-action-no-one-sends" }), refusal);
+  assert.deepEqual(await sendToHost(api, { ...request, knownRevison: "digest" }), refusal);
+  assert.equal(isDefinedRequest({ ...request, knownRevision: undefined }), true);
+  assert.equal(isHostSettingsRequest({ ...setRecordingRequest(true), counting: true }), false);
 });
 
 test("v2 replies are read through native transport, settings relay, and outcome readers", async () => {
@@ -278,6 +313,7 @@ test("v2 replies are read through native transport, settings relay, and outcome 
   });
   assert.equal(isCounting(settings.state.countsPostsSeen), true);
   assert.equal(isNotingClipboardOrigin(settings.state.notesClipboardOrigin), true);
+  assert.deepEqual(hostActions(settings), new Set(Object.keys(REQUEST_DEFINITION.actions)));
   assert.equal(normalizeDiscordSaveEmoji(settings.state.discordSaveEmoji), "é");
   assert.deepEqual(normalizeCaptureBarConfiguration(settings.state.captureBar), {
     ...CAPTURE_BAR_DEFAULTS,
@@ -298,6 +334,8 @@ test("malformed reply fixtures are rejected by the v2 readers", async () => {
   });
   assert.equal(recordedSetting({ ok: true, state: { recordedExternalReactions: "x-like" } }), null);
   assert.equal(recordingSwitches({ ok: true, state: { recordsExternalReactions: true } }), null);
+  assert.equal(hostActions({ ok: true, state: { actions: "save" } }), null);
+  assert.equal(hostActions({ ok: true, state: {} }), null);
   const refusal = { ok: false, error: "The application refused the request." };
   assert.equal(outcomeTitle(refusal, "image"), refusal.error);
   assert.equal(externalReactionOutcomeTitle(refusal, { ...reaction, given: true }), refusal.error);
@@ -308,14 +346,19 @@ nativeHostTest("the host accepts the extension's protocol version and refuses th
     { version: PROTOCOL_VERSION, action: "list-reactions" },
     { version: PROTOCOL_VERSION + 1, action: "list-reactions" },
     { version: PROTOCOL_VERSION - 1, action: "list-reactions" },
+    { version: PROTOCOL_VERSION + 1, action: "an-action-of-a-later-version" },
+    { version: PROTOCOL_VERSION, action: "an-action-of-a-later-application" },
   ]);
-  const [accepted, later, earlier] = replies;
+  const [accepted, later, earlier, laterAction, laterApplication] = replies;
   assert.equal(accepted.ok, true);
-  // Each refusal names the side to update: the one sending the other version.
+  // Each refusal names the side to update: the one sending the other version, whatever
+  // action it names, and for an action of the same version the application.
   assert.equal(later.ok, false);
   assert.equal(later.error, `Request version ${PROTOCOL_VERSION + 1} is not supported. Update the application.`);
   assert.equal(earlier.ok, false);
   assert.equal(earlier.error, `Request version ${PROTOCOL_VERSION - 1} is not supported. Update the browser extension.`);
+  assert.equal(laterAction.error, `Request version ${PROTOCOL_VERSION + 1} is not supported. Update the application.`);
+  assert.equal(laterApplication.error, unsupportedActionError("an-action-of-a-later-application"));
 });
 
 nativeHostTest("the host reads every action the extension sends and every kind of thing it saves", async (askHost) => {
@@ -331,23 +374,23 @@ nativeHostTest("the host reads every action the extension sends and every kind o
     { version: PROTOCOL_VERSION, action: "save", kind: "a-kind-no-one-saves" },
   ];
   const { replies, items } = await askHost(requests);
-  const unread = requests.filter((_, index) => replies[index].error === UNREADABLE_ERROR);
-  assert.deepEqual(unread, requests.slice(-2), "only the action and the kind the extension never sends are unreadable");
+  const unread = requests.filter((_, index) =>
+    [UNREADABLE_ERROR, unsupportedActionError(requests[index].action)].includes(replies[index].error));
+  assert.deepEqual(unread, requests.slice(-2), "only the action and the kind the extension never sends are refused unread");
+  assert.equal(replies.at(-2).error, unsupportedActionError("an-action-no-one-sends"));
+  assert.equal(replies.at(-1).error, UNREADABLE_ERROR);
   assert.deepEqual(items, []);
-
-  // A reply cannot show whether the host knows a kind the extension never sends.
-  const requestTypes = ["Sources", "LikeButtonHost"];
-  const hostKinds = swiftRawCases(swiftDeclarationBody(await swiftDeclaration(requestTypes, /\benum Kind:\s*String\b/))).sort();
-  assert.deepEqual(hostKinds, kinds);
 });
 
 nativeHostTest("every part of the state in the host's replies is read by the extension", async (askHost) => {
   const { replies } = await askHost([{ version: PROTOCOL_VERSION, action: "list-reactions" }]);
   const { state } = replies[0];
-  const expected = Object.keys(replyFixture.state).filter((key) =>
-    key !== "notesClipboardOrigin" || Object.hasOwn(state, key),
-  );
-  assert.deepEqual(Object.keys(state).sort(), expected.sort());
+  assert.deepEqual(Object.keys(state).sort(), Object.keys(replyFixture.state).sort());
+  // With no Pro license the host lists no keys for Scroll Rescue, and where no
+  // application is beside it, notes nothing of the clipboard.
+  const performed = Object.keys(REQUEST_DEFINITION.actions).filter((action) => action !== "list-external-keys" &&
+    (process.platform === "darwin" || !["note-copy", "set-noting-clipboard-origin"].includes(action)));
+  assert.deepEqual(hostActions(replies[0]), new Set(performed));
   assert.equal(typeof state.revision, "string");
   assert.ok(recordedSetting(replies[0]));
   assert.ok(recordingSwitches(replies[0]));
