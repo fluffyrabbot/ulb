@@ -32,8 +32,10 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
     public var allowInlineImages: Bool
     /// Default character budget for MCP tool and resource responses.
     public var defaultMaxChars: Int
-    /// Optional store folder path scoping this pack to a specific vault (`nil` applies to any active store).
-    public var storePath: String?
+    /// The folder of the store the pack was made for. The pack's reactions are that store's:
+    /// another store has reactions of the same identifiers, so while another store is
+    /// open the pack is refused.
+    public var storePath: String
 
     public init(
         id: UUID = UUID(),
@@ -48,7 +50,7 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
         redactSecretsAndPII: Bool = true,
         allowInlineImages: Bool = false,
         defaultMaxChars: Int = MCPContextPack.defaultMaxCharsLimit,
-        storePath: String? = nil
+        storePath: String
     ) {
         self.id = id
         self.name = Self.normalizedSlug(name)
@@ -63,11 +65,7 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
         self.redactSecretsAndPII = redactSecretsAndPII
         self.allowInlineImages = allowInlineImages
         self.defaultMaxChars = min(max(defaultMaxChars, Self.minimumMaxCharsLimit), Self.maximumMaxCharsLimit)
-        if let rawPath = storePath?.trimmingCharacters(in: .whitespacesAndNewlines), !rawPath.isEmpty {
-            self.storePath = rawPath
-        } else {
-            self.storePath = nil
-        }
+        self.storePath = storePath.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Evaluates whether `item` is permitted under this deny-by-default Context Pack.
@@ -95,6 +93,13 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
             return false
         }
         return true
+    }
+
+    /// Whether the pack was made for the store in `directory`.
+    public func isForStore(at directory: URL) -> Bool {
+        !storePath.isEmpty
+            && StoreLocation.comparablePath(of: URL(fileURLWithPath: storePath, isDirectory: true))
+                == StoreLocation.comparablePath(of: directory)
     }
 
     /// Evaluates whether `reactionID` is permitted under this deny-by-default Context Pack.

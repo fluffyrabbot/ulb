@@ -72,7 +72,7 @@ import Testing
     @Test func whatAPersonMadeOrRenamedStaysThoughItHoldsNothing() throws {
         let temporary = try TemporaryStore()
         let store = temporary.store
-        try store.addReaction(emoji: "🦓", title: "Zebra", icon: icon)
+        let zebra = try store.addReaction(emoji: "🦓", title: "Zebra", icon: icon)
         var funny = try #require(store.reactions().first { $0.id == "laugh" })
         funny.title = "Jokes"
         try store.updateReaction(funny)
@@ -80,7 +80,7 @@ import Testing
         let change = try store.apply(try set("meh"))
         #expect(change.added.map(\.id) == ["meh"])
         #expect(change.removed.map(\.id) == ["thumbs-up", "heart", "star", "bookmark"])
-        #expect(identifiers(store) == ["meh", "laugh", "zebra"])
+        #expect(identifiers(store) == ["meh", "laugh", zebra.id])
         #expect(store.reactions().map(\.title) == ["Meh", "Jokes", "Zebra"])
     }
 
@@ -110,7 +110,7 @@ import Testing
         let change = try store.apply(try set("meh", "thumbs-up"))
         #expect(change.added.isEmpty)
         #expect(change.omitted.isEmpty)
-        #expect(identifiers(store) == ["zebra", "thumbs-up"])
+        #expect(identifiers(store) == [zebra.id, "thumbs-up"])
         #expect(store.reactions().map(\.folderName) == ["🦓 meh", "👍 Like"])
     }
 

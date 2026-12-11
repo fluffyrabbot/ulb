@@ -84,7 +84,8 @@ import Glibc
             excludeReceiptsAndOrders: true,
             redactSecretsAndPII: true,
             allowInlineImages: false,
-            defaultMaxChars: 24_000
+            defaultMaxChars: 24_000,
+            storePath: temporary.store.rootDirectory.path(percentEncoded: false)
         )
         let provider = StubContextPackProvider(isAvailable: true, packs: [pack])
         let server = ModelContextServer(
@@ -173,6 +174,74 @@ import Glibc
     }
 
     #if !os(Windows)
+    /// The store a server reads, which can change between requests as switching vaults
+    /// changes the store the warm server finds in the settings.
+    private final class OpenStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: ItemStore
+        init(_ store: ItemStore) { current = store }
+        var store: ItemStore {
+            get { lock.withLock { current } }
+            set { lock.withLock { current = newValue } }
+        }
+    }
+
+    @Test func aContextPackIsRefusedWhileAnotherStoreIsOpen() throws {
+        let work = try TemporaryStore()
+        let personal = try TemporaryStore()
+        let love = Reaction.standard[1]
+        let workItem = try work.store.save(
+            Capture(content: .text("Design review notes"), title: "Design Review"),
+            reaction: love, method: .clipboard
+        )
+        let personalItem = try personal.store.save(
+            Capture(content: .text("Private journal entry"), title: "Diary"),
+            reaction: love, method: .clipboard
+        )
+        let pack = MCPContextPack(
+            name: "assistant", title: "Assistant", allowedReactionIDs: [love.id],
+            storePath: work.store.rootDirectory.path(percentEncoded: false)
+        )
+        let provider = StubContextPackProvider(packs: [pack])
+        let open = OpenStore(work.store)
+        let server = ModelContextServer(
+            resolveStore: { (open.store, false) },
+            version: "2.0.0",
+            capabilities: ProCapabilities(contextPacks: provider),
+            activePack: pack,
+            transportLabel: "http-localhost",
+            clientLabel: "assistant"
+        )
+        func call(_ tool: String) throws -> (isError: Bool, text: String) {
+            let reply = try sendRPC(server, [
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": ["name": tool, "arguments": [:]],
+            ])
+            let result = try #require(reply["result"] as? [String: Any])
+            let text = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined() ?? ""
+            return (result["isError"] as? Bool == true, text)
+        }
+
+        let fromWork = try call("items")
+        #expect(!fromWork.isError)
+        #expect(fromWork.text.contains(workItem.id.rawValue))
+
+        // The person switches to their personal vault; the client keeps its token.
+        open.store = personal.store
+        for tool in ["items", "reactions", "sessions"] {
+            let fromPersonal = try call(tool)
+            #expect(fromPersonal.isError, "\(tool) answered from another store")
+            #expect(!fromPersonal.text.contains(personalItem.id.rawValue))
+            #expect(!fromPersonal.text.contains("Private journal entry"))
+        }
+        let resource = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 2, "method": "resources/read",
+            "params": ["uri": "ulb://reactions"],
+        ])
+        #expect(resource["error"] != nil)
+        #expect(provider.recentAuditEntries(limit: 1).first?.wasDenied == true)
+    }
+
     @Test func localhostMCPServerRejectsDNSRebindingBadOriginBadBearerAndServesAuthenticatedPack() throws {
         let temporary = try TemporaryStore()
         let like = Reaction.standard[0]
@@ -181,7 +250,10 @@ import Glibc
             reaction: like, method: .clipboard
         )
 
-        let pack = MCPContextPack(name: "eng", title: "Eng", allowedReactionIDs: [like.id])
+        let pack = MCPContextPack(
+            name: "eng", title: "Eng", allowedReactionIDs: [like.id],
+            storePath: temporary.store.rootDirectory.path(percentEncoded: false)
+        )
         let validToken = "ulb_mcp_test_secret_token_1234567890"
         let provider = StubContextPackProvider(
             isAvailable: true,
@@ -280,6 +352,29 @@ import Glibc
         return (statusLine, body)
     }
     #endif
+
+    @Test func serveMCPWillNotStartWithAPackMadeForAnotherStore() throws {
+        let work = try TemporaryStore()
+        let personal = try TemporaryStore()
+        let pack = MCPContextPack(
+            name: "assistant", title: "Assistant", allowedReactionIDs: [Reaction.standard[1].id],
+            storePath: work.store.rootDirectory.path(percentEncoded: false)
+        )
+        let personalDirectory = personal.store.rootDirectory
+        let errors = Pipe()
+        let status = StoreCommand.run(
+            arguments: ["like-button-host", "serve-mcp", "--pack", "assistant"],
+            capabilities: ProCapabilities(contextPacks: StubContextPackProvider(packs: [pack])),
+            storeDirectory: { (personalDirectory, false) },
+            input: Pipe().fileHandleForReading,
+            output: Pipe().fileHandleForWriting,
+            errorOutput: errors.fileHandleForWriting
+        )
+        try errors.fileHandleForWriting.close()
+        let message = String(decoding: try errors.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        #expect(status == 1)
+        #expect(message.contains("was made for the store at"))
+    }
 
     @Test func storeCommandServeMCPGatesPackAndHTTPBehindV2() throws {
         let temporary = try TemporaryStore()

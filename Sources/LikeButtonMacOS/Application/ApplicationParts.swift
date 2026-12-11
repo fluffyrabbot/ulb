@@ -80,7 +80,7 @@ final class ApplicationParts {
         )
         session = StoreSession(store: store, indexing: capabilities.indexing)
 
-        catalog = ReactionCatalog(session: session, settings: settings)
+        catalog = ReactionCatalog(session: session, settings: settings, contextPacks: capabilities.contextPacks)
         let folderSnapshot = StoreSnapshot(
             reactions: catalog.reactions + catalog.externalReactions,
             groups: catalog.groups,

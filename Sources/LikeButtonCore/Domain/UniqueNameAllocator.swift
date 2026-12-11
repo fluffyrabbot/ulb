@@ -51,9 +51,10 @@ package enum UniqueNameAllocator {
         throw StoreError.noFreeName(stem)
     }
 
-    /// The identifier a new reaction gets: a standard reaction's own for its title,
-    /// else one made from the title's letters and digits, numbered when taken. It is
-    /// in the composed Unicode form, so it is the same text on every platform.
+    /// The identifier a reaction is known by when its folder has no record, as one made in
+    /// Finder or the templates: a standard reaction's own for its title, else one made from
+    /// the title's letters and digits, numbered when taken. It is in the composed Unicode
+    /// form, so it is the same text on every platform.
     package static func reactionIdentifier(title: String, used: inout Set<ReactionID>) -> ReactionID {
         if let standard = Reaction.standard.first(where: { Reaction.isSameTitle($0.title, title) }),
            !used.contains(standard.id) {
@@ -76,6 +77,23 @@ package enum UniqueNameAllocator {
             candidate = ReactionID("\(slug)-\(number)")
             number += 1
         }
+        used.insert(candidate)
+        return candidate
+    }
+
+    /// The identifier of a reaction added in the application: its own, not made from its
+    /// title. A reaction is added under a placeholder title and named afterwards, so an
+    /// identifier made from the title would be given again to the next one added once this
+    /// one is removed, and with it whatever was allowed for this one, such as a Context
+    /// Pack's access.
+    package static func addedReactionIdentifier(used: inout Set<ReactionID>) -> ReactionID {
+        let letters = Array("abcdefghijkmnpqrstuvwxyz23456789")
+        var generator = SystemRandomNumberGenerator()
+        var candidate: ReactionID
+        repeat {
+            let suffix = String((0..<10).map { _ in letters[Int(generator.next(upperBound: UInt(letters.count)))] })
+            candidate = ReactionID("reaction-\(suffix)")
+        } while used.contains(candidate)
         used.insert(candidate)
         return candidate
     }

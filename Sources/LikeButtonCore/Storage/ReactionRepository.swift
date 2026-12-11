@@ -278,7 +278,7 @@ package struct ReactionRepository: Sendable {
             var used = Set(current.map(\.id))
             let trimmed = title.trimmingCharacters(in: .whitespaces)
             let reaction = Reaction(
-                id: UniqueNameAllocator.reactionIdentifier(title: trimmed, used: &used),
+                id: UniqueNameAllocator.addedReactionIdentifier(used: &used),
                 emoji: emoji,
                 title: trimmed,
                 icon: icon

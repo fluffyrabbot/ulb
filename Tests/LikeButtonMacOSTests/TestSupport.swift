@@ -117,7 +117,10 @@ extension ReactionCatalog {
     /// from their folders, and no counts arrive until a history is opened with it, which
     /// opens the catalog on the history's session and starts that.
     convenience init(store: ItemStore, settings: HostSettingsStore) {
-        self.init(session: StoreSession(store: store, indexing: NoOpStoreIndexer()), settings: settings)
+        self.init(
+            session: StoreSession(store: store, indexing: NoOpStoreIndexer()), settings: settings,
+            contextPacks: NoOpContextPackProvider()
+        )
     }
 }
 

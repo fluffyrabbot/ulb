@@ -49,7 +49,7 @@ SwiftPM declares macOS 14 and iOS 17. Linux and Windows build `LikeButtonCore`, 
 
 The store is a folder of ordinary files that the person owns, reads in Finder and can copy anywhere. Nothing else holds a saved item, so nothing else can lose one.
 
-- Every saved item is one file or folder inside a reaction's folder. A reaction is a folder; its stable `ReactionID` is in the folder's `.reaction.json`, so renaming the folder keeps the reaction.
+- Every saved item is one file or folder inside a reaction's folder. A reaction is a folder; its stable `ReactionID` is in the folder's `.reaction.json`, so renaming the folder keeps the reaction. A reaction added in the application gets an identifier of its own, not one made from its placeholder title, so no reaction added later is given a removed one's identifier and what was allowed for it. A folder without a record, as one made in Finder, is known by an identifier made from its title.
 - The caches and the queue of media still to download live outside the store, in the system's cache directory: `StoreCatalogCache`, the persisted segments of `SnapshotEntryCache`, the private build's `enrichment.sqlite`, and `PendingMediaQueue`. The caches are rebuilt from the files, and an item whose media is queued is already saved, so deleting any of them loses no saved item.
 - A name beginning with `.` is never an item, on any platform. The store's own files all begin with one:
 
@@ -157,9 +157,10 @@ An MCP client is a program acting for the person, and what it reads may include 
 
 - `serve-mcp` (`ModelContextServer`) offers five read-only tools (`reactions`, `sessions`, `items`, `item`, `related`), `ulb://` resources and prompts. Lines are read in bounded chunks with a 10 MB limit.
 - An item is found among the store's enumerated items by its `ItemID`, never by joining a path. Cloud files are never opened (decision 5).
-- Text from the web is wrapped in untrusted-content markers, and markers forged inside it are neutralized.
+- Text from the web is wrapped in untrusted-content markers, and markers forged inside it are neutralized, however their words are spaced or broken by invisible characters.
 - With a context pack, only the reactions the pack allows are visible, an item outside it is answered as if it did not exist, and secrets are redacted (`MCPSecretRedactor`).
-- The private build's HTTP server (`LocalhostMCPServer`) listens on `127.0.0.1` only, refuses foreign `Host` and `Origin` headers, and requires a bearer token bound to one pack, compared in constant time.
+- A context pack names the store it was made for, and is refused while another store is open: every store has reactions of the same identifiers, and switching vaults changes the store the warm server reads. Pack names are unique across stores, because a client token names its pack. Removing a reaction in the application takes it out of its store's packs.
+- The localhost HTTP server (`LocalhostMCPServer`), which the application runs while a license allows context packs and `serve-mcp --http` runs on its own, listens on `127.0.0.1` only, refuses foreign `Host` and `Origin` headers, and requires a bearer token bound to one pack, compared in constant time.
 
 ### 13. The History window reads through one session and one query path
 

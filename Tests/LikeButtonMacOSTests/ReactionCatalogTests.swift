@@ -27,6 +27,41 @@ import LikeButtonHost
 /// The reactions as the application shows and edits them.
 @MainActor
 @Suite struct ReactionCatalogTests {
+    /// Context Packs kept in memory, with every list saved.
+    private final class RecordingContextPacks: ContextPackProviding, @unchecked Sendable {
+        let isAvailable = true
+        private(set) var packs: [MCPContextPack]
+        private(set) var saves = 0
+        init(_ packs: [MCPContextPack]) { self.packs = packs }
+        func contextPacks() -> [MCPContextPack] { packs }
+        func saveContextPacks(_ packs: [MCPContextPack]) throws {
+            self.packs = packs
+            saves += 1
+        }
+    }
+
+    @Test func aRemovedReactionLeavesThisStoresContextPacksAndNoOthers() throws {
+        let temporary = try TemporaryStore()
+        let packs = RecordingContextPacks([
+            MCPContextPack(
+                name: "assistant", title: "Assistant", allowedReactionIDs: ["heart", "star"],
+                storePath: temporary.store.rootDirectory.path(percentEncoded: false)
+            ),
+            MCPContextPack(name: "elsewhere", title: "Elsewhere", allowedReactionIDs: ["heart"], storePath: "/another/store"),
+        ])
+        let catalog = ReactionCatalog(
+            session: StoreSession(store: temporary.store, indexing: NoOpStoreIndexer()), settings: temporary.settings,
+            contextPacks: packs
+        )
+        catalog.remove(try #require(catalog.reaction("heart")))
+        #expect(catalog.lastProblem == nil)
+        #expect(packs.packs.map(\.allowedReactionIDs) == [["star"], ["heart"]])
+
+        // Removing a reaction no pack shares changes nothing.
+        catalog.remove(try #require(catalog.reaction("bookmark")))
+        #expect(packs.saves == 1)
+    }
+
     @Test func theStyleIsAPreferenceAndDecidesEachFace() throws {
         let temporary = try TemporaryStore()
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)

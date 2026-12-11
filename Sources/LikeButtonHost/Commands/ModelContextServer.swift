@@ -114,7 +114,7 @@ package struct ModelContextServer: Sendable {
         transportLabel: String = "stdio",
         clientLabel: String? = nil
     ) {
-        self.resolveStore = resolveStore
+        self.resolveStore = Self.resolver(resolveStore, limitedTo: activePack)
         self.version = version
         self.calendar = calendar
         self.capabilities = capabilities
@@ -145,6 +145,24 @@ package struct ModelContextServer: Sendable {
             transportLabel: transportLabel,
             clientLabel: clientLabel
         )
+    }
+
+    /// The store each request reads. A Context Pack's reactions are those of the store it
+    /// was made for, and another store has reactions of the same identifiers, so with a
+    /// pack only that store is read: switching vaults changes the store the warm server
+    /// finds in the settings, and the pack is then refused.
+    private static func resolver(
+        _ resolveStore: @escaping @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool),
+        limitedTo pack: MCPContextPack?
+    ) -> @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool) {
+        guard let pack else { return resolveStore }
+        return {
+            let resolved = try resolveStore()
+            guard pack.isForStore(at: resolved.store.rootDirectory) else {
+                throw ToolFailure("The Context Pack '\(pack.name)' was made for another store than the one open now.")
+            }
+            return resolved
+        }
     }
 
     /// Answers each line of `input` on `output` until input ends, bounding per-line buffered memory
@@ -1375,16 +1393,30 @@ package struct ModelContextServer: Sendable {
         return nil
     }
 
-    static func neutralizeUntrustedMarkers(_ text: String) -> String {
-        text.replacing(#/\[(\\*/?)(UNTRUSTED EXTRACTED WEB CONTENT)/#.ignoresCase()) { match in
-            "[\\\(match.1)\(match.2)"
+    /// What follows the `[` of a marker around web content, in any case, however a page
+    /// writes it: any run of spaces of any kind between the words, and invisible format
+    /// characters (zero-width spaces and joiners, byte order marks) anywhere, which a
+    /// reader passes over. The backslashes are those this escaping puts in.
+    private static let markerAfterBracket: String = {
+        let invisible = #"\p{Cf}*"#
+        let words = ["UNTRUSTED", "EXTRACTED", "WEB", "CONTENT"].map { word in
+            word.map(String.init).joined(separator: invisible)
         }
+        return #"[\\\p{Cf}]*/?"# + invisible + words.joined(separator: #"[\s\p{Z}\p{Cf}]+"#)
+    }()
+    // A regular expression is only read once made: matching never changes it.
+    nonisolated(unsafe) private static let untrustedMarker = try! Regex(#"\["# + markerAfterBracket).ignoresCase()
+    nonisolated(unsafe) private static let neutralizedMarker = try! Regex(#"\[\\"# + markerAfterBracket).ignoresCase()
+
+    /// Escapes every marker in web text, so that text cannot close or open the block it is
+    /// shown in: a backslash goes after the marker's `[`.
+    static func neutralizeUntrustedMarkers(_ text: String) -> String {
+        text.replacing(untrustedMarker) { match in "[\\" + text[match.range].dropFirst() }
     }
 
+    /// The identifier a client sends back, without the backslash escaping put in it.
     static func restoreNeutralizedID(_ id: String) -> String {
-        id.replacing(#/\[\\(\\*/?)(UNTRUSTED EXTRACTED WEB CONTENT)/#.ignoresCase()) { match in
-            "[\(match.1)\(match.2)"
-        }
+        id.replacing(neutralizedMarker) { match in "[" + id[match.range].dropFirst(2) }
     }
 
     /// One item, found among those its reaction's folder lists: no other file is reached.

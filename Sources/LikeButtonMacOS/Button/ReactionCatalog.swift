@@ -18,6 +18,8 @@ final class ReactionCatalog {
     private(set) var session: StoreSession
     var store: ItemStore { session.store }
     @ObservationIgnored let settings: HostSettingsStore
+    /// The Context Packs, which allow a store's reactions by identifier.
+    @ObservationIgnored let contextPacks: any ContextPackProviding
     /// The reactions of the button, in its order.
     private(set) var reactions: [Reaction] = []
     /// The reactions that hold the record of an external reaction, such as a like given
@@ -45,9 +47,10 @@ final class ReactionCatalog {
 
     /// - Parameter session: the reading of the store the catalog is open on; the counts
     ///   arrive once its owner starts it.
-    init(session: StoreSession, settings: HostSettingsStore) {
+    init(session: StoreSession, settings: HostSettingsStore, contextPacks: any ContextPackProviding) {
         self.session = session
         self.settings = settings
+        self.contextPacks = contextPacks
         symbolStyle = settings.read().symbolStyle
         let read = session.store.reactions()
         reactions = read.filter { !$0.isExternal }
@@ -178,19 +181,13 @@ final class ReactionCatalog {
     /// that changed, or nil if it could not be done.
     @discardableResult
     func apply(_ set: ReactionSet) -> ReactionSetChange? {
-        edit {
+        let change = edit {
             let change = try store.apply(set)
-            if !change.removed.isEmpty {
-                let directory = store.rootDirectory
-                settings.mutateLoggingFailure { hostSettings in
-                    for reaction in change.removed {
-                        hostSettings.clearWebhookBinding(for: reaction.id, in: directory)
-                    }
-                }
-            }
             if !change.isEmpty { countsLoaded = false }
             return change
         }
+        if let change, !change.removed.isEmpty { forget(change.removed.map(\.id)) }
+        return change
     }
 
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
@@ -249,11 +246,33 @@ final class ReactionCatalog {
 
     /// Moves a reaction's folder to the Trash, first moving its items to `destination` if given.
     func remove(_ reaction: Reaction, movingItemsTo destination: Reaction? = nil) {
-        edit {
+        let removed: Void? = edit {
             try store.removeReaction(reaction.id, movingItemsTo: destination?.id)
             countsLoaded = false
-            let directory = store.rootDirectory
-            settings.mutateLoggingFailure { $0.clearWebhookBinding(for: reaction.id, in: directory) }
+        }
+        if removed != nil { forget([reaction.id]) }
+    }
+
+    /// Lets go of what is kept about removed reactions outside their folders: their webhook
+    /// bindings, and their places in the store's Context Packs, so that no reaction made
+    /// later with one of their identifiers is shared by a pack.
+    private func forget(_ removed: [ReactionID]) {
+        let directory = store.rootDirectory
+        settings.mutateLoggingFailure { hostSettings in
+            for identifier in removed { hostSettings.clearWebhookBinding(for: identifier, in: directory) }
+        }
+        let packs = contextPacks.contextPacks()
+        let kept = packs.map { pack in
+            guard pack.isForStore(at: directory) else { return pack }
+            var pack = pack
+            pack.allowedReactionIDs.removeAll { removed.contains($0) }
+            return pack
+        }
+        guard kept != packs else { return }
+        do {
+            try contextPacks.saveContextPacks(kept)
+        } catch {
+            lastProblem = "The reaction was removed, but the Context Packs that shared it could not be changed: \(error.localizedDescription)"
         }
     }
 }

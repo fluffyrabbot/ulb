@@ -82,7 +82,6 @@ import Testing
     @Test func anAddedReactionIsAFolderPlacedLast() throws {
         let temporary = try TemporaryStore()
         let added = try temporary.store.addReaction(emoji: "🎵", title: " Music ", icon: icon)
-        #expect(added.id == "music")
         #expect(added.folderName == "🎵 Music")
         #expect(temporary.store.reactions().last == added)
         // A reaction without an emoji is named by its title alone.
@@ -184,12 +183,25 @@ import Testing
         #expect(!ItemStore.isOrderedBefore("Love", "Love"))
     }
 
-    @Test func aNewReactionsIdentifierIsInTheComposedForm() throws {
+    @Test func anAddedReactionsIdentifierIsNeverGivenToALaterOne() throws {
+        let temporary = try TemporaryStore()
+        // Every reaction is added under a placeholder title and named afterwards.
+        var notes = try temporary.store.addReaction(emoji: "🙂", title: "New Reaction", icon: icon)
+        notes.title = "Work notes"
+        try temporary.store.updateReaction(notes)
+        try temporary.store.removeReaction(notes.id)
+        let next = try temporary.store.addReaction(emoji: "🙂", title: "New Reaction", icon: icon)
+        #expect(next.id != notes.id)
+    }
+
+    @Test func aNewReactionsNameAndAnIdentifierMadeFromATitleAreInTheComposedForm() throws {
         let temporary = try TemporaryStore()
         try temporary.store.removeReaction("bookmark")
         let added = try temporary.store.addReaction(emoji: nil, title: "Cafe\u{301}", icon: icon)
-        #expect(Array(added.id.rawValue.unicodeScalars) == Array("caf\u{E9}".unicodeScalars))
         #expect(Array(added.folderName.unicodeScalars) == Array("Caf\u{E9}".unicodeScalars))
+        var used = Set<ReactionID>()
+        let made = UniqueNameAllocator.reactionIdentifier(title: "Cafe\u{301}", used: &used)
+        #expect(Array(made.rawValue.unicodeScalars) == Array("caf\u{E9}".unicodeScalars))
     }
 
     @Test func aReactionsRecordIsAHiddenFileOfItsFolder() throws {

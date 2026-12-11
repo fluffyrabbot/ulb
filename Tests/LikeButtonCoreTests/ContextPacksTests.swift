@@ -70,7 +70,8 @@ import Testing
         )
 
         // Empty allowedReactionIDs denies EVERYTHING by default!
-        let emptyPack = MCPContextPack(name: "Empty", title: "Empty")
+        let storePath = temporary.store.rootDirectory.path(percentEncoded: false)
+        let emptyPack = MCPContextPack(name: "Empty", title: "Empty", storePath: storePath)
         #expect(!emptyPack.allows(allowedGithub))
         #expect(!emptyPack.allows(otherReaction))
 
@@ -81,7 +82,8 @@ import Testing
             allowedReactionIDs: [like.id],
             allowedSites: ["github.com"],
             excludeDiscordDirectMessages: true,
-            excludeReceiptsAndOrders: true
+            excludeReceiptsAndOrders: true,
+            storePath: storePath
         )
         #expect(engPack.name == "engineering-notes")
         #expect(engPack.allows(allowedGithub))
@@ -89,6 +91,15 @@ import Testing
         #expect(!engPack.allows(otherSite))
         #expect(!engPack.allows(discordDM))
         #expect(!engPack.allows(receipt))
+    }
+
+    @Test func aPackIsForTheStoreItWasMadeForAlone() {
+        let pack = MCPContextPack(name: "assistant", title: "Assistant", storePath: "/Users/someone/Work Store")
+        #expect(pack.isForStore(at: URL(fileURLWithPath: "/Users/someone/Work Store", isDirectory: true)))
+        #expect(pack.isForStore(at: URL(fileURLWithPath: "/Users/someone/Other/../Work Store/", isDirectory: true)))
+        #expect(!pack.isForStore(at: URL(fileURLWithPath: "/Users/someone/Personal Store", isDirectory: true)))
+        let unbound = MCPContextPack(name: "assistant", title: "Assistant", storePath: " ")
+        #expect(!unbound.isForStore(at: URL(fileURLWithPath: "/", isDirectory: true)))
     }
 
     @Test func localLLMEndpointValidatorEnforcesLoopbackOnlyByDefaultAndBlocksCredentials() throws {

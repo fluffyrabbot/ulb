@@ -218,7 +218,7 @@ import LikeButtonCore
     @Test func whatHoldsItemsOrIsThePersonsOwnStaysAndTakesItsRoom() async throws {
         let fixture = try await Fixture()
         try fixture.keepSomething(in: "star")
-        try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        let zebra = try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray)).id
         await fixture.read()
         let picker = ReactionPicker(catalog: fixture.catalog)
 
@@ -226,13 +226,13 @@ import LikeButtonCore
         #expect(!picker.storeIsUntouched)
         #expect(picker.stage == .entries)
         #expect(picker.chosen.map(\.id) == ["thumbs-up", "heart", "star", "bookmark", "laugh"])
-        #expect(picker.cells.map(\.reaction.id) == ["thumbs-up", "heart", "star", "bookmark", "laugh", "zebra"])
+        #expect(picker.cells.map(\.reaction.id) == ["thumbs-up", "heart", "star", "bookmark", "laugh", zebra])
         #expect(picker.cells.last?.entry == nil)
         #expect(picker.summary == "The button already has these reactions.")
 
         // Favorite holds an item: taken off, it stays all the same, after the chosen.
         picker.toggle(try entry("star"))
-        #expect(picker.cells.map(\.reaction.id) == ["thumbs-up", "heart", "bookmark", "laugh", "star", "zebra"])
+        #expect(picker.cells.map(\.reaction.id) == ["thumbs-up", "heart", "bookmark", "laugh", "star", zebra])
         #expect(picker.cells.filter { $0.entry == nil }.map(\.reaction.title) == ["Favorite", "Zebra"])
         #expect(picker.summary == "Favorite and Zebra stay.")
         #expect(picker.remainingCount == 3)
@@ -244,7 +244,7 @@ import LikeButtonCore
         #expect(picker.summary == "Adds 3 reactions. Favorite and Zebra stay.")
 
         #expect(picker.apply())
-        #expect(fixture.store.reactions().map(\.id) == ["thumbs-up", "heart", "bookmark", "laugh", "meh", "dislike", "awful", "star", "zebra"])
+        #expect(fixture.store.reactions().map(\.id) == ["thumbs-up", "heart", "bookmark", "laugh", "meh", "dislike", "awful", "star", zebra])
         #expect(try fixture.store.items().map(\.id) == ["⭐️ Favorite/note.txt"])
     }
 
@@ -390,7 +390,7 @@ import LikeButtonCore
     @Test func whatOfASharedSetIsNotHereIsSaid() async throws {
         let fixture = try await Fixture()
         try fixture.keepSomething(in: "star")
-        try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        let zebra = try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray)).id
         await fixture.read()
         let picker = ReactionPicker(catalog: fixture.catalog)
 
@@ -400,7 +400,7 @@ import LikeButtonCore
         let set = ReactionSet(entries: animals.set.entries, customCount: 2)
         #expect(picker.offer(set))
         #expect(picker.chosen == Array(animals.set.entries.prefix(7)))
-        #expect(picker.cells.map(\.reaction.id) == ["cat", "dog", "rabbit", "fox", "bear", "panda", "frog", "star", "zebra"])
+        #expect(picker.cells.map(\.reaction.id) == ["cat", "dog", "rabbit", "fox", "bear", "panda", "frog", "star", zebra])
         #expect(picker.prompt == "The Zookeeper, a button shared with you. Nothing changes until you use it. "
             + "2 of its reactions have no room on yours. 2 more were made by hand, and a link does not tell those.")
         #expect(picker.summary == "Adds 7 reactions. Removes 4 that hold nothing. Favorite and Zebra stay.")
@@ -410,7 +410,7 @@ import LikeButtonCore
             + "One of its reactions has no room on yours. One more was made by hand, and a link does not tell those.")
 
         #expect(picker.apply())
-        #expect(fixture.store.reactions().map(\.id) == ["cat", "dog", "rabbit", "fox", "bear", "panda", "frog", "star", "zebra"])
+        #expect(fixture.store.reactions().map(\.id) == ["cat", "dog", "rabbit", "fox", "bear", "panda", "frog", "star", zebra])
         #expect(try fixture.store.items().map(\.id) == ["⭐️ Favorite/note.txt"])
     }
 

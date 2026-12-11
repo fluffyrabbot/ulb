@@ -263,7 +263,7 @@ import LikeButtonCore
         }
         let initial = temporary.store.snapshot(preparing: false, digestingContent: true)
         let session = StoreSession(store: temporary.store, indexing: NoOpStoreIndexer())
-        let catalog = ReactionCatalog(session: session, settings: temporary.settings)
+        let catalog = ReactionCatalog(session: session, settings: temporary.settings, contextPacks: NoOpContextPackProvider())
         let history = History(session: session, catalog: catalog, snapshot: initial, features: ProFeatures(capabilities: .openSource))
         await history.waitUntilShown()
         // Only the readings the history asks for, counted as they are shown.
