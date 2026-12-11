@@ -67,8 +67,10 @@ public struct SearchIndex: Sendable {
         var indexByID: [ItemID: Int] = [:]
         indexByID.reserveCapacity(items.count)
 
-        var seenTrigrams: Set<UInt64> = []
-        seenTrigrams.reserveCapacity(128)
+        // Items arrive in ordinal order, so only the last posting can be a duplicate.
+        func append(_ ordinal: Int, to list: inout [Int]) {
+            if list.last != ordinal { list.append(ordinal) }
+        }
 
         for (index, item) in items.enumerated() {
             indexByID[item.id] = index
@@ -88,11 +90,8 @@ public struct SearchIndex: Sendable {
                 foldedByID[item.id] = folded
             }
 
-            seenTrigrams.removeAll(keepingCapacity: true)
             Self.forEachTrigram(inFoldedText: folded) { key in
-                if seenTrigrams.insert(key).inserted {
-                    postings[key, default: []].append(index)
-                }
+                append(index, to: &postings[key, default: []])
             }
 
             guard case .text(let preview) = item.payload,
@@ -110,7 +109,7 @@ public struct SearchIndex: Sendable {
 
             var bodyTrigrams: Set<UInt64> = []
             Self.forEachTrigram(inFoldedText: SearchTextFolding.fold(body.text)) { key in
-                if !seenTrigrams.contains(key) { bodyTrigrams.insert(key) }
+                if postings[key]?.last != index { bodyTrigrams.insert(key) }
             }
             guard bodyTrigrams.count <= bodyPostingBudget else {
                 oversized.append(index)
@@ -259,12 +258,12 @@ public struct SearchIndex: Sendable {
     private static func forEachTrigram(inFoldedText text: String, _ body: (UInt64) -> Void) {
         let isASCII = text.utf8.allSatisfy { $0 < 0x80 }
         if isASCII {
-            let bytes = Array(text.utf8)
-            guard bytes.count >= 3 else { return }
-            var b0 = UInt64(bytes[0])
-            var b1 = UInt64(bytes[1])
-            for index in 2..<bytes.count {
-                let b2 = UInt64(bytes[index])
+            var bytes = text.utf8.makeIterator()
+            guard let first = bytes.next(), let second = bytes.next() else { return }
+            var b0 = UInt64(first)
+            var b1 = UInt64(second)
+            while let byte = bytes.next() {
+                let b2 = UInt64(byte)
                 if b0 != 13 && b1 != 13 && b2 != 13 && b0 != 10 && b1 != 10 && b2 != 10 {
                     body((b0 << 42) | (b1 << 21) | b2)
                 }
