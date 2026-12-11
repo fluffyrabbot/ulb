@@ -758,14 +758,19 @@ package enum VerifiedPath {
         #else
         let descriptor = try openFile(url)
         defer { close(descriptor) }
+        var result = Data()
         #if canImport(Darwin)
         if localOnly {
             var info = stat()
             guard fstat(descriptor, &info) == 0 else { throw systemError }
             guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw LocalFileReadError.datalessCloudFile }
+            // Use the size only to avoid growing the buffer. The read loop still enforces
+            // the limit and detects a file that grew or shrank after the descriptor check.
+            if info.st_size > 0 {
+                result.reserveCapacity(min(count, Int(info.st_size), 64 * 1024 * 1024))
+            }
         }
         #endif
-        var result = Data()
         var buffer = [UInt8](repeating: 0, count: min(count, 16 * 1024))
         while result.count < count {
             let requested = min(count - result.count, buffer.count)
