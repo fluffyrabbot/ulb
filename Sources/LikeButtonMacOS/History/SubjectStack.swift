@@ -86,25 +86,31 @@ struct SubjectStack: Sendable, Equatable {
     static func cells(
         of items: [Item], subjectKey: (Item) -> SubjectKey
     ) -> (covers: [Item], stacksByCoverID: [Item.ID: SubjectStack]) {
-        var order: [SubjectKey] = []
-        var membersBySubject: [SubjectKey: [Item]] = [:]
-        membersBySubject.reserveCapacity(items.count)
-        for item in items {
-            let key = subjectKey(item)
-            if membersBySubject[key] == nil { order.append(key) }
-            membersBySubject[key, default: []].append(item)
+        var firstIndex: [SubjectKey: Int] = [:]
+        firstIndex.reserveCapacity(items.count)
+        var order: [Int] = []
+        order.reserveCapacity(items.count)
+        // Most subjects occur once. Allocate a member list only on the second occurrence.
+        var membersByFirstIndex: [Int: [Item]] = [:]
+        for index in items.indices {
+            let key = subjectKey(items[index])
+            if let first = firstIndex[key] {
+                membersByFirstIndex[first, default: [items[first]]].append(items[index])
+            } else {
+                firstIndex[key] = index
+                order.append(index)
+            }
         }
-        guard order.count < items.count else { return (items, [:]) }
+        guard !membersByFirstIndex.isEmpty else { return (items, [:]) }
         var covers: [Item] = []
         covers.reserveCapacity(order.count)
         var stacks: [Item.ID: SubjectStack] = [:]
-        for key in order {
-            let members = membersBySubject[key] ?? []
-            if let stack = SubjectStack(of: members) {
+        for first in order {
+            if let members = membersByFirstIndex[first], let stack = SubjectStack(of: members) {
                 covers.append(stack.cover)
                 stacks[stack.cover.id] = stack
             } else {
-                covers.append(contentsOf: members)
+                covers.append(items[first])
             }
         }
         return (covers, stacks)

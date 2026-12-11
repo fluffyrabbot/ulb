@@ -84,8 +84,16 @@ extension HistoryGrouping {
         }
         if let component = calendarComponent {
             var spans: [(start: Date, items: [Item])] = []
+            var interval: DateInterval?
             for item in items {
-                let start = calendar.dateInterval(of: component, for: item.captureDate)?.start ?? calendar.startOfDay(for: item.captureDate)
+                let date = item.captureDate
+                // A calendar boundary belongs to the next span, even though DateInterval includes its end.
+                if let interval, date >= interval.start, date < interval.end {
+                    spans[spans.count - 1].items.append(item)
+                    continue
+                }
+                interval = calendar.dateInterval(of: component, for: date)
+                let start = interval?.start ?? calendar.startOfDay(for: date)
                 if let last = spans.indices.last, spans[last].start == start {
                     spans[last].items.append(item)
                 } else {

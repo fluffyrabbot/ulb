@@ -10,32 +10,27 @@ public enum SessionClustering: Sendable {
 
     /// Computes the saving session interval for each item in `items`.
     public static func sessions(of items: [Item]) -> [Item.ID: DateInterval] {
-        let isDescending = zip(items, items.dropFirst()).allSatisfy { $0.captureDate >= $1.captureDate }
+        let isDescending = items.indices.dropFirst().allSatisfy { items[$0 - 1].captureDate >= items[$0].captureDate }
         return sessions(ofSortedNewestFirst: isDescending ? items : items.sorted(by: { $0.captureDate > $1.captureDate }))
     }
 
     /// Computes the saving session interval for each item when `items` is already sorted newest first.
     public static func sessions(ofSortedNewestFirst items: [Item]) -> [Item.ID: DateInterval] {
         var sessions: [Item.ID: DateInterval] = [:]
-        var sitting: [Item] = []
-        func close() {
-            guard let newest = sitting.first, let oldest = sitting.last else { return }
-            let session = DateInterval(start: oldest.captureDate, end: newest.captureDate)
-            for item in sitting { sessions[item.id] = session }
-            sitting = []
-        }
-        for item in items {
-            if item.provenance.method == .archiveImport {
-                close()
-                sessions[item.id] = DateInterval(start: item.captureDate, duration: 0)
-                continue
+        sessions.reserveCapacity(items.count)
+        var start = items.startIndex
+        while start < items.endIndex {
+            var end = start + 1
+            if items[start].provenance.method != .archiveImport {
+                while end < items.endIndex, items[end].provenance.method != .archiveImport,
+                      items[end - 1].captureDate.timeIntervalSince(items[end].captureDate) <= sessionPause {
+                    end += 1
+                }
             }
-            if let previous = sitting.last, previous.captureDate.timeIntervalSince(item.captureDate) > sessionPause {
-                close()
-            }
-            sitting.append(item)
+            let session = DateInterval(start: items[end - 1].captureDate, end: items[start].captureDate)
+            for index in start..<end { sessions[items[index].id] = session }
+            start = end
         }
-        close()
         return sessions
     }
 }
