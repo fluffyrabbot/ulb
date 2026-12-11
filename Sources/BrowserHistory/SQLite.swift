@@ -3,6 +3,13 @@
 import Foundation
 import SQLite3
 
+// Foundation can change /private/var to /var when a directory first appears.
+// Normalize only Darwin's system aliases so cache keys remain stable and SQLite
+// can use NOFOLLOW for every user-controlled path component.
+func physicalPath(_ path: String) -> String {
+    path.hasPrefix("/var/") || path.hasPrefix("/tmp/") || path.hasPrefix("/etc/") ? "/private" + path : path
+}
+
 /// A connection and its statements stay inside a single synchronous archive operation.
 final class Database {
     let handle: OpaquePointer
@@ -10,10 +17,7 @@ final class Database {
     init(path: String = ":memory:") throws {
         var database: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOFOLLOW
-        // Foundation preserves the system /var and /tmp aliases even after
-        // resolvingSymlinksInPath. Keep NOFOLLOW on all user-controlled components.
-        let location = path.hasPrefix("/var/") || path.hasPrefix("/tmp/") ? "/private" + path : path
-        guard sqlite3_open_v2(location, &database, flags, nil) == SQLITE_OK, let database else {
+        guard sqlite3_open_v2(physicalPath(path), &database, flags, nil) == SQLITE_OK, let database else {
             sqlite3_close(database)
             throw HistoryError.database("Could not open the history database.")
         }

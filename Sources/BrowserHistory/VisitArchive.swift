@@ -19,7 +19,7 @@ public struct VisitArchive: Sendable {
 
     init(directory: URL, cache: URL) {
         self.directory = directory.standardizedFileURL
-        let key = ContentDigest(of: Data(self.directory.nativePath.utf8))
+        let key = ContentDigest(of: Data(physicalPath(self.directory.path).utf8))
         indexFile = cache.appending(path: "v1-\(key).sqlite")
     }
 

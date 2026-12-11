@@ -27,6 +27,18 @@ struct HistoryFixture {
 }
 
 @Suite struct VisitArchiveTests {
+    @Test func oneCacheBeforeAndAfterFolderCreation() throws {
+        let fixture = HistoryFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let path = fixture.root.path.replacingOccurrences(of: "/var/", with: "/private/var/", options: .anchored) + "/history"
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        let first = VisitArchive(directory: directory, cache: fixture.root)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let reopened = VisitArchive(directory: directory, cache: fixture.root)
+        #expect(first.indexFile == reopened.indexFile)
+        #expect(first.indexFile == VisitArchive(directory: fixture.archive.directory, cache: fixture.root).indexFile)
+    }
+
     @Test func familiesAndExactTimes() throws {
         let fixture = HistoryFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
