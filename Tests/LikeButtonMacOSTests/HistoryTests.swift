@@ -814,7 +814,7 @@ import LikeButtonCore
         await history.commands(at: .toolbar)[0].perform(history)
         #expect(history.activeSheet != nil)
         license.setStatus(.unlicensed)
-        for _ in 0..<50 where history.licenseStatus != .unlicensed { await Task.yield() }
+        for _ in 0..<50 where history.features.licenseStatus != .unlicensed { await Task.yield() }
         #expect(history.commands(at: .toolbar).isEmpty)
         #expect(history.commands(at: .reviewMenu).isEmpty)
         #expect(history.command(forKeyEquivalent: "k") == nil)
@@ -1040,7 +1040,7 @@ import LikeButtonCore
 
         // Live license activation hides the footer note immediately.
         unlicensed.setStatus(.licensed(edition: "Pro", email: "pro@example.com"))
-        #expect(history.licenseStatus == .licensed(edition: "Pro", email: "pro@example.com"))
+        #expect(history.features.licenseStatus == .licensed(edition: "Pro", email: "pro@example.com"))
         #expect(!HistoryContent(history: history).showsUnlicensedSearchNote)
         let emptyAfterActivation = try await renderContent(history)
         #expect(differingPixels(emptyAfterActivation, emptyLicensed) == 0)
@@ -1246,7 +1246,7 @@ import LikeButtonCore
 
             // License activation bumps enrichmentGeneration too.
             license.setStatus(.licensed(edition: "Pro", email: "user@example.com"))
-            #expect(activeHistory.licenseStatus == .licensed(edition: "Pro", email: "user@example.com"))
+            #expect(activeHistory.features.licenseStatus == .licensed(edition: "Pro", email: "user@example.com"))
             #expect(activeHistory.enrichmentGeneration == 2)
 
             // Link indexed count change also bumps enrichmentGeneration.

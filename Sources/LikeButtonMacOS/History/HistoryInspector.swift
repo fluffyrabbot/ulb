@@ -110,20 +110,20 @@ struct ItemInspectorView: View {
                                 nearDuplicatesSection(for: item, count: nearDuplicateCount)
                             }
                             metadataSection(for: item)
-                            if isCurrentItemLoaded, history.isEntityExtractionAvailable, item.isProduct {
+                            if isCurrentItemLoaded, history.features.isEntityExtractionAvailable, item.isProduct {
                                 productPriceHistorySection(for: item, priceHistory: priceHistory)
                             }
-                            if isCurrentItemLoaded, history.isEntityExtractionAvailable,
+                            if isCurrentItemLoaded, history.features.isEntityExtractionAvailable,
                                let bibliography = entitySummary.bibliography
                             {
                                 pdfBibliographySection(bibliography)
                             }
-                            if isCurrentItemLoaded, history.isEntityExtractionAvailable,
+                            if isCurrentItemLoaded, history.features.isEntityExtractionAvailable,
                                !entitySummary.entities.isEmpty
                             {
                                 extractedEntitiesSection(entitySummary.entities)
                             }
-                            if isCurrentItemLoaded, history.isVisualIntelligenceAvailable, let visualMetadata {
+                            if isCurrentItemLoaded, history.features.isVisualIntelligenceAvailable, let visualMetadata {
                                 visualDetailsSection(visualMetadata)
                             }
                             if isCurrentItemLoaded, let ocrText = enrichment.ocrText {
@@ -150,7 +150,7 @@ struct ItemInspectorView: View {
                                     cues: enrichment.transcriptCues
                                 )
                             }
-                            if history.isSemanticSearchAvailable {
+                            if history.features.isSemanticSearchAvailable {
                                 relatedItemsSection(isLoaded: isCurrentItemLoaded)
                                     .id(Self.relatedSectionID)
                             }
@@ -265,7 +265,7 @@ struct ItemInspectorView: View {
             HStack(spacing: 6) {
                 Button("Open") { HistoryActions.open([item], in: history) }
                 Button("Finder") { HistoryActions.showInFinder([item], in: history) }
-                if history.markdownExport.isAvailable,
+                if history.features.isMarkdownExportAvailable,
                    let reaction = history.reaction(of: item) {
                     Button("Markdown") {
                         let exporter = history.markdownExport
@@ -287,7 +287,7 @@ struct ItemInspectorView: View {
                 }
             }
             .controlSize(.small)
-            if case .link = item.payload, history.isLinkSnapshottingAvailable {
+            if case .link = item.payload, history.features.isLinkSnapshottingAvailable {
                 if let snapshot = history.offlineSnapshot(for: item) {
                     HStack(spacing: 6) {
                         Label("Offline copy saved", systemImage: "checkmark.circle.fill")

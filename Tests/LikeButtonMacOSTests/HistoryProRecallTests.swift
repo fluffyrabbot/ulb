@@ -776,7 +776,7 @@ import Testing
         )
         await history.waitUntilShown()
 
-        #expect(history.isVisualIntelligenceAvailable)
+        #expect(history.features.isVisualIntelligenceAvailable)
         #expect(history.visibleItems.count == 2)
 
         // Color + aspect filtering narrows History cleanly.
@@ -822,7 +822,7 @@ import Testing
             semantic: StubSemantic(isAvailable: true, isVisualIntelligenceAvailable: false, visualMetadataByID: visualMeta)
         )
         await historyV1.waitUntilShown()
-        #expect(!historyV1.isVisualIntelligenceAvailable)
+        #expect(!historyV1.features.isVisualIntelligenceAvailable)
         #expect(await historyV1.loadVisualMetadata(for: blueLandscape.id) == nil)
         #expect((await historyV1.loadAvailableSceneLabels(limit: 10)).isEmpty)
     }
@@ -882,7 +882,7 @@ import Testing
             enrichment: enrichment
         )
         await history.waitUntilShown()
-        #expect(history.isMediaTranscriptionAvailable)
+        #expect(history.features.isMediaTranscriptionAvailable)
 
         // Searching a transcript term surfaces the Transcript badge and snippet.
         history.searchText = "zero-copy"
@@ -1057,7 +1057,7 @@ import Testing
             entities: provider
         )
         await history.waitUntilShown()
-        #expect(history.isEntityExtractionAvailable)
+        #expect(history.features.isEntityExtractionAvailable)
         #expect(history.allProductItems.count == 2)
 
         // Entity filter narrows visible items and toggles cleanly.
@@ -1135,7 +1135,7 @@ import Testing
             entities: StubEntityProvider(isAvailable: false)
         )
         await lockedHistory.waitUntilShown()
-        #expect(!lockedHistory.isEntityExtractionAvailable)
+        #expect(!lockedHistory.features.isEntityExtractionAvailable)
         #expect(await lockedHistory.loadEntitySummary(for: paperItem.id).isEmpty)
         #expect(await lockedHistory.loadPriceHistory(for: productUSD) == nil)
         await #expect(throws: ProCapabilityError.unconfigured) {

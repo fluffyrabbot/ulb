@@ -281,7 +281,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         guard let group = SafariBridgeLocation.appGroupIdentifier(in: .main),
               let socketURL = SafariBridgeLocation.socketURL(forAppGroup: group, createContainerDirectory: true)
         else { return }
-        let bridge = SafariWebExtensionBridge(settingsFile: parts.settings.file, backlogRescue: parts.capabilities.backlogRescue)
+        let bridge = SafariWebExtensionBridge(settingsFile: parts.settings.file, backlogRescue: parts.features.capabilities.backlogRescue)
         let server = SafariBridgeServer(socketURL: socketURL, bridge: bridge)
         do {
             try server.start()

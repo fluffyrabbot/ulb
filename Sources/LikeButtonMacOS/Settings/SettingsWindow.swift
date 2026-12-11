@@ -83,7 +83,7 @@ final class SettingsWindow: NSWindow {
         rates: ReactionRateModel? = nil,
         loginItemController: LoginItemController? = nil,
         updateController: UpdateController? = nil,
-        license: any LicenseProviding = NoOpLicenseProvider(),
+        features: ProFeatures = ProFeatures(capabilities: .openSource),
         archiveController: ArchiveSettingsController? = nil,
         discordWebhooks: DiscordWebhookController? = nil,
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
@@ -91,11 +91,6 @@ final class SettingsWindow: NSWindow {
         desktop: Desktop = .live,
         chooseReactions: @escaping () -> Void = {},
         showGettingStarted: (() -> Void)? = nil,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        semantic: any SemanticScoring = NoOpSemanticScorer(),
-        indexing: any StoreIndexing = NoOpStoreIndexer(),
-        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
-        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         unregisterFromBrowsers: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
@@ -114,12 +109,7 @@ final class SettingsWindow: NSWindow {
         let archiveController = archiveController ?? ArchiveSettingsController(
             storeProvider: { catalog.store },
             settings: settings,
-            enrichment: enrichment,
-            semantic: semantic,
-            indexing: indexing,
-            markdownExport: markdownExport,
-            backlogRescue: backlogRescue,
-            license: license
+            features: features
         )
         let discordWebhooks = discordWebhooks ?? DiscordWebhookController(settings: settings)
         self.loginItemController = loginItemController
@@ -149,8 +139,7 @@ final class SettingsWindow: NSWindow {
                         storeLocation: storeLocation,
                         loginItem: loginItemController,
                         updates: updateController,
-                        license: license,
-                        indexing: indexing,
+                        features: features,
                         isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                         showGettingStarted: showGettingStarted
                     ),
@@ -174,10 +163,7 @@ final class SettingsWindow: NSWindow {
                 controller = hosting(RatesSettingsView(recording: recordingController, rates: rates), as: pane)
             case .archive:
                 controller = hosting(
-                    ArchiveSettingsView(
-                        controller: archiveController,
-                        license: archiveController.license.isConfigured ? nil : license
-                    ),
+                    ArchiveSettingsView(controller: archiveController),
                     as: pane
                 )
             }

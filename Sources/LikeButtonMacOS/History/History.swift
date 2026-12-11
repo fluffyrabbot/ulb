@@ -168,7 +168,6 @@ final class History {
     var columnCount = 1
 
     private struct LifecycleState: Sendable {
-        var licenseObserverToken: UUID?
         var indexingObserverToken: UUID?
         var initialIndexTask: Task<Void, Never>?
     }
@@ -236,14 +235,14 @@ final class History {
     var catalog: ReactionCatalog { contents.catalog }
     let thumbnails = ThumbnailLoader()
     @ObservationIgnored let desktop: Desktop
-    @ObservationIgnored let enrichment: any EnrichmentReading
-    @ObservationIgnored private let semantic: any SemanticScoring
-    @ObservationIgnored let license: any LicenseProviding
+    /// What the paid capabilities offer now; the window asks it, never the license.
+    let features: ProFeatures
     @ObservationIgnored let indexing: any StoreIndexing
-    @ObservationIgnored let markdownExport: any MarkdownExporting
-    @ObservationIgnored let linkSnapshotting: any LinkSnapshotting
-    @ObservationIgnored let smartSearches: any SmartSearchProviding
-    @ObservationIgnored let entities: any EntityProviding
+    var enrichment: any EnrichmentReading { features.capabilities.enrichment }
+    private var semantic: any SemanticScoring { features.capabilities.semantic }
+    var markdownExport: any MarkdownExporting { features.capabilities.markdownExport }
+    var linkSnapshotting: any LinkSnapshotting { features.capabilities.linkSnapshotting }
+    private var entities: any EntityProviding { features.capabilities.entities }
     /// What a private build adds to the window.
     @ObservationIgnored let additions: HistoryWindowAdditions
     @ObservationIgnored let webhooks: DiscordWebhookController?
@@ -311,7 +310,6 @@ final class History {
     /// Item identifier queued to scroll into view after a programmatic reveal (e.g. clicking a related item).
     var revealedItemID: Item.ID?
     @ObservationIgnored private(set) var pendingRevealItemID: Item.ID?
-    private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     private(set) var enrichmentGeneration = 0
     /// Saved smart searches pinned to the History sidebar (stored in `settings.json`, never inside Finder folders).
@@ -341,14 +339,7 @@ final class History {
         settings: HostSettingsStore? = nil,
         snapshot: StoreSnapshot,
         desktop: Desktop = .live,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        semantic: any SemanticScoring = NoOpSemanticScorer(),
-        license: any LicenseProviding = NoOpLicenseProvider(),
-        indexing: any StoreIndexing = NoOpStoreIndexer(),
-        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
-        linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
-        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
-        entities: any EntityProviding = NoOpEntityProvider(),
+        features: ProFeatures,
         additions: HistoryWindowAdditions = .none,
         webhooks: DiscordWebhookController? = nil,
         calendar: Calendar = .current,
@@ -359,21 +350,17 @@ final class History {
         self.calendar = calendar
         self.currentDate = currentDate
         self.mutationWorker = HistoryMutationWorker(store: session.store)
-        self.queryWorker = HistoryQueryWorker(enrichment: enrichment, semantic: semantic, entities: entities)
+        let capabilities = features.capabilities
+        self.queryWorker = HistoryQueryWorker(
+            enrichment: capabilities.enrichment, semantic: capabilities.semantic, entities: capabilities.entities
+        )
         self.preferences = preferences
         self.settings = settings
         self.desktop = desktop
-        self.enrichment = enrichment
-        self.semantic = semantic
-        self.license = license
-        self.indexing = indexing
-        self.markdownExport = markdownExport
-        self.linkSnapshotting = linkSnapshotting
-        self.smartSearches = smartSearches
-        self.entities = entities
+        self.features = features
+        self.indexing = capabilities.indexing
         self.additions = additions
         self.webhooks = webhooks
-        self.licenseStatus = license.status
         self.savedSmartSearches = settings?.read().savedSmartSearches ?? []
         grouping = preferences?.historyGrouping ?? .day
         layout = preferences?.historyLayout ?? .grid
@@ -382,11 +369,7 @@ final class History {
         searchRanking = preferences?.historySearchRanking ?? .newestFirst
         apply(snapshot)
 
-        let licenseToken = license.addStatusObserver { [weak self] status in
-            Self.runOnMainActor {
-                self?.handleLicenseStatusChange(status)
-            }
-        }
+        features.observe { [weak self] in self?.followLicenseChange() }
         let indexingToken = indexing.addStatusObserver { [weak self] status in
             Self.runOnMainActor {
                 self?.handleIndexStatusChange(status)
@@ -399,7 +382,6 @@ final class History {
             self.handleIndexStatusChange(status)
         }
         lifecycle.withLock { state in
-            state.licenseObserverToken = licenseToken
             state.indexingObserverToken = indexingToken
             state.initialIndexTask = initialIndexTask
         }
@@ -412,9 +394,6 @@ final class History {
             return current
         }
         state.initialIndexTask?.cancel()
-        if let token = state.licenseObserverToken {
-            license.removeStatusObserver(token)
-        }
         if let token = state.indexingObserverToken {
             indexing.removeStatusObserver(token)
         }
@@ -430,17 +409,17 @@ final class History {
         }
     }
 
-    private func handleLicenseStatusChange(_ newStatus: LicenseStatus) {
-        guard newStatus != licenseStatus else { return }
-        licenseStatus = newStatus
-        if !isSmartSearchesAvailable {
+    /// Puts away what the license no longer allows, and works out again what the window
+    /// shows with what it allows now.
+    private func followLicenseChange() {
+        if !features.isSmartSearchesAvailable {
             if case .smartSearch = section { section = .all }
             if case .smartSearch = activeSheet { activeSheet = nil }
         }
-        if !isVisualIntelligenceAvailable && !visualFilter.isEmpty {
+        if !features.isVisualIntelligenceAvailable && !visualFilter.isEmpty {
             visualFilter = VisualFilter()
         }
-        if !isEntityExtractionAvailable {
+        if !features.isEntityExtractionAvailable {
             if !entityFilter.isEmpty { entityFilter = EntityFilter() }
             if case .productComparison = activeSheet { activeSheet = nil }
         }
@@ -452,7 +431,6 @@ final class History {
                 section = .all
             }
         }
-        onWarmMCPServerChanged?()
         enrichmentGeneration &+= 1
         refreshQuery()
     }
@@ -612,38 +590,14 @@ final class History {
     var visibleIndexByID: [Item.ID: Int] { queryOutput.indexByID }
     var hasVisibleProducts: Bool { queryOutput.hasProducts }
     var isOrderedByRelevance: Bool { queryOutput.isOrderedByRelevance }
-    var isSemanticSearchAvailable: Bool {
-        _ = licenseStatus
-        return semantic.isAvailable
-    }
-    var isVisualIntelligenceAvailable: Bool {
-        _ = licenseStatus
-        return semantic.isVisualIntelligenceAvailable
-    }
-    var isMediaTranscriptionAvailable: Bool {
-        _ = licenseStatus
-        return enrichment.isMediaTranscriptionAvailable
-    }
-    var isEntityExtractionAvailable: Bool {
-        _ = licenseStatus
-        return entities.isAvailable
-    }
     var hasActiveVisualFilter: Bool {
-        isVisualIntelligenceAvailable && !visualFilter.isEmpty
+        features.isVisualIntelligenceAvailable && !visualFilter.isEmpty
     }
     var hasActiveEntityFilter: Bool {
-        isEntityExtractionAvailable && !entityFilter.isEmpty
+        features.isEntityExtractionAvailable && !entityFilter.isEmpty
     }
     var allProductItems: [Item] {
         contents.index.items.filter(\.isProduct)
-    }
-    var isLinkSnapshottingAvailable: Bool {
-        _ = licenseStatus
-        return linkSnapshotting.isAvailable
-    }
-    var isSmartSearchesAvailable: Bool {
-        _ = licenseStatus
-        return smartSearches.isAvailable
     }
 
     /// Whether `item` is a durable offline Markdown link snapshot.
@@ -822,7 +776,7 @@ final class History {
         HistoryQuery.Input(
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
-            savedSmartSearches: isSmartSearchesAvailable ? savedSmartSearches : [],
+            savedSmartSearches: features.isSmartSearchesAvailable ? savedSmartSearches : [],
             rediscoverItemIDs: rediscoverEntries.map(\.itemID),
             section: section, searchText: searchText, visualFilter: hasActiveVisualFilter ? visualFilter : nil,
             entityFilter: hasActiveEntityFilter ? entityFilter : nil,
@@ -1179,7 +1133,7 @@ final class History {
 
     /// Looks up precomputed near duplicates that still belong to the current store.
     func nearDuplicateItemIDs(for itemID: ItemID, maximumDistance: Int = 6) -> [ItemID] {
-        guard semantic.isAvailable else { return [] }
+        guard features.isSemanticSearchAvailable else { return [] }
         let itemsByID = index.itemsByID
         guard itemsByID[itemID] != nil else { return [] }
         let clusters = semantic.nearDuplicateClusters(maximumDistance: maximumDistance)
@@ -1191,7 +1145,7 @@ final class History {
 
     /// Resolves related items off the main actor so SQLite/vector scoring never blocks UI updates.
     func loadRelatedItems(for itemID: ItemID, limit: Int = 12) async -> [ResolvedRelatedItem] {
-        guard semantic.isAvailable, limit > 0 else { return [] }
+        guard features.isSemanticSearchAvailable, limit > 0 else { return [] }
         let scorer = semantic
         let targetSession = sessionID
         let matches = await Task.detached(priority: .userInitiated) {
@@ -1257,7 +1211,7 @@ final class History {
 
     /// Loads derived visual metadata (dimensions, OKLab swatches, Vision scene labels) off the main actor.
     func loadVisualMetadata(for itemID: ItemID) async -> VisualMetadata? {
-        guard isVisualIntelligenceAvailable else { return nil }
+        guard features.isVisualIntelligenceAvailable else { return nil }
         let scorer = semantic
         let targetSession = sessionID
         let metadata = await Task.detached(priority: .userInitiated) {
@@ -1269,7 +1223,7 @@ final class History {
 
     /// Loads frequent Vision scene labels in the current store off the main actor.
     func loadAvailableSceneLabels(limit: Int = 24) async -> [(label: String, count: Int)] {
-        guard isVisualIntelligenceAvailable, limit > 0 else { return [] }
+        guard features.isVisualIntelligenceAvailable, limit > 0 else { return [] }
         let scorer = semantic
         let targetSession = sessionID
         let labels = await Task.detached(priority: .userInitiated) {
@@ -1281,7 +1235,7 @@ final class History {
 
     /// Loads extracted structured entities and PDF bibliographic metadata off the main actor.
     func loadEntitySummary(for itemID: ItemID) async -> ItemEntitySummary {
-        guard isEntityExtractionAvailable else { return .empty }
+        guard features.isEntityExtractionAvailable else { return .empty }
         let provider = entities
         let targetSession = sessionID
         let summary = await Task.detached(priority: .userInitiated) {
@@ -1293,7 +1247,7 @@ final class History {
 
     /// Loads durable manual price history for a single product item off the main actor.
     func loadPriceHistory(for item: Item) async -> ProductPriceHistory? {
-        guard isEntityExtractionAvailable, item.isProduct else { return nil }
+        guard features.isEntityExtractionAvailable, item.isProduct else { return nil }
         let provider = entities
         let targetSession = sessionID
         let history = await Task.detached(priority: .userInitiated) {
@@ -1305,7 +1259,7 @@ final class History {
 
     /// Loads durable manual price histories for a batch of product items off the main actor.
     func loadPriceHistories(for items: [Item]) async -> [ItemID: ProductPriceHistory] {
-        guard isEntityExtractionAvailable, !items.isEmpty else { return [:] }
+        guard features.isEntityExtractionAvailable, !items.isEmpty else { return [:] }
         let provider = entities
         let targetSession = sessionID
         let histories = await Task.detached(priority: .userInitiated) {
@@ -1320,7 +1274,7 @@ final class History {
         for items: [Item],
         onProgress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
     ) async throws -> PriceRefreshSummary {
-        guard isEntityExtractionAvailable else {
+        guard features.isEntityExtractionAvailable else {
             throw ProCapabilityError.unconfigured
         }
         let provider = entities
@@ -1334,7 +1288,7 @@ final class History {
 
     /// Toggles filtering the History window by a specific extracted entity facet.
     func filterByEntity(_ entity: ExtractedEntity) {
-        guard isEntityExtractionAvailable else { return }
+        guard features.isEntityExtractionAvailable else { return }
         if entityFilter.kind == entity.kind,
            entityFilter.value?.caseInsensitiveCompare(entity.value) == .orderedSame
         {
@@ -1346,7 +1300,7 @@ final class History {
 
     /// Opens the side-by-side Product Comparison Workbench sheet.
     func beginProductComparison(initialReactionID: ReactionID? = nil) {
-        guard isEntityExtractionAvailable else { return }
+        guard features.isEntityExtractionAvailable else { return }
         activeSheet = .productComparison(
             ProductComparisonRequest(sessionID: sessionID, initialReactionID: initialReactionID)
         )
@@ -1373,14 +1327,12 @@ final class History {
 
     /// The commands a private build adds at `placement` that are available now.
     func commands(at placement: HistoryCommand.Placement) -> [HistoryCommand] {
-        _ = licenseStatus
-        return additions.commands.filter { $0.placement == placement && $0.isAvailable(self) }
+        additions.commands.filter { command in command.placement == placement && features.allows { command.isAvailable(self) } }
     }
 
     /// The available command that Command with `key` performs in the window.
     func command(forKeyEquivalent key: Character) -> HistoryCommand? {
-        _ = licenseStatus
-        return additions.commands.first { $0.keyEquivalent == key && $0.isAvailable(self) }
+        additions.commands.first { command in command.keyEquivalent == key && features.allows { command.isAvailable(self) } }
     }
 
     func present(_ sheet: HistorySheet) {

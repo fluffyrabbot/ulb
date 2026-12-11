@@ -142,7 +142,7 @@ struct SmartSearchEditorSheet: View {
                         Text("Any").tag(Optional<IndexedTextStage>.none)
                         Text("Has Image or PDF Text (OCR)").tag(Optional(IndexedTextStage.ocr))
                         Text("Has Extracted Link Text").tag(Optional(IndexedTextStage.linkMarkdown))
-                        if history.isMediaTranscriptionAvailable || requiredEnrichmentStage == .transcript {
+                        if history.features.isMediaTranscriptionAvailable || requiredEnrichmentStage == .transcript {
                             Text("Has Audio/Video Transcript").tag(Optional(IndexedTextStage.transcript))
                         }
                     }
@@ -152,7 +152,7 @@ struct SmartSearchEditorSheet: View {
                         TextField("Maximum Price", text: $maximumPriceText, prompt: Text("e.g. 100"))
                     }
                 }
-                if history.isVisualIntelligenceAvailable || !visualFilter.isEmpty {
+                if history.features.isVisualIntelligenceAvailable || !visualFilter.isEmpty {
                     Section("Visual Filters") {
                         Picker("Aspect Ratio", selection: $visualFilter.aspectRatio) {
                             Text("Any").tag(Optional<AspectRatioCategory>.none)

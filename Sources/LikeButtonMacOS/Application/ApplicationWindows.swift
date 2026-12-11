@@ -249,12 +249,7 @@ final class ApplicationWindows {
                 sessionProvider: { parts.session },
                 reactionsProvider: { parts.catalog.reactions },
                 settings: parts.settings,
-                enrichment: parts.capabilities.enrichment,
-                semantic: parts.capabilities.semantic,
-                indexing: parts.capabilities.indexing,
-                markdownExport: parts.capabilities.markdownExport,
-                backlogRescue: parts.capabilities.backlogRescue,
-                license: parts.capabilities.license
+                features: parts.features
             )
             archiveSettingsController = archiveController
             settingsWindow = SettingsWindow(
@@ -269,18 +264,13 @@ final class ApplicationWindows {
                 rates: parts.rates,
                 loginItemController: parts.loginItemController,
                 updateController: parts.updateController,
-                license: parts.capabilities.license,
+                features: parts.features,
                 archiveController: archiveController,
                 discordWebhooks: parts.discordWebhooks,
                 isClipboardShortcutAvailable: isClipboardShortcutAvailable,
                 desktop: parts.desktop,
                 chooseReactions: { [weak self] in self?.showReactionPicker() },
                 showGettingStarted: { [weak self] in self?.showGettingStarted() },
-                enrichment: parts.capabilities.enrichment,
-                semantic: parts.capabilities.semantic,
-                indexing: parts.capabilities.indexing,
-                markdownExport: parts.capabilities.markdownExport,
-                backlogRescue: parts.capabilities.backlogRescue,
                 unregisterFromBrowsers: ApplicationParts.unregisterFromBrowsers,
                 registerWithBrowsers: ApplicationParts.registerWithBrowsers
             )
@@ -353,8 +343,8 @@ final class ApplicationWindows {
         showSettings(at: .general)
         NSApplication.shared.activateRegardless()
 
-        let license = parts.capabilities.license
-        guard license.isConfigured else {
+        let license = parts.features.capabilities.license
+        guard parts.features.isLicenseConfigured else {
             _ = presentLicensePrompt(.unconfigured(
                 title: "License keys are not used in this build.",
                 message: "This open-source build does not use license keys. Official .dmg releases include Pro recall."
@@ -388,7 +378,7 @@ final class ApplicationWindows {
         } else {
             details.append("Edition: \(edition)")
         }
-        if case .licensed(let existingEdition, let existingEmail) = license.status {
+        if case .licensed(let existingEdition, let existingEmail) = parts.features.licenseStatus {
             isOverwritingExistingLicense = true
             let existingLabel = if let existingEmail, !existingEmail.isEmpty {
                 "\(existingEdition) (\(existingEmail))"
@@ -420,7 +410,8 @@ final class ApplicationWindows {
             return false
         }
 
-        let indexing = parts.capabilities.indexing
+        parts.features.readLicenseStatus()
+        let indexing = parts.features.capabilities.indexing
         Task { await indexing.refreshPolicy() }
         return true
     }

@@ -81,7 +81,7 @@ struct HistorySidebar: View {
                     .tag(HistorySection.products)
                     .contextMenu { reviewButton(of: .products) }
             }
-            if history.isSmartSearchesAvailable {
+            if history.features.isSmartSearchesAvailable {
                 Section {
                     if history.savedSmartSearches.isEmpty {
                         Button {

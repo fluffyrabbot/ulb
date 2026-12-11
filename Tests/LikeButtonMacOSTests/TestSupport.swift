@@ -121,6 +121,39 @@ extension ReactionCatalog {
     }
 }
 
+extension ArchiveSettingsController {
+    /// The settings over one store, with features made of the engines given.
+    convenience init(
+        store: ItemStore,
+        onPauseWatcher: @escaping () -> Void = {},
+        onResumeWatcher: @escaping (Bool) -> Void = { _ in },
+        onDidImport: @escaping () -> Void = {},
+        settings: HostSettingsStore? = nil,
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        semantic: any SemanticScoring = NoOpSemanticScorer(),
+        indexing: any StoreIndexing = NoOpStoreIndexer(),
+        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
+        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
+        license: any LicenseProviding = NoOpLicenseProvider()
+    ) {
+        self.init(
+            storeProvider: { store },
+            onPauseWatcher: onPauseWatcher,
+            onResumeWatcher: onResumeWatcher,
+            onDidImport: onDidImport,
+            settings: settings,
+            features: ProFeatures(capabilities: ProCapabilities(
+                enrichment: enrichment,
+                indexing: indexing,
+                license: license,
+                markdownExport: markdownExport,
+                semantic: semantic,
+                backlogRescue: backlogRescue
+            ))
+        )
+    }
+}
+
 extension History {
     /// A history with a catalog of its own. The catalog keeps its settings in a file
     /// beside the store, which for a `TemporaryStore` is that store's own settings, and
@@ -180,14 +213,16 @@ extension History {
             settings: settings,
             snapshot: snapshot ?? store.snapshot(preparing: false, digestingContent: true),
             desktop: desktop,
-            enrichment: enrichment,
-            semantic: semantic,
-            license: license,
-            indexing: indexing,
-            markdownExport: markdownExport,
-            linkSnapshotting: linkSnapshotting,
-            smartSearches: smartSearches,
-            entities: entities,
+            features: ProFeatures(capabilities: ProCapabilities(
+                enrichment: enrichment,
+                indexing: indexing,
+                license: license,
+                markdownExport: markdownExport,
+                semantic: semantic,
+                linkSnapshotting: linkSnapshotting,
+                smartSearches: smartSearches,
+                entities: entities
+            )),
             additions: additions,
             webhooks: webhooks,
             calendar: calendar,

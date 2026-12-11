@@ -523,7 +523,8 @@ import LikeButtonHost
         let license = TestLicenseProvider(isConfigured: true, status: .unlicensed)
         let indexing = TestStoreIndexer()
 
-        var controller: LicenseController? = LicenseController(license: license, indexing: indexing)
+        var features: ProFeatures? = ProFeatures(capabilities: ProCapabilities(indexing: indexing, license: license))
+        var controller: LicenseController? = LicenseController(features: try #require(features))
         #expect(controller?.status == .unlicensed)
         #expect(controller?.canActivate == false)
         #expect(license.observerCount == 1)
@@ -549,7 +550,7 @@ import LikeButtonHost
         #expect(controller?.keyInput.isEmpty == true)
         try await waitUntil { await indexing.refreshPolicyCount == 1 }
 
-        // External deactivation updates controller reactively through addStatusObserver.
+        // A deactivation elsewhere reaches the controller through the features' one observer.
         try license.deactivate()
         #expect(controller?.status == .unlicensed)
 
@@ -561,6 +562,7 @@ import LikeButtonHost
         try await waitUntil { await indexing.refreshPolicyCount == 2 }
 
         controller = nil
+        features = nil
         #expect(license.observerCount == 0)
     }
 
@@ -586,10 +588,12 @@ import LikeButtonHost
         let window = SettingsWindow(
             catalog: catalog,
             clickController: clickController,
-            license: license,
-            enrichment: TestEnrichmentReader(),
-            indexing: indexing,
-            markdownExport: markdownExport
+            features: ProFeatures(capabilities: ProCapabilities(
+                enrichment: TestEnrichmentReader(),
+                indexing: indexing,
+                license: license,
+                markdownExport: markdownExport
+            ))
         ) {
             BrowserIntegration.Installation(browserNames: ["Google Chrome"])
         }

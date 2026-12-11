@@ -48,7 +48,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
         let vaultsItem = NSMenuItem(title: "Switch Vault", action: nil, keyEquivalent: "")
         vaultsItem.submenu = vaultsMenu
-        vaultsItem.isHidden = !parts.capabilities.contextPacks.isAvailable
+        vaultsItem.isHidden = !parts.features.isContextPacksAvailable
         menu.addItem(vaultsItem)
         vaultsMenuItem = vaultsItem
         fillVaultsMenu()
@@ -99,12 +99,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// Lists every named Multi-Vault workspace when Pro `v2` `.mcpContextPacks` is unlocked.
     func fillVaultsMenu() {
         vaultsMenu.removeAllItems()
-        let available = parts.capabilities.contextPacks.isAvailable
+        let available = parts.features.isContextPacksAvailable
         vaultsMenuItem?.isHidden = !available
         guard available else { return }
 
         let currentPath = StoreLocation.comparablePath(of: parts.store.rootDirectory)
-        let vaults = parts.capabilities.contextPacks.namedVaults()
+        let vaults = parts.features.capabilities.contextPacks.namedVaults()
         if vaults.isEmpty {
             let emptyItem = NSMenuItem(title: "No Named Vaults Yet", action: nil, keyEquivalent: "")
             emptyItem.isEnabled = false

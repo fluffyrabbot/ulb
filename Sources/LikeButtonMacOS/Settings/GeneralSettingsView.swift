@@ -5,16 +5,17 @@ import LikeButtonCore
 import Observation
 import SwiftUI
 
-/// Observes `LicenseProviding` status updates and coordinates offline license preview,
-/// activation, and deactivation without logging raw keys or emails.
+/// Previews, activates and deactivates an offline license without logging raw keys or
+/// emails. The license's status is the features' own, which this asks them to read again
+/// after it activates or deactivates one.
 @MainActor
 @Observable
 final class LicenseController {
-    @ObservationIgnored let license: any LicenseProviding
-    @ObservationIgnored private let indexing: any StoreIndexing
-    @ObservationIgnored private nonisolated(unsafe) var observerID: UUID?
+    @ObservationIgnored let features: ProFeatures
+    private var license: any LicenseProviding { features.capabilities.license }
 
-    private(set) var status: LicenseStatus
+    /// The license the build holds, as the pane shows it.
+    var status: LicenseStatus { features.licenseStatus }
     var isShowingActivationSheet = false
     var keyInput = "" {
         didSet {
@@ -27,44 +28,13 @@ final class LicenseController {
     private(set) var activationError: String?
     private(set) var deactivationError: String?
 
-    init(
-        license: any LicenseProviding,
-        indexing: any StoreIndexing = NoOpStoreIndexer(),
-        observeOnInit: Bool = true
-    ) {
-        self.license = license
-        self.indexing = indexing
-        self.status = license.status
-        if observeOnInit {
-            startObserving()
-        }
-    }
-
-    deinit {
-        if let observerID {
-            license.removeStatusObserver(observerID)
-        }
+    init(features: ProFeatures) {
+        self.features = features
     }
 
     var canActivate: Bool {
         if case .licensed = previewedStatus { return true }
         return false
-    }
-
-    func startObserving() {
-        status = license.status
-        guard observerID == nil else { return }
-        observerID = license.addStatusObserver { [weak self] nextStatus in
-            deliverToMainActor {
-                self?.status = nextStatus
-            }
-        }
-    }
-
-    func stopObserving() {
-        guard let observerID else { return }
-        license.removeStatusObserver(observerID)
-        self.observerID = nil
     }
 
     func beginActivation() {
@@ -109,12 +79,12 @@ final class LicenseController {
         guard !trimmed.isEmpty else { return false }
         activationError = nil
         do {
-            let activated = try license.activate(key: trimmed)
-            status = activated
+            _ = try license.activate(key: trimmed)
+            features.readLicenseStatus()
             isShowingActivationSheet = false
             keyInput = ""
             previewedStatus = nil
-            let indexing = self.indexing
+            let indexing = features.capabilities.indexing
             Task { await indexing.refreshPolicy() }
             return true
         } catch {
@@ -128,8 +98,8 @@ final class LicenseController {
         deactivationError = nil
         do {
             try license.deactivate()
-            status = license.status
-            let indexing = self.indexing
+            features.readLicenseStatus()
+            let indexing = features.capabilities.indexing
             Task { await indexing.refreshPolicy() }
             return true
         } catch {
@@ -150,8 +120,7 @@ struct GeneralSettingsView: View {
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
-    var license: any LicenseProviding = NoOpLicenseProvider()
-    var indexing: any StoreIndexing = NoOpStoreIndexer()
+    var features: ProFeatures
     /// Whether the system let the application have the keys that save the clipboard.
     var isClipboardShortcutAvailable = true
     var showGettingStarted: (() -> Void)? = nil
@@ -168,8 +137,7 @@ struct GeneralSettingsView: View {
         storeLocation: StoreLocationController,
         loginItem: LoginItemController,
         updates: UpdateController,
-        license: any LicenseProviding = NoOpLicenseProvider(),
-        indexing: any StoreIndexing = NoOpStoreIndexer(),
+        features: ProFeatures,
         isClipboardShortcutAvailable: Bool = true,
         showGettingStarted: (() -> Void)? = nil
     ) {
@@ -180,11 +148,10 @@ struct GeneralSettingsView: View {
         self.storeLocation = storeLocation
         self.loginItem = loginItem
         self.updates = updates
-        self.license = license
-        self.indexing = indexing
+        self.features = features
         self.isClipboardShortcutAvailable = isClipboardShortcutAvailable
         self.showGettingStarted = showGettingStarted
-        _licenseController = State(initialValue: LicenseController(license: license, indexing: indexing, observeOnInit: false))
+        _licenseController = State(initialValue: LicenseController(features: features))
     }
 
     static let proPageAddress: URL = {
@@ -292,7 +259,7 @@ struct GeneralSettingsView: View {
                     Text(updates.settingsRowTitle)
                     Text(updates.statusNote)
                 }
-                if license.isConfigured {
+                if features.isLicenseConfigured {
                     LabeledContent {
                         switch licenseController.status {
                         case .openSource:
@@ -340,8 +307,6 @@ struct GeneralSettingsView: View {
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { licenseController.startObserving() }
-        .onDisappear { licenseController.stopObserving() }
         .sheet(isPresented: $licenseController.isShowingActivationSheet) {
             LicenseActivationSheet(controller: licenseController)
         }

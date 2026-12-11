@@ -9,29 +9,10 @@ import UniformTypeIdentifiers
 /// opt-in content indexing controls.
 struct ArchiveSettingsView: View {
     @Bindable var controller: ArchiveSettingsController
-    private let externalLicense: (any LicenseProviding)?
-    @State private var observedExternalStatus: LicenseStatus?
-    @State private var externalObserverID: UUID?
+    private var features: ProFeatures { controller.features }
 
-    init(controller: ArchiveSettingsController, license: (any LicenseProviding)? = nil) {
+    init(controller: ArchiveSettingsController) {
         self.controller = controller
-        self.externalLicense = license
-    }
-
-    private var effectiveLicenseConfigured: Bool {
-        controller.license.isConfigured || (externalLicense?.isConfigured ?? false)
-    }
-
-    private var effectiveLicenseStatus: LicenseStatus {
-        if controller.license.isConfigured {
-            return controller.licenseStatus
-        }
-        return observedExternalStatus ?? externalLicense?.status ?? controller.licenseStatus
-    }
-
-    private var isLicensed: Bool {
-        if case .licensed = effectiveLicenseStatus { return true }
-        return false
     }
 
     var body: some View {
@@ -94,9 +75,9 @@ struct ArchiveSettingsView: View {
                 }
             }
 
-            if controller.markdownExport.isAvailable || (effectiveLicenseConfigured && effectiveLicenseStatus == .unlicensed) {
+            if features.isMarkdownExportAvailable || features.isLocked {
                 Section("Markdown & Obsidian Export") {
-                    if controller.markdownExport.isAvailable {
+                    if features.isMarkdownExportAvailable {
                         LabeledContent {
                             HStack(spacing: 8) {
                                 Button("Choose Folder…") {
@@ -164,7 +145,7 @@ struct ArchiveSettingsView: View {
                 }
             }
 
-            if effectiveLicenseConfigured && isLicensed {
+            if features.isLicensed {
                 Section("Search & Indexing") {
                     LabeledContent {
                         Text(controller.ocrIndexSummary)
@@ -208,7 +189,7 @@ struct ArchiveSettingsView: View {
                 }
             }
 
-            if controller.backlogRescue.isAvailable {
+            if features.isBacklogRescueAvailable {
                 Section("Account Backfill") {
                     Picker("Source", selection: $controller.selectedBackfillSource) {
                         ForEach(BacklogBackfillSource.allCases) { source in
@@ -300,17 +281,6 @@ struct ArchiveSettingsView: View {
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            guard !controller.license.isConfigured, let externalLicense else { return }
-            observedExternalStatus = externalLicense.status
-            if externalObserverID == nil {
-                externalObserverID = externalLicense.addStatusObserver { nextStatus in
-                    deliverToMainActor {
-                        observedExternalStatus = nextStatus
-                    }
-                }
-            }
-        }
         .onChange(of: controller.selectedTargetReactionID) {
             Task { await controller.previewSelectedArchive() }
         }
@@ -318,12 +288,6 @@ struct ArchiveSettingsView: View {
             if controller.previewReport == nil, controller.lastImportReport == nil {
                 Task { await controller.previewSelectedArchive() }
             }
-        }
-        .onDisappear {
-            if let externalObserverID, let externalLicense {
-                externalLicense.removeStatusObserver(externalObserverID)
-            }
-            externalObserverID = nil
         }
     }
 

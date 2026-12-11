@@ -159,7 +159,7 @@ struct ItemInteraction: ViewModifier {
                 history.inspectorScrollTarget = nil
                 history.isInspecting = true
             }
-            if history.isSemanticSearchAvailable {
+            if history.features.isSemanticSearchAvailable {
                 Button("Find Related") {
                     if !history.selection.contains(item.id) { history.select(item.id) }
                     history.inspectorScrollTarget = ItemInspectorView.relatedSectionID
@@ -182,7 +182,7 @@ struct ItemInteraction: ViewModifier {
                     HistoryActions.copyText(ocrText)
                 }
             }
-            if history.markdownExport.isAvailable,
+            if history.features.isMarkdownExportAvailable,
                let reaction = history.reaction(of: item),
                let markdown = history.markdownExport.markdown(
                    for: item,
@@ -194,7 +194,7 @@ struct ItemInteraction: ViewModifier {
                     HistoryActions.copyText(markdown)
                 }
             }
-            if case .link = item.payload, history.isLinkSnapshottingAvailable {
+            if case .link = item.payload, history.features.isLinkSnapshottingAvailable {
                 if let snapshot = history.offlineSnapshot(for: item) {
                     Button("Show Offline Snapshot") {
                         history.revealItem(snapshot.id)

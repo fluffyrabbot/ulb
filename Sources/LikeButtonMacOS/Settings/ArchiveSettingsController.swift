@@ -25,12 +25,13 @@ final class ArchiveSettingsController {
     @ObservationIgnored private let reactionsProvider: (() -> [Reaction])?
     @ObservationIgnored private var previewRevision: UInt64 = 0
     @ObservationIgnored private let settings: HostSettingsStore?
-    @ObservationIgnored let enrichment: any EnrichmentReading
-    @ObservationIgnored let semantic: any SemanticScoring
+    /// What the paid capabilities offer now; the settings ask it, never the license.
+    let features: ProFeatures
     @ObservationIgnored let indexing: any StoreIndexing
-    @ObservationIgnored let markdownExport: any MarkdownExporting
-    @ObservationIgnored let backlogRescue: any BacklogRescuing
-    @ObservationIgnored let license: any LicenseProviding
+    private var enrichment: any EnrichmentReading { features.capabilities.enrichment }
+    private var semantic: any SemanticScoring { features.capabilities.semantic }
+    private var markdownExport: any MarkdownExporting { features.capabilities.markdownExport }
+    private var backlogRescue: any BacklogRescuing { features.capabilities.backlogRescue }
 
     var store: ItemStore { storeProvider() }
     var selectedFormat: ArchiveImportFormat = .bookmarksHTML {
@@ -90,12 +91,10 @@ final class ArchiveSettingsController {
         set { exportMediaMode = newValue ? .cloneOrCopy : .none }
     }
 
-    private(set) var licenseStatus: LicenseStatus
     private(set) var indexStatus: StoreIndexStatus = .idle
     @ObservationIgnored private var fallbackLinkIndexingEnabled = false
     @ObservationIgnored private var fallbackAutoSaveLinkSnapshots = false
     @ObservationIgnored private var didReceiveIndexStatusUpdate = false
-    @ObservationIgnored private nonisolated(unsafe) var licenseObserverID: UUID?
     @ObservationIgnored private nonisolated(unsafe) var indexingObserverID: UUID?
 
     @ObservationIgnored private let onPauseWatcher: () -> Void
@@ -110,12 +109,7 @@ final class ArchiveSettingsController {
         onResumeWatcher: @escaping (Bool) -> Void = { _ in },
         onDidImport: @escaping () -> Void = {},
         settings: HostSettingsStore? = nil,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        semantic: any SemanticScoring = NoOpSemanticScorer(),
-        indexing: any StoreIndexing = NoOpStoreIndexer(),
-        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
-        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
-        license: any LicenseProviding = NoOpLicenseProvider()
+        features: ProFeatures
     ) {
         self.storeProvider = storeProvider
         self.sessionProvider = sessionProvider
@@ -124,21 +118,11 @@ final class ArchiveSettingsController {
         self.onResumeWatcher = onResumeWatcher
         self.onDidImport = onDidImport
         self.settings = settings
-        self.enrichment = enrichment
-        self.semantic = semantic
-        self.indexing = indexing
-        self.markdownExport = markdownExport
-        self.backlogRescue = backlogRescue
-        self.license = license
-        self.licenseStatus = license.status
-        self.hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
+        self.features = features
+        self.indexing = features.capabilities.indexing
+        self.hasStoredBackfillToken = features.capabilities.backlogRescue.hasStoredToken(for: selectedBackfillSource)
 
-        self.licenseObserverID = license.addStatusObserver { [weak self] nextStatus in
-            deliverToMainActor {
-                self?.licenseStatus = nextStatus
-                self?.refreshBackfillTokenStatus()
-            }
-        }
+        features.observe { [weak self] in self?.refreshBackfillTokenStatus() }
         self.indexingObserverID = indexing.addStatusObserver { [weak self] nextStatus in
             deliverToMainActor {
                 guard let self else { return }
@@ -155,46 +139,10 @@ final class ArchiveSettingsController {
         }
     }
 
-    convenience init(
-        store: ItemStore,
-        onPauseWatcher: @escaping () -> Void = {},
-        onResumeWatcher: @escaping (Bool) -> Void = { _ in },
-        onDidImport: @escaping () -> Void = {},
-        settings: HostSettingsStore? = nil,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
-        semantic: any SemanticScoring = NoOpSemanticScorer(),
-        indexing: any StoreIndexing = NoOpStoreIndexer(),
-        markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
-        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
-        license: any LicenseProviding = NoOpLicenseProvider()
-    ) {
-        self.init(
-            storeProvider: { store },
-            onPauseWatcher: onPauseWatcher,
-            onResumeWatcher: onResumeWatcher,
-            onDidImport: onDidImport,
-            settings: settings,
-            enrichment: enrichment,
-            semantic: semantic,
-            indexing: indexing,
-            markdownExport: markdownExport,
-            backlogRescue: backlogRescue,
-            license: license
-        )
-    }
-
     deinit {
-        if let licenseObserverID {
-            license.removeStatusObserver(licenseObserverID)
-        }
         if let indexingObserverID {
             indexing.removeStatusObserver(indexingObserverID)
         }
-    }
-
-    var isLicensed: Bool {
-        if case .licensed = licenseStatus { return true }
-        return false
     }
 
     var linkIndexingEnabled: Bool {
@@ -427,7 +375,7 @@ final class ArchiveSettingsController {
 
     func runMarkdownExport() async {
         guard let destination = exportDestinationURL, !isExporting else { return }
-        guard markdownExport.isAvailable else {
+        guard features.isMarkdownExportAvailable else {
             exportError = ProCapabilityError.unconfigured.localizedDescription
             return
         }
@@ -498,7 +446,7 @@ final class ArchiveSettingsController {
 
     func runBackfill(dryRun: Bool) async {
         guard !isRunningBackfill else { return }
-        guard backlogRescue.isAvailable else {
+        guard features.isBacklogRescueAvailable else {
             backfillError = ProCapabilityError.unconfigured.localizedDescription
             return
         }

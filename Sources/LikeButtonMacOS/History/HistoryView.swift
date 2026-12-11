@@ -267,7 +267,7 @@ struct HistoryContent: View {
             .accessibilityLabel("View")
             .accessibilityValue(layoutTitle)
         }
-        if history.isVisualIntelligenceAvailable {
+        if history.features.isVisualIntelligenceAvailable {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     isShowingVisualFilters.toggle()
@@ -288,7 +288,7 @@ struct HistoryContent: View {
                 }
             }
         }
-        if history.isEntityExtractionAvailable && (history.section == .products || history.hasVisibleProducts) {
+        if history.features.isEntityExtractionAvailable && (history.section == .products || history.hasVisibleProducts) {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     let initialReaction: ReactionID? = if case .reaction(let id) = history.section { id } else { nil }
@@ -361,16 +361,10 @@ struct HistoryContent: View {
 
     static let unlicensedSearchNote = "Text inside saved images, PDFs, and links is searchable with Pro."
 
-    static func showsUnlicensedSearchNote(
-        searchText: String,
-        isLicenseConfigured: Bool,
-        licenseStatus: LicenseStatus,
-        hasEnrichableMedia: Bool
-    ) -> Bool {
-        !searchText.isEmpty
-            && isLicenseConfigured
-            && licenseStatus == .unlicensed
-            && hasEnrichableMedia
+    /// Whether a search says that Pro would find words inside the store's media: while the
+    /// build has Pro and no license unlocks it, and the store holds such media.
+    static func showsUnlicensedSearchNote(searchText: String, isLocked: Bool, hasEnrichableMedia: Bool) -> Bool {
+        !searchText.isEmpty && isLocked && hasEnrichableMedia
     }
 
     static func indexingProgressText(for status: StoreIndexStatus) -> String? {
@@ -386,8 +380,7 @@ struct HistoryContent: View {
     var showsUnlicensedSearchNote: Bool {
         Self.showsUnlicensedSearchNote(
             searchText: history.searchText,
-            isLicenseConfigured: history.license.isConfigured,
-            licenseStatus: history.licenseStatus,
+            isLocked: history.features.isLocked,
             hasEnrichableMedia: history.contents.hasEnrichableMedia
         )
     }
@@ -580,7 +573,7 @@ private struct SearchRankingBar: View {
                 }
                 .controlSize(.small)
                 .accessibilityIdentifier("edit-smart-search-button")
-            } else if history.isSmartSearchesAvailable, history.hasActiveSearchWords {
+            } else if history.features.isSmartSearchesAvailable, history.hasActiveSearchWords {
                 Button("Save Search…") {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
@@ -779,7 +772,7 @@ private struct VisualFilterActiveBar: View {
                     }
                 }
             }
-            if history.isSmartSearchesAvailable, !history.hasActiveSearchWords {
+            if history.features.isSmartSearchesAvailable, !history.hasActiveSearchWords {
                 Button("Save Search…") {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
@@ -846,7 +839,7 @@ private struct EntityFilterActiveBar: View {
             .padding(.vertical, 3)
             .background(Color.secondary.opacity(0.14), in: Capsule())
             Spacer(minLength: 4)
-            if history.isSmartSearchesAvailable, !history.hasActiveSearchWords, !history.hasActiveVisualFilter {
+            if history.features.isSmartSearchesAvailable, !history.hasActiveSearchWords, !history.hasActiveVisualFilter {
                 Button("Save Search…") {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }

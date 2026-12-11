@@ -19,7 +19,8 @@ final class ApplicationParts {
     let settings: HostSettingsStore
     let preferences: Preferences
     let desktop: Desktop
-    let capabilities: ProCapabilities
+    /// What the paid capabilities offer now, and the engines that offer it.
+    let features: ProFeatures
     let catalog: ReactionCatalog
     let captureController: CaptureController
     let discordWebhooks: DiscordWebhookController
@@ -67,7 +68,7 @@ final class ApplicationParts {
         self.settings = settings
         self.preferences = preferences
         self.desktop = desktop
-        self.capabilities = capabilities
+        features = ProFeatures(capabilities: capabilities)
         self.scanStore = scanStore
 
         let store = ItemStore(
@@ -94,14 +95,7 @@ final class ApplicationParts {
             settings: settings,
             snapshot: folderSnapshot,
             desktop: desktop,
-            enrichment: capabilities.enrichment,
-            semantic: capabilities.semantic,
-            license: capabilities.license,
-            indexing: capabilities.indexing,
-            markdownExport: capabilities.markdownExport,
-            linkSnapshotting: capabilities.linkSnapshotting,
-            smartSearches: capabilities.smartSearches,
-            entities: capabilities.entities,
+            features: features,
             additions: historyWindow,
             webhooks: discordWebhooks
         )
@@ -143,6 +137,7 @@ final class ApplicationParts {
         history.activeWarmMCPServerPort = { [weak self] in
             self?.activeWarmMCPPort
         }
+        features.observe { [weak self] in self?.reconcileWarmMCPServer() }
         reconcileWarmMCPServer()
         activateSession()
     }
@@ -165,7 +160,7 @@ final class ApplicationParts {
     func switchStore(to directory: URL) {
         let teardown = session.stop()
         let nextStore = ItemStore(rootDirectory: directory)
-        session = StoreSession(store: nextStore, indexing: capabilities.indexing, after: teardown)
+        session = StoreSession(store: nextStore, indexing: features.capabilities.indexing, after: teardown)
         storeLocation.setDirectory(directory)
         captureController.setStore(nextStore)
         catalog.open(session)
@@ -200,12 +195,12 @@ final class ApplicationParts {
     /// Starts, restarts, or stops the optional warm `127.0.0.1` Streamable HTTP MCP server to match
     /// the active Pro `v2` license and persisted configuration.
     func reconcileWarmMCPServer() {
-        guard capabilities.contextPacks.isAvailable else {
+        guard features.isContextPacksAvailable else {
             localhostMCPServer?.stop()
             localhostMCPServer = nil
             return
         }
-        let config = capabilities.contextPacks.warmServerConfiguration()
+        let config = features.capabilities.contextPacks.warmServerConfiguration()
         guard config.isEnabled else {
             localhostMCPServer?.stop()
             localhostMCPServer = nil
@@ -223,7 +218,7 @@ final class ApplicationParts {
                 return (ItemStore(rootDirectory: resolved.directory), resolved.isMissing)
             },
             version: BuildVersion.stated,
-            capabilities: capabilities,
+            capabilities: features.capabilities,
             port: config.port
         )
         do {

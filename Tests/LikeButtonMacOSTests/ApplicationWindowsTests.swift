@@ -91,6 +91,36 @@ import LikeButtonCore
         #expect(parts.history.items.map(\.payload) == [.text("in second store")])
     }
 
+    /// The warm MCP server follows the license while the application runs: a license that
+    /// unlocks context packs starts the one configured, and losing it stops the server.
+    @Test func activatingTheLicenseStartsTheWarmServerAndDeactivatingItStopsIt() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let license = StubLicenseProvider(isConfigured: true, status: .unlicensed, onPreview: { _ in .unlicensed })
+        let port = try unusedLocalPort()
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory,
+            settings: temporary.settings,
+            preferences: preferences,
+            capabilities: ProCapabilities(license: license, contextPacks: LicensedContextPacks(license: license, port: port))
+        )
+        defer { parts.stop() }
+        #expect(parts.activeWarmMCPPort == nil)
+
+        license.setStatus(.licensed(edition: "v2", email: nil))
+        for _ in 0..<40 where parts.activeWarmMCPPort == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(parts.activeWarmMCPPort == port)
+
+        license.setStatus(.unlicensed)
+        for _ in 0..<40 where parts.activeWarmMCPPort != nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(parts.activeWarmMCPPort == nil)
+    }
+
     @Test func proCapabilitiesAndSettingsPassThroughToHistoryAndSettingsControllers() async throws {
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()
@@ -119,18 +149,21 @@ import LikeButtonCore
         )
         defer { parts.stop() }
 
+        // The window asks the application's one set of features, made of these engines.
+        #expect(parts.history.features === parts.features)
+        #expect((parts.features.capabilities.license as AnyObject) === license)
         #expect((parts.history.enrichment as AnyObject) === enrichment)
-        #expect((parts.history.license as AnyObject) === license)
         #expect((parts.history.indexing as AnyObject) === indexer)
         #expect((parts.history.markdownExport as AnyObject) === markdownExport)
-        #expect(parts.history.licenseStatus == .licensed(edition: "v1", email: "buyer@example.com"))
+        #expect(parts.features.licenseStatus == .licensed(edition: "v1", email: "buyer@example.com"))
 
+        // A license change reaches the window through them.
         let initialGeneration = parts.history.enrichmentGeneration
         license.setStatus(.unlicensed)
-        for _ in 0..<40 where parts.history.licenseStatus != .unlicensed {
+        for _ in 0..<40 where parts.features.licenseStatus != .unlicensed {
             try await Task.sleep(for: .milliseconds(25))
         }
-        #expect(parts.history.licenseStatus == .unlicensed)
+        #expect(parts.features.licenseStatus == .unlicensed)
         #expect(parts.history.enrichmentGeneration > initialGeneration)
 
         let windows = ApplicationWindows(parts: parts)
@@ -140,11 +173,9 @@ import LikeButtonCore
         #expect(windows.settingsWindow?.pane == .archive)
         #expect(windows.settingsWindow?.title == "Import & Export")
         let archiveController = try #require(windows.archiveSettingsController)
-        #expect((archiveController.enrichment as AnyObject) === enrichment)
+        #expect(archiveController.features === parts.features)
         #expect((archiveController.indexing as AnyObject) === indexer)
-        #expect((archiveController.license as AnyObject) === license)
-        #expect((archiveController.markdownExport as AnyObject) === markdownExport)
-        #expect(archiveController.markdownExport.isAvailable == true)
+        #expect(archiveController.features.isMarkdownExportAvailable)
 
         let updatedIndexStatus = StoreIndexStatus(
             isIndexing: true,
@@ -418,6 +449,41 @@ private final class LicenseDeepLinkFixture {
 private struct StubLicenseError: Error, LocalizedError {
     let errorDescription: String?
     init(_ description: String) { self.errorDescription = description }
+}
+
+/// Context packs that a license unlocks, with the warm server turned on at `port`.
+private struct LicensedContextPacks: ContextPackProviding {
+    let license: StubLicenseProvider
+    let port: UInt16
+
+    var isAvailable: Bool {
+        if case .licensed = license.status { return true }
+        return false
+    }
+
+    func warmServerConfiguration() -> WarmMCPServerConfiguration {
+        WarmMCPServerConfiguration(isEnabled: true, port: port)
+    }
+}
+
+/// A port on 127.0.0.1 that nothing listens on now, as the system gives one for the asking.
+private func unusedLocalPort() throws -> UInt16 {
+    let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard socket >= 0 else { throw POSIXError(.EBADF) }
+    defer { close(socket) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    address.sin_port = 0
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let bound = withUnsafeMutablePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { generic in
+            bind(socket, generic, length) == 0 && getsockname(socket, generic, &length) == 0
+        }
+    }
+    guard bound else { throw POSIXError(.EADDRINUSE) }
+    return UInt16(bigEndian: address.sin_port)
 }
 
 private final class StubLicenseProvider: LicenseProviding, @unchecked Sendable {

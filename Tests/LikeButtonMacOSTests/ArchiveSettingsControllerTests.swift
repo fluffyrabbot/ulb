@@ -110,13 +110,13 @@ import LikeButtonCore
             indexing: indexing,
             license: license
         )
-        #expect(controller?.isLicensed == false)
+        #expect(controller?.features.isLicensed == false)
         #expect(license.observerCount == 1)
         #expect(await indexing.observerCount == 1)
 
         try license.activate(key: "VALID-KEY")
-        #expect(controller?.licenseStatus == .licensed(edition: "Pro v1", email: "user@example.com"))
-        #expect(controller?.isLicensed == true)
+        #expect(controller?.features.licenseStatus == .licensed(edition: "Pro v1", email: "user@example.com"))
+        #expect(controller?.features.isLicensed == true)
 
         await indexing.emit(StoreIndexStatus(
             isIndexing: true,

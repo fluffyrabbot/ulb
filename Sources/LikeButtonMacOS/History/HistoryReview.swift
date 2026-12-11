@@ -104,7 +104,7 @@ struct ReviewPreview: View {
                         headerTitle: url.host() ?? url.absoluteString,
                         isOfflineSnapshot: false,
                         document: document,
-                        snapshotState: history.isLinkSnapshottingAvailable
+                        snapshotState: history.features.isLinkSnapshottingAvailable
                             ? (isSavingSnapshot ? .saving : (existingSnapshot != nil ? .saved : .available))
                             : .hidden,
                         onSaveSnapshot: { saveOfflineSnapshot() },
@@ -129,7 +129,7 @@ struct ReviewPreview: View {
                                     showsRawLinkCard = false
                                 }
                             }
-                            if history.isLinkSnapshottingAvailable {
+                            if history.features.isLinkSnapshottingAvailable {
                                 if let existingSnapshot {
                                     Button("Show Offline Copy") {
                                         history.revealItem(existingSnapshot.id)
