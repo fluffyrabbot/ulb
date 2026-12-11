@@ -9,7 +9,7 @@ import path from "node:path";
 import test, { after, before } from "node:test";
 
 import { CAPTURE_BAR_AVAILABILITY_PRESETS, CAPTURE_BAR_DEFAULTS, CAPTURE_BAR_SETTING_KEY } from "../BrowserExtension/protocol.js";
-import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor, waitForCaptureBarListener } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -201,7 +201,12 @@ async function barBox(page) {
 const reactionButton = (page, name) => page.getByRole("dialog").locator(".reactions").getByRole("button", { name });
 const candidateChip = (page, name) => page.getByRole("dialog").locator(".candidates").getByRole("button", { name });
 
-async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }, { modifiers = [] } = {}) {
+/**
+ * Right-clicks `selector` once the bar listens for it, unless `listening` is false: a
+ * right-click made where the bar has stopped listening, to show that nothing opens.
+ */
+async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }, { modifiers = [], listening = true } = {}) {
+  if (listening) await waitForCaptureBarListener(page);
   const locator = page.locator(selector);
   let box = await locator.boundingBox();
   const viewport = page.viewportSize();
@@ -416,7 +421,7 @@ test("holding Option suppresses the bar once, Close dismisses without muting, an
       captureBar: { hostRule: { host: "x.com", policy: "excluded" } },
     });
 
-    await rightClick(page, "#photo");
+    await rightClick(page, "#photo", { x: 0.5, y: 0.5 }, { listening: false });
     await new Promise((resolve) => setTimeout(resolve, 250));
     assert.equal(await barBox(page), null);
   } finally {

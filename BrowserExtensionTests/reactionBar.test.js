@@ -13,7 +13,7 @@ import {
   CAPTURE_BAR_SCRIPT_IDENTIFIER,
   CAPTURE_BAR_SETTING_KEY,
 } from "../BrowserExtension/protocol.js";
-import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, installMockNativeTransport, launchExtension, pngBytes, waitFor, waitForCaptureBarListener } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -160,7 +160,12 @@ async function openArticle(viewport = { width: 1024, height: 768 }, address = AR
 const barCount = (page) => page.evaluate(() => document.querySelectorAll("[data-universal-like-button-bar]").length);
 const bar = (page) => page.getByRole("dialog");
 
-async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }) {
+/**
+ * Right-clicks `selector` once the bar listens for it, unless `listening` is false: a
+ * right-click made where the bar does not listen, to show that nothing opens.
+ */
+async function rightClick(page, selector, offset = { x: 0.5, y: 0.5 }, { listening = true } = {}) {
+  if (listening) await waitForCaptureBarListener(page);
   const locator = page.locator(selector);
   let box = await locator.boundingBox();
   const viewport = page.viewportSize();
@@ -405,7 +410,7 @@ test("switching siteScope away from all-sites unregisters the dynamic bar and re
   await waitFor(async () => !(await isRegistered()), "the bar's script to be removed");
   const article = await openArticle();
   try {
-    await rightClick(article, "#picture");
+    await rightClick(article, "#picture", { x: 0.5, y: 0.5 }, { listening: false });
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(await barCount(article), 0);
 

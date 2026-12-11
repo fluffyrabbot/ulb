@@ -9,7 +9,7 @@ import test, { after, before } from "node:test";
 import { CAPTURE_BAR_DEFAULTS, CAPTURE_BAR_SETTING_KEY } from "../BrowserExtension/protocol.js";
 import { inspectCaptureBar } from "./closedShadowRoot.test.js";
 import { openWatchedPage, requestsTo, standIn } from "./reactionStandIn.js";
-import { chromiumExecutable, enableDeveloperMode, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, enableDeveloperMode, installMockNativeTransport, launchExtension, pngBytes, waitFor, waitForCaptureBarListener } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -131,6 +131,7 @@ test("a non-bundled page open while the extension is reloaded keeps a working po
     try {
       await page.goto("https://example.com/article");
       await page.waitForLoadState("load");
+      await waitForCaptureBarListener(page);
       const box = await page.locator("#picture").boundingBox();
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
       await inspectCaptureBar(page, { required: true });

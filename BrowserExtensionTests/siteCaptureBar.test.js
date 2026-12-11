@@ -15,7 +15,7 @@ import {
   CAPTURE_BAR_SETTING_KEY,
   OPEN_CAPTURE_BAR_COMMAND,
 } from "../BrowserExtension/protocol.js";
-import { chromiumExecutable, extensionDirectory, installMockNativeTransport, launchExtension, pngBytes, waitFor } from "./support.js";
+import { chromiumExecutable, extensionDirectory, installMockNativeTransport, launchExtension, pngBytes, waitFor, waitForCaptureBarListener } from "./support.js";
 
 const skip = !chromiumExecutable() && "no Chromium build is installed for Playwright";
 
@@ -205,6 +205,7 @@ const barCount = (page) => page.evaluate(() => document.querySelectorAll("[data-
 const dialog = (page) => page.getByRole("dialog");
 
 async function rightClick(page, selector) {
+  await waitForCaptureBarListener(page);
   const box = await page.locator(selector).boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
   await inspectCaptureBar(page);

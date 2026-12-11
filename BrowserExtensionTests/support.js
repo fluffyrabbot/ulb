@@ -341,6 +341,36 @@ export async function waitFor(probe, description, timeout = 15000) {
 }
 
 /**
+ * Waits until the capture bar on the page listens for right-clicks. `captureBar.js` adds
+ * its listener only once it has read the bar's settings from the extension's storage,
+ * which can be after the page has loaded, and a right-click before that opens nothing.
+ * The listener is on `window` in the extension's own world, where only the debugger
+ * protocol can see it.
+ */
+export async function waitForCaptureBarListener(page) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const contexts = new Map();
+    session.on("Runtime.executionContextCreated", ({ context }) => contexts.set(context.id, context));
+    session.on("Runtime.executionContextDestroyed", ({ executionContextId }) => contexts.delete(executionContextId));
+    await session.send("Runtime.enable");
+    const { frameTree } = await session.send("Page.getFrameTree");
+    const isExtensionWorld = (context) => context.auxData?.frameId === frameTree.frame.id &&
+      context.auxData?.type === "isolated" && !context.name.startsWith("__playwright");
+    await waitFor(async () => {
+      for (const context of [...contexts.values()].filter(isExtensionWorld)) {
+        const { result } = await session.send("Runtime.evaluate", { expression: "window", contextId: context.id });
+        const { listeners } = await session.send("DOMDebugger.getEventListeners", { objectId: result.objectId });
+        if (listeners.some((listener) => listener.type === "contextmenu" && listener.useCapture)) return true;
+      }
+      return false;
+    }, "the capture bar to listen for right-clicks");
+  } finally {
+    await session.detach();
+  }
+}
+
+/**
  * Turns on Developer mode in the profile, as it is for anyone who loads an unpacked
  * extension by hand. Without it the browser disables an unpacked extension that reloads.
  */
