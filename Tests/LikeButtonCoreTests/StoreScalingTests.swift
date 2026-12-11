@@ -186,6 +186,11 @@ import Testing
         #expect(result.matches.map(\.item) == Array(items[3..<5]))
         #expect(result.matches.allSatisfy { $0.snippets[.ocr] == "shared" })
         #expect(reader.requestedBatches == [[items[99].id], [items[3].id, items[4].id]])
+
+        let itemReader = Reader(ids: Set(items.map(\.id)))
+        let selected = QueryService(enrichment: itemReader).items(matching: ItemQuery(words: ["shared"]), in: snapshot)
+        #expect(selected == items)
+        #expect(itemReader.requestedBatches == [[items[99].id]])
     }
 
     @Test func residentBodyPostingsAvoidRepeatedContentReadsAndInvalidateOnChange() throws {

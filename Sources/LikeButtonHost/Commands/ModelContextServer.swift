@@ -1153,7 +1153,7 @@ package struct ModelContextServer: Sendable {
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumSessionLimit) ?? Self.defaultSessionLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
 
-        let filtered = QueryService().execute(query, in: snapshot).matches.map(\.item)
+        let filtered = QueryService().items(matching: query, in: snapshot)
         let eligible = includeArchiveImports
             ? filtered
             : filtered.filter { $0.provenance.method != .archiveImport }

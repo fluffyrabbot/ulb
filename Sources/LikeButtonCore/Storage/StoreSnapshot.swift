@@ -4,9 +4,19 @@ import Foundation
 
 /// A single-pass view of the store's reactions, reaction groups, items, and file metadata.
 public struct StoreSnapshot: Sendable, Equatable {
-    private final class LazySearchIndexBox: @unchecked Sendable {
+    private final class QueryCache: @unchecked Sendable {
         private let lock = NSLock()
         private var cached: SearchIndex?
+        private var filedIDs: Set<ItemID>?
+
+        func filedRecordIDs(items: [Item], externalReactionIDs: Set<ReactionID>) -> Set<ItemID> {
+            lock.withLock {
+                if let filedIDs { return filedIDs }
+                let ids = ExternalReaction.filedRecordIDs(in: items, externalReactionIDs: externalReactionIDs)
+                filedIDs = ids
+                return ids
+            }
+        }
 
         func index(
             items: [Item],
@@ -50,7 +60,8 @@ public struct StoreSnapshot: Sendable, Equatable {
     /// was asked to take digests (see `ItemStore.snapshot(preparing:digestingContent:)`).
     public let contentDigests: [ItemID: ContentDigest]
 
-    private let searchIndexBox = LazySearchIndexBox()
+    private let queryCache = QueryCache()
+    let externalReactionIDs: Set<ReactionID>
     let identity = UUID()
     private let bodyStore: ItemStore?
 
@@ -86,6 +97,7 @@ public struct StoreSnapshot: Sendable, Equatable {
         bodyStore: ItemStore?
     ) {
         self.reactions = reactions
+        self.externalReactionIDs = Set(reactions.lazy.filter(\.isExternal).map(\.id))
         self.groups = groups
         self.items = items
         self.fileSizes = fileSizes
@@ -99,7 +111,7 @@ public struct StoreSnapshot: Sendable, Equatable {
 
     /// Lazily constructed trigram search index shared across queries on this snapshot.
     public var searchIndex: SearchIndex {
-        searchIndexBox.index(
+        queryCache.index(
             items: items,
             fileSizes: fileSizes,
             rawSearchTextByID: rawSearchTextByID,
@@ -107,6 +119,10 @@ public struct StoreSnapshot: Sendable, Equatable {
             identity: identity,
             bodyStore: bodyStore
         )
+    }
+
+    var filedRecordIDs: Set<ItemID> {
+        queryCache.filedRecordIDs(items: items, externalReactionIDs: externalReactionIDs)
     }
 
     public static func == (lhs: StoreSnapshot, rhs: StoreSnapshot) -> Bool {

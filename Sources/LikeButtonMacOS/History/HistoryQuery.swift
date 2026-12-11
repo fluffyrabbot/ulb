@@ -259,11 +259,11 @@ struct HistoryQuery {
             smartSearchCounts.reserveCapacity(input.savedSmartSearches.count)
             for saved in input.savedSmartSearches {
                 let savedQuery = saved.makeItemQuery(now: now, calendar: calendar)
-                let countResult = queryService.execute(savedQuery, in: snapshot, ranking: .newestFirst)
+                let savedItems = queryService.items(matching: savedQuery, in: snapshot)
                 var subjects: Set<SubjectKey> = []
-                subjects.reserveCapacity(countResult.matches.count)
-                for match in countResult.matches {
-                    subjects.insert(index.subjectKey(of: match.item))
+                subjects.reserveCapacity(savedItems.count)
+                for item in savedItems {
+                    subjects.insert(index.subjectKey(of: item))
                 }
                 smartSearchCounts[saved.id] = subjects.count
             }

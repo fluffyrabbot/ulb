@@ -189,9 +189,21 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
             }
             return "\(external)\n\(item.captureDate.unixMilliseconds)\n\(content)"
         }
-        let filed = Set(items.filter { !isRecord($0) }.compactMap(identity))
+        var filed: Set<String> = []
+        for item in items where item.provenance.externalReaction != nil && !isRecord(item) {
+            if let key = identity(of: item) { filed.insert(key) }
+        }
         guard !filed.isEmpty else { return items }
         return items.filter { item in !(isRecord(item) && identity(of: item).map(filed.contains) == true) }
+    }
+
+    static func filedRecordIDs(in items: [Item], externalReactionIDs: Set<ReactionID>) -> Set<ItemID> {
+        guard !externalReactionIDs.isEmpty else { return [] }
+        let listed = withoutFiledRecords(items) { externalReactionIDs.contains($0.reactionIdentifier) }
+        guard listed.count != items.count else { return [] }
+        // An ID stays visible if any item with that ID is listed.
+        let visible = Set(listed.lazy.map(\.id))
+        return Set(items.lazy.map(\.id).filter { !visible.contains($0) })
     }
 
     /// What a reaction was given to, as an address names it.
