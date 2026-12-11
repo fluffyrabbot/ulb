@@ -52,6 +52,7 @@ struct ThumbnailView: View {
     }
 
     var body: some View {
+        let version = self.version
         let state = loader.cachedState(of: file, side: side, scale: displayScale, modified: modified)
         let current: ThumbnailLoader.LoadedThumbnail? = switch state {
         case .hit(let thumbnail): thumbnail
@@ -85,7 +86,9 @@ struct ThumbnailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.secondary.opacity(fills ? 0 : 0.08))
-        .task(id: version) { [version] in
+        .onDisappear { loaded = nil }
+        .task(id: version) {
+            guard !Task.isCancelled else { return }
             loadedVersion = version
             switch loader.cachedState(of: file, side: side, scale: displayScale, modified: modified) {
             case .hit(let thumbnail):

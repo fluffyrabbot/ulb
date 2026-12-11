@@ -125,6 +125,7 @@ import Testing
         let loader = ThumbnailLoader(generate: { _, _, _ in
             await probe.begin()
             await probe.waitForRelease()
+            if Task.isCancelled { await probe.recordCancel() }
             await probe.end()
             return ThumbnailLoader.LoadedThumbnail(image: image, ink: nil)
         })
@@ -133,6 +134,7 @@ import Testing
         loader.clearCache()
         await probe.release()
         try #require(await old.value == nil)
+        #expect(await probe.cancellations == 1)
         #expect(loader.cachedEntryCount == 0)
         let current = Task { await loader.load(of: file, side: 120, scale: 2) }
         await probe.waitForCalls(2)
@@ -144,6 +146,22 @@ import Testing
         } else {
             Issue.record("Thumbnail cache reused an entry at a different scale")
         }
+    }
+
+    @Test func releasingLoaderReleasesCachedImages() async throws {
+        let temporary = try TemporaryStore()
+        let file = temporary.directory.appending(component: "picture.png")
+        try Data([1]).write(to: file)
+        var loader: ThumbnailLoader? = ThumbnailLoader(generate: { _, _, _ in
+            ThumbnailLoader.LoadedThumbnail(image: Self.sampleImage(), ink: nil)
+        })
+        weak var image: NSImage?
+        image = await loader?.thumbnail(of: file, side: 120, scale: 1)
+        _ = await loader?.thumbnail(of: file, side: 120, scale: 2)
+        #expect(loader?.cachedEntryCount == 2)
+        #expect(image != nil)
+        loader = nil
+        #expect(image == nil)
     }
 
     @Test func evictedFilesUseFallbackEvenWithCachedArtworkAndThumbnail() async throws {

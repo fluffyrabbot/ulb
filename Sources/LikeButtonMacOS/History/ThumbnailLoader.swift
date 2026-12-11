@@ -30,7 +30,7 @@ final class ThumbnailLoader {
         let key: String
         let loaded: LoadedThumbnail?
         let cost: Int
-        var previous: CacheNode?
+        weak var previous: CacheNode?
         var next: CacheNode?
 
         init(key: String, loaded: LoadedThumbnail?, cost: Int) {
@@ -78,12 +78,6 @@ final class ThumbnailLoader {
         }
 
         func removeAll() {
-            var current = head
-            while let node = current {
-                current = node.next
-                node.previous = nil
-                node.next = nil
-            }
             head = nil
             tail = nil
             nodesByKey.removeAll()
@@ -228,6 +222,7 @@ final class ThumbnailLoader {
 
     func clearCache() {
         generation &+= 1
+        for entry in inFlight.values { entry.task?.cancel() }
         inFlight.removeAll()
         cache.removeAll()
     }
@@ -406,17 +401,22 @@ final class ThumbnailLoader {
     /// An image file scaled down so its longer side is at most `pixels`, read away from
     /// the main thread; nil for a file that is not an image ImageIO can read.
     private nonisolated static func scaledCGImage(of file: URL, pixels: Int) async -> (cgImage: CGImage, ink: PictureInk?)? {
-        guard isPictureFile(file) else { return nil }
-        return await Task.detached(priority: .utility) { () -> (cgImage: CGImage, ink: PictureInk?)? in
+        let decode = Task.detached(priority: .utility) { () -> (cgImage: CGImage, ink: PictureInk?)? in
             guard !Task.isCancelled, let data = try? VerifiedPath.localData(file, limit: 50 * 1024 * 1024),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                  !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: pixels,
             ]
-            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  !Task.isCancelled else { return nil }
             return (cgImage, PictureInk(cgImage))
-        }.value
+        }
+        return await withTaskCancellationHandler {
+            await decode.value
+        } onCancel: {
+            decode.cancel()
+        }
     }
 }
