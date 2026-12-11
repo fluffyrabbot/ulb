@@ -1317,9 +1317,12 @@ import LikeButtonCore
             groups: groups,
             items: initialItems
         )
-        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings, snapshot: snapshot)
+        let initialIndex = HistoryIndex(items: initialItems, externalReactionIDs: ["x-like"])
+        // The catalog shows the reading as the session gives it one.
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        catalog.apply(snapshot, counts: initialIndex.countsByReaction)
         let contents = HistoryContents(store: temporary.store, catalog: catalog)
-        contents.apply(snapshot, index: HistoryIndex(items: initialItems, externalReactionIDs: ["x-like"]))
+        contents.apply(snapshot, index: initialIndex)
 
         func assertParity(file: StaticString = #filePath, line: UInt = #line) {
             let actual = contents.index

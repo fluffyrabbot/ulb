@@ -29,9 +29,10 @@ final class StoreSession {
         indexWork = teardown
     }
 
-    /// Starts reading the store for `history` and `catalog`, and goes on reading it as it
-    /// changes. A reading is shown only while `history` is open on this session, and is
-    /// read again when a change of the history's own overtakes it.
+    /// Starts reading the store for `history` and `catalog`, both open on this session,
+    /// and goes on reading it as it changes. A reading is shown in each only while it is
+    /// still open on this session, and is read again when a change of the history's own
+    /// overtakes it.
     func start(
         for history: History,
         catalog: ReactionCatalog,
@@ -39,6 +40,7 @@ final class StoreSession {
         onArtworkChange: @escaping @MainActor @Sendable () -> Void = {},
         onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void = { _ in }
     ) {
+        precondition(history.session === self && catalog.session === self, "A session starts for a history and a catalog open on it.")
         let store = self.store
         let prepare = Task.detached(priority: .userInitiated) {
             do {
@@ -75,7 +77,6 @@ final class StoreSession {
             scanner = nil
         }
         let id = self.id
-        catalog.requestSessionReload = { [weak self] in self?.requestReload() }
         coordinator = StoreCoordinator(store: store, scan: scanner, settledRevision: { [weak self, weak history] in
             await preparation.value
             guard let self, !self.isStopped, let history else { return nil }
@@ -84,7 +85,9 @@ final class StoreSession {
             guard let self, !self.isStopped, let history else { return false }
             return history.acceptsScan(sessionID: id, revision: revision)
         }, onLoad: { [weak self, weak history, weak catalog] result in
-            catalog?.apply(result.snapshot, counts: result.index.countsByReaction)
+            if let catalog, catalog.session === self {
+                catalog.apply(result.snapshot, counts: result.index.countsByReaction)
+            }
             history?.apply(result.snapshot, index: result.index, pdfItemCount: result.pdfItemCount)
             onLoad(result)
             self?.index(result.snapshot)

@@ -96,19 +96,23 @@ import LikeButtonHost
         #expect(catalog.reaction("heart")?.folderName == "❤️ Adore")
     }
 
-    @Test func aReactionMadeInTheFinderAppearsOnReloadWithItsCount() throws {
+    @Test func aReactionMadeInTheFinderAppearsWithItsCountWhenTheStoreIsRead() async throws {
         let temporary = try TemporaryStore()
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog)
+        await history.waitUntilShown()
         var changes = 0
         catalog.observe { changes += 1 }
         let folder = temporary.store.rootDirectory.appending(path: "🎵 Music", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try Data("x".utf8).write(to: folder.appending(path: "song.txt"))
-        catalog.reload()
+        // What the application does when the store's folder changes.
+        history.session.requestReload(preparing: true)
+        await history.waitUntilShown()
         #expect(changes == 1)
         #expect(catalog.reactions.last?.id == "music")
         #expect(catalog.itemCounts["music"] == 1)
-        // Reading the same folders again is no change.
+        // Reading the same folders again, as after an edit, is no change.
         catalog.reload()
         #expect(changes == 1)
     }

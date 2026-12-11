@@ -75,7 +75,7 @@ final class ApplicationParts {
         )
         session = StoreSession(store: store, indexing: capabilities.indexing)
 
-        catalog = ReactionCatalog(store: store, settings: settings, sessionManaged: true)
+        catalog = ReactionCatalog(session: session, settings: settings)
         let folderSnapshot = StoreSnapshot(
             reactions: catalog.reactions + catalog.externalReactions,
             groups: catalog.groups,
@@ -168,7 +168,7 @@ final class ApplicationParts {
         session = StoreSession(store: nextStore, indexing: capabilities.indexing, after: teardown)
         storeLocation.setDirectory(directory)
         captureController.setStore(nextStore)
-        catalog.setStore(nextStore)
+        catalog.open(session)
         history.open(session)
         discordWebhooks.reload()
         discordWebhooks.onBindingsChanged()

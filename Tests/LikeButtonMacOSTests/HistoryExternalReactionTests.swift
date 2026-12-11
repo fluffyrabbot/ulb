@@ -40,13 +40,16 @@ import LikeButtonCore
         items.map { History.title(of: $0) }
     }
 
-    @Test func theCatalogKeepsAnExternalReactionApartFromTheReactionsOfTheButton() throws {
+    @Test func theCatalogKeepsAnExternalReactionApartFromTheReactionsOfTheButton() async throws {
         let temporary = try storeOfNotesAndLikes()
         let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
         #expect(catalog.reactions == reactions)
         #expect(catalog.buttonReactions == reactions)
         #expect(catalog.externalReactions.map(\.id) == ["x-like"])
         #expect(catalog.reaction("x-like")?.title == "Liked on X")
+        // Its items are counted with the rest when the store is read.
+        let history = History(store: temporary.store, catalog: catalog)
+        await history.waitUntilShown()
         #expect(catalog.itemCounts["x-like"] == 3)
 
         // One made while the application runs is read with the rest.
@@ -102,8 +105,8 @@ import LikeButtonCore
         #expect(history.count(in: .all) == 1)
 
         try temporary.store.record(.likeOnX, givenTo: post(1), title: "NASA on X: \"Launch\"", date: start.addingTimeInterval(60))
-        // What the application does when the store's folder changes or the host says it stored something.
-        catalog.reload()
+        // What the application does when the store's folder changes or the host says it
+        // stored something: its session reads the store for the history and the catalog.
         history.reload()
         await history.waitUntilShown()
         #expect(catalog.externalReactions.map(\.id) == ["x-like"])
@@ -113,7 +116,6 @@ import LikeButtonCore
 
         // Taken back on X, it leaves the history the same way.
         #expect(try temporary.store.withdraw(.likeOnX, from: post(1)) == 1)
-        catalog.reload()
         history.reload()
         await history.waitUntilShown()
         #expect(titles(history.items(in: .all)) == ["a note"])

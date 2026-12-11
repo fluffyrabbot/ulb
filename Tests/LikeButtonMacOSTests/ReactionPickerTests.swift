@@ -7,17 +7,20 @@ import LikeButtonCore
 /// it says, and what it gives the store.
 @MainActor
 @Suite struct ReactionPickerTests {
-    /// A picker over a temporary store.
+    /// A catalog over a temporary store, read as the application reads it: by the session
+    /// of the history, whose readings bring how many items each reaction holds.
+    @MainActor
     private final class Fixture {
         let temporaryStore: TemporaryStore
         let catalog: ReactionCatalog
+        let history: History
         var store: ItemStore { temporaryStore.store }
 
-        @MainActor
-        init() throws {
+        init() async throws {
             temporaryStore = try TemporaryStore()
-            try temporaryStore.store.prepareReactions()
             catalog = ReactionCatalog(store: temporaryStore.store, settings: temporaryStore.settings)
+            history = History(store: temporaryStore.store, catalog: catalog)
+            await history.waitUntilShown()
         }
 
         /// Puts a file in a reaction's folder, so the reaction holds an item.
@@ -25,14 +28,26 @@ import LikeButtonCore
             let reaction = try #require(store.reactions().first { $0.id == identifier })
             try Data("kept".utf8).write(to: store.folder(of: reaction).appending(path: "note.txt"))
         }
+
+        /// Reads the store again, as the application does when its folder changes, and
+        /// waits for what the reading brings.
+        func read() async {
+            history.reload()
+            await history.waitUntilShown()
+        }
+
+        /// Waits for the reading an edit of the catalog asked for.
+        func waitUntilRead() async {
+            await history.waitUntilShown()
+        }
     }
 
     private func entry(_ identifier: ReactionID) throws -> ReactionRegistry.Entry {
         try #require(ReactionRegistry.entry(identifiedBy: identifier))
     }
 
-    @Test func aStoreAsItWasMadeStartsAtTheTemplatesWithNothingChosen() throws {
-        let fixture = try Fixture()
+    @Test func aStoreAsItWasMadeStartsAtTheTemplatesWithNothingChosen() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         #expect(picker.storeIsUntouched)
         #expect(picker.stage == .templates)
@@ -52,9 +67,11 @@ import LikeButtonCore
         #expect(fixture.store.reactions() == Reaction.standard)
     }
 
-    @Test func pickerWaitsForSessionCountsBeforeOfferingAnUntouchedStore() throws {
+    @Test func pickerWaitsForSessionCountsBeforeOfferingAnUntouchedStore() async throws {
         let temporary = try TemporaryStore()
-        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings, sessionManaged: true)
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        // Opened before the session's first reading has come, as it may be at launch.
+        let history = History(store: temporary.store, catalog: catalog)
         let picker = ReactionPicker(catalog: catalog)
 
         #expect(picker.isLoadingCounts)
@@ -62,15 +79,14 @@ import LikeButtonCore
         #expect(!picker.canApply)
         #expect(!picker.canChoose(try entry("heart")))
 
-        let snapshot = temporary.store.snapshot(preparing: false)
-        catalog.apply(snapshot, counts: [:])
+        await history.waitUntilShown()
         picker.countsDidLoad()
         #expect(picker.storeIsUntouched)
         #expect(picker.stage == .templates)
     }
 
-    @Test func aPersonIsEncouragedToBeginWithLikeOrLoveAndNotHeldToIt() throws {
-        let fixture = try Fixture()
+    @Test func aPersonIsEncouragedToBeginWithLikeOrLoveAndNotHeldToIt() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         picker.chooseFreely()
 
@@ -93,8 +109,8 @@ import LikeButtonCore
         #expect(picker.canApply)
     }
 
-    @Test func whatIsChosenIsGivenToTheStoreAndTheButtonHasItAfterwards() throws {
-        let fixture = try Fixture()
+    @Test func whatIsChosenIsGivenToTheStoreAndTheButtonHasItAfterwards() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         picker.chooseFreely()
         for identifier: ReactionID in ["dislike", "thumbs-up", "bait"] { picker.toggle(try entry(identifier)) }
@@ -106,7 +122,8 @@ import LikeButtonCore
         #expect(fixture.catalog.reactions.map(\.id) == ["dislike", "thumbs-up", "bait"])
         #expect(fixture.catalog.lastProblem == nil)
 
-        // Opened again, it starts from what the button has, at the entries.
+        // Opened again, once the store is read, it starts from what the button has, at the entries.
+        await fixture.waitUntilRead()
         picker.begin()
         #expect(!picker.storeIsUntouched)
         #expect(picker.stage == .entries)
@@ -119,8 +136,8 @@ import LikeButtonCore
         #expect(picker.summary == "Adds 1 reaction.")
     }
 
-    @Test func aTemplateIsTakenInPlaceOfWhatWasChosenAndCanBeChangedAfterwards() throws {
-        let fixture = try Fixture()
+    @Test func aTemplateIsTakenInPlaceOfWhatWasChosenAndCanBeChangedAfterwards() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         picker.chooseFreely()
         picker.toggle(try entry("heart"))
@@ -150,8 +167,8 @@ import LikeButtonCore
         #expect(fixture.store.reactions().map(\.id) == picker.chosen.map(\.id))
     }
 
-    @Test func anEntryBeyondTheCommonOnesIsShownWhileItIsChosen() throws {
-        let fixture = try Fixture()
+    @Test func anEntryBeyondTheCommonOnesIsShownWhileItIsChosen() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         func shown(_ meaning: ReactionMeaning) -> [ReactionID] {
             picker.sections.first { $0.meaning == meaning }?.entries.map(\.id) ?? []
@@ -168,8 +185,8 @@ import LikeButtonCore
         #expect(Set(picker.chosen.map(\.id)).isSubset(of: Set(picker.sections.flatMap(\.entries).map(\.id))))
     }
 
-    @Test func aSearchFindsTheRestAndReturnChoosesTheFirstFound() throws {
-        let fixture = try Fixture()
+    @Test func aSearchFindsTheRestAndReturnChoosesTheFirstFound() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         picker.chooseFreely()
         #expect(picker.found == nil)
@@ -198,10 +215,11 @@ import LikeButtonCore
         #expect(picker.searchText.isEmpty)
     }
 
-    @Test func whatHoldsItemsOrIsThePersonsOwnStaysAndTakesItsRoom() throws {
-        let fixture = try Fixture()
+    @Test func whatHoldsItemsOrIsThePersonsOwnStaysAndTakesItsRoom() async throws {
+        let fixture = try await Fixture()
         try fixture.keepSomething(in: "star")
         try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        await fixture.read()
         let picker = ReactionPicker(catalog: fixture.catalog)
 
         // The store has been used, so the choosing starts from what the button has.
@@ -230,8 +248,8 @@ import LikeButtonCore
         #expect(try fixture.store.items().map(\.id) == ["⭐️ Favorite/note.txt"])
     }
 
-    @Test func givingTheStoreTheReactionsLeadsToTheCardOfTheButton() throws {
-        let fixture = try Fixture()
+    @Test func givingTheStoreTheReactionsLeadsToTheCardOfTheButton() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         #expect(!picker.canShowCard)
         picker.chooseFreely()
@@ -239,6 +257,7 @@ import LikeButtonCore
         #expect(!picker.canShowCard)
 
         #expect(picker.apply())
+        await fixture.waitUntilRead()
         #expect(picker.stage == .card)
         #expect(picker.buttonSet.code == "1.0.6.1.2.3.8")
         #expect(ReactionStyle(of: picker.buttonSet).title == "The Connoisseur")
@@ -259,12 +278,13 @@ import LikeButtonCore
         #expect(picker.stage == .card)
     }
 
-    @Test func theCardTellsOfWhatAPersonMadeOnlyHowMany() throws {
-        let fixture = try Fixture()
+    @Test func theCardTellsOfWhatAPersonMadeOnlyHowMany() async throws {
+        let fixture = try await Fixture()
         try fixture.store.addReaction(emoji: "🦓", title: "Someone I Know", icon: ReactionIcon(name: "paw", tint: .gray))
         var love = try #require(fixture.store.reactions().first { $0.id == "heart" })
         love.title = "Private"
         try fixture.store.updateReaction(love)
+        await fixture.read()
         let page = try #require(URL(string: "https://example.com/button/"))
         let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: page)
 
@@ -282,8 +302,8 @@ import LikeButtonCore
         #expect(pasteboard.string(forType: .URL) == "https://example.com/button/#set=1.2.1.3.4.5")
     }
 
-    @Test func noLinkIsOfferedWhileNoPageIsPublished() throws {
-        let fixture = try Fixture()
+    @Test func noLinkIsOfferedWhileNoPageIsPublished() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: nil)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -296,9 +316,10 @@ import LikeButtonCore
         #expect(ReactionPicker(catalog: fixture.catalog).address == ReactionSet.publishedPageAddress.map { picker.buttonSet.address(onPageAt: $0) })
     }
 
-    @Test func theCardIsCopiedAsAPictureOfTheSizeSitesShowALinksPictureAt() throws {
-        let fixture = try Fixture()
+    @Test func theCardIsCopiedAsAPictureOfTheSizeSitesShowALinksPictureAt() async throws {
+        let fixture = try await Fixture()
         try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        await fixture.read()
         let picker = ReactionPicker(catalog: fixture.catalog, pageAddress: URL(string: "https://example.com/button/"))
         picker.take(try #require(ReactionTemplate.template(identifiedBy: "for-and-against")))
         picker.toggle(try entry("f-this"))
@@ -323,8 +344,8 @@ import LikeButtonCore
 
     // MARK: - A set someone else told
 
-    @Test func aSharedSetIsOfferedChosenAndTheStoreIsGivenNothingUntilItIsUsed() throws {
-        let fixture = try Fixture()
+    @Test func aSharedSetIsOfferedChosenAndTheStoreIsGivenNothingUntilItIsUsed() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         #expect(picker.stage == .templates)
         let set = try #require(ReactionSet(code: "1.0.11.1.24"))
@@ -345,8 +366,8 @@ import LikeButtonCore
         #expect(fixture.store.reactions().map(\.id) == ["f-this", "thumbs-up", "bait"])
     }
 
-    @Test func aChangeToWhatWasOfferedMakesItThePersonsOwnChoosing() throws {
-        let fixture = try Fixture()
+    @Test func aChangeToWhatWasOfferedMakesItThePersonsOwnChoosing() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         #expect(picker.offer(try #require(ReactionSet(code: "1.0.2.9"))))
         #expect(picker.prompt.hasPrefix("The Minimalist, a button shared with you."))
@@ -366,10 +387,11 @@ import LikeButtonCore
         #expect(picker.chosen.isEmpty)
     }
 
-    @Test func whatOfASharedSetIsNotHereIsSaid() throws {
-        let fixture = try Fixture()
+    @Test func whatOfASharedSetIsNotHereIsSaid() async throws {
+        let fixture = try await Fixture()
         try fixture.keepSomething(in: "star")
         try fixture.store.addReaction(emoji: "🦓", title: "Zebra", icon: ReactionIcon(name: "paw", tint: .gray))
+        await fixture.read()
         let picker = ReactionPicker(catalog: fixture.catalog)
 
         // Nine animals and two the other person made: seven fit beside Favorite, which
@@ -392,8 +414,8 @@ import LikeButtonCore
         #expect(try fixture.store.items().map(\.id) == ["⭐️ Favorite/note.txt"])
     }
 
-    @Test func aSetWithNoEntryOfTheRegistryIsNotOffered() throws {
-        let fixture = try Fixture()
+    @Test func aSetWithNoEntryOfTheRegistryIsNotOffered() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         picker.chooseFreely()
         picker.toggle(try entry("heart"))
@@ -424,8 +446,8 @@ import LikeButtonCore
         #expect(ReactionPicker.setOffered(by: several)?.entries.map(\.id) == ["heart"])
     }
 
-    @Test func aCopiedLinkOrCodeIsTakenFromThePasteboardAndOtherTextIsNot() throws {
-        let fixture = try Fixture()
+    @Test func aCopiedLinkOrCodeIsTakenFromThePasteboardAndOtherTextIsNot() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -468,8 +490,8 @@ import LikeButtonCore
         #expect(ReactionSet.applicationScheme.wholeMatch(of: /[a-z][a-z0-9+.-]*/) != nil)
     }
 
-    @Test func theWindowOffersASharedButtonAmongTheTemplatesAndShowsOneOffered() throws {
-        let fixture = try Fixture()
+    @Test func theWindowOffersASharedButtonAmongTheTemplatesAndShowsOneOffered() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         let window = ReactionPickerWindow(picker: picker)
         defer { window.close() }
@@ -495,8 +517,8 @@ import LikeButtonCore
         #expect(ReactionPicker.list(["A", "B", "C"]) == "A, B and C")
     }
 
-    @Test func theWindowIsOfOneSizeAtBothStagesAndIsDrawn() throws {
-        let fixture = try Fixture()
+    @Test func theWindowIsOfOneSizeAtBothStagesAndIsDrawn() async throws {
+        let fixture = try await Fixture()
         let picker = ReactionPicker(catalog: fixture.catalog)
         let window = ReactionPickerWindow(picker: picker)
         defer { window.close() }
@@ -519,8 +541,9 @@ import LikeButtonCore
         content.layoutSubtreeIfNeeded()
         _ = try render(window, named: "reaction-picker-entries-dark")
 
-        // And at the card, once the reactions are given.
+        // And at the card, once the reactions are given and the store read.
         #expect(picker.apply())
+        await fixture.waitUntilRead()
         content.layoutSubtreeIfNeeded()
         #expect(content.frame.size == ReactionPickerView.size)
         _ = try render(window, named: "reaction-picker-card-dark")

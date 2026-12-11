@@ -280,7 +280,8 @@ import Testing
         for index in 0..<4 {
             _ = try temporary.store.addReaction(emoji: nil, title: "Extra \(index)", icon: Reaction.standard[0].icon)
         }
-        history.catalog.reload()
+        history.reload()
+        await history.waitUntilShown()
         #expect(history.reactions.count == 9)
         let reviewNarrow = try await render(history, size: NSSize(width: 430, height: 380), named: "product-review-narrow")
         #expect(reviewNarrow.pixelsWide > 0)

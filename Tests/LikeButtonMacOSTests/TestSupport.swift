@@ -112,6 +112,15 @@ func temporaryPreferences() throws -> (Preferences, () -> Void) {
     return (Preferences(defaults: defaults), { defaults.removePersistentDomain(forName: suiteName) })
 }
 
+extension ReactionCatalog {
+    /// A catalog over `store` on a session that is not started: its reactions are read
+    /// from their folders, and no counts arrive until a history is opened with it, which
+    /// opens the catalog on the history's session and starts that.
+    convenience init(store: ItemStore, settings: HostSettingsStore) {
+        self.init(session: StoreSession(store: store, indexing: NoOpStoreIndexer()), settings: settings)
+    }
+}
+
 extension History {
     /// A history with a catalog of its own. The catalog keeps its settings in a file
     /// beside the store, which for a `TemporaryStore` is that store's own settings, and
@@ -127,7 +136,7 @@ extension History {
         let settings = HostSettingsStore(file: store.rootDirectory.deletingLastPathComponent().appending(path: "settings.json"))
         self.init(
             store: store,
-            catalog: ReactionCatalog(store: store, settings: settings, snapshot: initial),
+            catalog: ReactionCatalog(store: store, settings: settings),
             preferences: preferences,
             snapshot: initial,
             calendar: calendar,
@@ -137,9 +146,11 @@ extension History {
 
     /// A history open on a session of its own over `store`, which reads the store as the
     /// application's does: off the main thread, and again after a change of the history's
-    /// own. The folder is not watched, so the store is read only when the test or a change
-    /// asks, and nothing a test draws changes under it. Until its first reading the history
-    /// shows `snapshot`, or the store as it is now, read with a digest of what the files hold.
+    /// own. The catalog is opened on that session too, and its counts arrive with the
+    /// session's readings. The folder is not watched, so the store is read only when the
+    /// test or a change asks, and nothing a test draws changes under it. Until its first
+    /// reading the history shows `snapshot`, or the store as it is now, read with a digest
+    /// of what the files hold.
     convenience init(
         store: ItemStore,
         catalog: ReactionCatalog,
@@ -161,6 +172,7 @@ extension History {
         currentDate: @escaping @Sendable () -> Date = Date.init
     ) {
         let session = StoreSession(store: store, indexing: indexing)
+        catalog.open(session)
         self.init(
             session: session,
             catalog: catalog,
@@ -190,7 +202,7 @@ extension History {
     func switchStore(to store: ItemStore) {
         session.stop()
         let next = StoreSession(store: store, indexing: NoOpStoreIndexer())
-        catalog.setStore(store)
+        catalog.open(next)
         open(next)
         next.pauseWatcher()
         next.start(for: self, catalog: catalog, scan: nil)

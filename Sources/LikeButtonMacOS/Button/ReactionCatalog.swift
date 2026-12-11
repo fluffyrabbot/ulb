@@ -9,11 +9,14 @@ import Observation
 /// edits the Reactions pane makes to them.
 ///
 /// The folders are the source of truth: every edit is made on the store and then read
-/// back, and `reload()` reads whatever the Finder or another process changed.
+/// back. The reactions are read from the folders at once; how many items each holds
+/// arrives only with a reading of the store session, which every edit asks for.
 @MainActor
 @Observable
 final class ReactionCatalog {
-    private(set) var store: ItemStore
+    /// The reading of the store the catalog is open on.
+    private(set) var session: StoreSession
+    var store: ItemStore { session.store }
     @ObservationIgnored let settings: HostSettingsStore
     /// The reactions of the button, in its order.
     private(set) var reactions: [Reaction] = []
@@ -22,10 +25,11 @@ final class ReactionCatalog {
     private(set) var externalReactions: [Reaction] = []
     /// The groups of those reactions that the history shows as one each.
     private(set) var groups: [ReactionGroup] = []
-    /// How many items each reaction holds, by identifier.
+    /// How many items each reaction holds, by identifier, as of the session's last reading.
     private(set) var itemCounts: [ReactionID: Int] = [:]
+    /// Whether `itemCounts` is of the reactions as they are: false until the session's
+    /// first reading, and again after an edit that adds or removes a reaction.
     private(set) var countsLoaded = false
-    @ObservationIgnored private let sessionManaged: Bool
     /// What went wrong with the last edit, said for people; nil when it succeeded.
     var lastProblem: String?
     var symbolStyle: SymbolStyle {
@@ -36,31 +40,19 @@ final class ReactionCatalog {
         }
     }
     /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
-    @ObservationIgnored var requestSessionReload: (() -> Void)?
     @ObservationIgnored private var observers: [() -> Void] = []
     @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
 
-    init(store: ItemStore, settings: HostSettingsStore, snapshot: StoreSnapshot? = nil, sessionManaged: Bool = false) {
-        self.store = store
-        self.sessionManaged = sessionManaged
+    /// - Parameter session: the reading of the store the catalog is open on; the counts
+    ///   arrive once its owner starts it.
+    init(session: StoreSession, settings: HostSettingsStore) {
+        self.session = session
         self.settings = settings
         symbolStyle = settings.read().symbolStyle
-        if let snapshot {
-            reactions = snapshot.reactions.filter { !$0.isExternal }
-            externalReactions = snapshot.reactions.filter(\.isExternal)
-            groups = snapshot.groups
-            itemCounts = Self.counts(of: snapshot.items)
-            countsLoaded = true
-        } else {
-            let read = store.reactions()
-            reactions = read.filter { !$0.isExternal }
-            externalReactions = read.filter(\.isExternal)
-            groups = store.reactionGroups(among: read)
-            if !sessionManaged {
-                itemCounts = Self.counts(of: read, in: store)
-                countsLoaded = true
-            }
-        }
+        let read = session.store.reactions()
+        reactions = read.filter { !$0.isExternal }
+        externalReactions = read.filter(\.isExternal)
+        groups = session.store.reactionGroups(among: read)
         rebuildLookup()
     }
 
@@ -79,7 +71,7 @@ final class ReactionCatalog {
         reactionsByID = Dictionary((reactions + externalReactions).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Applies an already-read store snapshot without performing extra disk scans.
+    /// Shows a reading of the store: its reactions, their groups, and how many items each holds.
     func apply(_ snapshot: StoreSnapshot, counts: [ReactionID: Int]) {
         applyCounts(counts)
         if snapshot.groups != groups { groups = snapshot.groups }
@@ -102,19 +94,20 @@ final class ReactionCatalog {
         notifyObservers()
     }
 
-    /// Rebinds metadata immediately. Counts arrive with the store scan.
-    func setStore(_ store: ItemStore) {
-        self.store = store
+    /// Opens the catalog on another reading of the store, as of another folder. Its
+    /// reactions are read at once; their counts arrive once the session's owner starts it.
+    func open(_ session: StoreSession) {
+        self.session = session
         itemCounts = [:]
         countsLoaded = false
         reload(forceNotification: true)
     }
 
-    /// Refreshes the folder metadata after a local edit.
+    /// Reads the reactions from their folders again, as after an edit. How many items
+    /// each holds is left to the session's next reading.
     func reload(forceNotification: Bool = false) {
         ReactionArtwork.invalidatePictures()
-        let read = sessionManaged ? store.reactions() : ((try? store.prepareReactions()) ?? store.reactions())
-        if !sessionManaged { applyCounts(Self.counts(of: read, in: store)) }
+        let read = store.reactions()
         let grouped = store.reactionGroups(among: read)
         if grouped != groups { groups = grouped }
         let nextReactions = read.filter { !$0.isExternal }
@@ -124,16 +117,6 @@ final class ReactionCatalog {
         externalReactions = nextExternal
         rebuildLookup()
         notifyObservers()
-    }
-
-    private static func counts(of reactions: [Reaction], in store: ItemStore) -> [ReactionID: Int] {
-        Dictionary(reactions.map { ($0.id, store.itemCount(of: $0)) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    private static func counts(of items: [Item]) -> [ReactionID: Int] {
-        var counts: [ReactionID: Int] = [:]
-        for item in items { counts[item.reactionIdentifier, default: 0] += 1 }
-        return counts
     }
 
     /// The reaction with an identifier, of the button or external.
@@ -158,14 +141,15 @@ final class ReactionCatalog {
 
     // MARK: - Editing
 
-    /// Runs an edit, records its problem if it fails, and reads the reactions again.
+    /// Runs an edit, records its problem if it fails, reads the reactions again, and asks
+    /// the session to read the store.
     @discardableResult
     private func edit<Result>(refreshesArtwork: Bool = false, _ change: () throws -> Result) -> Result? {
         defer { reload(forceNotification: refreshesArtwork) }
         do {
             let result = try change()
             lastProblem = nil
-            requestSessionReload?()
+            session.requestReload()
             return result
         } catch let problem as ReactionProblem {
             lastProblem = problem.message
@@ -204,7 +188,7 @@ final class ReactionCatalog {
                     }
                 }
             }
-            if sessionManaged, !change.isEmpty { countsLoaded = false }
+            if !change.isEmpty { countsLoaded = false }
             return change
         }
     }
@@ -267,7 +251,7 @@ final class ReactionCatalog {
     func remove(_ reaction: Reaction, movingItemsTo destination: Reaction? = nil) {
         edit {
             try store.removeReaction(reaction.id, movingItemsTo: destination?.id)
-            if sessionManaged { countsLoaded = false }
+            countsLoaded = false
             let directory = store.rootDirectory
             settings.mutateLoggingFailure { $0.clearWebhookBinding(for: reaction.id, in: directory) }
         }

@@ -278,7 +278,6 @@ import LikeButtonCore
         history.section = .group(again.id)
         await history.waitUntilShown()
         try ItemStore(rootDirectory: temporary.store.rootDirectory).removeReactionGroup(again.id)
-        history.catalog.reload()
         history.reload()
         await history.waitUntilShown()
         #expect(history.section == .all)

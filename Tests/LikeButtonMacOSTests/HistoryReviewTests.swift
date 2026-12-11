@@ -38,7 +38,7 @@ import LikeButtonCore
         )
         let (settings, cleanup) = try temporaryHostSettings()
         defer { cleanup() }
-        let catalog = ReactionCatalog(store: temporary.store, settings: settings, snapshot: snapshot)
+        let catalog = ReactionCatalog(store: temporary.store, settings: settings)
         let scorer = ClusterScorer(clusters: [[source.id, duplicate.id, staleID, duplicate.id]])
         // What the history shows until the store is read: the snapshot, whatever the store holds.
         let history = History(store: temporary.store, catalog: catalog, snapshot: snapshot, semantic: scorer)
@@ -285,7 +285,8 @@ import LikeButtonCore
         #expect(!isDrawn(atX: wide.width - 30, y: 240))
         // Beside the sidebar at the window's narrowest, with nine reactions.
         for index in 0..<4 { _ = try temporary.store.addReaction(emoji: nil, title: "Added \(index)", icon: Reaction.standard[0].icon) }
-        history.catalog.reload()
+        history.reload()
+        await history.waitUntilShown()
         #expect(history.reactions.count == 9)
         _ = try await render(history, size: NSSize(width: 430, height: 380), named: "review-narrow")
         try await history.moveReviewedItem(to: reactions[0].id)
