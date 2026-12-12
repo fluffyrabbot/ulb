@@ -2,11 +2,11 @@
 // the page then shows its control as unavailable and says so, and never invents a link.
 export const release = {
   /** The application's version, as CFBundleShortVersionString in project.yml. */
-  version: "0.5.0",
+  version: "0.5.1",
   /** The earliest macOS the application runs on, as the deployment target in project.yml. */
   minimumSystemVersion: "14.0",
   /** Where the latest published notarized disk image is downloaded from. */
-  diskImageAddress: "https://github.com/fluffyrabbot/ulb/releases/download/v0.5.0/UniversalLikeButton-0.5.0.dmg",
+  diskImageAddress: "https://github.com/fluffyrabbot/ulb/releases/download/v0.5.1/UniversalLikeButton-0.5.1.dmg",
   /** The extension's page in the Chrome Web Store. */
   extensionAddress: null,
   /** The public source repository. */

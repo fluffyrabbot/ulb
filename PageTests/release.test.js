@@ -19,6 +19,14 @@ test("the page names the version and the system the project builds for", async (
   const metadata = await readProjectMetadata(repositoryDirectory);
   assert.equal(metadata.version, release.version);
   assert.equal(metadata.minimumSystemVersion, release.minimumSystemVersion);
+  const host = await readFile(path.join(repositoryDirectory, "Sources/LikeButtonHost/Commands/BuildVersion.swift"), "utf8");
+  assert.equal(host.match(/static let fallback = "([^"]+)"/)?.[1], metadata.version);
+  if (release.diskImageAddress !== null) {
+    assert.equal(
+      release.diskImageAddress,
+      `${release.sourceAddress}/releases/download/v${metadata.version}/UniversalLikeButton-${metadata.version}.dmg`,
+    );
+  }
 });
 
 test("an address is a web address or is not published", () => {
@@ -320,7 +328,7 @@ before(async () => {
   releaseServer = await startRangePageServer();
   unpublishedReleaseServer = await startRangePageServer({
     "/release.js": `export const release = {
-      version: "0.5.0",
+      version: "${release.version}",
       minimumSystemVersion: "14.0",
       diskImageAddress: null,
       extensionAddress: null,

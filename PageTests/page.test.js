@@ -22,7 +22,7 @@ before(async () => {
   server = await startServer();
   unpublishedServer = await startServer({
     "/release.js": `export const release = {
-      version: "0.5.0",
+      version: "${release.version}",
       minimumSystemVersion: "14.0",
       diskImageAddress: null,
       extensionAddress: null,
@@ -545,7 +545,7 @@ for (const engine of engines) {
       }
       assert.equal(
         await unpublished.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
-        "Version 0.5.0 needs macOS 14 or later. The signed build is not published yet.",
+        `Version ${release.version} needs macOS 14 or later. The signed build is not published yet.`,
       );
       assert.equal(await unpublished.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
       await closePage(unpublished);
