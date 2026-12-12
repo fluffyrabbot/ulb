@@ -28,6 +28,62 @@ struct HistoryView: View {
     }
 }
 
+/// Observe the requested layout here. The items keep their previous layout
+/// until the matching query result is available.
+private struct HistoryLayoutMenu: View {
+    @Bindable var history: History
+
+    /// The layout in words, with what orders it: the grid's grouping or the list's column.
+    private var layoutTitle: String {
+        switch history.layout {
+        case .grid: "Grid, grouped by \(history.grouping.title)"
+        case .list: "List, sorted by \(history.sort.column.title)"
+        }
+    }
+
+    var body: some View {
+        Menu {
+            Picker("View", selection: $history.layout) {
+                ForEach(HistoryLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbolName).tag($0) }
+            }
+            .pickerStyle(.inline)
+            // The list has no headings to gather under: it is in the order of a column.
+            Picker("Group By", selection: $history.grouping) {
+                ForEach(HistoryGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .disabled(history.layout == .list)
+            Picker("Search Order", selection: Binding(
+                get: {
+                    if history.hasActiveSearchWords {
+                        return history.isOrderedByRelevance ? .relevance : .newestFirst
+                    }
+                    return history.searchRanking
+                },
+                set: { history.chooseSearchRanking($0) }
+            )) {
+                Text("Newest First").tag(QueryRanking.newestFirst)
+                Text("Best Matches").tag(QueryRanking.relevance)
+            }
+            .pickerStyle(.inline)
+            // The window answers the keys, wherever the keyboard is; the menu shows them.
+            Section("Item Size") {
+                Button("Larger") { history.itemSize = history.itemSize.larger }
+                    .keyboardShortcut("+", modifiers: .command)
+                    .disabled(history.layout == .list || history.itemSize.isLargest)
+                Button("Smaller") { history.itemSize = history.itemSize.smaller }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .disabled(history.layout == .list || history.itemSize.isSmallest)
+            }
+        } label: {
+            Label("View", systemImage: history.layout.symbolName)
+        }
+        .help("View: \(layoutTitle)")
+        .accessibilityLabel("View")
+        .accessibilityValue(layoutTitle)
+    }
+}
+
 struct HistoryContent: View {
     @Bindable var history: History
     var onEditReactions: () -> Void = {
@@ -176,14 +232,6 @@ struct HistoryContent: View {
         return history.visibleItems.count == 1 ? "1 item" : "\(history.visibleItems.count) items"
     }
 
-    /// The layout in words, with what orders it: the grid's grouping or the list's column.
-    private var layoutTitle: String {
-        switch history.layout {
-        case .grid: "Grid, grouped by \(history.grouping.title)"
-        case .list: "List, sorted by \(history.sort.column.title)"
-        }
-    }
-
     private func toggleReview() {
         if history.isReviewing { history.endReview() } else { history.beginReview() }
         focus = .grid
@@ -193,45 +241,7 @@ struct HistoryContent: View {
     /// put beside them by `searchable`, and Command-F reaches it through the window.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Picker("View", selection: $history.layout) {
-                    ForEach(HistoryLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbolName).tag($0) }
-                }
-                .pickerStyle(.inline)
-                // The list has no headings to gather under: it is in the order of a column.
-                Picker("Group By", selection: $history.grouping) {
-                    ForEach(HistoryGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline)
-                .disabled(history.layout == .list)
-                Picker("Search Order", selection: Binding(
-                    get: {
-                        if history.hasActiveSearchWords {
-                            return history.isOrderedByRelevance ? .relevance : .newestFirst
-                        }
-                        return history.searchRanking
-                    },
-                    set: { history.chooseSearchRanking($0) }
-                )) {
-                    Text("Newest First").tag(QueryRanking.newestFirst)
-                    Text("Best Matches").tag(QueryRanking.relevance)
-                }
-                .pickerStyle(.inline)
-                // The window answers the keys, wherever the keyboard is; the menu shows them.
-                Section("Item Size") {
-                    Button("Larger") { history.itemSize = history.itemSize.larger }
-                        .keyboardShortcut("+", modifiers: .command)
-                        .disabled(history.layout == .list || history.itemSize.isLargest)
-                    Button("Smaller") { history.itemSize = history.itemSize.smaller }
-                        .keyboardShortcut("-", modifiers: .command)
-                        .disabled(history.layout == .list || history.itemSize.isSmallest)
-                }
-            } label: {
-                Label("View", systemImage: history.layout.symbolName)
-            }
-            .help("View: \(layoutTitle)")
-            .accessibilityLabel("View")
-            .accessibilityValue(layoutTitle)
+            HistoryLayoutMenu(history: history)
         }
         if history.features.isVisualIntelligenceAvailable {
             ToolbarItem(placement: .primaryAction) {
@@ -372,7 +382,7 @@ struct HistoryContent: View {
             }
             mainContent
                 .overlay(alignment: .bottomTrailing) {
-                    if history.layout != .grid || history.visibleItems.isEmpty,
+                    if history.displayedLayout != .grid || history.visibleItems.isEmpty,
                        let statusText = Self.indexingProgressText(for: history.indexStatus) {
                         IndexingStatusPill(text: statusText)
                             .padding(12)
