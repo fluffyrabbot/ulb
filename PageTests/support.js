@@ -64,6 +64,10 @@ export const engines = chosenEngines([
  * Takes a browser's page to an address of the page under test and waits until the page's
  * own script has set it up. The browser's load event is not waited for: no journey needs
  * what it adds, and it waits for the video, which one browser never finishes with.
+ *
+ * An address that differs from the open one only in its fragment loads nothing: the page
+ * is set up already and acts on the fragment when it hears of it, after this returns, so
+ * a journey waits for what the page does with it.
  */
 export async function navigate(page, address) {
   await page.goto(address, { waitUntil: "domcontentloaded" });

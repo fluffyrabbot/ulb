@@ -455,7 +455,10 @@ for (const engine of engines) {
       const activationScrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(activationScrollWidth <= width, `#license banner overflows ${width}px viewport (${activationScrollWidth}px)`);
 
+      // Only the fragment changes, so the page is not loaded again: it hides the banner
+      // when it hears of the change, which a slow engine does after `navigate` returns.
       await navigate(page, `${releaseServer.origin}/#license=javascript:alert(1)`);
+      await activationSection.waitFor({ state: "hidden" });
       assert.equal(await activationSection.isVisible(), false);
 
       assert.deepEqual(problems, []);
