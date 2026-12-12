@@ -295,7 +295,7 @@ Before enabling Milestone 2 in any release:
 
 ### 5.2 Shareable `ReactionSet` Discord Formatting
 
-- **Copy for Discord on the existing share card (`ReactionPicker.swift`):** Add a **Copy for Discord** button alongside existing link copy and **Copy Picture** actions. Formats the `ReactionSet`'s registry reactions plus an explicit custom-reaction count (matching `ReactionSet`'s real data model, which intentionally omits custom names/images), neutralizes any mention-like tokens, and appends `https://fluffyrabbot.github.io/ulb/#set=<code>`.
+- **Copy for Discord on the existing share card (`ReactionPicker.swift`):** Add a **Copy for Discord** button alongside existing link copy and **Copy Picture** actions. Formats the `ReactionSet`'s registry reactions plus an explicit custom-reaction count (matching `ReactionSet`'s real data model, which intentionally omits custom names/images), neutralizes any mention-like tokens, and appends `https://memorysynchub.com/universal-like-button/#set=<code>`.
 - **Static Open Graph metadata (`docs/index.html`):** Ensure `docs/index.html` carries accurate generic `og:title`, `og:description`, `og:image`, and `theme-color` tags (since `#set=<code>` is a URL fragment, all shared set links unfurl the same static page; users wanting a visual card of their exact set use existing **Copy Picture**). Deep links preserve the preview-before-confirm invariant.
 
 ---

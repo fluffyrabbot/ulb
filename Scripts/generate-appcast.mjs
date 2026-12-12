@@ -117,7 +117,7 @@ export function buildAppcastItemXml({
 export function renderAppcastXml({
   title = "Universal Like Button Updates",
   description = "Updates for Universal Like Button",
-  link = "https://fluffyrabbot.github.io/ulb/",
+  link = "https://memorysynchub.com/universal-like-button/",
   language = "en",
   items,
 }) {

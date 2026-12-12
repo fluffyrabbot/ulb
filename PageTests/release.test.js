@@ -129,10 +129,12 @@ test("every icon the page draws has an outline", async () => {
   for (const choice of allReactions) assert.ok(TINT_COLORS[choice.icon.tint], `no colour for ${choice.icon.tint}`);
 });
 
-test("the page loads nothing from another site", async () => {
+test("the page source loads only local assets and declares its production address", async () => {
   const markup = await readFile(path.join(pageDirectory, "index.html"), "utf8");
   const styles = await readFile(path.join(pageDirectory, "page.css"), "utf8");
-  const loaded = [...markup.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+  assert.match(markup, /<link rel="canonical" href="https:\/\/memorysynchub\.com\/universal-like-button\/">/);
+  const resources = markup.replace(/<link rel="canonical"[^>]+>/g, "");
+  const loaded = [...resources.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
   assert.ok(loaded.length >= 7);
   assert.ok(loaded.includes("demo.mp4"), "expected self-hosted demo.mp4 in page markup");
   for (const address of loaded) assert.ok(!/^(?:[a-z]+:)?\/\//i.test(address), `${address} is loaded from another site`);

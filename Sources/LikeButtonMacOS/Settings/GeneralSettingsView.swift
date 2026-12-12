@@ -162,7 +162,7 @@ struct GeneralSettingsView: View {
            !host.isEmpty {
             return url
         }
-        return URL(string: "https://fluffyrabbot.github.io/ulb/#pro")!
+        return URL(string: "https://memorysynchub.com/universal-like-button/#pro")!
     }()
 
     /// What the pane says of noting where the clipboard came from.

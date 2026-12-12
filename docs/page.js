@@ -67,7 +67,10 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
 
   const sendLinkButton = doc.getElementById("mobile-send-link");
   sendLinkButton?.addEventListener("click", async () => {
-    const shareURL = win?.location?.href;
+    // Never pass an activation key to the system share sheet.
+    const shareURL = doc.getElementById("license-activation")?.hidden
+      ? win.location.href
+      : win.location.origin + win.location.pathname;
     if (!shareURL) return;
     if (/iPhone|iPad|iPod/.test(platformHint) && typeof win?.navigator?.share === "function") {
       try {
@@ -93,5 +96,10 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
 }
 
 if (typeof document !== "undefined" && document.getElementById("reaction-button")) {
-  mountPage(document, new DemonstrationStore(), window);
+  // Older Mac builds and shared sets still open the original Pages address.
+  if (window.location.hostname === "fluffyrabbot.github.io") {
+    window.location.replace("https://memorysynchub.com/universal-like-button/" + window.location.hash);
+  } else {
+    mountPage(document, new DemonstrationStore(), window);
+  }
 }

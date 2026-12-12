@@ -4,9 +4,13 @@
   <img src="docs/icon.png" alt="Universal Like Button icon" width="72" height="72">
 </p>
 
-Universal Like Button is a native macOS floating drag-and-drop reaction button and local browser archive. Drag images, videos, files, links, or text onto a reaction on your desktop, or react with native site controls on X, Bluesky, Reddit, YouTube, GitHub, Pinterest, and Discord Web — everything is saved as ordinary files in Finder (`~/Universal Like Button` or any folder you choose), with no proprietary database, no account, and no lock-in.
+Drag a photo, link, file or passage onto a floating button on your Mac. Choose a reaction and find the result in its own Finder folder. Search your saves in History or open them in any app.
 
-> **Interactive demo & walkthrough:** Try the live button, folder preview, and History in [docs/index.html](docs/index.html) ([hosted demo](https://fluffyrabbot.github.io/ulb/)) or watch the 35-second walkthrough video in [docs/demo.mp4](docs/demo.mp4).
+**[Download free for Mac](https://github.com/fluffyrabbot/ulb/releases/download/v0.5.0/UniversalLikeButton-0.5.0.dmg)** · [Try the interactive demo](https://memorysynchub.com/universal-like-button/) · [Watch the walkthrough](docs/demo.mp4)
+
+The signed and notarized 0.5.0 release requires **Apple silicon and macOS 14 or later**. Open the disk image, drag Universal Like Button to Applications and launch it. No account or license is needed. To save from Safari, enable Universal Like Button in Safari → Settings → Extensions and allow the sites you choose. The Chrome Web Store listing is pending publication.
+
+The official download includes optional licensed tools. The free features work without a key. This repository builds the open-source edition. See [release notes and checksums](https://github.com/fluffyrabbot/ulb/releases/tag/v0.5.0) for the packaged version. The rest of this README describes the current source tree.
 
 The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, and security invariants, [SCALING_AND_EXPANSION_ARCHITECTURE.md](SCALING_AND_EXPANSION_ARCHITECTURE.md) for scale caching, multiplexed IPC, and Safari/iOS/multimodal expansion, [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release verification, and [SECURITY.md](SECURITY.md) for the threat model and vulnerability reporting.
 

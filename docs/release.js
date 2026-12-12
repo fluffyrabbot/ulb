@@ -12,5 +12,5 @@ export const release = {
   /** The public source repository. */
   sourceAddress: "https://github.com/fluffyrabbot/ulb",
   /** Where the Pro license checkout opens. */
-  checkoutAddress: "https://buy.polar.sh/polar_cl_v9TZGFjTFxjhbRLuyRj9BRFahiYrkeWXkQjRL2hpPYy",
+  checkoutAddress: null,
 };
