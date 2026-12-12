@@ -156,7 +156,14 @@ for (const engine of engines) {
       assert.match((await fileNames(page, "🔖 Read Later"))[0], savedName("Tabler Icons.webloc"));
       assert.match((await fileNames(page, "👍 Like"))[0], savedName("Things to read on the train.txt"));
       assert.equal(await page.locator(".history-item").count(), 3);
+      // The full-resolution Mac captures load only when the visitor opens the gallery.
+      await page.locator(".captures summary").click();
+      assert.equal(await page.locator(".captures img").count(), 3);
       for (const picture of await page.locator("img").all()) {
+        await picture.evaluate(async (image) => {
+          if (image.loading === "lazy") image.scrollIntoView({ block: "center" });
+          await image.decode();
+        });
         assert.ok(await picture.evaluate((image) => image.complete && image.naturalWidth > 0), "a picture did not load");
       }
       const box = await page.locator("#reaction-button").boundingBox();
