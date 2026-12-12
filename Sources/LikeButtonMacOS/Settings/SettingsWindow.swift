@@ -12,6 +12,11 @@ enum SettingsPane: String, CaseIterable {
     /// The width of every pane, so the window keeps its width from one to the next.
     static let width: CGFloat = 540
 
+    /// Keep the toolbar and the bottom of a scrolling form inside a laptop display.
+    @MainActor static var maximumHeight: CGFloat {
+        max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 140)
+    }
+
     var title: String {
         switch self {
         case .general: "General"

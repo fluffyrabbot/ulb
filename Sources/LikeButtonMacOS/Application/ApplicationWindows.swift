@@ -314,8 +314,8 @@ final class ApplicationWindows {
                 offeredProfile: offeredProfile,
                 openArchiveSettings: { [weak self] in self?.showSettings(at: .archive) }
             )
-        } else if let offeredProfile {
-            gettingStartedWindow?.offer(offeredProfile)
+        } else {
+            gettingStartedWindow?.reopen(offering: offeredProfile)
         }
         gettingStartedWindow?.bringToFront()
     }

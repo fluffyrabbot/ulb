@@ -69,7 +69,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         self.recordingItem = recordingItem
 
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: "Getting Started…", action: #selector(showGettingStarted), keyEquivalent: "").target = self
+        menu.addItem(withTitle: GettingStartedWindow.menuTitle, action: #selector(showGettingStarted), keyEquivalent: "").target = self
 
         let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         updateItem.target = self

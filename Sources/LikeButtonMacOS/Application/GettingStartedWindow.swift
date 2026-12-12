@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class GettingStartedState {
+    var isReturningUser = false
     var offeredProfile: ArchiveProfile? {
         didSet { offerRevision &+= 1 }
     }
@@ -52,7 +53,8 @@ final class GettingStartedState {
 /// recording controls, where items are kept, starting at login, and the permissions in
 /// System Settings the build's capabilities need.
 final class GettingStartedWindow: NSWindow {
-    private let state: GettingStartedState
+    static let menuTitle = "Getting Started…"
+    let state: GettingStartedState
 
     /// - Parameter chooseReactions: opens the choosing of the button's reactions.
     init(
@@ -69,6 +71,7 @@ final class GettingStartedWindow: NSWindow {
         mcpCommand: String? = nil
     ) {
         let state = GettingStartedState(offeredProfile: offeredProfile)
+        state.isReturningUser = profileController?.preferences.hasShownGettingStarted == true
         self.state = state
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: GettingStartedView.width, height: 540),
@@ -101,8 +104,9 @@ final class GettingStartedWindow: NSWindow {
         center()
     }
 
-    func offer(_ profile: ArchiveProfile) {
-        state.offeredProfile = profile
+    func reopen(offering profile: ArchiveProfile?) {
+        state.isReturningUser = true
+        if let profile { state.offeredProfile = profile }
     }
 }
 
@@ -177,8 +181,13 @@ struct GettingStartedView: View {
                     .frame(width: 48, height: 48)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Welcome to Universal Like Button").font(.title2.weight(.semibold))
-                    Text(Self.summary).foregroundStyle(.secondary)
+                    Text(state.isReturningUser ? "Your current setup" : "Welcome to Universal Like Button")
+                        .font(.title2.weight(.semibold))
+                    Text(state.isReturningUser
+                         ? "We found your archive and preferences. They stay as you left them until you make a change."
+                         : Self.summary)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -516,16 +525,8 @@ struct GettingStartedView: View {
     }
 
     private func startAtLoginStep(number: Int) -> some View {
-        Step(number: number, title: "Start at login") {
-            Toggle("Open the floating button when you sign in", isOn: $loginItem.isEnabled)
-            if let note = loginItem.statusNote {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if loginItem.needsSystemSettingsApproval {
-                Button("Open System Settings") { loginItem.openSystemSettings() }
-            }
+        Step(number: number, title: "Start at login (optional)") {
+            LoginItemControls(loginItem: loginItem)
         }
     }
 

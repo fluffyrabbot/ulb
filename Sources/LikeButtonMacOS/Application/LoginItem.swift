@@ -4,6 +4,7 @@ import Foundation
 import Observation
 import PermissionGuide
 import ServiceManagement
+import SwiftUI
 
 /// How the application stands as a login item with macOS.
 enum LoginItemStatus: Equatable, Sendable {
@@ -102,5 +103,24 @@ final class LoginItemController {
     /// Opens System Settings at App Background Activity, with the guide beside it.
     func openSystemSettings() {
         guide.show { [weak self] in self?.refresh() }
+    }
+}
+
+
+/// The same optional login setting and approval path in General and Getting Started.
+struct LoginItemControls: View {
+    @Bindable var loginItem: LoginItemController
+
+    var body: some View {
+        Toggle("Open Universal Like Button when you sign in", isOn: $loginItem.isEnabled)
+        if let note = loginItem.statusNote {
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if loginItem.needsSystemSettingsApproval {
+            Button("Open System Settings") { loginItem.openSystemSettings() }
+        }
     }
 }

@@ -121,6 +121,7 @@ struct GeneralSettingsView: View {
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
     var features: ProFeatures
+    private let app = RunningApplication()
     /// Whether the system let the application have the keys that save the clipboard.
     var isClipboardShortcutAvailable = true
     var showGettingStarted: (() -> Void)? = nil
@@ -183,6 +184,47 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
+            Section("Running app") {
+                LabeledContent {
+                    Button("Reveal App in Finder") { desktop.revealInFinder([app.url]) }
+                } label: {
+                    Text("Universal Like Button \(app.versionAndBuild)")
+                    Text(verbatim: app.url.path(percentEncoded: false))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let showGettingStarted {
+                    LabeledContent {
+                        Button(GettingStartedWindow.menuTitle, action: showGettingStarted)
+                    } label: {
+                        Text("Starting setup")
+                        Text("Review your options. Opening this window keeps your settings.")
+                    }
+                }
+            }
+            Section("Archive folder") {
+                LabeledContent {
+                    if storeLocation.isMoving {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        HStack(spacing: 8) {
+                            Button("Show in Finder") { storeLocation.showInFinder() }
+                            Button("Change…") { storeLocation.chooseFolder() }
+                        }
+                    }
+                } label: {
+                    Text("Saved items")
+                    Text(storeLocation.isMoving ? "Moving your items…" : storeLocation.displayedPath)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if storeLocation.isInGuardedFolder {
+                    Text("macOS may ask once to let your browser use this folder, the first time it saves there.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Section("Button") {
                 Picker("Clicking the button", selection: $clickController.clickAction) {
                     ForEach(ClickAction.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -211,42 +253,8 @@ struct GeneralSettingsView: View {
                     Text(Self.clipboardOriginNote)
                 }
             }
-            Section("Items") {
-                LabeledContent {
-                    if storeLocation.isMoving {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        HStack(spacing: 8) {
-                            Button("Show in Finder") { storeLocation.showInFinder() }
-                            Button("Change…") { storeLocation.chooseFolder() }
-                        }
-                    }
-                } label: {
-                    Text("Kept in")
-                    Text(storeLocation.isMoving ? "Moving your items…" : storeLocation.displayedPath)
-                        .textSelection(.enabled)
-                }
-                if storeLocation.isInGuardedFolder {
-                    Text("macOS may ask once to let your browser use this folder, the first time it saves there.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
             Section("Application") {
-                Toggle(isOn: $loginItem.isEnabled) {
-                    Text("Start at login")
-                    Text("Opens the floating button when you sign in.")
-                }
-                if let note = loginItem.statusNote {
-                    Text(note)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if loginItem.needsSystemSettingsApproval {
-                    Button("Open System Settings") { loginItem.openSystemSettings() }
-                }
+                LoginItemControls(loginItem: loginItem)
                 LabeledContent {
                     HStack(spacing: 12) {
                         Toggle("Automatic", isOn: $updates.automaticallyChecksForUpdates)
@@ -294,18 +302,11 @@ struct GeneralSettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let showGettingStarted {
-                    LabeledContent {
-                        Button("Choose Setup…") { showGettingStarted() }
-                    } label: {
-                        Text("Starting setup")
-                        Text("Apply a one-click archival preset without removing saved items.")
-                    }
-                }
             }
         }
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
+        .frame(maxHeight: SettingsPane.maximumHeight)
         .fixedSize(horizontal: false, vertical: true)
         .sheet(isPresented: $licenseController.isShowingActivationSheet) {
             LicenseActivationSheet(controller: licenseController)

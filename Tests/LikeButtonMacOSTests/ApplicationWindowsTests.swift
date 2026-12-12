@@ -56,7 +56,54 @@ import LikeButtonCore
         #expect(preferences.hasShownGettingStarted == true)
         #expect(windows.gettingStartedWindow?.isVisible == true)
         #expect(windows.reactionPickerWindow == nil)
+        #expect(windows.gettingStartedWindow?.state.isReturningUser == false)
         windows.gettingStartedWindow?.close()
+        windows.showGettingStartedAtFirstLaunch()
+        #expect(windows.gettingStartedWindow?.isVisible == false)
+        #expect(preferences.lastAppliedProfileID == nil)
+        #expect(!preferences.hasAnsweredRecordingNotice)
+    }
+
+    @Test func aReturningUserCanReopenAndPreviewASetupWithoutChangingTheArchiveOrRecording() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        preferences.hasShownGettingStarted = true
+        preferences.lastAppliedProfileID = "developer-memory"
+        preferences.isButtonVisible = false
+        preferences.hasAnsweredRecordingNotice = true
+        try temporary.settings.mutate {
+            $0.recordsExternalReactions = false
+            $0.captureBar.setHostPolicy(.excluded, for: "private.example")
+        }
+        let reaction = try #require(temporary.store.reactions().first)
+        let saved = try temporary.store.save(Capture(content: .text("Existing document")), reaction: reaction, method: .drop)
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory,
+            settings: temporary.settings,
+            preferences: Preferences(defaults: preferences.defaults)
+        )
+        defer { parts.stop() }
+        await parts.history.waitUntilShown()
+        let before = try Data(contentsOf: temporary.settings.file)
+        let windows = ApplicationWindows(parts: parts)
+        windows.showGettingStartedAtFirstLaunch()
+        #expect(windows.gettingStartedWindow == nil)
+        windows.showGettingStarted()
+        let window = try #require(windows.gettingStartedWindow)
+        defer { window.close() }
+        #expect(window.state.isReturningUser)
+        window.close()
+        let offer = try #require(ArchiveProfile.profile(identifiedBy: "visual-library"))
+        windows.showGettingStarted(offering: offer)
+        #expect(windows.gettingStartedWindow === window)
+        #expect(window.state.offeredProfile == offer)
+        #expect(window.state.pendingProfile == nil)
+        #expect(preferences.lastAppliedProfileID == "developer-memory")
+        #expect(!preferences.isButtonVisible)
+        #expect(!parts.recordingController.isRecording)
+        #expect(try Data(contentsOf: temporary.settings.file) == before)
+        #expect(parts.history.visibleItemIDs == [saved.id])
     }
 
     @Test func switchStoreRebindsPartsInProcessWithoutRelaunch() async throws {

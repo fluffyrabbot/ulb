@@ -4,6 +4,17 @@ import AppKit
 import Foundation
 import LikeButtonHost
 
+/// Use the process bundle even when another copy is installed in Applications.
+struct RunningApplication {
+    let url: URL
+    let versionAndBuild: String
+
+    init(bundle: Bundle = .main) {
+        url = bundle.bundleURL
+        versionAndBuild = "\(AboutPanel.versionString(bundle: bundle)) (\(AboutPanel.buildString(bundle: bundle)))"
+    }
+}
+
 /// Builds and presents the standard About panel from the application bundle's metadata.
 enum AboutPanel {
     static func versionString(bundle: Bundle = .main) -> String {
