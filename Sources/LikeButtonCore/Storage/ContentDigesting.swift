@@ -14,7 +14,8 @@ extension ContentDigest {
             let data = try VerifiedPath.localData(file, limit: maximumPictureByteCount)
             return ContentDigest(of: ImageMetadata.strippingULBRecord(from: data))
         }
-        return try VerifiedPath.withLocalFileAccess {
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        return try VerifiedPath.withLocalFileAccess(reading: size) {
             guard !FileAvailability.isDataless(file) else { throw LocalFileReadError.datalessCloudFile }
             let input = try VerifiedPath.reader(file)
             defer { try? input.close() }

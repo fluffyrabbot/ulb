@@ -11,6 +11,9 @@ public enum LocalFileReadError: Error, LocalizedError, Equatable, Sendable {
     case fileTooLarge(maximumBytes: Int)
     case notRegularFile
     case unreadable(String)
+    /// The read did not finish within its deadline, as when the disk or cloud provider
+    /// holding the file stops answering. Other reads go on meanwhile.
+    case timedOut
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +25,8 @@ public enum LocalFileReadError: Error, LocalizedError, Equatable, Sendable {
             "Only regular local files can be shared."
         case .unreadable(let reason):
             "The file could not be read: \(reason)"
+        case .timedOut:
+            "The file could not be read in time. The disk or cloud provider holding it may not be answering."
         }
     }
 }
@@ -157,20 +162,56 @@ public enum FileAvailability: Sendable {
 }
 
 #if canImport(Darwin)
-/// Retains a dedicated thread with materialization disabled for its entire lifetime.
+/// Reads local files on threads that never download a file from the cloud, which a
+/// thread asks of the system for itself (`setiopolicy_np`).
+///
+/// A read that never returns, as from a disk or cloud provider that stopped answering,
+/// holds only its own thread: up to `maximumThreadCount` reads run at once, each thread
+/// taking the next waiting read as it comes free. Whoever asked for a read waits for it
+/// until its deadline and is then told it timed out (`LocalFileReadError.timedOut`); a
+/// read not yet begun by then is never begun.
 final class LocalFileWorker: @unchecked Sendable {
     static let shared = LocalFileWorker()
     private static let workerThreadKey = "com.memorysynchub.universal-like-button.local-file-worker"
+    /// How long a caller waits for an ordinary read, which on a disk that answers takes
+    /// a small part of a second.
+    static let deadline: TimeInterval = 120
 
+    /// How long a caller waits to read `byteCount` bytes: the ordinary deadline, and as
+    /// long again as reading them at 4 MB a second would take.
+    static func deadline(forReading byteCount: Int64) -> TimeInterval {
+        deadline + Double(max(0, byteCount)) / 4_000_000
+    }
+
+    let maximumThreadCount: Int
     private let condition = NSCondition()
-    private var pending: [@Sendable (Bool) -> Void] = []
+    private var pending: [Job] = []
+    private var threadCount = 0
+    private var idleCount = 0
 
+    /// A waiting read, as a thread sees it: whether to begin it, and the read.
+    private struct Job {
+        let begin: @Sendable () -> Bool
+        let run: @Sendable (Bool) -> Void
+    }
+
+    /// One read and what became of it, which the caller and a thread settle under `lock`.
     private final class Completion<Value: Sendable>: @unchecked Sendable {
+        enum State { case waiting, running, finished, abandoned }
+        let lock = NSLock()
         let ready = DispatchSemaphore(value: 0)
+        var state = State.waiting
         var result: Result<Value, any Error>?
     }
 
-    private init() {
+    init(maximumThreadCount: Int = 4) {
+        self.maximumThreadCount = max(1, maximumThreadCount)
+    }
+
+    /// Starts a thread when every one there is is busy and there may be another; under `condition`.
+    private func startThreadIfNeededLocked() {
+        guard idleCount == 0, threadCount < maximumThreadCount else { return }
+        threadCount += 1
         let thread = Thread { [self] in
             let policyInstalled = setiopolicy_np(
                 IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES,
@@ -180,11 +221,12 @@ final class LocalFileWorker: @unchecked Sendable {
             Thread.current.threadDictionary[Self.workerThreadKey] = policyInstalled
             while true {
                 condition.lock()
+                idleCount += 1
                 while pending.isEmpty { condition.wait() }
-                let batch = pending
-                pending.removeAll(keepingCapacity: true)
+                idleCount -= 1
+                let job = pending.removeFirst()
                 condition.unlock()
-                for operation in batch { autoreleasepool { operation(policyInstalled) } }
+                if job.begin() { autoreleasepool { job.run(policyInstalled) } }
             }
         }
         thread.name = "ulb.local-file-read"
@@ -192,7 +234,10 @@ final class LocalFileWorker: @unchecked Sendable {
         thread.start()
     }
 
-    func perform<Value: Sendable>(_ body: @escaping @Sendable () throws -> Value) throws -> Value {
+    func perform<Value: Sendable>(
+        deadline: TimeInterval = LocalFileWorker.deadline,
+        _ body: @escaping @Sendable () throws -> Value
+    ) throws -> Value {
         if let policyInstalled = Thread.current.threadDictionary[Self.workerThreadKey] as? Bool {
             guard policyInstalled else {
                 throw LocalFileReadError.unreadable("Could not disable cloud file materialization.")
@@ -200,20 +245,45 @@ final class LocalFileWorker: @unchecked Sendable {
             return try body()
         }
         let completion = Completion<Value>()
-        condition.lock()
-        pending.append { policyInstalled in
-            completion.result = Result {
-                guard policyInstalled else {
-                    throw LocalFileReadError.unreadable("Could not disable cloud file materialization.")
+        let job = Job(
+            begin: {
+                completion.lock.withLock {
+                    guard completion.state == .waiting else { return false }
+                    completion.state = .running
+                    return true
                 }
-                return try body()
+            },
+            run: { policyInstalled in
+                let result = Result {
+                    guard policyInstalled else {
+                        throw LocalFileReadError.unreadable("Could not disable cloud file materialization.")
+                    }
+                    return try body()
+                }
+                let isAwaited = completion.lock.withLock {
+                    guard completion.state == .running else { return false }
+                    completion.result = result
+                    completion.state = .finished
+                    return true
+                }
+                if isAwaited { completion.ready.signal() }
             }
-            completion.ready.signal()
-        }
+        )
+        condition.lock()
+        pending.append(job)
+        startThreadIfNeededLocked()
         condition.signal()
         condition.unlock()
-        completion.ready.wait()
-        guard let result = completion.result else {
+        if completion.ready.wait(timeout: .now() + deadline) == .timedOut {
+            let isFinished = completion.lock.withLock {
+                guard completion.state != .finished else { return true }
+                completion.state = .abandoned
+                return false
+            }
+            guard isFinished else { throw LocalFileReadError.timedOut }
+            completion.ready.wait()
+        }
+        guard let result = completion.lock.withLock({ completion.result }) else {
             throw LocalFileReadError.unreadable("Local file read did not complete.")
         }
         return try result.get()

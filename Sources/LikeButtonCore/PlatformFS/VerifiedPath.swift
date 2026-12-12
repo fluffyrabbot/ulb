@@ -786,11 +786,15 @@ package enum VerifiedPath {
         #endif
     }
 
+    /// Runs `body` where reading a file never downloads it from the cloud. A caller waits
+    /// for it until `byteCount` bytes could have been read (`LocalFileWorker.deadline(forReading:)`),
+    /// and is then told it timed out.
     package static func withLocalFileAccess<Value: Sendable>(
+        reading byteCount: Int64 = 0,
         _ body: @escaping @Sendable () throws -> Value
     ) throws -> Value {
         #if canImport(Darwin)
-        try LocalFileWorker.shared.perform(body)
+        try LocalFileWorker.shared.perform(deadline: LocalFileWorker.deadline(forReading: byteCount), body)
         #else
         try body()
         #endif
@@ -798,7 +802,7 @@ package enum VerifiedPath {
 
     package static func localPrefix(_ url: URL, count: Int) throws -> Data {
         guard count >= 0 else { throw CocoaError(.fileReadTooLarge) }
-        return try withLocalFileAccess {
+        return try withLocalFileAccess(reading: Int64(count)) {
             guard !FileAvailability.isDataless(url) else { throw LocalFileReadError.datalessCloudFile }
             return try prefix(url, count: count, localOnly: true)
         }
