@@ -202,6 +202,10 @@ test("a click on a link with no image behind it stores nothing and says so", { s
     await waitFor(async () => (await badge(tabId)) === "!", "the failure mark on the toolbar button");
     assert.match(await title(tabId), /No image was found behind that link/);
     assert.equal((await storedItems(browser.storeDirectory)).length, before);
+    // A failure stays marked, with why, after a success's mark would have gone.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    assert.equal(await badge(tabId), "!");
+    assert.match(await title(tabId), /No image was found behind that link/);
   } finally {
     await page.close();
   }

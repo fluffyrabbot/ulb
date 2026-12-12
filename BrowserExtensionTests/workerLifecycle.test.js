@@ -22,6 +22,7 @@ import {
   setNotingClipboardOriginRequest,
 } from "../BrowserExtension/protocol.js";
 import { SEEN_COUNT_KEY, pendingCountEntries } from "../BrowserExtension/seenCount.js";
+import { KEPT_MESSAGE, PENDING_REACTIONS_ALARM_NAME, PENDING_REACTIONS_KEY } from "../BrowserExtension/pendingReactions.js";
 
 const extension = new URL("../BrowserExtension/", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("manifest.json", extension), "utf8"));
@@ -213,6 +214,77 @@ test("a Discord DM tab cannot report a guild reaction when DM recording is off",
   });
   assert.equal(reply.ok, false);
   assert.deepEqual(worker.requests, []);
+});
+
+test("a like given while the application cannot be reached is kept and recorded once it can be", async (t) => {
+  let reachable = false;
+  const worker = await loadWorker(t, {
+    tab: { ...page, url: "https://bsky.app/" },
+    stored: { [EXTERNAL_REACTIONS_SETTING_KEY]: { "bluesky-like": true } },
+    send(request) {
+      if (!reachable) throw new Error("Specified native messaging host not found.");
+      return request.action === "record-external-reaction" ? { ok: true, saved: "post" } : { ok: true };
+    },
+  });
+  const like = (number, given = true, extra = {}) => worker.message({
+    type: "external-reaction", externalReaction: "bluesky-like", given,
+    address: `https://bsky.app/profile/alice.bsky.social/post/3k${number}`, ...extra,
+  });
+
+  const kept = await like(1);
+  assert.equal(kept.ok, false);
+  assert.equal(kept.kept, true);
+  assert.equal(kept.error, KEPT_MESSAGE);
+  await like(2);
+  await like(2, false);
+  // An archive run's reaction is not kept: the run stops, and is run again.
+  await like(3, true, { silent: true });
+  assert.deepEqual(worker.stored[PENDING_REACTIONS_KEY].map(({ request }) => [request.url.slice(-3), request.action]), [
+    ["3k1", "record-external-reaction"],
+    ["3k2", "withdraw-external-reaction"],
+  ]);
+  assert.ok(worker.alarms[PENDING_REACTIONS_ALARM_NAME]);
+
+  // Still unreachable when the alarm fires: nothing is lost, and it is tried again.
+  await worker.fireAlarm(PENDING_REACTIONS_ALARM_NAME);
+  assert.equal(worker.stored[PENDING_REACTIONS_KEY].length, 2);
+  assert.ok(worker.alarms[PENDING_REACTIONS_ALARM_NAME]);
+
+  reachable = true;
+  worker.requests.length = 0;
+  await worker.fireAlarm(PENDING_REACTIONS_ALARM_NAME);
+  assert.deepEqual(worker.requests.filter(({ url }) => url).map(({ url, action }) => [url.slice(-3), action]), [
+    ["3k1", "record-external-reaction"],
+    ["3k2", "withdraw-external-reaction"],
+  ]);
+  assert.deepEqual(worker.stored[PENDING_REACTIONS_KEY], []);
+});
+
+test("the next like the application takes sends what was kept, and replaces what was kept of its own post", async (t) => {
+  let reachable = false;
+  const worker = await loadWorker(t, {
+    tab: { ...page, url: "https://bsky.app/" },
+    stored: { [EXTERNAL_REACTIONS_SETTING_KEY]: { "bluesky-like": true } },
+    send(request) {
+      if (!reachable) throw new Error("Specified native messaging host not found.");
+      return { ok: true, saved: "post" };
+    },
+  });
+  const like = (number, given = true) => worker.message({
+    type: "external-reaction", externalReaction: "bluesky-like", given,
+    address: `https://bsky.app/profile/alice.bsky.social/post/3k${number}`,
+  });
+  await like(1);
+  await like(2);
+  reachable = true;
+  worker.requests.length = 0;
+  assert.equal((await like(2, false)).ok, true);
+  for (let turn = 0; turn < 20 && worker.stored[PENDING_REACTIONS_KEY].length > 0; turn += 1) await setImmediate();
+  assert.deepEqual(worker.requests.filter(({ url }) => url).map(({ url, action }) => [url.slice(-3), action]), [
+    ["3k2", "withdraw-external-reaction"],
+    ["3k1", "record-external-reaction"],
+  ]);
+  assert.deepEqual(worker.stored[PENDING_REACTIONS_KEY], []);
 });
 
 test("X withdrawal waits for the same subject's media resolution and native acknowledgement", async (t) => {

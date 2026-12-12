@@ -105,6 +105,7 @@ const REQUIRED_RUNTIME_FILES = [
   "hostClient.js",
   "imageBehindLink.js",
   "pageCopy.js",
+  "pendingReactions.js",
   "popup.css",
   "popup.js",
   "protocol.js",

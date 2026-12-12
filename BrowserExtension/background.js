@@ -90,6 +90,18 @@ import {
   settleCountBatch,
 } from "./seenCount.js";
 import {
+  KEPT_MESSAGE,
+  PENDING_REACTIONS_ALARM_NAME,
+  PENDING_REACTIONS_DELAY_IN_MINUTES,
+  PENDING_REACTIONS_KEY,
+  duePending,
+  forgetPending,
+  isStillPending,
+  keepPending,
+  pendingSubject,
+  settlePending,
+} from "./pendingReactions.js";
+import {
   isXMediaAddress,
   isXPageAddress,
   resolveMediaAddress,
@@ -311,18 +323,24 @@ async function syncPermissionBadge(granted, config) {
 
 const outcomeTimers = new Map();
 
+// A save or record that worked is marked for a moment. One that failed stays marked, with
+// why in the button's title, until the next outcome takes its place: it is the one the
+// person needs to see, and may look up only after a while.
 async function showOutcomeTitle(reply, title, tab) {
   const tabId = tab?.id;
   const key = tabId ?? "global";
   const prior = outcomeTimers.get(key);
   if (prior) clearTimeout(prior);
+  outcomeTimers.delete(key);
   try {
-    await api.action.setBadgeBackgroundColor({ color: reply.ok ? "#1a7f37" : "#b3261e", tabId });
-    await api.action.setBadgeText({ text: reply.ok ? "✓" : "!", tabId });
+    // A reaction kept to record once the application can be reached is not a failure.
+    await api.action.setBadgeBackgroundColor({ color: reply.ok ? "#1a7f37" : reply.kept ? "#6e6e73" : "#b3261e", tabId });
+    await api.action.setBadgeText({ text: reply.ok ? "✓" : reply.kept ? "…" : "!", tabId });
     await api.action.setTitle({ title, tabId });
   } catch {
     return;
   }
+  if (!reply.ok) return;
   const timer = setTimeout(() => {
     outcomeTimers.delete(key);
     if (tabId === undefined && allSitesPermissionNeeded) {
@@ -420,6 +438,7 @@ api.runtime.onInstalled.addListener((details) => {
 api.runtime.onStartup.addListener(() => {
   disconnectHost(api);
   initializeExtension();
+  sendPendingReactions().catch((error) => console.warn("Kept reactions could not be sent:", error));
 });
 
 // MARK: Pointer capture bar on every site
@@ -613,6 +632,7 @@ function sendCounts() {
 
 api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === COUNT_SEND_ALARM_NAME) return sendCounts().catch((error) => console.warn("Seen counts could not be sent:", error));
+  if (alarm.name === PENDING_REACTIONS_ALARM_NAME) return sendPendingReactions().catch((error) => console.warn("Kept reactions could not be sent:", error));
   if (alarm.name === RETRY_ALARM_NAME) return rebuildMenus().catch((error) => console.warn("The context menu could not be built:", error));
   if (alarm.name === UPDATE_CHECK_ALARM_NAME) return reloadIfNewerOnDisk();
 });
@@ -721,15 +741,78 @@ async function copiesDescribed(message) {
 
 const externalReactionTransitions = new Map();
 
-function enqueueExternalReaction(message, tab) {
-  const key = JSON.stringify([message.externalReaction, externalReactionSubjectURL(message)]);
-  const prior = externalReactionTransitions.get(key) ?? Promise.resolve();
-  const report = () => reportExternalReaction(message, tab);
-  const transition = prior.then(report, report).finally(() => {
-    if (externalReactionTransitions.get(key) === transition) externalReactionTransitions.delete(key);
+// What is sent of one subject is sent in turn, whether given now or kept from before.
+function transitionOf(subject, task) {
+  const prior = externalReactionTransitions.get(subject) ?? Promise.resolve();
+  const transition = prior.then(task, task).finally(() => {
+    if (externalReactionTransitions.get(subject) === transition) externalReactionTransitions.delete(subject);
   });
-  externalReactionTransitions.set(key, transition);
+  externalReactionTransitions.set(subject, transition);
   return transition;
+}
+
+function enqueueExternalReaction(message, tab) {
+  return transitionOf(JSON.stringify([message.externalReaction, externalReactionSubjectURL(message)]), () => reportExternalReaction(message, tab));
+}
+
+// MARK: Reactions kept while the application cannot be reached
+
+const runPendingStep = createSerialQueue();
+
+async function readPending() {
+  return (await api.storage.local.get(PENDING_REACTIONS_KEY))[PENDING_REACTIONS_KEY];
+}
+
+function schedulePendingSend() {
+  return api.alarms.create(PENDING_REACTIONS_ALARM_NAME, { delayInMinutes: PENDING_REACTIONS_DELAY_IN_MINUTES });
+}
+
+function keepReaction(request) {
+  return runPendingStep(async () => {
+    await api.storage.local.set({ [PENDING_REACTIONS_KEY]: keepPending(await readPending(), request, Date.now()) });
+    await schedulePendingSend();
+  });
+}
+
+// A later transition of a subject, recorded, takes the place of what was kept of it.
+function forgetReaction(subject) {
+  return runPendingStep(async () => {
+    const stored = await readPending();
+    if (!Array.isArray(stored) || stored.length === 0) return false;
+    const next = forgetPending(stored, subject, Date.now());
+    await api.storage.local.set({ [PENDING_REACTIONS_KEY]: next });
+    return next.length > 0;
+  });
+}
+
+let sendingPending = null;
+
+// Sends what was kept, oldest first, each in turn with whatever else is sent of its subject;
+// stops at the first the application still cannot be reached for, and tries again later.
+function sendPendingReactions() {
+  sendingPending ??= trackInFlight((async () => {
+    try {
+      for (const entry of duePending(await readPending(), Date.now())) {
+        const reply = await transitionOf(entry.subject, async () => {
+          if (!isStillPending(await readPending(), entry)) return null;
+          return sendToHostAndSyncMenus(entry.request);
+        });
+        if (reply === null) continue;
+        const retry = await runPendingStep(async () => {
+          const settled = settlePending(await readPending(), entry, reply, Date.now());
+          await api.storage.local.set({ [PENDING_REACTIONS_KEY]: settled.list });
+          return settled.retry;
+        });
+        if (retry) {
+          await schedulePendingSend();
+          return;
+        }
+      }
+    } finally {
+      sendingPending = null;
+    }
+  })());
+  return sendingPending;
 }
 
 async function reportExternalReaction(message, tab) {
@@ -745,7 +828,18 @@ async function reportExternalReaction(message, tab) {
   const request = externalReactionRequest(tab, message, await copiesDescribed(message));
   if (!request) return { ok: false, error: "The page named nothing to record." };
   const generation = settingsGeneration;
-  const reply = await sendToHostAndSyncMenus(request);
+  let reply = await sendToHostAndSyncMenus(request);
+  // A reaction given on the site is kept; one of an archive run is not, as the run stops
+  // and is run again.
+  if (reply.notConnected && message.silent !== true) {
+    await keepReaction(request);
+    reply = { ...reply, kept: true, error: KEPT_MESSAGE };
+  } else if (!reply.outcomeUnknown) {
+    // The application answers again: what was kept of other subjects is sent too.
+    if (await forgetReaction(pendingSubject(request))) {
+      sendPendingReactions().catch((error) => console.warn("Kept reactions could not be sent:", error));
+    }
+  }
   if (!reply.ok && !reply.notConnected && !reply.outcomeUnknown && recordedSetting(reply)) {
     await runHostSettings(async () => {
       if (settingsGeneration === generation) await mirrorHostSettings(reply);
