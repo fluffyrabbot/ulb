@@ -37,8 +37,6 @@ struct HistoryContent: View {
     @FocusState private var focus: Field?
     /// The item the grid is to scroll to, which a key moved the selection to.
     @State private var revealedItem: Item.ID?
-    @State private var searchDraft = ""
-    @State private var searchDebounceTask: Task<Void, Never>?
     @State private var isShowingVisualFilters = false
 
     /// How many cells of the given size fit across a grid of the given width.
@@ -48,28 +46,7 @@ struct HistoryContent: View {
     }
 
     private var searchBinding: Binding<String> {
-        Binding(
-            get: { searchDraft },
-            set: { newValue in
-                searchDraft = newValue
-                scheduleSearchCommit(newValue)
-            }
-        )
-    }
-
-    private func scheduleSearchCommit(_ newValue: String) {
-        searchDebounceTask?.cancel()
-        if newValue.isEmpty {
-            if history.searchText != "" { history.searchText = "" }
-            return
-        }
-        searchDebounceTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(80))
-            guard !Task.isCancelled else { return }
-            if history.searchText != newValue {
-                history.searchText = newValue
-            }
-        }
+        Binding(get: { history.searchDraft }, set: history.editSearch)
     }
 
     var body: some View {
@@ -99,9 +76,8 @@ struct HistoryContent: View {
         .onKeyPress(phases: .down) { press in history.isReviewing ? respondInReview(to: press) : respond(to: press) }
         .onAppear {
             if focus == nil { focus = .grid }
-            searchDraft = history.searchText
         }
-        .onDisappear { searchDebounceTask?.cancel() }
+        .onDisappear { history.discardSearchDraft() }
         // A review answers the keyboard wherever it was begun or ended from: a menu
         // of the sidebar's leaves the keyboard with the sidebar.
         .onChange(of: history.isReviewing) { focus = .grid }
@@ -112,25 +88,15 @@ struct HistoryContent: View {
                 history.revealedItemID = nil
             }
         }
-        .onChange(of: history.searchText) { _, newValue in
-            if newValue != searchDraft {
-                searchDebounceTask?.cancel()
-                searchDraft = newValue
-            }
-        }
         .navigationTitle(sectionTitle)
         .navigationSubtitle(countTitle)
         .toolbar { toolbar }
         .searchable(text: searchBinding, placement: .toolbar, prompt: "Search")
         // Return in the search field gives the keyboard back to the items it found.
         .onSubmit(of: .search) {
-            searchDebounceTask?.cancel()
-            if history.searchText != searchDraft {
-                history.searchText = searchDraft
-            }
+            history.submitSearch()
             focus = .grid
         }
-        .onAppear { history.refreshQuery() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             history.refreshQuery()
         }
@@ -425,7 +391,7 @@ struct HistoryContent: View {
             Group {
                 switch empty {
                 case .loading:
-                    ProgressView(history.searchText.isEmpty ? "Loading History…" : "Searching…")
+                    ProgressView(history.searchDraft.isEmpty ? "Loading History…" : "Searching…")
                 case .search(let query):
                     ContentUnavailableView {
                         Label("No Search Results", systemImage: "magnifyingglass")
@@ -486,7 +452,7 @@ struct HistoryContent: View {
                     unreadableFoldersBar(unreadable)
                     Divider()
                 }
-                switch history.layout {
+                switch history.displayedLayout {
                 case .grid:
                     VStack(spacing: 0) {
                         HistoryGrid(history: history, revealedItem: $revealedItem) { focus = .grid }

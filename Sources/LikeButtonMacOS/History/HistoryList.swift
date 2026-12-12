@@ -49,7 +49,6 @@ struct HistoryList: View {
                                     isSelected: history.selection.contains(item.id), isShaded: !(indexByID[item.id] ?? 0).isMultiple(of: 2),
                                     onClick: onClick
                                 )
-                                .id(item.id)
                             }
                         }
                     }

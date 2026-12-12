@@ -161,7 +161,7 @@ enum EmptyHistoryContent: Equatable {
     @MainActor
     static func forHistory(_ history: History) -> Self? {
         guard history.visibleItems.isEmpty else { return nil }
-        if history.isQueryPending || !history.catalog.countsLoaded { return .loading }
+        if history.isQueryPending || history.searchDraft != history.searchText || !history.catalog.countsLoaded { return .loading }
         if !history.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .search(history.searchText)
         }

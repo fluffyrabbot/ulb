@@ -90,9 +90,44 @@ final class History {
             }
         }
     }
+    /// Own the draft with the query so switching stores also cancels a
+    /// keystroke that has not made it into the committed search text yet.
+    private(set) var searchDraft = ""
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+
+    func editSearch(_ text: String) {
+        searchTask?.cancel()
+        searchTask = nil
+        searchDraft = text
+        guard text != searchText else { return }
+        guard !text.isEmpty else {
+            submitSearch()
+            return
+        }
+        let id = sessionID
+        searchTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            guard let self, !Task.isCancelled, sessionID == id, searchDraft == text else { return }
+            submitSearch()
+        }
+    }
+
+    func submitSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        if searchText != searchDraft { searchText = searchDraft }
+    }
+
+    func discardSearchDraft() {
+        searchTask?.cancel()
+        searchTask = nil
+        if searchDraft != searchText { searchDraft = searchText }
+    }
+
     /// Words every shown item must contain, in its name, titles, addresses or text.
     var searchText = "" {
         didSet {
+            discardSearchDraft()
             if searchText != oldValue {
                 if !isApplyingProgrammaticReveal { pendingRevealItemID = nil }
                 if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -493,6 +528,7 @@ final class History {
     /// Opens the history on another reading of the store, as of another folder, clearing
     /// undo and selection state. It shows what that session reads once its owner starts it.
     func open(_ session: StoreSession) {
+        discardSearchDraft()
         self.session = session
         mutationWorker = HistoryMutationWorker(store: session.store)
         userMutationTask?.cancel()
@@ -572,6 +608,10 @@ final class History {
     /// when grouped by one; in the list they are in the list's order. The selection,
     /// the keys and a review all go by this order.
     var visibleItems: [Item] { queryOutput.items }
+    /// Do not build a list from the old grid order, or an empty grid from
+    /// list results. Switch once the worker has produced the new layout.
+    var displayedLayout: HistoryLayout { queryOutput.layout }
+    var displayedGrouping: HistoryGrouping { queryOutput.grouping }
     var visibleItemIDs: [Item.ID] { queryOutput.ids }
 
     /// The saves the cell of an item stands for, when it stands for more than the item:
@@ -792,10 +832,10 @@ final class History {
         isQueryPending = true
         queryRevision &+= 1
         let revision = queryRevision
-        let input = queryInput
         let worker = queryWorker
         queryTask?.cancel()
         queryTask = Task { [weak self] in
+            guard !Task.isCancelled, let input = self?.queryInput else { return }
             guard let result = await worker.evaluate(input),
                   let self, !Task.isCancelled, self.sessionID == input.sessionID, self.queryRevision == revision
             else { return }
@@ -1392,6 +1432,7 @@ final class History {
     /// their cover cell and routing unlisted external records to their site reaction folder.
     func revealItem(_ itemID: Item.ID) {
         guard let target = index.itemsByID[itemID] else { return }
+        discardSearchDraft()
         let current = queryOutput
         if applyRevealSelection(for: itemID, in: current) {
             pendingRevealItemID = nil

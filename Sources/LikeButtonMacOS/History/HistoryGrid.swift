@@ -45,7 +45,6 @@ struct HistoryGrid: View {
                                         item: item, history: history, isSelected: history.selection.contains(item.id),
                                         size: itemSize, marksReaction: marksReactions, onClick: onFocusGrid
                                     )
-                                    .id(item.id)
                                 }
                             } header: {
                                 HStack(spacing: 6) {
@@ -54,7 +53,7 @@ struct HistoryGrid: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
-                                    if history.grouping.headingStatesItemCount {
+                                    if history.displayedGrouping.headingStatesItemCount {
                                         Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
                                     }
                                     Spacer(minLength: 8)
@@ -107,6 +106,9 @@ struct HistoryGrid: View {
                 .onAppear {
                     history.columnCount = columnCount
                     // Back from a review, the grid shows the item the review ended on.
+                    if let selected = history.selectedItems.first { proxy.scrollTo(selected.id) }
+                }
+                .onChange(of: history.displayedGrouping) {
                     if let selected = history.selectedItems.first { proxy.scrollTo(selected.id) }
                 }
                 .onChange(of: columnCount) { history.columnCount = columnCount }

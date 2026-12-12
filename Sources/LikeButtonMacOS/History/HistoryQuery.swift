@@ -76,7 +76,11 @@ struct HistoryQuery {
     }
 
     struct Output: Sendable {
+        let layout: HistoryLayout
+        let grouping: HistoryGrouping
+
         static let empty = Output(
+            layout: .grid, grouping: .day,
             items: [], stacksByCoverID: [:], coverByMemberID: [:], matchesByID: [:], groups: [], ids: [], indexByID: [:],
             groupRanges: [], smartSearchCounts: [:], hasProducts: false, showsSeveralReactions: false, isOrderedByRelevance: false
         )
@@ -330,6 +334,7 @@ struct HistoryQuery {
         let ids = items.map(\.id)
         let firstReaction = matching.first?.reactionIdentifier
         output = Output(
+            layout: input.layout, grouping: input.grouping,
             items: items, stacksByCoverID: stacksByCoverID, coverByMemberID: coverByMemberID, matchesByID: matchesByID,
             groups: groups, ids: ids,
             indexByID: Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first }),
